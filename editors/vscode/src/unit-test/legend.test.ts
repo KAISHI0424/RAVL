@@ -11,7 +11,15 @@ interface Legend {
   cssColour(map: string, t: number): string;
   ticks(min: number, max: number, count?: number): { value: number; label: string }[];
   endLabel(v: number, scale?: number): string;
-  legendSvg(o: { title: string; min: number; max: number; map?: string; height?: number }): string;
+  legendSvg(o: {
+    title: string;
+    min: number;
+    max: number;
+    map?: string;
+    height?: number;
+    notes?: readonly string[];
+  }): string;
+  wrapped(text: string, width: number, most: number): string[];
   parseRange(text: unknown): Range | { error: string };
   rangeText(r: unknown): string;
   isRange(r: unknown): boolean;
@@ -83,6 +91,45 @@ test("the legend's text and strokes use the theme's foreground colour", async ()
   assert.strictEqual(fills[31], l.cssColour("rainbow", 0.5 / 32));
   // Titles are escaped.
   assert.match(l.legendSvg({ title: "a<b", min: 0, max: 1 }), />a&lt;b</);
+});
+
+// T2837: the lines under the scale that name the run.
+test("the notes under the legend", async () => {
+  const l = await legend();
+  const size = (svg: string) => Number(/ height="(\d+)" font-size/.exec(svg)?.[1]);
+  const bare = l.legendSvg({ title: "Strip cl", min: 0, max: 1 });
+  assert.strictEqual(l.legendSvg({ title: "Strip cl", min: 0, max: 1, notes: [] }), bare);
+  assert.strictEqual(size(bare), 246);
+  const svg = l.legendSvg({
+    title: "Strip cl",
+    min: 0,
+    max: 1,
+    notes: ["Run case 2: a<b", "The file has changed since this run"],
+  });
+  const under = [...svg.matchAll(/<text x="4" y="(\d+)" fill="currentColor">([^<]*)<\/text>/g)];
+  assert.deepStrictEqual(
+    under.map((m) => [Number(m[1]), m[2]]),
+    [
+      [240, "min 0  max 1"],
+      [258, "Run case 2: a&lt;b"],
+      [272, "The file has changed"],
+      [286, "since this run"],
+    ],
+  );
+  assert.strictEqual(size(svg), 292);
+});
+
+test("text wrapped at spaces, at most so many lines", async () => {
+  const { wrapped } = await legend();
+  assert.deepStrictEqual(wrapped("", 5, 3), []);
+  assert.deepStrictEqual(wrapped("  ab  cd ", 5, 3), ["ab cd"]);
+  assert.deepStrictEqual(wrapped("ab cde", 5, 3), ["ab", "cde"]);
+  assert.deepStrictEqual(wrapped("abcdefghijkl m", 5, 3), ["abcde", "fghij", "kl m"]);
+  assert.deepStrictEqual(wrapped("a bbbbb ccccc ddddd", 5, 2), ["a", "bbbb…"]);
+  assert.deepStrictEqual(wrapped("a bbbbb", 5, 2), ["a", "bbbbb"]);
+  for (const line of wrapped("one two three four five six seven eight nine ten", 9, 9)) {
+    assert.ok(line.length <= 9, line);
+  }
 });
 
 // T1623: the legend's range box.

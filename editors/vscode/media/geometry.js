@@ -137,7 +137,7 @@ scene3.add(light);
 let model = null;
 let current = null; // {scene, objects: [{kind, item, mesh, lines}]}
 let selection = null;
-let run = null; // T138: {uri, result, map}
+let run = null; // T138: {uri, result, map}; T2837: and notes, which run it is
 let geometryAnswer = null;
 // T1623: the legend's range setting (parseRange), kept in the state.
 let range = { mode: "auto" };
@@ -506,7 +506,8 @@ function colourSurfaces(report) {
   legend.innerHTML =
     values === null
       ? ""
-      : legendSvg({ title: legendTitle(quantity), min: values.min, max: values.max, map });
+      : legendSvg({ title: legendTitle(quantity), min: values.min, max: values.max, map, notes: run.notes });
+  document.body.classList.toggle("scaled", values !== null);
   if (report) {
     vscode.postMessage({
       type: "coloured",
@@ -517,6 +518,7 @@ function colourSurfaces(report) {
       panels,
       range: rangeText(range),
       rangeError,
+      notes: values === null ? [] : run.notes,
     });
   }
 }
@@ -841,7 +843,17 @@ keysHelp.textContent = `${KEYS_HELP} ${PLAYER_KEYS}`;
 function showKeys(shown) {
   keysHelp.hidden = !shown;
   keysButton.setAttribute("aria-expanded", String(shown));
-  vscode.postMessage({ type: "keys-help", shown, text: keysHelp.textContent });
+  // T2837: and whether it lies over the colour scale.
+  const [a, b] = [keysHelp, document.getElementById("legend")].map((e) => e.getBoundingClientRect());
+  const covers = a.width * b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  vscode.postMessage({
+    type: "keys-help",
+    shown,
+    text: keysHelp.textContent,
+    scale: b.width > 0,
+    covers,
+    width: window.innerWidth,
+  });
 }
 keysButton.addEventListener("click", () => showKeys(keysHelp.hidden));
 
@@ -925,12 +937,18 @@ window.addEventListener("message", (e) => {
     // T1711, T2857: the extension's tests press the ? or Save PNG button.
     document.getElementById(msg.button).click();
   } else if (msg.type === "run") {
-    run = { uri: msg.uri, result: msg.result, map: msg.map };
+    run = { uri: msg.uri, result: msg.result, map: msg.map, notes: msg.notes ?? [] };
     askSurvey();
     colourSurfaces(true);
     drawItems();
     paint();
     render();
+  } else if (msg.type === "run-notes") {
+    // T2837: the same run, the file changed (or back as it was).
+    if (run !== null && run.uri === msg.uri) {
+      run.notes = msg.notes;
+      colourSurfaces(true);
+    }
   } else if (msg.type === "parts") {
     // T2853: the model tree's Hide or Show in 3D View: a surface with its image, or a body.
     const keys = parts(geometryAnswer).filter((p) => p.kind === msg.kind && p.source === msg.index);

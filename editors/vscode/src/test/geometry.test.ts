@@ -423,6 +423,42 @@ suite("3D geometry panel", () => {
     assert.strictEqual(c.max, 1.3234354070366574);
     assert.strictEqual(c.range, "auto");
     assert.strictEqual(c.rangeError, null);
+    // T2837: the scale names its run, and says so when the file has changed since.
+    assert.deepStrictEqual(c.notes, ["Run case 1: beta 0"]);
+    const changed = next<ColouredReport>(geometry.onDidColour, "the changed file's note", (r) => r.notes.length === 2);
+    const text = await vscode.workspace.openTextDocument(uri);
+    const line = text.lineAt(0);
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(uri, line.range, `${line.text} again`);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.deepStrictEqual((await changed).notes, ["Run case 1: beta 0", "The file has changed since this run"]);
+    const back = next<ColouredReport>(geometry.onDidColour, "the file as it ran", (r) => r.notes.length === 1);
+    const undo = new vscode.WorkspaceEdit();
+    undo.replace(uri, text.lineAt(0).range, line.text);
+    assert.ok(await vscode.workspace.applyEdit(undo));
+    await back;
+    assert.ok(await text.save());
+    // The keys' help stays off the scale, with the view narrow and wide.
+    const keysShown = async () => {
+      const shown = next(geometry.onDidShowKeys, "the keys");
+      geometry.pressKeys();
+      const h = await shown;
+      const hidden = next(geometry.onDidShowKeys, "the keys hidden");
+      geometry.pressKeys();
+      await hidden;
+      return h;
+    };
+    const widths: number[] = [];
+    for (const layout of ["workbench.action.evenEditorWidths", "workbench.action.minimizeOtherEditors"]) {
+      await vscode.commands.executeCommand(layout);
+      await new Promise((r) => setTimeout(r, 300));
+      const h = await keysShown();
+      assert.strictEqual(h.shown, true);
+      assert.strictEqual(h.scale, true, "the scale shows");
+      assert.strictEqual(h.covers, false, `the keys cover the scale ${h.width} pixels wide`);
+      widths.push(h.width);
+    }
+    assert.notStrictEqual(widths[0], widths[1], `${widths.join(", ")}`);
     // T1623: the range box: symmetric, fixed, a bad entry (kept as it was), auto.
     const ranged = async (text: string) => {
       const r = next<ColouredReport>(geometry.onDidColour, `the range ${text}`);

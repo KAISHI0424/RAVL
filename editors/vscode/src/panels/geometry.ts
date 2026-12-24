@@ -5,6 +5,7 @@
 // selection, and a click on a surface jumps to its SURFACE line.
 
 import * as crypto from "crypto";
+import * as fs from "fs";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunCases } from "../tree/model";
@@ -12,6 +13,7 @@ import { revealLine, type ModelTreeProvider } from "../tree/provider";
 import type { RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
+import { runNotes, sameText } from "./run-notes";
 import { selectionOf, type Selection } from "./selection";
 
 export { selectionOf, type Selection };
@@ -54,6 +56,18 @@ export interface ColouredReport {
   readonly range: string;
   /** T1623: why the last typed range was refused, or null. */
   readonly rangeError: string | null;
+  /** T2837: the lines under the colour scale: which run the colours are from. */
+  readonly notes: readonly string[];
+}
+
+/** T1711: the ? button showed or hid the view's keys. */
+export interface KeysHelpReport {
+  readonly shown: boolean;
+  readonly text: string;
+  /** T2837: whether the colour scale shows, whether the keys lie over it, and the view's width in pixels. */
+  readonly scale: boolean;
+  readonly covers: boolean;
+  readonly width: number;
 }
 
 /** The panel's report after a selection. */
@@ -152,6 +166,15 @@ export interface AnimatedReport {
   readonly numbers: readonly string[];
 }
 
+/** T2837: the file `uri` names as it is saved, or undefined when it can't be read. */
+function savedText(uri: string): string | undefined {
+  try {
+    return fs.readFileSync(vscode.Uri.parse(uri).fsPath, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
 export class GeometryPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
@@ -177,7 +200,7 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly turned = new vscode.EventEmitter<TurnedReport>();
   /** T1689: fires after a view key (1 to 4, 0) turned or framed the camera. */
   readonly onDidTurn = this.turned.event;
-  private readonly keysHelp = new vscode.EventEmitter<{ readonly shown: boolean; readonly text: string }>();
+  private readonly keysHelp = new vscode.EventEmitter<KeysHelpReport>();
   /** T1711: fires after the ? button showed or hid the view's keys (and their text). */
   readonly onDidShowKeys = this.keysHelp.event;
   private readonly shownStrip = new vscode.EventEmitter<StripShownReport>();
@@ -199,6 +222,10 @@ export class GeometryPanel implements vscode.Disposable {
   private shownUri: string | undefined;
   /** T2559: each file's last solved run (by URI), for a panel opened or turned to the file after it. */
   private readonly runs = new Map<string, RunEvent>();
+  /** T2837: the text of the file each of those runs read. */
+  private readonly ranText = new Map<string, string>();
+  /** T2837: the lines under the colour scale now. */
+  private notes: readonly string[] = [];
   /** Fires after each drawing (tests wait on it). */
   readonly onDidDraw = this.drawn.event;
   /** Fires after each selection is shown. */
@@ -293,8 +320,29 @@ export class GeometryPanel implements vscode.Disposable {
     // T2559: a new panel, or one that turns to this file, takes the file's last run.
     const run = this.runs.get(uri.toString());
     if (turned && run !== undefined) {
-      this.colour(run);
+      this.sendRun(run);
+    } else if (run !== undefined) {
+      const notes = this.notesOf(run);
+      if (notes.join("\n") !== this.notes.join("\n")) {
+        this.notes = notes;
+        this.post({ type: "run-notes", uri: run.uri, notes });
+      }
     }
+  }
+
+  /** T2837: which run `e` is, and whether the file still is the one that ran. */
+  private notesOf(e: RunEvent): string[] {
+    const ran = this.ranText.get(e.uri);
+    const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === e.uri)?.getText();
+    const now = open ?? savedText(e.uri);
+    const cases = this.tree.document?.toString() === e.uri ? this.tree.currentRunCases : undefined;
+    return runNotes(e, cases, ran !== undefined && now !== undefined && !sameText(ran, now));
+  }
+
+  /** T138: send run `e` of the file shown to the page. */
+  private sendRun(e: RunEvent): void {
+    this.notes = this.notesOf(e);
+    this.post({ type: "run", uri: e.uri, result: e.answer?.result, map: this.colourMap(), notes: this.notes });
   }
 
   /**
@@ -307,10 +355,17 @@ export class GeometryPanel implements vscode.Disposable {
       return;
     }
     this.runs.set(e.uri, e);
+    // T2837: a run reads the saved file.
+    const text = savedText(e.uri);
+    if (text === undefined) {
+      this.ranText.delete(e.uri);
+    } else {
+      this.ranText.set(e.uri, text);
+    }
     if (this.panel === undefined || e.uri !== this.shownUri) {
       return;
     }
-    this.post({ type: "run", uri: e.uri, result: e.answer.result, map: this.colourMap() });
+    this.sendRun(e);
   }
 
   /**
@@ -551,6 +606,7 @@ export class GeometryPanel implements vscode.Disposable {
         panels: Number(m.panels),
         range: String(m.range ?? "auto"),
         rangeError: (m.rangeError as string | null) ?? null,
+        notes: Array.isArray(m.notes) ? m.notes.map(String) : [],
       });
     } else if (m.type === "strip-shown") {
       this.shownStrip.fire({
@@ -569,7 +625,13 @@ export class GeometryPanel implements vscode.Disposable {
         target: Array.isArray(m.target) ? m.target.map(Number) : [],
       });
     } else if (m.type === "keys-help") {
-      this.keysHelp.fire({ shown: m.shown === true, text: String(m.text) });
+      this.keysHelp.fire({
+        shown: m.shown === true,
+        text: String(m.text),
+        scale: m.scale === true,
+        covers: m.covers === true,
+        width: Number(m.width),
+      });
     } else if (m.type === "viewed") {
       this.viewed.fire(Array.isArray(m.target) ? m.target.map(Number) : []);
     } else if (m.type === "hovered") {
@@ -628,7 +690,9 @@ export class GeometryPanel implements vscode.Disposable {
   #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
   #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
   #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
-  #keys-help { position: absolute; top: calc(var(--head, 28px) + 4px); right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; }
+  #keys-help { position: absolute; top: calc(var(--head, 28px) + 4px); right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; max-height: calc(100% - var(--head, 28px) - 24px); overflow-y: auto; box-sizing: border-box; }
+  /* T2837: beside the colour scale (150 pixels wide), not over it. */
+  .scaled #keys-help { right: 166px; max-width: min(26em, calc(100% - 174px)); }
   #labels text { paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 2.5px; stroke-linejoin: round; }
   #show-menu { position: absolute; top: calc(var(--head, 28px) + 4px); left: 8px; padding: 6px 10px; font-size: 12px; color: var(--vscode-menu-foreground, var(--vscode-foreground)); background: var(--vscode-menu-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border)); z-index: 2; }
   #show-menu label { display: block; padding: 2px 0; cursor: pointer; }

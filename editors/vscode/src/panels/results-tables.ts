@@ -101,22 +101,23 @@ export interface Results {
 type Json = Record<string, unknown>;
 
 /**
- * A number as AVL's Fortran `F` format writes it with `d` decimals
- * (`F10.5` in FT, `F11.6` in ST): fixed point, the sign kept on a value
- * that rounds to zero (`-0.00000`). JSON's `"NaN"`, `"Infinity"` and
+ * A number with the `d` decimals of AVL's Fortran `F` format (`F10.5` in
+ * FT, `F11.6` in ST), T2839: but a value that rounds to zero without AVL's
+ * minus sign (`0.00000`, where AVL prints `-0.00000`). JSON's `"NaN"`, `"Infinity"` and
  * `"-Infinity"` and anything else that is not a number stay as text.
  */
 export function avlNumber(v: unknown, d: number): string {
   if (typeof v !== "number") {
     return v === null || v === undefined ? "" : String(v);
   }
-  return Object.is(v, -0) ? `-${(0).toFixed(d)}` : v.toFixed(d);
+  const text = v.toFixed(d);
+  return Number(text) === 0 ? (0).toFixed(d) : text;
 }
 
 /** A number in the panel's format (T131): AVL's `F` format, or 6 significant digits. */
 export function formatNumber(v: unknown, d: number, format: NumberFormat): string {
   if (format === "significant" && typeof v === "number") {
-    return Object.is(v, -0) ? "-0.00000" : v.toPrecision(6);
+    return v.toPrecision(6);
   }
   return avlNumber(v, d);
 }

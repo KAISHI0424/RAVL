@@ -90,10 +90,25 @@ test("bd tables, exact", () => {
   assert.strictEqual(dumpResults(resultTables(load("bd"), 1)) + "\n", want("bd"));
 });
 
-test("AVL's F format", () => {
+// T2839: AVL's decimals, but no minus sign on a value that rounds to zero.
+test("numbers with AVL's decimals", () => {
   assert.strictEqual(avlNumber(1.16647, 5), "1.16647");
-  assert.strictEqual(avlNumber(-1.6e-17, 5), "-0.00000");
-  assert.strictEqual(avlNumber(-0, 5), "-0.00000");
+  assert.strictEqual(avlNumber(-1.6e-17, 5), "0.00000");
+  for (const d of [1, 2, 5, 6]) {
+    const zero = `0.${"0".repeat(d)}`;
+    for (const v of [0, -0, 1e-9, -1e-9, -0.49 * 10 ** -d, 0.49 * 10 ** -d]) {
+      assert.strictEqual(avlNumber(v, d), zero, `${v}, ${d}`);
+      assert.strictEqual(formatNumber(v, d, "avl"), zero, `${v}, ${d}`);
+    }
+    // The smallest number that shows keeps its sign.
+    assert.strictEqual(avlNumber(-0.51 * 10 ** -d, d), `-${zero.slice(0, -1)}1`);
+  }
+  assert.strictEqual(avlNumber(-1e-9, 0), "0");
+  assert.strictEqual(avlNumber(-0.00001, 5), "-0.00001");
+  // Six significant digits: only a zero is zero.
+  assert.strictEqual(formatNumber(-0, 5, "significant"), "0.00000");
+  assert.strictEqual(formatNumber(0, 5, "significant"), "0.00000");
+  assert.strictEqual(formatNumber(-1e-9, 5, "significant"), "-1.00000e-9");
   assert.strictEqual(avlNumber(0, 6), "0.000000");
   assert.strictEqual(avlNumber(4.770992030640923, 6), "4.770992");
   assert.strictEqual(avlNumber(-20.20423635781008, 6), "-20.204236");
@@ -713,7 +728,7 @@ test("vanilla Strips table, exact and as AVL printed it", () => {
     ["Wing (YDUP)", "12", "0.54522", "1.22526"],
     ["H-stab", "6", "0.03802", "0.48881"],
     ["H-stab (YDUP)", "6", "0.03802", "0.48881"],
-    ["V-stab", "5", "-0.00000", "0.00000"],
+    ["V-stab", "5", "0.00000", "0.00000"],
   ]);
   const cl = fs
     .readFileSync(
@@ -1029,7 +1044,7 @@ test("vanilla's Delta Cp tables: one row per strip, one column per vortex", () =
       assert.strictEqual(row[0], String(j + 1));
       assert.deepStrictEqual(
         row.slice(1),
-        surfaces[i].strips[j].dcp.map((v) => (Object.is(v, -0) ? "-0.00000" : v.toFixed(5))),
+        surfaces[i].strips[j].dcp.map((v) => (Math.abs(v) < 0.000005 ? "0.00000" : v.toFixed(5))),
       );
     }),
   );
@@ -1119,10 +1134,10 @@ test("the All cases table from five answers, one failed, exact", () => {
     "2.77599",
     "0.70000",
     "0.02831",
-    "-0.00000",
+    "0.00000",
     "1.01450",
   ]);
-  // T1734: the solved cases' range: Cm reads -0.00000 in both, one number.
+  // T1734: the solved cases' range: Cm reads 0.00000 in both, one number.
   const both = (k: number) => [r.tables[0].rows[0][k], r.tables[0].rows[1][k]].sort((a, b) => Number(a) - Number(b));
   assert.deepStrictEqual(r.tables[0].footer, [
     "range",
@@ -1198,8 +1213,8 @@ test("T1734: the range of a column, exact", () => {
     [[3, 3], "3.00000"],
     [[1.000001, 1.000002], "1.00000"],
     [[-1e-9, 1e-9], "0.00000"],
-    [[-2e-9, -1e-9], "-0.00000"],
-    [[-1e-9, 0.25], "-0.00000 to 0.25000"],
+    [[-2e-9, -1e-9], "0.00000"],
+    [[-1e-9, 0.25], "0.00000 to 0.25000"],
   ] as [unknown[], string][]) {
     assert.strictEqual(rangeText(values, text), want, JSON.stringify(values));
   }

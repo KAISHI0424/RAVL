@@ -181,7 +181,7 @@ export class TrefftzPanel extends PlotPanel {
   /** Opens the panel (or brings it forward) with the last run of `uri`, never first with the run before it. */
   async show(uri: vscode.Uri): Promise<void> {
     await this.coming.get(uri.toString())?.catch(() => undefined);
-    this.open();
+    await this.open();
     this.draw(uri.toString());
   }
 

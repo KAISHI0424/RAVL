@@ -13,6 +13,7 @@ import type { ComparedRun, RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
 import { firstFrameName, frameNames } from "./file-names";
+import { keptTab, takeBack } from "./kept-tab";
 import { NOTE_STYLE, fileName, type NoteAct, type PlotNote } from "./plot";
 import { pictureCopied, type CopiedPicture } from "./save-plot";
 import { RanFiles } from "./ran-files";
@@ -289,6 +290,11 @@ export class GeometryPanel implements vscode.Disposable {
 
   /** Open the panel (or bring it forward) and draw the tree's document. */
   async show(): Promise<void> {
+    // T2911: a restart left it behind another tab.
+    const kept = this.panel === undefined ? keptTab(VIEW_TYPE) : undefined;
+    if (kept !== undefined) {
+      await takeBack(kept, () => this.panel !== undefined);
+    }
     if (this.panel === undefined) {
       this.attach(
         vscode.window.createWebviewPanel(

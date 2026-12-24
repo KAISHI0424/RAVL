@@ -107,7 +107,7 @@ export class RootsPanel extends PlotPanel {
       return null;
     }
     this.shownUri = uri.toString();
-    this.open();
+    await this.open();
     this.post(
       {
         type: "plot",

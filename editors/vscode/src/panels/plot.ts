@@ -4,6 +4,7 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
+import { keptTab, takeBack } from "./kept-tab";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
 
 /** What a plot panel's page is made of. */
@@ -166,8 +167,12 @@ export abstract class PlotPanel implements vscode.Disposable {
   /** The file Save plot offers for the plot shown (`view` names it), or undefined without one. */
   protected abstract svgFile(view: string): vscode.Uri | undefined;
 
-  /** Opens the panel beside the editor, or brings it forward. */
-  protected open(): void {
+  /** Opens the panel beside the editor, or brings it forward (T2911: also the one a restart left behind another tab). */
+  protected async open(): Promise<void> {
+    const kept = this.panel === undefined ? keptTab(this.page.viewType) : undefined;
+    if (kept !== undefined) {
+      await takeBack(kept, () => this.panel !== undefined);
+    }
     if (this.panel === undefined) {
       this.attach(
         vscode.window.createWebviewPanel(

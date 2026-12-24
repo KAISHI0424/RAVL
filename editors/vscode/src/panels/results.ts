@@ -37,6 +37,7 @@ import {
 } from "./results-tables";
 
 import { numberedPath } from "./file-names";
+import { keptTab, takeBack } from "./kept-tab";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
 import { RunHistory, comparedCases, withPinned } from "./history";
 
@@ -372,7 +373,25 @@ export class ResultsPanel implements vscode.Disposable {
     this.post();
   }
 
+  /** T2911: whether the panel a restart left behind another tab is on its way back. */
+  private coming = false;
+
   private open(): void {
+    const kept = keptTab(RESULTS_VIEW_TYPE);
+    if (this.coming) {
+      return;
+    }
+    if (kept !== undefined) {
+      // Its page asks for the tables once it runs.
+      this.coming = true;
+      void takeBack(kept, () => this.panel !== undefined).then((back) => {
+        this.coming = false;
+        if (!back) {
+          this.open();
+        }
+      });
+      return;
+    }
     const media = vscode.Uri.joinPath(this.extensionUri, "media");
     const panel = vscode.window.createWebviewPanel(
       RESULTS_VIEW_TYPE,

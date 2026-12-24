@@ -140,8 +140,21 @@ fn polars_options_complete() {
 #[test]
 fn stall_options_complete() {
     let want = [
-        "case", "run", "mass", "polars", "alpha", "mach", "beta", "control", "design", "output",
-        "force", "json", "quiet",
+        "case",
+        "run",
+        "mass",
+        "polars",
+        "karman-tsien",
+        "kappa",
+        "alpha",
+        "mach",
+        "beta",
+        "control",
+        "design",
+        "output",
+        "force",
+        "json",
+        "quiet",
     ];
     let cmd = Cli::command();
     let stall = cmd

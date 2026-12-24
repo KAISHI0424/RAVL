@@ -942,8 +942,8 @@ $ volar solve test-polars.avl --polars wing-stab.polars --mach 0.5 --karman-tsie
 
 The rule holds for attached flow below the critical Mach number; past it
 the tables need data measured at that Mach number. Every command that
-takes `--polars` but `volar stall` takes `--karman-tsien` too, and `volar polars` takes it
-for the side file beside the .avl file.
+takes `--polars` takes `--karman-tsien` too, and `volar polars` and
+`volar stall` take it for the side file beside the .avl file.
 
 `--critical-mach` adds a last column `mcr` to `volar polars`: each row's
 critical Mach number from Korn's equation with simple sweep theory (the

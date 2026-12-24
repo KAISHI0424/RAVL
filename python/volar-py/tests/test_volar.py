@@ -4031,6 +4031,40 @@ def test_stall_reads_flap_tables(tmp_path, monkeypatch):
         volar.solve("wing.avl", polars="wing.polars")
 
 
+def test_stall_from_mach_zero_polars(tmp_path, monkeypatch):
+    """T2734: `Prepared.stall(karman_tsien=True)`: `volar stall
+    --karman-tsien`'s numbers, critical strips and warnings bit for bit."""
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    alphas = [math.radians(2.0 * k) for k in range(8)]
+    options = ["--alpha=0:14:8", "--control=elevator=0", "--polars=stall.polars"]
+    lists = ["critical_mach_strips", "near_critical_strips"]
+    model = volar.load("test.avl")
+    named = []
+    for mach, kappa in [(0.0, None), (0.6, None), (0.6, 0.95)]:
+        setup = model.prepare(mach=mach)
+        args = [f"--mach={mach}", "--karman-tsien"] + ([f"--kappa={kappa}"] if kappa else [])
+        want, err = volar_json("stall", "test.avl", *options, *args)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            got = setup.stall(alphas, polars="stall.polars", karman_tsien=True, kappa=kappa)
+        head = "volar stall: warning: "
+        notes = [w.removeprefix(head) for w in err.splitlines() if w.startswith(head)]
+        assert [str(w.message) for w in caught] == [f"run case 1 of test.avl: {n}" for n in notes]
+        assert got["CL"].tolist() == [p["CL"] for p in want["points"]]
+        assert got["karman_tsien"] is want["karman_tsien"] is True
+        assert [got[k] for k in lists] == [want[k] for k in lists]
+        named.append(got[lists[0]])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            plain = setup.stall(alphas, polars="stall.polars")
+        assert not {"karman_tsien", *lists} & set(plain)
+        assert (plain["CL"].tolist() == got["CL"].tolist()) == (mach == 0.0)
+    assert named[0] == [] and len(named[1]) > len(named[2])
+    with pytest.raises(ValueError, match="kappa needs karman_tsien=True"):
+        setup.stall(alphas, polars="stall.polars", kappa=0.9)
+
+
 def test_stall_without_a_solution_and_refusals(tmp_path, monkeypatch):
     """T2710: an angle no solution is found at keeps its row; what the
     method refuses."""

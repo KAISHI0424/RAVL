@@ -705,8 +705,14 @@ impl Prepared {
     /// starts: `alpha`, `below` (the largest angle found with no strip
     /// stalled), `strip` (from 1) and `message`; None when no state is
     /// solved or stalled. Strips outside a polar table's Reynolds or Mach
-    /// numbers give a UserWarning.
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars))]
+    /// numbers give a UserWarning. `karman_tsien=True` takes polars measured
+    /// at Mach 0 to the setup's Mach number by the Karman-Tsien rule; the
+    /// dict then has `karman_tsien`, and at the largest `CL` the strips (from
+    /// 1) past their Korn critical Mach number, `critical_mach_strips`, and
+    /// near it, `near_critical_strips`, with a UserWarning naming each kind
+    /// (`kappa=` sets the technology factor, 0.87 when left out).
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None))]
+    #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
         py: Python<'py>,
@@ -715,13 +721,17 @@ impl Prepared {
         wrot: [f64; 3],
         delcon: Option<Vec<f64>>,
         polars: std::path::PathBuf,
+        karman_tsien: bool,
+        kappa: Option<f64>,
     ) -> PyResult<Bound<'py, PyDict>> {
+        let args = SideArgs::new(Some(polars.clone()), karman_tsien, kappa, None)?;
         let alphas = alpha.list()?;
         let m = &self.model;
         let point = self.point(0.0, beta, wrot, delcon)?;
         side_opens(&polars)?;
         let polars = read_polars_with_flaps(&polars, &m.case.avl, &m.case.avl_path);
-        let polars = on_mesh(m, polars)?;
+        let mut polars = on_mesh(m, polars)?;
+        polars.span.karman_tsien = args.karman_tsien;
         let reynolds = side_reynolds(m, self.case, &polars)?;
         let name = m.case.avl_path.display();
         let head = format!("run case {} of {name}", self.case);
@@ -740,7 +750,23 @@ impl Prepared {
         if let Some(note) = table.clamp_note() {
             warn(py, format!("{head}: {note}"))?;
         }
-        stall_dict(py, &table)
+        let d = stall_dict(py, &table)?;
+        if args.karman_tsien {
+            use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
+            let t = thickness_ratios(&m.case.avl, &m.case.avl_path)
+                .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
+            let rows = table.criticals_at_clmax(&m.mesh, &t, args.kappa);
+            let mut v = serde_json::json!({"karman_tsien": true});
+            add_lists_json(&mut v, &rows, point.mach);
+            for (key, v) in v.as_object().into_iter().flatten() {
+                d.set_item(key, json_loads(py, v)?)?;
+            }
+            let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
+            for note in critical_notes(&machs, point.mach) {
+                warn(py, format!("{head}: at the largest CL, {note}"))?;
+            }
+        }
+        Ok(d)
     }
 
     /// Solve many states at once, in parallel over the states, each as

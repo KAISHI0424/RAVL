@@ -6,8 +6,10 @@
 use std::fmt::Write as _;
 
 use serde_json::{Value, json};
+use volar_aero::compress::{StripCritical, strip_critical_rows};
 use volar_aero::decamber::{
-    DecamberOptions, StallOnset, StallSweep, StripSection, stall_margins, stall_onset, stall_sweep,
+    DecamberOptions, StallOnset, StallPoint, StallSweep, StripSection, stall_margins, stall_onset,
+    stall_sweep,
 };
 use volar_aero::polar::SpanPolars;
 use volar_aero::side_flaps::SideFlap;
@@ -116,6 +118,23 @@ impl StallTable {
     pub fn failed(&self) -> usize {
         let points = &self.sweep.points;
         points.iter().filter(|p| p.solution.is_err()).count()
+    }
+
+    /// Every strip's critical Mach number at the largest lift (T2734), from
+    /// its lift there, its thickness ratio `t_over_c` and the technology
+    /// factor `kappa`; empty when no state solved.
+    #[must_use]
+    pub fn criticals_at_clmax(
+        &self,
+        mesh: &Mesh,
+        t_over_c: &[f64],
+        kappa: f64,
+    ) -> Vec<StripCritical> {
+        let top = |p: &&StallPoint| p.cl.map(|cl| (cl, p.alpha)) == self.sweep.clmax;
+        let Some(Ok(d)) = self.sweep.points.iter().find(top).map(|p| &p.solution) else {
+            return Vec::new();
+        };
+        strip_critical_rows(mesh, &d.cl, t_over_c, kappa)
     }
 
     /// The table: a row per angle of `alphas` (degrees, as swept) with the

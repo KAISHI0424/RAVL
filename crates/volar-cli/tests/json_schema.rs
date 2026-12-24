@@ -1738,6 +1738,21 @@ fn stall_output() {
     assert!(stall("60", 1)["CLmax"].is_null());
     assert!(stall("0,4", 0)["onset"].is_null());
     assert!(stall("14", 0)["onset"]["below"].is_null());
+    // T2734: the rule's three keys.
+    let mut rule = v.clone();
+    rule["karman_tsien"] = json!(true);
+    rule["critical_mach_strips"] = json!([1, 2]);
+    rule["near_critical_strips"] = json!([]);
+    assert_eq!(check_against(&rule, &s), None);
+    for (key, wrong) in [
+        ("karman_tsien", json!(false)),
+        ("critical_mach_strips", json!([0])),
+        ("near_critical_strips", json!(null)),
+    ] {
+        let mut bad = rule.clone();
+        bad[key] = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+    }
     // Each object needs every one of its keys, and no other.
     let mut checked = 0;
     for at in ["", "/points/0", "/CLmax", "/onset", "/onset/at"] {

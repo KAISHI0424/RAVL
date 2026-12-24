@@ -38,6 +38,13 @@ const KARMAN_TSIEN_HELP: &str = "With --polars: the polar tables were measured a
 /// `--kappa`'s help on the commands with `--karman-tsien` (T1434).
 const KAPPA_HELP: &str = "With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own)";
 
+/// `--karman-tsien`'s help on `volar stall`, which always has polars
+/// (T2734).
+const KARMAN_TSIEN_STALL_HELP: &str = "The polar tables were measured at Mach 0; take them to the case's Mach number with the Karman-Tsien rule (lift and moment at the same angle; VOLAR's own)";
+
+/// `--kappa`'s help on `volar stall` (T2734).
+const KAPPA_STALL_HELP: &str = "With --karman-tsien: the technology factor of the critical Mach check at the largest lift (the warnings and the JSON's strip lists; default 0.87, a conventional section; VOLAR's own)";
+
 /// `--kappa`'s help on `volar solve` and `volar grid`, which also have
 /// `--critical-mach` (T1338, T2678).
 const KAPPA_SOLVE_HELP: &str = "With --karman-tsien or --critical-mach: the technology factor of the critical Mach checks (the warnings, the table and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own)";
@@ -1505,6 +1512,10 @@ pub enum Command {
         /// NAME.polars beside the .avl file
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        #[arg(long = "karman-tsien", help = KARMAN_TSIEN_STALL_HELP)]
+        karman_tsien: bool,
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", help = KAPPA_STALL_HELP)]
+        kappa: Option<f64>,
         /// The angles of attack (degrees) in the order solved: numbers and
         /// ranges FROM:TO:COUNT, comma-separated, such as 0:20:21 or
         /// 0:20:41,20:0:41 for up and back down; start below stall
@@ -2451,7 +2462,8 @@ mod tests {
 
     /// T1436: every subcommand with `--polars` (but `volar check`, which
     /// only checks the side file, and `volar stall`, which uses the polars'
-    /// lift alone, T2712) has `--karman-tsien`, `--wave-drag` and
+    /// lift alone, T2712, and has the other two with its own texts, T2734)
+    /// has `--karman-tsien`, `--wave-drag` and
     /// `--kappa` with the shared help texts (T1433-T1435);
     /// `volar polars` (a sweep of the strips' polars, not a solve's) has its
     /// own texts.
@@ -2477,8 +2489,15 @@ mod tests {
                     if name == "polars" {
                         continue;
                     }
-                    // `volar check --polars` only checks the side file, and
-                    // `volar stall` has no drag to correct.
+                    // `volar stall` has no drag to correct (T2734).
+                    if name == "stall" {
+                        assert_eq!(help(c, "wave-drag"), None);
+                        let own = Some(KARMAN_TSIEN_STALL_HELP);
+                        assert_eq!(help(c, "karman-tsien").as_deref(), own);
+                        assert_eq!(help(c, "kappa").as_deref(), Some(KAPPA_STALL_HELP));
+                        continue;
+                    }
+                    // `volar check --polars` only checks the side file.
                     if help(c, "karman-tsien").is_none() {
                         side_file_only.push(name.to_string());
                         continue;
@@ -2502,7 +2521,7 @@ mod tests {
                         "{name}"
                     );
                 }
-                assert_eq!(side_file_only, ["check", "stall"]);
+                assert_eq!(side_file_only, ["check"]);
                 with.sort();
                 assert_eq!(
                     with,

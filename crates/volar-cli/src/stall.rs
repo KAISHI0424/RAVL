@@ -7,10 +7,12 @@ use std::process::ExitCode;
 
 use serde_json::Value;
 use volar_aero::Prepared;
+use volar_aero::compress::KAPPA_CONVENTIONAL;
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::CaseArg;
+use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
 use volar_cli::modes_json::number;
 use volar_cli::stall_table::stall_table;
 
@@ -33,6 +35,10 @@ pub struct State<'a> {
     /// `--design NAME=VAL` (T2724): design variables (DELDES) set on every
     /// state and in the trim.
     pub designs: &'a [(String, f64)],
+    /// `--karman-tsien` (T2734): the polars were measured at Mach 0.
+    pub karman_tsien: bool,
+    /// `--kappa`: the technology factor of the critical Mach check then.
+    pub kappa: Option<f64>,
 }
 
 /// Runs `volar stall`: the table (or JSON) on stdout or into `output`, the
@@ -115,7 +121,8 @@ fn table(
         run: loaded.run,
     };
     let (file, mesh) = (&case.avl, &loaded.mesh);
-    let polars = volar_cli::strip_polars::read_polars_with_flaps(&side, file, path)?;
+    let mut polars = volar_cli::strip_polars::read_polars_with_flaps(&side, file, path)?;
+    polars.span.karman_tsien = state.karman_tsien;
     let session =
         volar_cli::strip_polars::session(&case, mesh, k, &loaded.run_name, Some(&polars))?;
     if !quiet {
@@ -144,6 +151,13 @@ fn table(
         &radians,
     )
     .map_err(in_case)?;
+    // T2734: the critical Mach numbers at the largest lift.
+    let critical = if state.karman_tsien {
+        let t = thickness_ratios(file, path).map_err(in_case)?;
+        table.criticals_at_clmax(mesh, &t, state.kappa.unwrap_or(KAPPA_CONVENTIONAL))
+    } else {
+        Vec::new()
+    };
     let text = if json {
         let mut v = table.json(mesh, state.alphas);
         v["file"] = Value::String(path.display().to_string());
@@ -157,6 +171,10 @@ fn table(
             .map(|(name, x)| (name.to_string(), number(*x)))
             .collect::<serde_json::Map<_, _>>()
             .into();
+        if state.karman_tsien {
+            v["karman_tsien"] = Value::Bool(true);
+            add_lists_json(&mut v, &critical, point.mach);
+        }
         format!("{v}\n")
     } else {
         table.csv(state.alphas)
@@ -164,6 +182,10 @@ fn table(
     emit(&text, output)?;
     if let Some(note) = table.clamp_note() {
         eprintln!("volar stall: warning: {note}");
+    }
+    let machs: Vec<f64> = critical.iter().map(|r| r.mach).collect();
+    for note in critical_notes(&machs, point.mach) {
+        eprintln!("volar stall: warning: at the largest CL, {note}");
     }
     for line in table.summary(mesh) {
         eprintln!("volar stall: {line}");

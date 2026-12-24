@@ -743,6 +743,9 @@ shortened (`...`):
 | `Mach` | number | The Mach number of every state |
 | `beta` | number | The sideslip of every state |
 | `designs` | object | Every design variable of the model and its value (`--design`, zero otherwise); empty without design variables |
+| `karman_tsien` | boolean | Only with `--karman-tsien` (T2734): `true`; the polar tables, measured at Mach 0, were taken to the case's Mach number with the Karman-Tsien rule |
+| `critical_mach_strips` | array | Only with `--karman-tsien` (T2734): the strips (from 1) past their Korn critical Mach number at the largest `CL`; empty when no state solved |
+| `near_critical_strips` | array | Only with `--karman-tsien` (T2734): the strips within 0.05 below their Korn critical Mach number at the largest `CL` |
 | `points` | array | One object per `--alpha` angle, in the order given |
 | `CLmax` | object or null | The largest `CL` of the solved states and its `alpha`; null when none solved |
 | `onset` | object or null | Where stall starts: `alpha`, the smallest angle found with a stalled strip; `below`, the largest found with none, 0.01 degrees away or less (null when the first solved state is stalled already); `at`, the strip furthest past its polar's largest lift there (`strip` from 1, its `surface`, and `y` of its leading edge); and `message`, null, or why no state nearer than the sweep's own solves (`alpha` is then the sweep's first stalled angle, and `below` null). Null when no strip is stalled at any angle |

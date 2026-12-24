@@ -37,6 +37,26 @@
         "$ref": "#/$defs/number"
       }
     },
+    "karman_tsien": {
+      "description": "Only with --karman-tsien (T2734): true; the polar tables, measured at Mach 0, were taken to the case's Mach number with the Karman-Tsien rule",
+      "const": true
+    },
+    "critical_mach_strips": {
+      "description": "Only with --karman-tsien (T2734): the strips (from 1, increasing) past their Korn critical Mach number at the largest CL; empty when no state solved",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "near_critical_strips": {
+      "description": "Only with --karman-tsien (T2734): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number at the largest CL (drag rise is near)",
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
     "points": {
       "description": "One object per --alpha angle, in the order given",
       "type": "array",

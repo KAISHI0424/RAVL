@@ -519,7 +519,7 @@ class _StallOnset(TypedDict):
     strip: int
     message: Optional[str]
 
-class _Stall(TypedDict):
+class _Stall(_KarmanKeys):
     alpha: _Floats
     CL: _Floats
     CL_lattice: _Floats
@@ -656,6 +656,8 @@ class Prepared:
         delcon: Optional[Sequence[float]] = None,
         *,
         polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
     ) -> _Stall: ...
     @overload
     def trim(

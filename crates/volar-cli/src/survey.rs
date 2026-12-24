@@ -10,12 +10,24 @@ use volar_geom::Vec3;
 
 use crate::modes_json::number;
 
-/// What `volar survey` prints: AVL's listing, `--csv`, or `--json` (T2793).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What `volar survey` prints: AVL's listing, `--csv`, `--json` (T2793) or
+/// `--vtk` (T2803), which needs to know how the points hang together.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SurveyFormat {
     Listing,
     Csv,
     Json,
+    Vtk(Vec<Shape>),
+}
+
+/// How some of the survey's points, one after the other, hang together: on
+/// their own (`--points`), along a line, or as a patch of `n` rows of `m`
+/// points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Points(usize),
+    Line(usize),
+    Patch(usize, usize),
 }
 
 /// The points a `--line` option names: `count` from one point to another,
@@ -167,6 +179,79 @@ pub fn survey_csv(state: &SurveyState, points: &[Vec3], velocities: &[OffBodyVel
         let row: Vec<String> = row.iter().map(ToString::to_string).collect();
         out += &row.join(",");
         out.push('\n');
+    }
+    out
+}
+
+/// The survey as a VTK legacy `PolyData` file for `ParaView` (T2803): the
+/// points with [`survey_csv`]'s numbers as point values (`velocity` as a
+/// vector), a vertex per point of a file, a line per `--line` and the quads
+/// of every `--grid`.
+///
+/// # Panics
+/// If the `shapes` don't have as many points as there are.
+#[must_use]
+pub fn survey_vtk(
+    state: &SurveyState,
+    points: &[Vec3],
+    velocities: &[OffBodyVelocity],
+    shapes: &[Shape],
+) -> String {
+    let num = volar_io::vtk::number;
+    let rows: Vec<[f64; 11]> = points
+        .iter()
+        .zip(velocities)
+        .map(|(p, v)| volar_aero::offbody::survey_row(state.mach, *p, v))
+        .collect();
+    let n = rows.len();
+    let mut cells: [Vec<Vec<usize>>; 3] = Default::default();
+    let mut at = 0;
+    for shape in shapes {
+        match *shape {
+            Shape::Points(k) => {
+                cells[0].extend((at..at + k).map(|i| vec![i]));
+                at += k;
+            }
+            Shape::Line(k) => {
+                cells[1].push((at..at + k).collect());
+                at += k;
+            }
+            Shape::Patch(k, m) => {
+                for i in 1..k {
+                    for j in 1..m {
+                        let (a, b) = (at + (i - 1) * m + j - 1, at + i * m + j - 1);
+                        cells[2].push(vec![a, b, b + 1, a + 1]);
+                    }
+                }
+                at += k * m;
+            }
+        }
+    }
+    assert_eq!(at, n, "the shapes hold every point");
+    let mut out = format!(
+        "# vtk DataFile Version 3.0\nVOLAR flow survey\nASCII\nDATASET POLYDATA\n\
+         POINTS {n} double\n"
+    );
+    let vector = |r: &[f64]| r.iter().map(|x| num(*x)).collect::<Vec<_>>().join(" ") + "\n";
+    out.extend(rows.iter().map(|r| vector(&r[..3])));
+    for (name, cells) in ["VERTICES", "LINES", "POLYGONS"].iter().zip(&cells) {
+        if cells.is_empty() {
+            continue;
+        }
+        let size: usize = cells.iter().map(|c| c.len() + 1).sum();
+        out += &format!("{name} {} {size}\n", cells.len());
+        for c in cells {
+            out += &c.len().to_string();
+            out.extend(c.iter().map(|i| format!(" {i}")));
+            out.push('\n');
+        }
+    }
+    out += &format!("POINT_DATA {n}\nVECTORS velocity double\n");
+    out.extend(rows.iter().map(|r| vector(&r[3..6])));
+    let names = ["speed", "mach", "alpha_deg", "beta_deg", "cp0"];
+    for (k, name) in names.iter().enumerate() {
+        out += &format!("SCALARS {name} double 1\nLOOKUP_TABLE default\n");
+        out.extend(rows.iter().map(|r| vector(&r[6 + k..=6 + k])));
     }
     out
 }

@@ -508,14 +508,7 @@ pub fn oml_vtk(surfaces: &[OmlSurface]) -> String {
         }
     }
     cells.sort_by_key(|c| c.vortex);
-    // VTK's own writer spells a missing number this way.
-    let num = |x: f64| {
-        if x.is_nan() {
-            "nan".to_owned()
-        } else {
-            format!("{:e}", x + 0.0)
-        }
-    };
+    let num = volar_io::vtk::number;
     let names: Vec<String> = surfaces
         .iter()
         .map(|s| {

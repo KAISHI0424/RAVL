@@ -535,14 +535,19 @@ fn run(cli: Cli) -> ExitCode {
             designs,
             csv,
             json,
+            vtk,
             output,
             force,
             quiet,
         } => {
-            let mut at = Vec::new();
+            use volar_cli::survey::{Shape, SurveyFormat};
+            let (mut at, mut shapes) = (Vec::new(), Vec::new());
             for f in &points {
                 match volar_cli::survey::read_points(f) {
-                    Ok(p) => at.extend(p),
+                    Ok(p) => {
+                        shapes.push(Shape::Points(p.len()));
+                        at.extend(p);
+                    }
                     Err(e) => {
                         eprintln!("volar survey: {e}");
                         return ExitCode::FAILURE;
@@ -550,11 +555,14 @@ fn run(cli: Cli) -> ExitCode {
                 }
             }
             at.extend(line.iter().flat_map(volar_cli::survey::Line::points));
+            shapes.extend(line.iter().map(|l| Shape::Line(l.count)));
             at.extend(grid.iter().flat_map(volar_cli::survey::Patch::points));
-            let format = match (csv, json) {
-                (true, _) => volar_cli::survey::SurveyFormat::Csv,
-                (_, true) => volar_cli::survey::SurveyFormat::Json,
-                _ => volar_cli::survey::SurveyFormat::Listing,
+            shapes.extend(grid.iter().map(|g| Shape::Patch(g.counts[0], g.counts[1])));
+            let format = match (csv, json, vtk) {
+                (true, _, _) => SurveyFormat::Csv,
+                (_, true, _) => SurveyFormat::Json,
+                (_, _, true) => SurveyFormat::Vtk(shapes),
+                _ => SurveyFormat::Listing,
             };
             solve::run(
                 &file,

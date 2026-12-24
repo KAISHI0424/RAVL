@@ -451,7 +451,8 @@ Usage: `volar survey [OPTIONS] <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--csv` |  |  | Print the points as CSV with every digit instead of AVL's listing |
 | `--json` |  |  | Print the state, the reference values and the points as one JSON object instead (see docs/cli-json.md) |
-| `-o`, `--output` | `<FILE>` |  | Write the listing (CSV or JSON) to this file instead of stdout; an existing file is refused unless --force |
+| `--vtk` |  |  | Print a VTK file for ParaView instead: the points of each --line joined, those of each --grid as a surface, with the velocity, the Mach number, the flow angles and cp0 |
+| `-o`, `--output` | `<FILE>` |  | Write the listing (CSV, JSON or VTK) to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 

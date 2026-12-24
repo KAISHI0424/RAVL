@@ -2080,7 +2080,7 @@ impl Model<'_> {
         case: usize,
         point: &OperatingPoint,
         points: &[volar_geom::Vec3],
-        format: volar_cli::survey::SurveyFormat,
+        format: &volar_cli::survey::SurveyFormat,
         title: &str,
     ) -> Result<String, Stop> {
         use volar_cli::survey::SurveyFormat;
@@ -2122,6 +2122,7 @@ impl Model<'_> {
         Ok(match format {
             SurveyFormat::Listing => volar_aero::off_body_listing(&state, points, &v),
             SurveyFormat::Csv => volar_cli::survey::survey_csv(&state, points, &v),
+            SurveyFormat::Vtk(shapes) => volar_cli::survey::survey_vtk(&state, points, &v, shapes),
             SurveyFormat::Json => {
                 let head = self.case_json(case, title);
                 let v = volar_cli::survey::survey_json(head, &state, points, &v);
@@ -2725,7 +2726,7 @@ impl Model<'_> {
             return self.grid_csv(case, &point, g);
         }
         if let Some((points, format)) = &self.listings.survey {
-            return self.survey_text(case, &point, points, *format, &run_title);
+            return self.survey_text(case, &point, points, format, &run_title);
         }
         if let Some(format) = self.listings.pressures {
             return self.pressures_text((case, &run_title), &point, &solution.dcp, format);

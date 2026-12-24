@@ -219,12 +219,15 @@ behind the wing, and a plane across the wake:
 ```console
 $ volar survey vanilla.avl --alpha 5 --line=2,0,0.5:6,0,0.5:5
 $ volar survey vanilla.avl --alpha 5 --grid=6,-6,-1:6,6,-1:6,6,2:6,-6,2:25:7 --csv -o wake-plane.csv
+$ volar survey vanilla.avl --alpha 5 --grid=6,-6,-1:6,6,-1:6,6,2:6,-6,2:25:7 --vtk -o wake-plane.vtk
 ```
 
 `--grid` takes the four corners of a patch, in order around it, and the number
 of points along its two sides. `--points FILE` reads x y z from a file, one point
 to a line; the CSV can be read again this way. `--json` gives the points with
-the state and the reference values for a script. The velocity is that of the air
+the state and the reference values for a script, `--vtk` a file for ParaView:
+each patch as a surface, each line joined, the velocity as arrows or colours,
+to lay over the wing of `volar pressures --format vtk`. The velocity is that of the air
 in axes that do not turn with the aircraft, as in AVL: the survey of a rolling
 or pitching run case leaves out the rotation itself.
 

@@ -1167,7 +1167,12 @@ pub enum Command {
         /// JSON object instead (see docs/cli-json.md)
         #[arg(long)]
         json: bool,
-        /// Write the listing (CSV or JSON) to this file instead of stdout; an
+        /// Print a VTK file for ParaView instead: the points of each
+        /// --line joined, those of each --grid as a surface, with the
+        /// velocity, the Mach number, the flow angles and cp0
+        #[arg(long, conflicts_with_all = ["csv", "json"])]
+        vtk: bool,
+        /// Write the listing (CSV, JSON or VTK) to this file instead of stdout; an
         /// existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,

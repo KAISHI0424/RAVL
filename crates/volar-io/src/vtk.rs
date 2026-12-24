@@ -31,6 +31,17 @@ use std::fmt::Write as _;
 /// The most bytes of a VTK legacy title line (the reader keeps 256).
 pub const TITLE_ROOM: usize = 255;
 
+/// A number of a VTK legacy file: Rust's shortest exponent form, `-0` as
+/// `0`, a missing number as VTK's own writer spells it (`nan`).
+#[must_use]
+pub fn number(x: f64) -> String {
+    if x.is_nan() {
+        "nan".to_owned()
+    } else {
+        format!("{:e}", x + 0.0)
+    }
+}
+
 /// The title line for solids named `names`: `VOLAR solids: 0 A, 1 B`, as many
 /// whole entries as fit in [`TITLE_ROOM`] bytes; when some don't fit, the
 /// line ends with `, +K more` for the K left out. `VOLAR solids: none` for no
@@ -133,6 +144,13 @@ mod tests {
              POLYGONS 3 12\n3 0 1 2\n3 1 0 3\n3 2 1 3\n\
              CELL_DATA 3\nSCALARS solid_id int 1\nLOOKUP_TABLE default\n0\n0\n1\n"
         );
+    }
+
+    #[test]
+    fn numbers() {
+        let given = [0.1, -0.0, f64::NAN, -f64::NAN, -2.5e300, 5e-324];
+        let text = ["1e-1", "0e0", "nan", "nan", "-2.5e300", "5e-324"];
+        assert_eq!(given.map(number), text);
     }
 
     #[test]

@@ -421,6 +421,46 @@ impl fmt::Display for MeshError {
 
 impl std::error::Error for MeshError {}
 
+/// Why a model has no wake lag for the rate terms though one of its surfaces
+/// lies behind another (T2761; [`Mesh::no_wake_lag`]): they all share one
+/// component. Its text is the note `volar check` and the editor show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoWakeLag {
+    /// The surfaces' component (`COMPONENT`).
+    pub component: i32,
+    /// How many surfaces share it, images included.
+    pub surfaces: usize,
+    /// The (upstream, downstream) surface names of
+    /// [`Mesh::unlagged_pairs`], each once.
+    pub pairs: Vec<(String, String)>,
+}
+
+impl std::fmt::Display for NoWakeLag {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "all {} surfaces share COMPONENT {}, so --rate-terms finds no wake lag between them; ",
+            self.surfaces, self.component
+        )?;
+        // A `:` or `,` in a name splits the option's text.
+        let plain = |s: &str| !s.is_empty() && !s.contains([':', ',', '"']);
+        if self.pairs.iter().all(|(a, b)| plain(a) && plain(b)) {
+            let list: Vec<String> = self.pairs.iter().map(|(a, b)| format!("{a}:{b}")).collect();
+            let list = list.join(",");
+            let quote = if list.contains(' ') { "\"" } else { "" };
+            write!(f, "add --lag-pairs {quote}{list}{quote}")
+        } else {
+            let behind = |(a, b): &(String, String)| format!("\"{b}\" behind \"{a}\"");
+            let list: Vec<String> = self.pairs.iter().map(behind).collect();
+            write!(
+                f,
+                "give the surfaces behind others a COMPONENT of their own ({})",
+                list.join(", ")
+            )
+        }
+    }
+}
+
 impl Mesh {
     /// The `(upstream, downstream)` surface pairs whose downwash arrives
     /// late (T1337; VOLAR's own, not in AVL): surfaces of different
@@ -507,6 +547,24 @@ impl Mesh {
                     .map(|up| (up.surface, down.surface))
             })
             .collect()
+    }
+
+    /// The model's [`NoWakeLag`], if any: [`Mesh::unlagged_pairs`] by name.
+    #[must_use]
+    pub fn no_wake_lag(&self) -> Option<NoWakeLag> {
+        let name = |s: usize| self.surfaces[s].name.trim_end_matches(' ').to_string();
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        for (up, down) in self.unlagged_pairs() {
+            let pair = (name(up), name(down));
+            if !pairs.contains(&pair) {
+                pairs.push(pair);
+            }
+        }
+        (!pairs.is_empty()).then(|| NoWakeLag {
+            component: self.surfaces[0].component,
+            surfaces: self.surfaces.len(),
+            pairs,
+        })
     }
 
     /// Strips of surface `s`, as indices into [`Mesh::strips`].

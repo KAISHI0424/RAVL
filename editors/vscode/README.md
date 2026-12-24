@@ -40,6 +40,10 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   (`--rate-terms`, for the modes): the ones ahead of it and behind it in
   another `COMPONENT`, and the ones that share its component and so have
   none.
+- A model whose surfaces all share one `COMPONENT`, though one lies behind
+  another, gets a hint (three dots, not a warning) on its first `COMPONENT`
+  number: the rate terms find no wake lag in it, with the `--lag-pairs` to
+  add.
 
 **Mass files:**
 

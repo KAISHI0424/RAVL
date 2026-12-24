@@ -84,6 +84,24 @@ fn keys(d: &[Diagnostic]) -> Vec<Key> {
         .collect()
 }
 
+/// T2763: `volar check`'s note on surfaces of one `COMPONENT`, as a hint on
+/// the line after the first `COMPONENT` that is not a comment.
+fn lag_hint(path: &Path, text: &str, f: &volar_io::avl::AvlFile, latin1: bool) -> Option<Key> {
+    let dir = path.parent().unwrap();
+    let mesh = volar_geom::mesh::Mesh::from_avl(f, dir, latin1).ok()?;
+    let note = mesh.no_wake_lag()?.to_string();
+    let lines: Vec<&str> = text.lines().collect();
+    let k = lines
+        .iter()
+        .position(|l| l.trim().starts_with("COMP") || l.trim().starts_with("INDEX"))
+        .unwrap();
+    let row = (k + 1..lines.len())
+        .find(|&i| !lines[i].trim().is_empty() && !lines[i].starts_with(['#', '!']))
+        .unwrap();
+    let start = lines[row].len() - lines[row].trim_start().len();
+    Some((row as u32, start as u32, DiagnosticSeverity::HINT, note))
+}
+
 fn expected(path: &Path) -> Vec<Key> {
     let bytes = std::fs::read(path).unwrap();
     let text = volar_io::text::decode(&bytes).text.into_owned();
@@ -106,6 +124,12 @@ fn expected(path: &Path) -> Vec<Key> {
                     w.message.clone(),
                 )
             })
+            .chain(lag_hint(
+                path,
+                &text,
+                &f,
+                volar_io::text::decode(&bytes).latin1,
+            ))
             .collect(),
         Err(e) => vec![(
             e.line.saturating_sub(1) as u32,
@@ -144,6 +168,60 @@ fn every_sample_gets_exactly_volar_checks_warnings() {
     assert_eq!(refused, 0);
     assert_eq!(clean + warned, 55);
     assert!(warned > 0);
+}
+
+/// T2763: b737's hint, and that it goes once the stabilizer and the fin have
+/// a `COMPONENT` of their own; none for a wing alone or for plane.
+#[test]
+fn surfaces_of_one_component_get_a_hint() {
+    let path = runs_dir().join("b737.avl");
+    let text = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let d = volar_lsp::diagnostics::avl_diagnostics(&text, Some(&path));
+    let hints: Vec<&Diagnostic> = d
+        .iter()
+        .filter(|d| d.severity == Some(DiagnosticSeverity::HINT))
+        .collect();
+    assert_eq!(hints.len(), 1, "{d:?}");
+    assert_eq!(
+        hints[0].message,
+        "all 11 surfaces share COMPONENT 1, so --rate-terms finds no wake lag between them; \
+         add --lag-pairs Wing:Stab,Wing:Fin"
+    );
+    let row = hints[0].range.start.line as usize;
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[row - 1].starts_with("COMPONENT") && lines[row].trim() == "1");
+    assert_eq!(
+        lines[..row - 1]
+            .iter()
+            .filter(|l| l.starts_with("COMP"))
+            .count(),
+        0
+    );
+    // The fin's own number.
+    let fin = text.find("\nFin").unwrap();
+    let own = text[..fin].to_string() + &text[fin..].replacen("COMPONENT\n1", "COMPONENT\n2", 1);
+    assert_ne!(own, text);
+    for (t, p) in [
+        (own, path),
+        (
+            std::fs::read_to_string(runs_dir().join("plane.avl")).unwrap(),
+            runs_dir().join("plane.avl"),
+        ),
+        (
+            std::fs::read_to_string(runs_dir().join("hershey.avl")).unwrap(),
+            runs_dir().join("hershey.avl"),
+        ),
+    ] {
+        let d = volar_lsp::diagnostics::avl_diagnostics(&t, Some(&p));
+        assert!(
+            d.iter()
+                .all(|d| d.severity != Some(DiagnosticSeverity::HINT)),
+            "{}: {d:?}",
+            p.display()
+        );
+    }
 }
 
 #[test]

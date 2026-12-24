@@ -294,6 +294,9 @@ relative to the mode's largest angle).
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.
 
+**AVL's plots:** `docs/avl-plots.md` in the VOLAR repository lists every plot
+and plot option of AVL, and where it is here.
+
 **Trefftz plane plot:** **VOLAR: Show Trefftz Plane** (or the results panel's
 **Trefftz plane** button) draws AVL's own plot of the run: the span loading
 c cl / Cref, cl, cl normal to the strip and the induced angle `ai`, over y or

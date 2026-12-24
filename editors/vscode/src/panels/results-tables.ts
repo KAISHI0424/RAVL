@@ -62,6 +62,12 @@ export interface Table {
    * table's lowest and highest numbers.
    */
   readonly footer?: readonly string[];
+  /**
+   * T2739: per cell of the footer, the rows its lowest and highest number
+   * stand in (by their index in `rows`), which a click on the cell marks,
+   * and the text a hover on it shows; null where the cell names no spread.
+   */
+  readonly footerRows?: readonly ({ readonly rows: readonly number[]; readonly note: string } | null)[];
   /** T1904: lines the panel shows under the table (the modes table's missing names; T1910: the short period's pair level). */
   readonly caption?: string;
 }
@@ -428,6 +434,34 @@ export function rangeText(values: readonly unknown[], text: (v: number) => strin
 }
 
 /**
+ * T2739: the cases behind a range cell: "low: case 2, high: cases 1 and 4",
+ * and their rows, the lows first. A case counts when its number reads as the
+ * lowest or highest does (`text`, so ties are what the table shows); null
+ * where [`rangeText`] shows no spread.
+ */
+export function rangeCases(
+  solved: readonly { readonly n: number; readonly row: number; readonly value: unknown }[],
+  text: (v: number) => string,
+): { rows: number[]; note: string } | null {
+  const seen = solved.flatMap(({ n, row, value }) =>
+    typeof value === "number" && Number.isFinite(value) ? [{ n, row, value, shown: Number(text(value)) }] : [],
+  );
+  const values = seen.map((s) => s.value);
+  const low = Number(text(Math.min(...values)));
+  const high = Number(text(Math.max(...values)));
+  if (seen.length < 2 || low === high) {
+    return null;
+  }
+  const lows = seen.filter((s) => s.shown === low);
+  const highs = seen.filter((s) => s.shown === high);
+  const cases = (of: typeof seen) => {
+    const n = of.map((s) => String(s.n));
+    return n.length === 1 ? `case ${n[0]}` : `cases ${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
+  };
+  return { rows: [...lows, ...highs].map((s) => s.row), note: `low: ${cases(lows)}, high: ${cases(highs)}` };
+}
+
+/**
  * T1722: one table comparing the run cases of a file after Run All Cases:
  * a row per case (its number and title, then alpha, CL, CD, Cm and e of
  * its answer, 5 decimals), or for a failed case "failed: " and the first
@@ -449,8 +483,8 @@ export function allCasesTables(
   // T1797: a failed case's whole error, shown on hover over its row.
   const notes: (string | null)[] = [];
   // T1734: the solved cases' numbers, for the range row.
-  const solved: unknown[][] = [];
-  const rows = runs.map(({ n, answer }) => {
+  const solved: { n: number; row: number; values: unknown[] }[] = [];
+  const rows = runs.map(({ n, answer }, row) => {
     const c = obj((obj(answer?.result).cases as unknown[] | undefined)?.[0]);
     if (config === "" && typeof c.configuration === "string") {
       config = c.configuration.trim();
@@ -465,12 +499,18 @@ export function allCasesTables(
     const d = obj((obj((answer as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
     const title = typeof c.title === "string" ? c.title.trim() : "";
     const values = quantities.map((q) => quantityOf(c, d, q));
-    solved.push(values);
+    solved.push({ n, row, values });
     return [String(n), title, ...values.map(num)];
   });
   const ranges = quantities.map((_, j) =>
     rangeText(
-      solved.map((v) => v[j]),
+      solved.map((s) => s.values[j]),
+      num,
+    ),
+  );
+  const cases = quantities.map((_, j) =>
+    rangeCases(
+      solved.map(({ n, row, values }) => ({ n, row, value: values[j] })),
       num,
     ),
   );
@@ -493,6 +533,7 @@ export function allCasesTables(
         sortable: true,
         columnsButton: true,
         ...(ranges.some((t) => t !== "") ? { footer: ["range", "", ...ranges] } : {}),
+        ...(cases.some((c) => c !== null) ? { footerRows: [null, null, ...cases] } : {}),
         ...(notes.some((t) => t !== null) ? { notes } : {}),
       },
     ],

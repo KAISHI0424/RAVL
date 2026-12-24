@@ -275,6 +275,13 @@ function draw(r) {
       t.footer.forEach((cell, j) => {
         const td = el("td", cell);
         td.classList.toggle("text", text[j]);
+        // T2739: the cases behind the numbers, marked by a click.
+        const from = Array.isArray(t.footerRows) ? t.footerRows[j] : null;
+        if (from) {
+          td.title = `${from.note} (click to mark them)`;
+          td.classList.add("cases");
+          td.addEventListener("click", () => markRows(table, t.title, from.rows));
+        }
         tr.append(td);
       });
       foot.append(tr);
@@ -812,6 +819,17 @@ function sortTable(table, t, column, descending, report) {
     postOrders();
     vscode.postMessage({ type: "sorted", title: t.title, column: t.columns[column], descending, order });
   }
+}
+
+/** T2739: mark the rows `rows` of `table` (titled `title`) and no other, and report which. */
+function markRows(table, title, rows) {
+  for (const r of document.querySelectorAll("tr.picked")) {
+    r.classList.remove("picked");
+  }
+  for (const i of rows) {
+    table.querySelector(`tr[data-row="${i}"]`)?.classList.add("picked");
+  }
+  vscode.postMessage({ type: "marked", title, rows });
 }
 
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */

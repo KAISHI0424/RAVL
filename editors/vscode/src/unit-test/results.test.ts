@@ -31,6 +31,7 @@ import {
   csvCell,
   csvFileName,
   allCasesSolveJson,
+  rangeCases,
   rangeText,
   extraJsonFiles,
   solveJsonFileName,
@@ -1019,6 +1020,20 @@ test("the All cases table from five answers, one failed, exact", () => {
     }),
   ]);
   assert.match(r.tables[0].footer?.[2] ?? "", /^-?\d+\.\d{5} to \d+\.\d{5}$/);
+  // T2739: the cases behind each range; Cm shows one number and names none.
+  const [a, b] = [r.tables[0].rows[0], r.tables[0].rows[1]];
+  assert.deepStrictEqual(r.tables[0].footerRows, [
+    null,
+    null,
+    ...[2, 3, 4, 5, 6].map((k) =>
+      Number(a[k]) === Number(b[k])
+        ? null
+        : Number(a[k]) < Number(b[k])
+          ? { rows: [0, 4, 1], note: "low: cases 1 and 5, high: case 2" }
+          : { rows: [1, 0, 4], note: "low: case 2, high: cases 1 and 5" },
+    ),
+  ]);
+  assert.strictEqual("footerRows" in allCasesTables([{ n: 1, answer: bd }]).tables[0], false);
   // Without a configuration name (every case failed), and one case.
   assert.strictEqual("footer" in allCasesTables([{ n: 1, answer: failed }]).tables[0], false);
   assert.strictEqual("footer" in allCasesTables([{ n: 1, answer: bd }], "avl", undefined, [2]).tables[0], false);
@@ -1050,6 +1065,26 @@ test("T1734: the range of a column, exact", () => {
     [[-1e-9, 0.25], "-0.00000 to 0.25000"],
   ] as [unknown[], string][]) {
     assert.strictEqual(rangeText(values, text), want, JSON.stringify(values));
+  }
+});
+
+test("T2739: the cases behind a range, exact", () => {
+  const text = (v: number) => avlNumber(v, 5);
+  // Case 4 failed (no value), the rows are not the case numbers.
+  const at = (values: unknown[]) => values.map((value, row) => ({ n: [2, 3, 4, 7][row], row, value }));
+  for (const [values, want] of [
+    [[], null],
+    [[1.5], null],
+    [[1.5, undefined, null, NaN], null],
+    [[2, 2, undefined, 2], null],
+    [[-1e-9, 1e-9], null],
+    [[1, 2], { rows: [0, 1], note: "low: case 2, high: case 3" }],
+    [[2, 1, undefined, 0.5], { rows: [3, 0], note: "low: case 7, high: case 2" }],
+    [[1, 3, undefined, 1.000001], { rows: [0, 3, 1], note: "low: cases 2 and 7, high: case 3" }],
+    [[0, 5, 5, 5], { rows: [0, 1, 2, 3], note: "low: case 2, high: cases 3, 4 and 7" }],
+  ] as [unknown[], unknown][]) {
+    assert.deepStrictEqual(rangeCases(at(values), text), want, JSON.stringify(values));
+    assert.strictEqual(want !== null, rangeText(values, text).includes(" to "), JSON.stringify(values));
   }
 });
 

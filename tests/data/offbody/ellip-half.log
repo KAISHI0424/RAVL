@@ -1,0 +1,481 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ Reading file: ellip.avl  ...
+
+ Configuration: ELLIPTICAL WING                                             
+
+   Building surface: WING                                    
+
+ Mach =    0.0000
+
+    0 Bodies
+    1 Solid surfaces
+   96 Strips
+   96 Vortices
+
+    3 Control variables
+    0 Design parameters
+
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+
+ ---------------------------------------------------------------
+ Trying to read file: ellip.mass  ...
+
+ Mass file  ellip.mass  open error
+ Internal mass defaults used
+
+ ---------------------------------------------------------------
+ Trying to read file: ellip.run  ...
+
+ Run case file  ellip.run  open error
+ Internal run case defaults used
+
+ Initializing run cases...
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Operation of run case 1/1:   -unnamed-                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   0.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap1     ->  flap1       =   0.000         
+  D2  flap2     ->  flap2       =   0.000         
+  D3  flap3     ->  flap3       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>  
+ Operation of run case 1/1:   -unnamed-                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   4.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap1     ->  flap1       =   0.000         
+  D2  flap2     ->  flap2       =   0.000         
+  D3  flap3     ->  flap3       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap1      flap2      flap3      
+   1 -0.000E+00 -0.000E+00  0.000E+00 -0.000E+00  0.000E+00 -0.000E+00 -0.000E+00 -0.000E+00
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: ELLIPTICAL WING                                             
+     # Surfaces =   1
+     # Strips   =  96
+     # Vortices =  96
+ Y Symmetry: Wall plane   at Ysym =    0.0000
+
+  Sref = 0.15708       Cref = 0.78540E-01   Bref =  2.0000    
+  Xref = 0.25000E-01   Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case:  -unnamed-                              
+
+  Alpha =   4.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.02601     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =   0.00000     Cmtot =   0.01934
+  CZtot =  -0.40087     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.40171
+  CDtot =   0.00202
+  CDvis =   0.00000     CDind = 0.0020210
+  CLff  =   0.40185     CDff  = 0.0020115    | Trefftz
+  CYff  =   0.00000         e =    1.0035    | Plane  
+
+   flap1           =   0.00000
+   flap2           =   0.00000
+   flap3           =   0.00000
+
+ ---------------------------------------------------------------
+
+ Operation of run case 1/1:   -unnamed-                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   4.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap1     ->  flap1       =   0.000         
+  D2  flap2     ->  flap2       =   0.000         
+  D3  flap3     ->  flap3       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>  
+   ======================================
+    # off-body points:    0 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>    Mesh points - define 4 points around perimeter
+
+ Enter x,y,z of 1st grid corner point:   s>  
+ Enter x,y,z of 2nd grid corner point:   s>  
+ Enter x,y,z of 3rd grid corner point:   s>  
+ Enter x,y,z of 4th grid corner point:   s>  
+ Enter # of points between pts 1/2 and 3/4:   i>  
+ Enter # of points between pts 2/3 and 4/1:   i>    
+   I        X             Y             Z
+   1     -1.00000       0.00000      -1.00000    
+   2     0.500000       0.00000       0.00000    
+   3      2.00000       0.00000       1.00000    
+   4     -1.00000       1.66667      -1.00000    
+   5     0.500000       1.66667       0.00000    
+   6      2.00000       1.66667       1.00000    
+   7     -1.00000       3.33333      -1.00000    
+   8     0.500000       3.33333       0.00000    
+   9      2.00000       3.33333       1.00000    
+  10     -1.00000       5.00000      -1.00000    
+  11     0.500000       5.00000       0.00000    
+  12      2.00000       5.00000       1.00000    
+
+   ======================================
+    # off-body points:   12 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter first x,y,z point of line:   s>  
+ Enter last x,y,z point of line:   s>  
+ Enter # of points on line:   i>    
+   I        X             Y             Z
+   1     -1.00000       0.00000      -1.00000    
+   2     0.500000       0.00000       0.00000    
+   3      2.00000       0.00000       1.00000    
+   4     -1.00000       1.66667      -1.00000    
+   5     0.500000       1.66667       0.00000    
+   6      2.00000       1.66667       1.00000    
+   7     -1.00000       3.33333      -1.00000    
+   8     0.500000       3.33333       0.00000    
+   9      2.00000       3.33333       1.00000    
+  10     -1.00000       5.00000      -1.00000    
+  11     0.500000       5.00000       0.00000    
+  12      2.00000       5.00000       1.00000    
+  13              NaN           NaN           NaN
+
+   ======================================
+    # off-body points:   13 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter x,y,z point :   s>  
+ Enter x,y,z point :   s>  
+ Enter x,y,z point :   s>  
+ Enter x,y,z point :   s>    
+   I        X             Y             Z
+   1     -1.00000       0.00000      -1.00000    
+   2     0.500000       0.00000       0.00000    
+   3      2.00000       0.00000       1.00000    
+   4     -1.00000       1.66667      -1.00000    
+   5     0.500000       1.66667       0.00000    
+   6      2.00000       1.66667       1.00000    
+   7     -1.00000       3.33333      -1.00000    
+   8     0.500000       3.33333       0.00000    
+   9      2.00000       3.33333       1.00000    
+  10     -1.00000       5.00000      -1.00000    
+  11     0.500000       5.00000       0.00000    
+  12      2.00000       5.00000       1.00000    
+  13              NaN           NaN           NaN
+  14      0.00000       1000.00       0.00000    
+  15     0.100000E+07   2.00000       3.00000    
+  16     0.100000      0.200000      0.300000    
+
+   ======================================
+    # off-body points:   16 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>    
+   I        X             Y             Z
+   1     -1.00000       0.00000      -1.00000    
+   2     0.500000       0.00000       0.00000    
+   3      2.00000       0.00000       1.00000    
+   4     -1.00000       1.66667      -1.00000    
+   5     0.500000       1.66667       0.00000    
+   6      2.00000       1.66667       1.00000    
+   7     -1.00000       3.33333      -1.00000    
+   8     0.500000       3.33333       0.00000    
+   9      2.00000       3.33333       1.00000    
+  10     -1.00000       5.00000      -1.00000    
+  11     0.500000       5.00000       0.00000    
+  12      2.00000       5.00000       1.00000    
+  13              NaN           NaN           NaN
+  14      0.00000       1000.00       0.00000    
+  15     0.100000E+07   2.00000       3.00000    
+  16     0.100000      0.200000      0.300000    
+
+   ======================================
+    # off-body points:   16 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>    Building off-body h.v. AIC matrix...
+  Building off-body source+doublet AIC matrix...
+  Building off-body velocity matrix...
+  Summing off-body velocities...
+
+   ======================================
+    # off-body points:   16 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+Enter filename, or <return> for screen output   s>   ---------------------------------------------------------------
+
+**** AVL Off-Body Flow Survey ****
+     Standard axis orientation,  X fwd, Z down         
+     Sref =  0.1571     Cref =      0.0785 Bref =      2.0000
+     Xref =      0.0250 Yref =      0.0000 Zref =      0.0000
+
+  Alpha =    4.0000     Beta =    0.0000     Minf =    0.0000
+
+   I            X            Y          Z           Vx           Vy           Vz         Vmag         Mach         Alfa         Beta          Cp0
+   1    -1.000000     0.000000    -1.000000     0.996826     0.000000     0.069949     0.999277     0.000000     4.013956     0.000000     0.001445
+   2     0.500000     0.000000     0.000000     0.997564     0.000000     0.055866     0.999127     0.000000     3.205333     0.000000     0.001745
+   3     2.000000     0.000000     1.000000     0.997779     0.000000     0.066621     1.000001     0.000000     3.819926     0.000000    -0.000001
+   4    -1.000000     1.666667    -1.000000     0.997293     0.000206     0.069978     0.999745     0.000000     4.013776     0.011812     0.000510
+   5     0.500000     1.666667     0.000000     0.997564     0.000000     0.071469     1.000121     0.000000     4.097862     0.000000    -0.000242
+   6     2.000000     1.666667     1.000000     0.997686    -0.001309     0.070027     1.000141     0.000000     4.014945    -0.075191    -0.000282
+   7    -1.000000     3.333333    -1.000000     0.997506     0.000071     0.069888     0.999952     0.000000     4.007743     0.004102     0.000097
+   8     0.500000     3.333333     0.000000     0.997564     0.000000     0.070036     1.000020     0.000000     4.015965     0.000000    -0.000039
+   9     2.000000     3.333333     1.000000     0.997605    -0.000216     0.070017     1.000060     0.000000     4.014742    -0.012428    -0.000119
+  10    -1.000000     5.000000    -1.000000     0.997545     0.000027     0.069830     0.999986     0.000000     4.004282     0.001575     0.000027
+  11     0.500000     5.000000     0.000000     0.997564     0.000000     0.069870     1.000008     0.000000     4.006500     0.000000    -0.000016
+  12     2.000000     5.000000     1.000000     0.997580    -0.000060     0.069880     1.000025     0.000000     4.006996    -0.003451    -0.000049
+  13          NaN          NaN          NaN          NaN          NaN          NaN          NaN          NaN          NaN          NaN          NaN
+  14     0.000000  1000.000000     0.000000     0.997564     0.000000     0.069756     1.000000     0.000000     4.000000     0.000000    -0.000000
+  15 ************     2.000000     3.000000     0.997564    -0.000341     0.069594     0.999989     0.000000     3.990690    -0.019558     0.000023
+  16     0.100000     0.200000     0.300000     1.006430    -0.001051     0.063623     1.008440     0.000000     3.617235    -0.059858    -0.016951
+ ---------------------------------------------------------------
+
+   ======================================
+    # off-body points:   16 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Operation of run case 1/1:   -unnamed-                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   4.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap1     ->  flap1       =   0.000         
+  D2  flap2     ->  flap2       =   0.000         
+  D3  flap3     ->  flap3       =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/1)   c>  
+ AVL   c>  Note: The following floating-point exceptions are signalling: IEEE_INVALID_FLAG

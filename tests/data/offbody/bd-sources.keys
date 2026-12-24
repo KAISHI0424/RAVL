@@ -1,0 +1,25 @@
+oper
+x
+ob
+i
+0 0 5
+
+
+m
+x 60
+
+p p 0.05
+x
+fb
+
+ob
+x
+f
+
+
+a a 3
+x
+fb
+
+
+quit

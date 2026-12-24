@@ -9,8 +9,9 @@ use volar_io::fortran_fmt::fortran_g;
 
 use crate::exec::TrimError;
 use crate::listings::Listing;
+use crate::obmenu::survey_menu;
 use crate::operx::{
-    OperSolver, alpha_dot_listing, execute, execute_all, last_listing_as, leave_options,
+    OperSolver, alpha_dot_listing, execute, execute_all, follow, last_listing_as, leave_options,
     set_references, symmetry_lines, with_symmetry,
 };
 use crate::options::{OperOptions, options_menu};
@@ -171,15 +172,16 @@ pub enum OperStop {
 /// context ([`RunFiles`], [`OperOptions`], [`References`],
 /// [`OperSolver`]). Any other unknown command prints "* Option not
 /// recognized" as AVL does.
-pub const NOT_PORTED: [&str; 4] = ["G   ", "T   ", "OB  ", "CPOM"];
+pub const NOT_PORTED: [&str; 3] = ["G   ", "T   ", "CPOM"];
 
 /// OPER's commands this replay handles only with their context:
 /// [`RunFiles`] (`S`, `F`), [`OperOptions`] (`O`), [`References`] (`RE`)
 /// and an [`OperSolver`] (`X`, `XX` and the listings of [`LISTINGS`]);
 /// `W` needs both [`RunFiles`] and an [`OperSolver`]; `DE` an
-/// [`OperSolver`] (which keeps `DELDES`).
-pub const NEEDS_CONTEXT: [&str; 8] = [
-    "S   ", "F   ", "O   ", "RE  ", "X   ", "XX  ", "W   ", "DE  ",
+/// [`OperSolver`] (which keeps `DELDES`), and `OB` too (its files need
+/// [`RunFiles`]).
+pub const NEEDS_CONTEXT: [&str; 9] = [
+    "S   ", "F   ", "O   ", "RE  ", "X   ", "XX  ", "W   ", "DE  ", "OB  ",
 ];
 
 /// OPER's listing commands of the last solution and what they print.
@@ -411,6 +413,7 @@ fn run<'i>(
                 let res = reference_menu(r, cx.tables, *cx.irun, lines, &mut text);
                 if let Some(s) = cx.solver.as_deref_mut() {
                     set_references(s, r);
+                    s.survey.xyz_ref = case_reference(&cx.tables.parval[*cx.irun - 1]);
                 }
                 // X, Y, Z set LSRD false: the solver's bodies' setup is
                 // built again about the new point at the next X (without a
@@ -450,6 +453,7 @@ fn run<'i>(
                     && let Some(s) = cx.solver.as_deref_mut()
                 {
                     s.last = None;
+                    s.survey.reset();
                 }
                 r.map_err(|_| OperStop::InputEnded)?;
             }
@@ -580,6 +584,12 @@ fn run<'i>(
                 let s = cx.solver.as_deref_mut().expect("checked");
                 design_menu(s, &names, &mut rinp, lines, out)?;
             }
+            "OB  " if cx.solver.is_some() => {
+                let s = cx.solver.as_deref_mut().expect("checked");
+                follow(s, cx.tables, cx.references.as_deref());
+                let dir = cx.files.as_deref().map(|f| f.dir.as_path());
+                survey_menu(s, dir, lines, out)?;
+            }
             "M   " => {
                 let mut st = ParmodState {
                     tables: cx.tables,
@@ -684,7 +694,13 @@ pub fn case_command<'i>(
     (out, r)
 }
 
-fn stripped(s: &str) -> &str {
+/// A run case's reference point, `PARVAL(IPXCG..IPZCG)`.
+fn case_reference(parval: &[f64]) -> [f64; 3] {
+    use volar_io::run::tables::Parameter::{XCg, YCg, ZCg};
+    [XCg, YCg, ZCg].map(|p| parval[p as usize])
+}
+
+pub(crate) fn stripped(s: &str) -> &str {
     s.trim_matches(' ')
 }
 
@@ -777,7 +793,7 @@ fn mrftot_note(which: Listing, use_mrf: bool) -> String {
 /// overwrites, any other answer prints "* Data not written"); a new file
 /// is created; a name that cannot be opened prints "* Filename error *".
 // Ported from AVL 3.52 aoper.f: GETFILE
-fn write_listing<'l>(
+pub(crate) fn write_listing<'l>(
     path: &std::path::Path,
     bytes: &[u8],
     note: &str,

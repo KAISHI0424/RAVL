@@ -193,8 +193,11 @@ fn defini_is_volars_defaults() {
         ("LGEO", "a loaded file is a value, not a flag"),
         ("LENC", "a mesh always has its normals"),
         ("LSEN", "the derivatives come with a solution"),
-        ("LOBAIC", "the off-body survey is T1886"),
-        ("NOB", "the off-body survey is T1886"),
+        (
+            "LOBAIC",
+            "Survey::default has no matrices (off_body_menu.rs)",
+        ),
+        ("NOB", "Survey::default has no points (off_body_menu.rs)"),
         ("LVISC", "INPUT sets it again for every file"),
         ("LMWAIT", "plotting"),
         ("MATSYM", "never read in AVL 3.52"),

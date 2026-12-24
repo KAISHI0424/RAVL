@@ -1352,6 +1352,9 @@ pub struct Session {
     /// The solver setup of the last case executed, reused by the next one
     /// at the same Mach number and points (T768).
     kept: KeptSetup,
+    /// The point the bodies' strengths are set about when an off-body
+    /// survey set them again ([`Session::survey_bodies`]).
+    sources_ref: Option<[f64; 3]>,
     /// AVL's operating state between run cases (`ALFA`, `BETA`, `WROT`,
     /// `DELCON`): where the next [`Session::exec`] starts. Zero at
     /// start-up; an empty `delcon` means every deflection is zero.
@@ -1398,6 +1401,20 @@ impl Session {
     pub fn reset_body_setup(&mut self) {
         self.held = None;
         self.kept = KeptSetup::default();
+        self.sources_ref = None;
+    }
+
+    /// What building an off-body survey's matrices does to the session:
+    /// `OBAIC` calls `SRDSET` again, about the reference point `xyz_ref` of
+    /// that moment, and `BDFORC` uses those strengths from then on, while
+    /// the velocities the bodies induce on the vortices keep the setup's
+    /// point until the setup is built again.
+    // Ported from AVL 3.52 obsetup.f: OBAIC (the SRDSET call)
+    pub fn survey_bodies(&mut self, header: &Header, mesh: &Mesh, xyz_ref: [f64; 3]) {
+        self.sources_ref = Some(xyz_ref);
+        if let Some(kept) = self.kept.0.as_mut() {
+            kept.set_sources_about(header, mesh, xyz_ref);
+        }
     }
 
     /// OPER's `RE` menu's `X`, `Y` and `Z` items: move the run case's
@@ -1537,6 +1554,7 @@ impl Session {
             Some((at, r)) if at == mach => r,
             _ => {
                 self.held = Some((mach, xyz_ref));
+                self.sources_ref = None;
                 xyz_ref
             }
         }
@@ -1586,7 +1604,7 @@ impl Session {
                 .0
                 .as_ref()
                 .filter(|k| k.is_for(file, mesh, p.mach, p.xyz_ref, body_ref));
-            let prepared = match kept {
+            let mut prepared = match kept {
                 Some(k) => std::sync::Arc::clone(k),
                 None => std::sync::Arc::new(
                     Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref)
@@ -1594,6 +1612,9 @@ impl Session {
                         .with_force_options(self.forces),
                 ),
             };
+            if let Some(r) = self.sources_ref {
+                prepared.set_sources_about(&file.header, mesh, r);
+            }
             self.kept = KeptSetup(Some(std::sync::Arc::clone(&prepared)));
             newton_loop(
                 file,
@@ -1858,6 +1879,9 @@ pub struct Prepared {
     /// moved setup ([`Prepared::with_moved_fast`]), which has none.
     lu: std::sync::Arc<std::sync::OnceLock<crate::linsolve::Lu>>,
     lines: Vec<crate::body::BodyLine>,
+    /// The point `lines`' strengths are set about: `body_ref`, or an
+    /// off-body survey's ([`Session::survey_bodies`]).
+    lines_ref: [f64; 3],
     trace: Vec<crate::tpforc::TraceStrip>,
     /// What the forces include ([`Prepared::with_force_options`]).
     forces: crate::sfforc::ForceOptions,
@@ -2194,6 +2218,7 @@ impl Prepared {
             aic: std::sync::Arc::new(aic),
             lu: std::sync::Arc::new(lu),
             lines,
+            lines_ref: body_ref,
             trace,
             forces: crate::sfforc::ForceOptions::default(),
         })
@@ -2425,9 +2450,31 @@ impl Prepared {
             aic: self.aic.clone(),
             lu: self.lu.clone(),
             lines,
+            lines_ref: xyz_ref,
             trace: self.trace.clone(),
             forces: self.forces,
         })
+    }
+
+    /// Set the bodies' strengths about `xyz_ref`, everything else kept
+    /// ([`Session::survey_bodies`]); nothing without bodies or when they
+    /// are already.
+    fn set_sources_about(
+        self: &mut std::sync::Arc<Self>,
+        header: &Header,
+        mesh: &Mesh,
+        xyz_ref: [f64; 3],
+    ) {
+        let bits = |v: [f64; 3]| v.map(f64::to_bits);
+        if mesh.bodies.is_empty() || bits(self.lines_ref) == bits(xyz_ref) {
+            return;
+        }
+        let r = Vec3::new(xyz_ref[0], xyz_ref[1], xyz_ref[2]);
+        let iysym = image_planes(header).iysym;
+        let lines = body_lines(mesh, self.beta, r, iysym);
+        let own = std::sync::Arc::make_mut(self);
+        own.lines = lines;
+        own.lines_ref = xyz_ref;
     }
 
     /// Whether this setup serves `point` (its Mach number and reference

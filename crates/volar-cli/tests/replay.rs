@@ -1681,7 +1681,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (132, 106));
+        assert_eq!((sessions.len(), without_avl), (138, 106));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -1690,6 +1690,63 @@ fn every_recorded_session_matches_or_is_known() {
             assert!(f.contains(&n), "{n} matches off glibc");
         }
     }
+}
+
+/// T2791: the files `OB` reads and writes (points, and `OUTOB`'s listings),
+/// byte for byte AVL's.
+#[test]
+fn the_survey_files_are_avls() {
+    let data = workspace_root().join("tests/data/offbody/files");
+    let dir = scratch("survey-files");
+    let read = |p: std::path::PathBuf| String::from_utf8(std::fs::read(p).unwrap()).unwrap();
+    std::fs::copy(data.join("pts.txt"), dir.join("pts.txt")).unwrap();
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(runs_dir().join("vanilla.avl"))
+        .arg(data.join("vanilla-files.keys"))
+        .arg("--check")
+        .arg(data.join("vanilla-files.log"))
+        .args(["--start-up", "--round-off"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    for name in ["new.txt", "out.txt", "two.txt"] {
+        let (ours, avl) = (read(dir.join(name)), read(data.join(name)));
+        if volar_testdata::GLIBC_MATH || name == "new.txt" {
+            assert_eq!(ours, avl, "{name}");
+        } else {
+            assert_eq!(ours.lines().count(), avl.lines().count(), "{name}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2791: running the survey sets the body's strengths about the reference
+/// point of that moment (`OBAIC` calls `SRDSET`): the next `X` has the body
+/// forces AVL recorded, and others without the survey.
+#[test]
+fn a_survey_sets_the_body_strengths_again() {
+    let keys = workspace_root().join("tests/data/offbody/bd-sources.keys");
+    let dir = scratch("survey-sources");
+    let typed = std::fs::read_to_string(&keys).unwrap().replace('\r', "");
+    let survey = "ob\nx\nf\n\n\n";
+    assert_eq!(typed.matches(survey).count(), 1);
+    std::fs::write(dir.join("without.keys"), typed.replace(survey, "")).unwrap();
+    let body = |keys: &Path| -> Vec<String> {
+        let out = replay(&dir, &runs_dir().join("bd.avl"), keys);
+        assert!(out.status.success());
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        text.lines()
+            .filter(|l| l.ends_with("Fuse pod") && l.starts_with("    1 "))
+            .map(|l| l.split_whitespace().nth(6).unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(body(&keys), ["-0.013005", "-0.017219"]);
+    assert_eq!(body(Path::new("without.keys")), ["-0.013005", "-0.017220"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// T2783: what OPER's `O` and `RE` menus were left with reaches MODE's trims,

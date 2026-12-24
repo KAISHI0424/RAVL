@@ -1,0 +1,35 @@
+oper
+a a 5
+x
+ob
+r nofile.txt
+r
+
+r
+pts.txt
+w new.txt
+w
+new.txt
+w pts.txt
+w
+
+r new.txt
+x
+f out.txt
+f out.txt
+a
+f out.txt
+c
+c
+f
+i
+1 2 3
+
+x
+f
+two.txt
+f two.txt
+O
+
+
+quit

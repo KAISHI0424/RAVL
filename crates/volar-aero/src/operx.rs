@@ -10,6 +10,7 @@ use crate::exec::{
     references, store_converged, trim_listing,
 };
 use crate::listings::{Listing, SolvedState};
+use crate::offbody::Survey;
 use crate::options::OperOptions;
 use crate::refmenu::References;
 use volar_geom::mesh::Mesh;
@@ -44,6 +45,8 @@ pub struct OperSolver {
     /// `DELDES`: the design-variable changes OPER's `DE` sets and `X`
     /// solves with (zeroed by `I`).
     pub deldes: Vec<f64>,
+    /// The points and velocities of OPER's `OB` (T2791).
+    pub survey: Survey,
     /// `LNASA_SA` and `LSA_RATES` as OPER's `O` menu left them: MODE's trims
     /// take them (T2783), as they take the menu's symmetry plane, core
     /// sizes, spanwise axis and force options, also without an `X` between.
@@ -77,6 +80,7 @@ impl OperSolver {
             last_setup: None,
             rsys: [0.0; volar_dyn::sysmat::NSYS],
             deldes,
+            survey: Survey::default(),
             axes: AxisOptions::default(),
             rate_terms: false,
             lag_along: false,
@@ -238,6 +242,11 @@ pub fn exec_with_text(
     let r = s
         .session
         .exec(&s.case.avl, &s.mesh, run, &s.deldes, iterations, axes);
+    s.survey.executed(
+        run.mach,
+        run.xyz_ref,
+        matches!(r, Ok(_) | Err(TrimError::NotConverged { .. })),
+    );
     let after = s.session.kept_setup();
     let rebuilt = match (&s.last_setup, &after) {
         (Some(a), Some(b)) if Arc::ptr_eq(a, b) => [false; 3],

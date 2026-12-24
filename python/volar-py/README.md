@@ -113,6 +113,8 @@ modes --polars` does, and the dict says with `clamped`, `re_range`,
 trims the case for level flight at that speed first (in the .mass file's
 units), or `cl=0.6` to that lift coefficient, as `volar modes --velocity`
 and `--cl` do, so a loop over speeds needs no run files;
+`cg_margin=True` (T2820) adds how far aft the CG can move before another mode
+turns unstable, as `volar modes --cg-margin` finds it;
 `cm_zero="elevator"` (T2682; also `roll_zero` and `yaw_zero`, a name or a
 list) trims that control to zero moment too. `rate_terms=True` (T2685) adds
 the alpha-dot and beta-dot terms of the lagged wake (`lag="along"` or

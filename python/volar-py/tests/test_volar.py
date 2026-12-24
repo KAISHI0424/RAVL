@@ -2122,6 +2122,7 @@ def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
         ({"levels": "A,I", "mass_sensitivities": True, "conditions": True},
          ["--levels", "A,I", "--mass-sensitivities", "--conditions"]),
         ({"eispack": True}, ["--order", "eispack"]),
+        ({"cg_margin": True}, ["--cg-margin"]),
     ],
 )
 def test_modes_equal_the_cli(kwargs, flags):
@@ -2138,6 +2139,10 @@ def test_modes_equal_the_cli(kwargs, flags):
         mode_keys = set().union(*(m.keys() for m in got["modes"]))
         assert ("level" in mode_keys) == ("levels" in kwargs), (sample, mode_keys)
         assert ("mass_sensitivities" in mode_keys) == ("mass_sensitivities" in kwargs), (sample, mode_keys)
+        assert ("cg_margin" in got) == ("cg_margin" in kwargs), sample
+    for other in [{"rate_terms": True}, {"approximate": True}]:
+        with pytest.raises(ValueError, match="cg_margin can't go with rate_terms or approximate"):
+            volar.modes(path, case, cg_margin=True, **other)
 
 
 def test_modes_with_section_polars_equal_the_cli(tmp_path):
@@ -2588,7 +2593,8 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    assert req == set(defs["case"]["required"]) and opt == {"matrices"}
+    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin"}
+    assert dicts["_CgMargin"][0] == set(defs["case"]["properties"]["cg_margin"]["required"])
     req, opt, lits = dicts["_SystemMatrices"]
     matrices = defs["case"]["properties"]["matrices"]
     assert req == set(matrices["required"]) == set(matrices["properties"]) and not opt
@@ -2602,12 +2608,13 @@ def test_modes_stubs_follow_the_schema():
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.
             assert set(case) == {"case", "state", "eigenvalues", "modes"}, (sample, set(case))
-    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "matrices": True}]:
+    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "matrices": True, "cg_margin": True}]:
         case = volar.modes(RUNS / "plane.avl", 1, **kwargs)
         fits(case, "_ModesCase")
         assert ("matrices" in case) == bool(kwargs)
         if kwargs:
             fits(case["matrices"], "_SystemMatrices")
+            fits(case["cg_margin"], "_CgMargin")
             assert case["matrices"]["states"] == matrices["properties"]["states"]["const"]
         fits(case["state"], "_ModeState")
         for v in case["eigenvalues"]:

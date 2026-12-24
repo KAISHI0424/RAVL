@@ -278,9 +278,18 @@ class _SystemMatrices(TypedDict):
     a: list[list[float]]
     b: list[list[float]]
 
+class _CgMargin(TypedDict):
+    offset: float
+    offset_cref: float
+    xcg: float
+    frequency: float
+    destabilizing: bool
+
 class _MatricesKey(TypedDict, total=False):
     # Only with matrices=True.
     matrices: _SystemMatrices
+    # Only with cg_margin=True.
+    cg_margin: Optional[_CgMargin]
 
 # The polar keys (`clamped`, ...) are _PolarModesCase's.
 class _ModesCase(_MatricesKey):
@@ -1165,6 +1174,7 @@ def modes(
     lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
     approximate: bool = False,
     matrices: bool = False,
+    cg_margin: bool = False,
 ) -> _ModesCase: ...
 @overload
 def modes(
@@ -1184,6 +1194,7 @@ def modes(
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
     matrices: bool = False,
+    cg_margin: bool = False,
 ) -> _PolarModesCase: ...
 @overload
 def modes(
@@ -1205,6 +1216,7 @@ def modes(
     lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
     approximate: bool = False,
     matrices: bool = False,
+    cg_margin: bool = False,
 ) -> list[_ModesCase]: ...
 @overload
 def modes(
@@ -1224,6 +1236,7 @@ def modes(
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
     matrices: bool = False,
+    cg_margin: bool = False,
 ) -> list[_PolarModesCase]: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...

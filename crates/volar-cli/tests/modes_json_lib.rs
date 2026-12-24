@@ -29,6 +29,7 @@ fn cases_equal_the_cli() {
         conditions: true,
         levels: Some((Category::A, AircraftClass::I)),
         mass_sensitivities: true,
+        cg_margin: true,
     };
     let rg = CaseOptions {
         eispack: true,
@@ -41,7 +42,13 @@ fn cases_equal_the_cli() {
             (plain, &[][..]),
             (
                 all,
-                &["--conditions", "--levels", "A,I", "--mass-sensitivities"][..],
+                &[
+                    "--conditions",
+                    "--levels",
+                    "A,I",
+                    "--mass-sensitivities",
+                    "--cg-margin",
+                ][..],
             ),
             (rg, &["--order", "eispack"][..]),
         ] {

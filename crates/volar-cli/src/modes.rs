@@ -434,6 +434,7 @@ pub fn run(
                                     conditions,
                                     levels,
                                     mass_sensitivities: mass_sens,
+                                    cg_margin,
                                 };
                                 let v = match volar_cli::modes_json::modes_value(
                                     &cs,

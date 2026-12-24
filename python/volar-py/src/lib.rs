@@ -1095,7 +1095,10 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// options do; neither goes with `polars`. `matrices=True` adds the
 /// system's `matrices`, as `volar modes --system FILE --json` gives them:
 /// `states` and `controls` name the rows and columns of the lists `a` and
-/// `b` of `x' = A x + B d` (deflections in degrees).
+/// `b` of `x' = A x + B d` (deflections in degrees). `cg_margin=True` adds
+/// the case's `cg_margin`, how far aft its CG can move before the number of
+/// its unstable modes changes, or None, as `volar modes --cg-margin` finds
+/// it (not with `rate_terms` or `approximate`).
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
@@ -1103,7 +1106,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// or has no modes (the message `volar modes` prints).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1125,6 +1128,7 @@ fn modes<'py>(
     lag_pairs: Option<Vec<(String, String)>>,
     approximate: bool,
     matrices: bool,
+    cg_margin: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::dynamics::LagModel;
     let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
@@ -1136,6 +1140,9 @@ fn modes<'py>(
     }
     if polars.is_some() && (rate_terms || approximate) {
         return refuse("polars can't go with rate_terms or approximate");
+    }
+    if cg_margin && (rate_terms || approximate) {
+        return refuse("cg_margin can't go with rate_terms or approximate");
     }
     let args = SideArgs::new(polars, karman_tsien, kappa, None)?;
     let lag = match (lag, lag_pairs) {
@@ -1182,6 +1189,7 @@ fn modes<'py>(
         conditions,
         levels,
         mass_sensitivities,
+        cg_margin,
     };
     // Without a case, every case of the run file, as a list.
     let (wanted, one) = match case {

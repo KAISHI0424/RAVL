@@ -248,6 +248,9 @@ pub struct CaseOptions {
     /// `--mass-sensitivities` (T1906): each mode's eigenvalue change per
     /// unit of each mass property.
     pub mass_sensitivities: bool,
+    /// `--cg-margin` (T2817, T2820): the case's `cg_margin`, which
+    /// [`case_json`] adds and [`modes_value`] does not.
+    pub cg_margin: bool,
 }
 
 /// `volar modes --cg-margin` (T2817): how far aft a case's CG can move
@@ -401,7 +404,7 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
         .iter()
         .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
         .collect();
-    Ok(serde_json::json!({
+    let mut out = serde_json::json!({
         "case": cs.case,
         "state": {
             "alpha": number(cs.alpha),
@@ -411,7 +414,11 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
         },
         "eigenvalues": eig,
         "modes": modes,
-    }))
+    });
+    if o.cg_margin {
+        out["cg_margin"] = cg_margin_json(cs, cg_margin(cs)?);
+    }
+    Ok(out)
 }
 
 /// What `volar COMMAND` needs a run file for, as its message about one that

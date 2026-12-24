@@ -445,7 +445,8 @@ or a file with x y z on each line (`volar survey` takes the same).
   the same targets when the shown run is trimmed) and shows each number's
   difference from it. A line under the heading says while the other case is
   being solved, or why it gave nothing to compare with; Clear differences
-  removes both.
+  removes both. A mode compares with the same mode, wherever it stands in the
+  table, and one whose name changed says which it was.
 
 **Run All Cases:**
 

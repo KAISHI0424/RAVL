@@ -63,6 +63,8 @@ import {
   tableText,
   withDifferences,
   type Results,
+  sameModes,
+  withDifferenceColumns,
 } from "../panels/results-tables";
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
@@ -1822,6 +1824,71 @@ test("odd shear answers", () => {
   const whole = tablesOf(surface([at(0, 1), at(-0.5, -2), at(-1, 1)])).find((x) => x.title === SHEAR_TABLE);
   assert.deepStrictEqual(whole?.rows[0], ["W: shear", "-2.0000000", "-0.5000"]);
   assert.ok(!whole.caption?.includes("No chart"));
+});
+
+// T2896: bd's modes with the CG at 3.4 and, further aft, at 5.0 (crates/volar-lsp/tests/run/bd-modes-aft.json).
+test("a mode compares with the same mode, wherever it stands", () => {
+  type Modes = { modes: { cases: { modes: Record<string, unknown>[] }[] } };
+  const own = load("bd-modes") as unknown as Modes;
+  const shapes = load("bd-mode-shapes") as unknown as Modes;
+  own.modes.cases[0].modes.forEach((m, i) => (m.vector = shapes.modes.cases[0].modes[i].vector));
+  const results = (m: Modes) => resultTables({ ...load("bd"), ...(m as unknown as object) } as RunAnswer, 1);
+  const before = results(own);
+  const now = results(load("bd-modes-aft") as unknown as Modes);
+  const table = (r: Results, title: string) => {
+    const t = r.tables.find((x) => x.title === title);
+    assert.ok(t, title);
+    return t;
+  };
+  const rows = [table(now, MODES_TABLE).rows, table(before, MODES_TABLE).rows];
+  assert.deepStrictEqual(
+    rows.map((r) => r.map((x) => x[0])),
+    [
+      ["roll", "short period", "short period", "Dutch roll", "Dutch roll", "phugoid", "spiral", "phugoid"],
+      ["roll", "short period", "short period", "Dutch roll", "Dutch roll", "spiral", "phugoid", "phugoid"],
+    ],
+  );
+  // The short period and the phugoid are real roots now; the spiral stands after a phugoid.
+  // (The phugoid's old pair is as far from one root as from the other: the nearer root, 0.06, takes the first.)
+  assert.deepStrictEqual(sameModes(rows[0], rows[1]), [0, 1, 2, 3, 4, 7, 5, 6]);
+  const r = withDifferences(now, before);
+  const diffs = table(r, MODES_TABLE).diffs;
+  assert.ok(diffs);
+  assert.ok(diffs.every((d) => d[0] === ""), "every name is one it had"); // prettier-ignore
+  const spiral = [rows[0][6], rows[1][5]].map((x) => Number(x[1]));
+  assert.strictEqual(Number(diffs[6][1]), Number((spiral[0] - spiral[1]).toFixed(5)));
+  // Its shape's table too, by its new number, from its own before: nothing that isn't small.
+  const shape = table(r, "Mode 7 shape: spiral");
+  const old = table(before, "Mode 6 shape: spiral");
+  shape.rows.forEach((x, i) => {
+    assert.strictEqual(shape.diffs?.[i][1], cellDifference(x[1], old.rows[i][1]), x[0]);
+  });
+  assert.ok(shape.diffs?.some((d) => d[1] !== ""));
+  // Without a table of that mode before, no differences.
+  const bare = { ...before, tables: before.tables.filter((t) => !t.title.startsWith("Mode ")) };
+  const alone = table(withDifferences(now, bare), "Mode 7 shape: spiral");
+  assert.ok(alone.diffs?.flat().every((d) => d === ""));
+});
+
+test("a mode whose name changed says the one it had", () => {
+  const modes = (rows: string[][]): Results => ({
+    heading: "h",
+    tables: [{ title: MODES_TABLE, columns: ["mode", "real", "imag"], rows }],
+    error: null,
+    stale: false,
+  });
+  // Two phugoids of the three before, by the nearest eigenvalues; the third is the short period now.
+  const before = modes([["phugoid", "-9.0", "0.0"], ["phugoid", "-1.0", "2.0"], ["phugoid", "-1.0", "-2.0"], ["spiral", "0.1", "0.0"]]); // prettier-ignore
+  const now = modes([["phugoid", "-1.5", "-2.0"], ["phugoid", "-1.5", "2.0"], ["short period", "-8.0", "0.0"]]); // prettier-ignore
+  const r = withDifferences(now, before);
+  assert.deepStrictEqual(r.tables[0].diffs, [["", "-0.5", ""], ["", "-0.5", ""], ["was phugoid", "+1.0", ""]]); // prettier-ignore
+  // The exports have it in a column of its own.
+  const cols = withDifferenceColumns(r.tables[0]);
+  assert.deepStrictEqual(cols.columns, ["mode", "mode change", "real", "real change", "imag"]);
+  assert.deepStrictEqual(cols.rows[2], ["short period", "was phugoid", "-8.0", "+1.0", "0.0"]);
+  // More modes than before: the one left over has nothing to compare with.
+  assert.deepStrictEqual(sameModes([["roll", "-1", "0"], ["roll", "-2", "0"]], [["roll", "-2", "0"]]), [undefined, 0]); // prettier-ignore
+  assert.deepStrictEqual(sameModes([], [["roll", "-2", "0"]]), []);
 });
 
 // T2895: a mode's two conjugate eigenvalues have one name: each compares with its own.

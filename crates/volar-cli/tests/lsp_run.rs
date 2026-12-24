@@ -539,6 +539,66 @@ fn modes_are_volar_modes_json_and_the_panel_fixture() {
     }
 }
 
+/// T2896: bd case 1 with its CG moved aft (X_cg 5.0 in place of 3.4), where
+/// the short period is two real roots and the modes' order differs: `volar
+/// modes --json` is the results panel's fixture
+/// crates/volar-lsp/tests/run/bd-modes-aft.json (eigenvectors phase-fixed as
+/// above; bit for bit with glibc's math, 1e-12 of the peak off it). Set
+/// `VOLAR_UPDATE_SNAPSHOTS=1` to rewrite it.
+#[test]
+fn modes_at_an_aft_cg_are_the_panel_fixture() {
+    let dir = std::env::temp_dir().join(format!("volar-aft-cg-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in std::fs::read_dir(runs_dir()).unwrap() {
+        let f = f.unwrap().path();
+        if f.is_file() {
+            std::fs::copy(&f, dir.join(f.file_name().unwrap())).unwrap();
+        }
+    }
+    let run = dir.join("bd.run");
+    let text = std::fs::read_to_string(&run).unwrap();
+    assert!(text.contains("X_cg      =   3.40000"), "bd.run's own CG");
+    std::fs::write(
+        &run,
+        text.replacen("X_cg      =   3.40000", "X_cg      =   5.00000", 1),
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+        .arg("modes")
+        .arg(dir.join("bd.avl"))
+        .args(["--case", "1", "--json", "--quiet"])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let mut modes = want["cases"][0]["modes"].as_array().unwrap().clone();
+    for m in &mut modes {
+        m["vector"] = phase_fixed(&m["vector"]);
+    }
+    let short: Vec<&Value> = modes
+        .iter()
+        .filter(|m| m["name"] == "short_period")
+        .collect();
+    assert_eq!(short.len(), 2);
+    assert!(short.iter().all(|m| m["im"] == 0.0), "two real roots");
+    let got = json!({"modes": {"cases": [{"case": 1, "modes": modes}]}});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/bd-modes-aft.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(got, fixture),
+        Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "bd modes, aft CG"),
+    }
+}
+
 /// T1630: `volar/run` with `"trimCl": X` is `volar trim FILE --case N --json
 /// --quiet --cl X` (CL reaches X), and its derivatives are `volar derivs` at
 /// the trimmed alpha and deflections.

@@ -1129,7 +1129,8 @@ export function withDifferenceColumns(t: Table): Table {
   if (!Array.isArray(diffs)) {
     return t;
   }
-  const has = t.columns.map((_, j) => j > 0 && diffs.some((r) => (r[j] ?? "") !== ""));
+  // T2896: a mode's first cell can hold one too: the name it had before.
+  const has = t.columns.map((_, j) => diffs.some((r) => (r[j] ?? "") !== ""));
   if (!has.some(Boolean)) {
     return t;
   }
@@ -1353,25 +1354,65 @@ export function cellDifference(now: string, before: string, mode: DifferenceMode
 }
 
 /**
+ * T2896: the row of `before` that is the same mode as each row of `now`
+ * (rows of the modes table: name, real, imaginary), undefined for none. A
+ * mode keeps its name's; of several with one name the nearest eigenvalues
+ * go together, and so do the modes left over, whose name changed.
+ */
+export function sameModes(
+  now: readonly (readonly string[])[],
+  before: readonly (readonly string[])[],
+): (number | undefined)[] {
+  const same: (number | undefined)[] = now.map(() => undefined);
+  const free = new Set(before.keys());
+  const near = now.flatMap((r, i) =>
+    before.map((o, k) => ({ i, k, named: r[0] === o[0], far: Math.hypot(+r[1] - +o[1], +r[2] - +o[2]) })),
+  );
+  // Those of one name first; a sort keeps the order of equals.
+  near.sort((a, b) => Number(b.named) - Number(a.named) || a.far - b.far);
+  for (const { i, k } of near) {
+    if (same[i] === undefined && free.delete(k)) {
+      same[i] = k;
+    }
+  }
+  return same;
+}
+
+/**
  * T1621: `now` with each table's differences from the table of the same
  * title in `before`, cells matched by row name (first cell) and column
  * heading; a table, row or column that `before` lacks gets blank ones.
- * T2895: rows of one name (a mode's two conjugate eigenvalues) match in order.
+ * T2895: rows of one name match in order; T2896: a mode's by {@link sameModes}, and its shape's table with it.
  */
 export function withDifferences(now: Results, before: Results, mode: DifferenceMode = "absolute"): Results {
+  const modesOf = (r: Results) => r.tables.find((t) => t.title === MODES_TABLE)?.rows ?? [];
+  const [modes, oldModes] = [modesOf(now), modesOf(before)];
+  const same = sameModes(modes, oldModes);
+  // The shape's table of each mode now, by its title, has the number of its mode before.
+  const shapes = new Map(modes.map((r, i) => [modeShapeTitle(i, r[0]), same[i]]));
+  const cells = (t: Table, r: readonly string[], old: Table | undefined, o: readonly string[] | undefined) =>
+    r.map((cell, j) => {
+      const at = old?.columns.indexOf(t.columns[j]) ?? -1;
+      return j === 0 || o === undefined || at < 1 ? "" : cellDifference(cell, o[at] ?? "", mode);
+    });
   const tables = now.tables.map((t) => {
-    const old = before.tables.find((x) => x.title === t.title);
+    if (t.title === MODES_TABLE) {
+      const old = before.tables.find((x) => x.title === t.title);
+      const diffs = t.rows.map((r, i) => {
+        const o = oldModes[same[i] ?? -1];
+        const d = cells(t, r, old, o);
+        return o === undefined || o[0] === r[0] ? d : [`was ${o[0]}`, ...d.slice(1)];
+      });
+      return { ...t, diffs };
+    }
+    const k = shapes.get(t.title);
+    const title = shapes.has(t.title) ? (k === undefined ? undefined : modeShapeTitle(k, oldModes[k][0])) : t.title;
+    const old = before.tables.find((x) => x.title === title);
     const rowsOf = new Map<string, (readonly string[])[]>();
     for (const r of old?.rows ?? []) {
       rowsOf.set(r[0], [...(rowsOf.get(r[0]) ?? []), r]);
     }
-    const colOf = t.columns.map((c) => old?.columns.indexOf(c) ?? -1);
-    const diffs = t.rows.map((r) => {
-      const o = rowsOf.get(r[0])?.shift();
-      return r.map((cell, j) =>
-        j === 0 || o === undefined || colOf[j] < 1 ? "" : cellDifference(cell, o[colOf[j]] ?? "", mode),
-      );
-    });
+    const diffs = t.rows.map((r) => cells(t, r, old, rowsOf.get(r[0])?.shift()));
     return { ...t, diffs };
   });
   return { ...now, tables, compared: true };

@@ -38,7 +38,8 @@ use crate::strips::{
     self, PanelNodes, StripControl, StripControls, StripPolar, Vortex, avl_surfaces,
     image_controls, image_strips, image_thickness_nodes, image_vortices, outline_slots,
     surface_area, surface_camber_slopes, surface_controls, surface_design_gradients,
-    surface_strip_polars, surface_strips, surface_thickness_nodes, surface_vortices,
+    surface_span_nodes, surface_strip_polars, surface_strips, surface_thickness_nodes,
+    surface_vortices,
 };
 
 /// Why a mesh could not be built: AVL stops on these files too.
@@ -55,6 +56,7 @@ impl std::error::Error for AssembleError {}
 
 /// One surface's strips, vortices and camber slopes, in AVL's order.
 struct SurfaceParts {
+    section_edges: Vec<usize>,
     strips: Vec<strips::Strip>,
     vortices: Vec<Vec<strips::Vortex>>,
     slopes: Vec<Vec<[f64; 2]>>,
@@ -132,6 +134,8 @@ impl Mesh {
                 let prev = parts.take().expect("an image follows its surface");
                 let y = s.y_duplicate.expect("an image has YDUPLICATE");
                 SurfaceParts {
+                    // SDUPL copies ICNTSEC.
+                    section_edges: prev.section_edges,
                     strips: image_strips(&prev.strips, y),
                     vortices: image_vortices(&prev.vortices, y),
                     slopes: prev.slopes,
@@ -148,6 +152,8 @@ impl Mesh {
                 let shapes = &all_shapes[avl.surface];
                 let strips = surface_strips(s).map_err(stop)?;
                 SurfaceParts {
+                    // MAKESURF stores IPTLOC in ICNTSEC.
+                    section_edges: surface_span_nodes(s).map_err(stop)?.section_edge,
                     area: surface_area(&strips),
                     vortices: surface_vortices(s).map_err(stop)?,
                     slopes: surface_camber_slopes(s, shapes).map_err(stop)?,
@@ -191,6 +197,7 @@ impl Mesh {
                 sees_freestream: avl.albe,
                 in_total_loads: avl.load,
                 full_airfoil_range: s.full_range,
+                section_edges: p.section_edges.clone(),
                 area: p.area.0,
                 mean_chord: p.area.1,
             });

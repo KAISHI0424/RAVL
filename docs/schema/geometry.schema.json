@@ -64,6 +64,13 @@
               "full_airfoil_range": {
                 "type": "boolean"
               },
+              "section_edges": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
               "area": {
                 "$ref": "#/$defs/float"
               },

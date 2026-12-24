@@ -48,6 +48,12 @@ pub struct Surface {
     /// True if the surface was built from the full airfoil x range
     /// (`LRANGE(N)`).
     pub full_airfoil_range: bool,
+    /// The strip edge each `SECTION` sits on, counted from 0 at the first
+    /// section (`ICNTSEC`, minus 1): edge `k` is strip `k`'s first edge and
+    /// strip `k - 1`'s second one. An interval without strips puts two
+    /// sections on one edge; an image has its parent's.
+    #[cfg_attr(feature = "json", serde(default))]
+    pub section_edges: Vec<usize>,
     /// Surface area (`SSURF(N)`).
     pub area: f64,
     /// Average chord (`CAVESURF(N)`).
@@ -821,6 +827,7 @@ mod tests {
             sees_freestream: true,
             in_total_loads: true,
             full_airfoil_range: true,
+            section_edges: vec![0, n_span],
             area: 1.0,
             mean_chord: 1.0,
         }

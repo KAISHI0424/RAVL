@@ -1,0 +1,28 @@
+Part of an airfoil
+0.0
+0 0 0.0
+2.0 1.0 2.0
+0.25 0.0 0.0
+0.0
+SURFACE
+Whole
+4 1.0 3 0.0
+SECTION
+0.0 -1.0 0.0 1.0 0.0
+NACA
+0012
+SECTION
+0.0 0.0 0.0 1.0 0.0
+NACA
+0012
+SURFACE
+Flap only
+4 1.0 3 0.0
+SECTION
+1.0 -1.0 0.0 0.3 0.0
+NACA 0.7 1.0
+0012
+SECTION
+1.0 0.0 0.0 0.3 0.0
+NACA 0.7 1.0
+0012

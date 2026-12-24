@@ -55,6 +55,23 @@ case's Mach number passes and `near` beside those within 0.05 below. The
 equation and its technology factor (`--kappa`) are in
 [polars.md](polars.md#critical-mach-number-per-strip-volar_aerocompress).
 
+## Surfaces without vortices
+
+AVL accepts a surface with `Nchordwise` 0: its strips carry no vortex and no
+load. The listings equal AVL's (`tests/data/empty-strips/`, T1312, T2777)
+except where AVL reads a vortex the strip doesn't have:
+
+- `VM`'s `2Ymin` and `2Ymax` and `CN`'s midpoints: AVL prints zero or another
+  surface's vortex, VOLAR the edges and the middle of the strips' leading
+  edges.
+- `ai` of the strips when no vortex comes before them: AVL prints `NaN`,
+  VOLAR the downwash at the first vortex after them.
+
+`volar check` notes a model whose surfaces have no vortex at all. The far
+field (`CDff`, `e`) is `NaN` there, as in AVL. AVL's MODE menu stops with a
+segmentation fault on such a model; `volar modes`, `volar locus` and `volar
+response` say in one line why there are no modes.
+
 ## What the tests check
 
 - **AVL's numbers through each writer.** The numbers of AVL's MRF file, read back at full precision, go through VOLAR's text and MRF writers, and the result must be AVL's files byte for byte.

@@ -797,7 +797,11 @@ pub fn strips_derivs(
     alpha: f64,
 ) -> Vec<Derivs<StripDeriv>> {
     assert_eq!(forces.len(), mesh.vortices.len(), "one force per vortex");
-    let counts = variables(forces);
+    let counts = match forces {
+        // Nothing to count without any vortex (T2777).
+        [] => (mesh.n_controls, mesh.n_designs),
+        _ => variables(forces),
+    };
     mesh.strips
         .iter()
         .map(|s| {

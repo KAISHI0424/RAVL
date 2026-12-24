@@ -232,3 +232,24 @@ fn control_on_an_empty_tail() {
         },
     );
 }
+
+/// T2777: the tail alone, a model without a single vortex. AVL still prints
+/// every listing, with a control's zero rows and NaN in the far field.
+#[test]
+fn no_vortices_at_all() {
+    let folder = workspace_root().join("tests/data/empty-strips");
+    let same = ["ft", "st", "fs", "fn", "sb", "hm"];
+    replay(
+        "all-empty",
+        &folder,
+        "all-empty",
+        &same,
+        |mesh, bref, ours| {
+            assert_eq!((mesh.strips.len(), mesh.vortices.len()), (4, 0));
+            assert_eq!(mesh.n_controls, 1);
+            assert!(ours("st").contains("CLd01 =   0.000000"));
+            assert!(ours("ft").contains("CLff  =   0.00000     CDff  =       NaN"));
+            compare_shear(mesh, bref, "all-empty", &ours("vm"), 1, [0.0; 2]);
+        },
+    );
+}

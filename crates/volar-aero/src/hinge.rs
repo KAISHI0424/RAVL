@@ -44,7 +44,7 @@ fn dot(a: Vec3, b: Vec3) -> f64 {
 pub fn hinge_moments(mesh: &Mesh, forces: &[VortexForce], refs: References) -> Vec<HingeMoment> {
     assert_eq!(forces.len(), mesh.vortices.len(), "one force per vortex");
     let nc = mesh.n_controls;
-    let nd = forces.first().map_or(0, |f| f.force_g.len());
+    let nd = forces.first().map_or(mesh.n_designs, |f| f.force_g.len());
     let mut out = vec![
         HingeMoment {
             value: 0.0,

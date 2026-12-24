@@ -20,8 +20,14 @@ then a tail with `Nchordwise` 0 and a control on it, 5 degrees deflected
 for its strips' `ai` and the control's Trefftz derivatives, so only this
 order is kept.
 
+`all-empty` (T2777) is the tail alone, a model without any vortex
+(`FT`, `ST`, `FS`, `FN`, `SB`, `HM` and `VM`). AVL prints NaN for its far field
+and strips; its MODE menu's `N` stops with a segmentation fault there, so
+nothing of it is recorded.
+
 `VM` (`2Ymin`, `2Ymax`) and `CN` read an empty strip's first vortex, an
 entry of AVL's table that no vortex of the strip set: past the table's end
-in `zero-chord` (the wing fills all 5000), zero in `tail-last`. VOLAR uses
+in `zero-chord` (the wing fills all 5000), zero in `tail-last` and
+`all-empty`. VOLAR uses
 the strip's leading edge there. `crates/volar-aero/tests/empty_strips_listings.rs`
-replays both sessions.
+replays the sessions.

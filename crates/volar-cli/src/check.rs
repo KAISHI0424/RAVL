@@ -101,6 +101,12 @@ pub fn building_lines(file: &AvlFile, latin1: bool) -> Vec<u8> {
     out
 }
 
+/// True for a file with surfaces but without a single vortex element.
+fn no_vortices(file: &AvlFile) -> bool {
+    !file.surfaces.is_empty()
+        && volar_geom::input::LoadSummary::of(file).is_ok_and(|s| s.vortices == 0)
+}
+
 /// `file`'s [`NoWakeLag`] (T2761), if any.
 pub fn lag_note(file: &AvlFile, dir: &Path, latin1: bool) -> Option<NoWakeLag> {
     volar_geom::mesh::Mesh::from_avl(file, dir, latin1)
@@ -547,8 +553,16 @@ pub fn run(
             // T818: reference values AVL changes or keeps silently.
             let (refs_text, refs_error) = reference_lines(&name, &bytes, &file);
             print!("{refs_text}");
-            // T2761: surfaces the rate terms can't lag.
-            if let Some(note) = lag_note(&file, dir, latin1) {
+            // T2777: surfaces, but no vortex on any of them; T2761: surfaces
+            // the rate terms can't lag.
+            let empty = no_vortices(&file).then(|| {
+                format!(
+                    "{}: the surfaces carry no load and the far field is NaN, as in AVL",
+                    volar_cli::dynamics::NO_VORTICES
+                )
+            });
+            let lag = lag_note(&file, dir, latin1).map(|n| n.to_string());
+            for note in empty.into_iter().chain(lag) {
                 use std::io::Write;
                 let text = file_text(&format!("{name}: note: {note}\n"), latin1);
                 let mut out = std::io::stdout().lock();

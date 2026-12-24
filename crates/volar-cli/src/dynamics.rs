@@ -132,6 +132,19 @@ fn case_inputs(
     (parval, inputs)
 }
 
+/// Refuses a model whose surfaces have strips but no vortex element at all
+/// (every `Nchordwise` 0): its trimmed state is NaN in AVL too, whose MODE
+/// stops with a segmentation fault there (T2777). Bodies alone are fine.
+fn refuse_empty(mesh: &volar_geom::mesh::Mesh) -> Result<(), String> {
+    if mesh.vortices.is_empty() && !mesh.strips.is_empty() {
+        return Err(format!("{NO_VORTICES}, so there are no modes"));
+    }
+    Ok(())
+}
+
+/// What a model without vortex elements is called (T2777).
+pub const NO_VORTICES: &str = "no surface has vortex elements (Nchordwise is 0)";
+
 /// `volar modes --polars` (T1116): the systems of the run cases in
 /// `wanted` (from 1), each trimmed with the section polars `polars` from a
 /// fresh session, as `volar trim --polars` trims it (the side file's
@@ -155,6 +168,7 @@ pub fn polar_systems(
     let RunFile::Read { tables, .. } = run else {
         return Err(format!("{run_name}: can't be read"));
     };
+    refuse_empty(mesh)?;
     let app = apparent_mass(mesh, l.unitl);
     let deldes = vec![0.0; mesh.n_designs];
     let n = mesh.n_controls;
@@ -438,6 +452,7 @@ pub fn session_systems_model(
         return Err(format!("{run_name}: can't be read"));
     };
     let n = tables.nrun;
+    refuse_empty(mesh)?;
     let app = apparent_mass(mesh, l.unitl);
     let deldes = vec![0.0; mesh.n_designs];
     let axes = AxisOptions::default();

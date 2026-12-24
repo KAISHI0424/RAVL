@@ -1,0 +1,21 @@
+
+ Shear/q and Bending Moment/q vs Y
+  Configuration: T                                                           
+  Mach  =    0.000
+  alpha =    4.000    CLtot =    0.000
+  beta  =    0.000
+
+  Sref  =     4.00000
+  Bref  =     4.00000
+   
+ Surface:   1  
+Tail                                    
+     2Ymin/Bref =    0.0000000000000000     
+     2Ymax/Bref =    0.0000000000000000     
+   2Y/Bref      Vz/(q*Sref)      Mx/(q*Bref*Sref)
+    0.0000   0.00000          0.00000    
+    0.0190   0.00000          0.00000    
+    0.1543   0.00000          0.00000    
+    0.3457   0.00000          0.00000    
+    0.4810   0.00000          0.00000    
+    0.5000   0.00000          0.00000    

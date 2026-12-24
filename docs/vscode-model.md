@@ -77,6 +77,25 @@ y right, z up), in the file's length unit.
 | `surfaces[].controlPoints` | array | Per vortex element, `RC` |
 | `bodies` | array | One per AVL body, images included: `name`, `source` (0-based `BODY` index in the file), `image`, `nodes` (each `[x, y, z, radius]` of the source line, `RL` and `RADL`) |
 
+# `volar/geometryItems`: the 3D view's Show menu (T2847)
+
+What AVL's geometry plot draws besides the panels (`aplotvl.f` `PLOTGEOM`:
+chord lines, bound and trailing legs, control points, normals, camber lines,
+loading, axes), as the numbers its lines are made of. The request is
+`volar/geometry`'s, and so are the answer's `schema`, `status` and `error`
+and the order of its surfaces, strips and vortex elements.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `reference` | object | `Sref`, `Cref`, `Bref` (1 for a value of 0 or less) and `xyz`, the file's reference point |
+| `limits` | object | `min` and `max`, AVL's geometry limits (`GLIMS`), which its axes are made for: every strip's left edge and each body's ends |
+| `controls` | array | The control names, in AVL's order |
+| `surfaces[].wake` | boolean | `LFWAKE`: `false` for a `NOWAKE` surface |
+| `surfaces[].leadingEdges`, `chords`, `stripNormals` | array | Per strip, `RLE`, `CHORD` and `[ENSY, ENSZ]` |
+| `surfaces[].legCentres`, `normals`, `lengths` | array | Per vortex element, `RV`, `ENC` and `DXV` |
+| `surfaces[].slopes` | array | Per vortex element, the camber line's slope as `PLOTGEOM` takes it, half the sum of `ENC`'s and `ENV`'s x components |
+| `surfaces[].deflected` | array | For each control that turns a normal of the surface: `control` (its place in `controls`, from 0) and per degree of it the changes of `normals` and `slopes` |
+
 # `volar/sweep`: the sweep editor's form JSON (T1614)
 
 The form of an open sweep file (language `volar-sweep`: files named

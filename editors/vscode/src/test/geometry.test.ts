@@ -6,7 +6,7 @@ import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
-import type { ColouredReport, DrawnReport, GeometryPanel, SelectedReport } from "../panels/geometry";
+import type { ColouredReport, DrawnReport, GeometryPanel, ItemsReport, SelectedReport } from "../panels/geometry";
 import * as fs from "fs";
 import { STRIPS_TABLE } from "../panels/results-tables";
 
@@ -95,6 +95,58 @@ suite("3D geometry panel", () => {
       .flatMap((g) => g.tabs)
       .filter((t) => t.input instanceof vscode.TabInputWebview && t.label.startsWith("VOLAR 3D"));
     assert.strictEqual(panels.length, 1);
+  });
+
+  test("T2847: vanilla.avl's Show menu: AVL's geometry plot items, and the loading after a run", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const shows = (item: string, what: (r: ItemsReport) => boolean = () => true) =>
+      next<ItemsReport>(geometry.onDidShowItems, `the ${item}`, what);
+    const start = shows("panel");
+    await vscode.commands.executeCommand("volar.showGeometry");
+    assert.deepStrictEqual((await start).shown, {});
+    // 41 strips of 294 elements in 5 surfaces: a chord line per strip and one more per surface.
+    for (const [item, lines] of [
+      ["chords", 46],
+      ["bound", 294],
+      ["trailing", 46],
+      ["points", 4 * 294],
+    ] as const) {
+      const on = shows(item);
+      geometry.showItem(item, true);
+      assert.strictEqual((await on).shown[item], lines, item);
+      const off = shows(item);
+      geometry.showItem(item, false);
+      assert.deepStrictEqual((await off).shown, {});
+    }
+    const axes = shows("axes");
+    geometry.showItem("axes", true);
+    assert.ok((await axes).labels > 5);
+
+    // The loading waits for a run of this file with the elements' Delta Cp.
+    const waiting = shows("loading");
+    geometry.showItem("loading", true);
+    assert.ok([0, 294 + 294 - 41].includes((await waiting).shown.loading));
+    const fixture = path.resolve(__dirname, "../../../../tests/data/plots/vanilla/case-1.json");
+    const result = { cases: [JSON.parse(fs.readFileSync(fixture, "utf8")).case] };
+    const run = shows("run", (r) => r.shown.loading > 0);
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result, error: null, stale: false },
+    });
+    assert.strictEqual((await run).shown.loading, 294 + 294 - 41, "an arrow each, and the line through their ends");
+    const refused = shows("refusal");
+    geometry.setLoadingScale("-1");
+    const bad = await refused;
+    assert.deepStrictEqual([bad.scale, bad.scaleError], [1, "The scale is a number over 0"]);
+    const twice = shows("scale");
+    geometry.setLoadingScale("2");
+    const good = await twice;
+    assert.deepStrictEqual([good.scale, good.scaleError], [2, null]);
   });
 
   test("an edit that breaks the file redraws with nothing, the fix draws again", async () => {

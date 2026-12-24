@@ -4,7 +4,7 @@ Every subroutine and function of AVL 3.52 (`reference/avl-3.52/src/`) and the EI
 
 Status values: `todo` (to port), `ported`, `replace` (rewritten differently in Rust, for example plotting in the GUI), `skip` (not needed, see notes).
 
-Rows by status (checked by `porting_map_lines.rs`): ported 103, partial 17, in progress 1, replace 85, skip 14, todo 0.
+Rows by status (checked by `porting_map_lines.rs`): ported 104, partial 17, in progress 1, replace 84, skip 14, todo 0.
 
 Still `todo`: none.
 
@@ -167,7 +167,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `PLOTVL` | subroutine | 21 | | replace | plotting, replaced by the GUI |
 | `SELSURF` | subroutine | 601 | | replace | plotting, replaced by the GUI |
 | `PVLINI` | subroutine | 778 | | replace | plotting, replaced by the GUI |
-| `PLOTGEOM` | subroutine | 873 | | replace | plotting, replaced by the GUI |
+| `PLOTGEOM` | subroutine | 873 | | replace | plotting, replaced by the GUI: the VS Code extension's 3D view, whose Show menu (`editors/vscode/media/geometry-items.js`) draws the same lines, checked against AVL's own hardcopies in `tests/data/plots` (T2847 to T2851) |
 | `PLOTLINES` | subroutine | 1928 | | replace | plotting, replaced by the GUI |
 
 ### `arrow3d.f`: Plotting (Xplot11)
@@ -251,9 +251,9 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `GLIMS` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `GLIMS` | subroutine | 21 | `volar_lsp::geometry::limits` | ported | without the projection and the off-body points; equal to the reference dumps' limits (T2847) |
 | `GRLIMS` | subroutine | 121 | | replace | plotting, replaced by the GUI |
-| `AXLIMS` | subroutine | 211 | | replace | plotting, replaced by the GUI |
+| `AXLIMS` | subroutine | 211 | | replace | plotting, replaced by the GUI (`axisLimits` in `editors/vscode/media/geometry-items.js`, T2851) |
 | `HIDINIT` | subroutine | 239 | | replace | plotting, replaced by the GUI |
 | `HIDINITE` | subroutine | 310 | | replace | plotting, replaced by the GUI |
 

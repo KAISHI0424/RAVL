@@ -11,6 +11,7 @@
 //                       {type: "click", surface, panel}   (T1651, as if that panel were clicked)
 //                       {type: "strip", surface, strip}   (T1657, a results row: outline it, turn to it)
 //                       {type: "view", view}   (T1659, for tests: point the camera)
+//                       {type: "show", item, on} or {type: "show", scale}   (T2847, as if set in the Show menu)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
@@ -22,6 +23,7 @@
 //                       {type: "strip-shown", surface, strip, found, moved, target}   (T1657, after a "strip"
 //                       message; T1659: once the eased turn ends, with the camera's target)
 //                       {type: "viewed", target}   (T1659, after a "view" message)
+//                       {type: "items", shown, labels, scale, scaleError}   (T2847, the lines of each item shown)
 //                       {type: "turned", view, azimuth, elevation, target, distance}   (T1689, after a view key)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
@@ -59,7 +61,9 @@ import {
   VIEWS,
   viewStateOf,
   keptSelection,
+  SHOW_NOTHING,
 } from "./geometry-scene.js";
+import { ITEMS, itemLines } from "./geometry-items.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
@@ -103,6 +107,11 @@ let range = { mode: "auto" };
 let rangeError = null;
 // T1638: the strip quantity the panel colours by (QUANTITIES), kept in the state.
 let quantity = "cl";
+// T2847: the Show menu's items and the loading arrows' scale, kept in the state.
+let show = { ...SHOW_NOTHING };
+let itemsAnswer = null; // the `volar/geometryItems` answer
+let itemParts = []; // the items' lines in the scene
+let labels = []; // {text, at, colour} beside points of the model
 const view = { target: [0, 0, 0], distance: 5, azimuth: Math.PI / 5, elevation: Math.PI / 7 };
 // T131: after a reload, keep the camera and selection this panel last had.
 const saved = restoredView(vscode.getState());
@@ -112,6 +121,7 @@ if (saved !== null) {
   selection = saved.selection;
   range = saved.range;
   quantity = saved.quantity;
+  show = saved.show;
 }
 
 function background() {
@@ -152,7 +162,7 @@ function render() {
     view.target = clampedTarget(view.target, current.scene.bounds);
   }
   if (model !== null) {
-    vscode.setState(viewStateOf(model.uri, view, selection, range, quantity));
+    vscode.setState(viewStateOf(model.uri, view, selection, range, quantity, show));
   }
   if (renderer === null) {
     drawTriad();
@@ -165,6 +175,73 @@ function render() {
   camera.aspect = w / h;
   placeCamera();
   renderer.render(scene3, camera);
+  placeLabels(w, h);
+}
+
+/** T2847: the items' colours: AVL's names in the theme's colours. */
+function itemColour(name) {
+  const css = getComputedStyle(document.body);
+  const of = (key) => css.getPropertyValue(`--vscode-${key}`).trim();
+  const theme = {
+    text: of("editor-foreground"),
+    magenta: of("terminal-ansiMagenta"),
+    cyan: of("terminal-ansiCyan"),
+    darkgreen: of("terminal-ansiGreen"),
+  };
+  const plain = { text: "#808080", magenta: "#c040c0", cyan: "#20a0b0", darkgreen: "#107010", orange: "#e08020" };
+  return new THREE.Color(theme[name] || of(`charts-${name}`) || plain[name] || name);
+}
+
+/** T2847: draws the Show menu's items again. */
+function drawItems() {
+  for (const part of itemParts) {
+    scene3.remove(part);
+    part.geometry.dispose();
+    part.material.dispose();
+  }
+  itemParts = [];
+  labels = [];
+  const result = run !== null && model !== null && run.uri === model.uri ? run.result : null;
+  const shown = {};
+  for (const id of show.items) {
+    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scale);
+    shown[id] = groups.reduce((n, g) => n + g.segments.length, 0);
+    for (const { colour, segments } of groups.filter((g) => g.segments.length > 0)) {
+      const lines = new THREE.LineSegments(
+        geometryOf(segments.flat(2)),
+        new THREE.LineBasicMaterial({ color: itemColour(colour) }),
+      );
+      itemParts.push(lines);
+      scene3.add(lines);
+    }
+    labels.push(...numbers.map((n) => ({ ...n, colour: itemColour("darkgreen").getStyle() })));
+  }
+  for (const [id, box] of showBoxes) {
+    const without = ITEMS[id].run === true && itemLines(id, geometryAnswer, itemsAnswer, result).groups.length === 0;
+    box.checked = show.items.includes(id);
+    box.parentElement.classList.toggle("without", without);
+    box.parentElement.title = without ? "Shown after a run of this file" : "";
+  }
+  showButton.hidden = itemsAnswer === null;
+  vscode.postMessage({ type: "items", shown, labels: labels.length, scale: show.scale, scaleError });
+}
+
+/** T2847: puts the labels beside their points as the camera sees them. */
+function placeLabels(w, h) {
+  document.getElementById("labels").replaceChildren(
+    ...labels.flatMap(({ text, at, colour }) => {
+      const p = new THREE.Vector3(...at).project(camera);
+      if (p.z < -1 || p.z > 1) {
+        return [];
+      }
+      const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      t.setAttribute("x", String(((p.x + 1) / 2) * w));
+      t.setAttribute("y", String(((1 - p.y) / 2) * h));
+      t.setAttribute("fill", colour);
+      t.textContent = text;
+      return [t];
+    }),
+  );
 }
 
 function geometryOf(flat) {
@@ -216,7 +293,15 @@ function draw(geometry, keepView) {
     for (const [index, s] of scene.surfaces.entries()) {
       const mesh = new THREE.Mesh(
         geometryOf(s.triangles),
-        new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
+        // T2847: pushed back a little, so that lines on the surface show.
+        new THREE.MeshLambertMaterial({
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85,
+          polygonOffset: true,
+          polygonOffsetFactor: 1,
+          polygonOffsetUnits: 1,
+        }),
       );
       mesh.geometry.computeVertexNormals();
       mesh.userData = { kind: "surface", source: s.source, surface: index };
@@ -238,6 +323,7 @@ function draw(geometry, keepView) {
   current = { scene, objects };
   framedAt = scene === null ? null : framed(scene.bounds).distance;
   colourSurfaces(false);
+  drawItems();
   // T1687: a strip the new geometry lacks is no longer selected, and the
   // hover outline (drawn on the old geometry) goes.
   selection = keptSelection(geometry, selection);
@@ -379,6 +465,58 @@ function applyQuantity(q) {
 
 quantityBox.addEventListener("change", () => applyQuantity(quantityBox.value));
 
+// T2847: the Show menu: a tick box per item of AVL's geometry plot, and the
+// loading arrows' scale.
+const showButton = document.getElementById("show");
+const showMenu = document.getElementById("show-menu");
+const scaleBox = document.createElement("input");
+let scaleError = null;
+const showBoxes = new Map(
+  Object.entries(ITEMS).map(([id, { label }]) => {
+    const row = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.addEventListener("change", () => showItem(id, box.checked));
+    row.append(box, ` ${label}`);
+    showMenu.append(row);
+    if (id === "loading") {
+      const scale = document.createElement("label");
+      scaleBox.id = "scale";
+      scaleBox.value = String(show.scale);
+      scaleBox.addEventListener("change", () => applyScale(scaleBox.value));
+      scale.append("Loading arrow scale ", scaleBox);
+      scale.className = "sub";
+      showMenu.append(scale);
+    }
+    return [id, box];
+  }),
+);
+
+function showItem(id, on) {
+  const items = Object.keys(ITEMS).filter((k) => (k === id ? on : show.items.includes(k)));
+  show = { ...show, items };
+  drawItems();
+  render();
+}
+
+function applyScale(text) {
+  const v = Number(text);
+  scaleError = Number.isFinite(v) && v > 0 && text.trim() !== "" ? null : "The scale is a number over 0";
+  scaleBox.classList.toggle("bad", scaleError !== null);
+  scaleBox.title = scaleError ?? "1 is AVL's length: the smaller of 0.4 Cref and 0.1 Bref for a Delta Cp of 1";
+  if (scaleError === null) {
+    show = { ...show, scale: v };
+  }
+  drawItems();
+  render();
+}
+
+function showMenuOpen(open) {
+  showMenu.hidden = !open;
+  showButton.setAttribute("aria-expanded", String(open));
+}
+showButton.addEventListener("click", () => showMenuOpen(showMenu.hidden));
+
 // T1711: the ? button shows and hides the view's keys.
 const keysButton = document.getElementById("keys");
 const keysHelp = document.getElementById("keys-help");
@@ -439,6 +577,7 @@ window.addEventListener("message", (e) => {
   if (msg.type === "geometry") {
     const same = model !== null && msg.uri === model.uri;
     model = { uri: msg.uri };
+    itemsAnswer = msg.items ?? null;
     selection = msg.selection ?? (same ? selection : null);
     draw(msg.geometry, same);
   } else if (msg.type === "select") {
@@ -453,8 +592,17 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "run") {
     run = { uri: msg.uri, result: msg.result, map: msg.map };
     colourSurfaces(true);
+    drawItems();
     paint();
     render();
+  } else if (msg.type === "show") {
+    // T2847: the extension's tests tick an item or type a scale.
+    if (msg.scale === undefined) {
+      showItem(String(msg.item), msg.on === true);
+    } else {
+      scaleBox.value = String(msg.scale);
+      applyScale(scaleBox.value);
+    }
   } else if (msg.type === "quantity") {
     applyQuantity(String(msg.quantity));
   } else if (msg.type === "range") {
@@ -698,6 +846,12 @@ window.addEventListener("keydown", (e) => {
   if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "?" || (e.key === "Escape" && !keysHelp.hidden))) {
     e.preventDefault();
     showKeys(e.key === "?" ? keysHelp.hidden : false);
+    return;
+  }
+  if (e.key === "Escape" && !showMenu.hidden) {
+    e.preventDefault();
+    showMenuOpen(false);
+    showButton.focus();
     return;
   }
   if (e.key === "Escape" && selection !== null && !typing) {

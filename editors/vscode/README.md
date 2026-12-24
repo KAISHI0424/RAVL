@@ -319,6 +319,12 @@ the lower-left corner shows the axes, and Front, Top, Side and Iso set the
 camera (keys 1 to 4; 0 frames the whole model, as a double-click does). The
 arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 
+**Show menu:** the 3D view's **Show** button adds the items of AVL's geometry
+plot: chord lines, bound and trailing vortex legs, camber lines, control
+points, normal vectors, the loading as arrows (after a run; the box under it
+stretches them) and the axes with the reference point. After a run, orange
+camber lines and normals are those with the controls deflected.
+
 **Delta Cp:**
 
 - Delta Cp is AVL's DCP, the pressure difference across the surface at each

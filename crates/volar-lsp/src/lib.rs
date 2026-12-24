@@ -915,20 +915,25 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
-        if r.method == geometry::METHOD {
+        if r.method == geometry::METHOD || r.method == geometry::ITEMS_METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
                 r.params.get("textDocument").cloned().unwrap_or_default(),
             ) else {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
-                    "bad volar/geometry parameters".to_string(),
+                    format!("bad {} parameters", r.method),
                 );
             };
             return match self.documents.get(&p.uri) {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&p.uri);
-                    Response::new_ok(r.id, geometry::avl_geometry(doc.text(), path.as_deref()))
+                    let answer = if r.method == geometry::METHOD {
+                        geometry::avl_geometry
+                    } else {
+                        geometry::avl_geometry_items
+                    };
+                    Response::new_ok(r.id, answer(doc.text(), path.as_deref()))
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };

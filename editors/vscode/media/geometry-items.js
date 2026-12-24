@@ -1,0 +1,242 @@
+// T2847 to T2851: what AVL's geometry plot draws besides the panels
+// (aplotvl.f PLOTGEOM's switches), for the 3D view's Show menu: which lines
+// each item is, in the file's axes and length unit. Free of three.js and the
+// DOM, so the unit tests compare the lines with AVL's own hardcopies
+// (tests/data/plots).
+
+import { axisAdjust } from "./trefftz.js";
+
+/** The Show menu's items in its order: `{label, run}`, `run` true for one that needs a run's results. */
+export const ITEMS = {
+  chords: { label: "Chord lines" },
+  bound: { label: "Bound vortex legs" },
+  trailing: { label: "Trailing vortex legs" },
+  camber: { label: "Camber lines" },
+  points: { label: "Control points" },
+  normals: { label: "Normal vectors" },
+  loading: { label: "Loading", run: true },
+  axes: { label: "Axes and reference point" },
+};
+
+/** avl.f's CPFAC and ENFAC times CREF: the length of a loading arrow of DCP 1 and of a normal vector. */
+export function scales({ Cref, Bref }) {
+  return { loading: Math.min(0.4 * Cref, 0.1 * Bref), normal: Math.min(0.3 * Cref, 0.06 * Bref) };
+}
+
+const add = (a, b, f = 1) => [a[0] + f * b[0], a[1] + f * b[1], a[2] + f * b[2]];
+
+/** The run's case when its surfaces, strips and controls are `geometry`'s and `items`'; else undefined. */
+function matching(geometry, items, result) {
+  const c = result?.cases?.[0];
+  const same =
+    Array.isArray(c?.surfaces) &&
+    c.surfaces.length === geometry.surfaces.length &&
+    c.surfaces.every((s, n) => s.strips?.length === geometry.surfaces[n].spanwise) &&
+    Array.isArray(c.controls) &&
+    c.controls.length === items.controls.length;
+  return same ? c : undefined;
+}
+
+/** `values` (numbers or points, one per element) with the run's control deflections: PLOTGEOM's ENC + ENC_D DELCON. */
+function deflect(values, surface, key, run) {
+  const controls = surface.deflected.map((d) => [d[key], Number(run.controls[d.control].deflection)]);
+  return values.map((v, k) =>
+    controls.reduce((sum, [per, by]) => (Array.isArray(v) ? add(sum, per[k], by) : sum + per[k] * by), v),
+  );
+}
+
+/** Whether a control of the run turns a normal of `surface`. */
+const turned = (surface, run) => surface.deflected.some((d) => Number(run.controls[d.control].deflection) !== 0);
+
+/** The chord line at each strip edge of surface `s`: `[leading, trailing]`; an image's strips run the other way. */
+function chordLines(s) {
+  const strips = s.image ? [...s.strips].reverse() : s.strips;
+  const last = strips[strips.length - 1];
+  return last === undefined ? [] : [...strips.map((q) => [q[0], q[3]]), [last[1], last[2]]];
+}
+
+/** An "x" in the strip's plane at `at`, as PLOTGEOM marks a point. */
+function mark(at, [ny, nz], size) {
+  const [a, b] = [
+    [size, -nz * size, ny * size],
+    [-size, -nz * size, ny * size],
+  ];
+  return [
+    [add(at, a, -1), add(at, a)],
+    [add(at, b, -1), add(at, b)],
+  ];
+}
+
+/** A normal vector from `at`, with PLOTGEOM's arrow head. */
+function arrow(at, n, length) {
+  const [end, neck] = [add(at, n, length), add(at, n, 0.8 * length)];
+  const half = [0.05 * length, 0, 0];
+  return [
+    [at, end],
+    [end, add(neck, half)],
+    [end, add(neck, half, -1)],
+  ];
+}
+
+/** AXLIMS (limits.f): each axis' `{min, max, step}` for the geometry limits `{min, max}`. */
+export function axisLimits({ min, max }) {
+  const low = min.map((v) => Math.min(v, 0));
+  const high = max.map((v) => Math.max(v, 0));
+  const span = Math.max(...low.map((v, k) => high[k] - v));
+  return low.map((v, k) =>
+    high[k] - v < 0.25 * span
+      ? axisAdjust(Math.min(v, -0.125 * span), Math.max(high[k], 0.125 * span))
+      : axisAdjust(v, high[k]),
+  );
+}
+
+/**
+ * The axes' lines and their numbers (`{text, at}`, not at 0), and the cross
+ * at the reference point `xyz`: PLOTGEOM's LAXESPLT.
+ */
+export function axesLines(limits, xyz) {
+  const axes = axisLimits(limits);
+  const tick = 0.08 * Math.min(...axes.map((a) => a.step));
+  const on = (axis, v) => [0, 1, 2].map((k) => (k === axis ? v : 0));
+  const lines = [];
+  const numbers = [];
+  axes.forEach((a, axis) => {
+    const count = Math.round((a.max - a.min) / a.step);
+    for (let k = 0; k <= count; k++) {
+      const v = a.min + a.step * k;
+      if (k > 0) {
+        lines.push([on(axis, a.min + a.step * (k - 1)), on(axis, v)]);
+      }
+      for (const other of [0, 1, 2].filter((o) => o !== axis)) {
+        lines.push([add(on(axis, v), on(other, -0.5 * tick)), add(on(axis, v), on(other, 0.5 * tick))]);
+      }
+      if (Math.abs(v) > 1e-9 * a.step) {
+        numbers.push({
+          text: String(Number(v.toPrecision(6))),
+          at: axis === 2 ? on(axis, v) : add(on(axis, v), [0, 0, -1.8 * tick]),
+        });
+      }
+    }
+  });
+  const cross = [0, 1, 2].map((k) => [add(xyz, on(k, -0.7 * tick)), add(xyz, on(k, 0.7 * tick))]);
+  return { lines, numbers, cross };
+}
+
+/**
+ * Item `id`'s lines for the `volar/geometry` answer `geometry`, the
+ * `volar/geometryItems` answer `items` and the file's last run `result`
+ * (`volar solve --json`, or null): `{groups: [{colour, segments: [[from,
+ * to], ...]}], numbers: [{text, at}]}`, colours by AVL's names, the group
+ * AVL draws last being last. No groups when the answers don't match, or
+ * without the run an item needs. `scale` stretches the loading's arrows.
+ */
+export function itemLines(id, geometry, items, result, scale = 1) {
+  const none = { groups: [], numbers: [] };
+  if (
+    geometry?.status !== "loaded" ||
+    items?.status !== "loaded" ||
+    items.surfaces.length !== geometry.surfaces.length ||
+    items.surfaces.some((s, n) => s.normals.length !== geometry.surfaces[n].panels.length)
+  ) {
+    return none;
+  }
+  const run = matching(geometry, items, result);
+  const { Cref, Bref } = items.reference;
+  const lengths = scales(items.reference);
+  const surfaces = geometry.surfaces.map((s, n) => ({ ...items.surfaces[n], ...s }));
+  const each = (f) => surfaces.flatMap(f);
+  const one = (colour, segments) => ({ groups: [{ colour, segments }], numbers: [] });
+  const both = (first, second) => ({ groups: [first, second], numbers: [] });
+  switch (id) {
+    case "chords":
+      return one("text", each(chordLines));
+    case "bound":
+      return one(
+        "magenta",
+        each((s) => s.boundLegs),
+      );
+    case "trailing":
+      return one(
+        "text",
+        each((s) => (s.wake ? chordLines(s).map(([, te]) => [te, add(te, [2 * Bref, 0, 0])]) : [])),
+      );
+    case "points": {
+      const size = 0.01 * Math.min(Cref, 0.5 * Bref);
+      const marks = (key) =>
+        each((s) => s[key].flatMap((at, k) => mark(at, s.stripNormals[Math.floor(k / s.chordwise)], size)));
+      return both(
+        { colour: "yellow", segments: marks("controlPoints") },
+        { colour: "orange", segments: marks("legCentres") },
+      );
+    }
+    case "normals": {
+      const arrows = (s, normals) => normals.flatMap((n, k) => arrow(s.controlPoints[k], n, lengths.normal));
+      return both(
+        {
+          colour: "orange",
+          segments: each((s) =>
+            run !== undefined && turned(s, run) ? arrows(s, deflect(s.normals, s, "normals", run)) : [],
+          ),
+        },
+        { colour: "blue", segments: each((s) => arrows(s, s.normals)) },
+      );
+    }
+    case "camber": {
+      const lines = (s, slopes) =>
+        s.leadingEdges.flatMap((le, j) => {
+          const [ny, nz] = s.stripNormals[j];
+          let at = le;
+          return Array.from({ length: s.chordwise }, (_, i) => {
+            const k = j * s.chordwise + i;
+            const from = at;
+            const rise = -s.lengths[k] * slopes[k];
+            at = add(from, [s.lengths[k], rise * ny, rise * nz]);
+            return [from, at];
+          });
+        });
+      return both(
+        {
+          colour: "orange",
+          segments: each((s) =>
+            run !== undefined && turned(s, run) ? lines(s, deflect(s.slopes, s, "slopes", run)) : [],
+          ),
+        },
+        { colour: "cyan", segments: each((s) => lines(s, s.slopes)) },
+      );
+    }
+    case "loading": {
+      if (run === undefined || !run.surfaces.every((s) => s.strips.every((t) => Array.isArray(t.dcp)))) {
+        return none;
+      }
+      const ends = surfaces.map((s, n) =>
+        s.legCentres.map((at, k) => {
+          const j = Math.floor(k / s.chordwise);
+          const [ny, nz] = s.stripNormals[j];
+          const length = Number(run.surfaces[n].strips[j].dcp[k % s.chordwise]) * lengths.loading * scale;
+          return [at, add(at, [0, ny, nz], length)];
+        }),
+      );
+      return both(
+        { colour: "green", segments: ends.flat() },
+        {
+          colour: "red",
+          segments: surfaces.flatMap((s, n) =>
+            ends[n].flatMap(([, end], k) => (k % s.chordwise === 0 ? [] : [[ends[n][k - 1][1], end]])),
+          ),
+        },
+      );
+    }
+    case "axes": {
+      const { lines, numbers, cross } = axesLines(items.limits, run?.reference?.xyz ?? items.reference.xyz);
+      return {
+        groups: [
+          { colour: "darkgreen", segments: lines },
+          { colour: "red", segments: cross },
+        ],
+        numbers,
+      };
+    }
+    default:
+      return none;
+  }
+}

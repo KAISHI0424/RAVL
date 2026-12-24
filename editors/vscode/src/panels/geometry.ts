@@ -85,6 +85,17 @@ export interface TurnedReport extends CameraView {
   readonly view: string;
 }
 
+/** T2847: what the Show menu's items drew. */
+export interface ItemsReport {
+  /** The lines of each item shown. */
+  readonly shown: Readonly<Record<string, number>>;
+  /** The numbers beside points of the model. */
+  readonly labels: number;
+  /** The loading arrows' scale, and why the last one typed was refused. */
+  readonly scale: number;
+  readonly scaleError: string | null;
+}
+
 export class GeometryPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
@@ -116,6 +127,9 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly shownStrip = new vscode.EventEmitter<StripShownReport>();
   /** T1657: fires after showStrip: whether the strip exists and the camera turned to it. */
   readonly onDidShowStrip = this.shownStrip.event;
+  private readonly items = new vscode.EventEmitter<ItemsReport>();
+  /** T2847: fires after the Show menu's items are drawn. */
+  readonly onDidShowItems = this.items.event;
   /** T1644: fires with the label a hover message showed (null: no such panel). */
   readonly onDidHover = this.hovered.event;
   private readonly subscriptions: vscode.Disposable[] = [];
@@ -200,16 +214,19 @@ export class GeometryPanel implements vscode.Disposable {
     if (this.panel === undefined || uri === undefined) {
       return;
     }
-    const geometry = await this.client.sendRequest<unknown>("volar/geometry", {
-      textDocument: { uri: uri.toString() },
-    });
+    const document = { textDocument: { uri: uri.toString() } };
+    const [geometry, items] = await Promise.all([
+      this.client.sendRequest<unknown>("volar/geometry", document),
+      // T2847: an older server doesn't know the items: no Show menu then.
+      this.client.sendRequest<unknown>("volar/geometryItems", document).catch(() => null),
+    ]);
     const turned = uri.toString() !== this.shownUri;
     if (turned) {
       this.selection = null;
     }
     this.shownUri = uri.toString();
     this.panel.title = `VOLAR 3D: ${uri.path.split("/").pop() ?? ""}`;
-    this.post({ type: "geometry", uri: uri.toString(), geometry, selection: this.selection });
+    this.post({ type: "geometry", uri: uri.toString(), geometry, items, selection: this.selection });
     // T2559: a new panel, or one that turns to this file, takes the file's last run.
     const run = this.runs.get(uri.toString());
     if (turned && run !== undefined) {
@@ -269,6 +286,16 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "strip", surface, strip });
   }
 
+  /** T2847, for tests: tick item `item` of the Show menu, or untick it; onDidShowItems answers. */
+  showItem(item: string, on: boolean): void {
+    this.post({ type: "show", item, on });
+  }
+
+  /** T2850, for tests: type `text` in the Show menu's scale box; onDidShowItems answers. */
+  setLoadingScale(text: string): void {
+    this.post({ type: "show", scale: text });
+  }
+
   /** T1659, for tests: point the camera; the panel answers with onDidView. */
   setView(view: CameraView): void {
     this.post({ type: "view", view });
@@ -324,6 +351,13 @@ export class GeometryPanel implements vscode.Disposable {
       };
       this.lastDrawn = report;
       this.drawn.fire(report);
+    } else if (m.type === "items") {
+      this.items.fire({
+        shown: (m.shown as Record<string, number> | undefined) ?? {},
+        labels: Number(m.labels),
+        scale: Number(m.scale),
+        scaleError: (m.scaleError as string | null) ?? null,
+      });
     } else if (m.type === "coloured") {
       this.coloured.fire({
         uri: this.shownUri ?? "",
@@ -412,14 +446,23 @@ export class GeometryPanel implements vscode.Disposable {
   #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
   #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #keys-help { position: absolute; top: calc(var(--head, 28px) + 4px); right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; }
+  #show-menu { position: absolute; top: calc(var(--head, 28px) + 4px); left: 8px; padding: 6px 10px; font-size: 12px; color: var(--vscode-menu-foreground, var(--vscode-foreground)); background: var(--vscode-menu-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border)); z-index: 2; }
+  #show-menu label { display: block; padding: 2px 0; cursor: pointer; }
+  #show-menu .without { opacity: 0.6; }
+  #show-menu .sub { padding-left: 20px; }
+  #scale { width: 4em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
+  #scale.bad { border-color: var(--vscode-inputValidation-errorBorder); }
+  #labels { position: absolute; left: 0; top: var(--head, 28px); width: 100%; height: calc(100% - var(--head, 28px)); overflow: hidden; pointer-events: none; }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
 </style>
 <script type="importmap" nonce="${nonce}">{"imports": {"three": "${three.toString()}"}}</script>
 </head>
 <body>
 <div id="head"><div id="status">Loading…</div>
-<div id="toolbar"><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
+<div id="toolbar"><button id="show" title="Show the other items of AVL's geometry plot" aria-expanded="false" aria-controls="show-menu">Show</button><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
 <div id="keys-help" hidden></div>
+<div id="show-menu" role="group" aria-label="Show" hidden></div>
+<svg id="labels" font-size="11" text-anchor="middle"></svg>
 <div id="legend" hidden></div>
 <div id="tip" hidden role="tooltip"></div>
 <svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
@@ -432,6 +475,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.panel?.dispose();
     this.subscriptions.forEach((s) => s.dispose());
     this.coloured.dispose();
+    this.items.dispose();
     this.hovered.dispose();
     this.pickedStrip.dispose();
     this.shownStrip.dispose();

@@ -1,7 +1,7 @@
 //! T2842: the numbers the VS Code extension's plots are drawn from, for the
 //! samples whose plots AVL itself drew (`tests/data/plots/*/*.ps`,
 //! `tools/run_avl_plots.sh`): `tests/data/plots/vanilla/case-1.json` holds the
-//! `volar/geometry` answer and run case 1 of `volar solve --json
+//! `volar/geometry` and (T2847) `volar/geometryItems` answers and run case 1 of `volar solve --json
 //! --elements`, rounded to 9 decimals, for the extension's unit tests
 //! (editors/vscode/src/unit-test), which compare the plots with AVL's. This
 //! test keeps those files what VOLAR gives.
@@ -70,7 +70,10 @@ fn the_plots_inputs_are_what_volar_gives() {
             String::from_utf8_lossy(&out.stderr)
         );
         let mut solve: Value = serde_json::from_slice(&out.stdout).unwrap();
-        let got = rounded(json!({"geometry": geometry, "case": solve["cases"][0].take()}));
+        let items = volar_lsp::geometry::avl_geometry_items(&text, Some(&avl));
+        let got = rounded(
+            json!({"geometry": geometry, "items": items, "case": solve["cases"][0].take()}),
+        );
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("../../tests/data/plots/{name}/case-1.json"));
         if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {

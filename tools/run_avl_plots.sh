@@ -11,6 +11,10 @@
 #                                                 tests/data/plots/plane/overlay.eig (D)
 #   geometry-<item>.ps                            OPER's G (aplotvl.f PLOTGEOM)
 #                                                 with that item alone switched on
+#   whole-<item>.ps                               the same without the hidden-line
+#                                                 removal (O, H); -legs has the chord
+#                                                 lines, bound and trailing legs from
+#                                                 another view (V)
 # all with run case 1 solved.
 #
 # Usage: tools/run_avl_plots.sh [avl-version]
@@ -46,11 +50,17 @@ declare -A KEYS=(
     [geometry-trailing]='g\nch\nbo\nax\ntr\nh\n\n'
     [geometry-normals]='g\nch\nbo\nax\nno\nh\n\n'
     [geometry-loading]='g\nch\nbo\nax\nlo\nh\n\n'
+    [whole-legs]='g\no\nh\n\nax\ntr\nv\n30 40\nh\n\n'
+    [whole-axes]='g\no\nh\n\nch\nbo\nh\n\n'
+    [whole-camber]='g\no\nh\n\nch\nbo\nax\nca\nh\n\n'
+    [whole-points]='g\no\nh\n\nch\nbo\nax\ncn\nh\n\n'
+    [whole-normals]='g\no\nh\n\nch\nbo\nax\nno\nh\n\n'
+    [whole-loading]='g\no\nh\n\nch\nbo\nax\nlo\nh\n\n'
 )
 declare -A PLOTS=(
-    [vanilla]="trefftz-y trefftz-z trefftz-trace geometry-outline geometry-chord geometry-bound geometry-axes geometry-camber geometry-points geometry-trailing geometry-normals geometry-loading"
+    [vanilla]="trefftz-y trefftz-z trefftz-trace geometry-outline geometry-chord geometry-bound geometry-axes geometry-camber geometry-points geometry-trailing geometry-normals geometry-loading whole-legs whole-axes whole-camber whole-points whole-normals whole-loading"
     [plane]="trefftz-y trefftz-trace trefftz-numbers trefftz-trace-numbers trefftz-limits trefftz-limits-ai roots roots-overlay"
-    [bd]="trefftz-y trefftz-z trefftz-trace roots geometry-outline geometry-axes geometry-loading"
+    [bd]="trefftz-y trefftz-z trefftz-trace roots geometry-outline geometry-axes geometry-loading whole-legs whole-axes whole-camber whole-points whole-normals whole-loading"
 )
 
 STATUS=0

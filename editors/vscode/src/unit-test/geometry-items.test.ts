@@ -1,0 +1,320 @@
+// T2847 to T2851: the 3D view's Show menu items (media/geometry-items.js)
+// against the hardcopies AVL itself made of them (tests/data/plots): every
+// line AVL draws, projected as AVL projects it, and none besides.
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+import { pathToFileURL } from "url";
+import { test } from "node:test";
+import { avlPlot, distanceTo, type AvlLine } from "./avl-plot";
+
+type Point = [number, number, number];
+type Segment = [Point, Point];
+type Flat = [number, number];
+type Piece = [Flat, Flat];
+interface Lines {
+  groups: { colour: string; segments: Segment[] }[];
+  numbers: { text: string; at: Point }[];
+}
+interface Answers {
+  geometry: { surfaces: { strips: Point[][]; image: boolean }[]; bodies: { nodes: number[][] }[] };
+  items: { reference: { Bref: number; Cref: number; xyz: Point }; limits: { min: Point; max: Point } };
+  case: { controls: { deflection: number }[]; surfaces: { strips: { dcp?: number[] }[] }[]; reference: { xyz: Point } };
+}
+interface Module {
+  ITEMS: Record<string, { label: string; run?: boolean }>;
+  scales(reference: { Cref: number; Bref: number }): { loading: number; normal: number };
+  axisLimits(limits: { min: number[]; max: number[] }): { min: number; max: number; step: number }[];
+  itemLines(id: string, geometry: unknown, items: unknown, result: unknown, scale?: number): Lines;
+}
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const PLOTS = path.resolve(ROOT, "..", "..", "tests", "data", "plots");
+const load = async (): Promise<Module> =>
+  (await import(pathToFileURL(path.join(ROOT, "media", "geometry-items.js")).href)) as Module;
+const answers = (sample: string): Answers =>
+  JSON.parse(fs.readFileSync(path.join(PLOTS, sample, "case-1.json"), "utf8")) as Answers;
+
+/** AVL's colours in the hardcopies (black stands for the text colour). */
+const COLOURS: Record<string, string> = {
+  text: "0 0 0",
+  red: "235 0 0",
+  orange: "235 130 0",
+  yellow: "235 200 0",
+  green: "0 170 0",
+  cyan: "0 195 205",
+  blue: "0 55 235",
+  magenta: "235 0 235",
+  darkgreen: "0 115 0",
+};
+
+/** VIEWINIT and VIEWPROJ (plutil.f) without tilt and perspective. */
+function viewed(azimuth: number, elevation: number): (p: Point) => Flat {
+  const rad = 0.01745329;
+  const [ca, sa] = [Math.cos(rad * azimuth), Math.sin(rad * azimuth)];
+  const [ce, se] = [Math.cos(rad * elevation), Math.sin(rad * elevation)];
+  const k = [-ca * ce, sa * ce, se];
+  const long = Math.hypot(k[1], k[0]);
+  const i = [-k[1] / long, k[0] / long, 0];
+  const j = [k[1] * i[2] - k[2] * i[1], k[2] * i[0] - k[0] * i[2], k[0] * i[1] - k[1] * i[0]];
+  const dot = (a: number[], p: Point) => a[0] * p[0] + a[1] * p[1] + a[2] * p[2];
+  return (p) => [dot(i, p), dot(j, p)];
+}
+
+/** The outline AVL always draws: the strips' leading and trailing edges and the surfaces' ends. */
+function outline(a: Answers): Segment[] {
+  return a.geometry.surfaces.flatMap((s) => {
+    const [first, last] = s.image
+      ? [s.strips[s.strips.length - 1], s.strips[0]]
+      : [s.strips[0], s.strips[s.strips.length - 1]];
+    return [
+      ...s.strips.flatMap((q): Segment[] => [
+        [q[0], q[1]],
+        [q[3], q[2]],
+      ]),
+      [first[0], first[3]],
+      [last[1], last[2]],
+    ] as Segment[];
+  });
+}
+
+/** Two hardcopy units: each end of a line is rounded to one, and AVL's own coordinates are single precision. */
+const TOL = 2;
+
+/**
+ * Checks that the lines of `plot` in `colour` that start past the heading's
+ * block are `segments` (and `others`, drawn in the same colour), and all of
+ * them; a segment shorter than the plot's unit may be missing.
+ */
+class Paper {
+  private readonly to: (p: Point) => Flat;
+  readonly lines: AvlLine[];
+
+  constructor(
+    a: Answers,
+    readonly sample: string,
+    plot: string,
+    azimuth = -45,
+    elevation = 20,
+  ) {
+    this.lines = avlPlot(sample, plot);
+    // OFFINI's scale: the limits' projection in a 1 by 0.75 box, 9 in wide.
+    const project = viewed(azimuth, elevation);
+    const ends = [
+      ...a.geometry.surfaces.flatMap((s) => s.strips.flatMap((q) => [q[0], q[3]])),
+      ...a.geometry.bodies.flatMap((b) => [b.nodes[0], b.nodes[b.nodes.length - 1]].map((n) => n.slice(0, 3) as Point)),
+    ].map(project);
+    const [xs, ys] = [ends.map((p) => p[0]), ends.map((p) => p[1])];
+    const [low, high] = [
+      [Math.min(...xs), Math.min(...ys)],
+      [Math.max(...xs), Math.max(...ys)],
+    ];
+    const size = 9 * 720;
+    const scale = 0.95 * Math.min(1 / (high[0] - low[0]), 0.75 / (high[1] - low[1])) * size;
+    // PVLINI's origin: CH = 0.017, SCH = 0.7 SIZE CH, DLEN = 0.045 SIZE, past the page's margin.
+    const place = (p: Point): Flat => {
+      const [u, v] = project(p);
+      return [
+        size / 2 + scale * (u - (low[0] + high[0]) / 2),
+        (0.75 * size) / 2 + scale * (v - (low[1] + high[1]) / 2),
+      ];
+    };
+    // The page's corner, from the outline's own drawing (the titles are solid black lines too).
+    const drawn = pieces(this.lines.filter((l) => l.colour === COLOURS.text && l.dash === ""));
+    const want = outline(a).map((s) => s.map(place) as Piece);
+    const longest = want.reduce((m, s) => (length(s) > length(m) ? s : m));
+    const vector = ([p, q]: Piece) => [q[0] - p[0], q[1] - p[1]];
+    const [dx, dy] = vector(longest);
+    const fits = drawn
+      .filter((l) => {
+        const [u, v] = vector(l);
+        return Math.abs(u - dx) <= TOL && Math.abs(v - dy) <= TOL;
+      })
+      .map(([p]) => [p[0] - longest[0][0], p[1] - longest[0][1]])
+      // Of lines as long, the one that puts the whole outline in place.
+      .find(([ox, oy]) =>
+        want.every((s) => s.every(([x, y]) => drawn.some((l) => distanceTo([x + ox, y + oy], l) <= TOL))),
+      );
+    assert.ok(fits, `${sample} ${plot}: the outline`);
+    this.to = (p) => {
+      const [x, y] = place(p);
+      return [x + fits[0], y + fits[1]];
+    };
+  }
+
+  /** The number of AVL's lines in `colour` (with `dash`), each of which is one of `segments`, all drawn. */
+  same(colour: string, segments: Segment[], pick: (l: AvlLine) => boolean = () => true): number {
+    const own = segments.map((s) => clipped(s.map(this.to) as Piece)).filter((s) => s !== null);
+    const drawn = pieces(this.lines.filter((l) => l.colour === COLOURS[colour] && pick(l)));
+    const near = (p: Flat, q: Flat) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= TOL;
+    const what = `${this.sample} ${colour}`;
+    for (const [p, q] of drawn) {
+      assert.ok(
+        own.some(([a, b]) => (near(p, a) && near(q, b)) || (near(p, b) && near(q, a))),
+        `${what}: AVL draws ${p} to ${q}`,
+      );
+    }
+    for (const [a, b] of own) {
+      assert.ok(
+        length([a, b]) <= 2 * TOL || drawn.some(([p, q]) => (near(p, a) && near(q, b)) || (near(p, b) && near(q, a))),
+        `${what}: AVL doesn't draw ${a} to ${b}`,
+      );
+    }
+    return drawn.length;
+  }
+
+  /** Each of `segments` is a line AVL draws in `colour` (which draws more, such as numbers). */
+  contains(colour: string, segments: Segment[]): void {
+    const drawn = pieces(this.lines.filter((l) => l.colour === COLOURS[colour]));
+    for (const [a, b] of segments.map((s) => s.map(this.to) as Piece)) {
+      assert.ok(
+        drawn.some((l) => distanceTo(a, l) <= TOL && distanceTo(b, l) <= TOL),
+        `${this.sample} ${colour}: AVL doesn't draw ${a} to ${b}`,
+      );
+    }
+  }
+}
+
+/** Whether `l` is a stroke of the plus sign AVL puts on each body node. */
+function plus(l: AvlLine): boolean {
+  const [[ax, ay], [bx, by]] = [l.points[0], l.points[1]];
+  return l.points.length === 2 && (ax === bx || ay === by) && [37, 38].includes(Math.abs(bx - ax + by - ay));
+}
+
+/** AVL's lines taken apart: it joins those that follow on. */
+const pieces = (lines: AvlLine[]): Piece[] =>
+  lines.flatMap((l) => l.points.slice(1).map((p, k): Piece => [[...l.points[k]], [...p]]));
+
+/** The part of a line on AVL's page, whose left edge and top it reaches in these plots; null for one off it. */
+function clipped([a, b]: Piece): Piece | null {
+  const inside = (p: Flat) => [p[0] - 100, 6220 - p[1]];
+  let [from, to] = [0, 1];
+  inside(a).forEach((u, k) => {
+    const v = inside(b)[k];
+    if (u < 0 || v < 0) {
+      const at = u / (u - v);
+      from = u < 0 ? Math.max(from, v < 0 ? 2 : at) : from;
+      to = v < 0 ? Math.min(to, u < 0 ? -1 : at) : to;
+    }
+  });
+  const at = (t: number): Flat => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+  return from < to ? [at(from), at(to)] : null;
+}
+
+function length([a, b]: readonly (readonly [number, number])[]): number {
+  return Math.hypot(b[0] - a[0], b[1] - a[1]);
+}
+
+for (const sample of ["vanilla", "bd"]) {
+  test(`T2847: ${sample}'s chord lines and vortex legs are AVL's`, async () => {
+    const m = await load();
+    const a = answers(sample);
+    const lines = (id: string) => m.itemLines(id, a.geometry, a.items, null);
+    const paper = new Paper(a, sample, "whole-legs", 30, 40);
+    const [chords, trailing, bound] = [lines("chords"), lines("trailing"), lines("bound")].map((l) => l.groups[0]);
+    const count = paper.same("text", [...chords.segments, ...trailing.segments], (l) => l.dash !== "");
+    assert.ok(count >= 2 * a.geometry.surfaces.length, String(count));
+    assert.ok(trailing.segments.every(([p, q]) => Math.abs(q[0] - p[0] - 2 * a.items.reference.Bref) < 1e-9));
+    // The bodies' source lines are magenta too.
+    const source = a.geometry.bodies.flatMap((b) =>
+      b.nodes.slice(1).map((n, k) => [b.nodes[k].slice(0, 3), n.slice(0, 3)] as Segment),
+    );
+    assert.ok(paper.same("magenta", [...bound.segments, ...source], (l) => !plus(l)) > 100);
+  });
+}
+
+for (const sample of ["vanilla", "bd"]) {
+  test(`T2848 to T2850: ${sample}'s points, normals, camber lines and loading are AVL's`, async () => {
+    const m = await load();
+    const a = answers(sample);
+    const result = { cases: [a.case] };
+    const item = (id: string) => m.itemLines(id, a.geometry, a.items, result).groups;
+    const vortices = a.case.surfaces.reduce((n, s) => n + s.strips.reduce((k, t) => k + (t.dcp?.length ?? 0), 0), 0);
+    assert.ok(vortices > 200);
+
+    const [controlPoints, legCentres] = item("points");
+    const points = new Paper(a, sample, "whole-points");
+    assert.strictEqual(points.same("yellow", controlPoints.segments), 2 * vortices);
+    assert.strictEqual(points.same("orange", legCentres.segments), 2 * vortices);
+
+    // AVL draws the deflected ones of every surface; here only where a control turns them.
+    const plain = { cases: [{ ...a.case, controls: a.case.controls.map((c) => ({ ...c, deflection: 0 })) }] };
+    const undeflected = (id: string) => m.itemLines(id, a.geometry, a.items, plain).groups;
+    for (const [id, second, plot] of [
+      ["normals", "blue", "whole-normals"],
+      ["camber", "cyan", "whole-camber"],
+    ]) {
+      const [turned, still] = item(id);
+      assert.deepStrictEqual([turned.colour, still.colour], ["orange", second]);
+      assert.deepStrictEqual(undeflected(id), [{ colour: "orange", segments: [] }, still]);
+      assert.deepStrictEqual(m.itemLines(id, a.geometry, a.items, null).groups[0].segments, [], "without a run");
+      const paper = new Paper(a, sample, plot);
+      assert.ok(paper.same(second, still.segments) > 100);
+      const key = (s: Segment) => JSON.stringify(s[0]);
+      assert.ok(turned.segments.length > 0 && turned.segments.length < still.segments.length, id);
+      if (id === "normals") {
+        // An arrow's head starts elsewhere: take whole arrows, three lines each.
+        const arrows = (all: Segment[]) =>
+          Array.from({ length: all.length / 3 }, (_, k) => all.slice(3 * k, 3 * k + 3));
+        paper.same(
+          "orange",
+          arrows(still.segments).flatMap((lines) => {
+            const at = turned.segments.findIndex((s, k) => k % 3 === 0 && key(s) === key(lines[0]));
+            return at < 0 ? lines : turned.segments.slice(at, at + 3);
+          }),
+        );
+      } else {
+        const first = a.case.surfaces.map((s) => s.strips.length * (s.strips[0].dcp?.length ?? 0));
+        let from = 0;
+        const orange = first.flatMap((n) => {
+          const own = still.segments.slice(from, from + n);
+          from += n;
+          const at = turned.segments.findIndex((s) => key(s) === key(own[0]));
+          return at < 0 ? own : turned.segments.slice(at, at + n);
+        });
+        paper.same("orange", orange);
+      }
+    }
+
+    const loading = new Paper(a, sample, "whole-loading");
+    const [arrows, envelope] = item("loading");
+    // The bodies' arrows are green too.
+    if (a.geometry.bodies.length === 0) {
+      assert.strictEqual(
+        loading.same("green", arrows.segments, (l) => l.width > 1),
+        vortices,
+      );
+    } else {
+      loading.contains("green", arrows.segments);
+    }
+    loading.same("red", envelope.segments);
+    assert.deepStrictEqual(m.itemLines("loading", a.geometry, a.items, null).groups, []);
+    const twice = m.itemLines("loading", a.geometry, a.items, result, 2).groups[0].segments;
+    twice.forEach(([p, q], k) => {
+      const [, end] = arrows.segments[k];
+      q.forEach((v, c) => assert.ok(Math.abs(v - p[c] - 2 * (end[c] - p[c])) < 1e-12));
+    });
+  });
+
+  test(`T2851: ${sample}'s axes and reference point are AVL's`, async () => {
+    const m = await load();
+    const a = answers(sample);
+    const { groups, numbers } = m.itemLines("axes", a.geometry, a.items, { cases: [a.case] });
+    const paper = new Paper(a, sample, "whole-axes");
+    assert.deepStrictEqual(
+      groups.map((g) => g.colour),
+      ["darkgreen", "red"],
+    );
+    assert.strictEqual(paper.same("red", groups[1].segments), 3);
+    paper.contains("darkgreen", groups[0].segments);
+    assert.ok(numbers.length > 5 && numbers.every((n) => n.text !== "0"));
+    // Before a run the cross is at the file's reference point.
+    const moved = structuredClone(a.items);
+    moved.reference.xyz = [9, 8, 7];
+    const [, cross] = m.itemLines("axes", a.geometry, moved, null).groups;
+    cross.segments.forEach(([p, q]) => {
+      const middle = p.map((v, k) => (v + q[k]) / 2);
+      middle.forEach((v, k) => assert.ok(Math.abs(v - moved.reference.xyz[k]) < 1e-12));
+    });
+  });
+}

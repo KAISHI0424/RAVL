@@ -7,6 +7,7 @@
 // Coordinates stay in AVL's axes (x aft, y right, z up); the panel's camera
 // uses z as up.
 
+import { ITEMS } from "./geometry-items.js";
 import { colourAt, fraction, isRange } from "./legend.js";
 
 /** The `volar/geometry` shape this panel reads. */
@@ -388,8 +389,17 @@ export function panelColours(panels, values, map, min, max) {
 }
 
 /** The 3D panel's saved webview state (T131): the file, camera and selection, (T1623) the legend's range and (T1638) the colouring quantity. */
-export function viewStateOf(uri, view, selection, range = { mode: "auto" }, quantity = "cl") {
-  return { schema: SCHEMA, uri, view: { ...view, target: [...view.target] }, selection, range, quantity };
+export function viewStateOf(uri, view, selection, range = { mode: "auto" }, quantity = "cl", show = SHOW_NOTHING) {
+  return { schema: SCHEMA, uri, view: { ...view, target: [...view.target] }, selection, range, quantity, show };
+}
+
+/** T2847: the Show menu with nothing picked: its items, and the loading arrows' scale. */
+export const SHOW_NOTHING = { items: [], scale: 1 };
+
+/** T2847: the Show menu's part of a saved state: known items only, and a scale over 0. */
+function restoredShow(show) {
+  const items = Array.isArray(show?.items) ? Object.keys(ITEMS).filter((id) => show.items.includes(id)) : [];
+  return { items, scale: Number.isFinite(show?.scale) && show.scale > 0 ? show.scale : 1 };
 }
 
 /**
@@ -438,6 +448,7 @@ export function restoredView(state) {
     range: isRange(state.range) ? { ...state.range } : { mode: "auto" },
     // T1638: a missing or unknown quantity is the strip cl.
     quantity: Object.hasOwn(QUANTITIES, state.quantity) ? state.quantity : "cl",
+    show: restoredShow(state.show),
   };
 }
 

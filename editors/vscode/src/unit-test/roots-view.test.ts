@@ -60,9 +60,22 @@ for (const sample of ["plane", "bd"]) {
         assert.ok(p.x >= 60 && p.x <= size.width - 63 && p.y >= 11.9 && p.y <= size.height - 43.9);
       }
       assert.strictEqual((svg.match(/<circle class="root c\d"/g) ?? []).length, total);
-      // The case numbers beside the roots, with several cases only.
-      const numbers = [...svg.matchAll(/class="number"[^>]*>(\d+)</g)].map((m) => Number(m[1]));
-      assert.deepStrictEqual(numbers, cases.length > 1 ? points.map((p) => cases[p.case].case) : []);
+      // The case numbers beside the roots, with several cases only (T2912: those with room).
+      const numbers = [...svg.matchAll(/class="number" x="([^"]+)" y="([^"]+)">(\d+)</g)].map((m) =>
+        m.slice(1).map(Number),
+      );
+      assert.ok(cases.length > 1 ? numbers.length > 7 : numbers.length === 0);
+      for (const [x, y, n] of numbers) {
+        const beside = points.filter(
+          (p) =>
+            [p.x + 6, p.x - 13].some((v) => Math.abs(v - x) < 0.01) &&
+            [p.y - 6, p.y + 16].some((v) => Math.abs(v - y) < 0.01),
+        );
+        assert.ok(
+          beside.some((p) => cases[p.case].case === n),
+          `${n} at ${x}, ${y}`,
+        );
+      }
     }
   });
 }
@@ -196,4 +209,52 @@ test("T2846: a file's roots are plus signs, the selected root has a larger one, 
   assert.strictEqual(texts(named), texts(svg) + 1);
   const open = (svg.match(/<(svg|g|text|style|clipPath)\b/g) ?? []).length;
   assert.strictEqual((svg.match(/<\/(svg|g|text|style|clipPath)>/g) ?? []).length, open);
+});
+
+test("T2912: the case numbers lie on no other number and on no other root", async () => {
+  const { view, cases } = await drawing("bd");
+  type Edges = { left: number; right: number; bottom: number };
+  type Drawing = { svg: string; points: { x: number; y: number }[]; area: { box: Edges } };
+  const boxes = ({ svg }: Drawing) =>
+    [...svg.matchAll(/class="number" x="([-\d.]+)" y="([-\d.]+)">(\d+)</g)].map((m) => ({
+      left: Number(m[1]),
+      right: Number(m[1]) + 7 * m[3].length,
+      top: Number(m[2]) - 10,
+      bottom: Number(m[2]),
+    }));
+  const check = (d: Drawing) => {
+    const b = boxes(d);
+    b.forEach((p, k) => {
+      for (const q of b.slice(k + 1)) {
+        const over = Math.min(p.right, q.right) - Math.max(p.left, q.left);
+        const under = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
+        assert.ok(over < 0.02 || under < 0.02, JSON.stringify([p, q]));
+      }
+      // In the plot, off its axes' labels.
+      const { box } = d.area;
+      assert.ok(p.left >= box.left && p.right <= box.right && p.bottom <= box.bottom && p.top >= 0);
+      // Beside one root, and over none.
+      const near = (r: number) =>
+        d.points.filter(
+          (c) =>
+            c.x > p.left - r + 0.02 && c.x < p.right + r - 0.02 && c.y > p.top - r + 0.02 && c.y < p.bottom + r - 0.02,
+        ).length;
+      assert.strictEqual(near(4), 0, JSON.stringify(p));
+      assert.ok(near(6.05) >= 1, JSON.stringify(p));
+    });
+    return b.length;
+  };
+  const counts = [250, 400, 600, 900].map((width) => {
+    const d: Drawing = view.rootsSvg(cases, { width, height: 600 });
+    assert.strictEqual(d.points.length, [...d.svg.matchAll(/class="root /g)].length, "every root has its circle");
+    assert.strictEqual(d.points.length, 35);
+    return check(d);
+  });
+  // The more room, the more of the 35.
+  assert.deepStrictEqual(counts, [8, 17, 19, 23]);
+  // A zoom on the crowd by the origin brings its numbers back.
+  const axes = { x: { min: -3, max: 1, step: 0.5 }, y: { min: 0, max: 4, step: 0.5 } };
+  const near: Drawing = view.rootsSvg(cases, { width: 600, height: 600 }, axes);
+  const within = (d: Drawing) => check(d) / d.points.length;
+  assert.ok(within(near) > within(view.rootsSvg(cases, { width: 250, height: 600 })));
 });

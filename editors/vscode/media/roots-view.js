@@ -9,6 +9,47 @@ import { ticksOf } from "./trefftz.js";
 const TPI = 6.2831853071795864769;
 const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
 
+/** T2912: a number's size in pixels (12 pixel digits), and how much of a root's circle it may not cover. */
+const DIGIT = 7;
+const NUMBER = 10;
+const CIRCLE = 4;
+
+/**
+ * T2912: where the numbers `texts` of the roots at `places` ([x, y]) go:
+ * above and right of the root, as AVL has them, or at another of its corners
+ * where that would cover a number placed before it or another root, or leave
+ * the plot's `area` ({left, right, top, bottom}); null for one without room
+ * at any. Each is the text's left end and baseline.
+ */
+export function numberPlaces(places, texts, area) {
+  const taken = [];
+  const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+  const boxAt = (x, y, w) => ({ left: x, right: x + w, top: y - NUMBER, bottom: y });
+  const inside = (b) => b.left >= area.left && b.right <= area.right && b.top >= area.top && b.bottom <= area.bottom;
+  const free = (box, own) =>
+    inside(box) &&
+    taken.every((t) => apart(box, t)) &&
+    places.every(
+      ([x, y], k) =>
+        k === own || apart(box, { left: x - CIRCLE, right: x + CIRCLE, top: y - CIRCLE, bottom: y + CIRCLE }),
+    );
+  return places.map(([x, y], k) => {
+    const w = DIGIT * texts[k].length;
+    const corners = [
+      [x + 6, y - 6],
+      [x - 6 - w, y - 6],
+      [x + 6, y + 6 + NUMBER],
+      [x - 6 - w, y + 6 + NUMBER],
+    ];
+    const corner = corners.find(([cx, cy]) => free(boxAt(cx, cy, w), k));
+    if (corner === undefined) {
+      return null;
+    }
+    taken.push(boxAt(...corner, w));
+    return corner;
+  });
+}
+
 /**
  * The plot of `cases` (rootCases), `size` pixels large: its SVG and
  * `points`, where each root is: `{x, y, case, root}`, both indices from 0.
@@ -65,27 +106,32 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
         `<circle class="moved ${colour}" cx="${cx}" cy="${cy}" r="2.5"/>`
       );
     });
-  const points = [];
-  const marks = cases.flatMap((c, k) =>
+  const points = cases.flatMap((c, k) =>
     c.roots.flatMap((r, root) => {
       const [px, py] = at(r.re, r.im);
-      if (!shown(r)) {
-        return [];
-      }
-      points.push({ x: px, y: py, case: k, root });
-      const colour = `c${caseColour(c.case)}`;
-      const [cx, cy] = [px.toFixed(2), py.toFixed(2)];
-      return [
-        `<circle class="root ${colour}" cx="${cx}" cy="${cy}" r="4"/>`,
-        ...(selected?.case === k && selected.root === root
-          ? [`<path class="selected" d="${plus([px, py], 9)}"/>`]
-          : []),
-        ...(numbered(cases)
-          ? [`<text class="number" x="${(px + 6).toFixed(2)}" y="${(py - 6).toFixed(2)}">${c.case}</text>`]
-          : []),
-      ];
+      return shown(r) ? [{ x: px, y: py, case: k, root }] : [];
     }),
   );
+  const numbers = numbered(cases)
+    ? numberPlaces(
+        points.map((p) => [p.x, p.y]),
+        points.map((p) => String(cases[p.case].case)),
+        // Over the plot's top edge there is room.
+        { ...box, top: 0 },
+      )
+    : [];
+  const marks = points.flatMap(({ x: px, y: py, case: k, root }, j) => {
+    const c = cases[k];
+    const colour = `c${caseColour(c.case)}`;
+    const [cx, cy] = [px.toFixed(2), py.toFixed(2)];
+    return [
+      `<circle class="root ${colour}" cx="${cx}" cy="${cy}" r="4"/>`,
+      ...(selected?.case === k && selected.root === root ? [`<path class="selected" d="${plus([px, py], 9)}"/>`] : []),
+      ...(numbers[j]
+        ? [`<text class="number" x="${numbers[j][0].toFixed(2)}" y="${numbers[j][1].toFixed(2)}">${c.case}</text>`]
+        : []),
+    ];
+  });
   const markup = [
     `<path class="grid half" d="${halves.join(" ")}"/>`,
     ...axesSvg(box, {

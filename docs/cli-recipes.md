@@ -254,6 +254,9 @@ own, so a narrow gap can show where the dihedral or the twist changes. AVL's
 file has a slip here too: the grid of a vertical fin leaves out the tip edge
 and has the edge next to the root twice. The VTK file has every edge.
 
+A strip that is flat but for round-off has no pressure from its thickness; AVL
+prints random numbers there (three strips on each side of d81's fuselage).
+
 The thickness part is AVL's own estimate: a two-dimensional solution in each
 strip, at zero incidence and without compressibility.
 

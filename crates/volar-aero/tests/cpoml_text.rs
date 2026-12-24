@@ -66,9 +66,37 @@ fn loads(m: &Mesh, text: &str) -> Vec<f64> {
     dcp
 }
 
+/// For every element line, whether it lies on a strip that is flat but for
+/// round-off, where AVL's pressures from the thickness are noise and VOLAR
+/// has none (T2801): the first three strips of d81's fuselage and of its
+/// image.
+fn noise_lines(name: &str, text: &str) -> Vec<bool> {
+    let (mut surface, mut element) = (String::new(), 0);
+    let mut lines = text.lines().peekable();
+    let mut out = Vec::new();
+    while let Some(l) = lines.next() {
+        if l == "SURFACE" {
+            surface = lines.peek().unwrap().trim().to_owned();
+            element = 0;
+        }
+        let is_element = numbers(l).is_some_and(|v| v.len() == 8);
+        // 32 elements along the chord, the strips from left to right.
+        let strip = element / 32;
+        let flat = match surface.as_str() {
+            "Fuselage" => strip < 3,
+            "Fuselage (YDUP)" => strip > 0,
+            _ => false,
+        };
+        element += usize::from(is_element);
+        out.push(name == "d81" && is_element && flat);
+    }
+    out
+}
+
 #[test]
 fn every_recorded_file_line_by_line() {
     let (mut files, mut lines, mut same, mut worst) = (0, 0, 0, 0.0f64);
+    let mut noisy = 0;
     for name in recorded() {
         let (m, latin1) = mesh(&name);
         let bytes = std::fs::read(workspace_root().join(format!("tests/data/cpoml/{name}.dat")));
@@ -91,16 +119,25 @@ fn every_recorded_file_line_by_line() {
         };
         assert!(!all.is_empty() || name == "supraf");
         let (length, pressure) = (peak(false), peak(true));
+        let noise = noise_lines(&name, &want);
+        noisy += noise.iter().filter(|n| **n).count();
         for (k, (g, w)) in got.lines().zip(want.lines()).enumerate() {
             let at = format!("{name}.dat, line {}", k + 1);
             lines += 1;
             same += usize::from(g == w);
-            let Some(wv) = numbers(w) else {
+            let Some(mut wv) = numbers(w) else {
                 assert_eq!(g, w, "{at}");
                 continue;
             };
             let gv = numbers(g).unwrap_or_else(|| panic!("{at}: {g}"));
             assert_eq!(gv.len(), wv.len(), "{at}");
+            if noise[k] {
+                // The load alone: the mean of the two is the noise.
+                let mean = 0.5 * (wv[6] + wv[7]);
+                wv[6] -= mean;
+                wv[7] -= mean;
+                assert_eq!(gv[6], -gv[7], "{at}");
+            }
             if GLIBC_MATH {
                 assert_eq!(g[..138], w[..138], "{at}");
             }
@@ -117,7 +154,7 @@ fn every_recorded_file_line_by_line() {
         files += 1;
     }
     println!("{files} files, {lines} lines, {same} the same, worst {worst:.1e}");
-    assert_eq!((files, lines), (29, 19399));
+    assert_eq!((files, lines, noisy), (29, 19399, 192));
 }
 
 #[test]

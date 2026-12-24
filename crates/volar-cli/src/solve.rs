@@ -1806,15 +1806,7 @@ impl Model<'_> {
         // T1601: against a mesh at twice the vortex counts.
         if self.listings.convergence {
             let c = self.convergence(s.case, &s.point, &s.solution)?;
-            let of = |e: volar_aero::convergence::Estimate| {
-                serde_json::json!({
-                    "mesh": number(e.coarse),
-                    "twice": number(e.fine),
-                    "extrapolated": number(e.extrapolated),
-                    "error": number(e.coarse_error()),
-                })
-            };
-            case["convergence"] = serde_json::json!({"CL": of(c.cl), "CDind": of(c.cdi)});
+            case["convergence"] = volar_cli::solve_json::convergence_json(&c);
         }
         Ok(case)
     }

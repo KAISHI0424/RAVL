@@ -3380,6 +3380,28 @@ def test_solve_stub_matches_the_schema():
     assert req | opt == set(schema["strip"]["properties"])
 
 
+def test_solve_convergence_equals_the_cli():
+    """`convergence=True` gives `volar solve --convergence --json`'s case,
+    bit for bit; without it the dict has no such key."""
+    for sample, case in [("plane", 1), ("bd", 3)]:
+        path = RUNS / f"{sample}.avl"
+        program = derivs_json(path, "--case", str(case), "--convergence", command="solve")["cases"][0]
+        got = volar.solve(path, case, convergence=True)
+        assert got == program, sample
+        without = volar.solve(path, case)
+        assert "convergence" not in without
+        del got["convergence"]
+        assert got == without, sample
+    dicts = _stub_dicts()
+    schema = json.loads((ROOT / "docs/schema/solve.schema.json").read_text())["$defs"]["case"]["properties"]["convergence"]
+    assert dicts["_Convergence"][0] == set(schema["required"])
+    assert dicts["_Estimate"][0] == set(schema["properties"]["CL"]["required"])
+    with pytest.raises(ValueError, match="^convergence can't go with polars$"):
+        volar.solve(path, convergence=True, polars="x.polars")
+    with pytest.raises(ValueError, match="^run case 1: convergence: mesh: surface 'Fuselage': twice its Nchordwise is 64"):
+        volar.solve(RUNS / "d81.avl", convergence=True)
+
+
 # T2677: the strips' critical Mach numbers.
 
 

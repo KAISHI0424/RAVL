@@ -2552,8 +2552,13 @@ impl ElementsArg {
 /// (`--karman-tsien`), and adds `karman_tsien`, true, and the same two
 /// lists of strips; a UserWarning names each, as the rule no longer holds
 /// past a strip's critical Mach number.
+/// `convergence=True` solves each case once more with twice the vortices
+/// along the chord and the span and adds `convergence`, as `volar solve
+/// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
+/// at `twice` its counts and `extrapolated` to an endlessly fine mesh, and
+/// the `error` of the file's own (not with `polars`).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, convergence = false))]
 #[allow(clippy::too_many_arguments)]
 fn solve<'py>(
     py: Python<'py>,
@@ -2568,8 +2573,13 @@ fn solve<'py>(
     critical_mach: bool,
     kappa: Option<f64>,
     karman_tsien: bool,
+    convergence: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
+    use volar_cli::solve_json::{SolvedCase, convergence_json, run_title, solve_json};
+    if convergence && polars.is_some() {
+        return Err(PyValueError::new_err("convergence can't go with polars"));
+    }
+    let dir = path.parent().unwrap_or(std::path::Path::new("")).to_owned();
     let side = SideArgs::new(polars, karman_tsien, kappa, Some(critical_mach))?;
     let kappa = side.kappa;
     let elements = elements.wanted()?;
@@ -2601,6 +2611,22 @@ fn solve<'py>(
             add_strips_json(&mut value, &rows);
             add_lists_json(&mut value, &rows, r.solved.point.mach);
             value["kappa"] = kappa.into();
+        }
+        if convergence {
+            let (point, solution) = (&r.solved.point, &r.solved.solution);
+            let deldes = r.setup.deldes();
+            let c = py
+                .detach(|| {
+                    volar_aero::convergence::check_solved(
+                        &m.case.avl,
+                        (&dir, false),
+                        point,
+                        &deldes,
+                        &solution.totals,
+                    )
+                })
+                .map_err(|e| PyValueError::new_err(format!("run case {case}: convergence: {e}")))?;
+            value["convergence"] = convergence_json(&c);
         }
         json_loads(py, &value)
     })

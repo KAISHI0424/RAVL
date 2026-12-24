@@ -200,6 +200,9 @@ cases' dicts in a list, and `volar.solve("bd.avl", None)` every run case's.
 `volar.solve("b737.avl", mach=0.78, critical_mach=True, kappa=0.95)` (T2677)
 adds each strip's critical Mach number `mcr` from Korn's equation, and lists
 the strips past it, as `volar solve --critical-mach` does.
+`volar.solve("bd.avl", convergence=True)` (T2825) solves the case again on a
+mesh of twice the counts and adds how far `CL` and `CDind` are from an
+endlessly fine mesh, as `volar solve --convergence` does.
 `volar.solve_table("bd.avl")` (T2644) returns the run cases as one table for
 pandas, a row per case: numpy columns `case`, `alpha`, `Mach`, `CL`, `CD` and
 the rest of `solve`'s `state` and `totals`, and `deflection(elevator)` for

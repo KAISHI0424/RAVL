@@ -192,7 +192,21 @@ class _TrimStep(TypedDict):
 class _CriticalKeys(TypedDict, total=False):
     kappa: float
 
-class _Solved(_PolarKeys, _CriticalKeys):
+class _Estimate(TypedDict):
+    mesh: float
+    twice: float
+    extrapolated: float
+    error: float
+
+class _Convergence(TypedDict):
+    CL: _Estimate
+    CDind: _Estimate
+
+# Only with `convergence=True` (T2825).
+class _ConvergenceKey(TypedDict, total=False):
+    convergence: _Convergence
+
+class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey):
     case: int
     title: str
     configuration: str
@@ -841,6 +855,7 @@ def solve(
     karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
+    convergence: bool = False,
 ) -> _Solved: ...
 @overload
 def solve(
@@ -856,6 +871,7 @@ def solve(
     karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
+    convergence: bool = False,
 ) -> list[_Solved]: ...
 def solve_table(
     path: _Path,

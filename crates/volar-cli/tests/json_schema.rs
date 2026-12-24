@@ -2376,6 +2376,35 @@ fn check_designs_output() {
     }
 }
 
+/// T2761: `volar check --json` of a model whose surfaces share one
+/// COMPONENT validates with its `no_wake_lag`; each wrong value fails.
+#[test]
+fn check_no_wake_lag_output() {
+    let s = schema("check.schema.json");
+    let v = volar(&runs_dir(), &["check", "--json", "ellip2.avl"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(
+        v["no_wake_lag"],
+        json!({"component": 1, "surfaces": 3, "lag_pairs": [["WING 1a", "Rear WING"]]})
+    );
+    for (key, wrong) in [
+        ("component", json!("1")),
+        ("surfaces", json!(1)),
+        ("lag_pairs", json!([])),
+        ("lag_pairs", json!([["Wing"]])),
+        ("lag_pairs", json!([["Wing", 2]])),
+        ("other", json!(true)),
+    ] {
+        let mut m = v.clone();
+        m["no_wake_lag"][key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+        if key != "other" {
+            m["no_wake_lag"].as_object_mut().unwrap().remove(key);
+            assert!(check_against(&m, &s).is_some(), "without {key}");
+        }
+    }
+}
+
 /// T2582: `volar check --airfoils --json` validates, flat sections and
 /// cambered ones; wrong types, places and extra keys fail the schema.
 #[test]

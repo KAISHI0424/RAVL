@@ -273,9 +273,21 @@ fn every_sample_loads_with_avls_counts() {
             runs.join(&mass).is_file(),
             "{name}"
         );
+        // T2761: the note on surfaces of one COMPONENT follows the summary.
+        let noted = ["b737", "d81", "ellip2", "hers-gp10"].contains(&&*case);
+        let head = format!("{name}: note: all ");
+        assert_eq!(
+            stdout.lines().filter(|l| l.starts_with(&head)).count(),
+            usize::from(noted),
+            "{name}"
+        );
         let last = stdout
             .lines()
-            .rfind(|l| !l.starts_with(&format!("{run}:")) && !l.starts_with(&format!("{mass}:")))
+            .rfind(|l| {
+                !l.starts_with(&format!("{run}:"))
+                    && !l.starts_with(&format!("{mass}:"))
+                    && !l.starts_with(&head)
+            })
             .unwrap();
         assert!(last.starts_with(&format!("{name}: loaded, ")), "{last}");
         let Ok(log) = std::fs::read_to_string(outputs_dir().join(&case).join("avl.log")) else {

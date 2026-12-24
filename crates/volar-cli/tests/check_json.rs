@@ -39,6 +39,7 @@ fn without_run_lines(name: &str, txt: &str) -> String {
     let mass_line = format!("{}.mass:", name.strip_suffix(".avl").unwrap_or(name));
     txt.lines()
         .filter(|l| !l.starts_with(&run) && !l.starts_with(&run_line) && !l.starts_with(&mass_line))
+        .filter(|l| !l.starts_with(&format!("{name}: note: all ")))
         .map(|l| format!("{l}\n"))
         .collect()
 }
@@ -75,7 +76,32 @@ fn compare(dir: &Path, name: &str) -> bool {
     );
     let v: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["file"], name, "{name}");
-    let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    // T2761: `no_wake_lag` says what the text's note line does, and is there
+    // with it only.
+    let lag = v.get("no_wake_lag").map(|l| {
+        let pairs: Vec<String> = l["lag_pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| format!("{}:{}", p[0].as_str().unwrap(), p[1].as_str().unwrap()))
+            .collect();
+        let pairs = pairs.join(",");
+        let quote = if pairs.contains(' ') { "\"" } else { "" };
+        format!(
+            "{name}: note: all {} surfaces share COMPONENT {}, so --rate-terms finds no wake lag \
+             between them; add --lag-pairs {quote}{pairs}{quote}",
+            l["surfaces"], l["component"]
+        )
+    });
+    let all = shown(&plain.stdout);
+    let note = all.lines().find(|l| l.contains(": note: all "));
+    assert_eq!(note, lag.as_deref(), "{name}");
+    let keys: Vec<&String> = v
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|k| *k != "no_wake_lag")
+        .collect();
     match v["status"].as_str().unwrap() {
         "loaded" => {
             assert_eq!(plain.status.code(), Some(0), "{name}");
@@ -302,8 +328,15 @@ fn exact_json_on_samples_and_scenarios() {
         } else {
             String::new()
         };
+        // T2761: b737's surfaces share one COMPONENT.
+        let lag = if file == "b737.avl" {
+            "\"no_wake_lag\":{\"component\":1,\"lag_pairs\":[[\"Wing\",\"Stab\"],\
+             [\"Wing\",\"Fin\"]],\"surfaces\":11},"
+        } else {
+            ""
+        };
         format!(
-            "{{\"bodies\":0,\"file\":\"{file}\",\"latin1\":false,{mass}\"status\":\"loaded\",\
+            "{{\"bodies\":0,\"file\":\"{file}\",\"latin1\":false,{mass}{lag}\"status\":\"loaded\",\
              \"summary\":{{\"bodies\":0,{summary}}},\"surfaces\":{surfaces},\"warnings\":[]}}\n"
         )
     };

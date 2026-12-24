@@ -453,6 +453,62 @@ impl Mesh {
         out
     }
 
+    /// For a model whose surfaces all share one component, the
+    /// `(upstream, downstream)` pairs one would name to give it a wake lag
+    /// (T2761; VOLAR's own, not in AVL): the downstream surface starts
+    /// behind the upstream one's last control point and their spans, each
+    /// with its `YDUPLICATE` image, meet in y. Each downstream surface is
+    /// paired with the widest such surface ahead of it (a wing, not the
+    /// fuselage strips), by downstream index; images are not listed. Empty when the model has several
+    /// components ([`Mesh::lagging_surfaces`] finds its pairs then).
+    #[must_use]
+    pub fn unlagged_pairs(&self) -> Vec<(usize, usize)> {
+        let one = |w: &[Surface]| w[0].component == w[1].component;
+        if !self.surfaces.windows(2).all(one) {
+            return Vec::new();
+        }
+        struct Extent {
+            surface: usize,
+            front: f64,
+            back: f64,
+            y: [f64; 2],
+        }
+        impl Extent {
+            fn width(&self) -> f64 {
+                self.y[1] - self.y[0]
+            }
+        }
+        let mut whole: Vec<Extent> = Vec::new();
+        for (s, surface) in self.surfaces.iter().enumerate() {
+            if !surface.reflected || whole.is_empty() {
+                whole.push(Extent {
+                    surface: s,
+                    front: f64::INFINITY,
+                    back: f64::NEG_INFINITY,
+                    y: [f64::INFINITY, f64::NEG_INFINITY],
+                });
+            }
+            let e = whole.last_mut().expect("one was just pushed");
+            for v in &self.vortices[self.surface_vortices(s)] {
+                e.front = e.front.min(v.center.x);
+                e.back = e.back.max(v.control_point.x);
+                e.y = [e.y[0].min(v.center.y), e.y[1].max(v.center.y)];
+            }
+        }
+        whole
+            .iter()
+            .filter_map(|down| {
+                whole
+                    .iter()
+                    .filter(|up| {
+                        down.front > up.back && up.y[0] <= down.y[1] && down.y[0] <= up.y[1]
+                    })
+                    .reduce(|a, b| if b.width() > a.width() { b } else { a })
+                    .map(|up| (up.surface, down.surface))
+            })
+            .collect()
+    }
+
     /// Strips of surface `s`, as indices into [`Mesh::strips`].
     pub fn surface_strips(&self, s: usize) -> Range<usize> {
         let surf = &self.surfaces[s];

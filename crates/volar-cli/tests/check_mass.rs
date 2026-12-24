@@ -74,8 +74,11 @@ fn every_sample_with_a_mass_file() {
         // Right after the .avl report (its `loaded` line), before the run
         // file's lines.
         let at = lines.iter().position(|l| *l == want).unwrap();
+        // T2761: b737's and d81's note comes between the two.
+        let noted = lines[at - 1].starts_with(&format!("{avl}: note: all "));
+        assert_eq!(noted, ["b737", "d81"].contains(&&*case), "{case}");
         assert!(
-            lines[at - 1].starts_with(&format!("{avl}: loaded, ")),
+            lines[at - 1 - usize::from(noted)].starts_with(&format!("{avl}: loaded, ")),
             "{case}"
         );
         if let Some(next) = lines.get(at + 1) {

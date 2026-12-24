@@ -87,6 +87,8 @@ fn b737_lists_its_run_cases() {
     assert_eq!(text(&out.stdout), want);
     assert!(text(&out.stdout).ends_with(&format!(
         "b737.avl: loaded, 11 surfaces and 0 bodies (images included), 0 warnings\n\
+         b737.avl: note: all 11 surfaces share COMPONENT 1, so --rate-terms finds no wake lag \
+         between them; add --lag-pairs Wing:Stab,Wing:Fin\n\
          {mass}b737.run: 1 run case, 0 warnings\n"
     )));
 }

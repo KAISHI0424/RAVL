@@ -100,6 +100,69 @@ pub fn building_lines(file: &AvlFile, latin1: bool) -> Vec<u8> {
     out
 }
 
+/// T2761: a model whose surfaces all share one `COMPONENT` though one lies
+/// behind another, so that `--rate-terms` finds no wake lag in it.
+#[derive(Debug)]
+pub struct LagNote {
+    /// The surfaces' `COMPONENT`.
+    pub component: i32,
+    /// How many surfaces share it, images included.
+    pub surfaces: usize,
+    /// The (upstream, downstream) surface names one could lag instead
+    /// (`volar_geom::mesh::Mesh::unlagged_pairs`), each once.
+    pub pairs: Vec<(String, String)>,
+}
+
+/// `file`'s [`LagNote`], if any.
+pub fn lag_note(file: &AvlFile, dir: &Path, latin1: bool) -> Option<LagNote> {
+    if file.surfaces.len() < 2 {
+        return None;
+    }
+    let mesh = volar_geom::mesh::Mesh::from_avl(file, dir, latin1).ok()?;
+    let name = |s: usize| mesh.surfaces[s].name.trim_end_matches(' ').to_string();
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    for (up, down) in mesh.unlagged_pairs() {
+        let pair = (name(up), name(down));
+        if !pairs.contains(&pair) {
+            pairs.push(pair);
+        }
+    }
+    (!pairs.is_empty()).then(|| LagNote {
+        component: mesh.surfaces[0].component,
+        surfaces: mesh.surfaces.len(),
+        pairs,
+    })
+}
+
+/// `volar check`'s line for a [`LagNote`], with the `--lag-pairs` option to
+/// give when it can hold the names (a `:` or `,` in one splits it).
+pub fn lag_note_text(name: &str, note: &LagNote) -> String {
+    let LagNote {
+        component,
+        surfaces,
+        pairs,
+    } = note;
+    let plain = |s: &str| !s.is_empty() && !s.contains([':', ',', '"']);
+    let advice = if pairs.iter().all(|(a, b)| plain(a) && plain(b)) {
+        let list: Vec<String> = pairs.iter().map(|(a, b)| format!("{a}:{b}")).collect();
+        let list = list.join(",");
+        let quote = if list.contains(' ') { "\"" } else { "" };
+        format!("add --lag-pairs {quote}{list}{quote}")
+    } else {
+        let list: Vec<String> = pairs
+            .iter()
+            .map(|(a, b)| format!("\"{b}\" behind \"{a}\""))
+            .collect();
+        format!(
+            "give the surfaces behind others a COMPONENT of their own ({})",
+            list.join(", ")
+        )
+    };
+    format!(
+        "{name}: note: all {surfaces} surfaces share COMPONENT {component}, so --rate-terms finds no wake lag between them; {advice}\n"
+    )
+}
+
 /// The surfaces and bodies AVL builds: the file's own plus the images
 /// `YDUPLICATE` adds.
 fn counts(file: &AvlFile) -> (usize, usize) {
@@ -136,6 +199,8 @@ pub enum Outcome<'a> {
         mass: Option<serde_json::Value>,
         /// With `--polars FILE` (T1161): [`polars_json`]'s object.
         polars: Option<serde_json::Value>,
+        /// The [`LagNote`] (T2761), if any.
+        lag: Option<LagNote>,
     },
     /// AVL would refuse the file, or stop while building it.
     Refused(&'a volar_io::lexer::LexError),
@@ -352,6 +417,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             limits,
             mass,
             polars,
+            lag,
         } => {
             let (surfaces, bodies) = counts(file);
             let warnings: Vec<_> = file
@@ -384,6 +450,13 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             }
             if let Some(m) = mass {
                 v["mass"] = m.clone();
+            }
+            if let Some(n) = lag {
+                v["no_wake_lag"] = json!({
+                    "component": n.component,
+                    "surfaces": n.surfaces,
+                    "lag_pairs": n.pairs,
+                });
             }
             if let Some(p) = polars {
                 v["polars"] = p.clone();
@@ -467,6 +540,7 @@ pub fn run(
         let outcome = match &result {
             Ok(file) => Outcome::Loaded {
                 polars: side.map(|(v, _)| v),
+                lag: lag_note(file, dir, latin1),
                 file,
                 latin1,
                 controls,
@@ -528,6 +602,15 @@ pub fn run(
             // T818: reference values AVL changes or keeps silently.
             let (refs_text, refs_error) = reference_lines(&name, &bytes, &file);
             print!("{refs_text}");
+            // T2761: surfaces the rate terms can't lag.
+            if let Some(note) = lag_note(&file, dir, latin1) {
+                use std::io::Write;
+                let text = file_text(&lag_note_text(&name, &note), latin1);
+                let mut out = std::io::stdout().lock();
+                if out.write_all(&text).and_then(|()| out.flush()).is_err() {
+                    return ExitCode::FAILURE;
+                }
+            }
             // The .mass file AVL's start-up reads beside the .avl file
             // (T298), before the .run file.
             if !crate::input::is_stdin(path)
@@ -1149,6 +1232,7 @@ mod tests {
                     limits: None,
                     mass: None,
                     polars: None,
+                    lag: None,
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
@@ -1259,7 +1343,7 @@ mod tests {
                 dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| volar_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, polars: None });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, polars: None, lag: None });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

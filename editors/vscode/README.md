@@ -641,7 +641,7 @@ The line under each field while it has no note (T1981):
   --torsion`). The Shear and bending table has each curve's largest value and
   where it is, a click on a row charts the curve (up to four of the same kind
   together, to compare surfaces), and a click on a dot of the chart opens that
-  station's numbers.
+  station's numbers; the mouse on it outlines the strip there in the 3D view.
 - **VOLAR: Check Mesh Convergence** solves the case again with twice the
   vortices along the chord and the span and adds a Mesh convergence table: how
   far CL and CDind are from an endlessly fine mesh, as `volar solve

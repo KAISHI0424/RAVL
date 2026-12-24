@@ -54,6 +54,7 @@ import {
   dcpColumns,
   dcpTableTitle,
   pickedTableTitle,
+  stripOfRow,
   stripTableSurface,
   stripTableTitle,
   tableMarkdown,
@@ -1066,6 +1067,20 @@ test("the surface a strip or Delta Cp table lists", () => {
   assert.strictEqual(stripTableSurface("Delta Cp: Fin", names), -1);
   assert.strictEqual(stripTableSurface("Forces and moments (FT)", names), -1);
   assert.strictEqual(stripTableSurface("Delta Cp: Wing", []), -1);
+  // T2891: a row of a strip table is its strip, one of the shear stations the
+  // strip between the root's row and the tip's (lsp_run.rs checks the places).
+  const surfaces = names.map((name, i) => ({ name, strips: 6 - i }));
+  assert.deepStrictEqual(stripOfRow("Strips: H-stab", 0, surfaces), { surface: 2, strip: 0 });
+  assert.deepStrictEqual(stripOfRow("Delta Cp: H-stab", 3, surfaces), { surface: 2, strip: 3 });
+  assert.strictEqual(stripOfRow("Strips: H-stab", 4, surfaces), null);
+  assert.strictEqual(stripOfRow("Strips: H-stab", -1, surfaces), null);
+  assert.deepStrictEqual(
+    [-1, 0, 1, 4, 5, 6].map((row) => stripOfRow("Shear and bending: H-stab", row, surfaces)),
+    [null, null, { surface: 2, strip: 0 }, { surface: 2, strip: 3 }, null, null],
+  );
+  assert.deepStrictEqual(stripOfRow("Shear and bending: Wing (YDUP)", 1, surfaces), { surface: 1, strip: 0 });
+  assert.strictEqual(stripOfRow("Shear and bending", 1, surfaces), null);
+  assert.strictEqual(stripOfRow("Shear and bending: Fin", 1, surfaces), null);
 });
 
 // T1696: the table a 3D click scrolls to.

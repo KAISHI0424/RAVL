@@ -27,7 +27,8 @@ import {
   solveJsonFileName,
   solveJsonText,
   pickedTableTitle,
-  stripTableSurface,
+  shearTableTitle,
+  stripOfRow,
   trimmedAs,
   withTargets,
   type Results,
@@ -228,9 +229,13 @@ export class ResultsPanel implements vscode.Disposable {
     readonly uri: string;
     readonly surface: number;
     readonly strip: number;
-    readonly vortex: number;
+    readonly vortex?: number;
   } | null>();
-  /** T1710: fires with the vortex (from 0, front to back) of the Delta Cp chart's dot under the mouse, null when it leaves. */
+  /**
+   * T1710: fires with the vortex (from 0, front to back) of the Delta Cp
+   * chart's dot under the mouse, T2891: or the strip of a shear curve's (no
+   * vortex); null when it leaves.
+   */
   readonly onDidHoverVortex = this.hoveredVortex.event;
   private readonly pickedCase = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
   private readonly askedAnimation = new vscode.EventEmitter<AnimationWanted>();
@@ -486,7 +491,11 @@ export class ResultsPanel implements vscode.Disposable {
           this.hoveredVortex.fire(
             at === null || strip === null || this.last === undefined
               ? null
-              : { uri: this.last.uri, ...strip, vortex: at.column - 1 },
+              : {
+                  uri: this.last.uri,
+                  ...strip,
+                  ...(at.title.startsWith(shearTableTitle("")) ? {} : { vortex: at.column - 1 }),
+                },
           );
         } else if (m.type === "chart") {
           this.reports.fire({
@@ -721,15 +730,20 @@ export class ResultsPanel implements vscode.Disposable {
   /**
    * T1657: the strip (surface and strip, from 0) that row `row` of the
    * table titled `title` lists, when that is a strip table (T1695: or a
-   * Delta Cp table) of the run shown.
+   * Delta Cp table, T2891: or the shear stations) of the run shown.
    */
   private stripOfRow(title: string, row: number): { surface: number; strip: number } | null {
     const c = (
       this.last?.answer?.result as { cases?: { surfaces?: { name?: unknown; strips?: unknown[] }[] }[] } | null
     )?.cases?.[0];
-    const surface = stripTableSurface(title, c?.surfaces?.map((f) => String(f.name)) ?? []);
-    const strips = c?.surfaces?.[surface]?.strips;
-    return surface < 0 || !Array.isArray(strips) || row < 0 || row >= strips.length ? null : { surface, strip: row };
+    return stripOfRow(
+      title,
+      row,
+      (c?.surfaces ?? []).map((f) => ({
+        name: String(f.name),
+        strips: Array.isArray(f.strips) ? f.strips.length : 0,
+      })),
+    );
   }
 
   /**

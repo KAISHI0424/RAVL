@@ -191,6 +191,29 @@ export function stripTableSurface(title: string, names: readonly string[]): numb
 }
 
 /**
+ * T1657: the strip (surface and strip, from 0) that row `row` of the table
+ * titled `title` is of, in a run whose surfaces have the names and counts
+ * of strips `surfaces`; null for none. T2891: the shear stations have a row
+ * per strip between those of the root and the tip.
+ */
+export function stripOfRow(
+  title: string,
+  row: number,
+  surfaces: readonly { readonly name: string; readonly strips: number }[],
+): { surface: number; strip: number } | null {
+  const station = surfaces.findIndex((f) => shearTableTitle(f.name) === title);
+  const surface =
+    station >= 0
+      ? station
+      : stripTableSurface(
+          title,
+          surfaces.map((f) => f.name),
+        );
+  const strip = station >= 0 ? row - 1 : row;
+  return surface < 0 || strip < 0 || strip >= surfaces[surface].strips ? null : { surface, strip };
+}
+
+/**
  * T1696: the table a 3D panel click on a strip of surface `name` scrolls
  * to: its Delta Cp table while the 3D panel colours by Delta Cp
  * (`quantity` "dcp") and the results hold that table (`titles`), else its

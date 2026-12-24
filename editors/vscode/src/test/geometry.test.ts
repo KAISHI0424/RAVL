@@ -794,6 +794,33 @@ suite("3D geometry panel", () => {
     const unmarked = next(geometry.onDidMark, "no vortex marked");
     results.hoverDot(-1);
     assert.deepStrictEqual(await unmarked, { at: null, lines: 0 });
+    // T2891: a dot of a shear curve outlines the strip of its station (the
+    // fourth station is the third strip's); the root's outlines none.
+    const stations = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ y: k / 28, shear: 7 - k, moment: 0, torsion: 0 }));
+    const charted = new Promise<unknown>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "chart" && r.title === "Shear and bending") {
+          d.dispose();
+          resolve(r.lines);
+        }
+      });
+    });
+    results.show({
+      uri: uri.toString(),
+      case: 1,
+      answer: {
+        ...tableAnswer,
+        shear: { cases: [{ surfaces: [{ name: "H-stab", stations }] }] },
+      } as typeof tableAnswer,
+    });
+    results.clickRow("Shear and bending", 0);
+    assert.deepStrictEqual(await charted, ["H-stab"]);
+    const markedStation = next(geometry.onDidMark, "the station's strip marked", (m) => m.at !== null);
+    results.hoverDot(0, 3);
+    assert.deepStrictEqual((await markedStation).at, { surface: 2, strip: 2 });
+    const root = next(geometry.onDidMark, "nothing marked at the root", (m) => m.at === null);
+    results.hoverDot(0, 0);
+    assert.strictEqual((await root).lines, 0);
     // T1712: ? shows the key list; Escape then hides it and keeps the selection.
     let keyHelp = next(geometry.onDidShowKeys, "the key list from ?");
     geometry.key("?");

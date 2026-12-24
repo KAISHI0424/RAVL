@@ -1268,6 +1268,24 @@ fn shear_is_volar_shears_and_the_panel_fixture() {
                 .len(),
             "{name}"
         );
+        // T2891: a strip of the solution's between each two of the root's,
+        // the strips' and the tip's stations, at its own y (the panel's
+        // stations outline their strip).
+        let solved = &plain["result"]["cases"][0];
+        let half = solved["reference"]["Bref"].as_f64().unwrap() / 2.0;
+        for (curves, f) in surfaces.iter().zip(solved["surfaces"].as_array().unwrap()) {
+            let stations = curves["stations"].as_array().unwrap();
+            let strips = f["strips"].as_array().unwrap();
+            assert_eq!(curves["name"], f["name"], "{name}");
+            assert_eq!(stations.len(), strips.len() + 2, "{name}");
+            for (station, strip) in stations[1..].iter().zip(strips) {
+                let y = strip["Yle"].as_f64().unwrap() / half;
+                assert!(
+                    (station["y"].as_f64().unwrap() - y).abs() <= 1e-12,
+                    "{name}"
+                );
+            }
+        }
         if name != "bd" || case != 1 {
             continue;
         }

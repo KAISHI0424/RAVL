@@ -611,7 +611,8 @@ pub enum Command {
         /// Also write the root-locus points the MODE menu's plot draws
         /// after N into this file, as CSV (case, sigma, omega): each case's
         /// eigenvalues with omega >= -1e-4, in the listing's order (a VOLAR
-        /// addition, for plotting elsewhere)
+        /// addition, for plotting elsewhere); with --approximate or
+        /// --rate-terms a fourth column, system, names whose roots they are
         #[arg(long, value_name = "FILE")]
         locus: Option<PathBuf>,
         /// Print each case's modes as a table instead: name, eigenvalue,

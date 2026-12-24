@@ -463,7 +463,7 @@ pub fn run(
         return fail(format!("can't write {}: {e}", eig.display()));
     }
     if let Some(locus) = locus
-        && let Err(e) = std::fs::write(locus, locus_csv(&runs))
+        && let Err(e) = std::fs::write(locus, locus_csv(&runs, (approximate, rate_terms)))
     {
         return fail(format!("can't write {}: {e}", locus.display()));
     }
@@ -603,13 +603,23 @@ fn swept_eig_text(text: &str, swept: Option<&Path>) -> String {
 /// `--locus`'s CSV (T1291): `case,sigma,omega`, then one row per
 /// eigenvalue that the MODE menu's root-locus plot draws (PLROOT draws
 /// those with an imaginary part of at least -1e-4), case by case in the
-/// order given; numbers as Rust's shortest round-trip text.
+/// order given; numbers as Rust's shortest round-trip text. T1578: with
+/// `--approximate` or `--rate-terms` a fourth column `system` names the
+/// system the roots are of (`approximate`, `full+rate-terms` or
+/// `approximate+rate-terms`), so that files of several systems can be put
+/// together; without either option the file has no such column.
 // The roots AVL 3.52 plsubs.f PLROOT draws (the plot itself is not ported).
-fn locus_csv(runs: &[(usize, Vec<Eigenvalue>)]) -> String {
-    let mut s = String::from("case,sigma,omega\n");
+fn locus_csv(runs: &[(usize, Vec<Eigenvalue>)], (approximate, rate_terms): (bool, bool)) -> String {
+    let (head, system) = match (approximate, rate_terms) {
+        (false, false) => ("", ""),
+        (true, false) => (",system", ",approximate"),
+        (false, true) => (",system", ",full+rate-terms"),
+        (true, true) => (",system", ",approximate+rate-terms"),
+    };
+    let mut s = format!("case,sigma,omega{head}\n");
     for (k, values) in runs {
         for v in values.iter().filter(|v| v.im >= -1.0e-4) {
-            s.push_str(&format!("{k},{},{}\n", v.re, v.im));
+            s.push_str(&format!("{k},{},{}{system}\n", v.re, v.im));
         }
     }
     s

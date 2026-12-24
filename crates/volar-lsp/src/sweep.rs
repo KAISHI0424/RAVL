@@ -3347,6 +3347,28 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     ));
                 }
             }
+            // T2765: rate terms that find no wake lag in the model, on
+            // the `rate_terms` line.
+            let model = path.map(|p| {
+                p.parent()
+                    .unwrap_or(std::path::Path::new(""))
+                    .join(&s.model)
+            });
+            if let Some(note) = model.and_then(|m| volar_geom::mesh::sweep_lag_note(&s, &m)) {
+                let row = text.lines().position(|l| {
+                    l.trim_start()
+                        .strip_prefix("rate_terms")
+                        .is_some_and(|r| r.trim_start().starts_with('='))
+                });
+                if let Some(row) = row {
+                    d.push(diagnostics::line_diagnostic(
+                        text,
+                        row + 1,
+                        DiagnosticSeverity::INFORMATION,
+                        &note,
+                    ));
+                }
+            }
             // T2340: a run case the run file the sweep reads does not have.
             if let Some((line, message)) = case_error(&s, text, path) {
                 d.push(diagnostics::line_diagnostic(

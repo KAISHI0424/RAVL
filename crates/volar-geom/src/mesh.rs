@@ -435,6 +435,63 @@ pub struct NoWakeLag {
     pub pairs: Vec<(String, String)>,
 }
 
+impl NoWakeLag {
+    /// The pairs as `UPSTREAM:DOWNSTREAM`, or `None` when a name holds a
+    /// character that would split or end the option's text.
+    fn options(&self) -> Option<Vec<String>> {
+        let plain = |s: &str| !s.is_empty() && !s.contains([':', ',', '"', '\\']);
+        let given = |(a, b): &(String, String)| (plain(a) && plain(b)).then(|| format!("{a}:{b}"));
+        self.pairs.iter().map(given).collect()
+    }
+
+    /// The advice when [`NoWakeLag::options`] can't hold the names.
+    fn own_components(&self) -> String {
+        let behind = |(a, b): &(String, String)| format!("\"{b}\" behind \"{a}\"");
+        let list: Vec<String> = self.pairs.iter().map(behind).collect();
+        format!(
+            "give the surfaces behind others a COMPONENT of their own ({})",
+            list.join(", ")
+        )
+    }
+
+    /// The note for a sweep file with `rate_terms = true` (T2765), whose
+    /// `lag_pairs` key takes the pairs.
+    #[must_use]
+    pub fn sweep_note(&self) -> String {
+        let advice = match self.options() {
+            Some(list) => {
+                let list: Vec<String> = list.iter().map(|p| format!("\"{p}\"")).collect();
+                format!("add lag_pairs = [{}]", list.join(", "))
+            }
+            None => self.own_components(),
+        };
+        format!(
+            "all {} surfaces of the model share COMPONENT {}, so rate_terms finds no wake lag between them; {advice}",
+            self.surfaces, self.component
+        )
+    }
+}
+
+/// T2765: [`NoWakeLag::sweep_note`] for a sweep file that asks for the rate
+/// terms without naming lag pairs, whose model file `model` has no wake lag
+/// between its surfaces; `None` also for a model that doesn't load.
+#[must_use]
+pub fn sweep_lag_note(
+    sweep: &volar_io::sweep::SweepFile,
+    model: &std::path::Path,
+) -> Option<String> {
+    let options = &sweep.mode_system;
+    if options.rate_terms != Some(true) || !options.lag_pairs.is_empty() {
+        return None;
+    }
+    let bytes = std::fs::read(model).ok()?;
+    let dir = model.parent().unwrap_or(std::path::Path::new(""));
+    let file = crate::input::load_avl_bytes(&bytes, dir).ok()?;
+    let latin1 = volar_io::text::decode(&bytes).latin1;
+    let mesh = Mesh::from_avl(&file, dir, latin1).ok()?;
+    Some(mesh.no_wake_lag()?.sweep_note())
+}
+
 impl std::fmt::Display for NoWakeLag {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -442,21 +499,13 @@ impl std::fmt::Display for NoWakeLag {
             "all {} surfaces share COMPONENT {}, so --rate-terms finds no wake lag between them; ",
             self.surfaces, self.component
         )?;
-        // A `:` or `,` in a name splits the option's text.
-        let plain = |s: &str| !s.is_empty() && !s.contains([':', ',', '"']);
-        if self.pairs.iter().all(|(a, b)| plain(a) && plain(b)) {
-            let list: Vec<String> = self.pairs.iter().map(|(a, b)| format!("{a}:{b}")).collect();
-            let list = list.join(",");
-            let quote = if list.contains(' ') { "\"" } else { "" };
-            write!(f, "add --lag-pairs {quote}{list}{quote}")
-        } else {
-            let behind = |(a, b): &(String, String)| format!("\"{b}\" behind \"{a}\"");
-            let list: Vec<String> = self.pairs.iter().map(behind).collect();
-            write!(
-                f,
-                "give the surfaces behind others a COMPONENT of their own ({})",
-                list.join(", ")
-            )
+        match self.options() {
+            Some(list) => {
+                let list = list.join(",");
+                let quote = if list.contains(' ') { "\"" } else { "" };
+                write!(f, "add --lag-pairs {quote}{list}{quote}")
+            }
+            None => f.write_str(&self.own_components()),
         }
     }
 }

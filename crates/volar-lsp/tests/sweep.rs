@@ -4413,3 +4413,65 @@ fn lag_pair_names_are_checked_against_the_model() {
         )]
     );
 }
+
+/// T2765: `rate_terms = true` on a model without a wake lag (b737, one
+/// `COMPONENT`) is marked on its line; not with `lag_pairs`, on plane, or
+/// with the rate terms off.
+#[test]
+fn rate_terms_without_a_wake_lag_are_noted() {
+    let beside = volar_testdata::runs_dir().join("lag.sweep.toml");
+    let marks = |model: &str, options: &str| -> Vec<(u32, String)> {
+        let text = format!(
+            "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n\
+             [output]\ncolumns = [\"roll.re\"]\n{options}"
+        );
+        volar_lsp::sweep::sweep_diagnostics_at(&text, Some(&beside))
+            .into_iter()
+            .map(|d| {
+                assert_eq!(d.severity, Some(lsp_types::DiagnosticSeverity::INFORMATION));
+                (d.range.start.line, d.message)
+            })
+            .collect()
+    };
+    let note = "all 11 surfaces of the model share COMPONENT 1, so rate_terms finds no wake lag \
+                between them; add lag_pairs = [\"Wing:Stab\", \"Wing:Fin\"]";
+    for (options, line) in [
+        ("rate_terms = true\n", 9),
+        ("approximate = true\n  rate_terms=true\n", 10),
+        ("lag = \"along\"\nrate_terms = true\n", 10),
+    ] {
+        assert_eq!(
+            marks("b737.avl", options),
+            [(line, note.to_string())],
+            "{options}"
+        );
+    }
+    for (model, options) in [
+        (
+            "b737.avl",
+            "rate_terms = true\nlag_pairs = [\"Wing:Stab\"]\n",
+        ),
+        ("b737.avl", "rate_terms = false\n"),
+        ("b737.avl", ""),
+        ("plane.avl", "rate_terms = true\n"),
+        ("hershey.avl", "rate_terms = true\n"),
+    ] {
+        let d = marks_of(&beside, model, options);
+        assert!(
+            d.iter().all(|m| !m.contains("wake lag")),
+            "{model} {options}: {d:?}"
+        );
+    }
+}
+
+/// The messages of a one-point Mach sweep of `model` with `options`.
+fn marks_of(beside: &std::path::Path, model: &str, options: &str) -> Vec<String> {
+    let text = format!(
+        "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n\
+         [output]\ncolumns = [\"CL\"]\n{options}"
+    );
+    volar_lsp::sweep::sweep_diagnostics_at(&text, Some(beside))
+        .into_iter()
+        .map(|d| d.message)
+        .collect()
+}

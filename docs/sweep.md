@@ -487,6 +487,14 @@ rate_terms = true
 lag_pairs = ["Wing:Stab", "Wing:Fin"]
 ```
 
+Without `lag_pairs` on such a model, `volar sweep`, its `--dry-run` and
+`volar check FILE.toml` say so once on stderr (T2765; not with `--quiet`),
+and the VS Code editor marks the `rate_terms` line:
+
+```text
+volar sweep: note: all 11 surfaces of the model share COMPONENT 1, so rate_terms finds no wake lag between them; add lag_pairs = ["Wing:Stab", "Wing:Fin"]
+```
+
 Every point then goes through EXEC as `volar modes` takes a run file
 holding that case alone (also when the base case needs no trim): OPER's
 `X` (the trim above, which gives the other columns), MODE's own EXEC

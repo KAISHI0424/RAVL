@@ -317,6 +317,54 @@ fn lag_pairs_equal_volar_modes() {
     }
 }
 
+/// T2765: rate terms on b737, whose surfaces share one `COMPONENT`, find no
+/// wake lag: `volar sweep`, its dry run and `volar check` each say so once;
+/// not with --quiet, with `lag_pairs` or without the rate terms.
+#[test]
+fn rate_terms_without_a_wake_lag_are_noted() {
+    let dir = folder("lagnote", "b737", &["a1.dat"], &[]);
+    let note = "note: all 11 surfaces of the model share COMPONENT 1, so rate_terms finds no \
+                wake lag between them; add lag_pairs = [\"Wing:Stab\", \"Wing:Fin\"]";
+    let notes = |options: &str, args: &[&str]| -> Vec<String> {
+        std::fs::write(
+            dir.join("s.toml"),
+            format!(
+                "[sweep]\nmodel = \"b737.avl\"\ncase = 1\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n\
+                 [output]\ncolumns = [\"roll.re\"]\n{options}"
+            ),
+        )
+        .unwrap();
+        let out = volar(&dir, args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        stderr
+            .lines()
+            .filter(|l| l.contains("wake lag"))
+            .map(str::to_string)
+            .collect()
+    };
+    let rates = "rate_terms = true\n";
+    let sweep = [format!("volar sweep: {note}")];
+    assert_eq!(notes(rates, &["sweep", "s.toml"]), sweep);
+    assert_eq!(notes(rates, &["sweep", "s.toml", "--dry-run"]), sweep);
+    assert_eq!(
+        notes(rates, &["check", "s.toml"]),
+        [format!("volar check: {note}")]
+    );
+    let none: [String; 0] = [];
+    assert_eq!(notes(rates, &["sweep", "s.toml", "--quiet"]), none);
+    assert_eq!(notes("rate_terms = false\n", &["check", "s.toml"]), none);
+    let pairs = "rate_terms = true\nlag_pairs = [\"Wing:Stab\"]\n";
+    for args in [
+        &["sweep", "s.toml"][..],
+        &["sweep", "s.toml", "--dry-run"],
+        &["check", "s.toml"],
+    ] {
+        assert_eq!(notes(pairs, args), none);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T2764: a name no surface has is refused with its line, with mode columns
 /// or without.
 #[test]

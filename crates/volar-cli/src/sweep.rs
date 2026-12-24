@@ -129,6 +129,10 @@ pub fn run(
         for (_, note) in volar_cli::sweep_trims::dropped_trims(&s, &model, &run) {
             eprintln!("volar sweep: note: {note}");
         }
+        // T2765: rate terms that find no wake lag in the model.
+        if let Some(note) = volar_geom::mesh::sweep_lag_note(&s, &model) {
+            eprintln!("volar sweep: note: {note}");
+        }
     }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {
@@ -387,6 +391,9 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     for (_, note) in &dropped {
         eprintln!("volar check: note: {note}");
     }
+    if let Some(note) = volar_geom::mesh::sweep_lag_note(&sweep, &model) {
+        eprintln!("volar check: note: {note}");
+    }
     ExitCode::SUCCESS
 }
 
@@ -540,6 +547,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     print_mach_warnings("volar sweep", &sweep, &points);
     // T2354: the base case's trims the sweep drops.
     for (_, note) in volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
+        eprintln!("volar sweep: note: {note}");
+    }
+    // T2765: rate terms that find no wake lag in the model.
+    if let Some(note) = volar_geom::mesh::sweep_lag_note(&sweep, &model) {
         eprintln!("volar sweep: note: {note}");
     }
     if let Some(g) = groups {

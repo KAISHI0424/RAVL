@@ -245,7 +245,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 |---|---|---|---|---|---|
 | `TRIINIT` | subroutine | 21 | | replace | plotting, replaced by the GUI |
 | `HIDLIN` | subroutine | 133 | | replace | plotting, replaced by the GUI |
-| `HIDPNT` | subroutine | 394 | | replace | plotting, replaced by the GUI |
+| `HIDPNT` | subroutine | 394 | | replace | plotting, replaced by the GUI: `seen` in `editors/vscode/media/geometry-items.js`, tested against AVL's plots |
 
 ### `limits.f`: Plotting (Xplot11)
 
@@ -254,7 +254,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `GLIMS` | subroutine | 21 | `volar_lsp::geometry::limits` | ported | without the projection and the off-body points; equal to the reference dumps' limits (T2847) |
 | `GRLIMS` | subroutine | 121 | | replace | plotting, replaced by the GUI |
 | `AXLIMS` | subroutine | 211 | | replace | plotting, replaced by the GUI (`axisLimits` in `editors/vscode/media/geometry-items.js`, T2851) |
-| `HIDINIT` | subroutine | 239 | | replace | plotting, replaced by the GUI |
+| `HIDINIT` | subroutine | 239 | | replace | plotting, replaced by the GUI: `hidingTriangles` in `editors/vscode/media/geometry-items.js` |
 | `HIDINITE` | subroutine | 310 | | replace | plotting, replaced by the GUI |
 
 ### `matrix-lapackdp.f`: LU solver wrappers (double precision LAPACK)

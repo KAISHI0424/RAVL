@@ -122,6 +122,19 @@ suite("3D geometry panel", () => {
       geometry.showItem(item, false);
       assert.deepStrictEqual((await off).shown, {});
     }
+    // T2852: the numbers, 5 surfaces', 41 strips' and 294 vortices' (no body).
+    const numbers = shows("numbers", (r) => Object.keys(r.shown).length === 4);
+    for (const item of ["surfaceNumbers", "stripNumbers", "vortexNumbers", "bodyNumbers"]) {
+      geometry.showItem(item, true);
+    }
+    const all = await numbers;
+    assert.deepStrictEqual(all.shown, { surfaceNumbers: 5, stripNumbers: 41, vortexNumbers: 294, bodyNumbers: 0 });
+    assert.strictEqual(all.labels, 5 + 41 + 294);
+    for (const item of Object.keys(all.shown)) {
+      const off = shows(item, (r) => !(item in r.shown));
+      geometry.showItem(item, false);
+      await off;
+    }
     const axes = shows("axes");
     geometry.showItem("axes", true);
     assert.ok((await axes).labels > 5);

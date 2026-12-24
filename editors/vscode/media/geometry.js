@@ -63,7 +63,7 @@ import {
   keptSelection,
   SHOW_NOTHING,
 } from "./geometry-scene.js";
-import { ITEMS, itemLines } from "./geometry-items.js";
+import { hidingTriangles, ITEMS, itemLines, seen } from "./geometry-items.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
@@ -111,7 +111,7 @@ let quantity = "cl";
 let show = { ...SHOW_NOTHING };
 let itemsAnswer = null; // the `volar/geometryItems` answer
 let itemParts = []; // the items' lines in the scene
-let labels = []; // {text, at, colour} beside points of the model
+let labels = []; // itemLines' numbers, on points of the model
 const view = { target: [0, 0, 0], distance: 5, azimuth: Math.PI / 5, elevation: Math.PI / 7 };
 // T131: after a reload, keep the camera and selection this panel last had.
 const saved = restoredView(vscode.getState());
@@ -205,7 +205,7 @@ function drawItems() {
   const shown = {};
   for (const id of show.items) {
     const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scale);
-    shown[id] = groups.reduce((n, g) => n + g.segments.length, 0);
+    shown[id] = groups.length > 0 ? groups.reduce((n, g) => n + g.segments.length, 0) : numbers.length;
     for (const { colour, segments } of groups.filter((g) => g.segments.length > 0)) {
       const lines = new THREE.LineSegments(
         geometryOf(segments.flat(2)),
@@ -214,8 +214,10 @@ function drawItems() {
       itemParts.push(lines);
       scene3.add(lines);
     }
-    labels.push(...numbers.map((n) => ({ ...n, colour: itemColour("darkgreen").getStyle() })));
+    labels.push(...numbers.map((n) => ({ ...n, colour: itemColour(n.colour).getStyle() })));
   }
+  // The larger numbers over the smaller ones.
+  labels.sort((a, b) => a.size - b.size);
   for (const [id, box] of showBoxes) {
     const without = ITEMS[id].run === true && itemLines(id, geometryAnswer, itemsAnswer, result).groups.length === 0;
     // T2854: no box for the bodies' item of a model without bodies.
@@ -228,18 +230,25 @@ function drawItems() {
   vscode.postMessage({ type: "items", shown, labels: labels.length, scale: show.scale, scaleError });
 }
 
-/** T2847: puts the labels beside their points as the camera sees them. */
+/** T2847: puts the labels on their points as the camera sees them, but those behind a surface (T2852). */
 function placeLabels(w, h) {
+  const project = (at) => {
+    const p = new THREE.Vector3(...at).project(camera);
+    // Behind the camera or past the far plane: no place, and it hides nothing.
+    return p.z < -1 || p.z > 1 ? [NaN, NaN, NaN] : [p.x, p.y, -p.z];
+  };
+  const triangles = labels.length > 0 ? hidingTriangles(geometryAnswer, project) : [];
   document.getElementById("labels").replaceChildren(
-    ...labels.flatMap(({ text, at, colour }) => {
-      const p = new THREE.Vector3(...at).project(camera);
-      if (p.z < -1 || p.z > 1) {
+    ...labels.flatMap(({ text, at, colour, size, strip }) => {
+      const p = project(at);
+      if (Number.isNaN(p[0]) || (strip !== null && !seen(p, strip, triangles))) {
         return [];
       }
       const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      t.setAttribute("x", String(((p.x + 1) / 2) * w));
-      t.setAttribute("y", String(((1 - p.y) / 2) * h));
+      t.setAttribute("x", String(((p[0] + 1) / 2) * w));
+      t.setAttribute("y", String(((1 - p[1]) / 2) * h));
       t.setAttribute("fill", colour);
+      t.setAttribute("font-size", String(11 * size ** 0.6));
       t.textContent = text;
       return [t];
     }),

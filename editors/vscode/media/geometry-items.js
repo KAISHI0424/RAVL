@@ -20,6 +20,10 @@ export const ITEMS = {
   loading: { label: "Loading", run: true },
   source: { label: "Body source lines", bodies: true },
   axes: { label: "Axes and reference point" },
+  surfaceNumbers: { label: "Surface numbers" },
+  stripNumbers: { label: "Strip numbers" },
+  vortexNumbers: { label: "Vortex numbers" },
+  bodyNumbers: { label: "Body numbers", bodies: true },
 };
 
 /** avl.f's CPFAC and ENFAC times CREF: the length of a loading arrow of DCP 1 and of a normal vector. */
@@ -88,6 +92,13 @@ function bodyLoading(geometry, run, length) {
   );
 }
 
+/** PLOTGEOM's place of a body's number: the middle of the segment before its middle node. */
+function bodyMiddle({ nodes }) {
+  const l = Math.max(Math.floor((nodes.length - 1) / 2) - 1, 0);
+  const [p, q] = [nodes[l], nodes[l + 1] ?? nodes[l]].map((n) => n.slice(0, 3));
+  return add(p, add(q, p, -1), 0.5);
+}
+
 /** A normal vector from `at`, with PLOTGEOM's arrow head. */
 function arrow(at, n, length) {
   const [end, neck] = [add(at, n, length), add(at, n, 0.8 * length)];
@@ -97,6 +108,49 @@ function arrow(at, n, length) {
     [end, add(neck, half)],
     [end, add(neck, half, -1)],
   ];
+}
+
+/** The strips' numbers: the first strip's of each surface, from 1. */
+function firstStrips(surfaces) {
+  let next = 1;
+  return surfaces.map((s) => (next += s.strips.length) - s.strips.length);
+}
+
+/**
+ * T2852: HIDINIT's triangles (limits.f): two of each strip, as `project`
+ * (a point to `[x, y, z]`, z growing towards the viewer) sees them, with the
+ * strip's number.
+ */
+export function hidingTriangles(geometry, project) {
+  const first = firstStrips(geometry.surfaces);
+  return geometry.surfaces.flatMap((s, n) =>
+    s.strips.flatMap((q, j) => {
+      const [le1, le2, te2, te1] = q.map(project);
+      return [
+        [le1, te1, le2],
+        [le2, te1, te2],
+      ].map((corners) => ({ id: first[n] + j, corners }));
+    }),
+  );
+}
+
+/**
+ * HIDPNT (hidden.f): whether the projected point `[x, y, z]` is seen: no
+ * triangle covers it but those of strip `id` (0 for a point of none).
+ */
+export function seen([x, y, z], id, triangles) {
+  return !triangles.some(({ id: own, corners: [a, b, c] }) => {
+    if (own === id || Math.max(a[2], b[2], c[2]) <= z) {
+      return false;
+    }
+    const det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    if (det === 0) {
+      return false;
+    }
+    const xi = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / det;
+    const eta = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / det;
+    return xi > 0 && eta > 0 && xi + eta <= 1 && z - a[2] - xi * (b[2] - a[2]) - eta * (c[2] - a[2]) <= 0;
+  });
 }
 
 /** AXLIMS (limits.f): each axis' `{min, max, step}` for the geometry limits `{min, max}`. */
@@ -135,6 +189,9 @@ export function axesLines(limits, xyz) {
         numbers.push({
           text: String(Number(v.toPrecision(6))),
           at: axis === 2 ? on(axis, v) : add(on(axis, v), [0, 0, -1.8 * tick]),
+          colour: "darkgreen",
+          size: 1,
+          strip: 0,
         });
       }
     }
@@ -147,8 +204,9 @@ export function axesLines(limits, xyz) {
  * Item `id`'s lines for the `volar/geometry` answer `geometry`, the
  * `volar/geometryItems` answer `items` and the file's last run `result`
  * (`volar solve --json`, or null): `{groups: [{colour, segments: [[from,
- * to], ...]}], numbers: [{text, at}]}`, colours by AVL's names, the group
- * AVL draws last being last. No groups when the answers don't match, or
+ * to], ...]}], numbers: [{text, at, colour, size, strip}]}`, colours by AVL's
+ * names, the group AVL draws last being last, a number's size by AVL's
+ * (1 for a strip's) and `strip` the one it lies on, for `seen`. No groups when the answers don't match, or
  * without the run an item needs. `scale` stretches the loading's arrows.
  */
 export function itemLines(id, geometry, items, result, scale = 1) {
@@ -274,6 +332,68 @@ export function itemLines(id, geometry, items, result, scale = 1) {
         numbers,
       };
     }
+    case "surfaceNumbers": {
+      const first = firstStrips(surfaces);
+      return {
+        groups: [],
+        numbers: surfaces.flatMap((s, n) => {
+          // PLOTGEOM's JMID; of a surface of one strip AVL takes the strip before it.
+          const j = Math.max(Math.floor(s.strips.length / 2) - 1, 0);
+          return s.strips.length === 0
+            ? []
+            : {
+                text: String(n + 1),
+                at: add(s.leadingEdges[j], [0.6 * s.chords[j], 0, 0]),
+                colour: "text",
+                size: 1.5,
+                strip: first[n] + j,
+              };
+        }),
+      };
+    }
+    case "stripNumbers": {
+      const first = firstStrips(surfaces);
+      return {
+        groups: [],
+        numbers: surfaces.flatMap((s, n) =>
+          s.leadingEdges.map((le, j) => ({
+            text: String(first[n] + j),
+            at: add(le, [0.4 * s.chords[j], 0, 0]),
+            colour: "cyan",
+            size: 1,
+            strip: first[n] + j,
+          })),
+        ),
+      };
+    }
+    case "vortexNumbers": {
+      const first = firstStrips(surfaces);
+      let vortex = 0;
+      return {
+        groups: [],
+        numbers: surfaces.flatMap((s, n) =>
+          s.legCentres.map((at, k) => ({
+            text: String(++vortex),
+            at: add(at, add(s.controlPoints[k], at, -1), 0.5),
+            colour: "red",
+            size: 0.7,
+            strip: first[n] + Math.floor(k / s.chordwise),
+          })),
+        ),
+      };
+    }
+    case "bodyNumbers":
+      return {
+        groups: [],
+        numbers: geometry.bodies.map((b, n) => ({
+          text: String(n + 1),
+          at: bodyMiddle(b),
+          colour: "text",
+          size: 1.5,
+          // AVL draws a body's number whatever is in front of it.
+          strip: null,
+        })),
+      };
     default:
       return none;
   }

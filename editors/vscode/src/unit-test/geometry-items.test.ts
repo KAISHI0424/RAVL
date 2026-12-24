@@ -14,8 +14,16 @@ type Flat = [number, number];
 type Piece = [Flat, Flat];
 interface Lines {
   groups: { colour: string; segments: Segment[] }[];
-  numbers: { text: string; at: Point }[];
+  numbers: Label[];
 }
+interface Label {
+  text: string;
+  at: Point;
+  colour: string;
+  size: number;
+  strip: number | null;
+}
+type Triangle = { id: number; corners: Point[] };
 interface Answers {
   geometry: { surfaces: { strips: Point[][]; image: boolean }[]; bodies: { nodes: number[][] }[] };
   items: { reference: { Bref: number; Cref: number; xyz: Point }; limits: { min: Point; max: Point } };
@@ -30,6 +38,8 @@ interface Module {
   ITEMS: Record<string, { label: string; run?: boolean }>;
   scales(reference: { Cref: number; Bref: number }): { loading: number; normal: number };
   axisLimits(limits: { min: number[]; max: number[] }): { min: number; max: number; step: number }[];
+  hidingTriangles(geometry: unknown, project: (p: Point) => Point): Triangle[];
+  seen(p: Point, id: number, triangles: Triangle[]): boolean;
   itemLines(id: string, geometry: unknown, items: unknown, result: unknown, scale?: number): Lines;
 }
 
@@ -54,7 +64,7 @@ const COLOURS: Record<string, string> = {
 };
 
 /** VIEWINIT and VIEWPROJ (plutil.f) without tilt and perspective. */
-function viewed(azimuth: number, elevation: number): (p: Point) => Flat {
+function viewed(azimuth: number, elevation: number): (p: Point) => Point {
   const rad = 0.01745329;
   const [ca, sa] = [Math.cos(rad * azimuth), Math.sin(rad * azimuth)];
   const [ce, se] = [Math.cos(rad * elevation), Math.sin(rad * elevation)];
@@ -63,7 +73,7 @@ function viewed(azimuth: number, elevation: number): (p: Point) => Flat {
   const i = [-k[1] / long, k[0] / long, 0];
   const j = [k[1] * i[2] - k[2] * i[1], k[2] * i[0] - k[0] * i[2], k[0] * i[1] - k[1] * i[0]];
   const dot = (a: number[], p: Point) => a[0] * p[0] + a[1] * p[1] + a[2] * p[2];
-  return (p) => [dot(i, p), dot(j, p)];
+  return (p) => [dot(i, p), dot(j, p), dot(k, p)];
 }
 
 /** The outline AVL always draws: the strips' leading and trailing edges and the surfaces' ends. */
@@ -147,6 +157,46 @@ class Paper {
     };
   }
 
+  /** The strokes of `label`: PLTINT centres it on its point, in digits of 0.01 (PLOTGEOM's CHSIZE) of the page's width. */
+  strokes({ text, at, size }: Label): Piece[] {
+    const width = 0.01 * size * 9 * 720;
+    const [x, y] = this.to(at);
+    // Its count of the digits is one too many for 98, 99 and 978 to 999.
+    const digits = 1 + Math.trunc(Math.log10(Number(text)) + 0.01);
+    return [...text].flatMap((c, k) =>
+      DIGITS[Number(c)].map(
+        (stroke) => stroke.map(([u, v]) => [x + width * (k - digits / 2 + u), y + width * (v - 0.5)]) as Piece,
+      ),
+    );
+  }
+
+  /** Whether AVL draws `label` in `colour`, wherever in the hardcopy. */
+  labelled(colour: string, label: Label): boolean {
+    const drawn = pieces(this.lines.filter((l) => l.colour === COLOURS[colour] && l.dash === ""));
+    const near = (p: Flat, q: Flat) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= TOL;
+    return this.strokes(label).every(([a, b]) => drawn.some(([p, q]) => near(p, a) && near(q, b)));
+  }
+
+  /** Checks that AVL's strokes in `colour` are the digits of `labels`, in their order. */
+  numbered(colour: string, labels: Label[]): void {
+    const drawn = pieces(this.lines.filter((l) => l.colour === COLOURS[colour]));
+    const want = labels.flatMap((l) => this.strokes(l));
+    assert.strictEqual(drawn.length, want.length, `${this.sample} ${colour}: strokes`);
+    want.forEach((w, k) =>
+      w.forEach((p, e) =>
+        assert.ok(
+          Math.hypot(p[0] - drawn[k][e][0], p[1] - drawn[k][e][1]) <= TOL,
+          `${this.sample} ${colour}: stroke ${k} at ${drawn[k][e]}, not ${p}`,
+        ),
+      ),
+    );
+  }
+
+  /** Another plot of the sample from the same view, whose outline may be partly hidden. */
+  sheet(plot: string): Paper {
+    return Object.assign(Object.create(Paper.prototype) as Paper, this, { lines: avlPlot(this.sample, plot) });
+  }
+
   /** Where `p` is on the page. */
   at(p: Point): Flat {
     return this.to(p);
@@ -201,6 +251,26 @@ class Paper {
     }
   }
 }
+
+/** The strokes of the digits 0 to 9 in AVL's plot font, in digit widths from the lower left (PLCHARABS: `sxxyy`, 2 starts one). */
+const DIGITS: Piece[][] = (() => {
+  const font = fs.readFileSync(
+    path.join(PLOTS, "..", "..", "..", "reference", "avl-3.52", "plotlib", "CHAR.INC"),
+    "utf8",
+  );
+  const nodes = [...font.matchAll(/DATA NODE\d \/([^/]*)\//g)].flatMap((m) =>
+    m[1]
+      .replace(/^ {5}&/gm, "")
+      .split(",")
+      .map(Number),
+  );
+  // The digits follow the 52 letters, 20 nodes each.
+  return Array.from({ length: 10 }, (_, d) => {
+    const own = nodes.slice(20 * (52 + d), 20 * (53 + d)).filter((n) => n > 0);
+    const at = (n: number): Flat => [(Math.floor((n % 10000) / 100) - 16) / 64, ((n % 100) - 16) / 64];
+    return own.flatMap((n, k): Piece[] => (n < 20000 ? [[at(own[k - 1]), at(n)]] : []));
+  });
+})();
 
 /** Whether `l` is a stroke of the plus sign AVL puts on each body node. */
 function plus(l: AvlLine): boolean {
@@ -362,3 +432,92 @@ for (const sample of ["vanilla", "bd"]) {
     });
   });
 }
+
+for (const sample of ["vanilla", "bd"]) {
+  test(`T2852: ${sample}'s numbers are AVL's, and those behind a surface are hidden as AVL hides them`, async () => {
+    const m = await load();
+    const a = answers(sample);
+    const numbers = (id: string) => {
+      const { groups, numbers: labels } = m.itemLines(id, a.geometry, a.items, null);
+      assert.deepStrictEqual(groups, []);
+      return labels;
+    };
+    const [surfaces, strips, vortices, bodies] = ["surface", "strip", "vortex", "body"].map((s) =>
+      numbers(`${s}Numbers`),
+    );
+    assert.strictEqual(surfaces.length, a.geometry.surfaces.length);
+    assert.strictEqual(bodies.length, a.geometry.bodies.length);
+    for (const all of [surfaces, strips, vortices, bodies]) {
+      all.forEach((l, k) => assert.strictEqual(l.text, String(k + 1)));
+    }
+
+    // PLOTGEOM takes the strips of an image last first.
+    let first = 1;
+    const order = a.geometry.surfaces.flatMap((s) => {
+      const own = s.strips.map((_, j) => first + j);
+      first += own.length;
+      return s.image ? own.reverse() : own;
+    });
+    const drawn = (all: Label[]) => order.flatMap((j) => all.filter((l) => l.strip === j));
+    const whole = new Paper(a, sample, "whole-numbers");
+    whole.numbered("cyan", drawn(strips));
+    whole.numbered("red", drawn(vortices));
+    [...surfaces, ...bodies].forEach((l) => assert.ok(whole.labelled("text", l), l.text));
+
+    const project = viewed(-45, 20);
+    const triangles = m.hidingTriangles(a.geometry, project);
+    assert.strictEqual(triangles.length, 2 * strips.length);
+    const seen = (l: Label) => l.strip === null || m.seen(project(l.at), l.strip, triangles);
+    const hidden = whole.sheet("geometry-numbers");
+    hidden.numbered("cyan", drawn(strips).filter(seen));
+    hidden.numbered("red", drawn(vortices).filter(seen));
+    [...surfaces, ...bodies].forEach((l) => assert.strictEqual(hidden.labelled("text", l), seen(l), l.text));
+    const kept = [strips, vortices].map((all) => [all.length, all.filter(seen).length]);
+    assert.deepStrictEqual(
+      kept,
+      {
+        vanilla: [
+          [41, 39],
+          [294, 282],
+        ],
+        bd: [
+          [83, 81],
+          [484, 473],
+        ],
+      }[sample],
+    );
+  });
+}
+
+test("T2852: a number behind the wing is hidden from above, not from below", async () => {
+  const m = await load();
+  const strip = {
+    strips: [
+      [
+        [0, 0, 0],
+        [0, 1, 0],
+        [1, 1, 0],
+        [1, 0, 0],
+      ],
+    ],
+  };
+  const geometry = { surfaces: [strip] };
+  const above = m.hidingTriangles(geometry, (p) => p);
+  const below = m.hidingTriangles(geometry, ([x, y, z]) => [x, -y, -z]);
+  const under: Point = [0.4, 0.3, -1];
+  assert.strictEqual(m.seen(under, 0, above), false);
+  assert.strictEqual(m.seen([0.4, -0.3, 1], 0, below), true);
+  assert.strictEqual(m.seen(under, 1, above), true, "its own strip hides nothing");
+  assert.strictEqual(m.seen([0.4, 0.3, 1], 0, above), true, "in front");
+  assert.strictEqual(m.seen([1.4, 0.3, -1], 0, above), true, "beside");
+  assert.strictEqual(m.seen([0.9, 0.9, -1], 0, above), false, "the second triangle");
+  // Edge on, a triangle hides nothing.
+  assert.strictEqual(
+    m.seen(
+      [0.4, 0, -1],
+      0,
+      m.hidingTriangles(geometry, ([x, , z]) => [x, z, 0]),
+    ),
+    true,
+  );
+});

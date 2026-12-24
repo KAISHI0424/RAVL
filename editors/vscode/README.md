@@ -322,9 +322,10 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 **Show menu:** the 3D view's **Show** button adds the items of AVL's geometry
 plot: chord lines, bound and trailing vortex legs, camber lines, control
 points, normal vectors, the loading as arrows (after a run, the bodies' too;
-the box under it stretches them), the bodies' source lines and the axes with
-the reference point. After a run, orange camber lines and normals are those
-with the controls deflected.
+the box under it stretches them), the bodies' source lines, the axes with the
+reference point and the numbers of surfaces, strips, vortices and bodies as AVL
+counts them (those behind a surface are hidden). After a run, orange camber
+lines and normals are those with the controls deflected.
 
 **Delta Cp:**
 

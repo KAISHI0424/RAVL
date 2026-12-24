@@ -253,6 +253,7 @@ fn the_json_has_the_same_numbers() {
         ("polars", json!("test.polars")),
         ("Mach", json!(0.0)),
         ("beta", json!(0.0)),
+        ("designs", json!({})),
     ] {
         assert_eq!(v[key], is, "{key}");
     }

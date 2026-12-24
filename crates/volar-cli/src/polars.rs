@@ -146,25 +146,10 @@ pub fn run(
     }
     // T1206: each design variable named must be the configuration's, as
     // `volar solve --design` checks them.
-    let design_names = loaded.file.design_names();
-    let mut deldes = vec![0.0; loaded.mesh.n_designs];
-    for (wanted, value) in designs {
-        match design_names.iter().position(|d| d == wanted) {
-            Some(i) => deldes[i] = *value,
-            None => {
-                let list = if design_names.is_empty() {
-                    "it has none".to_string()
-                } else {
-                    format!("its design variables: {}", design_names.join(", "))
-                };
-                return fail(format!(
-                    "--design {wanted}={value}: {} has no design variable named {wanted:?} \
-                     ({list})",
-                    path.display()
-                ));
-            }
-        }
-    }
+    let deldes = match design_values(&loaded.file, path, designs) {
+        Ok(d) => d,
+        Err(message) => return fail(message),
+    };
     // T1177: the strips asked for must be the lattice's.
     let count = loaded.mesh.strips.len();
     if let Some(k) = strips.and_then(|s| s.iter().find(|&&k| k > count)) {
@@ -611,4 +596,30 @@ fn polars_json(
     });
     volar_cli::strip_polars::add_side_json(&mut v, side);
     v
+}
+
+/// The design variables of `file` (AVL's DELDES) with the `--design`
+/// values given, zero for the rest; the message of a name it doesn't have.
+pub(crate) fn design_values(
+    file: &volar_io::avl::AvlFile,
+    path: &Path,
+    designs: &[(String, f64)],
+) -> Result<Vec<f64>, String> {
+    let names = file.design_names();
+    let mut deldes = vec![0.0; names.len()];
+    for (wanted, value) in designs {
+        let Some(i) = names.iter().position(|d| d == wanted) else {
+            let list = if names.is_empty() {
+                "it has none".to_string()
+            } else {
+                format!("its design variables: {}", names.join(", "))
+            };
+            return Err(format!(
+                "--design {wanted}={value}: {} has no design variable named {wanted:?} ({list})",
+                path.display()
+            ));
+        };
+        deldes[i] = *value;
+    }
+    Ok(deldes)
 }

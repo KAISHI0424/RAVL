@@ -50,7 +50,8 @@ pub struct StallTable {
 /// polars read at the Reynolds numbers `reynolds` and those of the flap
 /// tables at the state's deflections. States that Newton's steps
 /// from the last one don't reach come from
-/// [`DecamberOptions::follow`]. The design variables are zero.
+/// [`DecamberOptions::follow`]. The design variables are zero, or those
+/// `prep` has built in ([`Prepared::twisted`]).
 ///
 /// # Errors
 /// The message of polars that give a strip no lift curve, or of a deflection

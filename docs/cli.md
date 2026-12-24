@@ -577,6 +577,7 @@ Usage: `volar stall [OPTIONS] --alpha <LIST> <FILE>`
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--beta` | `<DEG>` |  | Set the sideslip to this angle (degrees) instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection (degrees) instead of the run case's; may be given once per control |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) on every state and in the trim; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `-o`, `--output` | `<FILE>` |  | Write the table (or the JSON) into this file instead of standard output |
 | `--force` |  |  | Replace an existing --output file |
 | `--json` |  |  | Write JSON instead of CSV, with each state's stalled strips, the largest CL and the start of stall (docs/schema/stall.schema.json) |

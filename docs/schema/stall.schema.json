@@ -30,6 +30,13 @@
       "description": "The sideslip of every state, degrees",
       "$ref": "#/$defs/number"
     },
+    "designs": {
+      "description": "Every design variable of the model with the value --design set (zero for the rest, as in AVL); empty without design variables (T2724)",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/number"
+      }
+    },
     "points": {
       "description": "One object per --alpha angle, in the order given",
       "type": "array",
@@ -140,6 +147,7 @@
     "polars",
     "Mach",
     "beta",
+    "designs",
     "points",
     "CLmax",
     "onset"

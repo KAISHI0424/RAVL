@@ -15,6 +15,7 @@ use volar_cli::modes_json::number;
 use volar_cli::stall_table::stall_table;
 
 use crate::modes::{load_with_run, wanted_cases};
+use crate::polars::design_values;
 use crate::solve::{emit, refuse_existing, warn_symmetry_plane};
 
 /// What `volar stall` sweeps.
@@ -29,6 +30,9 @@ pub struct State<'a> {
     pub beta: Option<f64>,
     /// `--control NAME=DEG`.
     pub controls: &'a [(String, f64)],
+    /// `--design NAME=VAL` (T2724): design variables (DELDES) set on every
+    /// state and in the trim.
+    pub designs: &'a [(String, f64)],
 }
 
 /// Runs `volar stall`: the table (or JSON) on stdout or into `output`, the
@@ -94,6 +98,7 @@ fn table(
         };
         deflections.push((i, *deg));
     }
+    let deldes = design_values(&loaded.file, path, state.designs)?;
     // `--mach` as the run case's line would set it, for the trim too.
     if let (Some(m), RunFile::Read { tables, .. }) = (state.mach, &mut loaded.run) {
         for case in 0..tables.nrun {
@@ -116,9 +121,8 @@ fn table(
     if !quiet {
         warn_symmetry_plane("volar stall", &side, &session.polars, file);
     }
-    let designs = vec![0.0; mesh.n_designs];
     let (mut point, _) =
-        volar_cli::strip_polars::base_state(&case, mesh, k, &loaded.run_name, &designs)?;
+        volar_cli::strip_polars::base_state(&case, mesh, k, &loaded.run_name, &deldes)?;
     if let Some(b) = state.beta {
         point.beta = b.to_radians();
     }
@@ -127,7 +131,8 @@ fn table(
     }
     let in_case = |e: String| format!("run case {k} of {}: {e}", path.display());
     let prep = Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
-        .map_err(|e| in_case(e.to_string()))?;
+        .map_err(|e| in_case(e.to_string()))?
+        .twisted(&deldes);
     let reynolds = &session.conditions.reynolds;
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
     let table = stall_table(
@@ -147,6 +152,11 @@ fn table(
         v["polars"] = Value::String(side.display().to_string());
         v["Mach"] = number(point.mach);
         v["beta"] = number(point.beta.to_degrees());
+        let designs = file.design_names().into_iter().zip(&deldes);
+        v["designs"] = designs
+            .map(|(name, x)| (name.to_string(), number(*x)))
+            .collect::<serde_json::Map<_, _>>()
+            .into();
         format!("{v}\n")
     } else {
         table.csv(state.alphas)

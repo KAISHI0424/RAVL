@@ -2117,6 +2117,32 @@ impl Prepared {
         })
     }
 
+    /// This setup with the design variables at `deldes` built in (T2724):
+    /// each unit solution takes its change per unit of a design variable
+    /// times the variable, as GAMSUM adds it at every state, so states
+    /// solved on it with zero design variables have the twist. For what
+    /// takes no design variables of its own, such as
+    /// [`crate::decamber::stall_sweep`]. A setup made for a moved mesh from
+    /// it ([`Prepared::with_moved`]) has no twist again.
+    ///
+    /// # Panics
+    /// If `deldes` is shorter than the mesh's design variables, as
+    /// [`gamsum`].
+    #[must_use]
+    pub fn twisted(mut self, deldes: &[f64]) -> Self {
+        assert!(deldes.len() >= self.gg.len(), "one DELDES per design");
+        for (change, x) in self.gg.iter().zip(deldes) {
+            for (unit, change) in self.g0.iter_mut().zip(change) {
+                for (g, d) in unit.iter_mut().zip(change) {
+                    *g += d * x;
+                }
+            }
+        }
+        // They hold the unit solutions' velocities.
+        self.unit_v = std::sync::OnceLock::new();
+        self
+    }
+
     /// Decambering's strip camber solutions on this setup (T1034,
     /// [`crate::decamber::StripCamber`]): six unit right-hand sides per
     /// strip solved with the stored LU factors, the bodies' velocities

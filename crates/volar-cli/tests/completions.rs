@@ -140,8 +140,8 @@ fn polars_options_complete() {
 #[test]
 fn stall_options_complete() {
     let want = [
-        "case", "run", "mass", "polars", "alpha", "mach", "beta", "control", "output", "force",
-        "json", "quiet",
+        "case", "run", "mass", "polars", "alpha", "mach", "beta", "control", "design", "output",
+        "force", "json", "quiet",
     ];
     let cmd = Cli::command();
     let stall = cmd
@@ -172,7 +172,7 @@ fn stall_options_complete() {
 #[test]
 fn design_completes_on_every_subcommand_that_takes_it() {
     let want = [
-        "solve", "derivs", "hinge", "trim", "shear", "run", "loads", "grid", "polars",
+        "solve", "derivs", "hinge", "trim", "shear", "run", "loads", "grid", "polars", "stall",
     ];
     let cmd = Cli::command();
     let mut have: Vec<&str> = cmd

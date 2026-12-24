@@ -291,7 +291,7 @@ $ volar replay plane.avl plane-w.keys --dir eig --check plane-w.log --round-off 
 VOLAR adds two switches to OPER's `O` menu, both off by default so the
 menus print AVL's text: `AD` makes `ST` end with the alpha-dot
 and beta-dot derivatives from the lagged wake (CL, CY, CD, Cl', Cm, Cn'
-per alpha-dot Cref/2V and per beta-dot Bref/2V), and `RT` makes MODE's `N` and `C` build the system
+per alpha-dot Cref/2V and per beta-dot Bref/2V), and `RT` makes MODE's `N` and `C` (and `S` and `SC`, which print the matrices) build the system
 with the alpha-dot and beta-dot terms (one VOLAR line before the listing
 says so). A third switch, `LA`, makes both measure the wake lag along
 the freestream instead of x (as `--lag along` below does; the block's

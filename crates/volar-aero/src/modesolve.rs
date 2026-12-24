@@ -66,6 +66,28 @@ impl OperSolver {
         volar_dyn::lagterms::with_rate_terms(system, inp, &terms)
             .map_err(|e| format!("VOLAR: no rate terms: {e}"))
     }
+
+    /// With the options' `RT` on (T1065; T1294 for `S`), the note on `out`
+    /// and [`OperSolver::with_rate_terms`]' system; else `system` as it is.
+    fn listed_system(
+        &self,
+        system: StateSpace,
+        inp: &SysInputs,
+        point: &crate::exec::OperatingPoint,
+        out: &mut String,
+    ) -> Result<StateSpace, String> {
+        if !self.rate_terms {
+            return Ok(system);
+        }
+        out.push_str(if !self.lag_pairs.is_empty() {
+            RATE_TERMS_PAIRS_NOTE
+        } else if self.lag_along {
+            RATE_TERMS_ALONG_NOTE
+        } else {
+            RATE_TERMS_NOTE
+        });
+        self.with_rate_terms(&system, inp, point)
+    }
 }
 
 impl ModeSolver for OperSolver {
@@ -82,18 +104,7 @@ impl ModeSolver for OperSolver {
         out: &mut String,
     ) -> Result<Vec<Mode>, String> {
         let (system, inp, point) = trimmed_system(self, tables, ir, approximate, out)?;
-        let system = if self.rate_terms {
-            out.push_str(if !self.lag_pairs.is_empty() {
-                RATE_TERMS_PAIRS_NOTE
-            } else if self.lag_along {
-                RATE_TERMS_ALONG_NOTE
-            } else {
-                RATE_TERMS_NOTE
-            });
-            self.with_rate_terms(&system, &inp, &point)?
-        } else {
-            system
-        };
+        let system = self.listed_system(system, &inp, &point, out)?;
         // T1018: in EISPACK RG's order, as AVL's N lists them.
         eigenmodes_rg_order(&system.a, inp.parval[ip::VEE], inp.bref, inp.unitl).map_err(|e| e.0)
     }
@@ -118,7 +129,9 @@ impl ModeSolver for OperSolver {
                 p[ip::ROTX + 2] * 2.0 / h.bref,
             ],
         );
-        let (system, _, _) = trimmed_system(self, tables, ir, approximate, out)?;
+        let (system, inp, point) = trimmed_system(self, tables, ir, approximate, out)?;
+        // T1294: VOLAR's own, as N lists its modes.
+        let system = self.listed_system(system, &inp, &point, out)?;
         let controls = self.case.avl.control_name_bytes();
         Ok(sys_text(&system.a, &system.b, &controls))
     }

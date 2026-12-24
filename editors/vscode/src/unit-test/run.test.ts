@@ -95,6 +95,15 @@ test("volar/run parameters for each kind of run", () => {
     runParams(u, 2, { modes: true }),
   );
   assert.deepStrictEqual(runParams(u, 2, {}, { conditionNumbers: true }), runParams(u, 2));
+  // T2827: the mesh convergence, only when asked for.
+  assert.deepStrictEqual(runParams(u, 2, { convergence: true }), {
+    textDocument: { uri: u },
+    case: 2,
+    derivatives: true,
+    elements: true,
+    convergence: true,
+  });
+  assert.deepStrictEqual(runParams(u, 2, { convergence: false }), runParams(u, 2));
   assert.deepStrictEqual(runParams(u, 1, { trimCl: 0.5 }), {
     textDocument: { uri: u },
     case: 1,
@@ -185,6 +194,7 @@ test("Trim's velocity, third argument and progress text", () => {
   );
   assert.strictEqual(runDescription({}), "solving");
   assert.strictEqual(runDescription({ modes: true }), "solving");
+  assert.strictEqual(runDescription({ convergence: true }), "checking the mesh convergence of");
   assert.strictEqual(runDescription({ trimCl: 0.5 }), "trimming to CL 0.5");
   assert.strictEqual(
     runDescription({ trimVelocity: 230, zeroMoments: { cm: ["elevator"], roll: [], yaw: ["rudder"] } }),

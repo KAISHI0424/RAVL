@@ -25,6 +25,7 @@ import {
   levelNote,
   LEVEL_MEANINGS,
   MODE_REQUIREMENTS,
+  CONVERGENCE_TABLE,
   MODES_TABLE,
   STRIPS_TABLE,
   avlNumber,
@@ -214,6 +215,54 @@ test("modes table shows how far aft the CG can move", () => {
     "CG margin: 1.5987 aft (0.1599 Cref), to Xcg = 4.9987; past it one fewer oscillation is unstable",
   );
   assert.strictEqual(caption({ cg_margin: null }), "CG margin: no change in stability up to one Cref aft");
+});
+
+test("T2827: the mesh convergence table is volar solve --convergence's block", () => {
+  const with_ = (convergence: unknown) => resultTables({ ...load("bd"), convergence } as RunAnswer, 1).tables;
+  // bd's case 1; docs/cli-recipes.md shows the text command's numbers.
+  const c = {
+    CL: {
+      mesh: 0.699999999999992,
+      twice: 0.6912014815715292,
+      extrapolated: 0.6824029631430664,
+      error: 0.017597036856925596,
+    },
+    CDind: {
+      mesh: 0.011312314065879663,
+      twice: 0.011055911326603603,
+      extrapolated: 0.010799508587327544,
+      error: 0.0005128054785521197,
+    },
+  };
+  const tables = with_(c);
+  const i = tables.findIndex((t) => t.title === CONVERGENCE_TABLE);
+  assert.strictEqual(tables[i - 1].title, "Forces and moments (FT)");
+  assert.deepStrictEqual(tables[i].columns, [
+    "",
+    "this mesh",
+    "twice the counts",
+    "extrapolated",
+    "this mesh is off by",
+    "%",
+  ]);
+  assert.deepStrictEqual(tables[i].rows, [
+    ["CLtot", "0.7000000", "0.6912015", "0.6824030", "0.0175970", "+2.58"],
+    ["CDind", "0.0113123", "0.0110559", "0.0107995", "0.0005128", "+4.75"],
+  ]);
+  // Below the estimate, and one with no percentage of zero.
+  const low = with_({
+    CL: { mesh: 0.98, twice: 0.99, extrapolated: 1, error: -0.02 },
+    CDind: { mesh: 0, twice: 0, extrapolated: 0, error: 0 },
+  });
+  assert.deepStrictEqual(
+    low[i].rows.map((r) => r[5]),
+    ["-2.00", "-"],
+  );
+  // Not asked for, or refused: the other tables alone.
+  const plain = resultTables(load("bd"), 1).tables;
+  for (const none of [undefined, null, {}]) {
+    assert.deepStrictEqual(with_(none), plain);
+  }
 });
 
 test("modes table notes a missing spiral or phugoid", () => {

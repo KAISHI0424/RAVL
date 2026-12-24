@@ -48,6 +48,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.trim", title: "VOLAR: Trim", icon: "$(target)" },
     { command: "volar.trimToCl", title: "VOLAR: Trim to This CL...", icon: "$(target)" },
     { command: "volar.showModes", title: "VOLAR: Show Modes", icon: "$(pulse)" },
+    // T2827: volar solve --convergence.
+    { command: "volar.checkConvergence", title: "VOLAR: Check Mesh Convergence", icon: "$(symbol-numeric)" },
     { command: "volar.runAllCases", title: "VOLAR: Run All Cases", icon: "$(run-all)" },
     { command: "volar.runFailedCases", title: "VOLAR: Run Failed Cases", icon: "$(debug-rerun)" },
     // T1814: stops a running Run All Cases (the status bar item while cases run).
@@ -69,6 +71,7 @@ test("the commands, their titles and codicons, exact", () => {
     "volar.trim",
     "volar.trimToCl",
     "volar.showModes",
+    "volar.checkConvergence",
     "volar.runAllCases",
     "volar.runFailedCases",
     "volar.cancelRuns",
@@ -106,6 +109,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.trim", when: runCase, group: "1_run@2" },
     { command: "volar.trimToCl", when: runCase, group: "1_run@3" },
     { command: "volar.showModes", when: runCase, group: "1_run@4" },
+    { command: "volar.checkConvergence", when: runCase, group: "1_run@5" },
     // T1721: the Run cases node runs them all.
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "inline" },
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "1_run@1" },
@@ -145,6 +149,7 @@ test("menus and when clauses, exact", () => {
     // T1679: a run case's own CL needs the case: the tree's menu only.
     { command: "volar.trimToCl", when: "false" },
     { command: "volar.showModes", when: run },
+    { command: "volar.checkConvergence", when: run },
     { command: "volar.runAllCases", when: run },
     { command: "volar.runFailedCases", when: run },
     { command: "volar.cancelRuns", when: "volar.runningCases" },

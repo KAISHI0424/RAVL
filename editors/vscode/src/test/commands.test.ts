@@ -10,7 +10,7 @@ import * as vscode from "vscode";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { VolarApi } from "../extension";
-import { MODES_TABLE, resultTables } from "../panels/results-tables";
+import { CONVERGENCE_TABLE, MODES_TABLE, resultTables } from "../panels/results-tables";
 import { solved } from "./bundled";
 
 suite("commands", () => {
@@ -45,6 +45,23 @@ suite("commands", () => {
       // T2821: the line of the CG margin under the modes table.
       const table = resultTables(modes, 1).tables.find((t) => t.title === MODES_TABLE);
       assert.match(table?.caption ?? "", /^(.*\n)?CG margin: /);
+    }
+    // T2827: Check Mesh Convergence answers with the plain run's result and
+    // the estimate, which the panel's table shows.
+    const checked: RunEvent[] = [];
+    const sub1 = a.runner?.onDidRun((e) => checked.push(e));
+    const mesh = (await vscode.commands.executeCommand(COMMANDS.checkConvergence, vanilla, 1)) as RunAnswer | null;
+    sub1?.dispose();
+    assert.ok(mesh !== null && mesh !== undefined && mesh.schema === 1, JSON.stringify(mesh));
+    assert.deepStrictEqual(checked, [{ uri: vanilla.toString(), case: 1, answer: mesh, convergence: true }]);
+    if (solved(mesh)) {
+      assert.strictEqual(mesh.error, null);
+      assert.deepStrictEqual(mesh.result, modes.result);
+      const table = resultTables(mesh, 1).tables.find((t) => t.title === CONVERGENCE_TABLE);
+      assert.deepStrictEqual(
+        table?.rows.map((r) => r[0]),
+        ["CLtot", "CDind"],
+      );
     }
     // T1630: Trim with a CL target (given, so no input box) answers as
     // volar/run does and fires one run that remembers the target.

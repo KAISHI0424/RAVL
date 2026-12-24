@@ -6,6 +6,7 @@ export const COMMANDS = {
   trim: "volar.trim",
   trimToCl: "volar.trimToCl",
   showModes: "volar.showModes",
+  checkConvergence: "volar.checkConvergence",
   runAllCases: "volar.runAllCases",
   runFailedCases: "volar.runFailedCases",
   // T1814: stop a running Run All Cases (or Run Failed Cases).

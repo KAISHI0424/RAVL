@@ -430,6 +430,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Trim** | yes | yes |  | yes |
 | **VOLAR: Trim to This CL...** |  |  |  | yes |
 | **VOLAR: Show Modes** | yes | yes |  | yes |
+| **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
 | **VOLAR: Run All Cases** | yes |  |  | yes |
 | **VOLAR: Run Failed Cases** | yes |  |  | yes |
 | **VOLAR: Stop Running Cases** | yes |  |  |  |
@@ -535,6 +536,12 @@ The line under each field while it has no note (T1981):
   same name.
   **VOLAR: Trim** and **VOLAR: Trim to This CL...** trim the case first;
   **VOLAR: Show Modes** adds its eigenvalues and mode shapes.
+- **VOLAR: Check Mesh Convergence** solves the case again with twice the
+  vortices along the chord and the span and adds a Mesh convergence table: how
+  far CL and CDind are from an endlessly fine mesh, as `volar solve
+  --convergence` prints it. The second solve takes far longer than the first,
+  so a re-run on save leaves it out. When a surface can't have twice its
+  vortices (AVL's limits), the panel says which one.
 - **VOLAR: Run All Cases** runs every case in turn and fills the All cases
   table as they run. While it runs, the status bar shows "case k of n";
   only one Run All Cases (or Run Failed Cases) runs at a time.

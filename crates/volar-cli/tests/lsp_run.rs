@@ -795,7 +795,8 @@ fn an_unsaved_run_editor_runs() {
         s.handle_request(Request::new(
             RequestId::from(9),
             volar_lsp::run::METHOD.to_string(),
-            json!({"textDocument": {"uri": uri.as_str()}, "case": case, "derivatives": true, "modes": true}),
+            json!({"textDocument": {"uri": uri.as_str()}, "case": case, "derivatives": true, "modes": true,
+                   "convergence": true}),
         ))
         .response_result
         .unwrap()
@@ -832,6 +833,10 @@ fn an_unsaved_run_editor_runs() {
     assert_eq!(blank(got["result"].clone()), blank(cli("solve", 6)));
     assert_eq!(blank(got["derivatives"].clone()), blank(cli("derivs", 6)));
     assert_eq!(blank(got["modes"].clone()), blank(cli("modes", 6)));
+    // T2827: the mesh convergence reads the same text.
+    let (want, _) = convergence_of(&path, 6, &["--run", saved_copy.to_str().unwrap()]);
+    assert_eq!(got["convergence"], want["cases"][0]["convergence"]);
+    assert!(want["cases"][0]["convergence"]["CL"]["error"].is_number());
     let left: Vec<_> = std::fs::read_dir(&d)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -1108,6 +1113,80 @@ fn levels_go_to_volar_modes() {
             .iter()
             .all(|m| m.get("level").is_none())
     );
+}
+
+/// `volar solve FILE --case N --convergence --json --quiet` with `extra`:
+/// its JSON (null without one) and its error output.
+fn convergence_of(file: &std::path::Path, case: usize, extra: &[&str]) -> (Value, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+        .current_dir(file.parent().unwrap())
+        .arg("solve")
+        .arg(file)
+        .args(["--case", &case.to_string(), "--convergence", "--json"])
+        .arg("--quiet")
+        .args(extra)
+        .output()
+        .unwrap();
+    let json = match out.status.success() {
+        true => serde_json::from_slice(&out.stdout).unwrap(),
+        false => Value::Null,
+    };
+    (json, String::from_utf8(out.stderr).unwrap())
+}
+
+/// T2827: `"convergence": true` adds the `convergence` object of `volar
+/// solve --convergence --json` (and leaves `result` the plain solve's); d81,
+/// whose doubled fuselage AVL can't take, keeps its result and says why
+/// there is no estimate; without it (or with false) there is no key.
+#[test]
+fn convergence_is_volar_solves() {
+    for (name, case) in [("bd", 2), ("b737", 1), ("d81", 1)] {
+        let (mut s, uri) = server_with(name);
+        let mut ask = |convergence: Option<bool>| {
+            let mut p = json!({"textDocument": {"uri": uri}, "case": case});
+            if let Some(c) = convergence {
+                p["convergence"] = json!(c);
+            }
+            s.handle_request(Request::new(
+                RequestId::from(6),
+                volar_lsp::run::METHOD.to_string(),
+                p,
+            ))
+            .response_result
+            .unwrap()
+        };
+        let plain = ask(None);
+        assert_eq!(plain["ok"], json!(true), "{name}");
+        assert_eq!(plain["error"], Value::Null, "{name}");
+        assert!(plain.get("convergence").is_none(), "{name}");
+        assert_eq!(ask(Some(false)), plain, "{name}");
+        let got = ask(Some(true));
+        assert_eq!(got["ok"], json!(true), "{name}");
+        assert_eq!(got["result"], plain["result"], "{name}");
+        let (want, stderr) = convergence_of(&served_path(name), case, &[]);
+        if name == "d81" {
+            assert_eq!(got["convergence"], Value::Null);
+            assert_eq!(want, Value::Null);
+            let e = got["error"].as_str().unwrap();
+            assert_eq!(
+                e.trim_end(),
+                format!("volar solve --convergence: {}", stderr.trim_end())
+            );
+            assert!(
+                e.contains("surface 'Fuselage': twice its Nchordwise is 64, over AVL's 50"),
+                "{e}"
+            );
+            continue;
+        }
+        assert_eq!(got["error"], Value::Null, "{name}");
+        assert_eq!(
+            got["convergence"], want["cases"][0]["convergence"],
+            "{name}"
+        );
+        for k in ["CL", "CDind"] {
+            assert!(got["convergence"][k]["error"].is_number(), "{name} {k}");
+        }
+    }
 }
 
 /// T1890: `"conditions": true` with `"modes": true` runs `volar modes

@@ -136,10 +136,16 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": "true"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": null}),
+        // T2827: convergence is true or false, and not true with a trim.
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": 1}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimCl": 0.5}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimVelocity": 230}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "zeroMoments": {"cm": ["elevator"]}}),
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false)",
+            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false; convergence is true or false, not true with a trim)",
             "{p}"
         );
     }
@@ -170,6 +176,14 @@ fn bad_parameters_and_other_documents() {
         .unwrap(),
         Value::Null
     );
+    // T2827: convergence alone, false with a trim, or with no target.
+    for p in [
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": false, "trimCl": 0.5}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "zeroMoments": {"cm": []}}),
+    ] {
+        assert_eq!(ask(&mut s, p.clone()).unwrap(), Value::Null, "{p}");
+    }
     // T1663: a trim goes with modes (volar modes takes the same targets).
     // T1907: every category and class passes.
     for p in [

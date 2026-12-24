@@ -121,6 +121,10 @@ pub struct RunOptions {
     /// T1890: `--conditions` to `volar modes`, so each mode has its
     /// eigenvalue's `condition` number.
     pub conditions: bool,
+    /// T2827: also `volar solve --convergence`, a second solve with twice
+    /// the vortex counts: its estimate of CL's and CDind's mesh error. Of
+    /// the run case itself, so not with a trim.
+    pub convergence: bool,
     /// T1639: the text of the companion `.run` file's open editor. When it
     /// differs from the file on disk, every command reads it from a
     /// temporary copy beside the files (`--run`, removed after the run) and
@@ -252,6 +256,22 @@ pub fn run_case_opts(
             }
         }
         answer[key] = v;
+    }
+    if opts.convergence {
+        let mut v = Value::Null;
+        if answer["ok"] == json!(true)
+            && let Some(cli) = cli
+        {
+            let mut extra = run_args.clone();
+            extra.push("--convergence".to_string());
+            match volar_json(cli, "solve", avl, case, &extra) {
+                Ok((true, got, _)) => v = got["cases"][0]["convergence"].clone(),
+                Ok((false, _, e)) | Err(e) => {
+                    errors.push(format!("volar solve --convergence: {e}"));
+                }
+            }
+        }
+        answer["convergence"] = v;
     }
     if !errors.is_empty() {
         answer["error"] = json!(errors.join("\n"));

@@ -226,6 +226,11 @@
         "icon": "$(pulse)"
       },
       {
+        "command": "volar.checkConvergence",
+        "title": "VOLAR: Check Mesh Convergence",
+        "icon": "$(symbol-numeric)"
+      },
+      {
         "command": "volar.runAllCases",
         "title": "VOLAR: Run All Cases",
         "icon": "$(run-all)"
@@ -550,6 +555,10 @@
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
+          "command": "volar.checkConvergence",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
+        },
+        {
           "command": "volar.runAllCases",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
@@ -615,6 +624,11 @@
           "command": "volar.showModes",
           "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@4"
+        },
+        {
+          "command": "volar.checkConvergence",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@5"
         },
         {
           "command": "volar.runAllCases",

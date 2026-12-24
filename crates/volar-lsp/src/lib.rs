@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false; convergence is true or false, not true with a trim)";
 
 pub mod airfoil;
 pub mod completion;
@@ -982,6 +982,13 @@ impl Server {
                     .filter(|s| run::levels_ok(s))
                     .map(|s| Some(s.to_string())),
             };
+            // T2827: `convergence`, optional, adds `volar solve --convergence`'s
+            // estimate of the mesh error; the command solves the run case
+            // itself, so not with a trim.
+            let convergence = r
+                .params
+                .get("convergence")
+                .map_or(Some(false), serde_json::Value::as_bool);
             let (
                 Ok(p),
                 Some(case @ 1..),
@@ -993,6 +1000,7 @@ impl Server {
                 Some(zero_moments),
                 Some(levels),
                 Some(conditions),
+                Some(convergence),
             ) = (
                 doc_id,
                 case,
@@ -1004,6 +1012,7 @@ impl Server {
                 zero_moments,
                 levels,
                 conditions,
+                convergence,
             )
             else {
                 return Response::new_err(
@@ -1021,10 +1030,13 @@ impl Server {
                 zero_moments,
                 levels,
                 conditions,
+                convergence,
                 run_text: None,
                 mass_text: None,
             };
-            if trim_cl.is_some() && trim_velocity.is_some() {
+            if trim_cl.is_some() && trim_velocity.is_some()
+                || convergence && opts.trim_args().is_some()
+            {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,

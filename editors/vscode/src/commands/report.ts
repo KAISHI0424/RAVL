@@ -13,6 +13,8 @@ export interface RunAnswer {
   readonly derivatives?: unknown;
   /** `volar modes --json` for the case (T1629), when asked for. */
   readonly modes?: unknown;
+  /** The `convergence` object of `volar solve --convergence --json` (T2827), when asked for. */
+  readonly convergence?: unknown;
 }
 
 /** One finished run: what was asked and the answer. */
@@ -22,6 +24,8 @@ export interface RunEvent {
   readonly answer: RunAnswer | null;
   /** T1629: the run also asked for the case's modes (a re-run asks again). */
   readonly modes?: boolean;
+  /** T2827: the run also checked the mesh convergence (the re-run on save doesn't: it solves again at twice the counts). */
+  readonly convergence?: boolean;
   /** T1630: the run trimmed alpha to this CL (a re-run trims again). */
   readonly trimCl?: number;
   /** T1648: the run trimmed for level flight at this velocity. */
@@ -48,6 +52,8 @@ export const MOMENTS = [
 export interface RunOptions {
   /** T1629: the case's modes (`volar modes --json`). */
   readonly modes?: boolean;
+  /** T2827: how far CL and CDind are from an endlessly fine mesh (`volar solve --convergence`), not with a trim. */
+  readonly convergence?: boolean;
   /** T1630: trim alpha to this CL (`volar trim --cl`), not with `modes`. */
   readonly trimCl?: number;
   /** T1648: trim for level flight at this velocity (`volar trim --velocity`), not with `trimCl` or `modes`. */
@@ -92,6 +98,7 @@ export function runParams(
     // T1691: each strip's Delta Cp, for the 3D panel.
     elements: true,
     ...(opts.modes === true ? { modes: true } : {}),
+    ...(opts.convergence === true ? { convergence: true } : {}),
     ...(opts.modes === true && levels !== "" ? { levels } : {}),
     ...(opts.modes === true && settings.conditionNumbers === true ? { conditions: true } : {}),
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
@@ -118,7 +125,10 @@ export function runDescription(opts: RunOptions): string {
       targets.push(`${name} to ${m.coefficient} = 0`);
     }
   }
-  return targets.length === 0 ? "solving" : `trimming ${targets.join(", ")}`;
+  if (targets.length === 0) {
+    return opts.convergence === true ? "checking the mesh convergence of" : "solving";
+  }
+  return `trimming ${targets.join(", ")}`;
 }
 
 /** T1648: Trim's first question: what sets the lift. */

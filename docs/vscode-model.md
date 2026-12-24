@@ -282,7 +282,10 @@ its "Levels judged by" list show it, T1994-T1996, and since T2747 the number a
 roll, spiral or phugoid mode was judged by) and the short period its
 `cap`.
 T1890: `"conditions": true` (default `false`) adds `--conditions` to `volar
-modes`, so each mode has its eigenvalue's `condition` number.
+modes`, so each mode has its eigenvalue's `condition` number. T2827:
+`"convergence": true` (default `false`; an error with a trim, as the command
+solves the run case itself) also runs `volar solve --convergence`, a second
+solve with twice the vortex counts.
 Bad parameters get the InvalidParams error `bad volar/run parameters (...)`.
 The server runs the `volar`
 program, `volar solve FILE --case N --json --quiet` in the file's folder,
@@ -301,6 +304,7 @@ not an open `.avl` file.
 | `stale` | boolean | Whether the editor's text differs from the file on disk (the disk file is what ran) |
 | `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `volar derivs FILE --case N --json --quiet` once the solve succeeded (docs/cli-json.md), else `null`; a failure's output goes to `error` as `volar derivs: ...` |
 | `modes` | object or `null` | Only when the request has `"modes": true` (T1629, VOLAR: Show Modes): `volar modes FILE --case N --json --quiet` once the solve succeeded (it trims the run cases before N in order, as AVL's session does before its MODE menu), else `null`; a failure's output goes to `error` as `volar modes: ...` |
+| `convergence` | object or `null` | Only when the request has `"convergence": true` (T2827, VOLAR: Check Mesh Convergence): the `convergence` object of `volar solve FILE --case N --convergence --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output (such as a surface whose doubled count AVL can't take) goes to `error` as `volar solve --convergence: ...` |
 
 # `volar/runCases`: the run cases in the tree (T119)
 

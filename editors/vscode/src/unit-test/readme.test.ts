@@ -21,7 +21,16 @@ test("T1825: README's Running cases section names every run command", () => {
   const titles = new Map<string, string>(
     (pkg.contributes.commands as { command: string; title: string }[]).map((c) => [c.command, c.title]),
   );
-  const run = ["runCase", "runAllCases", "runFailedCases", "cancelRuns", "trim", "trimToCl", "showModes"];
+  const run = [
+    "runCase",
+    "runAllCases",
+    "runFailedCases",
+    "cancelRuns",
+    "trim",
+    "trimToCl",
+    "showModes",
+    "checkConvergence",
+  ];
   for (const id of run) {
     const title = titles.get(`volar.${id}`);
     assert.ok(title !== undefined, `volar.${id} has no title`);

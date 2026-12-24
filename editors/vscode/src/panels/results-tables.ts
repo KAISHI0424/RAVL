@@ -406,6 +406,40 @@ function raisedLimits(product: unknown, rise: unknown, text: (x: unknown) => str
 /** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
 export const MODES_TABLE = "Modes (eigenvalues)";
 
+/** T2827: the title of the mesh convergence table. */
+export const CONVERGENCE_TABLE = "Mesh convergence";
+
+/**
+ * T2827: the `convergence` object of `volar solve --convergence --json` as
+ * the block the text command prints; undefined when the answer has none
+ * (not asked for, or refused: the reason is then in its error).
+ */
+function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): Table | undefined {
+  const rows = (
+    [
+      ["CLtot", "CL"],
+      ["CDind", "CDind"],
+    ] as const
+  ).flatMap(([label, key]) => {
+    const e = obj(obj(c)[key]);
+    if (typeof e.error !== "number" || typeof e.extrapolated !== "number") {
+      return [];
+    }
+    const percent = (100 * e.error) / e.extrapolated;
+    const off = Number.isFinite(percent) ? `${percent < 0 ? "" : "+"}${percent.toFixed(2)}` : "-";
+    return [[label, num(e.mesh, 7), num(e.twice, 7), num(e.extrapolated, 7), num(e.error, 7), off]];
+  });
+  return rows.length === 0
+    ? undefined
+    : {
+        title: CONVERGENCE_TABLE,
+        columns: ["", "this mesh", "twice the counts", "extrapolated", "this mesh is off by", "%"],
+        rows,
+        caption:
+          "Richardson's estimate, first order: what an endlessly fine mesh would give (volar solve --convergence)",
+      };
+}
+
 /** `volar modes --json` mode names as `volar modes --table` prints them. */
 const MODE_LABELS: Readonly<Record<string, string>> = {
   short_period: "short period",
@@ -711,6 +745,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       columns: ["", "value"],
       rows: pairs(obj(c.totals), TOTALS, 5, format),
     });
+    const convergence = convergenceTable(a.convergence, num);
+    if (convergence !== undefined) {
+      tables.push(convergence);
+    }
   }
   if (Object.keys(d).length > 0) {
     const der = obj(d.derivatives);

@@ -33,7 +33,7 @@ import {
   sweepDone,
   checkSweepCommand,
 } from "./messages";
-import { allCasesTables, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
+import { allCasesTables, CONVERGENCE_TABLE, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
 import { ALL_CASES_QUANTITIES, DEFAULTS } from "../settings";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import { progressText, type StatusText } from "../status/text";
@@ -370,11 +370,13 @@ export function registerCommands(
       slot?.done();
     }
   }
-  /** A run with options; with the modes (T1673), the results panel then shows their table. */
+  /** A run with options; with the modes (T1673) or the mesh convergence (T2827), the results panel then shows their table. */
   async function trimRun(target: { uri: vscode.Uri; n: number }, opts: RunOptions): Promise<RunAnswer | null> {
     const answer = await runner.run(target.uri, target.n, opts);
     if (opts.modes === true) {
       void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
+    } else if (opts.convergence === true && (answer?.convergence ?? null) !== null) {
+      void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, CONVERGENCE_TABLE);
     }
     return answer;
   }
@@ -741,6 +743,11 @@ export function registerCommands(
     vscode.commands.registerCommand(COMMANDS.showModes, (arg?: unknown, n?: number) =>
       // T1821: during Run All Cases, in its turn.
       inTurn(arg, n, caseGiven(arg, n), () => Promise.resolve<RunOptions>({ modes: true }), trimRun),
+    ),
+    // T2827: the case run with the estimate of its mesh error; the results
+    // panel then shows that table.
+    vscode.commands.registerCommand(COMMANDS.checkConvergence, (arg?: unknown, n?: number) =>
+      inTurn(arg, n, caseGiven(arg, n), () => Promise.resolve<RunOptions>({ convergence: true }), trimRun),
     ),
     // T1642: the results panel's case compared with another case of the
     // same file, picked (or given as the first argument), run in the

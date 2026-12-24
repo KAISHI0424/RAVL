@@ -68,7 +68,7 @@ suite("results panel", () => {
       assert.strictEqual(r.folded, 10);
       assert.strictEqual(shown.error, null);
     } else {
-      assert.strictEqual(r.heading, "run case 1");
+      assert.strictEqual(r.heading, "run case 1: beta 0");
       assert.strictEqual(r.tables, 0);
       const cli = process.env.VOLAR_CLI ?? "";
       const why = cli === "" ? "can't find the volar program: " : `can't run ${cli}: `;

@@ -4,9 +4,9 @@ Every subroutine and function of AVL 3.52 (`reference/avl-3.52/src/`) and the EI
 
 Status values: `todo` (to port), `ported`, `replace` (rewritten differently in Rust, for example plotting in the GUI), `skip` (not needed, see notes).
 
-Rows by status (checked by `porting_map_lines.rs`): ported 101, partial 17, in progress 1, replace 85, skip 14, todo 2.
+Rows by status (checked by `porting_map_lines.rs`): ported 102, partial 17, in progress 1, replace 85, skip 14, todo 1.
 
-Still `todo`: `aoml.f` CPOML, CPDUMP.
+Still `todo`: `aoml.f` CPOML.
 
 When a new AVL version arrives: diff the Fortran, find the changed routines here, and update their Rust items.
 
@@ -94,7 +94,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 |---|---|---|---|---|---|
 | `CPOML` | subroutine | 23 | | todo | OPER's CPOM command (surface pressures on the thick outer mould line); VOLAR keeps the thickness nodes (T269); the port is T2796 and T2797 |
 | `CPTHK` | subroutine | 48 | `volar_aero::oml::thickness_pressures` | ported | the thickness pressure of all 8,117 elements of 28 samples and a nine-section wing equals the mean of the two pressures AVL's `CPOM` wrote (tests/data/cpoml) to 1.2e-15 of the file's peak, and d81's 64 elements without a solution are NaN in both; the strip systems are solved with faer's LU in place of `LUDCMP` (T2795) |
-| `CPDUMP` | subroutine | 177 | | todo | OPER's CPOM command (surface pressures on the thick outer mould line); VOLAR keeps the thickness nodes (T269); the port is T2796 and T2797 |
+| `CPDUMP` | subroutine | 177 | `volar_aero::oml::oml_surfaces`, `volar_aero::oml::oml_text` | ported | the `cpoml.dat` of 28 samples and a nine-section wing (tests/data/cpoml, 19,399 lines): heads, grids and element centres byte for byte with glibc, pressures to 1.1e-15 of peak; the first element's centre keeps AVL's slip (the twist turns the heights from before the dihedral's turn) (T2796) |
 | `SRCPANEL` | subroutine | 412 | `volar_aero::oml::source_panel` | ported | through CPTHK's comparison; and equal to a spread of point sources to 1e-9 (T2795) |
 | `DUMPMARKET` | subroutine | 453 | | skip | never called in AVL 3.52 |
 

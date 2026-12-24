@@ -27,6 +27,7 @@
 //                       {type: "viewed", target}   (T1659, after a "view" message)
 //                       {type: "items", shown, labels, scale, scaleError}   (T2847, the lines of each item shown)
 //                       {type: "survey", text}   (T2855: asks for the flow at these points)
+//                       {type: "picture", data, width, height}   (T2857: Save PNG's file, in base 64, and the drawing's size)
 //                       {type: "turned", view, azimuth, elevation, target, distance}   (T1689, after a view key)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
@@ -68,6 +69,7 @@ import {
   triadAxes,
   VIEWS,
   viewStateOf,
+  overlaySvg,
   keptSelection,
   SHOW_NOTHING,
 } from "./geometry-scene.js";
@@ -716,6 +718,42 @@ function showMenuOpen(open) {
 }
 showButton.addEventListener("click", () => showMenuOpen(showMenu.hidden));
 
+// T2857: the Save PNG button: the drawing, its numbers, the legend and the
+// axes' directions at twice the size they have here.
+const saveButton = document.getElementById("save");
+saveButton.hidden = renderer === null;
+saveButton.addEventListener("click", () => void savePicture());
+
+async function savePicture() {
+  const { w, h } = area();
+  const css = getComputedStyle(document.body);
+  const own = (id) => new XMLSerializer().serializeToString(document.getElementById(id));
+  const legend = document.getElementById("legend");
+  const over = [{ x: 0, y: 0, svg: own("labels") }];
+  // The triad's own corner is its box's; both keep their places on the page.
+  for (const id of ["triad", "legend"].filter((k) => k !== "legend" || !legend.hidden)) {
+    const box = document.getElementById(id).getBoundingClientRect();
+    over.push({ x: box.left, y: box.top - head.offsetHeight, svg: id === "legend" ? legend.innerHTML : own(id) });
+  }
+  const background = `#${scene3.background.getHexString()}`;
+  const svg = overlaySvg(w, h, over, { colour: css.color, background, font: css.fontFamily });
+  const picture = document.createElement("canvas");
+  picture.width = 2 * w;
+  picture.height = 2 * h;
+  const context = picture.getContext("2d");
+  renderer.setPixelRatio(2);
+  render();
+  // At once: the page's canvas is empty again after this turn.
+  context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
+  renderer.setPixelRatio(window.devicePixelRatio);
+  render();
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await image.decode();
+  context.drawImage(image, 0, 0, picture.width, picture.height);
+  vscode.postMessage({ type: "picture", data: picture.toDataURL("image/png").split(",")[1], width: w, height: h });
+}
+
 // T1711: the ? button shows and hides the view's keys.
 const keysButton = document.getElementById("keys");
 const keysHelp = document.getElementById("keys-help");
@@ -794,9 +832,9 @@ window.addEventListener("message", (e) => {
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: String(msg.key), shiftKey: msg.shift === true, cancelable: true }),
     );
-  } else if (msg.type === "press" && msg.button === "keys") {
-    // T1711: the extension's tests press the ? button.
-    document.getElementById("keys").click();
+  } else if (msg.type === "press" && ["keys", "save"].includes(msg.button)) {
+    // T1711, T2857: the extension's tests press the ? or Save PNG button.
+    document.getElementById(msg.button).click();
   } else if (msg.type === "run") {
     run = { uri: msg.uri, result: msg.result, map: msg.map };
     askSurvey();

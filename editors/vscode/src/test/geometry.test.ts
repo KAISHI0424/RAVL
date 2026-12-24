@@ -3,11 +3,20 @@
 // the webview comes back with what it highlighted.
 
 import * as assert from "assert";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
-import type { ColouredReport, DrawnReport, GeometryPanel, ItemsReport, SelectedReport } from "../panels/geometry";
+import type {
+  ColouredReport,
+  DrawnReport,
+  GeometryPanel,
+  ItemsReport,
+  PictureReport,
+  SelectedReport,
+} from "../panels/geometry";
 import * as fs from "fs";
+import { png } from "./png";
 import { STRIPS_TABLE } from "../panels/results-tables";
 
 function sample(name: string): vscode.Uri {
@@ -236,6 +245,37 @@ suite("3D geometry panel", () => {
     const off = report("no flow", (r) => !("flow" in r.shown));
     geometry.showItem("flow", false);
     await off;
+  });
+
+  test("T2857: Save PNG writes the view at twice its size", async () => {
+    const uri = sample("bd.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    if ((await drawn).renderer !== "webgl") {
+      return; // Without WebGL there is no picture, and no button.
+    }
+    const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-3d-${process.pid}.png`));
+    const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+    geometry.savePicture(target);
+    const report = await saved;
+    assert.strictEqual(report.uri.toString(), target.toString());
+    const file = Buffer.from(await vscode.workspace.fs.readFile(target));
+    await vscode.workspace.fs.delete(target);
+    const { width, height, pixels } = png(file);
+    assert.deepStrictEqual([width, height], [2 * report.width, 2 * report.height]);
+    assert.ok(width > 200 && height > 200, `${width} by ${height}`);
+    // The model fills the middle: its colours, and the background around it.
+    const colours = new Set<number>();
+    for (let y = Math.floor(height / 4); y < (3 * height) / 4; y++) {
+      for (let x = Math.floor(width / 4); x < (3 * width) / 4; x++) {
+        colours.add(pixels.readUInt32BE(4 * (y * width + x)));
+      }
+    }
+    assert.ok(colours.size > 10, `${colours.size} colours`);
   });
 
   test("T2853: surfaces and bodies hide from the tree, and all show again in another file", async () => {

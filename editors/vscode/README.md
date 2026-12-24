@@ -333,6 +333,9 @@ off as in AVL's plot. The last part hides single surfaces and bodies (AVL's
 `S`), as the eye button of a surface or body in the VOLAR Model tree does, there
 with its image.
 
+**Save PNG** in the 3D view's toolbar saves the view with its numbers and
+colour scale as a picture, twice the size it has on the screen.
+
 **Off-body flow:** ticked in the Show menu after a run, it draws the flow's
 velocity at points off the model, as the `P` of AVL's `OB` menu does; hovering
 a point gives its speed, angles and Cp. The points start as a grid behind the

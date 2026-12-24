@@ -500,6 +500,22 @@ export function hiddenParts(geometry, hidden) {
 }
 
 /**
+ * T2857: what lies over the drawing in its picture, as one SVG of `w` by
+ * `h`: `parts` (`{x, y, svg}`, each SVG text placed with its corner there)
+ * in the text colour `colour` and `font`, the labels (`#labels`) outlined in
+ * `background` as on the page.
+ */
+export function overlaySvg(w, h, parts, { colour, background, font }) {
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  const placed = parts.map(({ x, y, svg }) => `<g transform="translate(${x} ${y})">${svg}</g>`);
+  const outline = `stroke:${esc(background)};stroke-width:2.5px;stroke-linejoin:round;paint-order:stroke`;
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" color="${esc(colour)}" font-family="${esc(font)}">` +
+    `<style>#labels text{${outline}}</style>${placed.join("")}</svg>`
+  );
+}
+
+/**
  * T2853: `hidden` after the parts `keys` are hidden (`on` false) or shown
  * (true); without `on`, shown when all of them are hidden, else hidden.
  */

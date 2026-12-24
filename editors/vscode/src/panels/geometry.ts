@@ -107,6 +107,14 @@ export interface ItemsReport {
   readonly surveyError: string | null;
 }
 
+/** T2857: a picture of the view, written. */
+export interface PictureReport {
+  readonly uri: vscode.Uri;
+  /** The view's size, which the picture is twice. */
+  readonly width: number;
+  readonly height: number;
+}
+
 export class GeometryPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
@@ -141,6 +149,10 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly items = new vscode.EventEmitter<ItemsReport>();
   /** T2847: fires after the Show menu's items are drawn. */
   readonly onDidShowItems = this.items.event;
+  private pictureTarget: vscode.Uri | undefined;
+  private readonly picture = new vscode.EventEmitter<PictureReport>();
+  /** T2857: fires after the view's picture is written, with its file. */
+  readonly onDidSavePicture = this.picture.event;
   /** T1644: fires with the label a hover message showed (null: no such panel). */
   readonly onDidHover = this.hovered.event;
   private readonly subscriptions: vscode.Disposable[] = [];
@@ -357,6 +369,34 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "view", view });
   }
 
+  /** T2857: save the view as a PNG file, as the toolbar's Save PNG button; at `target` without asking (for tests). */
+  savePicture(target?: vscode.Uri): void {
+    this.pictureTarget = target;
+    this.post({ type: "press", button: "save" });
+  }
+
+  /** Writes the picture (a PNG file in base 64) to the tests' target, or to a file the user picks. */
+  private async writePicture(data: string, width: number, height: number): Promise<void> {
+    const target = this.pictureTarget;
+    this.pictureTarget = undefined;
+    const shown = this.shownUri === undefined ? undefined : vscode.Uri.parse(this.shownUri);
+    if (shown === undefined) {
+      return;
+    }
+    const name = (shown.path.split("/").pop() ?? "").replace(/\.avl$/i, "");
+    const uri =
+      target ??
+      (await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(shown, "..", `${name}.3d.png`),
+        filters: { PNG: ["png"] },
+        title: "Save the 3D view as PNG",
+      }));
+    if (uri !== undefined) {
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(data, "base64"));
+      this.picture.fire({ uri, width, height });
+    }
+  }
+
   /** T1711, for tests: press the toolbar's ? button (onDidShowKeys answers). */
   pressKeys(): void {
     this.post({ type: "press", button: "keys" });
@@ -420,6 +460,8 @@ export class GeometryPanel implements vscode.Disposable {
         survey: String(m.survey ?? ""),
         surveyError: (m.surveyError as string | null) ?? null,
       });
+    } else if (m.type === "picture") {
+      void this.writePicture(String(m.data), Number(m.width), Number(m.height));
     } else if (m.type === "survey") {
       void this.survey(String(m.text));
     } else if (m.type === "coloured") {
@@ -530,7 +572,7 @@ export class GeometryPanel implements vscode.Disposable {
 </head>
 <body>
 <div id="head"><div id="status">Loading…</div>
-<div id="toolbar"><button id="show" title="Show the other items of AVL's geometry plot" aria-expanded="false" aria-controls="show-menu">Show</button><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
+<div id="toolbar"><button id="show" title="Show the other items of AVL's geometry plot" aria-expanded="false" aria-controls="show-menu">Show</button><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="save" title="Save the view as a PNG picture, twice the size it has here">Save PNG</button><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
 <div id="keys-help" hidden></div>
 <div id="show-menu" role="group" aria-label="Show" hidden></div>
 <svg id="labels" text-anchor="middle" dominant-baseline="central"></svg>
@@ -547,6 +589,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.subscriptions.forEach((s) => s.dispose());
     this.coloured.dispose();
     this.items.dispose();
+    this.picture.dispose();
     this.hovered.dispose();
     this.pickedStrip.dispose();
     this.shownStrip.dispose();

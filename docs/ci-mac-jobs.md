@@ -10,32 +10,51 @@ dropped jobs until they run (see `CLAUDE.md`).
 
 ## The counts
 
-Every Mac job created from 2026-12-10 to 2026-12-23 13:39 UTC, retries
+Every Mac job created from 2026-12-10 to 2026-12-24 22:00 UTC, retries
 included. "Ran" is a job that ended in success or failure on a machine.
 Jobs that a newer push or a person cancelled are left out.
 
 | Job | Workflow | Runs on pull requests that change | Ran | Dropped | Share dropped |
 |-----|----------|-----------------------------------|-----|---------|---------------|
-| clippy + test (macos-latest) | `ci.yml` | anything | 99 | 16 | 14% |
-| wheel (macos-latest) | `python.yml` | anything | 41 | 18 | 31% |
-| extension (darwin-arm64) | `vscode.yml` | the extension, the crates it needs, the samples | 94 | 20 | 18% |
-| extension (darwin-x64) | `vscode.yml` | the same | 100 | 15 | 13% |
-| release wheel (macos-latest) | `release-py.yml` | `release-py.yml`, `pyproject.toml` | 6 | 8 | 57% |
-| build (aarch64-apple-darwin) | `release.yml` | `release.yml` | 5 | 7 | 58% |
-| build (x86_64-apple-darwin) | `release.yml` | `release.yml` | 6 | 6 | 50% |
+| clippy + test (macos-latest) | `ci.yml` | anything | 105 | 38 | 27% |
+| wheel (macos-latest) | `python.yml` | anything | 57 | 26 | 31% |
+| extension (darwin-arm64) | `vscode.yml` | the extension, the crates it needs, the samples | 100 | 44 | 31% |
+| extension (darwin-x64) | `vscode.yml` | the same | 110 | 31 | 22% |
+| release wheel (macos-latest) | `release-py.yml` | `release-py.yml`, `pyproject.toml` | 8 | 12 | 60% |
+| build (aarch64-apple-darwin) | `release.yml` | `release.yml` | 4 | 7 | 64% |
+| build (x86_64-apple-darwin) | `release.yml` | `release.yml` | 5 | 6 | 55% |
 
 By the day a job was created:
 
 | Day | Ran | Dropped |
 |-----|-----|---------|
-| December 11 to 20 | 197 | 5 |
-| December 21 | 74 | 11 |
-| December 22 | 37 | 24 |
-| December 23, to 13:39 UTC | 43 | 50 |
+| December 11 to 20 | 195 | 5 |
+| December 21 | 73 | 11 |
+| December 22 | 30 | 24 |
+| December 23 | 52 | 83 |
+| December 24, to 22:00 UTC | 39 | 41 |
 
-So the drops are recent, and they got more frequent each day. The packaging
-jobs are short (1 to 9 minutes in the middle case), the test job takes about
-132 minutes.
+So the drops are recent: 5 of 200 jobs up to December 20, 124 of 215 since
+December 23. GitHub marks the dropped jobs itself with "Due to capacity
+constraints, jobs targeting macOS arm64 runners may experience longer queue
+times", and all seven of these jobs ask for such a machine (`macos-latest`).
+The packaging jobs are short (1 to 9 minutes in the middle case), the test job
+takes about 132 minutes.
+
+A dropped job that was run again until it ran took:
+
+| Retries | Jobs |
+|---------|------|
+| 1 | 29 |
+| 2 | 6 |
+| 3 | 4 |
+| 4 | 1 |
+| 6 | 1 |
+| 7 | 2 |
+
+From the drop until the job started, that took 1.0 hour in the middle case and
+11.4 hours at most. The other 73 dropped jobs never ran in that run: most
+were not tried again.
 
 ## What could be done
 
@@ -44,6 +63,7 @@ jobs are short (1 to 9 minutes in the middle case), the test job takes about
 | Leave the rules, retry dropped jobs | Every pull request is checked on Mac in full | A dropped job can be dropped again; pull requests wait for hours |
 | Mac packaging on `main` only (`wheel`, both `extension` jobs) | Up to three fewer Mac jobs a pull request; the Mac tests stay | A packaging fault that only a Mac shows is found after the merge |
 | Mac packaging only with a label on the pull request | The same, and a pull request that changes packaging can still ask for it | Someone has to remember the label |
+| GitHub's Intel Mac machines (`macos-15-intel`) for the pull requests' Mac jobs, and the Apple chip ones on `main` | GitHub names only the Apple chip machines as short; the jobs stay as they are | The numbers are tested on an Apple chip only after the merge; not tried here yet; GitHub offers these machines [until August 2027](https://github.com/actions/runner-images/issues/13045) |
 | A dropped packaging job doesn't hold a merge, if the Mac tests passed | No change to the workflows; the tests still decide | The same fault as above can slip through, but only when a drop happens |
 
 The Mac test job is in none of these: it is the job that finds Mac faults in
@@ -56,8 +76,15 @@ for it.
 
 ## How it was counted
 
-For each of the five workflows, the runs and then their jobs, with every
-attempt:
+`tools/mac_jobs.py` counts them, from a file of the jobs that it asks GitHub for:
+
+```text
+tools/mac_jobs.py fetch 2026-12-10 jobs.json
+tools/mac_jobs.py count jobs.json 2026-12-24T22:00
+```
+
+For each of the five workflows it asks for the runs and then their jobs, with
+every attempt:
 
 ```text
 GET /repos/KAISHI0424/VOLAR/actions/workflows/WORKFLOW/runs?per_page=100&page=N&created=>=2026-12-10
@@ -71,3 +98,6 @@ without a machine (`runner_name` empty) was dropped if its annotations hold
 ```text
 GET /repos/KAISHI0424/VOLAR/check-runs/JOB/annotations
 ```
+
+A re-run lists the jobs that had passed before once more, with their old
+times: those count once.

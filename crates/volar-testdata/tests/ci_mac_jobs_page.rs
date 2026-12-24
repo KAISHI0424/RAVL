@@ -67,13 +67,83 @@ fn the_counts_agree() {
         assert_eq!(r[5], share, "{r:?}");
     }
     let days = table(&page, "| Day | Ran |");
-    assert_eq!(days.len(), 4);
+    assert_eq!(days.len(), 5);
     let sum = |rows: &[Vec<String>], k: usize| rows.iter().map(|r| number(&r[k])).sum::<f64>();
     let totals = (sum(&jobs, 3), sum(&jobs, 4));
     assert_eq!(totals, (sum(&days, 1), sum(&days, 2)));
-    assert_eq!(totals, (351.0, 90.0));
+    assert_eq!(totals, (389.0, 164.0));
+    // T2898: the shares and the retries told in words.
+    let since: Vec<Vec<String>> = days[3..].to_vec();
+    let (ran, dropped) = (sum(&since, 1), sum(&since, 2));
+    let (early, late) = (number(&days[0][2]), ran + dropped);
+    let of = early + number(&days[0][1]);
+    let words =
+        format!("{early} of {of} jobs up to December 20, {dropped} of {late} since\nDecember 23");
+    assert!(page.contains(&words), "{words}");
+    let retried = sum(&table(&page, "| Retries | Jobs |"), 1);
+    // Each retry but a job's last was dropped too.
+    let again: f64 = table(&page, "| Retries | Jobs |")
+        .iter()
+        .map(|r| number(&r[0]) * number(&r[1]))
+        .sum();
+    assert!(page.contains("The other 73 dropped jobs"));
+    assert!(again + 73.0 <= totals.1 && retried < again);
     // The queries are written down.
     for part in ["/runs?per_page=100", "/jobs?filter=all", "/annotations"] {
         assert!(page.contains(part), "{part}");
     }
+}
+
+/// T2898: the script behind the counts, on saved jobs of four runs: retries
+/// of a dropped job, jobs that passed copied into a re-run's list (counted
+/// once), a job that failed, and one cancelled by a newer push (left out).
+/// Linux only, as the other tests that need python3.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_script_counts_saved_jobs() {
+    let count = |more: &[&str]| {
+        let out = std::process::Command::new("python3")
+            .arg(workspace_root().join("tools/mac_jobs.py"))
+            .arg("count")
+            .arg(workspace_root().join("tests/data/ci/mac-jobs.json"))
+            .args(more)
+            .output()
+            .expect("run python3");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let all = "\
+| Job | Workflow | Ran | Dropped | Share dropped |
+|-----|----------|-----|---------|---------------|
+| clippy + test (macos-latest) | `ci.yml` | 1 | 6 | 86% |
+| wheel (macos-latest) | `python.yml` | 1 | 1 | 50% |
+| extension (darwin-arm64) | `vscode.yml` | 1 | 4 | 80% |
+| extension (darwin-x64) | `vscode.yml` | 1 | 3 | 75% |
+
+| Day | Ran | Dropped | Share dropped |
+|-----|-----|---------|---------------|
+| 2026-12-23 | 4 | 14 | 78% |
+
+| Retries a dropped job took | Jobs |
+|----------------------------|------|
+| 3 | 1 |
+| 4 | 1 |
+| 6 | 1 |
+| not run again, or never ran | 1 |
+
+From the drop until the job started: 1.9 hours in the middle case, 4.0 at most.
+";
+    assert_eq!(count(&[]), all);
+    assert_eq!(count(&["2026-12-24"]), all);
+    // Nothing before that day: empty tables, and no hours.
+    let none = count(&["2026-12-23"]);
+    assert!(
+        none.ends_with("| not run again, or never ran | 0 |\n"),
+        "{none}"
+    );
+    assert!(!none.contains("ci.yml"), "{none}");
 }

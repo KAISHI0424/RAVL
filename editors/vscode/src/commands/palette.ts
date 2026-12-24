@@ -26,6 +26,8 @@ import {
   stlFile,
   stopNote,
   isLineOf,
+  mayBeLineOf,
+  shellTells,
   shellOf,
   sweepCommand,
   sweepDone,
@@ -98,16 +100,61 @@ function caseAtCursor(arg: unknown): number | undefined {
   return caseAtLine(editor.document.getText().split(/\r?\n/), editor.selection.active.line);
 }
 
+/** T2752: how long a new terminal's shell integration may take to start, ms, before the command goes without it. */
+const SHELL_WAIT = 10_000;
+
 /**
- * T2567: calls `done` with the exit code when `term` has run `command`.
- * Only a terminal with shell integration tells; without it, or when the
- * shell reports no exit code, `done` is never called.
+ * T2567: runs `command` in the new terminal `term` and calls `done` with its
+ * exit code. Only a terminal with shell integration tells; without it, or
+ * when the shell reports no exit code, `done` is never called.
+ *
+ * T2752: the integration runs the command itself once it has started, and
+ * the first command the terminal starts after that is this one, however the
+ * shell drew its line (VS Code itself knows it only when the line reads as
+ * it was sent), unless its line is another program's (`mayBeLineOf`).
+ * Without the integration (`SHELL_WAIT` over, or a shell that has none) the
+ * command is typed, and its end is known by the line the terminal reports
+ * (`isLineOf`).
  */
-function whenEnded(term: vscode.Terminal, command: string, done: (code: number) => void): void {
-  const stop = () => subs.forEach((s) => s.dispose());
+function runAndTell(term: vscode.Terminal, command: string, done: (code: number) => void): void {
+  let sent = false;
+  let mine: vscode.TerminalShellExecution | undefined;
+  let first: vscode.TerminalShellExecution | undefined;
+  const send = (shell: vscode.TerminalShellIntegration | undefined) => {
+    if (!sent) {
+      sent = true;
+      clearTimeout(timer);
+      if (shell === undefined) {
+        term.sendText(command);
+      } else {
+        mine = shell.executeCommand(command);
+      }
+    }
+  };
+  const enabled = vscode.workspace.getConfiguration("terminal.integrated.shellIntegration").get("enabled") !== false;
+  const waits = enabled && shellTells(vscode.env.shell, process.platform === "win32");
+  const timer = setTimeout(() => send(term.shellIntegration), waits ? SHELL_WAIT : 0);
+  const stop = () => {
+    clearTimeout(timer);
+    subs.forEach((s) => s.dispose());
+  };
   const subs = [
+    vscode.window.onDidChangeTerminalShellIntegration((e) => {
+      if (e.terminal === term) {
+        send(e.shellIntegration);
+      }
+    }),
+    vscode.window.onDidStartTerminalShellExecution((e) => {
+      if (e.terminal === term && mine !== undefined && mayBeLineOf(e.execution.commandLine.value, command)) {
+        first ??= e.execution;
+      }
+    }),
     vscode.window.onDidEndTerminalShellExecution((e) => {
-      if (e.terminal !== term || !isLineOf(e.execution.commandLine.value, command)) {
+      const ours =
+        mine === undefined
+          ? sent && isLineOf(e.execution.commandLine.value, command)
+          : e.execution === mine || e.execution === first;
+      if (e.terminal !== term || !ours) {
         return;
       }
       stop();
@@ -179,7 +226,7 @@ async function mayReplaceCsv(client: LanguageClient, uri: vscode.Uri): Promise<b
 /**
  * Runs `command` in a new terminal called `name`, in `cwd`; refused in
  * untrusted folders. T2566: `env`: what the terminal needs to find the
- * `volar` program (src/program.ts). T2567: `done`: see `whenEnded`.
+ * `volar` program (src/program.ts). T2567: `done`: see `runAndTell`.
  */
 export function runInTerminal(
   name: string,
@@ -193,11 +240,12 @@ export function runInTerminal(
     return false;
   }
   const term = vscode.window.createTerminal({ name, cwd, env });
-  if (done !== undefined) {
-    whenEnded(term, command, done);
-  }
   term.show();
-  term.sendText(command);
+  if (done === undefined) {
+    term.sendText(command);
+  } else {
+    runAndTell(term, command, done);
+  }
   return true;
 }
 

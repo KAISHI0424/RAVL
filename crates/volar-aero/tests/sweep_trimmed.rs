@@ -397,3 +397,42 @@ fn chosen_steps_in_a_trimmed_sweep() {
     let trims = names.iter().filter(|n| n.starts_with("trim(")).count();
     assert_eq!(checked, 2 * (2 + trims));
 }
+
+/// T1583: a trimmed sweep reports its rows a thread's worth at a time, over
+/// two geometries of three rows each, and the text doesn't depend on how
+/// many threads there are.
+#[test]
+fn progress_row_by_row() {
+    let sweep = head(
+        "[[parameter]]\npath = \"WING.section2.chord\"\nvalues = [0.8, 0.9]\n\
+         [[parameter]]\npath = \"beta\"\nvalues = [0, 1, 2]\n",
+        "\"CL\", \"Cm\"",
+    );
+    let dir = folder("progress", &sweep);
+    let path = dir.join("sweep.toml");
+    let run = |threads: usize| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+        let mut calls = Vec::new();
+        let text = pool.build().unwrap().install(|| {
+            // The callback isn't sent between threads.
+            let mut own = Vec::new();
+            let axes = AxisOptions::default();
+            let text = volar_aero::sweep::run_sweep_file_with(&path, axes, None, &mut |d, t| {
+                own.push((d, t));
+            });
+            calls = own;
+            text.unwrap()
+        });
+        (calls, text)
+    };
+    let (one, text) = run(1);
+    assert_eq!(one, (1..=6).map(|k| (k, 6)).collect::<Vec<_>>());
+    assert_eq!(text.lines().count(), 7);
+    let (four, same) = run(4);
+    assert_eq!(four, [(4, 6), (6, 6)]);
+    assert_eq!(same, text);
+    let (two, same) = run(2);
+    assert_eq!(two, [(2, 6), (4, 6), (6, 6)]);
+    assert_eq!(same, text);
+    let _ = std::fs::remove_dir_all(&dir);
+}

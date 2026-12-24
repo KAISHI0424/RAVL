@@ -5,13 +5,15 @@
 
 from os import PathLike
 from pathlib import Path
-from typing import Any, Literal, Mapping, Optional, Sequence, TypedDict, Union, overload
+from typing import Any, Callable, Literal, Mapping, Optional, Sequence, TypedDict, Union, overload
 
 import numpy as np
 import numpy.typing as npt
 
 _Path = Union[str, PathLike[str]]
 _Floats = npt.NDArray[np.float64]
+# Called with the points done and their total (T1583).
+_Progress = Callable[[int, int], object]
 
 OUTPUTS: list[str]
 RUN_CASE_NAMES: list[str]
@@ -740,17 +742,23 @@ class Prepared:
 
 def load(path: _Path) -> Model: ...
 def sweep_csv(
-    path: _Path, *, fast: Optional[bool] = None, points: Optional[Sequence[Sequence[float]]] = None
+    path: _Path,
+    *,
+    fast: Optional[bool] = None,
+    points: Optional[Sequence[Sequence[float]]] = None,
+    progress: Optional[_Progress] = None,
 ) -> str: ...
-def rerun_failed(path: _Path, csv: _Path, *, fast: Optional[bool] = None) -> str: ...
+def rerun_failed(
+    path: _Path, csv: _Path, *, fast: Optional[bool] = None, progress: Optional[_Progress] = None
+) -> str: ...
 def failed_parameters(path: _Path, csv: Optional[_Path] = None) -> str: ...
 @overload
 def sweep(
-    path: _Path, *, fast: Optional[bool] = None, summary: Literal[False] = False
+    path: _Path, *, fast: Optional[bool] = None, summary: Literal[False] = False, progress: Optional[_Progress] = None
 ) -> dict[str, object]: ...
 @overload
 def sweep(
-    path: _Path, *, fast: Optional[bool] = None, summary: Literal[True]
+    path: _Path, *, fast: Optional[bool] = None, summary: Literal[True], progress: Optional[_Progress] = None
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...

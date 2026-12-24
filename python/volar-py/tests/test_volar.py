@@ -4476,3 +4476,100 @@ def test_survey_and_pressures_of_cases_and_refusals():
     with pytest.raises(ValueError) as e:
         volar.pressures(part)
     assert message == f"volar pressures: {e.value}"
+
+
+def twist_sweep(tmp_path, values):
+    """A sweep of supra, whose run case is trimmed, over its design
+    variable: progress is reported after every few points."""
+    text = f"""[sweep]
+model = {json.dumps(str(RUNS / "supra.avl"))}
+[[parameter]]
+path = "twist"
+values = {values}
+[output]
+columns = ["CL"]
+"""
+    path = tmp_path / "twist.toml"
+    path.write_text(text)
+    return path
+
+
+def test_sweep_progress(tmp_path):
+    """T1583: `progress=` counts as `volar sweep --progress`, and leaves the
+    table alone."""
+    path = twist_sweep(tmp_path, [0, 1, 2, 3, 4, 5])
+    calls = []
+    text = volar.sweep_csv(path, progress=lambda *n: calls.append(n))
+    done = [n for n, _ in calls]
+    assert done == sorted(set(done)) and done[-1] == 6
+    assert all(type(n) is int and total == 6 for n, total in calls)
+    # As many points at a time as there are threads.
+    assert len(calls) == -(-6 // done[0])
+    assert text == volar.sweep_csv(path)
+    out = subprocess.run([VOLAR, "sweep", str(path), "--progress", "-o", "cli.csv"], cwd=tmp_path, capture_output=True, text=True)
+    lines = [line for line in out.stderr.splitlines() if line.endswith("points")]
+    assert lines == [f"volar sweep: {n} of 6 points" for n in done]
+    again = []
+    columns, summary = volar.sweep(path, summary=True, progress=lambda *n: again.append(n))
+    assert again == calls and summary["solved"] == 6
+    some = []
+    volar.sweep_csv(path, points=[[1.0], [2.5]], progress=lambda *n: some.append(n))
+    assert some[-1] == (2, 2)
+    # A sweep with failed points, solved again.
+    mach = sweep_folder(tmp_path)
+    mach.write_text(mach.read_text().replace("[output]", '[[parameter]]\npath = "Mach"\nvalues = [0, 1.5]\n\n[output]', 1))
+    with pytest.warns(UserWarning):
+        failed = volar.sweep_csv(mach)
+    (tmp_path / "failed.csv").write_text(failed)
+    redone = []
+    assert volar.rerun_failed(mach, tmp_path / "failed.csv", progress=lambda *n: redone.append(n)) == failed
+    assert redone[-1] == (6, 6)
+
+
+def test_sweep_progress_stops_the_sweep(tmp_path, capfd):
+    """T1583: an exception out of `progress` stops the sweep and is raised as
+    it is; nothing is written or printed, and the next sweep runs."""
+
+    class Enough(Exception):
+        pass
+
+    path = twist_sweep(tmp_path, [n / 10 for n in range(600)])
+    before = sorted(p.name for p in tmp_path.iterdir())
+    for run in [volar.sweep, volar.sweep_csv]:
+        calls = []
+        error = Enough("three will do")
+
+        def stop(done, total):
+            calls.append(done)
+            if done >= 3:
+                raise error
+
+        with pytest.raises(Enough) as e:
+            run(path, progress=stop)
+        assert e.value is error and all(n < 3 for n in calls[:-1]) and calls[-1] < 600
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+    assert capfd.readouterr() == ("", "")
+    assert volar.sweep(twist_sweep(tmp_path, [0, 1, 2]))["CL"].shape == (3,)
+    with pytest.raises(TypeError, match=r"progress must be a callable of \(done, total\)"):
+        volar.sweep(path, progress=3)
+    with pytest.raises(TypeError):
+        volar.sweep(path, progress=lambda: None)
+
+
+def test_ctrl_c_stops_a_sweep(tmp_path):
+    """T1583: Ctrl-C between two points raises KeyboardInterrupt, without a
+    `progress` too, long before the sweep would end."""
+    import _thread
+    import threading
+    import time
+
+    path = twist_sweep(tmp_path, [n / 1000 for n in range(5000)])
+    start = time.perf_counter()
+    timer = threading.Timer(0.3, _thread.interrupt_main)
+    timer.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            volar.sweep_csv(path)
+    finally:
+        timer.cancel()
+    assert time.perf_counter() - start < 5

@@ -1544,6 +1544,45 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
     Ok(d)
 }
 
+/// Solve `f` without Python's lock, its reports of done points passed to
+/// the callable `progress`. What the callable raises, or Ctrl-C between two
+/// reports, stops the sweep there: the solver has no way to be told, so the
+/// report unwinds through it to here (no panic message is printed).
+fn with_progress<T: Send>(
+    py: Python<'_>,
+    progress: Option<Py<PyAny>>,
+    f: impl FnOnce(&mut dyn FnMut(usize, usize)) -> T + Send,
+) -> PyResult<T> {
+    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+    if let Some(p) = &progress
+        && !p.bind(py).is_callable()
+    {
+        let message = "progress must be a callable of (done, total)";
+        return Err(pyo3::exceptions::PyTypeError::new_err(message));
+    }
+    let mut report = move |done: usize, total: usize| {
+        let answer = Python::attach(|py| {
+            py.check_signals()?;
+            match &progress {
+                Some(p) => p.call1(py, (done, total)).map(drop),
+                None => Ok(()),
+            }
+        });
+        if let Err(e) = answer {
+            resume_unwind(Box::new(e));
+        }
+    };
+    // Nothing of the stopped sweep is used again.
+    let run = || catch_unwind(AssertUnwindSafe(|| f(&mut report)));
+    match py.detach(run) {
+        Ok(v) => Ok(v),
+        Err(why) => match why.downcast::<PyErr>() {
+            Ok(e) => Err(*e),
+            Err(panic) => resume_unwind(panic),
+        },
+    }
+}
+
 // T807.
 /// A sweep file's CSV, what `volar sweep FILE` writes, byte for byte
 /// (`volar_aero::sweep::run_sweep_file`). `fast` overrides the file's
@@ -1553,13 +1592,18 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
 /// Without `points`, each point whose `Mach` value lies outside
 /// 0 <= Mach < 1 gives a UserWarning `point N: ...` first, as `volar sweep`
 /// prints it; that point's row fails.
+/// `progress`, a callable, is called with the points done so far and their
+/// total whenever a set of points is solved, as `volar sweep --progress`
+/// counts them; an exception it raises stops the sweep and comes out of
+/// this call, as Ctrl-C does with or without it.
 #[pyfunction]
-#[pyo3(signature = (path, *, fast = None, points = None))]
+#[pyo3(signature = (path, *, fast = None, points = None, progress = None))]
 fn sweep_csv(
     py: Python<'_>,
     path: std::path::PathBuf,
     fast: Option<bool>,
     points: Option<Vec<Vec<f64>>>,
+    progress: Option<Py<PyAny>>,
 ) -> PyResult<String> {
     // T1789: `points`.
     let axes = volar_aero::exec::AxisOptions::default();
@@ -1585,10 +1629,10 @@ fn sweep_csv(
     {
         warn_mach(py, &sweep, &sweep.points())?;
     }
-    py.detach(|| match &points {
-        Some(p) => volar_aero::sweep::run_sweep_file_points(&path, axes, fast, p, &mut |_, _| {}),
-        None => volar_aero::sweep::run_sweep_file(&path, axes, fast),
-    })
+    with_progress(py, progress, |report| match &points {
+        Some(p) => volar_aero::sweep::run_sweep_file_points(&path, axes, fast, p, report),
+        None => volar_aero::sweep::run_sweep_file_with(&path, axes, fast, report),
+    })?
     .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
@@ -1597,28 +1641,25 @@ fn sweep_csv(
 /// its failed rows solved again, every other line as in the file: what
 /// `volar sweep FILE --rerun-failed CSV` writes. Raises OSError when the
 /// CSV can't be read and ValueError with `volar sweep`'s message when it
-/// is not this sweep's CSV or the sweep is refused.
+/// is not this sweep's CSV or the sweep is refused. `progress` is that of
+/// `sweep_csv`, over the failed points.
 #[pyfunction]
-#[pyo3(signature = (path, csv, *, fast = None))]
+#[pyo3(signature = (path, csv, *, fast = None, progress = None))]
 fn rerun_failed(
     py: Python<'_>,
     path: std::path::PathBuf,
     csv: std::path::PathBuf,
     fast: Option<bool>,
+    progress: Option<Py<PyAny>>,
 ) -> PyResult<String> {
     let bytes = std::fs::read(&csv).map_err(|e| {
         pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", csv.display()))
     })?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
-    py.detach(|| {
-        volar_aero::sweep::rerun_failed_csv(
-            &path,
-            &text,
-            volar_aero::exec::AxisOptions::default(),
-            fast,
-            &mut |_, _| {},
-        )
-    })
+    let axes = volar_aero::exec::AxisOptions::default();
+    with_progress(py, progress, |report| {
+        volar_aero::sweep::rerun_failed_csv(&path, &text, axes, fast, report)
+    })?
     .map_err(|e| match e {
         volar_aero::sweep::RerunError::Sweep(e) => PyValueError::new_err(e.to_string()),
         other => PyValueError::new_err(format!("{}: {other}", csv.display())),
@@ -1704,15 +1745,17 @@ fn table_columns<'py>(
 /// installed a level column (such as `sp_level`) is then an ordered
 /// `pandas.Categorical` of the levels 1 to 4; without pandas it stays a
 /// float64 array).
+/// `progress` is that of `sweep_csv`.
 #[pyfunction]
-#[pyo3(signature = (path, *, fast = None, summary = false))]
+#[pyo3(signature = (path, *, fast = None, summary = false, progress = None))]
 fn sweep<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     fast: Option<bool>,
     summary: bool,
+    progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let text = sweep_csv(py, path, fast, None)?;
+    let text = sweep_csv(py, path, fast, None, progress)?;
     let table = volar_aero::sweep::read_sweep_file_csv(&text)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let d = table_columns(py, &table)?;

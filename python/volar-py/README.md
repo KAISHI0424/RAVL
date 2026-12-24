@@ -73,7 +73,10 @@ byte, and `volar.sweep("sweep.toml")` the same table as columns, ready for
 `pandas.DataFrame(volar.sweep("sweep.toml"))`: each column a float64 numpy
 array (NaN in a failed point's outputs) and `error` a list (None for a
 solved point). Both take `fast=True` or `fast=False` to override the
-file's `fast` key. `volar.sweep_points("sweep.toml")` (T1768) checks the
+file's `fast` key, and `progress=callable` (T1583), called with the points
+done and their total as they are solved (`progress=lambda n, of: print(n,
+of)`, or a progress bar's update); an exception it raises stops the sweep, as
+Ctrl-C does. `volar.sweep_points("sweep.toml")` (T1768) checks the
 file as `volar sweep --dry-run` does and returns its `parameters`, its
 `points` (a numpy array, one row per point) and the `model`, `mass` and
 `run` paths it reads, with (T1891) the `geometries` and `design_sets` the

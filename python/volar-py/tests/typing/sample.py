@@ -130,6 +130,8 @@ def main(folder: pathlib.Path) -> None:
     cp = volar.pressures(folder / "plane.avl", controls={"elevator": 1.0})
     peak: float = float(cp["cp_upper"][cp["surface"] == 0].min())
     print(peak, cp["surfaces"][0], volar.pressures("a.avl", [1, 2])[1]["point_lower"])
+    volar.sweep("sweep.toml", progress=print)
+    volar.sweep_csv("sweep.toml", progress=lambda done, total: done / total)
     lifts: list[float] = [c["totals"]["CL"] for c in volar.solve(folder / "bd.avl", None)]
     slopes = volar.derivatives(folder / "bd.avl", [1, 2])
     print(lifts, slopes[0]["neutral_point"], len(volar.shear(folder / "bd.avl", range(1, 3))))

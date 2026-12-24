@@ -1894,7 +1894,39 @@ pub fn sweep_file_csv_trimmed(
         Vec<String>,
     );
     let empty = vec![String::new(); n_sens + extra.len()];
-    let solve_group = |members: &Vec<usize>| -> Vec<(usize, Trimmed)> {
+    // The run case and the design changes of a row.
+    let row_case = |i: usize| {
+        let mut c = base.clone();
+        let mut deldes = base_deldes.to_vec();
+        for (slot, &x) in slots.iter().zip(&rows[i]) {
+            if let Some(v) = direct(slot) {
+                c.icon[v] = own_constraint(v);
+                c.conval[own_constraint(v) - 1] = x;
+            }
+            match *slot {
+                Slot::Run(5) => c.mach = x,
+                Slot::Run(6) => c.cdref = x,
+                Slot::Design(k) => deldes[k] = x,
+                Slot::Target(k) => c.conval[k] = x,
+                _ => {}
+            }
+        }
+        (c, deldes)
+    };
+    // What the rows of one geometry share: the edited file, its mesh, the
+    // strips' thickness ratios and the setups by Mach number and reference
+    // point (bits).
+    struct Shared<'a> {
+        edited: volar_io::avl::AvlFile,
+        mesh: Result<std::borrow::Cow<'a, volar_geom::mesh::Mesh>, String>,
+        thickness: Option<Result<Vec<f64>, String>>,
+        setups: Vec<([u64; 4], Result<crate::Prepared, String>)>,
+    }
+    let setup_key = |c: &crate::exec::RunConstraints| {
+        let r = c.xyz_ref;
+        [c.mach, r[0], r[1], r[2]].map(f64::to_bits)
+    };
+    let share = |members: &Vec<usize>| -> Shared<'_> {
         let mut edited = file.clone();
         for &k in &model {
             volar_io::avl::set_model_value(
@@ -1907,14 +1939,11 @@ pub fn sweep_file_csv_trimmed(
         for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
             volar_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
         }
-        let refs = crate::exec::references(&edited.header);
-        let (bref, cref) = (edited.header.bref_used(), edited.header.cref_used());
-        let built;
         let mesh = if model.is_empty() && sweep.derived.is_empty() {
-            Ok(mesh)
+            Ok(std::borrow::Cow::Borrowed(mesh))
         } else {
-            built = volar_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1);
-            built.as_ref().map_err(|e| {
+            let built = volar_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1);
+            built.map(std::borrow::Cow::Owned).map_err(|e| {
                 let text = e.to_string();
                 let lines: Vec<&str> = text.lines().map(str::trim).collect();
                 format!("geometry: {}", lines.join(" "))
@@ -1925,183 +1954,184 @@ pub fn sweep_file_csv_trimmed(
             crate::compress::strip_thickness_ratios(&edited, model_dir)
                 .map_err(|e| format!("past_mcr: {e}"))
         });
-        // Setups by Mach number and reference point (bits).
         let mut setups: Vec<([u64; 4], Result<crate::Prepared, String>)> = Vec::new();
-        members
-            .iter()
-            .map(|&i| {
-                let mut c = base.clone();
-                let mut deldes = base_deldes.to_vec();
-                for (slot, &x) in slots.iter().zip(&rows[i]) {
-                    if let Some(v) = direct(slot) {
-                        c.icon[v] = own_constraint(v);
-                        c.conval[own_constraint(v) - 1] = x;
-                    }
-                    match *slot {
-                        Slot::Run(5) => c.mach = x,
-                        Slot::Run(6) => c.cdref = x,
-                        Slot::Design(k) => deldes[k] = x,
-                        Slot::Target(k) => c.conval[k] = x,
-                        _ => {}
-                    }
+        if let Ok(mesh) = &mesh {
+            for &i in members {
+                let (c, _) = row_case(i);
+                let key = setup_key(&c);
+                if setups.iter().all(|(k, _)| *k != key) {
+                    let p = crate::Prepared::new(&edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
+                        .map_err(|e| e.to_string());
+                    setups.push((key, p));
                 }
-                let start = Session::new().start(&c, n_controls);
-                let mesh = match &mesh {
-                    Ok(m) => *m,
-                    Err(e) => return (i, (start, Err(e.clone()), refs, empty.clone())),
+            }
+        }
+        Shared {
+            edited,
+            mesh,
+            thickness,
+            setups,
+        }
+    };
+    let solve_row = |shared: &Shared<'_>, i: usize| -> Trimmed {
+        let Shared {
+            edited,
+            mesh,
+            thickness,
+            setups,
+        } = shared;
+        let refs = crate::exec::references(&edited.header);
+        let (bref, cref) = (edited.header.bref_used(), edited.header.cref_used());
+        let (c, deldes) = row_case(i);
+        let start = Session::new().start(&c, n_controls);
+        let mesh = match mesh {
+            Ok(m) => m.as_ref(),
+            Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
+        };
+        let key = setup_key(&c);
+        let found = setups.iter().find(|(k, _)| *k == key);
+        let prepared = match &found.expect("a setup per key").1 {
+            Ok(p) => p,
+            Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
+        };
+        let r = exec_with_setup(
+            prepared,
+            edited,
+            mesh,
+            &c.icon,
+            &c.conval,
+            &start,
+            &deldes,
+            TRIM_ITERATIONS,
+            axes,
+        );
+        match r {
+            Ok(t) => {
+                // T2602: d(column)/d(path) of the state trimmed
+                // again on each side (empty for a failed side).
+                let sens = if sens_paths.is_empty() {
+                    Vec::new()
+                } else {
+                    crate::geomsens::trimmed_sensitivities(
+                        edited,
+                        model_dir,
+                        latin1,
+                        &c,
+                        &deldes,
+                        &sens_paths,
+                        tol,
+                        axes,
+                    )
+                    .expect("checked above")
                 };
-                let key = [
-                    c.mach.to_bits(),
-                    c.xyz_ref[0].to_bits(),
-                    c.xyz_ref[1].to_bits(),
-                    c.xyz_ref[2].to_bits(),
-                ];
-                let at = match setups.iter().position(|(k, _)| *k == key) {
-                    Some(at) => at,
-                    None => {
-                        let p = crate::Prepared::new(&edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
-                            .map_err(|e| e.to_string());
-                        setups.push((key, p));
-                        setups.len() - 1
-                    }
+                let cell = |d: &Result<Vec<f64>, String>, k: usize| {
+                    d.as_ref()
+                        .map_or_else(|_| String::new(), |d| d[k].to_string())
                 };
-                let prepared = match &setups[at].1 {
-                    Ok(p) => p,
-                    Err(e) => return (i, (start, Err(e.clone()), refs, empty.clone())),
-                };
-                let r = exec_with_setup(
-                    prepared,
-                    &edited,
-                    mesh,
-                    &c.icon,
-                    &c.conval,
-                    &start,
-                    &deldes,
-                    TRIM_ITERATIONS,
-                    axes,
+                let mut cells: Vec<String> = sens
+                    .iter()
+                    .flat_map(|s| {
+                        let error =
+                            tol.map(|_| error_cell(s.derivatives.is_ok(), s.relative_error));
+                        pick.iter()
+                            .map(|&p| cell(&s.derivatives, p.index()))
+                            .chain(error)
+                    })
+                    .collect();
+                cells.push(t.steps.len().to_string());
+                cells.extend(
+                    trimmed
+                        .iter()
+                        .map(|&v| run_file_value(&t.point, v, bref, cref, axes).to_string()),
                 );
-                match r {
-                    Ok(t) => {
-                        // T2602: d(column)/d(path) of the state trimmed
-                        // again on each side (empty for a failed side).
-                        let sens = if sens_paths.is_empty() {
-                            Vec::new()
-                        } else {
-                            crate::geomsens::trimmed_sensitivities(
-                                &edited,
-                                model_dir,
-                                latin1,
-                                &c,
-                                &deldes,
-                                &sens_paths,
-                                tol,
-                                axes,
-                            )
-                            .expect("checked above")
-                        };
-                        let cell = |d: &Result<Vec<f64>, String>, k: usize| {
-                            d.as_ref()
-                                .map_or_else(|_| String::new(), |d| d[k].to_string())
-                        };
-                        let mut cells: Vec<String> = sens
-                            .iter()
-                            .flat_map(|s| {
-                                let error = tol
-                                    .map(|_| error_cell(s.derivatives.is_ok(), s.relative_error));
-                                pick.iter()
-                                    .map(|&p| cell(&s.derivatives, p.index()))
-                                    .chain(error)
-                            })
-                            .collect();
-                        cells.push(t.steps.len().to_string());
-                        cells.extend(
-                            trimmed.iter().map(|&v| {
-                                run_file_value(&t.point, v, bref, cref, axes).to_string()
-                            }),
+                match thickness {
+                    Some(Ok(tc)) => {
+                        let rows = crate::compress::state_critical_rows(
+                            mesh,
+                            &t.point,
+                            &t.solution,
+                            tc,
+                            kappa,
                         );
-                        match &thickness {
-                            Some(Ok(tc)) => {
-                                let rows = crate::compress::state_critical_rows(
-                                    mesh,
-                                    &t.point,
-                                    &t.solution,
-                                    tc,
-                                    kappa,
-                                );
-                                let past = rows.iter().filter(|r| c.mach > r.mach).count();
-                                cells.push(past.to_string());
-                            }
-                            Some(Err(e)) => {
-                                return (i, (t.point, Err(e.clone()), refs, empty.clone()));
-                            }
-                            None => {}
-                        }
-                        if let Some(m) = modes.filter(|_| !wanted_modes.is_empty()) {
-                            use volar_io::run::tables::Parameter as P;
-                            let mut parval = m.parval;
-                            parval[P::Mach as usize] = c.mach;
-                            parval[P::Cd0 as usize] = c.cdref;
-                            // `volar modes` on a run file of this case
-                            // alone: OPER's X (the trim above), then
-                            // MODE's own EXEC from the state X left.
-                            let again = exec_with_setup(
-                                prepared,
-                                &edited,
-                                mesh,
-                                &c.icon,
-                                &c.conval,
-                                &t.point,
-                                &deldes,
-                                crate::MODE_ITERATIONS,
-                                AxisOptions::default(),
-                            );
-                            let more = again.map_err(|e| format!("modes: {e}")).and_then(|t2| {
-                                mode_cells(
-                                    (&edited, mesh),
-                                    ModeBase {
-                                        parval,
-                                        unitl: m.unitl,
-                                    },
-                                    &t2,
-                                    Wanted {
-                                        columns: &wanted_modes,
-                                        hq,
-                                        system: &sweep.mode_system,
-                                    },
-                                    prepared,
-                                    &deldes,
-                                )
-                            });
-                            match more {
-                                Ok(more) => cells.extend(more),
-                                Err(e) => return (i, (t.point, Err(e), refs, empty.clone())),
-                            }
-                        }
-                        let first = crate::geomsens::COLUMNS + PRINTED_MOMENTS.len();
-                        cells.extend(sens.iter().flat_map(|s| {
-                            (0..trimmed.len()).map(|k| cell(&s.derivatives, first + k))
-                        }));
-                        (i, (t.point, Ok(Ok(t.solution)), refs, cells))
+                        let past = rows.iter().filter(|r| c.mach > r.mach).count();
+                        cells.push(past.to_string());
                     }
-                    Err(e) => (i, (start, Err(e.to_string()), refs, empty.clone())),
+                    Some(Err(e)) => {
+                        return (t.point, Err(e.clone()), refs, empty.clone());
+                    }
+                    None => {}
                 }
-            })
-            .collect()
+                if let Some(m) = modes.filter(|_| !wanted_modes.is_empty()) {
+                    use volar_io::run::tables::Parameter as P;
+                    let mut parval = m.parval;
+                    parval[P::Mach as usize] = c.mach;
+                    parval[P::Cd0 as usize] = c.cdref;
+                    // `volar modes` on a run file of this case
+                    // alone: OPER's X (the trim above), then
+                    // MODE's own EXEC from the state X left.
+                    let again = exec_with_setup(
+                        prepared,
+                        edited,
+                        mesh,
+                        &c.icon,
+                        &c.conval,
+                        &t.point,
+                        &deldes,
+                        crate::MODE_ITERATIONS,
+                        AxisOptions::default(),
+                    );
+                    let more = again.map_err(|e| format!("modes: {e}")).and_then(|t2| {
+                        mode_cells(
+                            (edited, mesh),
+                            ModeBase {
+                                parval,
+                                unitl: m.unitl,
+                            },
+                            &t2,
+                            Wanted {
+                                columns: &wanted_modes,
+                                hq,
+                                system: &sweep.mode_system,
+                            },
+                            prepared,
+                            &deldes,
+                        )
+                    });
+                    match more {
+                        Ok(more) => cells.extend(more),
+                        Err(e) => return (t.point, Err(e), refs, empty.clone()),
+                    }
+                }
+                let first = crate::geomsens::COLUMNS + PRINTED_MOMENTS.len();
+                cells.extend(
+                    sens.iter()
+                        .flat_map(|s| (0..trimmed.len()).map(|k| cell(&s.derivatives, first + k))),
+                );
+                (t.point, Ok(Ok(t.solution)), refs, cells)
+            }
+            Err(e) => (start, Err(e.to_string()), refs, empty.clone()),
+        }
     };
     let total = rows.len();
     let batch = rayon::current_num_threads().max(1);
     let mut solved: Vec<Option<Trimmed>> = (0..total).map(|_| None).collect();
     let mut n_done = 0;
+    // The geometries a thread's worth at a time, their rows in parallel.
     for chunk in groups.chunks(batch) {
-        let part: Vec<Vec<(usize, Trimmed)>> =
-            chunk.par_iter().map(|(_, m)| solve_group(m)).collect();
-        for g in part {
-            n_done += g.len();
-            for (i, t) in g {
+        let shared: Vec<Shared<'_>> = chunk.par_iter().map(|(_, m)| share(m)).collect();
+        let todo: Vec<(&Shared<'_>, usize)> = shared
+            .iter()
+            .zip(chunk)
+            .flat_map(|(s, (_, m))| m.iter().map(move |&i| (s, i)))
+            .collect();
+        for some in todo.chunks(batch) {
+            let part: Vec<Trimmed> = some.par_iter().map(|&(s, i)| solve_row(s, i)).collect();
+            for (&(_, i), t) in some.iter().zip(part) {
                 solved[i] = Some(t);
             }
+            n_done += some.len();
+            progress(n_done, total);
         }
-        progress(n_done, total);
     }
     let solved: Vec<Trimmed> = solved
         .into_iter()

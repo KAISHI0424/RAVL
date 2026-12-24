@@ -187,7 +187,8 @@ returns a `SweepOutput`: `SweepOutput::Written` with its path, or `SweepOutput::
 no `csv` is named; nothing is written when the sweep fails.
 `sweep_file_csv_with` and `run_sweep_file_with` take a
 `progress(done, total)` callback, called after each set of design changes
-is solved (the last call is `(total, total)`; none for a refused sweep).
+is solved, and in a trimmed sweep after every few rows, as many as there are
+threads (T1583; the last call is `(total, total)`; none for a refused sweep).
 The `volar sweep` command only wires it up. `read_sweep_file_csv` reads the
 text back into a `SweepFileTable` (parameter paths, output columns, a
 `SweepFileRow` per row with its values and outputs bit for bit or its error text), for scripts and

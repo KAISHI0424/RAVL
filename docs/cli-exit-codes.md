@@ -190,6 +190,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar grid polar.avl --polars polar.polars --fast --vary alpha=0:2:2` | `--polars` needs the full solve, not `--fast` | 2 |
 | `volar solve polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `volar trim polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `volar modes plane.avl --table --cg-margin` | Prints each case's modes and how far aft its CG can move | 0 |
+| `volar modes plane.avl --cg-margin` | The margin needs `--table` or `--json` | 2 |
 | `volar modes polar.avl --polars polar.polars` | Trims each run case with the polars, then prints its eigenvalues | 0 |
 | `volar modes polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `volar modes untrim.avl --polars untrim.polars` | Run case 1's trim with the polars fails (its CL of 50 needs alpha past 90 degrees) | 1 |

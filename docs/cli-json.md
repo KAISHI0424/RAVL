@@ -596,7 +596,12 @@ above, the order of the rows and of A's columns), `controls` (the order of
 B's columns, deflections in degrees), `a` and `b` (row by row). Their axes
 are those of `vector`, so `a` times a mode's vector is its eigenvalue times
 the vector; the file prints u, w, p, r, x and z with the other sign, as AVL
-does. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
+does. With `--cg-margin` (T2817) each case holds `cg_margin`: how far aft the
+CG can move, the trim held by a couple, before the number of unstable modes
+changes, or `null` when it doesn't within one Cref: `offset` (the `.avl`
+file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`
+(rad/s; 0 for a real root, the static limit next to the neutral point) and
+`destabilizing`. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)

@@ -195,6 +195,34 @@
           "description": "Only with --polars and --wave-drag (T1418): Lock's wave drag's share of CD at the trimmed state, as volar trim --json gives it (T1412)",
           "type": "number"
         },
+        "cg_margin": {
+          "description": "Only with --cg-margin (T2817): how far aft the CG can move, the trim held by a couple, before the number of unstable modes changes (volar_dyn::eigen::cg_margin); null when it does not within one Cref",
+          "type": ["object", "null"],
+          "properties": {
+            "offset": {
+              "description": "The travel, in the .avl file's length unit",
+              "type": "number"
+            },
+            "offset_cref": {
+              "description": "The travel over Cref",
+              "type": "number"
+            },
+            "xcg": {
+              "description": "The CG's x there",
+              "type": "number"
+            },
+            "frequency": {
+              "description": "The imaginary part of the mode that changes, rad/s: 0 for a real root, the static limit next to the neutral point",
+              "type": "number"
+            },
+            "destabilizing": {
+              "description": "True when one more mode is unstable past it, false when one fewer is",
+              "type": "boolean"
+            }
+          },
+          "required": ["offset", "offset_cref", "xcg", "frequency", "destabilizing"],
+          "additionalProperties": false
+        },
         "matrices": {
           "description": "Only with --system (T2767): the case's state-space matrices of x' = A x + B d, rows and columns in the order of states, in the axes of the modes' vector (the --system text changes the sign of u, w, p, r, x and z as AVL prints them)",
           "type": "object",

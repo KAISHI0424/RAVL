@@ -647,6 +647,11 @@ pub enum Command {
         /// file's units
         #[arg(long, requires = "json", conflicts_with = "table")]
         mass_sensitivities: bool,
+        /// With --table or --json: how far aft each case's CG can move, its
+        /// trim held by a couple, before the number of its unstable modes
+        /// changes, looked for up to one Cref (a VOLAR addition)
+        #[arg(long = "cg-margin", requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
+        cg_margin: bool,
         /// The order of each case's eigenvalues (in the text, --table and
         /// --json): real (by real part, then imaginary part from the top;
         /// the default) or eispack (EISPACK RG's order, as AVL's MODE

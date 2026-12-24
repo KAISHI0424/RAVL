@@ -250,6 +250,55 @@ pub struct CaseOptions {
     pub mass_sensitivities: bool,
 }
 
+/// `volar modes --cg-margin` (T2817): how far aft a case's CG can move
+/// before the number of its unstable modes changes
+/// ([`volar_dyn::eigen::cg_margin`]), looked for every fortieth of `CREF`
+/// up to one. `None` when it doesn't change.
+///
+/// # Errors
+/// Why a state has no modes, as one line.
+pub fn cg_margin(cs: &CaseSystem) -> Result<Option<volar_dyn::eigen::StabilityMargin>, String> {
+    let cref = cs.inputs.cref;
+    let offsets: Vec<f64> = (0..=40).map(|k| f64::from(k) * 0.025 * cref).collect();
+    volar_dyn::eigen::cg_margin(&cs.inputs, &offsets).map_err(|e| e.to_string())
+}
+
+/// [`cg_margin`]'s answer as `--json`'s `cg_margin`: `null`, or `offset`
+/// and `xcg` (the `.avl` file's length unit), `offset_cref` (over `CREF`),
+/// `frequency` (rad/s, 0 for a real root) and `destabilizing`.
+#[must_use]
+pub fn cg_margin_json(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMargin>) -> Value {
+    m.map_or(Value::Null, |m| {
+        serde_json::json!({
+            "offset": number(m.scale),
+            "offset_cref": number(m.scale / cs.inputs.cref),
+            "xcg": number(m.value),
+            "frequency": number(m.frequency),
+            "destabilizing": m.destabilizing,
+        })
+    })
+}
+
+/// [`cg_margin`]'s answer as the line below `--table`'s table.
+#[must_use]
+pub fn cg_margin_text(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMargin>) -> String {
+    let Some(m) = m else {
+        return "   CG margin: no change in stability up to one Cref aft\n".into();
+    };
+    let kind = if m.frequency == 0.0 {
+        "mode"
+    } else {
+        "oscillation"
+    };
+    format!(
+        "   CG margin: {:.6} aft ({:.4} Cref), to Xcg = {:.6}; past it one {} {kind} is unstable\n",
+        m.scale,
+        m.scale / cs.inputs.cref,
+        m.value,
+        if m.destabilizing { "more" } else { "fewer" },
+    )
+}
+
 /// `--json`'s `modes` of a case whose sorted `modes` the binary has
 /// computed: [`modes_json`] with each option's keys (`condition` from
 /// `kappas`, `mass_sensitivities`, `level` and the short period's `cap`,

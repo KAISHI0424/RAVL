@@ -889,9 +889,11 @@ fn modes_option_outputs() {
                 "--levels",
                 "A,IIL",
                 "--mass-sensitivities",
+                "--cg-margin",
                 "-q",
             ],
         );
+        assert!(v["cases"][0]["cg_margin"]["destabilizing"].is_boolean());
         if let Some(e) = check_against(&v, &s) {
             panic!("{name}: {e}");
         }

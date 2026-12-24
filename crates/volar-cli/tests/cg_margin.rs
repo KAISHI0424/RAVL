@@ -5,6 +5,7 @@
 
 use volar_aero::{OperatingPoint, Prepared, references};
 use volar_cli::dynamics::{Loaded, Outcome, session_systems};
+use volar_cli::modes_json;
 use volar_dyn::SysInputs;
 use volar_dyn::eigen::{Eigenvalue, MarginError, SensitivitySweepError, cg_margin, eigenmodes};
 use volar_dyn::sysmat::{Missing, ip, sysmat};
@@ -235,4 +236,102 @@ fn margins_are_the_first_change_and_near_avls_neutral_point() {
         });
         assert_eq!(cg_margin(&still, &offsets).unwrap_err(), refused);
     }
+}
+
+fn volar(args: &[&str]) -> std::process::Output {
+    assert_cmd::Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(runs_dir())
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// T2817: `volar modes --cg-margin` prints the library's margin as a line
+/// below each case's table and as the case's `cg_margin` in the JSON, with
+/// the rest of both unchanged; plain eigenvalues, the approximate system
+/// and the rate terms are refused.
+#[test]
+fn modes_prints_the_margin() {
+    for (name, count) in [("plane", 1), ("b737", 1), ("bd", 7)] {
+        let l = loaded(name);
+        let file = format!("{name}.avl");
+        let cases: Vec<usize> = (1..=count).collect();
+        let want: Vec<_> = session_systems(&l, &cases)
+            .unwrap()
+            .into_iter()
+            .map(|(_, o)| match o {
+                Outcome::System(cs) => (modes_json::cg_margin(&cs).unwrap(), cs.inputs.cref),
+                Outcome::Skipped(why) => panic!("{why:?}"),
+            })
+            .collect();
+        let json = |more: &[&str]| -> serde_json::Value {
+            let out = volar(&[&["modes", &file, "--json", "-q"], more].concat());
+            assert_eq!(out.status.code(), Some(0));
+            serde_json::from_slice(&out.stdout).unwrap()
+        };
+        let mut v = json(&["--cg-margin"]);
+        for (c, (m, cref)) in v["cases"].as_array_mut().unwrap().iter_mut().zip(&want) {
+            let m = m.unwrap();
+            let got = c.as_object_mut().unwrap().remove("cg_margin").unwrap();
+            let bits = |k: &str| got[k].as_f64().unwrap().to_bits();
+            assert_eq!(bits("offset"), m.scale.to_bits());
+            assert_eq!(bits("offset_cref"), (m.scale / cref).to_bits());
+            assert_eq!(bits("xcg"), m.value.to_bits());
+            assert_eq!(bits("frequency"), m.frequency.to_bits());
+            assert_eq!(got["destabilizing"], m.destabilizing);
+        }
+        assert_eq!(v, json(&[]));
+
+        let table = |more: &[&str]| {
+            let out = volar(&[&["modes", &file, "--table", "-q"], more].concat());
+            assert_eq!(out.status.code(), Some(0));
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let text = table(&["--cg-margin"]);
+        let (lines, rest): (Vec<&str>, Vec<&str>) =
+            text.lines().partition(|l| l.starts_with("   CG margin: "));
+        assert_eq!(lines.len(), count);
+        assert_eq!(rest, table(&[]).lines().collect::<Vec<_>>());
+        if name == "plane" {
+            assert_eq!(
+                lines[0],
+                "   CG margin: 0.443063 aft (0.4431 Cref), to Xcg = 0.467693; past it one more mode is unstable"
+            );
+        }
+    }
+    for more in [
+        &["--cg-margin"][..],
+        &["--cg-margin", "--table", "--approximate"],
+        &["--cg-margin", "--json", "--rate-terms"],
+    ] {
+        let out = volar(&[&["modes", "plane.avl"], more].concat());
+        assert_eq!(out.status.code(), Some(2), "{more:?}");
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn the_margins_words() {
+    let Outcome::System(cs) = session_systems(&loaded("plane"), &[1]).unwrap().remove(0).1 else {
+        panic!("plane trims");
+    };
+    assert_eq!(
+        modes_json::cg_margin_text(&cs, None),
+        "   CG margin: no change in stability up to one Cref aft\n"
+    );
+    assert_eq!(
+        modes_json::cg_margin_json(&cs, None),
+        serde_json::Value::Null
+    );
+    let m = volar_dyn::eigen::StabilityMargin {
+        scale: 0.25,
+        value: 1.5,
+        frequency: 0.75,
+        destabilizing: false,
+    };
+    assert_eq!(
+        modes_json::cg_margin_text(&cs, Some(m)),
+        "   CG margin: 0.250000 aft (0.2500 Cref), to Xcg = 1.500000; past it one fewer oscillation is unstable\n"
+    );
 }

@@ -740,6 +740,7 @@ fn run(cli: Cli) -> ExitCode {
             conditions,
             levels,
             mass_sensitivities,
+            cg_margin,
             order,
             approximate,
             rate_terms,
@@ -775,7 +776,7 @@ fn run(cli: Cli) -> ExitCode {
                     table,
                     order == volar_cli::cli::ModeOrder::Eispack,
                     conditions,
-                    (levels, mass_sensitivities),
+                    (levels, mass_sensitivities, cg_margin),
                 ),
                 [
                     eig.as_deref().map(|p| (p, force)),

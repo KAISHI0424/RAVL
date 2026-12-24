@@ -115,6 +115,12 @@ fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> Vec<u8> {
         plural(b, "body", "bodies"),
         plural(f.warnings.len(), "warning", "warnings"),
     );
+    // T2777: surfaces without a strip.
+    if !f.surfaces.is_empty() && volar_geom::input::LoadSummary::of(f).unwrap().strips == 0 {
+        tail += &format!(
+            "{name}: note: no surface has strips: the surfaces carry no load, as in AVL\n"
+        );
+    }
     out.extend(tail.bytes());
     out
 }

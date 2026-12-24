@@ -143,3 +143,22 @@ fn solves_run() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Surfaces without a single strip have a note of their own: AVL's far field
+/// is 0 then, not NaN.
+#[test]
+fn no_strips_at_all() {
+    let quirks = volar_testdata::workspace_root().join("tests/data/avl-quirks");
+    let file = "n06_zero_strip_surface.avl";
+    let dir = std::fs::read_dir(quirks)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.join(file).is_file())
+        .unwrap();
+    let out = text(&volar(&dir, &["check", file]).stdout);
+    let note = "note: no surface has strips: the surfaces carry no load, as in AVL\n";
+    assert!(out.ends_with(&format!("{file}: {note}")), "{out}");
+    let out = text(&volar(&dir, &["solve", file]).stdout);
+    assert!(out.contains("  CLtot =   0.00000\n"), "{out}");
+    assert!(out.contains("CDff  = 0.0000000"), "{out}");
+}

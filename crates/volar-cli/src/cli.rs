@@ -2419,6 +2419,7 @@ mod tests {
                 "shear",
                 "run",
                 "loads",
+                "survey",
                 "grid",
                 "response",
                 "locus",

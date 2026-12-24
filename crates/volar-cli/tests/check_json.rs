@@ -40,6 +40,8 @@ fn without_run_lines(name: &str, txt: &str) -> String {
     txt.lines()
         .filter(|l| !l.starts_with(&run) && !l.starts_with(&run_line) && !l.starts_with(&mass_line))
         .filter(|l| !l.starts_with(&format!("{name}: note: all ")))
+        // T2777: the JSON's `summary` has the 0 strips and vortices.
+        .filter(|l| !l.starts_with(&format!("{name}: note: no surface has ")))
         .map(|l| format!("{l}\n"))
         .collect()
 }

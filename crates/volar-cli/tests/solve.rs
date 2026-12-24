@@ -127,7 +127,8 @@ fn check_numbers(what: &str, listing: &str, avl: &volar_testdata::MrfFile) -> us
 }
 
 /// The warning lines `volar check` prints for `file` (also `volar solve`'s
-/// first lines on stderr).
+/// first lines on stderr), without its note for `--rate-terms` (T2761),
+/// which `volar solve` doesn't take.
 fn warnings(dir: &Path, file: &str) -> String {
     let out = volar(dir, &["check", file]);
     text(&out.stdout)
@@ -135,6 +136,7 @@ fn warnings(dir: &Path, file: &str) -> String {
         .filter(|l| {
             l.starts_with(&format!("{file}:"))
                 && (l.contains(": warning: ") || l.contains(": note: "))
+                && !l.contains(": note: all ")
         })
         .map(|l| format!("{l}\n"))
         .collect()

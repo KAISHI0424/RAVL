@@ -216,6 +216,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar trim vanilla.avl -q` | Trims without the files' warnings | 0 |
 | `volar shear vanilla.avl -q` | Prints the shear and bending moments without the files' warnings | 0 |
 | `volar run vanilla.run -q` | Runs every case without the files' warnings | 0 |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 -q` | Prints the flow survey without the files' warnings | 0 |
 | `volar grid vanilla.avl --vary alpha=0:2:2 -q` | Solves the grid without the files' warnings | 0 |
 | `volar response vanilla.avl --control elevator --step 1 -q` | Prints the time response without the files' warnings | 0 |
 | `volar locus vanilla.avl --speed 10:20:5 -q` | Prints the root locus without the files' warnings | 0 |

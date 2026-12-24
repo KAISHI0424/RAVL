@@ -9,12 +9,14 @@
 //! (T715 checks VOLAR's writer and own forces against it).
 
 use volar_io::fortran_fmt::{fortran_f, fortran_g};
-use volar_testdata::{SIDESLIP_CASES, SOLVER_CASES, workspace_root};
+use volar_testdata::{CASE2_CASES, SIDESLIP_CASES, SOLVER_CASES, workspace_root};
 
 /// Lines of the six listings, number fields among them, strip lines.
 const COUNTS: (usize, usize, usize) = (933, 6623, 421);
 /// The same at the sideslipped state (vanilla and bd, T745).
 const COUNTS_S: (usize, usize, usize) = (276, 1952, 124);
+/// The same at run case 2 (bd and supra, T1595).
+const COUNTS_2: (usize, usize, usize) = (351, 2673, 171);
 
 fn read(path: &str) -> String {
     String::from_utf8(
@@ -81,8 +83,8 @@ fn rounded(line: &str) -> (String, usize, bool) {
     (out, parts.len(), strip)
 }
 
-/// (lines, number fields, strip lines) of the samples at a state (`1` or
-/// `s`), each probe line rounded to AVL's text.
+/// (lines, number fields, strip lines) of the samples at a state (`1`, `2`
+/// or `s`), each probe line rounded to AVL's text.
 fn rounds(cases: &[&str], tag: &str) -> (usize, usize, usize) {
     let (mut lines, mut numbers, mut strips) = (0, 0, 0);
     for name in cases {
@@ -111,12 +113,19 @@ fn the_sideslipped_probe_rounds_to_avls_fsb_listing() {
     assert_eq!(rounds(&SIDESLIP_CASES, "s"), COUNTS_S);
 }
 
+/// T1595: the probe at run case 2.
+#[test]
+fn the_second_run_cases_probe_rounds_to_avls_fsb_listing() {
+    assert_eq!(rounds(&CASE2_CASES, "2"), COUNTS_2);
+}
+
 /// The probe's references and strip counts are the sample's own: a
 /// probe from another file or state would not pass this.
 #[test]
 fn the_probe_has_every_strip_once() {
-    for name in SOLVER_CASES {
-        let probe = read(&format!("reference/outputs/{name}/probe/fsb-1.txt"));
+    let first = SOLVER_CASES.iter().map(|name| (name, 1));
+    for (name, case) in first.chain(CASE2_CASES.iter().map(|name| (name, 2))) {
+        let probe = read(&format!("reference/outputs/{name}/probe/fsb-{case}.txt"));
         let mut next = 1;
         for line in probe.lines() {
             let (parts, _) = fields(line);

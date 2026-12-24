@@ -10,10 +10,14 @@
 # tools/run_avl_commands.sh does (alpha 4, beta 4 deg, pb/2V 0.05, qc/2V 0,
 # rb/2V 0.03, every control 0 but the rudder at 5 deg; T745) and saves
 #   reference/outputs/<case>/probe/fsb-s.txt
+# With --state 2 it runs run case 2 of a fresh session instead, as
+# tools/run_avl_commands.sh <case> ... 2 does (T727, T1595), and saves
+#   reference/outputs/<case>/probe/fsb-2.txt
 #
-# Usage: tools/probes/fsb/run.sh <case>... [--ver 3.52] [--state 1|s]
+# Usage: tools/probes/fsb/run.sh <case>... [--ver 3.52] [--state 1|2|s]
 #   e.g. tools/probes/fsb/run.sh vanilla plane bd b737 testdes supra
 #        tools/probes/fsb/run.sh vanilla bd --state s
+#        tools/probes/fsb/run.sh bd supra --state 2
 # Needs gfortran, make and the X11 headers (tools/build_avl.sh installs
 # them). Exit code 1 if the build or a run fails.
 set -euo pipefail
@@ -54,8 +58,10 @@ for CASE in "${CASES[@]}"; do
     RUN="$(mktemp -d)"
     cp -r "$SRC/runs/." "$RUN/"
     SETUP=()
+    RUN_CASE=1
     case "$STATE" in
         1) ;;
+        2) RUN_CASE=2 ;;
         s)
             # As tools/run_avl_commands.sh: controls in the file's order.
             mapfile -t CONTROLS < <(awk 'prev == "CONTROL" { print $1 } { prev = $1 }' "$SRC/runs/$CASE.avl" | awk '!seen[$0]++')
@@ -65,11 +71,11 @@ for CASE in "${CASES[@]}"; do
                 if [ "${CONTROLS[$k]}" = rudder ]; then v=5; else v=0; fi
                 SETUP+=("d$n d$n $v")
             done ;;
-        *) echo "error: state must be 1 or s" >&2; exit 1 ;;
+        *) echo "error: state must be 1, 2 or s" >&2; exit 1 ;;
     esac
     {
         echo "oper"
-        echo "1"
+        echo "$RUN_CASE"
         for line in "${SETUP[@]}"; do echo "$line"; done
         echo "x"
         echo "fsb probe-fsb.txt"

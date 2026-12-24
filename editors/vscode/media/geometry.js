@@ -211,12 +211,19 @@ function framed(bounds) {
 
 /** The toolbar's height the drawing was last fitted under. */
 let headHeight = head.offsetHeight;
+/** The room the colour scale was last drawn for: 8 pixels stay free above and below it. */
+let scaleRoom = null;
+/** What the colour scale shows, or null without colours. */
+let scaleShown = null;
 
 function render() {
   // T2859: a run's controls can make the toolbar a line higher, which leaves the drawing less room.
   if (head.offsetHeight !== headHeight) {
     headHeight = head.offsetHeight;
     keepFraming();
+  }
+  if (scaleRoom !== null && area().h - 16 !== scaleRoom) {
+    drawScale();
   }
   // T1714: keys, the wheel and a restored state zoom only so far from the framed model.
   if (current !== null && current.scene !== null) {
@@ -511,10 +518,11 @@ function colourSurfaces(report) {
   legend.hidden = values === null;
   rangeBox.hidden = values === null;
   quantityBox.hidden = !pickable;
-  legend.innerHTML =
+  scaleShown =
     values === null
-      ? ""
-      : legendSvg({ title: legendTitle(quantity), min: values.min, max: values.max, map, notes: run.notes });
+      ? null
+      : { title: legendTitle(quantity), min: values.min, max: values.max, map, notes: run.notes };
+  drawScale();
   document.body.classList.toggle("scaled", values !== null);
   if (report) {
     vscode.postMessage({
@@ -529,6 +537,12 @@ function colourSurfaces(report) {
       notes: values === null ? [] : run.notes,
     });
   }
+}
+
+/** T2865: the colour scale, no higher than the panel. */
+function drawScale() {
+  scaleRoom = area().h - 16;
+  legend.innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: scaleRoom });
 }
 
 /** T138: the orientation triad, turned with the camera. */

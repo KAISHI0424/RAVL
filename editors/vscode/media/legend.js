@@ -89,16 +89,29 @@ export function endLabel(v, scale = 0) {
   return Math.abs(v) < 1e-12 * scale ? "0" : String(Number(v.toPrecision(4)));
 }
 
+/** T2865: the least height of a bar that is worth drawing. */
+const LEAST_BAR = 40;
+
 /**
  * The legend as an SVG string: `title` on top, a `height`-pixel bar (the
  * maximum at the top), the tick labels beside it, and the min and max.
+ * T2865: in `room` pixels, first the bar gets shorter with fewer ticks, then
+ * the notes lose their last lines, and at last the bar goes.
  */
-export function legendSvg({ title, min, max, map = "rainbow", height = 200, notes = [] }) {
+export function legendSvg({ title, min, max, map = "rainbow", height: tallest = 200, notes = [], room = Infinity }) {
   const top = 24;
+  const under = (count) => 22 + (count === 0 ? 0 : 4 + 14 * count);
+  // T2837: under the numbers, the run the colours are from.
+  const lines = notes.flatMap((n) => wrapped(n, NOTE_WIDTH, 3));
+  while (lines.length > 0 && room - top - under(lines.length) < LEAST_BAR) {
+    lines.pop();
+  }
+  const left = Math.floor(Math.min(tallest, room - top - under(lines.length)));
+  const height = left < Math.min(tallest, LEAST_BAR) ? 0 : left;
   const bar = { x: 4, w: 16 };
   const steps = 32;
   const rects = [];
-  for (let i = 0; i < steps; i++) {
+  for (let i = 0; i < steps && height > 0; i++) {
     const t = 1 - (i + 0.5) / steps;
     rects.push(
       `<rect x="${bar.x}" y="${(top + (i * height) / steps).toFixed(2)}" width="${bar.w}" height="${(height / steps + 0.5).toFixed(2)}" fill="${cssColour(map, t)}"/>`,
@@ -106,23 +119,24 @@ export function legendSvg({ title, min, max, map = "rainbow", height = 200, note
   }
   const y = (v) => (top + (1 - fraction(v, min, max)) * height).toFixed(2);
   const tx = bar.x + bar.w + 6;
-  const tickMarks = ticks(min, max).map(
+  const count = Math.min(5, Math.max(2, Math.round(height / 40)));
+  const tickMarks = (height > 0 ? ticks(min, max, count) : []).map(
     (k) =>
       `<line x1="${bar.x + bar.w}" x2="${bar.x + bar.w + 4}" y1="${y(k.value)}" y2="${y(k.value)}" stroke="currentColor"/>` +
       `<text x="${tx}" y="${y(k.value)}" dominant-baseline="middle" fill="currentColor">${k.label}</text>`,
   );
   const scale = Math.max(Math.abs(min), Math.abs(max));
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  // T2837: under the numbers, the run the colours are from.
-  const lines = notes.flatMap((n) => wrapped(n, NOTE_WIDTH, 3));
   const noteLines = lines.map(
     (s, i) => `<text x="${bar.x}" y="${top + height + 34 + 14 * i}" fill="currentColor">${esc(s)}</text>`,
   );
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" class="volar-legend" width="150" height="${top + height + 22 + (lines.length === 0 ? 0 : 4 + 14 * lines.length)}" font-size="11">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" class="volar-legend" width="150" height="${top + height + under(lines.length)}" font-size="11">` +
     `<text x="${bar.x}" y="14" fill="currentColor" font-weight="600">${esc(title)}</text>` +
     rects.join("") +
-    `<rect x="${bar.x}" y="${top}" width="${bar.w}" height="${height}" fill="none" stroke="currentColor" stroke-opacity="0.5"/>` +
+    (height > 0
+      ? `<rect x="${bar.x}" y="${top}" width="${bar.w}" height="${height}" fill="none" stroke="currentColor" stroke-opacity="0.5"/>`
+      : "") +
     tickMarks.join("") +
     `<text x="${bar.x}" y="${top + height + 16}" fill="currentColor">min ${esc(endLabel(min, scale))}  max ${esc(endLabel(max, scale))}</text>` +
     noteLines.join("") +

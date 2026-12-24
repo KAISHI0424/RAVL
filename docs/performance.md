@@ -77,7 +77,9 @@ What the table shows:
   matrices), and `BorderedSolve` solves all right-hand sides as one
   block: a 20-point fast sweep of b737's fin position takes 2.3 s
   against 7.6 s for 20 fresh setups (`moved_sweep_vs_fresh` 0.31 in the
-  budget); exact, 3.6 s against 6.2 s.
+  budget); exact, 3.6 s against 6.2 s. A trimmed sweep does the same
+  (T2831): 12 places of the fin in 3.7 s and 209 MB, 4.6 s and 727 MB
+  before.
 - **Memory** (T1062, `Prepared::memory`): b737's setup holds 163 MB, 72
   bytes per pair of vortices: 109 MB of velocity matrices, 18 MB of AIC
   and 36 MB of LU factors (faer stores L and U each in full). A setup

@@ -1399,6 +1399,15 @@ fn edited_model(
 /// setup, cost about as much as three exact states (b737).
 pub const CHAIN_BATCH_MIN: usize = 4;
 
+/// The fewest vortices with which a trimmed geometry sweep (T2831) moves one
+/// setup through all its geometries: setting up such a lattice (b737: 1505)
+/// keeps every thread busy by itself. Smaller ones move a setup per thread.
+pub const CHAIN_ALONE_MIN: usize = 1000;
+
+/// About how many rows a thread's setup is moved through (T2831) before it
+/// starts from a full one again, and before the progress is told.
+const CHAIN_ROWS: usize = 32;
+
 /// The CSV name of the column of a trimmed variable (T1553):
 /// `trim(alpha)`, `trim(pb2V)`, `trim(elevator)`.
 #[must_use]
@@ -2037,6 +2046,7 @@ pub fn sweep_file_csv_trimmed(
         let r = c.xyz_ref;
         [c.mach, r[0], r[1], r[2]].map(f64::to_bits)
     };
+    // `set_up` makes its setups when the geometries are solved apart.
     let share = |members: &Vec<usize>| -> Shared<'_> {
         let i = members[0];
         let edited = edited_model(sweep, file, &model, &rows[i], &derived[i]);
@@ -2055,36 +2065,39 @@ pub fn sweep_file_csv_trimmed(
             crate::compress::strip_thickness_ratios(&edited, model_dir)
                 .map_err(|e| format!("past_mcr: {e}"))
         });
+        Shared {
+            edited,
+            mesh,
+            thickness,
+            setups: Vec::new(),
+        }
+    };
+    let set_up = |s: &Shared<'_>, members: &Vec<usize>| -> Vec<Setup> {
         let mut setups: Vec<Setup> = Vec::new();
-        if let Ok(mesh) = &mesh {
+        if let Ok(mesh) = &s.mesh {
             for &i in members {
                 let (c, _) = row_case(i);
                 let key = setup_key(&c);
                 if setups.iter().all(|(k, ..)| *k != key) {
-                    let p = crate::Prepared::new(&edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
+                    let p = crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
                         .map_err(|e| e.to_string());
                     let doubled = (!mesh_errors.is_empty()).then(|| {
                         let dir = (model_dir, latin1);
-                        crate::convergence::Doubled::new(&edited, dir, c.mach, c.xyz_ref)
+                        crate::convergence::Doubled::new(&s.edited, dir, c.mach, c.xyz_ref)
                             .map_err(mesh_error)
                     });
                     setups.push((key, p, doubled));
                 }
             }
         }
-        Shared {
-            edited,
-            mesh,
-            thickness,
-            setups,
-        }
+        setups
     };
-    let solve_row = |shared: &Shared<'_>, i: usize| -> Trimmed {
+    let solve_row = |shared: &Shared<'_>, setup: Option<&Setup>, i: usize| -> Trimmed {
         let Shared {
             edited,
             mesh,
             thickness,
-            setups,
+            ..
         } = shared;
         let refs = crate::exec::references(&edited.header);
         let (bref, cref) = (edited.header.bref_used(), edited.header.cref_used());
@@ -2094,9 +2107,7 @@ pub fn sweep_file_csv_trimmed(
             Ok(m) => m.as_ref(),
             Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
         };
-        let key = setup_key(&c);
-        let found = setups.iter().find(|(k, ..)| *k == key);
-        let (_, prepared, doubled) = found.expect("a setup per key");
+        let (_, prepared, doubled) = setup.expect("a setup for each mesh and key");
         let prepared = match prepared {
             Ok(p) => p,
             Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
@@ -2236,16 +2247,118 @@ pub fn sweep_file_csv_trimmed(
     let batch = rayon::current_num_threads().max(1);
     let mut solved: Vec<Option<Trimmed>> = (0..total).map(|_| None).collect();
     let mut n_done = 0;
-    // The geometries a thread's worth at a time, their rows in parallel.
-    for chunk in groups.chunks(batch) {
-        let shared: Vec<Shared<'_>> = chunk.par_iter().map(|(_, m)| share(m)).collect();
+    // T2831: for each Mach number and reference point, the geometries with
+    // rows there (`(group, its rows)`).
+    type Links = Vec<(usize, Vec<usize>)>;
+    let mut chains: Vec<([u64; 4], Links)> = Vec::new();
+    for (g, (_, members)) in groups.iter().enumerate() {
+        for &i in members {
+            let key = setup_key(&row_case(i).0);
+            let c = match chains.iter().position(|c| c.0 == key) {
+                Some(c) => &mut chains[c].1,
+                None => {
+                    chains.push((key, Vec::new()));
+                    &mut chains.last_mut().expect("just pushed").1
+                }
+            };
+            match c.last_mut() {
+                Some((last, rows)) if *last == g => rows.push(i),
+                _ => c.push((g, vec![i])),
+            }
+        }
+    }
+    let links: usize = chains.iter().map(|c| c.1.len()).sum();
+    // With fewer moves than full setups the geometries are better solved
+    // apart; the doubled meshes of the mesh errors are set up apart too.
+    // A small lattice needs a move for each thread, too.
+    let large = mesh.vortices.len() >= CHAIN_ALONE_MIN;
+    let threads = if large { 1 } else { batch };
+    let chained = mesh_errors.is_empty() && links >= 2 * threads * chains.len();
+    if chained {
+        let shared: Vec<Shared<'_>> = groups.par_iter().map(|(_, m)| share(m)).collect();
+        // The rows of `links`, each geometry's setup moved from the previous
+        // one's; `after` sees them geometry by geometry.
+        let chain = |key: &[u64; 4],
+                     links: &[(usize, Vec<usize>)],
+                     after: &mut dyn FnMut(Vec<(usize, Trimmed)>)| {
+            let mut last: Option<(&volar_geom::mesh::Mesh, crate::Prepared)> = None;
+            for (g, here) in links {
+                let s = &shared[*g];
+                let setup: Option<Setup> = s.mesh.as_ref().ok().map(|mesh| {
+                    let made = match last.take() {
+                        Some((old, p)) => p.into_moved(old, &s.edited, mesh),
+                        None => {
+                            let (c, _) = row_case(here[0]);
+                            crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
+                        }
+                    };
+                    (*key, made.map_err(|e| e.to_string()), None)
+                });
+                for some in here.chunks(batch) {
+                    let part = some
+                        .par_iter()
+                        .map(|&i| (i, solve_row(s, setup.as_ref(), i)));
+                    after(part.collect());
+                }
+                if let (Ok(mesh), Some((_, Ok(p), _))) = (&s.mesh, setup) {
+                    last = Some((mesh.as_ref(), p));
+                }
+            }
+        };
+        for (key, links) in &chains {
+            let mut keep = |rows: Vec<(usize, Trimmed)>| {
+                n_done += rows.len();
+                for (i, t) in rows {
+                    solved[i] = Some(t);
+                }
+                progress(n_done, total);
+            };
+            if threads == 1 {
+                chain(key, links, &mut keep);
+                continue;
+            }
+            // A small lattice's setup leaves threads idle: a chain for each,
+            // the progress told after some CHAIN_ROWS rows of each.
+            let rows: usize = links.iter().map(|(_, here)| here.len()).sum();
+            let round = (CHAIN_ROWS * links.len()).div_ceil(rows).max(2);
+            for some in links.chunks(threads * round) {
+                let parts: Vec<Vec<(usize, Trimmed)>> = some
+                    .par_chunks(some.len().div_ceil(threads))
+                    .map(|links| {
+                        let mut rows = Vec::new();
+                        chain(key, links, &mut |r| rows.extend(r));
+                        rows
+                    })
+                    .collect();
+                keep(parts.into_iter().flatten().collect());
+            }
+        }
+    }
+    // Otherwise the geometries a thread's worth at a time, their rows in
+    // parallel.
+    let apart = if chained { &groups[..0] } else { &groups[..] };
+    for chunk in apart.chunks(batch) {
+        let shared: Vec<Shared<'_>> = chunk
+            .par_iter()
+            .map(|(_, m)| {
+                let mut s = share(m);
+                s.setups = set_up(&s, m);
+                s
+            })
+            .collect();
         let todo: Vec<(&Shared<'_>, usize)> = shared
             .iter()
             .zip(chunk)
             .flat_map(|(s, (_, m))| m.iter().map(move |&i| (s, i)))
             .collect();
         for some in todo.chunks(batch) {
-            let part: Vec<Trimmed> = some.par_iter().map(|&(s, i)| solve_row(s, i)).collect();
+            let part: Vec<Trimmed> = some
+                .par_iter()
+                .map(|&(s, i)| {
+                    let key = setup_key(&row_case(i).0);
+                    solve_row(s, s.setups.iter().find(|(k, ..)| *k == key), i)
+                })
+                .collect();
             for (&(_, i), t) in some.iter().zip(part) {
                 solved[i] = Some(t);
             }

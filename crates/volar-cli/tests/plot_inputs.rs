@@ -11,7 +11,7 @@
 use std::process::Command;
 
 use serde_json::{Value, json};
-use volar_testdata::runs_dir;
+use volar_testdata::{GLIBC_MATH, runs_dir};
 
 /// The largest difference allowed: half a unit of the ninth decimal each
 /// way (the numbers are lengths up to 120 and coefficients).
@@ -26,6 +26,30 @@ fn rounded(v: Value) -> Value {
         Value::Array(a) => a.into_iter().map(rounded).collect(),
         Value::Object(o) => o.into_iter().map(|(k, v)| (k, rounded(v))).collect(),
         v => v,
+    }
+}
+
+/// Whether number `key` of objects `(got, want)` can't be told to [`TOL`]
+/// with another math library than the one the files were written with
+/// (glibc's), though what it is worked out from agrees that well: the centre
+/// of pressure of a strip without lift is noise over noise, and a mode's time
+/// to double or halve is one over its eigenvalue's real part, so that a slow
+/// mode's time (plane's spiral, 40.7 s) is a thousand times as sensitive: its
+/// reciprocal is compared here instead.
+fn noise(key: &str, (got, want): (&Value, &Value)) -> bool {
+    match key {
+        "xcp" => got["cl"] == 0.0 && want["cl"] == 0.0,
+        "time_to_double" | "time_to_half" | "period" => {
+            match (got[key].as_f64(), want[key].as_f64()) {
+                (Some(a), Some(b)) => {
+                    let (a, b) = (1.0 / a, 1.0 / b);
+                    assert!((a - b).abs() <= TOL, "1/{key}: {a} now, {b} in the file");
+                    true
+                }
+                _ => false,
+            }
+        }
+        _ => false,
     }
 }
 
@@ -44,7 +68,9 @@ fn same(at: &str, got: &Value, want: &Value) {
         (Value::Object(a), Value::Object(b)) => {
             assert!(a.keys().eq(b.keys()), "{at}: {:?}", a.keys());
             for (k, a) in a {
-                same(&format!("{at}.{k}"), a, &b[k]);
+                if GLIBC_MATH || !noise(k, (got, want)) {
+                    same(&format!("{at}.{k}"), a, &b[k]);
+                }
             }
         }
         _ => assert_eq!(got, want, "{at}"),

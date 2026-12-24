@@ -155,3 +155,72 @@ fn fast_grid_without_bodies_reuses_one_setup_per_mach() {
         }
     }
 }
+
+/// T2805: `solve_grid_with` calls back after every batch of states, as many
+/// as there are threads, on both paths; the results are the same bits
+/// whatever the number of threads, with more setups than threads and one
+/// that fails.
+#[test]
+fn progress_after_each_batch_of_states() {
+    use volar_aero::sweep::solve_grid_with;
+    let (case, mesh) = load_case("bd");
+    let base = OperatingPoint {
+        alpha: 0.0,
+        beta: 0.02,
+        wrot: Vec3::new(0.01, 0.0, -0.01),
+        mach: 0.0,
+        xyz_ref: case.avl.header.xyz_ref,
+        delcon: vec![0.0; case.avl.control_names().len()],
+        cdref: 0.0,
+    };
+    let axis = |variable, values| SweepAxis { variable, values };
+    let axes = [
+        axis(SweepVariable::Mach, vec![0.0, 0.2, 1.0, 0.4]),
+        axis(SweepVariable::Xref, vec![0.0, 1.0, 2.0]),
+        axis(SweepVariable::Alpha, vec![0.0, 0.05]),
+    ];
+    let points = grid(&base, &axes, &case.avl.control_names()).unwrap();
+    assert_eq!(points.len(), 24);
+    let deldes = vec![0.0; case.avl.design_names().len()];
+    let run = |threads: usize, fast: bool| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+        pool.build().unwrap().install(|| {
+            let mut calls = Vec::new();
+            let (res, setups) =
+                solve_grid_with(&case.avl, &mesh, &points, &deldes, fast, &mut |n| {
+                    calls.push(n);
+                });
+            let bits: Vec<Option<[u64; 9]>> = res
+                .iter()
+                .map(|r| r.as_ref().ok().map(|s| totals(s).map(f64::to_bits)))
+                .collect();
+            (bits, setups, calls)
+        })
+    };
+    for (fast, setups) in [(false, 12), (true, 4)] {
+        let (bits, n, calls) = run(1, fast);
+        assert_eq!(n, setups, "fast {fast}");
+        assert_eq!(calls, (1..=24).collect::<Vec<_>>());
+        // Every state at Mach 1 fails, no other.
+        for (p, b) in points.iter().zip(&bits) {
+            assert_eq!(b.is_none(), p.mach.to_bits() == 1.0_f64.to_bits());
+        }
+        for threads in [2, 3, 5, 32] {
+            let (same, n, calls) = run(threads, fast);
+            assert_eq!(same, bits, "fast {fast}, {threads} threads");
+            assert_eq!(n, setups);
+            // Never more than a thread's worth between two calls.
+            let mut last = 0;
+            for &c in &calls {
+                assert!(c > last && c - last <= threads, "{calls:?}");
+                last = c;
+            }
+            assert_eq!(last, 24);
+        }
+    }
+    // No points: no calls.
+    let (res, setups) = solve_grid_with(&case.avl, &mesh, &[], &deldes, false, &mut |_| {
+        panic!("called without points")
+    });
+    assert!(res.is_empty() && setups == 0);
+}

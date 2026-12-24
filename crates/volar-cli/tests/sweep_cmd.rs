@@ -173,11 +173,29 @@ fn output_file_and_the_csv_key() {
 #[test]
 fn progress_lines() {
     let dir = folder(&sweep_text());
-    let out = volar(&dir, &["s.toml", "--progress", "--no-summary"]);
-    assert_eq!(out.status.code(), Some(0));
-    let err = String::from_utf8(out.stderr).unwrap();
-    // One line per set of design changes: one here, all six points.
-    assert_eq!(err, "volar sweep: 6 of 6 points\n");
+    // One line per batch of points, as many as there are threads.
+    for (threads, fast, want) in [
+        ("1", "--exact", vec![1, 2, 3, 4, 5, 6]),
+        ("2", "--exact", vec![2, 4, 6]),
+        ("2", "--fast", vec![2, 4, 6]),
+        ("4", "--exact", vec![4, 6]),
+        ("8", "--fast", vec![6]),
+    ] {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .args(["sweep", "s.toml", "--progress", "--no-summary", fast])
+            .current_dir(&dir)
+            .env("RAYON_NUM_THREADS", threads)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let err = String::from_utf8(out.stderr).unwrap();
+        let want: String = want
+            .iter()
+            .map(|n| format!("volar sweep: {n} of 6 points\n"))
+            .collect();
+        assert_eq!(err, want, "{threads} threads, {fast}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

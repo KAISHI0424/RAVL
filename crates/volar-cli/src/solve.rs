@@ -957,6 +957,8 @@ pub struct Grid {
     pub printed_moments: bool,
     /// `--json` (T952): one JSON object instead of the CSV.
     pub json: bool,
+    /// `--progress` (T2806): the states solved so far on stderr.
+    pub progress: bool,
     /// `--states TABLE.csv` (T957): the states of a sweep table instead of
     /// `axes`.
     pub states: Option<PathBuf>,
@@ -2274,7 +2276,7 @@ impl Model<'_> {
     /// table in radians, as the library writes them). A state that fails
     /// to solve has its error in the table.
     fn grid_csv(&self, case: usize, point: &OperatingPoint, g: &Grid) -> Result<String, Stop> {
-        use volar_aero::sweep::{solve_grid, table_csv};
+        use volar_aero::sweep::{solve_grid_with, table_csv};
         use volar_cli::grid_table::{
             Columns, critical_lists, polar_grid, rows, table_states, vary_states,
         };
@@ -2287,6 +2289,17 @@ impl Model<'_> {
                     .map_err(|e| Stop::Error(format!("--vary: {e}")))?,
                 false,
             ),
+        };
+        // T2806: `--quiet` leaves the lines out.
+        let total = points.len();
+        let mut lines = volar_cli::progress::Lines::default();
+        let mut report = |done: usize| {
+            if g.progress
+                && !self.listings.quiet
+                && let Some(line) = lines.next(done, total)
+            {
+                eprintln!("volar grid: {line}");
+            }
         };
         let (results, setups, each) = match &self.polars {
             // T1104: each state with the section polars, as `solve --polars`.
@@ -2304,6 +2317,7 @@ impl Model<'_> {
                             &polars.span,
                             &reynolds,
                             cdw,
+                            &mut report,
                         )
                     })
                     .map_err(|e| {
@@ -2315,7 +2329,7 @@ impl Model<'_> {
             }
             None => {
                 let (results, setups) = self.timed(GRID_STAGE, || {
-                    solve_grid(file, self.mesh, &points, &self.deldes, g.fast)
+                    solve_grid_with(file, self.mesh, &points, &self.deldes, g.fast, &mut report)
                 });
                 (results, setups, None)
             }

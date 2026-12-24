@@ -314,3 +314,56 @@ fn polars_help_names_the_row_keys() {
         );
     }
 }
+
+/// T2806: `--progress` prints a line per batch of states, as many as there
+/// are threads, across the setups (two Mach numbers here) and with polars
+/// too; `--quiet` prints none; the table is the same byte for byte.
+#[test]
+fn progress_lines() {
+    let dir = scratch("progress");
+    for polars in [false, true] {
+        let mut args = vec!["grid", "testcdcl-section.avl"];
+        args.extend(["--vary", "mach=0:0.2:2", "--vary", "alpha=0:4:3"]);
+        if polars {
+            args.extend(["--polars", "section.polars"]);
+        }
+        let run = |threads: &str, more: &[&str]| {
+            let out = Command::cargo_bin("volar")
+                .unwrap()
+                .current_dir(&dir)
+                .env("RAYON_NUM_THREADS", threads)
+                .args(&args)
+                .args(more)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+            (text(&out.stdout), text(&out.stderr))
+        };
+        let (table, plain) = run("2", &[]);
+        assert!(!plain.contains(" points"), "{plain}");
+        for (threads, want) in [
+            ("1", vec![1, 2, 3, 4, 5, 6]),
+            ("2", vec![2, 4, 6]),
+            ("4", vec![4, 6]),
+            ("8", vec![6]),
+        ] {
+            let (csv, err) = run(threads, &["--progress"]);
+            assert_eq!(csv, table, "{threads} threads");
+            let lines: String = want
+                .iter()
+                .map(|n| format!("volar grid: {n} of 6 points\n"))
+                .collect();
+            let rest: String = err
+                .lines()
+                .filter(|l| !l.ends_with(" of 6 points"))
+                .map(|l| format!("{l}\n"))
+                .collect();
+            assert!(err.contains(&lines), "{threads} threads: {err}");
+            assert_eq!(rest, plain);
+        }
+        let (csv, err) = run("2", &["--progress", "--quiet"]);
+        assert_eq!(csv, table);
+        assert!(!err.contains(" points"), "{err}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

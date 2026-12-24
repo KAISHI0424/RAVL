@@ -509,6 +509,7 @@ Usage: `volar grid [OPTIONS] <FILE>`
 | `--derivatives` |  |  | Add the stability derivatives CLa, CYb, Clp, Cmq, Cnr and Cma |
 | `--printed-moments` |  |  | Add the roll and yaw moments with the signs AVL prints: Cl_std and Cn_std in body axes (Cltot, Cntot), Cl_stab and Cn_stab in stability axes (Cl'tot, Cn'tot); the table's Cl and Cn have the opposite sign |
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |
+| `--progress` |  |  | Print the points solved so far on stderr as the grid runs |
 | `--timing` |  |  | Print on stderr how many states and factorized setups the grid took, and how long each stage took |
 | `-o`, `--output` | `<FILE>` |  | Write the table into this file instead of standard output |
 | `--parquet` | `<FILE>` |  | Also write the table as a Parquet file (one column per CSV column, null outputs in failed rows, an error column) |

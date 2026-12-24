@@ -28,6 +28,7 @@ pub mod logcheck;
 pub mod mass_file;
 pub mod modes_json;
 pub mod mrf_diff;
+pub mod progress;
 pub mod sensitivities;
 pub mod shear_json;
 pub mod solve_json;

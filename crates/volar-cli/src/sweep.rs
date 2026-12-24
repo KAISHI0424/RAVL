@@ -154,15 +154,11 @@ pub fn run(
             return fail(format!("{} exists; add --force to replace it", t.display()));
         }
     }
-    // T2808: a line when the whole percent changes (every batch of a sweep
-    // of up to 100 points changes it); the last batch reaches 100.
-    let mut percent = 0;
+    let mut lines = volar_cli::progress::Lines::default();
     let mut report = |done: usize, total: usize| {
-        let now = done * 100 / total.max(1);
-        if progress && now != percent {
-            eprintln!("volar sweep: {done} of {total} points");
+        if progress && let Some(line) = lines.next(done, total) {
+            eprintln!("volar sweep: {line}");
         }
-        percent = now;
     };
     // T1790: with a rerun, the failed rows before it.
     let mut failed_before = None;

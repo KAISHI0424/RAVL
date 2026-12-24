@@ -2700,7 +2700,18 @@ fn grid<'py>(
     let results = if let Some(side) = &base.side {
         let (span, reynolds) = (&side.polars.span, &side.reynolds);
         let (results, _, clamps, ..) = py
-            .detach(|| polar_grid(file, mesh, &points, &deldes, span, reynolds, false))
+            .detach(|| {
+                polar_grid(
+                    file,
+                    mesh,
+                    &points,
+                    &deldes,
+                    span,
+                    reynolds,
+                    false,
+                    &mut |_| (),
+                )
+            })
             .map_err(|e| refuse(format!("can't solve run case {case} of {name}: {e}")))?;
         warn_clamped(py, m, case, &clamps)?;
         results

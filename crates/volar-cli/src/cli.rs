@@ -1326,6 +1326,9 @@ pub enum Command {
         /// docs/cli-json.md)
         #[arg(long)]
         json: bool,
+        /// Print the points solved so far on stderr as the grid runs
+        #[arg(long)]
+        progress: bool,
         /// Print on stderr how many states and factorized setups the grid
         /// took, and how long each stage took
         #[arg(long)]

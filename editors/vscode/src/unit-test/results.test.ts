@@ -44,6 +44,7 @@ import {
   copiedTable,
   resultsCsv,
   resultsMarkdown,
+  overdampedNote,
   resultTables,
   orderedResults,
   rowOfCase,
@@ -263,6 +264,39 @@ test("modes table with levels", () => {
   assert.strictEqual(
     t.caption,
     "short period: n/alpha 8.1000 g/rad, pair level 3 (the worse of its damping level and its CAP frequency level)",
+  );
+  // T2756: two real roots as one motion, or one of them growing.
+  const note = (m: Parameters<typeof overdampedNote>[0]) => overdampedNote(m, (x) => x.toFixed(4));
+  const roots = (a: number, b: number) => [
+    { name: "short_period", re: a, im: 0 },
+    { name: "roll", re: -9, im: 0 },
+    { name: "short_period", re: b, im: 0 },
+  ];
+  assert.strictEqual(
+    note(roots(-2, -8)),
+    "; its two real roots are judged as one motion: frequency 4.0000 rad/s, damping ratio 1.2500",
+  );
+  assert.strictEqual(note(roots(-8, -2)), note(roots(-2, -8)));
+  assert.strictEqual(
+    note(roots(-8, 0.5)),
+    "; one of its two real roots grows (past the maneuver point), so it has no CAP",
+  );
+  assert.strictEqual(note(roots(-2, -8).slice(0, 2)), "");
+  assert.strictEqual(
+    note([
+      { name: "short_period", re: -2, im: 1 },
+      { name: "short_period", re: -2, im: -1 },
+    ]),
+    "",
+  );
+  let pair = 0;
+  const split = modes.map((m) => (m.name === "short_period" ? { ...m, re: pair++ === 0 ? -2 : -8, im: 0 } : m));
+  assert.strictEqual(
+    resultTables(
+      { ...a, modes: { ...(a.modes as object), cases: [{ modes: split }] } } as unknown as RunAnswer,
+      1,
+    ).tables.find((x) => x.title === MODES_TABLE)?.caption,
+    `${t.caption}${note(roots(-2, -8))}`,
   );
   // T2732: the Dutch roll's |phi/beta| under it, and the limits it raised.
   for (const [rise, tail] of [

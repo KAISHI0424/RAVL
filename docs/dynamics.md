@@ -122,7 +122,10 @@ requirement column against the function.
 For the plane sample's run case 1, `volar modes plane.avl --table --levels
 A,I --case 1` ends with this block (T2237): each named mode's level and
 what it means, the short period's CAP, n/alpha and pair level, the
-number the others were judged by (T2746), and the requirement.
+number the others were judged by (T2746), and the requirement. When the
+short period is two real roots, its lines also say that they are judged
+as one motion, with its frequency and damping ratio, or that one of them
+grows (T2756).
 
 ```text
    MIL-F-8785C levels, category A, class I:

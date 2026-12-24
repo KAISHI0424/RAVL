@@ -344,6 +344,26 @@ export function missingModesNote(modes: readonly { name?: unknown }[]): string |
 }
 
 /**
+ * T2756: what the short period's line under the modes table adds when the
+ * short period of `modes` (the modes JSON's) is two real roots: that they
+ * are judged as one motion (`volar_dyn::hq::short_period_pair`) and its
+ * frequency and damping ratio, or that one of them grows. Empty for an
+ * oscillation.
+ */
+export function overdampedNote(modes: Json[], text: (x: number) => string): string {
+  const real = modes.filter((k) => k.name === "short_period" && k.im === 0).map((k) => k.re);
+  const [a, b] = real;
+  if (real.length !== 2 || typeof a !== "number" || typeof b !== "number") {
+    return "";
+  }
+  if (a * b < 0) {
+    return "; one of its two real roots grows (past the maneuver point), so it has no CAP";
+  }
+  const w = Math.sqrt(a * b);
+  return `; its two real roots are judged as one motion: frequency ${text(w)} rad/s, damping ratio ${text(-(a + b) / (2 * w))}`;
+}
+
+/**
  * T2732: what a Dutch roll's `omega2_phi_beta` (T2742; absent from an older
  * server) and `damping_frequency_rise` (the modes JSON's) add to its line
  * under the modes table: the first beside the 20 (rad/s)^2 it is judged
@@ -721,7 +741,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         : null,
       sp === undefined
         ? null
-        : `short period: n/alpha ${v(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)`,
+        : `short period: n/alpha ${v(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)${overdampedNote(m.modes as Json[], (x) => v(x, 4))}`,
       // T2732: the Dutch roll's |phi/beta|, and the limits it raised.
       dr === undefined
         ? null

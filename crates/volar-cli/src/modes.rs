@@ -666,9 +666,10 @@ fn levels_text(
         if info.name == volar_dyn::ModeName::ShortPeriod {
             let (cap, pair) = hq.short_period(infos);
             out.push_str(&format!(
-                "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {} (level by {req})\n",
+                "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {}{} (level by {req})\n",
                 hq.n_alpha,
-                level_words(pair)
+                level_words(pair),
+                overdamped_note(infos)
             ));
         } else if let Some(ratio) = info.roll_sideslip {
             // T2732: the footnote's ratio, and what it raised.
@@ -695,6 +696,25 @@ fn levels_text(
         }
     }
     out
+}
+
+/// T2756: what the short period's line adds after the pair level when the
+/// short period of `infos` is two real roots: that they are judged as one
+/// motion and its frequency and damping ratio, or that one of them grows.
+/// Empty for an oscillation.
+fn overdamped_note(infos: &[volar_dyn::names::ModeInfo]) -> String {
+    let real = |i: &&volar_dyn::names::ModeInfo| {
+        i.name == volar_dyn::ModeName::ShortPeriod && i.period.is_none()
+    };
+    if infos.iter().filter(real).count() != 2 {
+        return String::new();
+    }
+    match volar_dyn::hq::short_period_pair(infos) {
+        Some((w, zeta)) if !w.is_nan() => format!(
+            ", its two real roots judged as one motion: frequency {w:.4e} rad/s, damping ratio {zeta:.4e}"
+        ),
+        _ => ", one of its two real roots grows (past the maneuver point): no frequency".into(),
+    }
 }
 
 /// T2236: a level and its meaning, `2 (acceptable)` or `worse (worse than

@@ -430,6 +430,39 @@ fn the_docs_example_is_the_output() {
     assert_eq!(gn.len(), dn.len());
 }
 
+/// T2756: the short period's `--table --levels` lines say when it is two
+/// real roots: supergee with the rate terms (both lines, with the one
+/// motion's frequency and damping ratio), not without them.
+#[test]
+fn two_real_roots_are_named_in_the_table() {
+    let p = sample("supergee.avl");
+    let args = ["modes", p.to_str().unwrap(), "--levels", "A,IIL", "-q"];
+    let run = |extra: &[&str]| {
+        let out = volar(&[&args[..], extra].concat());
+        assert_eq!(out.status.code(), Some(0), "{extra:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let v: serde_json::Value = serde_json::from_str(&run(&["--rate-terms", "--json"])).unwrap();
+    let roots: Vec<f64> = (v["cases"][0]["modes"].as_array().unwrap().iter())
+        .filter(|m| m["name"] == "short_period")
+        .map(|m| m["re"].as_f64().unwrap())
+        .collect();
+    let w = (roots[0] * roots[1]).sqrt();
+    let want = format!(
+        ", pair level 3 (controllable), its two real roots judged as one motion: frequency \
+         {w:.4e} rad/s, damping ratio {:.4e} (level by {})",
+        -(roots[0] + roots[1]) / (2.0 * w),
+        volar_dyn::hq::requirement(ModeName::ShortPeriod)
+    );
+    let text = run(&["--rate-terms", "--table"]);
+    let lines: Vec<&str> = (text.lines())
+        .filter(|l| l.starts_with("   short period    level"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines.iter().all(|l| l.ends_with(&want)), "{lines:?}");
+    assert!(!run(&["--table"]).contains("real roots"));
+}
+
 /// T2755: plane with its reference point 0.60 to 1.00 ft aft (it is
 /// unstable there): in every case two modes are the short period and two the
 /// phugoid, both halves of an oscillation have one name, and from 0.70 on,
@@ -485,6 +518,25 @@ fn an_aft_center_of_gravity_names_whole_oscillations() {
         assert_eq!(pair, [if split { "one" } else { "worse" }; 2], "{x}");
         let cap = modes.iter().find(|m| m["name"] == "short_period").unwrap();
         assert_eq!(cap["cap"] == "NaN", !split, "{x}");
+        // T2756: the table says so.
+        let table = [
+            "modes",
+            model.to_str().unwrap(),
+            "--table",
+            "-q",
+            "--levels",
+            "A,I",
+        ];
+        let text = String::from_utf8(volar(&table).stdout).unwrap();
+        let grows = "CAP NaN (rad/s)^2/g, n/alpha ";
+        let end = ", pair level worse (worse than Level 3), one of its two real roots grows \
+                   (past the maneuver point): no frequency (level by ";
+        let told = (text.lines()).filter(|l| l.contains(grows) && l.contains(end));
+        assert_eq!(told.count(), if split { 0 } else { 2 }, "{x}: {text}");
+        assert_eq!(
+            text.matches("judged as one motion").count(),
+            if split { 2 } else { 0 }
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

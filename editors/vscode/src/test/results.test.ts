@@ -527,6 +527,16 @@ suite("results panel", () => {
       copiedFt ?? "",
       /^### Forces and moments \(FT\)\n\nDifferences from run case 2\.\n\n\| {2}\| value \| value change \|\n/,
     );
+    /** The next drawing with this comparison line. */
+    const said = (text: string) =>
+      new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn" && r.comparedText === text) {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
     // T1653: a re-run of case 4 asks for case 2 again (no volar program
     // here, so its answer is given as the extension's handler would).
     const needed = new Promise<{ uri: string; case: number }>((resolve) => {
@@ -539,7 +549,7 @@ suite("results panel", () => {
     results.show({ uri, case: 4, answer: answer() });
     await next;
     assert.deepStrictEqual(await needed, { uri, case: 2 });
-    next = drawn();
+    next = said("Differences from run case 2");
     assert.strictEqual(results.compareWith(2, two), true);
     assert.strictEqual((await next).comparedWith, 2);
     next = drawn();
@@ -588,15 +598,6 @@ suite("results panel", () => {
     results.show({ uri, case: 4, answer: answer(), trimCl: 0.9 });
     await settled;
     // T2893: the line under the heading says that case 2 is being solved; Clear takes it and the comparison away.
-    const said = (text: string) =>
-      new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve) => {
-        const d = results.onDidReport((r) => {
-          if (r.type === "drawn" && r.comparedText === text) {
-            d.dispose();
-            resolve(r);
-          }
-        });
-      });
     const waiting = said("Comparing with run case 2...");
     again = results.compareWhen(2, late());
     const shownWaiting = await waiting;

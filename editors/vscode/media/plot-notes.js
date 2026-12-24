@@ -59,14 +59,18 @@ export class Notes {
     this.draw();
   }
 
+  /** The plot's size in its own units, which a page may show smaller. */
+  get size() {
+    const { width, height } = this.plot.firstElementChild.viewBox.baseVal;
+    return { width, height };
+  }
+
   draw() {
-    const svg = this.plot.firstElementChild;
     this.plot.querySelectorAll(".note").forEach((n) => n.remove());
-    if (svg === null) {
+    if (this.plot.firstElementChild === null) {
       return;
     }
-    const size = { width: Number(svg.getAttribute("width")), height: Number(svg.getAttribute("height")) };
-    svg.insertAdjacentHTML("beforeend", notesSvg(this.list, size));
+    this.plot.firstElementChild.insertAdjacentHTML("beforeend", notesSvg(this.list, this.size));
     this.select(this.selected);
   }
 
@@ -138,9 +142,8 @@ export class Notes {
       const to = this.at(m);
       moved = { ...note, x: within(note.x + to.x - from.x), y: within(note.y + to.y - from.y) };
       const drawn = this.plot.querySelectorAll(".note")[k];
-      const box = this.plot.firstElementChild.getBoundingClientRect();
-      drawn.setAttribute("x", moved.x * box.width);
-      drawn.setAttribute("y", moved.y * box.height);
+      drawn.setAttribute("x", moved.x * this.size.width);
+      drawn.setAttribute("y", moved.y * this.size.height);
     };
     const end = () => {
       this.plot.classList.remove("dragging");
@@ -196,7 +199,7 @@ export class Notes {
   }
 
   press(e) {
-    if (e.target instanceof HTMLInputElement) {
+    if (e.target.closest?.("input, textarea, select")) {
       return;
     }
     if (e.key === "Escape" && (this.placing || this.selected >= 0)) {

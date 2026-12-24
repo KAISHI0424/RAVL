@@ -574,7 +574,7 @@ its buttons:
   both above the plot) and a table that sorts by any column (click its
   name: up, down, the file's order). A dot or a row number opens that row of
   the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
-  or PNG file. **Run sweep** shows them too, and both redraw when a run writes the
+  or PNG file, and **Note** puts a note on it (as on the plots above). **Run sweep** shows them too, and both redraw when a run writes the
   CSV.
 - **Show summary** reads the written CSV (`volar sweep --summary`): **Copy**
   copies the table, **Open CSV** opens the file, and when points failed,

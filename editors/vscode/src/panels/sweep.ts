@@ -14,6 +14,7 @@ import { FOLDER_FILES } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import { plotFileName } from "./file-names";
+import { NOTE_STYLE, type NoteAct, type PlotNote } from "./plot";
 import { plotOf, writePlot } from "./save-plot";
 import {
   PICKED_FILES,
@@ -57,6 +58,7 @@ export type SweepReport =
       readonly caption: string;
     }
   | { readonly type: "plot-saved"; readonly uri: string; readonly file: string; readonly svg: string }
+  | { readonly type: "notes"; readonly uri: string; readonly notes: readonly PlotNote[] }
   | { readonly type: "copied"; readonly uri: string; readonly text: string }
   | { readonly type: "row-shown"; readonly uri: string; readonly file: string; readonly row: number };
 
@@ -125,7 +127,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   /** T1617: "Show results" of each open sweep editor, by document URI; `shown` once it was pressed. */
   private readonly resultShowers = new Map<
     string,
-    { send: () => Promise<void>; shown: boolean; savePlot: (target: vscode.Uri) => void }
+    { send: () => Promise<void>; shown: boolean; savePlot: (target: vscode.Uri) => void; post: (m: object) => void }
   >();
 
   constructor(
@@ -169,6 +171,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         plotTarget = target;
         void panel.webview.postMessage({ type: "press-save-plot" });
       },
+      post: (m: object) => void panel.webview.postMessage(m),
     };
     const sendResults = async (): Promise<void> => {
       showResults.shown = true;
@@ -296,6 +299,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           if (file !== undefined) {
             this.reports.fire({ type: "plot-saved", uri, file: file.toString(), svg: plot.svg });
           }
+        } else if (m.type === "notes") {
+          this.reports.fire({ type: "notes", uri, notes: m.notes as PlotNote[] });
         } else if (m.type === "previewed") {
           this.reports.fire({ type: "previewed", uri, rows: Number(m.rows) });
         } else if (m.type === "results-shown") {
@@ -614,6 +619,16 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     return show !== undefined;
   }
 
+  /** T2888, for tests: work on the notes of the plot in the open sweep editor of `document`; a report "notes" follows a change. */
+  note(document: vscode.TextDocument, act: NoteAct): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "note", ...act });
+  }
+
+  /** T2888, for tests: pick the output `column` to plot in the open sweep editor of `document`. */
+  plotColumn(document: vscode.TextDocument, column: string): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "pick-column", column });
+  }
+
   /** T1617: a run of the sweep file `uri` has ended: an open editor that shows results reads them again. */
   sweepRan(uri: vscode.Uri): void {
     const show = this.resultShowers.get(uri.toString());
@@ -674,6 +689,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   .plot .frame { fill: none; stroke: var(--vscode-panel-border); }
   .plot .grid { stroke: var(--vscode-panel-border); stroke-opacity: 0.5; }
   .plot path { fill: none; stroke-width: 1.5; }
+${NOTE_STYLE}
   .plot circle { cursor: pointer; }
 ${LINE_COLOURS.map((c, k) => `  .plot .line-${k} path { stroke: ${c}; } .plot .line-${k} circle { fill: ${c}; } .plot-legend .line-${k}::before { color: ${c}; }`).join("\n")}
   .plot-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 0; padding: 0; }

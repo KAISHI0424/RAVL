@@ -265,10 +265,10 @@ export const FILE_LINES = ["blue", "orange", "green", "purple", "red", "yellow"]
 
 /**
  * T2832: the plot as an SVG file that needs no style sheet: `heading`, the
- * lines' names in their colours, and what plotSvg draws, in the theme's
- * `colours` (see pictureFile); "" when there is no point.
+ * lines' names in their colours, and what plotSvg draws with `notes`
+ * (T2888), in the theme's `colours` (see pictureFile); "" when there is no point.
  */
-export function plotFile(lines, xName, yName, heading, colours = {}) {
+export function plotFile(lines, xName, yName, heading, colours = {}, notes = []) {
   const svg = plotSvg(lines, xName, yName);
   if (svg === "") {
     return "";
@@ -289,6 +289,7 @@ export function plotFile(lines, xName, yName, heading, colours = {}) {
       ),
     ],
     colours,
+    notes,
   });
 }
 

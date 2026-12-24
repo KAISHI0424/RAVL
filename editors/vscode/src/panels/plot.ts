@@ -18,6 +18,12 @@ export interface PlotPage {
   readonly style?: string;
 }
 
+/** T2887: the styles of media/plot-notes.js. */
+export const NOTE_STYLE = `  .placing { cursor: crosshair; }
+  svg .note { font-size: 12px; cursor: move; user-select: none; }
+  svg .note.picked { text-decoration: underline; }
+  .note-text { position: absolute; width: 14em; }`;
+
 const STYLE = `
   body { margin: 0; padding: 8px 12px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: 13px; }
   h1 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
@@ -36,10 +42,7 @@ const STYLE = `
   th { font-weight: normal; text-align: left; padding: 0 8px 0 0; color: var(--vscode-descriptionForeground); }
   td { text-align: right; padding: 0 28px 0 0; }
   #plot svg { display: block; }
-  #plot.placing { cursor: crosshair; }
-  svg .note { font-size: 12px; cursor: move; user-select: none; }
-  svg .note.picked { text-decoration: underline; }
-  .note-text { position: absolute; width: 14em; }
+${NOTE_STYLE}
   svg text { fill: currentColor; font-size: 11px; font-family: var(--vscode-font-family); }
   svg .name { font-size: 12px; }
   .grid { stroke: currentColor; stroke-opacity: 0.14; fill: none; }

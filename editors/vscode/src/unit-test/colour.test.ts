@@ -22,6 +22,9 @@ interface Scene {
   stripOfPanel(g: unknown, index: number, panel: number): { surface: number; strip: number } | null;
   stripOutline(g: unknown, index: number, strip: number): number[];
   stripCentre(g: unknown, index: number, strip: number): number[] | null;
+  stripSize(g: unknown, index: number, strip: number): number;
+  zoomedDistance(size: number, distance: number, fovDeg?: number): number;
+  STRIP_SHARE: number;
   easedTargets(from: number[], to: number[], steps?: number): number[][];
   TURN_FRAMES: number;
   inView(
@@ -363,6 +366,26 @@ test("an eased turn of the camera", async () => {
   }
   assert.deepStrictEqual(s.easedTargets(from, to, 1), [to]);
   assert.deepStrictEqual(s.easedTargets(from, to, 0), []);
+});
+
+// T1670: how near a turn to a strip comes.
+test("the distance to see a strip from", async () => {
+  const s = await scene();
+  const square = [0, 1].flatMap((x) => [0, 1].map((y) => [3 * x, 4 * y, 7]));
+  const g = { surfaces: [{ strips: [square, [[0, 0, 0]]] }] };
+  assert.strictEqual(s.stripSize(g, 0, 0), 5, "the diagonal");
+  assert.deepStrictEqual([s.stripSize(g, 0, 1), s.stripSize(g, 0, 2), s.stripSize(g, 1, 0), s.stripSize(null, 0, 0)], [0, 0, 0, 0]); // prettier-ignore
+  for (const fov of [20, 40, 90]) {
+    const height = (d: number) => 2 * d * Math.tan((fov * Math.PI) / 360);
+    const d = s.zoomedDistance(5, 1000, fov);
+    assert.ok(Math.abs(5 / height(d) - s.STRIP_SHARE) < 1e-12, `${fov}: a tenth of the view`);
+    assert.strictEqual(s.zoomedDistance(5, d, fov), d, "there already");
+    assert.strictEqual(s.zoomedDistance(5, 0.9 * d, fov), 0.9 * d, "nearer already: it stays");
+    assert.strictEqual(s.zoomedDistance(5, 1.1 * d, fov), d);
+  }
+  // Never nearer than its size (a view so wide that a tenth of it would be).
+  assert.strictEqual(s.zoomedDistance(5, 1000, 179), 5);
+  assert.strictEqual(s.zoomedDistance(0, 7), 7);
 });
 
 // T1697: the colour scale's titles, and the README names every quantity.

@@ -26,8 +26,8 @@
 //                       T1696: the quantity coloured by)
 //                       {type: "coloured", quantity, min, max, map, panels, range, rangeError}
 //                       {type: "hovered", label}   (T1644, after a "hover" message)
-//                       {type: "strip-shown", surface, strip, found, moved, target}   (T1657, after a "strip"
-//                       message; T1659: once the eased turn ends, with the camera's target)
+//                       {type: "strip-shown", surface, strip, found, moved, target, distance}   (T1657, after a
+//                       "strip" message; T1659: once the eased turn ends, with the camera's target; T1670: and distance)
 //                       {type: "viewed", target}   (T1659, after a "view" message)
 //                       {type: "items", shown, labels, scale, scaleError}   (T2847, the lines of each item shown)
 //                       {type: "survey", text}   (T2855: asks for the flow at these points)
@@ -68,6 +68,7 @@ import {
   legendTitle,
   restoredView,
   stripCentre,
+  stripSize,
   stripOfPanel,
   stripOutline,
   summary,
@@ -78,6 +79,7 @@ import {
   triadAxes,
   VIEWS,
   viewStateOf,
+  zoomedDistance,
   overlaySvg,
   keptSelection,
   SHOW_NOTHING,
@@ -1111,7 +1113,8 @@ function pick(surface, panel) {
 /**
  * T1657: a click on a results row: outline strip `strip` of geometry
  * surface `surface` as the selection, and turn the camera to it when it is
- * out of view.
+ * out of view; T1670: nearer when the strip would be tiny there, also from a
+ * camera farther out than the whole model needs.
  */
 function showStrip(surface, strip) {
   const centre = stripCentre(geometryAnswer, surface, strip);
@@ -1123,6 +1126,7 @@ function showStrip(surface, strip) {
       found: centre !== null,
       moved,
       target: [...view.target],
+      distance: view.distance,
     });
   clearTimeout(turning);
   if (centre === null) {
@@ -1131,16 +1135,20 @@ function showStrip(surface, strip) {
   }
   select({ kind: "strip", index: surface, strip });
   const { w, h } = area();
-  if (inView(centre, view, FOV, w / h, show.perspective)) {
+  const near = zoomedDistance(stripSize(geometryAnswer, surface, strip), view.distance, FOV);
+  const far = near < view.distance && view.distance > (fitDistance ?? view.distance) * (1 + 1e-9);
+  if (inView(centre, view, FOV, w / h, show.perspective) && !far) {
     report(false);
     return;
   }
   // T1659: ease the turn over a few frames (timers, not animation frames,
   // which a hidden panel doesn't get); the report follows the last, and a
   // later pick or a double-click ends the turn without one.
-  const steps = easedTargets(view.target, centre);
+  const steps = easedTargets([...view.target, Math.log(view.distance)], [...centre, Math.log(near)]);
   const next = () => {
-    view.target = steps.shift();
+    const at = steps.shift();
+    view.target = at.slice(0, 3);
+    view.distance = steps.length > 0 ? Math.exp(at[3]) : near;
     render();
     if (steps.length > 0) {
       turning = setTimeout(next, 16);

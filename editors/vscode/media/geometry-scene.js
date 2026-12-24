@@ -710,13 +710,37 @@ export function inView(point, view, fovDeg = 40, aspect = 1, perspective = true)
   return Math.abs(dot(d, up)) <= half && Math.abs(dot(d, right)) <= half * aspect;
 }
 
+/** T1670: the longest side or diagonal of strip `strip` of geometry surface `index`, or 0 when there is no such strip. */
+export function stripSize(geometry, index, strip) {
+  if (stripCentre(geometry, index, strip) === null) {
+    return 0;
+  }
+  const q = geometry.surfaces[index].strips[strip];
+  const pairs = q.flatMap((a, i) => q.slice(i + 1).map((b) => a.map((x, k) => x - b[k])));
+  return Math.max(...pairs.map((d) => Math.hypot(...d)));
+}
+
+/** T1670: how much of the view's height a strip turned to takes at least. */
+export const STRIP_SHARE = 0.1;
+
+/**
+ * T1670: the camera distance to see something `size` long from: `distance`
+ * when it takes STRIP_SHARE of the view's height there, else as near as it
+ * takes for that, but never nearer than `size` itself.
+ */
+export function zoomedDistance(size, distance, fovDeg = 40) {
+  const height = 2 * Math.tan(((fovDeg / 2) * Math.PI) / 180);
+  const near = Math.max(size, size / (STRIP_SHARE * height));
+  return near > 0 && near < distance * (1 - 1e-9) ? near : distance;
+}
+
 /** T1659: how many frames the camera takes to turn to a strip picked in the results. */
 export const TURN_FRAMES = 12;
 
 /**
- * T1659: the camera targets of an eased turn from `from` to `to` over
- * `steps` frames (smoothstep: slow, fast, slow), one per frame; the last
- * is `to` itself. No steps for `steps` below 1.
+ * T1659: the camera targets (or, T1670, any numbers) of an eased turn from
+ * `from` to `to` over `steps` frames (smoothstep: slow, fast, slow), one per
+ * frame; the last is `to` itself. No steps for `steps` below 1.
  */
 export function easedTargets(from, to, steps = TURN_FRAMES) {
   const out = [];
@@ -726,7 +750,7 @@ export function easedTargets(from, to, steps = TURN_FRAMES) {
     } else {
       const t = k / steps;
       const s = t * t * (3 - 2 * t);
-      out.push([0, 1, 2].map((i) => from[i] + (to[i] - from[i]) * s));
+      out.push(from.map((x, i) => x + (to[i] - x) * s));
     }
   }
   return out;

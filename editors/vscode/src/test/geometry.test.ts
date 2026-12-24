@@ -646,6 +646,17 @@ suite("3D geometry panel", () => {
     results.clickRow("Strips: H-stab", 2);
     const again = await turned;
     assert.deepStrictEqual([again.moved, again.target], [false, t.target]);
+    // T1670: from far out, where the strip is in view but tiny, the row brings the camera near.
+    const viewed = next(geometry.onDidView, "the camera far out");
+    geometry.setView({ target: [...t.target], distance: 200, azimuth: 0.6, elevation: 0.5 });
+    await viewed;
+    turned = next(geometry.onDidShowStrip, "the camera near the strip");
+    results.clickRow("Strips: H-stab", 2);
+    const near = await turned;
+    assert.strictEqual(near.moved, true);
+    near.target.forEach((x, i) => assert.ok(Math.abs(x - t.target[i]) < 1e-12));
+    // H-stab's strips are 0.4 long or so: a tenth of the view's height at 40 degrees.
+    assert.ok(near.distance > 0.3 / 0.0728 && near.distance < 0.9 / 0.0728, String(near.distance));
     // T1695: a row of a Delta Cp table picks its strip the same way.
     row = rowReport("Delta Cp: H-stab");
     const dcpShown = next(geometry.onDidShowStrip, "the Delta Cp row's strip");

@@ -87,8 +87,9 @@ export interface StripShownReport {
   readonly found: boolean;
   /** It was out of view and the camera turned to it. */
   readonly moved: boolean;
-  /** T1659: the camera's target once the (eased) turn ended. */
+  /** T1659: the camera's target once the (eased) turn ended; T1670: and its distance from it. */
   readonly target: readonly number[];
+  readonly distance: number;
 }
 
 /** T1659, for tests: a camera orbit ({@link GeometryPanel.setView}). */
@@ -660,6 +661,7 @@ export class GeometryPanel implements vscode.Disposable {
         found: m.found === true,
         moved: m.moved === true,
         target: Array.isArray(m.target) ? m.target.map(Number) : [],
+        distance: Number(m.distance),
       });
     } else if (m.type === "turned") {
       this.turned.fire({

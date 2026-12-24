@@ -47,7 +47,7 @@ import { avlTarget, registerCommands } from "./commands/palette";
 import { terminalEnv, volarProgram } from "./program";
 import { readSettings } from "./settings";
 import { CaseRunner, openForServer } from "./commands/run";
-import { trimOptions } from "./commands/report";
+import { compareOptions } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine, showFile } from "./tree/provider";
 import { HIDDEN, nulRuns } from "./nul-bytes";
@@ -212,7 +212,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       // T1653: a re-run of a case compared with another runs that one too.
       rp.onDidNeedComparison((c) =>
         // T1675: trimmed to the shown run's targets.
-        rp.compareWhen(c.case, r.answer(vscode.Uri.parse(c.uri), c.case, trimOptions(rp.last ?? {}))),
+        rp.compareWhen(c.case, r.answer(vscode.Uri.parse(c.uri), c.case, compareOptions(rp.last ?? {}))),
       ),
       vscode.commands.registerCommand(SHOW_RESULTS_COMMAND, (title: string) => rp.reveal(title)),
       // T1626: a strip node also scrolls the results panel to its row.

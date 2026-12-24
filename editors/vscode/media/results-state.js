@@ -98,6 +98,10 @@ export function restoredChart(state) {
       ...(typeof l.stations?.table === "string" && Number.isInteger(l.stations.column) && l.stations.column > 0
         ? { stations: { table: l.stations.table, column: l.stations.column } }
         : {}),
+      // T2906: the compared run's curve behind it.
+      ...(typeof l.was?.name === "string" && Array.isArray(l.was.points) && l.was.points.every(pair)
+        ? { was: { name: l.was.name, points: l.was.points } }
+        : {}),
     }));
   // T1708: the Delta Cp axis drawn negative up.
   return lines.length === 0 ? null : { table: c.table, lines, ...(c.flip === true ? { flip: true } : {}) };

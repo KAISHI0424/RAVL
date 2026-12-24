@@ -156,6 +156,8 @@ export type ResultsReport =
       readonly row: number | null;
       readonly points: number;
       readonly lines: readonly string[];
+      /** T2906: of each, the compared run whose curve is behind it, or null. */
+      readonly behind: readonly (string | null)[];
     }
   /**
    * T1726: after a click on column `column`'s heading sorted the table
@@ -420,6 +422,7 @@ export class ResultsPanel implements vscode.Disposable {
         topTitle?: string | null;
         points?: number;
         lines?: unknown[] | number;
+        behind?: unknown[];
         text?: string;
         mode?: string;
         items?: unknown[];
@@ -522,6 +525,7 @@ export class ResultsPanel implements vscode.Disposable {
             row: typeof m.row === "number" ? m.row : null,
             points: Number(m.points),
             lines: Array.isArray(m.lines) ? m.lines.map(String) : [],
+            behind: Array.isArray(m.behind) ? m.behind.map((b) => (b === null ? null : String(b))) : [],
           });
         } else if (m.type === "keyed") {
           this.reports.fire({ type: "keyed", title: String(m.title), open: m.open === true });
@@ -1290,12 +1294,13 @@ export class ResultsPanel implements vscode.Disposable {
   svg.chart .frame { fill: none; stroke: var(--vscode-panel-border); }
   svg.chart .zero { stroke: var(--vscode-descriptionForeground); stroke-dasharray: 3 3; }
   svg.chart .line { fill: none; stroke: var(--vscode-charts-blue); stroke-width: 1.5; }
+  svg.chart .was { fill: none; stroke: var(--vscode-charts-blue); stroke-width: 1; stroke-opacity: 0.6; }
   svg.chart .line-0 .dots, svg.chart text.line-0 { fill: var(--vscode-charts-blue); }
-  svg.chart .line-1 .line { stroke: var(--vscode-charts-orange); }
+  svg.chart .line-1 .line, svg.chart .line-1 .was { stroke: var(--vscode-charts-orange); }
   svg.chart .line-1 .dots, svg.chart text.line-1 { fill: var(--vscode-charts-orange); }
-  svg.chart .line-2 .line { stroke: var(--vscode-charts-green); }
+  svg.chart .line-2 .line, svg.chart .line-2 .was { stroke: var(--vscode-charts-green); }
   svg.chart .line-2 .dots, svg.chart text.line-2 { fill: var(--vscode-charts-green); }
-  svg.chart .line-3 .line { stroke: var(--vscode-charts-purple); }
+  svg.chart .line-3 .line, svg.chart .line-3 .was { stroke: var(--vscode-charts-purple); }
   svg.chart .line-3 .dots, svg.chart text.line-3 { fill: var(--vscode-charts-purple); }
 </style>
 </head>

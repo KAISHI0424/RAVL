@@ -127,6 +127,50 @@ test("two strips share the chart's range, each its own colour, with a legend", a
   assert.deepStrictEqual(label(c.addedLine([{ label: "a" }, { label: "b" }], { label: "a", points: [] })), ["b", "a"]);
 });
 
+test("T2906: the compared run's curve is thin behind the strip's own", async () => {
+  const c = (await chart()) as Chart & {
+    linesRange(lines: unknown): unknown;
+    pathOn(points: unknown, r: unknown, size?: unknown, flip?: boolean): string;
+    linesSvg(lines: unknown, title: string, size?: unknown, flip?: boolean): string;
+    chartText(lines: unknown): string;
+    chartFile(lines: unknown, heading: string, title: string): string;
+  };
+  const result = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+  const [one, two] = [0, 11].map((k) => dcpPoints(result.cases[0].surfaces[0].strips[k]) as number[][]);
+  const low = two.map(([x, y]) => [x, y - 9]);
+  const line = { label: "Wing strip 1", points: one, was: { name: "run case 2, trimmed to CL 0.5", points: low } };
+  assert.deepStrictEqual(c.linesRange([line]), c.chartRange([...one, ...low]), "the axes have room for both");
+  const size = { width: 360, height: 160, pad: 30 };
+  for (const flip of [false, true]) {
+    const svg = c.linesSvg([line], "t", undefined, flip);
+    const left = Number(/class="frame" x="(\d+)"/.exec(svg)?.[1]);
+    const on = (p: unknown) => c.pathOn(p, c.linesRange([line]), { ...size, left }, flip);
+    assert.ok(svg.includes(`<g class="line-0"><path class="was" d="${on(low)}"/><path class="line" d="${on(one)}"/>`));
+    assert.strictEqual(svg.match(/<circle /g)?.length, one.length, "its dots are the run's own");
+  }
+  const thin = (y: number) =>
+    `<text class="thin" x="330" y="${y}" text-anchor="end">Thin: run case 2, trimmed to CL 0.5</text>`;
+  assert.ok(c.linesSvg([line], "t").includes(`<g class="legend">${thin(42)}</g>`));
+  // Beside a strip that the other run doesn't have: named once, after the strips.
+  const both = c.linesSvg([{ label: "new", points: two }, line], "t");
+  assert.strictEqual(both.match(/class="was"/g)?.length, 1);
+  assert.ok(both.includes(`>Wing strip 1</text>${thin(66)}</g>`), both);
+
+  // Copied beside the strip's own numbers.
+  const rows = c.chartText([line]).split("\n");
+  assert.strictEqual(rows[0], "x/c\tWing strip 1\tx/c\tWing strip 1 (run case 2, trimmed to CL 0.5)");
+  one.forEach((p, k) => assert.strictEqual(rows[k + 1], [...p, ...low[k]].join("\t")));
+  assert.strictEqual(rows.length, one.length + 2);
+
+  // The saved file draws it thin, in its strip's colour.
+  const file = c.chartFile([line], "h", "t");
+  assert.ok(file.includes('<path class="was" d="M '));
+  assert.ok(
+    file.includes(".was { fill: none; stroke-width: 1; stroke-opacity: 0.6; }\n.line-0 .was { stroke: #1a85ff; }"),
+  );
+  assert.ok(!c.chartFile([{ label: "a", points: one }], "h", "t").includes("was"));
+});
+
 // T1701: the chart's data as text.
 test("the charted strips as tab-separated columns", async () => {
   const c = (await chart()) as Chart & { chartText(lines: unknown): string };

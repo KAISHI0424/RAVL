@@ -540,6 +540,12 @@ test("the Delta Cp chart's state round trip", async () => {
     table: "T",
     lines: [{ label: "WING", points: [[-1, 0]] }],
   });
+  // T2906: the compared run's curve behind it; a broken one is left out.
+  const was = { name: "run case 2", points: [[-1, 0.5]] };
+  assert.deepStrictEqual(back({ was }), { table: "T", lines: [{ ...shear, was }] });
+  for (const broken of [null, { points: was.points }, { name: "x", points: [[1]] }, { name: "x" }]) {
+    assert.deepStrictEqual(back({ was: broken }), { table: "T", lines: [shear] });
+  }
   // Bad lines are dropped; none left, or no table, is no chart.
   const bad = [
     { label: 3, points: [] },

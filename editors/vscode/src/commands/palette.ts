@@ -49,6 +49,7 @@ import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import { progressText, type StatusText } from "../status/text";
 import {
   TRIM_KINDS,
+  compareOptions,
   trimOptions,
   trimTarget,
   highAlphaWarning,
@@ -867,7 +868,7 @@ export function registerCommands(
         other = pick.n;
       }
       // T1675: a trimmed run compares with the other case trimmed alike.
-      const answered = given !== undefined ? Promise.resolve(given) : runner.answer(uri, other, trimOptions(last));
+      const answered = given !== undefined ? Promise.resolve(given) : runner.answer(uri, other, compareOptions(last));
       const done =
         given === undefined
           ? await results.compareWhen(other, answered)

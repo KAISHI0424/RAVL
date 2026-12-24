@@ -75,9 +75,9 @@ export function addedLine(lines, line) {
   return [...kept, line].slice(-MAX_LINES);
 }
 
-/** T1700: the range over every line's points (as `chartRange`). */
+/** T1700: the range over every line's points (as `chartRange`), T2906: and the compared run's. */
 export function linesRange(lines) {
-  return chartRange(lines.flatMap((l) => (Array.isArray(l.points) ? l.points : [])));
+  return chartRange(lines.flatMap((l) => [l.points, l.was?.points].filter(Array.isArray).flat()));
 }
 
 /** T1700: the path of `points` on range `r` (as `chartPath`; T1708: `flip`, negative up). */
@@ -138,6 +138,8 @@ export function chartSvg(points, title, size = CHART) {
  * T1700: the chart of several `lines` ({label, points}, one colour each:
  * classes line-0 to line-3) on one range, with a legend of their labels at
  * the top right when there are two or more; "" when no point is finite.
+ * T2906: a line's `was` ({name, points}: the same strip in the run compared
+ * with) is drawn thin behind it, and the legend names that run.
  */
 export function linesSvg(lines, title, size = CHART, flip = false) {
   const r = linesRange(lines);
@@ -163,16 +165,19 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
           return `<circle cx="${x}" cy="${y}" r="2"><title>${escape(dotTitle(l.label, p, l.axes))}</title></circle>`;
         })
         .join("");
-      return `<g class="line-${k}"><path class="line" d="${pathOn(points, r, size, flip)}"/><g class="dots">${dots}</g></g>`;
+      const was = l.was === undefined ? "" : `<path class="was" d="${pathOn(l.was.points, r, size, flip)}"/>`;
+      return `<g class="line-${k}">${was}<path class="line" d="${pathOn(points, r, size, flip)}"/><g class="dots">${dots}</g></g>`;
     })
     .join("");
+  const names = lines.length < 2 ? [] : lines.map((l, k) => [`line-${k}`, l.label]);
+  const thin = lines.find((l) => l.was !== undefined)?.was.name;
   const legend =
-    lines.length < 2
+    names.length === 0 && thin === undefined
       ? ""
-      : `<g class="legend">${lines
+      : `<g class="legend">${[...names, ...(thin === undefined ? [] : [["thin", `Thin: ${thin}`]])]
           .map(
-            (l, k) =>
-              `<text class="line-${k}" x="${width - pad}" y="${pad + 12 + 12 * k}" text-anchor="end">${escape(l.label)}</text>`,
+            ([name, text], k) =>
+              `<text class="${name}" x="${width - pad}" y="${pad + 12 + 12 * k}" text-anchor="end">${escape(text)}</text>`,
           )
           .join("")}</g>`;
   return (
@@ -197,9 +202,13 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
  * T1701: the charted `lines` as tab-separated text for a spreadsheet: a
  * pair of columns per strip ("x/c" and its label; T2671: with what it is
  * when it isn't Delta Cp), a row per vortex (blank where a strip has
- * fewer), full precision, lines ending in "\n".
+ * fewer), full precision, lines ending in "\n". T2906: the compared run's
+ * pair follows each strip's.
  */
-export function chartText(lines) {
+export function chartText(charted) {
+  const lines = charted.flatMap((l) =>
+    l.was === undefined ? [l] : [l, { ...l, label: `${l.label} (${l.was.name})`, points: l.was.points }],
+  );
   const points = lines.map((l) =>
     (Array.isArray(l.points) ? l.points : []).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])),
   );
@@ -249,6 +258,13 @@ export function chartFile(lines, heading, title, colours = {}, size = CHART, fli
       ...CHART_LINES.map(
         (c, k) => `.line-${k} .line { stroke: ${colour[c]}; } .line-${k} .dots, text.line-${k} { fill: ${colour[c]}; }`,
       ),
+      // T2906: the compared run's curves.
+      ...(lines.some((l) => l.was !== undefined)
+        ? [
+            ".was { fill: none; stroke-width: 1; stroke-opacity: 0.6; }",
+            ...CHART_LINES.map((c, k) => `.line-${k} .was { stroke: ${colour[c]}; }`),
+          ]
+        : []),
     ],
     colours,
   });

@@ -54,6 +54,8 @@ export interface Table {
    * T2671: [2y/Bref, load] of a shear curve's stations), or null for none.
    */
   readonly points?: readonly (readonly (readonly [number, number])[] | null)[];
+  /** T2906: per row, the points of the same row of the run compared with, or null for none. */
+  readonly was?: Table["points"];
   /** T2671: per row, what its chart's line is when it isn't a strip's Delta Cp against x/c. */
   readonly charts?: readonly ChartLine[];
   /** T1726: a click on a column heading sorts the rows by that column's numbers (the All cases table). */
@@ -1316,6 +1318,7 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
       const links = pick(t.links, o);
       const points = pick(t.points, o);
       const charts = pick(t.charts, o);
+      const was = pick(t.was, o);
       return {
         ...t,
         rows: o.map((i) => t.rows[i]),
@@ -1323,6 +1326,7 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
         ...(links === undefined ? {} : { links }),
         ...(points === undefined ? {} : { points }),
         ...(charts === undefined ? {} : { charts }),
+        ...(was === undefined ? {} : { was }),
       };
     }),
   };
@@ -1382,6 +1386,7 @@ export function sameModes(
  * T1621: `now` with each table's differences from the table of the same
  * title in `before`, cells matched by row name (first cell) and column
  * heading; a table, row or column that `before` lacks gets blank ones.
+ * T2906: a row's charted points have those of its row in `before` beside them (`was`).
  * T2895: rows of one name match in order; T2896: a mode's by {@link sameModes}, and its shape's table with it.
  */
 export function withDifferences(now: Results, before: Results, mode: DifferenceMode = "absolute"): Results {
@@ -1408,12 +1413,12 @@ export function withDifferences(now: Results, before: Results, mode: DifferenceM
     const k = shapes.get(t.title);
     const title = shapes.has(t.title) ? (k === undefined ? undefined : modeShapeTitle(k, oldModes[k][0])) : t.title;
     const old = before.tables.find((x) => x.title === title);
-    const rowsOf = new Map<string, (readonly string[])[]>();
-    for (const r of old?.rows ?? []) {
-      rowsOf.set(r[0], [...(rowsOf.get(r[0]) ?? []), r]);
-    }
-    const diffs = t.rows.map((r) => cells(t, r, old, rowsOf.get(r[0])?.shift()));
-    return { ...t, diffs };
+    const rowsOf = new Map<string, number[]>();
+    (old?.rows ?? []).forEach((r, i) => rowsOf.set(r[0], [...(rowsOf.get(r[0]) ?? []), i]));
+    const at = t.rows.map((r) => rowsOf.get(r[0])?.shift() ?? -1);
+    const diffs = t.rows.map((r, i) => cells(t, r, old, old?.rows[at[i]]));
+    const was = t.points === undefined ? {} : { was: at.map((i) => old?.points?.[i] ?? null) };
+    return { ...t, diffs, ...was };
   });
   return { ...now, tables, compared: true };
 }

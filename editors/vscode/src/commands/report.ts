@@ -206,6 +206,14 @@ export function trimOptions(t: number | null | RunOptions): RunOptions {
   };
 }
 
+/**
+ * T2906: the options of a run to compare with run `shown`: its trim and, as
+ * that run has them, the modes and the shear curves.
+ */
+export function compareOptions(shown: RunOptions): RunOptions {
+  return { ...trimOptions(shown), ...(shown.shear === true ? { shear: true } : {}) };
+}
+
 /** T1648: Trim's velocity as typed: a positive finite number, else the message to show. */
 export function velocityTarget(text: string): { velocity: number } | { error: string } {
   const t = text.trim();

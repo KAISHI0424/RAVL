@@ -716,6 +716,7 @@ suite("results panel", () => {
       row: 0,
       points: 8,
       lines: ["Wing strip 1"],
+      behind: [null],
     });
     // T1700: a row of another table adds a second line; Escape clears them.
     charted = next("chart");
@@ -726,6 +727,7 @@ suite("results panel", () => {
       row: 2,
       points: 6,
       lines: ["Wing strip 1", "H-stab strip 3"],
+      behind: [null, null],
     });
     // T1704: a click on a dot of the first line opens its row and picks its strip.
     const dotRow = next("row");
@@ -794,7 +796,7 @@ suite("results panel", () => {
     assert.strictEqual(await vscode.env.clipboard.readText(), svg);
     charted = next("chart");
     results.key("Escape");
-    assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [] });
+    assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [], behind: [] });
     // T2671: the shear curves (bd-shear.json): a row charts its curve, only
     // with curves of its kind, and a dot is a row of the stations' table.
     const shearAnswer = {
@@ -835,6 +837,27 @@ suite("results panel", () => {
     assert.deepStrictEqual(await copiedCurve, { type: "chart-copied", lines: 1, rows: 32 });
     const heads = (await vscode.env.clipboard.readText()).split("\n")[0];
     assert.strictEqual(heads, "2y/Bref\tWING (YDUP): bending Mx/(q Bref Sref)");
+    // T2906: compared with another case, its curve is behind; Clear takes it away.
+    const behind = async () => {
+      const c = next("chart");
+      results.clickRow("Shear and bending", 4);
+      return (await c).behind;
+    };
+    let comparedNow = next("drawn");
+    assert.strictEqual(results.compareWith(2, shearAnswer), true);
+    await comparedNow;
+    assert.deepStrictEqual(await behind(), ["run case 2"]);
+    const copiedBoth = next("chart-copied");
+    results.press("chart-copy");
+    await copiedBoth;
+    assert.strictEqual(
+      (await vscode.env.clipboard.readText()).split("\n")[0],
+      `${heads}\t2y/Bref\tWING (YDUP) (run case 2): bending Mx/(q Bref Sref)`,
+    );
+    comparedNow = next("drawn");
+    assert.strictEqual(results.clearDifferences(), true);
+    await comparedNow;
+    assert.deepStrictEqual(await behind(), [null]);
     const again = next("drawn");
     results.show({ uri, case: 7, answer });
     assert.strictEqual((await again).tables, 9);

@@ -182,7 +182,11 @@ test("menus and when clauses, exact", () => {
     { command: "volar.runAllCases", when: run },
     { command: "volar.runFailedCases", when: run },
     { command: "volar.cancelRuns", when: "volar.runningCases" },
-    { command: "volar.compareCase", when: "activeWebviewPanelId == volar.results" },
+    // T2906: wherever a comparison shows; it says so when there is no run yet.
+    {
+      command: "volar.compareCase",
+      when: "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results || activeWebviewPanelId == volar.trefftz || activeWebviewPanelId == volar.geometry",
+    },
     { command: "volar.allCasesColumns", when: "activeWebviewPanelId == volar.results" },
     { command: "volar.runSweep", when: "editorLangId == volar-sweep" },
     { command: "volar.checkSweep", when: "editorLangId == volar-sweep" },

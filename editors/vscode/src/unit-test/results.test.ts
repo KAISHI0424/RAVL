@@ -65,6 +65,7 @@ import {
   type Results,
   sameModes,
   withDifferenceColumns,
+  type Table as ResultTable,
 } from "../panels/results-tables";
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
@@ -1802,6 +1803,35 @@ test("the shear, bending and torsion tables", () => {
   // Six significant digits, when the setting asks for them.
   const s6 = resultTables(answer, 1, "significant").tables[i];
   assert.deepStrictEqual(s6.rows[8], ["Horizontal tail: torsion", "-8.25109e-7", "0.00000"]);
+});
+
+test("T2906: a charted row has its points in the run compared with", () => {
+  const shear = load("bd-shear") as unknown as { shear: { cases: { surfaces: { name: string }[] }[] } };
+  const now = resultTables({ ...load("bd"), ...shear } as RunAnswer, 1);
+  const before = structuredClone(shear);
+  const surfaces = before.shear.cases[0].surfaces;
+  const gone = surfaces.shift()?.name;
+  surfaces.reverse();
+  for (const f of surfaces as unknown as { stations: { moment: number }[] }[]) {
+    f.stations.forEach((p) => (p.moment *= 2));
+  }
+  const old = resultTables({ ...load("bd"), ...before } as RunAnswer, 2);
+  const table = (r: { tables: readonly ResultTable[] }) => r.tables.find((t) => t.title === SHEAR_TABLE) as ResultTable;
+  const t = table(withDifferences(now, old));
+  assert.strictEqual(t.was?.length, t.rows.length);
+  t.rows.forEach(([name], row) => {
+    const own = t.points?.[row] ?? null;
+    const want = own?.map(([y, v]) => [y, name.endsWith("bending") ? 2 * v : v]);
+    assert.deepStrictEqual(t.was?.[row], name.startsWith(`${gone}:`) ? null : (want ?? null), name);
+  });
+  assert.ok(t.was?.filter((w) => w !== null).length === 9, "three surfaces of four with a span along y");
+  // A run without the curves has none, and only charted tables have the list.
+  assert.deepStrictEqual(new Set(table(withDifferences(now, resultTables(load("bd"), 2))).was), new Set([null]));
+  assert.ok(withDifferences(now, old).tables.every((x) => (x.was === undefined) === (x.points === undefined)));
+  // Sorted with its rows.
+  const o = t.rows.map((_, i) => t.rows.length - 1 - i);
+  const sorted = table(orderedResults(withDifferences(now, old), new Map([[SHEAR_TABLE, o]])));
+  assert.deepStrictEqual(sorted.was, [...(t.was ?? [])].reverse());
 });
 
 // T2671: answers with something missing or not finite.

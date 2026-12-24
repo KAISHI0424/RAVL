@@ -632,7 +632,7 @@
         },
         {
           "command": "volar.compareCase",
-          "when": "activeWebviewPanelId == volar.results"
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results || activeWebviewPanelId == volar.trefftz || activeWebviewPanelId == volar.geometry"
         },
         {
           "command": "volar.allCasesColumns",

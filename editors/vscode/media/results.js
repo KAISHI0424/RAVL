@@ -626,7 +626,7 @@ function onKey(e) {
     chartTable = null;
     removeCharts();
     saveState();
-    vscode.postMessage({ type: "chart", title: null, row: null, points: 0, lines: [] });
+    vscode.postMessage({ type: "chart", title: null, row: null, points: 0, lines: [], behind: [] });
     return;
   }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "f" || e.key === "F")) {
@@ -778,6 +778,8 @@ function showChart(table, t, row) {
     row,
     // T2671: a shear curve's own name, axes and stations.
     ...t.charts?.[row],
+    // T2906: the compared run's curve, thin behind it.
+    ...(t.was?.[row] ? { was: { name: comparedRun(), points: t.was[row] } } : {}),
   });
   renderChart(table, t.columns.length);
   chartTable = t.title;
@@ -788,7 +790,16 @@ function showChart(table, t, row) {
     row,
     points: t.points[row].length,
     lines: chartLines.map((l) => l.label),
+    behind: chartLines.map((l) => l.was?.name ?? null),
   });
+}
+
+/** T2906: the run that the differences are from: "run case 2", "the pinned run", "the previous run". */
+function comparedRun() {
+  if (typeof shown.comparedWith === "number") {
+    return `run case ${shown.comparedWith}${typeof shown.comparedAs === "string" ? `, ${shown.comparedAs}` : ""}`;
+  }
+  return shown.pinned === true ? "the pinned run" : "the previous run";
 }
 
 /** T1699, T1700: draw `chartLines` in the chart row of `table` (made if missing, spanning `columns`). */

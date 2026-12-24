@@ -453,7 +453,9 @@ or a file with x y z on each line (`volar survey` takes the same).
   difference from it. A line under the heading says while the other case is
   being solved, or why it gave nothing to compare with; Clear differences
   removes both. A mode compares with the same mode, wherever it stands in the
-  table, and one whose name changed says which it was.
+  table, and one whose name changed says which it was. The charts under the
+  tables and the Trefftz plane plot draw the other case's curve thin behind
+  the run's own, and the 3D view's **Change** button colours by the difference.
 
 **Run All Cases:**
 

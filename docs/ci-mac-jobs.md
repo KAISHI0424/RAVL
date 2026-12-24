@@ -49,6 +49,11 @@ jobs are short (1 to 9 minutes in the middle case), the test job takes about
 The Mac test job is in none of these: it is the job that finds Mac faults in
 the numbers, so it should always have to pass.
 
+GitHub re-runs a job only once every job of its run has ended. The coverage
+report, which is no gate, takes about two hours, so since December 24 it is a
+workflow of its own (`coverage.yml`) and a dropped Mac test no longer waits
+for it.
+
 ## How it was counted
 
 For each of the five workflows, the runs and then their jobs, with every

@@ -227,6 +227,27 @@ to a line; the CSV can be read again this way. The velocity is that of the air
 in axes that do not turn with the aircraft, as in AVL: the survey of a rolling
 or pitching run case leaves out the rotation itself.
 
+## Pressures on the real surface
+
+`volar pressures` prints the pressure coefficient on the lower and the upper
+surface at every vortex element: half the element's load on either side, and
+the pressure from the airfoil's thickness. The points lie on the real airfoil,
+with its camber, thickness, twist and dihedral:
+
+```console
+$ volar pressures vanilla.avl --alpha 5 -o cp.csv
+$ volar pressures vanilla.avl --alpha 5 --format avl -o cpoml.dat
+```
+
+The CSV's rows go with those of `volar loads` (the same surface, strip and
+vortex numbers). The second command writes the file of AVL's `CPOM`, digit for
+digit. Take care with its last two columns: AVL 3.52 has them swapped, so
+that the upper surface of a lifting wing gets the higher pressure. The CSV has
+them the right way round.
+
+The thickness part is AVL's own estimate: a two-dimensional solution in each
+strip, at zero incidence and without compressibility.
+
 ## Where the time goes
 
 `--timing` prints how long each stage of each run case took on stderr

@@ -94,6 +94,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         "loads"
     } else if listings.survey.is_some() {
         "survey"
+    } else if listings.pressures.is_some() {
+        "pressures"
     } else if listings.grid.is_some() {
         "grid"
     } else if listings.as_run {
@@ -608,6 +610,9 @@ pub struct Listings {
     /// `volar survey` (T2792): instead of FT, the velocities at these
     /// points, as CSV when the flag is set.
     pub survey: Option<(Vec<volar_geom::Vec3>, bool)>,
+    /// `volar pressures` (T2799): instead of FT, the pressures on the
+    /// outer surfaces in this format.
+    pub pressures: Option<volar_cli::cli::PressureFormat>,
     /// `volar shear --torsion` (T2668): each station's torsional moment
     /// about this fraction of the chord (`--at`).
     pub torsion: Option<f64>,
@@ -993,6 +998,8 @@ impl Model<'_> {
             "volar loads"
         } else if self.listings.survey.is_some() {
             "volar survey"
+        } else if self.listings.pressures.is_some() {
+            "volar pressures"
         } else if self.listings.grid.is_some() {
             "volar grid"
         } else if self.listings.as_run {
@@ -2124,6 +2131,28 @@ impl Model<'_> {
         })
     }
 
+    /// `volar pressures` (T2799): the outer surfaces with the pressures of
+    /// the loads `dcp`.
+    fn pressures_text(
+        &self,
+        dcp: &[f64],
+        format: volar_cli::cli::PressureFormat,
+    ) -> Result<String, Stop> {
+        let surfaces = volar_aero::oml::oml_surfaces(self.mesh, dcp).map_err(|_| {
+            let part = self.mesh.surfaces.iter().filter(|s| !s.full_airfoil_range);
+            let names: Vec<&str> = part.map(|s| s.name.trim()).collect();
+            Stop::Error(format!(
+                "{} has no surface pressures: only a part of the airfoils' x range is used on {}",
+                self.name,
+                names.join(", ")
+            ))
+        })?;
+        Ok(match format {
+            volar_cli::cli::PressureFormat::Avl => volar_aero::oml::oml_text(&surfaces),
+            volar_cli::cli::PressureFormat::Csv => volar_aero::oml::oml_csv(&surfaces),
+        })
+    }
+
     /// `volar loads --json` (T1210): the loads CSV `csv` of run case `case`
     /// as one JSON object: the file, run file, case and `q`, then one
     /// object per load in the CSV's order (`kind`, `surface_or_body`,
@@ -2659,6 +2688,9 @@ impl Model<'_> {
         }
         if let Some((points, csv)) = &self.listings.survey {
             return self.survey_text(case, &point, points, *csv);
+        }
+        if let Some(format) = self.listings.pressures {
+            return self.pressures_text(&solution.dcp, format);
         }
         let axes = AxisOptions::default();
         let control_names = file.control_names();

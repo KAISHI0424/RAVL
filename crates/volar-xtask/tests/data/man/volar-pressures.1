@@ -1,0 +1,71 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH volar-pressures 1  "volar-pressures 0.0.1" 
+.SH NAME
+volar\-pressures \- Print the pressure coefficients on the wing\*(Aqs real upper and lower surfaces for a run case\*(Aqs solved (or trimmed) state, as AVL\*(Aqs CPOM finds them: each vortex element\*(Aqs load, half on either side, and the pressure from the airfoil\*(Aqs thickness
+.SH SYNOPSIS
+\fBvolar pressures\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-format\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Print the pressure coefficients on the wing\*(Aqs real upper and lower surfaces for a run case\*(Aqs solved (or trimmed) state, as AVL\*(Aqs CPOM finds them: each vortex element\*(Aqs load, half on either side, and the pressure from the airfoil\*(Aqs thickness
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N>\fR [default: 1]
+The run case, from 1
+.TP
+\fB\-\-run\fR \fI<FILE>\fR
+Read the run cases from this .run file instead of the one beside the .avl file
+.TP
+\fB\-\-mass\fR \fI<FILE>\fR
+Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file
+.TP
+\fB\-\-alpha\fR \fI<DEG>\fR
+Set alpha directly to this angle (degrees)
+.TP
+\fB\-\-beta\fR \fI<DEG>\fR
+Set beta directly to this angle (degrees)
+.TP
+\fB\-\-mach\fR \fI<M>\fR
+Use this Mach number instead of the run case\*(Aqs
+.TP
+\fB\-\-control\fR \fI<NAME=DEG>\fR
+Set a control\*(Aqs deflection directly (degrees); may be given once per control
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL)
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR [default: csv]
+What to print: one CSV row per vortex element, or AVL\*(Aqs cpoml.dat (the surfaces\*(Aq grids, then the elements\*(Aq centres and pressures, the lower and upper pressures swapped as AVL 3.52 has them)
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+csv
+.IP \(bu 2
+avl
+.RE
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write the pressures to this file instead of stdout; an existing file is refused unless \-\-force
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file (with the .run file beside it)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

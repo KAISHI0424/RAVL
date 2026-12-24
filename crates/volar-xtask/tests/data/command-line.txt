@@ -13,6 +13,7 @@ shear --case --run --mass --alpha --beta --mach --control --design --mrf --polar
 run --avl --json --polars --karman-tsien --wave-drag --kappa --design -o --output --force -q --quiet
 loads --case --run --mass --alpha --beta --mach --control --q --polars --karman-tsien --wave-drag --kappa --design --json --resultant --couples --per-strip --at -o --output --force -q --quiet
 survey --case --points --line --grid --run --mass --alpha --beta --mach --control --design --csv -o --output --force -q --quiet
+pressures --case --run --mass --alpha --beta --mach --control --design --format -o --output --force -q --quiet
 grid --case --run --mass --design --vary --states --fast --polars --karman-tsien --wave-drag --kappa --critical-mach --derivatives --printed-moments --json --timing -o --output --parquet --force -q --quiet
 response --case --control --gust --step --doublet --time --dt --degrees --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --kappa --json -q --quiet -o --output --force
 locus --case --speed --level --mass --approximate --rate-terms --lag --lag-pairs --polars --karman-tsien --wave-drag --kappa --json -q --quiet -o --output --force

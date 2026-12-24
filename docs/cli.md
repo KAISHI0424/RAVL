@@ -24,6 +24,7 @@ Usage: `volar <COMMAND>`
 | [`volar run`](#volar-run) | Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `volar solve --case all --run FILE` does (cases whose trim fails are named on stderr) |
 | [`volar loads`](#volar-loads) | Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case's solved (or trimmed) state as CSV, for a structural model (see docs/loads.md) |
 | [`volar survey`](#volar-survey) | Print the flow's velocity at points off the configuration for a run case's solved (or trimmed) state, as AVL's OB menu lists its off-body flow survey: the velocity over the freestream speed, its size, the Mach number, the flow angles and the pressure coefficient |
+| [`volar pressures`](#volar-pressures) | Print the pressure coefficients on the wing's real upper and lower surfaces for a run case's solved (or trimmed) state, as AVL's CPOM finds them: each vortex element's load, half on either side, and the pressure from the airfoil's thickness |
 | [`volar grid`](#volar-grid) | Solve a full-factorial grid of states about a run case's state (a VOLAR addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values |
 | [`volar response`](#volar-response) | Print the time history of a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
 | [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
@@ -36,7 +37,7 @@ Usage: `volar <COMMAND>`
 
 ## Warnings and `-q`
 
-These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar survey`, `volar grid`, `volar response`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
+These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar survey`, `volar pressures`, `volar grid`, `volar response`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
 
 ## `volar check`
 
@@ -450,6 +451,31 @@ Usage: `volar survey [OPTIONS] <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--csv` |  |  | Print the points as CSV with every digit instead of AVL's listing |
 | `-o`, `--output` | `<FILE>` |  | Write the listing (or CSV) to this file instead of stdout; an existing file is refused unless --force |
+| `--force` |  |  | Replace an existing --output file |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+
+## `volar pressures`
+
+Print the pressure coefficients on the wing's real upper and lower surfaces for a run case's solved (or trimmed) state, as AVL's CPOM finds them: each vortex element's load, half on either side, and the pressure from the airfoil's thickness
+
+Usage: `volar pressures [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file (with the .run file beside it) |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--case` | `<N>` | `1` | The run case, from 1 |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
+| `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
+| `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
+| `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
+| `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
+| `--format` | `csv, avl` | `csv` | What to print: one CSV row per vortex element, or AVL's cpoml.dat (the surfaces' grids, then the elements' centres and pressures, the lower and upper pressures swapped as AVL 3.52 has them) |
+| `-o`, `--output` | `<FILE>` |  | Write the pressures to this file instead of stdout; an existing file is refused unless --force |
 | `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 

@@ -127,6 +127,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar survey vanilla.avl` | No points are given | 2 |
 | `volar survey vanilla.avl --line=-1,0,1:4,0,1:1` | A line has at least two points | 2 |
 | `volar survey design.avl --line=0,0,1:1,0,1:2 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar pressures vanilla.avl` | Prints the pressures on vanilla's surfaces | 0 |
+| `volar pressures vanilla.avl --case 9` | vanilla.run has no run case 9 | 1 |
+| `volar pressures vanilla.avl --format dat` | No such format | 2 |
+| `volar pressures design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar run polar.run --design twist=1` | polar.avl has no design variables | 1 |
 | `volar run design.run --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar solve polar.avl --design twist=1` | polar.avl has no design variables | 1 |
@@ -217,6 +221,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar shear vanilla.avl -q` | Prints the shear and bending moments without the files' warnings | 0 |
 | `volar run vanilla.run -q` | Runs every case without the files' warnings | 0 |
 | `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 -q` | Prints the flow survey without the files' warnings | 0 |
+| `volar pressures vanilla.avl -q` | Prints the pressures without the files' warnings | 0 |
 | `volar grid vanilla.avl --vary alpha=0:2:2 -q` | Solves the grid without the files' warnings | 0 |
 | `volar response vanilla.avl --control elevator --step 1 -q` | Prints the time response without the files' warnings | 0 |
 | `volar locus vanilla.avl --speed 10:20:5 -q` | Prints the root locus without the files' warnings | 0 |

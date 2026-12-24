@@ -187,6 +187,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads_couples: false,
                 loads_per_strip: None,
                 survey: None,
+                pressures: None,
                 torsion: None,
                 timing,
                 check_solve: false,
@@ -570,6 +571,41 @@ fn run(cli: Cli) -> ExitCode {
                 },
             )
         }
+        Command::Pressures {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            alpha,
+            beta,
+            mach,
+            controls,
+            designs,
+            format,
+            output,
+            force,
+            quiet,
+        } => solve::run(
+            &file,
+            volar_cli::cli::CaseArg::One(case),
+            &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
+                designs,
+                ..solve::Overrides::default()
+            },
+            solve::Listings {
+                output,
+                force,
+                pressures: Some(format),
+                run,
+                quiet,
+                ..solve::Listings::default()
+            },
+        ),
         Command::Grid {
             // T1671: read through volar_cli::mass_file.
             mass: _,

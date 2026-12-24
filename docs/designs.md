@@ -21,6 +21,7 @@ These subcommands take `--design`:
 - `volar run`
 - `volar loads`
 - `volar survey`
+- `volar pressures`
 - `volar grid`
 - `volar polars`
 - `volar stall`

@@ -158,7 +158,10 @@ prints them (`volar_dyn::listing::sys_text`; `SC` with `--approximate`), and
 `--json` then holds them at full precision (`matrices`), as the Python
 module's `volar.modes(path, case, matrices=True)` does (T2768). The test
 `crates/volar-cli/tests/modes_system.rs` compares nine run cases' files with
-AVL's own.
+AVL's own. `--case N` still trims the cases before it first: with a body, AVL's
+session keeps the first case's body setup, so case 7 of bd2 (whose CG moves
+from case to case) has another system on its own; the same test compares all
+seven with a recorded MODE session (T2773).
 
 ## Example
 

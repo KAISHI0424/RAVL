@@ -376,3 +376,32 @@ fn refusals() {
     assert!(!frames.exists());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// T2773: bd2's seven cases move the CG, and AVL keeps the first case's body
+/// setup: the program's systems of all of them, and of case 7 alone, are
+/// those of the recorded MODE session (tests/data/modes/bd2-s).
+#[test]
+fn cases_with_a_body_follow_avls_session() {
+    let dir = temp("bodies");
+    let log = std::fs::read_to_string(workspace_root().join("tests/data/modes/bd2-s.log")).unwrap();
+    // The 14 lines of AVL's blocks: `S` then `SC`, case by case.
+    let lines: Vec<&str> = log.split_inclusive('\n').collect();
+    let blocks: Vec<String> = (1..lines.len())
+        .filter(|&i| lines[i].starts_with("      u         w "))
+        .map(|i| lines[i - 1..i + 13].concat())
+        .collect();
+    assert_eq!(blocks.len(), 14);
+    for (options, first) in [(&[][..], 0), (&["--approximate"], 1)] {
+        let (all, _) = system(&dir, "bd2.avl", options);
+        let ours: Vec<&str> = all.split_inclusive('\n').collect();
+        assert_eq!(ours.len(), 7 * 15);
+        for (k, block) in ours.chunks(15).enumerate() {
+            let at = format!("bd2 {options:?} case {}", k + 1);
+            assert_eq!(block[0], format!(" Run case  {}...\n", k + 1));
+            compare(&blocks[2 * k + first], &block[1..].concat(), &at);
+        }
+        let (seventh, _) = system(&dir, "bd2.avl", &[options, &["--case", "7"]].concat());
+        assert_eq!(seventh, ours[6 * 15 + 1..].concat());
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

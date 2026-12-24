@@ -32,7 +32,7 @@ fn ticked(cell: &str) -> Vec<&str> {
 
 #[test]
 fn limits_page_lists_every_limit() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/avl-limits.md")).unwrap();
+    let page = volar_testdata::doc_text("docs/avl-limits.md");
     let mut source = BTreeMap::new();
     constants(
         "crates/volar-geom/src/input.rs",

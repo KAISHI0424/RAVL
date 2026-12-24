@@ -382,9 +382,7 @@ fn every_key_has_a_meaning() {
 /// editor's hover.
 #[test]
 fn sweep_doc_names_key_meaning() {
-    let doc = std::fs::read_to_string(volar_testdata::workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let doc = volar_testdata::doc_text("docs/sweep.md");
     let start = doc.find("## Model paths").unwrap();
     let section = &doc[start..start + doc[start..].find("\n## Derived").unwrap()];
     let text = section.split_whitespace().collect::<Vec<_>>().join(" ");

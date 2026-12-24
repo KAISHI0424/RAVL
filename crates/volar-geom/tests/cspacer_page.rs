@@ -47,11 +47,7 @@ fn cspacer_follows_the_page_rule() {
     ] {
         assert!(block.contains(words), "{words}\n{block}");
     }
-    let page = std::fs::read_to_string(
-        volar_testdata::workspace_root().join("docs/theory/vortex-spacing.md"),
-    )
-    .unwrap()
-    .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/theory/vortex-spacing.md");
     assert!(
         page.contains("the first edge is set to 0 and edge `NVC + 1` (the trailing edge) to 1")
     );

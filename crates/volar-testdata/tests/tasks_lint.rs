@@ -1,13 +1,10 @@
 //! T722: `TASKS.md` passes the task-row lint (`volar_testdata::tasks_lint`).
 
 use volar_testdata::tasks_lint::lint_tasks;
-use volar_testdata::workspace_root;
 
 #[test]
 fn tasks_md_is_well_formed() {
-    let md = std::fs::read_to_string(workspace_root().join("TASKS.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let md = volar_testdata::doc_text("TASKS.md");
     let errors = lint_tasks(&md);
     assert!(errors.is_empty(), "TASKS.md:\n{}", errors.join("\n"));
     // The lint saw the whole list.

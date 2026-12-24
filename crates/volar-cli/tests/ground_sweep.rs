@@ -17,7 +17,7 @@ fn volar(dir: &Path, args: &[&str]) -> Output {
 
 /// The page's TOML block.
 fn sweep_file() -> String {
-    let page = std::fs::read_to_string(workspace_root().join("docs/ground-effect.md")).unwrap();
+    let page = volar_testdata::doc_text("docs/ground-effect.md");
     let page = page.replace("\r\n", "\n");
     let blocks: Vec<&str> = page.split("```toml\n").skip(1).collect();
     assert_eq!(blocks.len(), 1);

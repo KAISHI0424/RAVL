@@ -1343,9 +1343,7 @@ fn failed_parameters_prints_the_tables() {
 /// solves rows equal to rows 2 and 5 of a fresh sweep byte for byte.
 #[test]
 fn the_failed_parameters_example_runs() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     let at = page
         .find("volar sweep sweep.toml --failed-parameters out.csv")
         .expect("the example");

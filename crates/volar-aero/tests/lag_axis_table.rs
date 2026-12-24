@@ -47,9 +47,7 @@ fn rows() -> Vec<(&'static str, f64, [f64; 4])> {
 #[test]
 fn the_table_is_pinned_and_on_the_page() {
     let rows = rows();
-    let page = std::fs::read_to_string(volar_testdata::workspace_root().join("docs/dynamics.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/dynamics.md");
     assert_eq!(rows.len(), PINNED.len());
     for ((name, deg, v), (pn, pd, pv)) in rows.iter().zip(PINNED) {
         assert_eq!((*name, *deg), (pn, pd));

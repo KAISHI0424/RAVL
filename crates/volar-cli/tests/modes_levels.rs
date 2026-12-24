@@ -387,9 +387,7 @@ fn json_names_the_levels() {
 /// words and the count of numbers are exact.
 #[test]
 fn the_docs_example_is_the_output() {
-    let page = std::fs::read_to_string(volar_testdata::workspace_root().join("docs/dynamics.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/dynamics.md");
     let at = page
         .find("```text\n   MIL-F-8785C levels")
         .expect("the example")

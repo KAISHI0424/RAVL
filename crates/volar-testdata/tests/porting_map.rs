@@ -169,9 +169,7 @@ fn rows_in(map: &str) -> Vec<Row> {
 }
 
 fn rows() -> Vec<Row> {
-    let map = fs::read_to_string(workspace_root().join("docs/porting-map.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let map = volar_testdata::doc_text("docs/porting-map.md");
     rows_in(&map)
 }
 
@@ -330,9 +328,7 @@ mod mutated_map {
     use std::sync::Mutex;
 
     fn map_text() -> String {
-        fs::read_to_string(workspace_root().join("docs/porting-map.md"))
-            .unwrap()
-            .replace("\r\n", "\n")
+        volar_testdata::doc_text("docs/porting-map.md")
     }
 
     /// Source files by path, read once.

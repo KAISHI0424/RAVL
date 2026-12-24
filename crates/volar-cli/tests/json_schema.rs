@@ -4376,9 +4376,7 @@ fn check_sweep_output() {
 /// `volar.modes`, which returns the same case objects.
 #[test]
 fn cli_json_modes_section_names_python() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-json.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/cli-json.md");
     let start = page.find("## `volar modes --json").expect("modes section");
     let rest = &page[start + 3..];
     let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];

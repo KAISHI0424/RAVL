@@ -12,12 +12,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use assert_cmd::Command;
-use volar_testdata::{runs_dir, workspace_root};
+use volar_testdata::runs_dir;
 
 fn page() -> String {
-    std::fs::read_to_string(workspace_root().join("docs/stl-export.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
+    volar_testdata::doc_text("docs/stl-export.md")
 }
 
 fn help() -> String {

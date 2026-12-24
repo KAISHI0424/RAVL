@@ -415,7 +415,7 @@ fn a_state_without_a_solution_keeps_its_row() {
 #[test]
 fn the_page_shows_the_commands_output() {
     let dir = scratch("page");
-    let page = std::fs::read_to_string(workspace_root().join("docs/decambering.md")).unwrap();
+    let page = volar_testdata::doc_text("docs/decambering.md");
     let page = page.replace("\r\n", "\n");
     assert!(page.contains("`volar stall test.avl --alpha 0:20:5`"));
     let (code, csv, err) = run(&dir, &["test.avl", "--alpha", "0:20:5"]);

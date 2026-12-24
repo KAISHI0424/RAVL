@@ -8,12 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use assert_cmd::Command;
-use volar_testdata::{runs_dir, workspace_root};
+use volar_testdata::runs_dir;
 
 fn page() -> String {
-    std::fs::read_to_string(workspace_root().join("docs/cli-exit-codes.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
+    volar_testdata::doc_text("docs/cli-exit-codes.md")
 }
 
 /// (command line, code) of each row of the "Every case" table.

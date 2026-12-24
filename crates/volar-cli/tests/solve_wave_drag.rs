@@ -158,9 +158,7 @@ fn recipe_numbers() {
             "{text}"
         );
     }
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
     assert!(page.contains("CDvis goes from 0.01469 to 0.04423"));
     assert!(page.contains("elevator from 11.469 to 11.815 degrees"));
     // T1423: the JSON's cdw, the wave drag's part of that CDvis.

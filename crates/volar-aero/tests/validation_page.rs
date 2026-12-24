@@ -15,9 +15,7 @@ fn the_page_equals_a_fresh_run() {
     if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
         std::fs::write(&path, &text).unwrap();
     }
-    let want = std::fs::read_to_string(&path)
-        .unwrap()
-        .replace("\r\n", "\n");
+    let want = volar_testdata::doc_text("docs/theory/validation.md");
     assert_eq!(text, want);
 }
 

@@ -24,9 +24,7 @@ fn root() -> PathBuf {
 }
 
 fn page() -> String {
-    std::fs::read_to_string(root().join("docs/cli.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
+    volar_testdata::doc_text("docs/cli.md")
 }
 
 #[test]

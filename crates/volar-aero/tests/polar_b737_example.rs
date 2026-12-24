@@ -22,7 +22,6 @@ use volar_dyn::sysmat::{ip, sysmat};
 use volar_geom::Vec3;
 use volar_io::case::RunFile;
 use volar_io::polar::read_polar_csv;
-use volar_testdata::workspace_root;
 
 /// One NACA-like section polar: Reynolds numbers 1e6, 1e7 and 1e8 at
 /// Mach 0 and 0.8 (lower drag at higher Reynolds number, more at Mach
@@ -236,7 +235,7 @@ fn b737_trim_and_modes_with_polars() {
         );
     }
     // The doc's table.
-    let doc = std::fs::read_to_string(workspace_root().join("docs/polars.md")).unwrap();
+    let doc = volar_testdata::doc_text("docs/polars.md");
     let doc = doc.replace("\r\n", "\n");
     for k in 0..9 {
         let line = doc
@@ -329,7 +328,7 @@ fn b737_sweep_theory() {
             b[k] - a[k]
         );
     }
-    let doc = std::fs::read_to_string(workspace_root().join("docs/polars.md")).unwrap();
+    let doc = volar_testdata::doc_text("docs/polars.md");
     let doc = doc.replace("\r\n", "\n");
     for k in 0..4 {
         let line = doc
@@ -435,7 +434,7 @@ fn b737_swept_trim() {
             b[k] - a[k]
         );
     }
-    let doc = std::fs::read_to_string(workspace_root().join("docs/polars.md")).unwrap();
+    let doc = volar_testdata::doc_text("docs/polars.md");
     let doc = doc.replace("\r\n", "\n");
     for k in 0..labels.len() {
         let line = doc

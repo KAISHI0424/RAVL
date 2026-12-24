@@ -31,11 +31,7 @@ fn span_efficiency_formula_holds_for_every_ft_output() {
         block.starts_with("AR = b^2 / S\ne  = CL^2 / (pi AR CDi)"),
         "{block}"
     );
-    let page = std::fs::read_to_string(
-        volar_testdata::workspace_root().join("docs/theory/input-files-and-units.md"),
-    )
-    .unwrap()
-    .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/theory/input-files-and-units.md");
     assert!(
         page.contains("e = (CLff^2 + CYff^2) / (pi AR CDff), with AR = Bref^2 / Sref"),
         "the note on AVL's form"
@@ -122,11 +118,7 @@ fn induced_drag_formula_holds_for_every_ft_output() {
         .find(|b| b.contains("CDi = CL² / (π AR e)"))
         .expect("the induced-drag block");
     assert!(block.contains("AR = b² / S"), "{block}");
-    let page = std::fs::read_to_string(
-        volar_testdata::workspace_root().join("docs/theory/induced-drag.md"),
-    )
-    .unwrap()
-    .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/theory/induced-drag.md");
     assert!(page.contains("CDff = (CLff² + CYff²) / (π AR e), with AR = Bref² / Sref"));
     let mut checked = 0;
     for (path, [s, b, cl, cd, cy, e]) in trefftz_rows() {

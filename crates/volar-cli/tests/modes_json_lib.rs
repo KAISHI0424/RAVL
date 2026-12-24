@@ -94,9 +94,7 @@ fn cases_out_of_range_are_refused() {
 /// function, each of which exists.
 #[test]
 fn the_dynamics_page_names_them() {
-    let page = std::fs::read_to_string(volar_testdata::workspace_root().join("docs/dynamics.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/dynamics.md");
     let lib = std::fs::read_to_string(
         volar_testdata::workspace_root().join("crates/volar-cli/src/modes_json.rs"),
     )

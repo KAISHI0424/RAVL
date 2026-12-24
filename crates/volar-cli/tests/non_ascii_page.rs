@@ -11,9 +11,7 @@ use volar_io::Warning;
 use volar_testdata::workspace_root;
 
 fn page() -> String {
-    std::fs::read_to_string(workspace_root().join("docs/non-ascii.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
+    volar_testdata::doc_text("docs/non-ascii.md")
 }
 
 fn quirks() -> PathBuf {

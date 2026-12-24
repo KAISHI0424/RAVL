@@ -187,9 +187,7 @@ fn a_fuselage_and_a_tail_above_the_ground_match_avl() {
 
 /// The rows of the table of docs/ground-effect.md with this header.
 fn doc_table(head: &str) -> Vec<Vec<String>> {
-    let text = std::fs::read_to_string(workspace_root().join("docs/ground-effect.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let text = volar_testdata::doc_text("docs/ground-effect.md");
     let at = text.find(head).expect("the table");
     text[at..]
         .lines()
@@ -204,9 +202,7 @@ fn doc_table(head: &str) -> Vec<Vec<String>> {
 
 /// (Zsym, CL ratio, CDind ratio) rows of docs/ground-effect.md's table.
 fn doc_rows() -> Vec<[f64; 3]> {
-    let text = std::fs::read_to_string(workspace_root().join("docs/ground-effect.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let text = volar_testdata::doc_text("docs/ground-effect.md");
     let head = "| Zsym | height / span | CLtot | CDind | CL / CL free | CDind / CDind free |";
     let at = text.find(head).expect("the table");
     text[at..]

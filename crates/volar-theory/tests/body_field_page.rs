@@ -7,7 +7,6 @@ use std::fs;
 
 use volar_geom::mesh::Mesh;
 use volar_io::avl::parse_avl;
-use volar_testdata::workspace_root;
 use volar_theory::body_field::{
     BodyDerivs, BodyGround, BodyRates, BoundLegSplit, ImageHeight, ImageLift, LiftChange,
     SurfaceGap, body_derivatives, body_ground, body_image_wing, body_mach_derivatives, body_rates,
@@ -144,9 +143,7 @@ fn compute(key: &str, f: &Fresh) -> f64 {
 
 /// `(key, printed value)` from the page's table.
 fn table() -> Vec<(String, String)> {
-    let page = fs::read_to_string(workspace_root().join("docs/theory/body-field.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/theory/body-field.md");
     page.lines()
         .filter_map(|l| {
             let cells: Vec<&str> = l.split('|').map(str::trim).collect();

@@ -53,9 +53,7 @@ fn every_row_names_its_routine_on_its_line() {
     let mut files = HashMap::new();
     fortran_files(&avl.join("src"), &mut files);
     fortran_files(&avl, &mut files);
-    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let map = volar_testdata::doc_text("docs/porting-map.md");
     let mut file = String::new();
     let (mut checked, mut wrong) = (0, Vec::new());
     for l in map.lines() {
@@ -122,9 +120,7 @@ fn every_declared_routine_has_a_row() {
     let mut files = HashMap::new();
     fortran_files(&avl.join("src"), &mut files);
     fortran_files(&avl, &mut files);
-    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let map = volar_testdata::doc_text("docs/porting-map.md");
     let mut rows: HashMap<String, Vec<String>> = HashMap::new();
     let mut file = String::new();
     for l in map.lines() {
@@ -262,9 +258,7 @@ fn the_eispack_table_is_what_rg_reaches() {
         i += 1;
     }
     reached.sort();
-    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let map = volar_testdata::doc_text("docs/porting-map.md");
     let table = &map[map.find("### `eispack.f`").unwrap()..];
     let mut rows: Vec<String> = table
         .lines()
@@ -321,9 +315,7 @@ fn every_port_is_named_by_a_test() {
             tests.push_str(&text[k..]);
         }
     }
-    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let map = volar_testdata::doc_text("docs/porting-map.md");
     let mut file = String::new();
     let (mut rows, mut untested) = (0, Vec::new());
     for l in map.lines() {
@@ -382,9 +374,7 @@ fn every_port_is_named_by_a_test() {
 #[test]
 fn replace_items_exist_and_skips_give_reasons() {
     let root = workspace_root();
-    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let map = volar_testdata::doc_text("docs/porting-map.md");
     let mut file = String::new();
     let (mut items, mut skips, mut wrong) = (0, 0, Vec::new());
     for l in map.lines() {
@@ -464,9 +454,7 @@ fn unbuilt_rows_name_their_routine_on_their_line() {
     let mut files = HashMap::new();
     fortran_files(&avl.join("src"), &mut files);
     fortran_files(&avl, &mut files);
-    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let map = volar_testdata::doc_text("docs/porting-map.md");
     let start = map.find("## AVL source files not built into AVL").unwrap();
     let end = start + map[start..].find("## EISPACK").unwrap();
     let (mut checked, mut wrong) = (0, Vec::new());
@@ -510,9 +498,7 @@ fn unbuilt_files_are_complete_and_every_src_file_is_listed() {
     let mut files = HashMap::new();
     fortran_files(&avl.join("src"), &mut files);
     fortran_files(&avl, &mut files);
-    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let map = volar_testdata::doc_text("docs/porting-map.md");
     let start = map.find("## AVL source files not built into AVL").unwrap();
     let end = start + map[start..].find("## EISPACK").unwrap();
     let mut rows: HashMap<String, Vec<String>> = HashMap::new();
@@ -588,10 +574,8 @@ fn unbuilt_files_are_complete_and_every_src_file_is_listed() {
 /// file, in page order) are what the rows say.
 #[test]
 fn the_summary_matches_the_rows() {
-    let root = workspace_root();
-    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let _root = workspace_root();
+    let map = volar_testdata::doc_text("docs/porting-map.md");
     let mut file = String::new();
     let order = [
         "ported",
@@ -667,10 +651,8 @@ fn the_summary_matches_the_rows() {
 /// the task that would port it.
 #[test]
 fn rows_are_unique_and_todo_rows_name_a_task() {
-    let root = workspace_root();
-    let map = std::fs::read_to_string(root.join("docs/porting-map.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let _root = workspace_root();
+    let map = volar_testdata::doc_text("docs/porting-map.md");
     let mut file = String::new();
     let mut seen = std::collections::HashSet::new();
     let (mut dups, mut bare, mut todo) = (Vec::new(), Vec::new(), 0);

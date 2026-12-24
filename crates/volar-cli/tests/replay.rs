@@ -2286,9 +2286,7 @@ fn cpom_writes_avls_file() {
 #[test]
 fn cpom_leaves_later_solutions_alone() {
     let data = workspace_root().join("tests/data/cpoml/pivots");
-    let page = std::fs::read_to_string(workspace_root().join("docs/avl-session-state.md"));
-    // Windows checks the page out with CRLF line ends.
-    let page = page.unwrap().replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/avl-session-state.md");
     let dir = scratch("cpom-pivots");
     // The last FT block's CLtot, CYtot, Cmtot, CDind and e, as printed.
     let values = |text: &str| -> Vec<String> {

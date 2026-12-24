@@ -111,6 +111,19 @@ pub fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// The text of a page of the repository, such as `docs/sweep.md`, with LF
+/// line ends: git checks the pages out with CRLF on Windows, where a test
+/// that looks for a text across lines would miss it (T2807).
+///
+/// # Panics
+/// When the page can't be read.
+#[must_use]
+pub fn doc_text(page: &str) -> String {
+    std::fs::read_to_string(workspace_root().join(page))
+        .unwrap_or_else(|e| panic!("{page}: {e}"))
+        .replace("\r\n", "\n")
+}
+
 /// A name part for a test's temporary files, such as `1234-7`: the process
 /// and the thread. The test runner gives each test a thread of its own, so
 /// two tests running at the same time never share a folder, even when

@@ -168,9 +168,7 @@ fn polars_are_refused_with_fast() {
     ); // T1424: the --fast help says so, in docs/cli.md's grid table too.
     let help = volar(&d, &["grid", "--help"]);
     assert!(text(&help.stdout).contains("not with --polars"));
-    let cli = std::fs::read_to_string(workspace_root().join("docs/cli.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let cli = volar_testdata::doc_text("docs/cli.md");
     let grid = &cli[cli.find("## `volar grid`").unwrap()..];
     let row = grid
         .lines()
@@ -302,9 +300,7 @@ fn polars_help_names_the_row_keys() {
         .map(|(k, _)| k)
         .collect();
     assert_eq!(keys.len(), 4, "{keys:?}");
-    let cli = std::fs::read_to_string(workspace_root().join("docs/cli.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let cli = volar_testdata::doc_text("docs/cli.md");
     let grid = &cli[cli.find("## `volar grid`").unwrap()..];
     let row = grid
         .lines()

@@ -173,7 +173,7 @@ suite("stand-in volar", () => {
     assert.ok(await vscode.workspace.applyEdit(edit));
     const second = await open();
     assert.strictEqual(second.uri.fsPath, named("bd-case-1-2.volar-solve.json"));
-    assert.ok(second.isUntitled && first.getText().startsWith("\n"));
+    assert.ok(second.isUntitled && /^\r?\n/.test(first.getText()));
     // Another case, saved: its file, and an unsaved editor once the file is gone.
     await vscode.commands.executeCommand("volar.runCase", uri, 2);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-standin-"));
@@ -187,7 +187,20 @@ suite("stand-in volar", () => {
     assert.ok(fourth.isUntitled);
     assert.strictEqual(fourth.uri.fsPath, named("bd-case-2.volar-solve.json"));
     assert.deepStrictEqual(JSON.parse(fourth.getText()), want("bd-2"));
-    for (const doc of [first, second, third, fourth]) {
+    // Where editors end their lines in CR LF, as on Windows: still the same editor.
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    const files = vscode.workspace.getConfiguration("files");
+    await files.update("eol", "\r\n", vscode.ConfigurationTarget.Global);
+    let fifth: vscode.TextDocument;
+    try {
+      fifth = await open();
+      assert.ok(fifth.isUntitled && fifth.getText().includes("\r\n"));
+      assert.strictEqual(await open(), fifth);
+      assert.deepStrictEqual(JSON.parse(fifth.getText()), want("bd-2"));
+    } finally {
+      await files.update("eol", undefined, vscode.ConfigurationTarget.Global);
+    }
+    for (const doc of [first, second, third, fifth]) {
       await vscode.window.showTextDocument(doc);
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     }

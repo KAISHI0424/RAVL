@@ -4,6 +4,7 @@
 // DOM, so the unit tests compare the lines with AVL's own hardcopies
 // (tests/data/plots).
 
+import { fixed } from "./numbers.js";
 import { axisAdjust } from "./trefftz.js";
 
 /**
@@ -53,7 +54,7 @@ export function surveyLabel(survey, n) {
     return null;
   }
   const [speed, alpha, beta, cp] = [p.speed, p.alpha, p.beta, p.cp0].map(Number);
-  return `Point ${n + 1}: V/Vinf ${speed.toFixed(4)}, alpha ${alpha.toFixed(2)}°, beta ${beta.toFixed(2)}°, Cp ${cp.toFixed(4)}`;
+  return `Point ${n + 1}: V/Vinf ${fixed(speed, 4)}, alpha ${fixed(alpha, 2)}°, beta ${fixed(beta, 2)}°, Cp ${fixed(cp, 4)}`;
 }
 
 /** T2853: a surface's or body's key in `hidden`: its kind and place in the geometry (images included). */

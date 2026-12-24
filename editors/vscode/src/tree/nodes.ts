@@ -1,6 +1,7 @@
 // The VOLAR Model tree's nodes, built from a `volar/model` answer (T506).
 // Pure functions of the model, so they can be tested without a server.
 
+import { avlNumber } from "../numbers";
 import type { Model, RunCases, Variable } from "./model";
 
 /** A tree node: what it shows and where it jumps to. */
@@ -99,7 +100,7 @@ export function runSummary(result: unknown): RunSummary | undefined {
 /** T136: the results nodes under run case `n` once it has run. */
 export function resultNodes(n: number, run: RunSummary): Node[] {
   const id = `runcase/${n}`;
-  const cl = (v: unknown) => (typeof v === "number" ? `cl ${v.toFixed(4)}` : "");
+  const cl = (v: unknown) => (typeof v === "number" ? `cl ${avlNumber(v, 4)}` : "");
   return [
     { id: `${id}/forces`, label: "Forces", icon: "symbol-number", results: "Forces and moments (FT)", children: [] },
     {
@@ -243,7 +244,7 @@ export function caseTooltip(c: RunCases["cases"][number], run?: RunSummary): str
   // T1719: the last solve's CL and alpha, once the case has run.
   const last =
     run?.CL !== undefined && run.alpha !== undefined
-      ? [`last run: CL ${run.CL.toFixed(3)} at alpha ${run.alpha.toFixed(2)} deg`]
+      ? [`last run: CL ${avlNumber(run.CL, 3)} at alpha ${avlNumber(run.alpha, 2)} deg`]
       : [];
   // T1720: or the failure of the last run.
   const failed = run?.failed !== undefined ? [`last run failed: ${run.failed}`] : [];

@@ -5,6 +5,8 @@
 // the panel's `color: var(--vscode-foreground)`), so it reads in light
 // and dark themes. Pure functions, tested in src/unit-test/legend.test.ts.
 
+import { fixed } from "./numbers.js";
+
 /** The colour maps: stops from t = 0 to t = 1, equally spaced, as [r, g, b]. */
 export const MAPS = {
   rainbow: [
@@ -63,7 +65,7 @@ export function ticks(min, max, count = 5) {
     return [];
   }
   if (max === min) {
-    return [{ value: min, label: label(min, 0) }];
+    return [{ value: min, label: fixed(min, 0) }];
   }
   const step = niceStep((max - min) / Math.max(1, count - 1));
   const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
@@ -71,14 +73,9 @@ export function ticks(min, max, count = 5) {
   const last = Math.floor(max / step + 1e-9);
   const out = [];
   for (let k = first; k <= last; k++) {
-    out.push({ value: k * step, label: label(k * step, decimals) });
+    out.push({ value: k * step, label: fixed(k * step, decimals) });
   }
   return out;
-}
-
-function label(v, decimals) {
-  const s = v.toFixed(decimals);
-  return /^-0(\.0*)?$/.test(s) ? s.slice(1) : s;
 }
 
 /**

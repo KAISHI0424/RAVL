@@ -2,6 +2,8 @@
 // labels, text safe in markup, the plot's box with its axes, and the point
 // nearest the mouse. Free of the DOM, for the unit tests.
 
+import { fixed } from "./numbers.js";
+
 /** `s` safe inside SVG markup. */
 export const escape = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -12,8 +14,7 @@ export function tickLabel(value, step) {
   while (decimals < 9 && Math.abs(step * 10 ** decimals - Math.round(step * 10 ** decimals)) > 1e-6) {
     decimals++;
   }
-  const text = value.toFixed(decimals);
-  return Number(text) === 0 ? (0).toFixed(decimals) : text;
+  return fixed(value, decimals);
 }
 
 const at = (v) => String(Number(v.toFixed(2)));

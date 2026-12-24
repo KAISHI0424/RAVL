@@ -5,6 +5,8 @@
 // AVL's; free of the DOM, so the unit tests compare them with AVL's own
 // hardcopies (tests/data/plots).
 
+import { fixed } from "./numbers.js";
+
 /** PLOTTP's scales: the plot's height over its width, the part of the height left for the heading, and the induced angle's scale over the loads'. */
 export const PLOTAR = 0.75;
 const VTITLEFRAC = 0.15;
@@ -263,10 +265,7 @@ export function numberPlaces(data, key) {
  * each, as AVL lines them up, and `controls`, the deflections.
  */
 export function headingNumbers(run) {
-  const text = (v, decimals) => {
-    const t = typeof v === "number" ? v.toFixed(decimals) : "?";
-    return Number(t) === 0 ? (0).toFixed(decimals) : t;
-  };
+  const text = (v, decimals) => (typeof v === "number" ? fixed(v, decimals) : "?");
   const [state, totals] = [run?.state ?? {}, run?.totals ?? {}];
   const item = (name, from, key, decimals) => [name, text(from[key], decimals)];
   return {

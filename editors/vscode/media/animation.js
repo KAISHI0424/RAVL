@@ -9,6 +9,7 @@
 // radians, unless said otherwise.
 
 import { chordLines, partKey } from "./geometry-items.js";
+import { fixed } from "./numbers.js";
 
 const DEG = Math.PI / 180;
 const STATES = ["u", "w", "q", "the", "v", "p", "r", "phi", "x", "y", "z", "psi"];
@@ -207,9 +208,6 @@ export function stepped(factor, up) {
   return passes || Math.abs(next - 1) < 0.01 ? 1 : next;
 }
 
-/** `x` with `digits` decimals, without the sign of a zero. */
-const text = (x, digits) => x.toFixed(digits).replace(/^-(0(\.0+)?)$/, "$1");
-
 /**
  * What AVL writes beside the frame, as `[symbol, value, digits, unit]`: the
  * mode's frequency and damping ratio, the time and phase, the airplane's
@@ -231,7 +229,7 @@ export function readouts(animation, at, pose, units) {
     ["V", pose.speed * velocity, digits(velocity), ` ${units.velocity}`],
     ["α", pose.alpha / DEG, 2, "°"],
     ["β", pose.beta / DEG, 2, "°"],
-  ].map(([symbol, value, places, after]) => ({ symbol, value, text: `${text(value, places)}${after}` }));
+  ].map(([symbol, value, places, after]) => ({ symbol, value, text: `${fixed(value, places)}${after}` }));
 }
 
 /**

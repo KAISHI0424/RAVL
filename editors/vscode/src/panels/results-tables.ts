@@ -5,6 +5,7 @@
 
 import { runDescription, type RunAnswer, type RunOptions } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
+import { avlNumber } from "../numbers";
 import { caseName, titleApart } from "../tree/nodes";
 
 /**
@@ -99,20 +100,6 @@ export interface Results {
 }
 
 type Json = Record<string, unknown>;
-
-/**
- * A number with the `d` decimals of AVL's Fortran `F` format (`F10.5` in
- * FT, `F11.6` in ST), T2839: but a value that rounds to zero without AVL's
- * minus sign (`0.00000`, where AVL prints `-0.00000`). JSON's `"NaN"`, `"Infinity"` and
- * `"-Infinity"` and anything else that is not a number stay as text.
- */
-export function avlNumber(v: unknown, d: number): string {
-  if (typeof v !== "number") {
-    return v === null || v === undefined ? "" : String(v);
-  }
-  const text = v.toFixed(d);
-  return Number(text) === 0 ? (0).toFixed(d) : text;
-}
 
 /** A number in the panel's format (T131): AVL's `F` format, or 6 significant digits. */
 export function formatNumber(v: unknown, d: number, format: NumberFormat): string {
@@ -430,7 +417,8 @@ function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): T
       return [];
     }
     const percent = (100 * e.error) / e.extrapolated;
-    const off = Number.isFinite(percent) ? `${percent < 0 ? "" : "+"}${percent.toFixed(2)}` : "-";
+    const text = avlNumber(percent, 2);
+    const off = Number.isFinite(percent) ? `${Number(text) > 0 ? "+" : ""}${text}` : "-";
     return [[label, num(e.mesh, 7), num(e.twice, 7), num(e.extrapolated, 7), num(e.error, 7), off]];
   });
   return rows.length === 0

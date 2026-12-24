@@ -5,6 +5,7 @@
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
+import { avlNumber } from "../numbers";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
 import type { RunAnswer } from "../commands/report";
@@ -28,7 +29,6 @@ import {
   CONVERGENCE_TABLE,
   MODES_TABLE,
   STRIPS_TABLE,
-  avlNumber,
   cellDifference,
   csvCell,
   csvFileName,

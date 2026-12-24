@@ -144,12 +144,12 @@ suite("3D geometry panel", () => {
       geometry.showItem(item, false);
       await off;
     }
-    const axes = shows("axes");
+    const axes = shows("axes", (r) => r.labels > 5);
     geometry.showItem("axes", true);
     assert.ok((await axes).labels > 5);
 
     // The loading waits for a run of this file with the elements' Delta Cp.
-    const waiting = shows("loading");
+    const waiting = shows("loading", (r) => "loading" in r.shown);
     geometry.showItem("loading", true);
     assert.ok([0, 294 + 294 - 41].includes((await waiting).shown.loading));
     const fixture = path.resolve(__dirname, "../../../../tests/data/plots/vanilla/case-1.json");
@@ -161,11 +161,11 @@ suite("3D geometry panel", () => {
       answer: { schema: 1, ok: true, result, error: null, stale: false },
     });
     assert.strictEqual((await run).shown.loading, 294 + 294 - 41, "an arrow each, and the line through their ends");
-    const refused = shows("refusal");
+    const refused = shows("refusal", (r) => r.scaleError !== null);
     geometry.setLoadingScale("-1");
     const bad = await refused;
     assert.deepStrictEqual([bad.scale, bad.scaleError], [1, "The scale is a number over 0"]);
-    const twice = shows("scale");
+    const twice = shows("scale", (r) => r.scale === 2);
     geometry.setLoadingScale("2");
     const good = await twice;
     assert.deepStrictEqual([good.scale, good.scaleError], [2, null]);

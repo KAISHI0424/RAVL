@@ -1738,8 +1738,8 @@ pub enum Command {
         check: Option<PathBuf>,
         /// Print AVL's own start-up text first: its banner, what it says as
         /// it loads the .avl, .mass and .run files, and its top-level menu.
-        /// Where AVL adds a message VOLAR does not repeat, this stops with
-        /// exit code 2
+        /// Where AVL stops at a limit VOLAR does not have, or writes past
+        /// its arrays, this stops with exit code 2
         #[arg(long)]
         start_up: bool,
         /// With --check: let a line differ in round-off numbers (below 1e-9

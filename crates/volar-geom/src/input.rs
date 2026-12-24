@@ -301,20 +301,14 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
 pub struct LoadText {
     /// The text, as AVL's bytes.
     pub bytes: Vec<u8>,
-    /// The first warning of a file on which AVL prints more than `bytes`
-    /// (a message of its airfoil spline), stops at an array limit VOLAR
-    /// does not have, writes or reads past its arrays (so it may print
+    /// The first warning of a file on which AVL stops at an array limit
+    /// VOLAR does not have, writes or reads past its arrays (so it may print
     /// anything), or keeps a body VOLAR drops. `None` when `bytes` is the whole text.
     pub more: Option<Warning>,
 }
 
 /// What the warnings say where [`LoadText::bytes`] is not all AVL prints.
-const NOT_ALL: [&str; 4] = [
-    "AVL 3.52 prints",
-    "AVL 3.52 stops",
-    "past its arrays",
-    "can't be trusted",
-];
+const NOT_ALL: [&str; 3] = ["AVL 3.52 stops", "past its arrays", "can't be trusted"];
 
 /// [`load_avl_bytes`] with the text AVL prints ([`LoadText`]).
 ///

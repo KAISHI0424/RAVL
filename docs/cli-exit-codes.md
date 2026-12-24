@@ -170,7 +170,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar replay plane.avl oper.keys --skip-mode-shapes` | `--skip-mode-shapes` without `--check` | 2 |
 | `volar replay plane.avl oper.keys --json` | `--json` without `--check` | 2 |
 | `volar replay plane oper.keys --start-up` | AVL's start-up text first; plane.avl is found without its `.avl` | 0 |
-| `volar replay limits.avl oper.keys --start-up` | AVL prints a message about an array limit that VOLAR does not repeat | 2 |
+| `volar replay limits.avl oper.keys --start-up` | AVL stops at an airfoil of 300 points, which VOLAR reads | 2 |
 | `volar airfoil 23012` | Prints NACA 23012's coordinates | 0 |
 | `volar airfoil 4012` | No such section: a camber without its position | 1 |
 | `volar airfoil 23012 -o plane.avl` | `plane.avl` exists and there is no `--force` | 1 |

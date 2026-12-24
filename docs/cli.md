@@ -642,7 +642,7 @@ Usage: `volar replay [OPTIONS] <FILE> <KEYS>`
 |--------|-------|---------|---------|
 | `--dir` | `<DIR>` |  | Name the files the menus save and read (OPER's S, F, W and listings to files, MODE's D, W and S) from this folder, made if missing, instead of the current one |
 | `--check` | `<LOG>` |  | Compare the text with AVL's terminal log of the same keystrokes (from its first top-level prompt; from its first line with --start-up) and report the first difference (exit code 1) |
-| `--start-up` |  |  | Print AVL's own start-up text first: its banner, what it says as it loads the .avl, .mass and .run files, and its top-level menu. Where AVL adds a message VOLAR does not repeat, this stops with exit code 2 |
+| `--start-up` |  |  | Print AVL's own start-up text first: its banner, what it says as it loads the .avl, .mass and .run files, and its top-level menu. Where AVL stops at a limit VOLAR does not have, or writes past its arrays, this stops with exit code 2 |
 | `--round-off` |  |  | With --check: let a line differ in round-off numbers (below 1e-9 on both sides, one unit in AVL's last printed digit, or 15-digit numbers within 1e-12 relative); everything else stays exact |
 | `--skip-mode-shapes` |  |  | With --check: let the numbers of MODE's eigenvector lines (the four lines after each "mode N:" line) differ, since an eigenvector's scale and sign are not unique; their labels stay exact. Eigenvalue lines stay exact, so two real modes listed in the other order (bd2 and bdc's later run cases) still differ |
 | `--json` |  |  | With --check: print the verdict as one JSON object on standard output instead of the menus' text (docs/schema/replay.schema.json) |

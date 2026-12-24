@@ -4,9 +4,10 @@
 //! - `tests/data/startup/load-text.txt` holds what the reference AVL 3.52
 //!   printed from ` Reading file:` to the counts for the 402 scenario files
 //!   of `tests/data` it loads (README there). Every one VOLAR has the whole
-//!   text of equals it byte for byte; the ones it says it has not (a spline
-//!   message, an array limit, a body built from an earlier file's points)
-//!   really differ, and the three VOLAR refuses are named.
+//!   text of equals it byte for byte, GETCAM's messages and the cuts of
+//!   counts over AVL's arrays among them (T2787); the ones it says it has
+//!   not (writes past those arrays, a body built from an earlier file's
+//!   points, a line cut inside a character) are counted, and the three VOLAR refuses are named.
 //! - Every sample's own log (`reference/outputs`) holds its text.
 
 use std::collections::BTreeMap;
@@ -71,12 +72,6 @@ fn every_scenario_file_prints_avls_text() {
             }
             Some(w) => {
                 let kind = [
-                    "LEFIND",
-                    "SINVRT",
-                    "MAKESURF",
-                    "MAKEBODY",
-                    "READBL",
-                    "AINPUT",
                     "keeps body",
                     "can't be trusted",
                     "past its arrays",
@@ -107,13 +102,9 @@ fn every_scenario_file_prints_avls_text() {
     assert_eq!(
         (equal, counted),
         (
-            349,
+            378,
             vec![
-                ("LEFIND", 11),
-                ("MAKEBODY", 6),
-                ("MAKESURF", 9),
-                ("SINVRT", 5),
-                ("can't be trusted", 12),
+                ("can't be trusted", 14),
                 ("inside '", 1),
                 ("keeps body", 4),
                 ("past its arrays", 2),

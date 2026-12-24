@@ -555,8 +555,9 @@ pub fn parse_avl_bytes_with(
 /// file (T1056), as its bytes: from the ` Configuration:` line to the last
 /// surface or body it builds, before the summary of counts. The names are
 /// the file's own bytes, padded with blanks to AVL's lengths. The messages
-/// of `GETCAM` ([`crate::Warning`]s that `shape` returns) and of the array
-/// limits AVL stops at are not in it. The warning names the first line
+/// of `GETCAM` are those the warnings of `shape` quote (`AVL 3.52 prints
+/// "..."`, T2787). The array limits AVL stops at, and VOLAR does not, are
+/// not in it. The warning names the first line
 /// where the text is not AVL's: a `BFILE` that can't be opened or read but
 /// whose body AVL keeps, with the points it read last (see
 /// [`super::body_shapes`]), or a line AVL prints with a part of a UTF-8
@@ -653,6 +654,46 @@ impl Printed {
         self.text.extend_from_slice(&name);
         self.put("\n");
         self.active = Some((surface, name));
+    }
+
+    /// AVL builds the active surface or body: the cut of a count over its
+    /// arrays (MAKESURF, MAKEBODY), then the image.
+    fn close(&mut self, surfaces: &[Surface], bodies: &[Body], active: Active) {
+        let (cuts, image) = match active {
+            Active::Surface(i) => {
+                let s = &surfaces[i];
+                (surface_limit_warnings(s, s.line), s.y_duplicate.is_some())
+            }
+            Active::Body(i) => {
+                let b = &bodies[i];
+                let cut = body_node_limit_warning(b.n_body, b.line);
+                (cut.into_iter().collect(), b.y_duplicate.is_some())
+            }
+            Active::None => return,
+        };
+        self.quoted(&cuts);
+        self.built(image);
+    }
+
+    /// The messages of AVL's that VOLAR's warnings quote: `AVL 3.52 prints
+    /// "<message>"`, once or `<n> times`.
+    fn quoted(&mut self, warnings: &[Warning]) {
+        for w in warnings {
+            let Some((_, rest)) = w.message.split_once("AVL 3.52 prints \"") else {
+                continue;
+            };
+            let Some((message, after)) = rest.split_once('"') else {
+                continue;
+            };
+            let mut words = after.split_whitespace();
+            let n = match (words.next().map(str::parse::<usize>), words.next()) {
+                (Some(Ok(n)), Some("time" | "times")) => n,
+                _ => 1,
+            };
+            for _ in 0..n {
+                self.put(&format!(" {message}\n"));
+            }
+        }
     }
 
     /// The active surface or body is built; `image` when its `YDUPLICATE`
@@ -884,11 +925,6 @@ fn parse(
 
     while let Some(line) = lines.peek() {
         lines.advance();
-        let image = match active {
-            Active::Surface(i) => surfaces[i].y_duplicate.is_some(),
-            Active::Body(i) => bodies[i].y_duplicate.is_some(),
-            Active::None => false,
-        };
         let mut misplaced = |warnings: &mut Vec<Warning>, what: &str| {
             printed.at_line("** Misplaced line", &line);
             // AVL's sentence is VOLAR's with a capital.
@@ -903,7 +939,7 @@ fn parse(
                 close_surface(&mut surfaces, active, None, &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 close_body(&bodies, active, line.number, &mut warnings)?;
-                printed.built(image);
+                printed.close(&surfaces, &bodies, active);
                 active = Active::None;
                 break;
             }
@@ -922,7 +958,7 @@ fn parse(
             "SURF" => {
                 close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
                 close_body(&bodies, active, line.number, &mut warnings)?;
-                printed.built(image);
+                printed.close(&surfaces, &bodies, active);
                 let name_line = lines.next_or("the surface name")?;
                 printed.building(true, &name_line);
                 let name = fortran_name(
@@ -950,7 +986,7 @@ fn parse(
                 close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 close_body(&bodies, active, line.number, &mut warnings)?;
-                printed.built(image);
+                printed.close(&surfaces, &bodies, active);
                 let name_line = lines.next_or("the body name")?;
                 printed.building(false, &name_line);
                 let name = fortran_name(
@@ -1066,12 +1102,14 @@ fn parse(
                                     warnings.push(w);
                                 }
                                 if let Some(check) = on_shape.as_mut() {
-                                    warnings.extend(check(&ShapePoints {
+                                    let found = check(&ShapePoints {
                                         kind: ShapeKind::Body,
                                         line: file.line,
                                         points: &c.points,
                                         x_range,
-                                    })?);
+                                    })?;
+                                    printed.quoted(&found);
+                                    warnings.extend(found);
                                 }
                                 None
                             }
@@ -1325,12 +1363,14 @@ fn parse(
                             });
                         }
                         if let Some(check) = on_shape.as_mut() {
-                            warnings.extend(check(&ShapePoints {
+                            let found = check(&ShapePoints {
                                 kind: ShapeKind::Airfoil,
                                 line: line.number,
                                 points: &points,
                                 x_range,
-                            })?);
+                            })?;
+                            printed.quoted(&found);
+                            warnings.extend(found);
                         }
                         Airfoil::Coordinates(points)
                     }
@@ -1353,12 +1393,14 @@ fn parse(
                                                 ));
                                             }
                                             if let Some(check) = on_shape.as_mut() {
-                                                warnings.extend(check(&ShapePoints {
+                                                let found = check(&ShapePoints {
                                                     kind: ShapeKind::Airfoil,
                                                     line: l.number,
                                                     points: &points,
                                                     x_range,
-                                                })?);
+                                                })?;
+                                                printed.quoted(&found);
+                                                warnings.extend(found);
                                             }
                                         }
                                         Err(u) => {
@@ -1403,12 +1445,7 @@ fn parse(
             }
         }
     }
-    let image = match active {
-        Active::Surface(i) => surfaces[i].y_duplicate.is_some(),
-        Active::Body(i) => bodies[i].y_duplicate.is_some(),
-        Active::None => false,
-    };
-    printed.built(image);
+    printed.close(&surfaces, &bodies, active);
     close_surface(&mut surfaces, active, None, &mut on_close)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
     close_body(&bodies, active, lines.last_line, &mut warnings)?;

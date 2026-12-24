@@ -678,15 +678,15 @@ fn start_up_text_volar_does_not_have_exits_2() {
             .output()
             .unwrap()
     };
-    let file = workspace_root().join("tests/data/avl-quirks/afile/a05_two_points.avl");
+    let file = workspace_root().join("tests/data/avl-quirks/point-limits/p_airfoil_300.avl");
     let out = run(&file, &["--start-up"]);
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(out.stdout, b"");
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
         err.starts_with(&format!(
-            "volar replay: {}: AVL's start-up text is not printed by VOLAR here: line 12: \
-             airfoil: AVL 3.52 prints \"** LEFIND: Leading edge not found.",
+            "volar replay: {}: AVL's start-up text is not printed by VOLAR here: line 11: \
+             AIRFOIL has 300 points; AVL 3.52 stops on 300 or more",
             file.display()
         )),
         "{err}"

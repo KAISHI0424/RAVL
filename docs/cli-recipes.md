@@ -297,8 +297,8 @@ and polar as it reads the `.avl` file, with its complaints about lines it
 skips, the counts, the mass summary, the run cases and the top-level menu.
 With it `--check` compares AVL's log from its first line. A name without
 `.avl` is tried with it, and AVL's message about that is there too. Where
-AVL adds a message VOLAR does not repeat (its airfoil spline's, or a limit
-of its arrays), the command stops with exit code 2 and says so:
+AVL stops at a limit of its arrays that VOLAR does not have, or writes past
+them, the command stops with exit code 2 and says so:
 
 ```console
 $ volar replay plane plane-xfail.keys --dir session --start-up

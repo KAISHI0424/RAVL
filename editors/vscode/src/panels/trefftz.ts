@@ -7,7 +7,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunEvent } from "../commands/report";
 import { caseName } from "../tree/nodes";
 import { PlotPanel, fileName } from "./plot";
-import { RanFiles, casesApart } from "./ran-files";
+import { RanFiles } from "./ran-files";
 
 export const SHOW_TREFFTZ_COMMAND = "volar.showTrefftz";
 export const TREFFTZ_VIEW_TYPE = "volar.trefftz";
@@ -114,10 +114,7 @@ export class TrefftzPanel extends PlotPanel {
 
   /** Keeps the plot of `run` unless a later run of the file came meanwhile. */
   private async keep(e: RunEvent, run: Record<string, unknown>, newest: () => boolean): Promise<void> {
-    const [geometry, apart] = await Promise.all([
-      this.client.sendRequest<unknown>("volar/geometry", { textDocument: { uri: e.uri } }),
-      casesApart(this.client, e.uri),
-    ]);
+    const geometry = await this.client.sendRequest<unknown>("volar/geometry", { textDocument: { uri: e.uri } });
     if (!newest()) {
       return;
     }
@@ -126,7 +123,7 @@ export class TrefftzPanel extends PlotPanel {
       message: {
         type: "plot",
         uri: e.uri,
-        heading: trefftzHeading(e.uri, e.case, run, apart.get(e.case)),
+        heading: trefftzHeading(e.uri, e.case, run, e.apart),
         geometry,
         run,
         stale: e.answer?.stale === true,

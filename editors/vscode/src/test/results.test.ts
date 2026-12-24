@@ -97,6 +97,12 @@ suite("results panel", () => {
     } else {
       assert.strictEqual(results.revealStrip(1, 0, 0), false, "no strips");
     }
+
+    // T2864: the heading names a case of an untitled lot whichever file the tree shows.
+    await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")));
+    await a.tree?.refresh();
+    await vscode.commands.executeCommand("volar.runCase", uri, 2);
+    assert.match(results.current?.heading ?? "", /(^|, )run case 2: beta 5$/);
   });
   // T1620: with bd's answer shown (crates/volar-lsp/tests/run/bd.json, so
   // this runs without the `volar` program), the Copy button puts its table

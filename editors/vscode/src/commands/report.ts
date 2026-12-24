@@ -22,6 +22,8 @@ export interface RunEvent {
   readonly uri: string;
   readonly case: number;
   readonly answer: RunAnswer | null;
+  /** T2864: what tells the case from the others of its title (T2835), "" when nothing does. */
+  readonly apart?: string;
   /** T1629: the run also asked for the case's modes (a re-run asks again). */
   readonly modes?: boolean;
   /** T2827: the run also checked the mesh convergence (the re-run on save doesn't: it solves again at twice the counts). */

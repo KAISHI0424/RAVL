@@ -14,7 +14,7 @@ import type { RunEvent } from "../commands/report";
 import { RUN_CASE_COMMAND } from "../commands/run";
 import { SCHEMA, type Model, type RunCases } from "./model";
 import { SweepDescription, sweepDescription, sweepsModel } from "./sweeps";
-import { badgeCount, buildNodes, caseApart, failedRun, runSummary, type Node, type RunSummary } from "./nodes";
+import { badgeCount, buildNodes, failedRun, runSummary, type Node, type RunSummary } from "./nodes";
 import { TREE_WATCH_GLOB } from "../watched";
 
 /** T136: the command that shows a results panel table. */
@@ -56,12 +56,6 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   /** The run cases now shown (T119), if any. */
   get currentRunCases(): RunCases | undefined {
     return this.runCases;
-  }
-
-  /** T2864: what tells run case `n` of `uri` from the others of its title (T2835), "" when nothing does or another file shows. */
-  apart(uri: string, n: number): string {
-    const c = this.document?.toString() === uri ? this.runCases?.cases.find((x) => x.number === n) : undefined;
-    return c === undefined ? "" : caseApart(c);
   }
 
   /**

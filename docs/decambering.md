@@ -83,7 +83,7 @@ The flap adds lift, and stall starts earlier, just inside it. A deflection betwe
 
 ## Design variables
 
-`volar stall FILE.avl --alpha LIST --design NAME=VAL` twists the wing with a `DESIGN` line of the geometry, as AVL's design variables do, at every angle and in the trim, so a sweep per value shows what washout does to stall. The option may be given once per variable. In the library, `Prepared::twisted` builds the twist into a setup.
+`volar stall FILE.avl --alpha LIST --design NAME=VAL` twists the wing with a `DESIGN` line of the geometry, as AVL's design variables do, at every angle and in the trim, so a sweep per value shows what washout does to stall. `volar solve --decamber` takes it too. The option may be given once per variable. In the library, `Prepared::twisted` builds the twist into a setup.
 
 ## Limits
 
@@ -92,7 +92,7 @@ The flap adds lift, and stall starts earlier, just inside it. A deflection betwe
 - Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall.
 - An effective angle outside a polar's rows is an error that names the strip. Give the polar more rows.
 - Far past stall no solution may be found, or only after many seconds on a model with many strips; the error names the angle where it stopped. AVL's plane with a polar that peaks at 22.5 deg solves to 31 deg, b737 with it to 20 deg.
-- `--decamber` does not go with `--karman-tsien` or `--design`.
+- `--decamber` does not go with `--karman-tsien`.
 - With `--json` each case has the same numbers, unrounded, and the wing's lift in `decambered` ([cli-json.md](cli-json.md)).
 - Bodies and the flow separated from a stalled strip have no effect on the others beyond the lattice's.
 

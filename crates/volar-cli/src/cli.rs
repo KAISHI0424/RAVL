@@ -307,7 +307,7 @@ pub enum Command {
         /// section's stall angle and the margin left; the other listings
         /// stay the lattice's (see docs/decambering.md); with --json, each
         /// case's `decambered`
-        #[arg(long, requires = "polars", conflicts_with_all = ["karman_tsien", "designs"])]
+        #[arg(long, requires = "polars", conflicts_with = "karman_tsien")]
         decamber: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]

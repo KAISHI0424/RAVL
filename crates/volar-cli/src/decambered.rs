@@ -83,7 +83,7 @@ pub fn strips(
 /// Reynolds number `reynolds[j]`: the branch that comes from zero
 /// decambering at 0 deg, the angle of attack raised a degree at a time
 /// ([`approach`]) with the rest of the state held. The design variables are
-/// zero.
+/// zero, or those `prep` has built in ([`Prepared::twisted`]).
 ///
 /// # Errors
 /// A message: polars that give a strip no lift curve, or a state on the way

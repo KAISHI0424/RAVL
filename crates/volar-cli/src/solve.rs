@@ -1257,8 +1257,10 @@ impl Model<'_> {
         let polars = self.polars.as_ref().expect("clap: --polars");
         let reynolds = self.strip_reynolds(case, polars.scales)?;
         let (file, mesh, p) = (self.file, self.mesh, point);
+        // T2730: with the design variables' twist.
         let prep = volar_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
-            .map_err(|e| fail(e.to_string()))?;
+            .map_err(|e| fail(e.to_string()))?
+            .twisted(&self.deldes);
         let state = volar_cli::decambered::decambered_state(
             &prep,
             (file, mesh),

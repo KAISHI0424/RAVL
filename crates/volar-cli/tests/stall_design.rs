@@ -167,3 +167,44 @@ fn unknown_design_variables() {
     assert_eq!(code, Some(2), "{err}");
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// T2730: `volar solve --decamber --design` is the state of `volar stall
+/// --design` at its angle: the strips to 1e-9 (the ways there differ), the
+/// same stalled strips; a zero twist gives the bytes without the option.
+#[test]
+fn volar_solve_decamber_has_the_twist() {
+    let d = scratch("solve");
+    let solve = |args: &[&str]| -> Value {
+        let base = ["solve", "wing.avl", "--polars=wing.polars", "--decamber"];
+        let (code, out, err) = volar(&d, &[&base[..], &["--json", "-q"], args].concat());
+        assert_eq!(code, Some(0), "{args:?}: {err}");
+        let mut v: Value = serde_json::from_str(&out).unwrap();
+        v["cases"][0].take()
+    };
+    let near = |a: &Value, b: &Value| (a.as_f64().unwrap() - b.as_f64().unwrap()).abs();
+    for washout in [-3.0, 2.5] {
+        let design = format!("--design=washout={washout}");
+        let table = stall(&d, &[&design]);
+        for k in [4, 9] {
+            let point = &table["points"][k];
+            let alpha = format!("--alpha={}", point["alpha"]);
+            let got = solve(&[&alpha, &design]);
+            let at = format!("washout {washout}, {alpha}");
+            assert!(near(&got["decambered"]["CL"], &point["CL"]) <= 1e-9, "{at}");
+            assert_eq!(got["decambered"]["stalled"], point["stalled"], "{at}");
+            assert_eq!(point["on_branch"], true, "{at}");
+            assert_eq!(point["stalled"] == json!([]), k == 4, "{at}");
+            let flat = solve(&[&alpha]);
+            let twist = near(&got["decambered"]["CL"], &flat["decambered"]["CL"]);
+            assert!(twist > 1e-3, "{at}: {twist}");
+        }
+    }
+    let text = |args: &[&str]| -> String {
+        let base = ["solve", "wing.avl", "--polars=wing.polars", "--decamber"];
+        let (code, out, _) = volar(&d, &[&base[..], &["--alpha=17"], args].concat());
+        assert_eq!(code, Some(0));
+        out
+    };
+    assert_eq!(text(&["--design=washout=0"]), text(&[]));
+    std::fs::remove_dir_all(&d).unwrap();
+}

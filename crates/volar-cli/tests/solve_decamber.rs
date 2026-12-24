@@ -372,10 +372,6 @@ fn strips_without_a_polar_and_refusals() {
             &["--decamber", "--polars", "full.polars", "--karman-tsien"],
             "--karman-tsien",
         ),
-        (
-            &["--decamber", "--polars", "full.polars", "--design", "x=1"],
-            "--design",
-        ),
     ] {
         let (code, out, err) = run(&dir, extra);
         assert_eq!((code, out.as_str()), (Some(2), ""), "{extra:?}");

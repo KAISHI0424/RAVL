@@ -183,6 +183,9 @@
         "state": {
           "$ref": "#/$defs/state"
         },
+        "parameters": {
+          "$ref": "#/$defs/parameters"
+        },
         "eigenvalues": {
           "type": "array",
           "items": {
@@ -343,6 +346,7 @@
       "required": [
         "case",
         "state",
+        "parameters",
         "eigenvalues",
         "modes"
       ],
@@ -369,6 +373,43 @@
         "beta",
         "velocity",
         "mass"
+      ],
+      "additionalProperties": false
+    },
+    "parameters": {
+      "description": "The other parameters AVL's root map lists above its plot, after the trim (T2845): the lift coefficient, the profile drag, the bank angle (degrees), the density, the turn radius (0 in level flight) and the CG's x and z, in the run case's units",
+      "type": "object",
+      "properties": {
+        "CL": {
+          "$ref": "#/$defs/float"
+        },
+        "CDo": {
+          "$ref": "#/$defs/float"
+        },
+        "bank": {
+          "$ref": "#/$defs/float"
+        },
+        "density": {
+          "$ref": "#/$defs/float"
+        },
+        "turn_radius": {
+          "$ref": "#/$defs/float"
+        },
+        "xcg": {
+          "$ref": "#/$defs/float"
+        },
+        "zcg": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "CL",
+        "CDo",
+        "bank",
+        "density",
+        "turn_radius",
+        "xcg",
+        "zcg"
       ],
       "additionalProperties": false
     },

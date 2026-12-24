@@ -65,8 +65,12 @@ pub mod ip {
     pub const RHO: usize = 12;
     /// `IPGEE`: gravity.
     pub const GEE: usize = 13;
+    /// Turn radius (`IPRAD`).
+    pub const RAD: usize = 14;
     /// `IPXCG`: first of the CG's (and reference point's) `X`, `Y`, `Z`.
     pub const XCG: usize = 16;
+    /// CG z (`IPZCG`).
+    pub const ZCG: usize = 18;
     /// `IPMASS`: mass.
     pub const MASS: usize = 19;
     /// `IPIXX`: first of `Ixx`, `Iyy`, `Izz`, `Ixy`, `Iyz`, `Izx`.

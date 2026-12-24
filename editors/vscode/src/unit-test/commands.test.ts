@@ -50,6 +50,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.showModes", title: "VOLAR: Show Modes", icon: "$(pulse)" },
     // T2842: AVL's Trefftz plane plot of the last run.
     { command: "volar.showTrefftz", title: "VOLAR: Show Trefftz Plane", icon: "$(graph-line)" },
+    // T2845: AVL's root map of every run case.
+    { command: "volar.showRootLocus", title: "VOLAR: Show Root Locus", icon: "$(graph-scatter)" },
     // T2827: volar solve --convergence.
     { command: "volar.checkConvergence", title: "VOLAR: Check Mesh Convergence", icon: "$(symbol-numeric)" },
     { command: "volar.runAllCases", title: "VOLAR: Run All Cases", icon: "$(run-all)" },
@@ -100,6 +102,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.trim", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
     { command: "volar.showModes", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
     { command: "volar.showTrefftz", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
+    { command: "volar.showRootLocus", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
     { command: "volar.newSweepFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newAirfoilFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.checkSweep", when: "resourceLangId == volar-sweep", group: "1_volar" },
@@ -118,6 +121,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "inline" },
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "1_run@1" },
     { command: "volar.runFailedCases", when: "view == volar.model && viewItem == runCases", group: "1_run@2" },
+    { command: "volar.showRootLocus", when: "view == volar.model && viewItem == runCases", group: "1_run@3" },
     // T1764: a Sweeps item runs its sweep file.
     { command: "volar.runSweep", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "inline" },
     { command: "volar.runSweep", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "1_run@1" },
@@ -154,6 +158,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.trimToCl", when: "false" },
     { command: "volar.showModes", when: run },
     { command: "volar.showTrefftz", when: `${run} || activeWebviewPanelId == volar.results` },
+    { command: "volar.showRootLocus", when: `${run} || activeWebviewPanelId == volar.results` },
     { command: "volar.checkConvergence", when: run },
     { command: "volar.runAllCases", when: run },
     { command: "volar.runFailedCases", when: run },

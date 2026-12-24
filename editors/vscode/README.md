@@ -303,6 +303,13 @@ the curves' buttons hide them.
 `auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save
 SVG** saves the plot with its numbers.
 
+**Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
+draws AVL's root map: every run case's eigenvalues in the case's colour, with
+the frequency in cycles at the right and the cases' parameters above it. A
+hover shows a mode's numbers and a click finds the mode in the results.
+**Overlay file...** lays an eigenvalue file (AVL's `W`) over the plot, and
+**Run again** finds the roots after an edit.
+
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view
 buttons, Strip cl (normal), Strip c cl / Cref, or Delta Cp), with a colour
@@ -446,6 +453,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Trim to This CL...** |  |  |  | yes |
 | **VOLAR: Show Modes** | yes | yes |  | yes |
 | **VOLAR: Show Trefftz Plane** | yes | yes |  | yes |
+| **VOLAR: Show Root Locus** | yes | yes |  | yes |
 | **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
 | **VOLAR: Run All Cases** | yes |  |  | yes |
 | **VOLAR: Run Failed Cases** | yes |  |  | yes |

@@ -4,6 +4,7 @@
 // that picks the strip.
 
 import { nearest } from "./plot-frame.js";
+import { follow, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
 import { CURVES, headingNumbers, trefftzData, trefftzLimits, typedAxis } from "./trefftz.js";
 import { VIEWS, stripLines, trefftzFile, trefftzSvg } from "./trefftz-view.js";
 
@@ -23,16 +24,7 @@ let size = null;
 let data = null;
 let points = [];
 
-const buttons = new Map();
-const button = (group, key, label, title, press) => {
-  const b = document.createElement("button");
-  b.title = title;
-  b.append(label);
-  b.addEventListener("click", press);
-  element(group).append(b);
-  buttons.set(`${group}/${key}`, b);
-  return b;
-};
+const { buttons, add: button } = toolbar();
 for (const v of VIEWS) {
   button("views", v.key, v.label, `The Trefftz plane plot: ${v.label.toLowerCase()}`, () => {
     view = v.key;
@@ -52,11 +44,6 @@ button("options", "numbers", "Surface numbers", "Show or hide each curve's surfa
   draw();
 });
 button("options", "svg", "Save SVG", "Save the plot with its numbers as an SVG file", () => {
-  const css = getComputedStyle(document.body);
-  const of = (name) => css.getPropertyValue(`--vscode-${name}`);
-  const colours = Object.fromEntries(["orange", "red", "green", "blue"].map((c) => [c, of(`charts-${c}`)]));
-  colours.background = of("editor-background");
-  colours.text = of("foreground");
   const svg = trefftzFile(
     data,
     view,
@@ -65,7 +52,7 @@ button("options", "svg", "Save SVG", "Save the plot with its numbers as an SVG f
     { numbers, limits },
     message.heading,
     headingNumbers(message.run),
-    colours,
+    themeColours(),
   );
   vscode.postMessage({ type: "save", svg, view });
 });
@@ -128,10 +115,7 @@ function draw() {
   if (data === null) {
     plot.replaceChildren();
   } else {
-    const width = Math.max(200, Math.floor(plot.clientWidth));
-    const room = Math.floor(window.innerHeight - plot.getBoundingClientRect().top - 8);
-    const height = Math.max(180, Math.min(room, Math.round(0.75 * width)));
-    size = { width, height };
+    size = roomFor(plot);
     const drawn = trefftzSvg(data, view, shown, size, { numbers, limits });
     plot.innerHTML = drawn.svg;
     points = drawn.points;
@@ -139,6 +123,8 @@ function draw() {
   vscode.setState({ message, view, shown, numbers, limits });
   vscode.postMessage({
     type: "drawn",
+    uri: message?.uri,
+    case: message?.run?.case,
     view,
     shown,
     surfaces: data?.surfaces.length ?? 0,
@@ -173,47 +159,16 @@ function drawLimits() {
 function show(k) {
   const p = points[k];
   const lines = p === undefined ? null : stripLines(data, p.surface, p.strip);
-  plot.querySelectorAll(".mark").forEach((m) => m.remove());
-  tip.hidden = lines === null;
-  if (lines === null) {
-    return null;
-  }
-  tip.replaceChildren(
-    ...lines.map((text) => {
-      const row = document.createElement("div");
-      row.textContent = text;
-      return row;
-    }),
-  );
-  // Every curve's point of the strip.
-  for (const q of points.filter((q) => q.surface === p.surface && q.strip === p.strip)) {
-    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    dot.setAttribute("class", "mark");
-    dot.setAttribute("cx", q.x);
-    dot.setAttribute("cy", q.y);
-    dot.setAttribute("r", "4");
-    plot.firstElementChild.append(dot);
-  }
-  const at = plot.getBoundingClientRect();
-  const [w, h] = [tip.offsetWidth, tip.offsetHeight];
-  const x = at.left + p.x + 14;
-  tip.style.left = `${Math.max(4, x + w > window.innerWidth - 4 ? at.left + p.x - w - 14 : x)}px`;
-  tip.style.top = `${Math.max(4, Math.min(at.top + p.y - h / 2, window.innerHeight - h - 4))}px`;
-  return lines;
+  // Marks every curve's point of the strip.
+  return showTip(plot, p, lines, p && points.filter((q) => q.surface === p.surface && q.strip === p.strip));
 }
 
-const under = (e) => {
-  const at = plot.getBoundingClientRect();
-  return nearest(points, e.clientX - at.left, e.clientY - at.top);
-};
-plot.addEventListener("mousemove", (e) => show(under(e)));
-plot.addEventListener("mouseleave", () => show(-1));
 const pick = (k) => {
   if (points[k] !== undefined) {
     vscode.postMessage({ type: "pick", surface: points[k].surface, strip: points[k].strip });
   }
 };
-plot.addEventListener("click", (e) => pick(under(e)));
+follow(plot, (x, y) => nearest(points, x, y), show, pick);
 
 window.addEventListener("message", ({ data: m }) => {
   if (m.type === "plot") {

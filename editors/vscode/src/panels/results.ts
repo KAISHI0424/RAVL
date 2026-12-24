@@ -22,6 +22,7 @@ import {
   resultTables,
   allCasesSolveJson,
   extraJsonFiles,
+  MODES_TABLE,
   solveJsonFileName,
   solveJsonText,
   pickedTableTitle,
@@ -538,6 +539,19 @@ export class ResultsPanel implements vscode.Disposable {
     }
     this.panel.reveal(undefined, true);
     void this.panel.webview.postMessage({ type: "scroll", title });
+    return true;
+  }
+
+  /**
+   * T2846: scroll to mode `mode` (from 0) in the modes table of run case `n`
+   * of the file `uri`, when the panel shows that run with its modes.
+   */
+  revealMode(uri: string, n: number, mode: number): boolean {
+    const shown = this.last?.uri === uri && this.last.case === n;
+    if (this.panel === undefined || !shown || !this.shown?.tables.some((t) => t.title === MODES_TABLE)) {
+      return false;
+    }
+    void this.panel.webview.postMessage({ type: "scroll", title: MODES_TABLE, row: mode });
     return true;
   }
 

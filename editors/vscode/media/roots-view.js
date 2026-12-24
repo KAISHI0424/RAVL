@@ -1,0 +1,156 @@
+// T2845: the root locus plot (media/roots.js) as SVG markup in the editor's
+// colours, for the size of the panel, with the places of its roots for the
+// mouse. Free of the DOM, for the unit tests.
+
+import { axesSvg, pictureFile, tickLabel } from "./plot-frame.js";
+import { PARAMETERS, caseColour, hertzAxis, numbered, rootAxes } from "./roots.js";
+import { ticksOf } from "./trefftz.js";
+
+const TPI = 6.2831853071795864769;
+const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
+
+/**
+ * The plot of `cases` (rootCases), `size` pixels large: its SVG and
+ * `points`, where each root is: `{x, y, case, root}`, both indices from 0.
+ * One scale for sigma and omega, as AVL draws it. `axes` are rootAxes'
+ * unless given. T2846: `overlay`, roots `{case, re, im}` of a file, are
+ * plus signs in their cases' colours, and `selected` ({case, root}, as in
+ * `points`) has a larger one over it; `outside` counts the overlay's roots
+ * past the axes.
+ */
+export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], selected = null } = {}) {
+  const { x, y } = axes;
+  const [w, h] = [x.max - x.min, y.max - y.min];
+  const wide = Math.max(40, size.width - MARGIN.left - MARGIN.right);
+  const high = Math.max(40, size.height - MARGIN.top - MARGIN.bottom);
+  const scale = Math.min(wide / w, high / h);
+  const box = {
+    left: MARGIN.left,
+    right: MARGIN.left + scale * w,
+    top: MARGIN.top,
+    bottom: MARGIN.top + scale * h,
+  };
+  const at = (re, im) => [box.left + scale * (re - x.min), box.bottom - scale * (im - y.min)];
+  const line = (from, to) => `M ${from.map((v) => v.toFixed(2)).join(" ")} L ${to.map((v) => v.toFixed(2)).join(" ")}`;
+  // AVL's grid has a line at every half step too.
+  const between = (axis) =>
+    ticksOf(axis)
+      .slice(0, -1)
+      .map((v) => v + axis.step / 2);
+  const halves = [
+    ...between(x).map((v) => line(at(v, y.min), at(v, y.max))),
+    ...between(y).map((v) => line(at(x.min, v), at(x.max, v))),
+  ];
+  const zeros = [
+    ...(y.min <= 0 && y.max >= 0 ? [line(at(x.min, 0), at(x.max, 0))] : []),
+    ...(x.min <= 0 && x.max >= 0 ? [line(at(0, y.min), at(0, y.max))] : []),
+  ];
+  const hz = hertzAxis(y);
+  const shown = (r) => r.re >= x.min && r.re <= x.max && r.im <= y.max && r.im >= Math.min(y.min, 0) - 1e-4;
+  const plus = ([px, py], s) =>
+    `M ${(px - s).toFixed(2)} ${py.toFixed(2)} h ${2 * s} M ${px.toFixed(2)} ${(py - s).toFixed(2)} v ${2 * s}`;
+  const others = overlay.filter((r) => r.im >= -1e-4);
+  const crosses = others
+    .filter(shown)
+    .map((r) => `<path class="root over c${caseColour(r.case)}" d="${plus(at(r.re, r.im), 5)}"/>`);
+  const points = [];
+  const marks = cases.flatMap((c, k) =>
+    c.roots.flatMap((r, root) => {
+      const [px, py] = at(r.re, r.im);
+      if (!shown(r)) {
+        return [];
+      }
+      points.push({ x: px, y: py, case: k, root });
+      const colour = `c${caseColour(c.case)}`;
+      const [cx, cy] = [px.toFixed(2), py.toFixed(2)];
+      return [
+        `<circle class="root ${colour}" cx="${cx}" cy="${cy}" r="4"/>`,
+        ...(selected?.case === k && selected.root === root
+          ? [`<path class="selected" d="${plus([px, py], 9)}"/>`]
+          : []),
+        ...(numbered(cases)
+          ? [`<text class="number" x="${(px + 6).toFixed(2)}" y="${(py - 6).toFixed(2)}">${c.case}</text>`]
+          : []),
+      ];
+    }),
+  );
+  const markup = [
+    `<path class="grid half" d="${halves.join(" ")}"/>`,
+    ...axesSvg(box, {
+      xs: ticksOf(x).map((v) => ({ at: at(v, 0)[0], label: tickLabel(v, x.step) })),
+      ys: ticksOf(y).map((v) => ({ at: at(0, v)[1], label: tickLabel(v, y.step) })),
+      right: ticksOf(hz).map((v) => ({ at: at(0, TPI * v)[1], label: tickLabel(v, hz.step) })),
+      xName: "sigma (1/s)",
+      yName: "omega (rad/s)",
+      rightName: "omega / 2 pi (cycles/s)",
+    }),
+    `<path class="axis zero" d="${zeros.join(" ")}"/>`,
+    ...crosses,
+    ...marks,
+  ];
+  const height = Math.ceil(box.bottom + MARGIN.bottom);
+  return {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${height}" viewBox="0 0 ${size.width} ${height}" role="img" aria-label="Root locus plot">${markup.join("")}</svg>`,
+    points,
+    height,
+    outside: others.length - crosses.length,
+  };
+}
+
+/** A number of the parameter table with PLTPAR's four significant digits; "-" for a missing one. */
+export function parameterText(v) {
+  return v === null ? "-" : String(Number(v.toPrecision(4)));
+}
+
+const short = (v) => String(Number(v.toPrecision(5)) + 0);
+
+/** The hover text of root `r` of run case `n`: its mode's name, sigma and omega, and the mode's numbers. */
+export function rootLines(n, r) {
+  const name = typeof r.name === "string" ? r.name.replace(/_/g, " ") : "mode";
+  const numbers = [
+    ["natural frequency", r.natural_frequency, "rad/s"],
+    ["damping ratio", r.damping_ratio, ""],
+    ["period", r.period, "s"],
+    ["time to half", r.time_to_half, "s"],
+    ["time to double", r.time_to_double, "s"],
+  ];
+  return [
+    `Case ${n}, ${name}`,
+    `sigma ${short(r.re)} 1/s, omega ${short(r.im)} rad/s`,
+    ...numbers
+      .filter(([, v]) => typeof v === "number")
+      .map(([label, v, unit]) => `${label} ${short(v)}${unit === "" ? "" : ` ${unit}`}`),
+  ];
+}
+
+/** The colours of run cases 1 to 8, by plot-frame.js's names (AVL's IRCOLOR order). */
+export const CASE_COLOURS = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"];
+
+/** T2846: the plot as an SVG file, the cases' parameters above it as PLTPAR lists them (see pictureFile). */
+export function rootsFile(cases, size, axes, options, heading, colours = {}) {
+  const { svg, height } = rootsSvg(cases, size, axes, options);
+  const column = (k) => 12 + 72 * (k + 1);
+  return pictureFile({
+    svg,
+    size: { width: size.width, height },
+    heading,
+    texts: [
+      ...PARAMETERS.map(([name], k) => ({ text: name, x: column(k), line: 0 })),
+      ...cases.flatMap((c, j) => {
+        const colour = CASE_COLOURS[caseColour(c.case)];
+        return [
+          { text: `${c.case}:`, x: 12, line: j + 1, colour },
+          ...c.parameters.map((v, k) => ({ text: parameterText(v), x: column(k), line: j + 1, colour })),
+        ];
+      }),
+    ],
+    styles: (colour) => [
+      ".half { stroke-opacity: 0.07; }",
+      ".zero { stroke-dasharray: 1 3; }",
+      ".root { fill: none; stroke-width: 2; }",
+      `.selected { stroke: ${colour.text}; }`,
+      ...CASE_COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
+    ],
+    colours,
+  });
+}

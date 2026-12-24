@@ -231,6 +231,11 @@
         "icon": "$(graph-line)"
       },
       {
+        "command": "volar.showRootLocus",
+        "title": "VOLAR: Show Root Locus",
+        "icon": "$(graph-scatter)"
+      },
+      {
         "command": "volar.checkConvergence",
         "title": "VOLAR: Check Mesh Convergence",
         "icon": "$(symbol-numeric)"
@@ -516,6 +521,11 @@
           "group": "1_volar"
         },
         {
+          "command": "volar.showRootLocus",
+          "when": "resourceLangId == avl || resourceLangId == avl-run",
+          "group": "1_volar"
+        },
+        {
           "command": "volar.newSweepFile",
           "when": "resourceLangId == avl",
           "group": "1_volar"
@@ -566,6 +576,10 @@
         },
         {
           "command": "volar.showTrefftz",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results"
+        },
+        {
+          "command": "volar.showRootLocus",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results"
         },
         {
@@ -663,6 +677,11 @@
           "command": "volar.runFailedCases",
           "when": "view == volar.model && viewItem == runCases",
           "group": "1_run@2"
+        },
+        {
+          "command": "volar.showRootLocus",
+          "when": "view == volar.model && viewItem == runCases",
+          "group": "1_run@3"
         },
         {
           "command": "volar.runSweep",

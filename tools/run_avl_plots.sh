@@ -7,6 +7,8 @@
 #                                                 with limits typed (L)
 #   trefftz-limits-ai.ps                          the same limits with both curves
 #   roots.ps                                      MODE's P (aplotmd.f PLEMAP)
+#   roots-overlay.ps                              the same with the roots of
+#                                                 tests/data/plots/plane/overlay.eig (D)
 #   geometry-<item>.ps                            OPER's G (aplotvl.f PLOTGEOM)
 #                                                 with that item alone switched on
 # all with run case 1 solved.
@@ -47,7 +49,7 @@ declare -A KEYS=(
 )
 declare -A PLOTS=(
     [vanilla]="trefftz-y trefftz-z trefftz-trace geometry-outline geometry-chord geometry-bound geometry-axes geometry-camber geometry-points geometry-trailing geometry-normals geometry-loading"
-    [plane]="trefftz-y trefftz-trace trefftz-numbers trefftz-trace-numbers trefftz-limits trefftz-limits-ai roots"
+    [plane]="trefftz-y trefftz-trace trefftz-numbers trefftz-trace-numbers trefftz-limits trefftz-limits-ai roots roots-overlay"
     [bd]="trefftz-y trefftz-z trefftz-trace roots geometry-outline geometry-axes geometry-loading"
 )
 
@@ -56,6 +58,7 @@ plot() { # SAMPLE NAME KEYS
     local work
     work="$(mktemp -d)"
     cp "$RUNS"/*.dat "$RUNS/$1".* "$work/"
+    [ ! -f "$OUT/$1/overlay.eig" ] || cp "$OUT/$1/overlay.eig" "$work/"
     printf "$3" > "$work/keys"
     (cd "$work" && timeout 120 xvfb-run -a "$AVL" "$1" < keys > avl.log 2>&1) || { echo "$1 $2: AVL failed" >&2; STATUS=1; }
     if [ -s "$work/plot.ps" ]; then
@@ -72,6 +75,8 @@ for s in vanilla plane bd; do
     for p in ${PLOTS[$s]}; do
         if [ "$p" = roots ]; then
             plot "$s" roots 'mode\nn\np\nh\n\nquit\n'
+        elif [ "$p" = roots-overlay ]; then
+            plot "$s" "$p" 'mode\nn\nd\noverlay.eig\np\nh\n\nquit\n'
         else
             plot "$s" "$p" "oper\nx\n${KEYS[$p]}\nquit\n"
         fi

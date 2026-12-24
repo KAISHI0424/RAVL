@@ -406,12 +406,8 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
         .collect();
     let mut out = serde_json::json!({
         "case": cs.case,
-        "state": {
-            "alpha": number(cs.alpha),
-            "beta": number(cs.beta),
-            "velocity": number(cs.parval[ip::VEE]),
-            "mass": number(cs.parval[ip::MASS]),
-        },
+        "state": state_json(cs),
+        "parameters": parameters_json(cs),
         "eigenvalues": eig,
         "modes": modes,
     });
@@ -419,6 +415,35 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
         out["cg_margin"] = cg_margin_json(cs, cg_margin(cs)?);
     }
     Ok(out)
+}
+
+/// A case's `state`: the trimmed angles (degrees) and the run case's
+/// velocity and mass, in its own units.
+#[must_use]
+pub fn state_json(cs: &CaseSystem) -> Value {
+    serde_json::json!({
+        "alpha": number(cs.alpha),
+        "beta": number(cs.beta),
+        "velocity": number(cs.parval[ip::VEE]),
+        "mass": number(cs.parval[ip::MASS]),
+    })
+}
+
+/// A case's `parameters` (T2845): the others AVL's root map lists above its
+/// plot (avl.f's `LPPAR`, `PLTPAR`), after the trim: the lift coefficient,
+/// the profile drag, the bank angle (degrees), the density, the turn radius
+/// and the CG's x and z.
+#[must_use]
+pub fn parameters_json(cs: &CaseSystem) -> Value {
+    serde_json::json!({
+        "CL": number(cs.parval[ip::CL]),
+        "CDo": number(cs.parval[ip::CD0]),
+        "bank": number(cs.parval[ip::PHI]),
+        "density": number(cs.parval[ip::RHO]),
+        "turn_radius": number(cs.parval[ip::RAD]),
+        "xcg": number(cs.parval[ip::XCG]),
+        "zcg": number(cs.parval[ip::ZCG]),
+    })
 }
 
 /// What `volar COMMAND` needs a run file for, as its message about one that

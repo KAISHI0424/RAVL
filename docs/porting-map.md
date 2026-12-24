@@ -151,7 +151,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `EVREAL` | subroutine | 682 | `volar_dyn::animation::mode_frames` | ported | inside `mode_frames`, equal to `mode_history` with amplitude EFAC to 1e-12 (T929) |
 | `EVNORM` | subroutine | 703 | `volar_dyn::animation::evnorm` (`EFRAC`) | ported | hand-computed vectors (largest change per reference, zero vector gives 1) (T929) |
 | `PLOTMODE` | subroutine | 746 | | replace | plotting, replaced by the GUI |
-| `PLEMAP` | subroutine | 1018 | | replace | plotting, replaced by the GUI |
+| `PLEMAP` | subroutine | 1018 | | replace | plotting, replaced by the GUI: the VS Code extension's root locus plot (`editors/vscode/media/roots-view.js`), its roots and the overlaid file's checked against AVL's own hardcopies in `tests/data/plots` (T2845, T2846) |
 | `TETRAN` | subroutine | 1137 | | replace | plotting, replaced by the GUI |
 
 ### `aplottp.f`: Plotting (Xplot11)
@@ -307,8 +307,8 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `PLROOT` | subroutine | 21 | | replace | plotting, replaced by the GUI; `volar modes --locus` writes the roots it draws as CSV (T1291) |
-| `PLTPAR` | subroutine | 207 | | replace | plotting, replaced by the GUI |
+| `PLROOT` | subroutine | 21 | | replace | plotting, replaced by the GUI: `editors/vscode/media/roots.js` finds the same axes and roots (T2845); `volar modes --locus` writes the roots it draws as CSV (T1291) |
+| `PLTPAR` | subroutine | 207 | | replace | plotting, replaced by the GUI: the table above the root locus plot (T2845) |
 | `PPNAME` | subroutine | 306 | | replace | plotting, replaced by the GUI |
 | `PLNUMS` | subroutine | 444 | | replace | plotting, replaced by the GUI |
 
@@ -337,7 +337,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `VIEWINIT` | subroutine | 100 | | replace | plotting, replaced by the GUI |
 | `VIEWPROJ` | subroutine | 177 | | replace | plotting, replaced by the GUI |
 | `OPLSET` | subroutine | 242 | | replace | plotting, replaced by the GUI |
-| `AXISADJ2` | subroutine | 417 | | replace | plotting, replaced by the GUI |
+| `AXISADJ2` | subroutine | 417 | | replace | plotting, replaced by the GUI (`axisAdjust2` in `editors/vscode/media/roots.js`, T2845) |
 
 ### `second.f`: CPU timer
 

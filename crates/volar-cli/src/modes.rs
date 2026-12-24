@@ -305,7 +305,7 @@ pub fn run(
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
     // The state of each case in `runs` (alpha and beta in degrees, the
     // velocity and mass parameters), for `--json`.
-    let mut states: Vec<serde_json::Value> = Vec::new();
+    let mut states: Vec<(serde_json::Value, serde_json::Value)> = Vec::new();
     // Each case's modes with their unit-norm eigenvectors (T857), for
     // `--json`.
     let mut vectors: Vec<serde_json::Value> = Vec::new();
@@ -472,14 +472,12 @@ pub fn run(
                 // T1485: with the trimmed case's Reynolds number range.
                 clamps.push(cs.clamped.clone().map(|c| (c, cs.re_range.clone())));
                 cdws.push(cs.cdw);
+                states.push((
+                    volar_cli::modes_json::state_json(&cs),
+                    volar_cli::modes_json::parameters_json(&cs),
+                ));
                 systems.push(cs.system);
                 critical.push(past_near);
-                states.push(serde_json::json!({
-                    "alpha": number(cs.alpha),
-                    "beta": number(cs.beta),
-                    "velocity": number(cs.parval[ip::VEE]),
-                    "mass": number(cs.parval[ip::MASS]),
-                }));
             }
             Err(e) => {
                 skipped.push((k, vec![format!("run case {k} of {run_name}: {}", e.0)]));
@@ -521,7 +519,7 @@ pub fn run(
             .zip(&systems)
             .map(
                 |(
-                    (((((((k, values), state), modes), clamped), critical), cdw), margin),
+                    (((((((k, values), (state, parameters)), modes), clamped), critical), cdw), margin),
                     matrices,
                 )| {
                     let eig: Vec<serde_json::Value> = values
@@ -529,7 +527,7 @@ pub fn run(
                         .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
                         .collect();
                     let mut c = serde_json::json!(
-                        {"case": k, "state": state, "eigenvalues": eig, "modes": modes}
+                        {"case": k, "state": state, "parameters": parameters, "eigenvalues": eig, "modes": modes}
                     );
                     if let Some((clamps, re_range)) = clamped {
                         add_state_json(&mut c, &clamps, &re_range);

@@ -1328,3 +1328,132 @@ fn elements_give_each_strip_its_delta_cp() {
     );
     assert!(got["result"]["cases"][0]["surfaces"][0]["strips"][0]["dcp"].is_array());
 }
+
+/// T2845: `volar/roots` is `volar modes FILE --json`, every case; an unsaved
+/// `.run` editor's cases take the file's place; a case without a mass is
+/// named in `error` beside the others' eigenvalues; and what is refused.
+#[test]
+fn roots_are_volar_modes_json() {
+    use volar_lsp::RUN_LANGUAGE;
+    let ask = |s: &mut Server, uri: &str| -> Value {
+        s.handle_request(Request::new(
+            RequestId::from(1),
+            volar_lsp::run::ROOTS_METHOD.to_string(),
+            json!({"textDocument": {"uri": uri}}),
+        ))
+        .response_result
+        .unwrap()
+    };
+    let modes = |avl: &std::path::Path, extra: &[&std::path::Path]| -> Value {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_volar"));
+        c.arg("modes").arg(avl).args(["--json", "--quiet"]);
+        for run in extra {
+            c.arg("--run").arg(run);
+        }
+        serde_json::from_slice(&c.output().unwrap().stdout).unwrap()
+    };
+    let (mut s, uri) = server_with("bd");
+    let got = ask(&mut s, &uri);
+    assert_eq!(
+        (&got["ok"], &got["stale"], &got["error"]),
+        (&json!(true), &json!(false), &Value::Null)
+    );
+    assert_eq!(got["schema"], 1);
+    assert_eq!(got["result"], modes(&served_path("bd"), &[]));
+    assert_eq!(got["result"]["cases"].as_array().unwrap().len(), 7);
+
+    // An unsaved editor in which case 2 has no mass.
+    let d = std::env::temp_dir().join(format!("volar-lsp-roots-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_file() {
+            std::fs::copy(e.path(), d.join(e.file_name())).unwrap();
+        }
+    }
+    let run = std::fs::read_to_string(d.join("bd.run"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = run.find("Run case  2").unwrap();
+    let line = at + run[at..].find("\n mass ").unwrap() + 1;
+    let end = line + run[line..].find('\n').unwrap();
+    let edited = format!("{} mass      =   0.0{}", &run[..line], &run[end..]);
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    let open = |s: &mut Server, file: &str, language: &str, text: &str| -> String {
+        let uri = path_to_uri(&d.join(file)).unwrap().as_str().to_string();
+        s.handle_notification(Notification::new(
+            DidOpenTextDocument::METHOD.to_string(),
+            DidOpenTextDocumentParams {
+                text_document: TextDocumentItem {
+                    uri: uri.parse().unwrap(),
+                    language_id: language.into(),
+                    version: 1,
+                    text: text.to_string(),
+                },
+            },
+        ));
+        s.take_outbox();
+        uri
+    };
+    let avl = std::fs::read_to_string(d.join("bd.avl")).unwrap();
+    let uri = open(&mut s, "bd.avl", AVL_LANGUAGE, &avl);
+    let run_uri = open(&mut s, "bd.run", RUN_LANGUAGE, &edited);
+    let got = ask(&mut s, &uri);
+    assert_eq!(
+        (&got["ok"], &got["stale"]),
+        (&json!(true), &json!(true)),
+        "{got}"
+    );
+    let numbers: Vec<i64> = got["result"]["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["case"].as_i64().unwrap())
+        .collect();
+    assert_eq!(numbers, [1, 3, 4, 5, 6, 7]);
+    let skipped = &got["result"]["skipped"];
+    assert_eq!(skipped.as_array().unwrap().len(), 1);
+    assert_eq!(skipped[0]["case"], 2);
+    assert_eq!(got["error"], skipped[0]["message"]);
+    let copy = d.join("copy.run");
+    std::fs::write(&copy, &edited).unwrap();
+    let path = volar_lsp::diagnostics::uri_to_path(&uri.parse().unwrap()).unwrap();
+    assert_eq!(got["result"]["cases"], modes(&path, &[&copy])["cases"]);
+    assert!(!std::fs::read_dir(&d).unwrap().any(|e| {
+        e.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".volar-unsaved-")
+    }));
+
+    // A .run document, and a request without a document.
+    assert_eq!(ask(&mut s, &run_uri), Value::Null);
+    let err = s
+        .handle_request(Request::new(
+            RequestId::from(2),
+            volar_lsp::run::ROOTS_METHOD.to_string(),
+            json!({}),
+        ))
+        .response_result
+        .unwrap_err();
+    assert_eq!(err.message, "bad volar/roots parameters");
+    // Without the volar program, and with a file that has no run cases.
+    let gone = volar_lsp::run::roots(None, &path, &avl, None, None);
+    assert_eq!(
+        (&gone["ok"], &gone["result"]),
+        (&json!(false), &Value::Null)
+    );
+    std::fs::remove_file(d.join("bd.run")).unwrap();
+    let none = volar_lsp::run::roots(
+        Some(std::path::Path::new(env!("CARGO_BIN_EXE_volar"))),
+        &path,
+        &avl,
+        None,
+        None,
+    );
+    assert_eq!(none["ok"], json!(false));
+    assert!(none["error"].as_str().unwrap().contains("bd.run"), "{none}");
+    let _ = std::fs::remove_dir_all(&d);
+}

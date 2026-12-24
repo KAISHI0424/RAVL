@@ -538,7 +538,7 @@ those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 `--case 1`, shortened (`...`):
 
 ```text
-{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"modes":[{"damping_ratio":1.0,"im":0.0,"name":"roll","natural_frequency":17.42136119924572,"period":null,"re":-17.42136119924572,...,"vector":[{"im":0.0,"re":9.642678976182976e-10,"state":"u"},{"im":0.0,"re":-6.7969248928609355e-09,"state":"w"},...]},...],"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[],"system":"full"}
+{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"modes":[{"damping_ratio":1.0,"im":0.0,"name":"roll","natural_frequency":17.42136119924572,"period":null,"re":-17.42136119924572,...,"vector":[{"im":0.0,"re":9.642678976182976e-10,"state":"u"},{"im":0.0,"re":-6.7969248928609355e-09,"state":"w"},...]},...],"parameters":{"CDo":0.017,"CL":0.6,...},"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[],"system":"full"}
 ```
 
 | Key | Type | Meaning |
@@ -589,7 +589,9 @@ does not decay); with `--mass-sensitivities` (T1906) also
 `mass_sensitivities`, the eigenvalue's change per unit of `mass`, `ixx`,
 `iyy`, `izz`, `ixy`, `iyz` and `izx`, each `{"re", "im"}`)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
-`velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
+`velocity` and `mass` parameters, and `parameters` (T2845): the others AVL's
+root map lists above its plot, after the trim: `CL`, `CDo`, `bank` (degrees),
+`density`, `turn_radius` (0 in level flight), `xcg` and `zcg`. With `--polars` each case also holds `clamped`
 (T1274): the strips whose polar lookups went past a table's edge at the
 trimmed point, the same list as `volar trim --polars --json` gives for that case,
 `re_range` (T1485), the strips' Reynolds number range, and `re_range_at`

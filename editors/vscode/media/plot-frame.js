@@ -60,3 +60,55 @@ export function nearest(points, x, y, reach = 40) {
   });
   return index;
 }
+
+/** The colours of a saved picture without a theme's (a light page's). */
+const FILE_COLOURS = {
+  background: "#ffffff",
+  text: "#333333",
+  orange: "#d18616",
+  red: "#c72e2e",
+  green: "#388a34",
+  blue: "#1a85ff",
+  yellow: "#bf8803",
+  cyan: "#0598bc",
+  purple: "#652d90",
+  magenta: "#bc05bc",
+};
+
+/**
+ * T2844: a plot as an SVG file that needs no style sheet: `heading` and the
+ * `texts` ({text, x, line, colour} by columns and lines) above the plot
+ * `svg`, `size` its pixels. `styles` gives the plot's own rules from the
+ * colours, which are `colours` where those are plain CSS colours, else
+ * FILE_COLOURS.
+ */
+export function pictureFile({ svg, size, heading, texts, styles, colours = {} }) {
+  const colour = Object.fromEntries(
+    Object.entries(FILE_COLOURS).map(([k, or]) => {
+      const c = colours[k];
+      return [k, typeof c === "string" && /^[#\w\s.,%()/-]+$/.test(c.trim()) ? c.trim() : or];
+    }),
+  );
+  const top = 34 + 16 * texts.reduce((n, t) => Math.max(n, t.line + 1), 0);
+  const style = [
+    `svg { font: 11px sans-serif; fill: ${colour.text}; color: ${colour.text}; }`,
+    `.grid { stroke: ${colour.text}; stroke-opacity: 0.14; fill: none; }`,
+    `.axis { stroke: ${colour.text}; stroke-opacity: 0.6; fill: none; }`,
+    ...styles(colour),
+  ].join("\n");
+  const width = Math.max(size.width, ...texts.map((t) => t.x + 8 * t.text.length));
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${size.height + top}" viewBox="0 0 ${width} ${size.height + top}">`,
+    `<style>\n${style}\n</style>`,
+    `<rect width="100%" height="100%" fill="${colour.background}"/>`,
+    `<text x="12" y="22" font-size="14" font-weight="bold">${escape(heading)}</text>`,
+    ...texts.map(
+      (t) =>
+        `<text x="${t.x}" y="${44 + 16 * t.line}"${t.colour === undefined ? "" : ` style="fill: ${colour[t.colour]}"`}>${escape(t.text)}</text>`,
+    ),
+    svg.replace("<svg ", `<svg y="${top}" `),
+    "</svg>",
+    "",
+  ].join("\n");
+}

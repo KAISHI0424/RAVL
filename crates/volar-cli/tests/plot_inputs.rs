@@ -82,3 +82,34 @@ fn the_plots_inputs_are_what_volar_gives() {
         assert_eq!(got["case"]["case"], 1);
     }
 }
+
+/// T2845: the root locus plot's numbers: `volar/roots`' result for the
+/// samples whose MODE plot AVL drew, without the eigenvectors.
+#[test]
+fn the_root_plots_inputs_are_what_volar_gives() {
+    for (name, cases) in [("plane", 1), ("bd", 7)] {
+        let avl = runs_dir().join(format!("{name}.avl"));
+        let bytes = std::fs::read(&avl).unwrap();
+        let text = volar_io::text::decode(&bytes).text.into_owned();
+        let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
+        let answer = volar_lsp::run::roots(Some(cli), &avl, &text, None, None);
+        assert_eq!(answer["ok"], true, "{answer}");
+        let mut result = answer["result"].clone();
+        result["file"] = json!(format!("{name}.avl"));
+        result["run"] = json!(format!("{name}.run"));
+        for c in result["cases"].as_array_mut().unwrap() {
+            for m in c["modes"].as_array_mut().unwrap() {
+                m.as_object_mut().unwrap().remove("vector");
+            }
+        }
+        let got = rounded(result);
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../tests/data/plots/{name}/roots.json"));
+        if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+            std::fs::write(&file, format!("{got}\n")).unwrap();
+        }
+        let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        same(name, &got, &want);
+        assert_eq!(got["cases"].as_array().unwrap().len(), cases);
+    }
+}

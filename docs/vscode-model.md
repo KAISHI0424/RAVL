@@ -340,6 +340,27 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 | `cases` | array | One `{"number", "title", "trim", "constraints", "level"}` per case: number from 1, title (`-unnamed-` when the file gives none), the variables a constraint other than their own value drives (the case needs trim), and (T1676) for each of them `{"variable", "constraint", "value"}`: the constraint's name as the `.run` file writes it (`CL`, `Cm pitchmom`, a control's name) and its target; and (T1717) `"level": {"CL", "velocity", "velocityUnit"}`, the case's `CL =` and `velocity =` values (AVL's level-flight pair; absent for AVL's default case) and (T1718) the velocity's unit as `volar runcases` names it from the `.mass` file (`Lunit/Tunit` without one) |
 | `error` | string or `null` | Why there are no cases: `the .avl file doesn't load: ...`, or `RUN:LINE: a blank value or run-case index; AVL 3.52 stops with ...` |
 
+# `volar/roots`: every case's eigenvalues (T2845)
+
+The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`.
+The server runs `volar modes FILE --json --quiet` for the open `.avl`
+document (every run case trimmed in order, as AVL's `MODE` does with its
+`N`), with an unsaved `.run` or `.mass` editor's text as `volar/run` takes
+it. The answer has `volar/run`'s keys: `result` is that command's JSON (its
+`cases`' `eigenvalues`, `modes`, `state` and `parameters`), `ok` says that a
+case has eigenvalues, and `error` holds the command's message and why the
+`skipped` cases have none. `null` for a document that is not an open `.avl`
+file.
+
+# `volar/eigenvalues`: an eigenvalue file's roots (T2846)
+
+The root locus plot's overlay. Parameters: `{"text": ...}`, the file's text
+(MODE's `W`, or `volar modes`). The server reads it as AVL's `D` does
+(`EIGINP`): run cases 1 to 25, twelve roots each. The answer is
+`{"schema": 1, "roots": [{"case", "re", "im"}, ...], "error"}`; `error` says
+why there are no roots (AVL's "File READ error", a file without its three
+heading lines, or none in it), else `null`.
+
 # Files changed on disk (T2383)
 
 The client watches the `.avl`, `.mass`, `.run` and (T2391) `.dat`

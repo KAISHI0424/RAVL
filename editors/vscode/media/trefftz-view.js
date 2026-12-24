@@ -2,7 +2,7 @@
 // the editor's colours, for the size of the panel, with the places of its
 // points for the mouse. Free of the DOM, for the unit tests.
 
-import { axesSvg, escape, pathOf, tickLabel } from "./plot-frame.js";
+import { axesSvg, escape, pathOf, pictureFile, tickLabel } from "./plot-frame.js";
 import {
   CURVES,
   angleRatio,
@@ -173,54 +173,26 @@ export function stripLines(data, surface, strip) {
   ];
 }
 
-/** T2844: the colours of a plot saved without a theme's (a light page's). */
-const FILE_COLOURS = {
-  background: "#ffffff",
-  text: "#333333",
-  orange: "#d18616",
-  red: "#c72e2e",
-  green: "#388a34",
-  blue: "#1a85ff",
-};
-
 /**
  * T2844: the plot as an SVG file that needs no style sheet: `heading` and
  * the numbers of `numbers` (headingNumbers) above what trefftzSvg draws, in
- * `colours` (as FILE_COLOURS; one that isn't a plain CSS colour takes its
- * value there).
+ * `colours` (see pictureFile).
  */
 export function trefftzFile(data, view, shown, size, options, heading, numbers, colours = {}) {
-  const colour = Object.fromEntries(
-    Object.entries(FILE_COLOURS).map(([k, or]) => {
-      const c = colours[k];
-      return [k, typeof c === "string" && /^[#\w\s.,%()/-]+$/.test(c.trim()) ? c.trim() : or];
-    }),
-  );
-  const lines = Math.max(numbers.rows.length, numbers.controls.length);
-  const top = 34 + 16 * lines;
-  const cell = ([name, value], x, k) => `<text x="${x}" y="${44 + 16 * k}">${escape(name)} = ${escape(value)}</text>`;
-  const head = [
-    `<text x="12" y="22" font-size="14" font-weight="bold">${escape(heading)}</text>`,
-    ...numbers.rows.flatMap((row, k) => row.map((c, j) => cell(c, 12 + 140 * j, k))),
-    ...numbers.controls.map((c, k) => cell(c, 12 + 140 * 3, k)),
-  ];
-  const { svg } = trefftzSvg(data, view, shown, size, options);
-  const style = [
-    `svg { font: 11px sans-serif; fill: ${colour.text}; color: ${colour.text}; }`,
-    `.grid { stroke: ${colour.text}; stroke-opacity: 0.14; fill: none; }`,
-    `.axis { stroke: ${colour.text}; stroke-opacity: 0.6; fill: none; }`,
-    ".curve { fill: none; stroke-width: 2; stroke-linejoin: round; }",
-    ".arrow { stroke-width: 1.25; }",
-    ...["orange", "red", "green", "blue"].map((c) => `.${c} { stroke: ${colour[c]}; }`),
-  ].join("\n");
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height + top}" viewBox="0 0 ${size.width} ${size.height + top}">`,
-    `<style>\n${style}\n</style>`,
-    `<rect width="100%" height="100%" fill="${colour.background}"/>`,
-    ...head,
-    svg.replace("<svg ", `<svg y="${top}" `),
-    "</svg>",
-    "",
-  ].join("\n");
+  const cell = ([name, value], x, line) => ({ text: `${name} = ${value}`, x, line });
+  return pictureFile({
+    svg: trefftzSvg(data, view, shown, size, options).svg,
+    size,
+    heading,
+    texts: [
+      ...numbers.rows.flatMap((row, k) => row.map((c, j) => cell(c, 12 + 140 * j, k))),
+      ...numbers.controls.map((c, k) => cell(c, 12 + 140 * 3, k)),
+    ],
+    styles: (colour) => [
+      ".curve { fill: none; stroke-width: 2; stroke-linejoin: round; }",
+      ".arrow { stroke-width: 1.25; }",
+      ...["orange", "red", "green", "blue"].map((c) => `.${c} { stroke: ${colour[c]}; }`),
+    ],
+    colours,
+  });
 }

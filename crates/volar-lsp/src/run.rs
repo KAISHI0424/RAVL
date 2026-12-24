@@ -407,10 +407,21 @@ fn volar_json(
     case: usize,
     extra: &[String],
 ) -> Result<(bool, Value, String), String> {
+    volar_json_of(cli, command, avl, &case.to_string(), extra)
+}
+
+/// [`volar_json`] with `--case` as text (`all` for every case).
+fn volar_json_of(
+    cli: &Path,
+    command: &str,
+    avl: &Path,
+    case: &str,
+    extra: &[String],
+) -> Result<(bool, Value, String), String> {
     let out = Command::new(cli)
         .arg(command)
         .arg(avl)
-        .args(["--case", &case.to_string(), "--json", "--quiet"])
+        .args(["--case", case, "--json", "--quiet"])
         .args(extra)
         .current_dir(avl.parent().unwrap_or(Path::new(".")))
         .output()
@@ -451,6 +462,103 @@ fn solve_case(
         "error": if stderr.is_empty() { Value::Null } else { Value::String(stderr) },
         "stale": stale,
     })
+}
+
+/// The request for every run case's eigenvalues (T2845).
+pub const ROOTS_METHOD: &str = "volar/roots";
+
+/// T2845: the root locus plot's numbers: `volar modes FILE --json --quiet`,
+/// every run case trimmed in order as AVL's `MODE` does with its `N`, as
+/// `volar/run`'s answer: `ok` when a case has eigenvalues, `error` the
+/// command's message or, for the cases that have none, why (`skipped` in the
+/// result). `run_text` and `mass_text` are the companion files' open editors,
+/// as in [`RunOptions`].
+pub fn roots(
+    cli: Option<&Path>,
+    avl: &Path,
+    text: &str,
+    run_text: Option<&str>,
+    mass_text: Option<&str>,
+) -> Value {
+    let mut stale = std::fs::read(avl)
+        .map(|disk| volar_io::text::decode(&disk).text != text)
+        .unwrap_or(true);
+    let Some(cli) = cli else {
+        return failure(NO_CLI.to_string(), stale);
+    };
+    let mut unsaved = Vec::new();
+    for (text, ext) in [(run_text, "run"), (mass_text, "mass")] {
+        match text.map(|t| Unsaved::new(avl, t, ext)) {
+            Some(Ok(Some(u))) => unsaved.push(u),
+            Some(Err(e)) => {
+                return failure(format!("can't copy the unsaved .{ext} file: {e}"), stale);
+            }
+            _ => {}
+        }
+    }
+    stale |= !unsaved.is_empty();
+    let extra: Vec<String> = unsaved.iter().flat_map(Unsaved::args).collect();
+    let (_, result, stderr) = match volar_json_of(cli, "modes", avl, "all", &extra) {
+        Ok(r) => r,
+        Err(e) => return failure(e, stale),
+    };
+    let solved = result["cases"].as_array().is_some_and(|c| !c.is_empty());
+    let skipped: Vec<&str> = result["skipped"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["message"].as_str())
+        .collect();
+    let error = [stderr.as_str(), &skipped.join("\n")]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    json!({
+        "schema": 1,
+        "ok": solved,
+        "result": result,
+        "error": if error.is_empty() { Value::Null } else { Value::String(error) },
+        "stale": stale,
+    })
+}
+
+/// The request that reads an eigenvalue file (T2846).
+pub const EIGENVALUES_METHOD: &str = "volar/eigenvalues";
+
+/// T2846: the roots of an eigenvalue file's `text` (MODE's `W`, or `volar
+/// modes`), read as AVL's `D` overlay reads them
+/// ([`volar_dyn::eigen::read_eig_file`]): `{"schema", "roots": [{"case",
+/// "re", "im"}], "error"}`. A file AVL would refuse has an `error` and no
+/// roots, and so has one without a root; a value that isn't finite has no
+/// place in the plot and is left out.
+pub fn eigenvalues(text: &str) -> Value {
+    use volar_dyn::eigen::{EigFileError, read_eig_file};
+    let answer = |roots: Vec<Value>, error: Option<&str>| json!({"schema": 1, "roots": roots, "error": error});
+    match read_eig_file(&text.replace("\r\n", "\n")) {
+        Err(EigFileError::ShortHeader { .. }) => answer(
+            Vec::new(),
+            Some("not an eigenvalue file: it has fewer than the three lines of its heading"),
+        ),
+        Ok(data) if data.read_error => answer(
+            Vec::new(),
+            Some(
+                "not an eigenvalue file: a line under its heading isn't a run case, a sigma and an omega",
+            ),
+        ),
+        Ok(data) => {
+            let roots: Vec<Value> = data
+                .runs
+                .iter()
+                .enumerate()
+                .flat_map(|(k, run)| run.iter().map(move |e| (k + 1, e)))
+                .filter(|(_, e)| e.re.is_finite() && e.im.is_finite())
+                .map(|(case, e)| json!({"case": case, "re": e.re, "im": e.im}))
+                .collect();
+            let none = roots.is_empty();
+            answer(roots, none.then_some("the file has no eigenvalues"))
+        }
+    }
 }
 
 fn failure(message: String, stale: bool) -> Value {

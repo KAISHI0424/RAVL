@@ -145,3 +145,63 @@ fn zero_mass_is_skipped() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T2845: the parameters AVL's root map lists above its plot. bd's run file,
+/// which AVL wrote after its trims, has them for its banked turns, to six
+/// digits; supra's CL is the FT listing's.
+#[test]
+fn parameters_are_avls() {
+    let dir = runs_dir();
+    let json = |file: &str| -> Value {
+        let out = volar(&dir, &["modes", file, "--json"]);
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let run = std::fs::read_to_string(dir.join("bd.run")).unwrap();
+    let blocks: Vec<&str> = run.split("Run case").skip(1).collect();
+    let v = json("bd.avl");
+    let cases = v["cases"].as_array().unwrap();
+    assert_eq!((cases.len(), blocks.len()), (7, 7));
+    let mut turning = 0;
+    for (c, block) in cases.iter().zip(&blocks) {
+        let named = |name: &str| -> f64 {
+            block
+                .lines()
+                .find_map(|l| {
+                    let (n, rest) = l.split_once('=')?;
+                    (n.trim() == name).then(|| {
+                        let value = rest.split_whitespace().next().unwrap();
+                        value.parse().unwrap()
+                    })
+                })
+                .unwrap_or_else(|| panic!("no {name}"))
+        };
+        for (key, name) in [
+            ("CL", "CL"),
+            ("CDo", "CDo"),
+            ("bank", "bank"),
+            ("density", "density"),
+            ("turn_radius", "turn_rad."),
+            ("xcg", "X_cg"),
+            ("zcg", "Z_cg"),
+        ] {
+            let (got, want) = (f(&c["parameters"][key]), named(name));
+            assert!(
+                (got - want).abs() <= 5.001e-6 * want.abs().max(1e-6),
+                "case {} {key}: {got} for {want}",
+                c["case"]
+            );
+        }
+        turning += i32::from(f(&c["parameters"]["turn_radius"]) > 0.0);
+        assert_eq!(c["parameters"].as_object().unwrap().len(), 7);
+    }
+    assert!(turning >= 5, "{turning}");
+
+    let reference = reference_case("supra").unwrap();
+    let v = json("supra.avl");
+    let cases = v["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), reference.forces.len());
+    for (c, ft) in cases.iter().zip(&reference.forces) {
+        let (got, want) = (f(&c["parameters"]["CL"]), ft.scalar("CLtot").unwrap());
+        assert!((got - want).abs() <= 1e-9, "{got} for {want}");
+    }
+}

@@ -13,6 +13,7 @@ import { serverPathSetting } from "./trust";
 import { watchSweepFolders } from "./sweep-watch";
 import { GeometryPanel, SHOW_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geometry";
 import { SHOW_TREFFTZ_COMMAND, TREFFTZ_VIEW_TYPE, TrefftzPanel } from "./panels/trefftz";
+import { ROOTS_VIEW_TYPE, RootsPanel, SHOW_ROOTS_COMMAND } from "./panels/roots";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { stripNodeOf } from "./panels/selection";
 import {
@@ -72,6 +73,8 @@ export interface VolarApi {
   readonly geometry: GeometryPanel | undefined;
   /** The Trefftz plane panel (T2842), if the server is running. */
   readonly trefftz: TrefftzPanel | undefined;
+  /** The root locus panel (T2845), if the server is running. */
+  readonly roots: RootsPanel | undefined;
   /** The sweep editor (T1616), if the server is running. */
   readonly sweepEditor: SweepEditorProvider | undefined;
   /** Runs run cases from the tree (T119), if the server is running. */
@@ -111,6 +114,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
   let status: ModelStatusBar | undefined;
   let geometry: GeometryPanel | undefined;
   let trefftz: TrefftzPanel | undefined;
+  let roots: RootsPanel | undefined;
   let sweepEditor: SweepEditorProvider | undefined;
   let runner: CaseRunner | undefined;
   let results: ResultsPanel | undefined;
@@ -268,6 +272,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         deserializeWebviewPanel: async (p) => plane.restore(p),
       }),
     );
+    // T2845: the root locus of a file's run cases; T2846: a click on a root
+    // shows its mode in the results panel, which runs the case for it.
+    const locus = new RootsPanel(context.extensionUri, client);
+    roots = locus;
+    context.subscriptions.push(
+      locus,
+      locus.onDidPickMode(async (p) => {
+        if (!rp.revealMode(p.uri, p.case, p.mode)) {
+          await vscode.commands.executeCommand(COMMANDS.showModes, vscode.Uri.parse(p.uri), p.case);
+          rp.revealMode(p.uri, p.case, p.mode);
+        }
+      }),
+      vscode.window.registerWebviewPanelSerializer(ROOTS_VIEW_TYPE, {
+        deserializeWebviewPanel: async (p) => locus.restore(p),
+      }),
+    );
     await tree.refresh();
   }
   context.subscriptions.push(
@@ -277,6 +297,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         return;
       }
       await geometry.show();
+    }),
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand(SHOW_ROOTS_COMMAND, async (arg?: unknown) => {
+      const uri = avlTarget(arg, tree);
+      if (roots === undefined || uri === undefined) {
+        void vscode.window.showWarningMessage(MESSAGES.noAvl);
+        return false;
+      }
+      return (await roots.show(uri))?.ok === true;
     }),
   );
   // T2842: from a run case of the tree, that case's plot; else the file's
@@ -417,7 +447,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       return got;
     }),
   );
-  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, sweepEditor, runner, results, nuls };
+  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, roots, sweepEditor, runner, results, nuls };
 }
 
 /** T2840: hides the NUL bytes of the visible AVL files, now and as they change. */

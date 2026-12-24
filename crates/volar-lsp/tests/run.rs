@@ -33,6 +33,17 @@ fn ask(s: &mut Server, params: Value) -> Result<Value, String> {
         .map_err(|e| e.message)
 }
 
+fn ask_eigenvalues(params: Value) -> Result<Value, String> {
+    Server::new()
+        .handle_request(Request::new(
+            RequestId::from(4),
+            volar_lsp::run::EIGENVALUES_METHOD.to_string(),
+            params,
+        ))
+        .response_result
+        .map_err(|e| e.message)
+}
+
 #[test]
 fn without_the_program_the_answer_says_so() {
     let path = runs_dir().join("vanilla.avl");
@@ -559,4 +570,68 @@ fn trimmed_state_arguments() {
     );
     assert!(volar_lsp::run::trimmed_state(&Value::Null).is_empty());
     assert!(volar_lsp::run::trimmed_state(&json!({"cases": [{"state": {}}]})).is_empty());
+}
+
+/// T2846: `volar/eigenvalues` on the file AVL overlaid in
+/// `roots-overlay.ps`, which holds blank lines, commas, D exponents, a value
+/// on the next line, more on a line than is read, cases outside 1 to 25 and
+/// 13 roots of one case; the extension's unit test finds the answer's roots
+/// (`overlay.json`) in AVL's plot.
+#[test]
+fn an_eigenvalue_file_reads_as_avls_overlay() {
+    let plots = volar_testdata::workspace_root().join("tests/data/plots/plane");
+    let text = std::fs::read_to_string(plots.join("overlay.eig")).unwrap();
+    let got = ask_eigenvalues(json!({"text": text})).unwrap();
+    let recorded = plots.join("overlay.json");
+    let want: Value = serde_json::from_str(&std::fs::read_to_string(recorded).unwrap()).unwrap();
+    assert_eq!(got, want);
+    let count = |n: u64| {
+        got["roots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["case"] == n)
+            .count()
+    };
+    assert_eq!([0, 1, 2, 3, 9, 10, 26].map(count), [0, 3, 12, 2, 1, 1, 0]);
+    // As Windows saves it.
+    let crlf = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    assert_eq!(ask_eigenvalues(json!({"text": crlf})).unwrap(), want);
+}
+
+/// T2846: the files AVL refuses, and those without a root to draw.
+#[test]
+fn refused_eigenvalue_files_say_why() {
+    let head = "#\n#\n#\n";
+    let short = "not an eigenvalue file: it has fewer than the three lines of its heading";
+    let bad =
+        "not an eigenvalue file: a line under its heading isn't a run case, a sigma and an omega";
+    for (text, error) in [
+        (String::new(), short),
+        ("1 2 3\n1 2 3".to_string(), short),
+        (format!("{head}SURFACE\nWing\n"), bad),
+        (format!("{head}1 -1 2\n1.5 1 1\n"), bad),
+        (head.to_string(), "the file has no eigenvalues"),
+        (format!("{head}1 -1"), "the file has no eigenvalues"),
+        (
+            format!("{head}26 1 1\n1 NaN 1\n"),
+            "the file has no eigenvalues",
+        ),
+    ] {
+        assert_eq!(
+            ask_eigenvalues(json!({"text": text})).unwrap(),
+            json!({"schema": 1, "roots": [], "error": error}),
+            "{text:?}"
+        );
+    }
+    assert_eq!(
+        ask_eigenvalues(json!({"text": format!("{head}25 -1.5 2D0 more\n")})).unwrap(),
+        json!({"schema": 1, "roots": [{"case": 25, "re": -1.5, "im": 2.0}], "error": null})
+    );
+    for params in [json!({}), json!({"text": 3}), Value::Null] {
+        assert_eq!(
+            ask_eigenvalues(params).unwrap_err(),
+            "bad volar/eigenvalues parameters"
+        );
+    }
 }

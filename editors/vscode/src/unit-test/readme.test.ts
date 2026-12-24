@@ -182,6 +182,8 @@ test("T1981: README's field hints table equals the form's hints", async () => {
   const answer = JSON.parse(
     fs.readFileSync(path.join(ROOT, "..", "..", "crates", "volar-lsp", "tests", "sweep", "full.json"), "utf8"),
   );
+  // T2764: without its lag axis, which the lag pairs can't go with.
+  answer.sweep.mode_system.lag = null;
   const seen = new Map<string, string>();
   for (const g of f.fieldsOf(answer).fields as { id: string; label: string; caption?: string; hint?: string }[]) {
     if (g.hint === undefined) {

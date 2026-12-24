@@ -1355,8 +1355,11 @@ const HINT_T1983 =
 
 test("T1757: the explained fields carry their hints", async () => {
   const f = await form();
+  // T2764: without its lag axis, which the lag pairs can't go with.
+  const full = answer("full") as Answer & { sweep: Record<string, object> };
+  const mode_system = { ...full.sweep.mode_system, lag: null };
   const hints = f
-    .fieldsOf(answer("full"))
+    .fieldsOf({ ...full, sweep: { ...full.sweep, mode_system } })
     .fields.filter((x) => x.hint !== undefined)
     .map((x) => [x.id, x.hint]);
   assert.deepStrictEqual(hints, [

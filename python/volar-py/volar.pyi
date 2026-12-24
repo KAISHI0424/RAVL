@@ -285,6 +285,16 @@ class _ModeState(TypedDict):
     velocity: float
     mass: float
 
+class _ModeParameters(TypedDict):
+    # AVL's root map lists these above its plot, after the trim; bank in degrees.
+    CL: float
+    CDo: float
+    bank: float
+    density: float
+    turn_radius: float
+    xcg: float
+    zcg: float
+
 class _SystemMatrices(TypedDict):
     # x' = a x + b d: rows (and a's columns) in the order of states, b's columns of controls.
     states: list[Literal["u", "w", "q", "the", "v", "p", "r", "phi", "x", "y", "z", "psi"]]
@@ -309,6 +319,7 @@ class _MatricesKey(TypedDict, total=False):
 class _ModesCase(_MatricesKey):
     case: int
     state: _ModeState
+    parameters: _ModeParameters
     eigenvalues: list[_Complex]
     modes: list[_Mode]
 

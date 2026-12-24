@@ -2597,6 +2597,7 @@ def test_modes_stubs_follow_the_schema():
         ("_Mode", "mode"),
         ("_Component", "component"),
         ("_ModeState", "state"),
+        ("_ModeParameters", "parameters"),
         ("_Complex", "eigenvalue"),
         ("_MassSensitivities", None),
     ]:
@@ -2623,7 +2624,7 @@ def test_modes_stubs_follow_the_schema():
     for sample in ["bd", "b737"]:
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.
-            assert set(case) == {"case", "state", "eigenvalues", "modes"}, (sample, set(case))
+            assert set(case) == {"case", "state", "parameters", "eigenvalues", "modes"}, (sample, set(case))
     for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "matrices": True, "cg_margin": True}]:
         case = volar.modes(RUNS / "plane.avl", 1, **kwargs)
         fits(case, "_ModesCase")
@@ -2633,6 +2634,7 @@ def test_modes_stubs_follow_the_schema():
             fits(case["cg_margin"], "_CgMargin")
             assert case["matrices"]["states"] == matrices["properties"]["states"]["const"]
         fits(case["state"], "_ModeState")
+        fits(case["parameters"], "_ModeParameters")
         for v in case["eigenvalues"]:
             fits(v, "_Complex")
         for m in case["modes"]:

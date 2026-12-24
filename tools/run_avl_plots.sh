@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# T2841: record the plots AVL itself draws, as its PostScript hardcopies, into
+# tests/data/plots/<sample>/, for the tests of the VS Code extension's plots:
+#   trefftz-y.ps, trefftz-z.ps, trefftz-trace.ps  OPER's T (aplottp.f PLOTTP)
+#   roots.ps                                      MODE's P (aplotmd.f PLEMAP)
+#   geometry-<item>.ps                            OPER's G (aplotvl.f PLOTGEOM)
+#                                                 with that item alone switched on
+# all with run case 1 solved.
+#
+# Usage: tools/run_avl_plots.sh [avl-version]
+# Needs the AVL built by tools/build_avl.sh, and xvfb-run (AVL opens a window
+# before it writes a hardcopy). Exit code: 0 on success, 1 when AVL failed or
+# a plot is missing.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VER="${1:-3.52}"
+RUNS="$ROOT/reference/avl-$VER/runs"
+AVL="$ROOT/reference/build/avl-$VER/bin/avl"
+OUT="$ROOT/tests/data/plots"
+[ -x "$AVL" ] || { echo "error: $AVL not built; run tools/build_avl.sh $VER" >&2; exit 1; }
+
+# The keys of each plot, from OPER with run case 1 solved. PLOTGEOM's switches
+# start with the chord lines, bound legs and axes on (avl.f PLPARS), so CH, BO
+# and AX turn those off.
+declare -A KEYS=(
+    [trefftz-y]='t\nh\n\n'
+    [trefftz-z]='t\nz\nh\n\n'
+    [trefftz-trace]='t\nt\nh\n\n'
+    [geometry-outline]='g\nch\nbo\nax\nh\n\n'
+    [geometry-chord]='g\nbo\nax\nh\n\n'
+    [geometry-bound]='g\nch\nax\nh\n\n'
+    [geometry-axes]='g\nch\nbo\nh\n\n'
+    [geometry-camber]='g\nch\nbo\nax\nca\nh\n\n'
+    [geometry-points]='g\nch\nbo\nax\ncn\nh\n\n'
+    [geometry-trailing]='g\nch\nbo\nax\ntr\nh\n\n'
+    [geometry-normals]='g\nch\nbo\nax\nno\nh\n\n'
+    [geometry-loading]='g\nch\nbo\nax\nlo\nh\n\n'
+)
+declare -A PLOTS=(
+    [vanilla]="trefftz-y trefftz-z trefftz-trace geometry-outline geometry-chord geometry-bound geometry-axes geometry-camber geometry-points geometry-trailing geometry-normals geometry-loading"
+    [plane]="trefftz-y trefftz-trace roots"
+    [bd]="trefftz-y trefftz-z trefftz-trace roots geometry-outline geometry-axes geometry-loading"
+)
+
+STATUS=0
+plot() { # SAMPLE NAME KEYS
+    local work
+    work="$(mktemp -d)"
+    cp "$RUNS"/*.dat "$RUNS/$1".* "$work/"
+    printf "$3" > "$work/keys"
+    (cd "$work" && timeout 120 xvfb-run -a "$AVL" "$1" < keys > avl.log 2>&1) || { echo "$1 $2: AVL failed" >&2; STATUS=1; }
+    if [ -s "$work/plot.ps" ]; then
+        mkdir -p "$OUT/$1"
+        # The title line is padded with blanks to 256 columns.
+        sed 's/[[:space:]]*$//' "$work/plot.ps" > "$OUT/$1/$2.ps"
+    else
+        echo "missing: $1/$2.ps" >&2
+        STATUS=1
+    fi
+    rm -rf "$work"
+}
+for s in vanilla plane bd; do
+    for p in ${PLOTS[$s]}; do
+        if [ "$p" = roots ]; then
+            plot "$s" roots 'mode\nn\np\nh\n\nquit\n'
+        else
+            plot "$s" "$p" "oper\nx\n${KEYS[$p]}\nquit\n"
+        fi
+    done
+done
+exit "$STATUS"

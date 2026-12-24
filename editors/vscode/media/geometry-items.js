@@ -8,7 +8,8 @@ import { axisAdjust } from "./trefftz.js";
 
 /**
  * The Show menu's items in its order: `{label, run, bodies}`, `run` true for
- * one that needs a run's results, `bodies` for one of a model with bodies.
+ * one that needs a run's results, `bodies` for one of a model with bodies,
+ * and (T1640) `still` for one that a mode's animation doesn't move.
  */
 export const ITEMS = {
   chords: { label: "Chord lines" },
@@ -19,13 +20,13 @@ export const ITEMS = {
   normals: { label: "Normal vectors" },
   loading: { label: "Loading", run: true },
   source: { label: "Body source lines", bodies: true },
-  axes: { label: "Axes and reference point" },
+  axes: { label: "Axes and reference point", still: true },
   surfaceNumbers: { label: "Surface numbers" },
   stripNumbers: { label: "Strip numbers" },
   vortexNumbers: { label: "Vortex numbers" },
   bodyNumbers: { label: "Body numbers", bodies: true },
-  flow: { label: "Off-body flow", run: true, survey: true },
-  flowNumbers: { label: "Off-body point numbers", run: true, survey: true },
+  flow: { label: "Off-body flow", run: true, survey: true, still: true },
+  flowNumbers: { label: "Off-body point numbers", run: true, survey: true, still: true },
 };
 
 /** T2855: whether one of the Show menu's `ids` needs the flow at points off the model (`volar survey`). */
@@ -111,7 +112,7 @@ function deflect(values, surface, key, run) {
 const turned = (surface, run) => surface.deflected.some((d) => Number(run.controls[d.control].deflection) !== 0);
 
 /** The chord line at each strip edge of surface `s`: `[leading, trailing]`; an image's strips run the other way. */
-function chordLines(s) {
+export function chordLines(s) {
   const strips = s.image ? [...s.strips].reverse() : s.strips;
   const last = strips[strips.length - 1];
   return last === undefined ? [] : [...strips.map((q) => [q[0], q[3]]), [last[1], last[2]]];

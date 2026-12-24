@@ -126,7 +126,16 @@ suite("results panel", () => {
     const d = await drawn;
     assert.strictEqual(d.tables, 7);
     // T1646: the toolbar (no Clear differences without a comparison).
-    assert.deepStrictEqual(d.buttons, ["report", "save-report", "save-json", "export", "pin", "compare", "keys"]);
+    assert.deepStrictEqual(d.buttons, [
+      "report",
+      "save-report",
+      "save-json",
+      "export",
+      "trefftz",
+      "pin",
+      "compare",
+      "keys",
+    ]);
     const shown = results.current;
     assert.ok(shown);
     await vscode.env.clipboard.writeText("");
@@ -375,6 +384,7 @@ suite("results panel", () => {
       "save-report",
       "save-json",
       "export",
+      "trefftz",
       "pin",
       "compare",
       "clear",
@@ -469,6 +479,7 @@ suite("results panel", () => {
       "save-report",
       "save-json",
       "export",
+      "trefftz",
       "pin",
       "compare",
       "clear",

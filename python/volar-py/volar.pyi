@@ -303,6 +303,16 @@ class _ModeParameters(TypedDict):
     xcg: float
     zcg: float
 
+class _ModeMotion(TypedDict):
+    # The steady motion the modes are about: bank, elevation and heading in
+    # degrees; pb/2V, qc/2V and rb/2V; the CG; and the lengths that scale them.
+    attitude: list[float]
+    rates: list[float]
+    xyz_cg: list[float]
+    Cref: float
+    Bref: float
+    Lunit: float
+
 class _SystemMatrices(TypedDict):
     # x' = a x + b d: rows (and a's columns) in the order of states, b's columns of controls.
     states: list[Literal["u", "w", "q", "the", "v", "p", "r", "phi", "x", "y", "z", "psi"]]
@@ -328,6 +338,7 @@ class _ModesCase(_MatricesKey):
     case: int
     state: _ModeState
     parameters: _ModeParameters
+    motion: _ModeMotion
     eigenvalues: list[_Complex]
     modes: list[_Mode]
 

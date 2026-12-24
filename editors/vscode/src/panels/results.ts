@@ -7,6 +7,7 @@ import * as vscode from "vscode";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
+import type { AnimationWanted, ModesCase } from "./geometry";
 import { SHOW_TREFFTZ_COMMAND } from "./trefftz";
 import {
   ALL_CASES_TABLE,
@@ -180,6 +181,9 @@ export class ResultsPanel implements vscode.Disposable {
   /** T1657: fires when a click on a strip table's row picks a strip of the run shown. */
   readonly onDidPickStrip = this.pickedStrip.event;
   private readonly pickedCase = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
+  private readonly askedAnimation = new vscode.EventEmitter<AnimationWanted>();
+  /** T1640: fires when a mode's Animate button is pressed. */
+  readonly onDidAskAnimation = this.askedAnimation.event;
   private readonly askedColumns = new vscode.EventEmitter<void>();
   /** T1733: fires on the All cases table's Columns... button. */
   readonly onDidAskColumns = this.askedColumns.event;
@@ -465,6 +469,8 @@ export class ResultsPanel implements vscode.Disposable {
           this.clearDifferences();
         } else if (m.type === "compare") {
           void vscode.commands.executeCommand(COMMANDS.compareCase);
+        } else if (m.type === "animate") {
+          this.animate(Number(m.mode));
         } else if (m.type === "trefftz") {
           // T2842: AVL's Trefftz plane plot of the run shown.
           if (this.last !== undefined) {
@@ -540,6 +546,17 @@ export class ResultsPanel implements vscode.Disposable {
     this.panel.reveal(undefined, true);
     void this.panel.webview.postMessage({ type: "scroll", title });
     return true;
+  }
+
+  /** T1640: ask for the motion of mode `mode` (from 0) of the run shown in the 3D view. */
+  animate(mode: number): void {
+    const run = (this.last?.answer?.modes as { cases?: ModesCase[] } | null | undefined)?.cases?.[0];
+    if (this.last === undefined || run?.modes[mode] === undefined) {
+      // A page restored after a reload has the tables but not the run.
+      void vscode.window.showInformationMessage("VOLAR: run Show Modes again to animate its modes.");
+      return;
+    }
+    this.askedAnimation.fire({ uri: this.last.uri, run, mode });
   }
 
   /**
@@ -874,6 +891,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "open-all"
       | "fold-all"
       | "link"
+      | "animate"
       | "chart-copy"
       | "chart-flip"
       | "chart-save"
@@ -1036,5 +1054,6 @@ export class ResultsPanel implements vscode.Disposable {
     this.pickedStrip.dispose();
     this.pickedCase.dispose();
     this.askedColumns.dispose();
+    this.askedAnimation.dispose();
   }
 }

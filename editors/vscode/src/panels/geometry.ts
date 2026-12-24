@@ -7,9 +7,11 @@
 import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import type { RunCases } from "../tree/model";
 import { revealLine, type ModelTreeProvider } from "../tree/provider";
 import type { RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
+import { modeLabel } from "./results-tables";
 import { selectionOf, type Selection } from "./selection";
 
 export { selectionOf, type Selection };
@@ -115,6 +117,41 @@ export interface PictureReport {
   readonly height: number;
 }
 
+/** T1640: a run case of `volar modes --json`, as the animation needs it (media/animation.js). */
+export interface ModesCase {
+  readonly case: number;
+  readonly modes: readonly { readonly name?: unknown }[];
+}
+
+/** T1640: a mode to animate: `mode` (from 0) of `run`, a run case of `uri`'s modes. */
+export interface AnimationWanted {
+  readonly uri: string;
+  readonly run: ModesCase;
+  readonly mode: number;
+}
+
+/** T1640: a frame of a mode's animation. */
+export interface AnimatedReport {
+  /** The run case, from 1, and the mode's place in it, from 0. */
+  readonly case: number;
+  readonly mode: number;
+  readonly title: string;
+  readonly playing: boolean;
+  /** Frames drawn since the animation began. */
+  readonly frames: number;
+  /** The airplane's time, s, how fast it runs, and the motion's size. */
+  readonly time: number;
+  readonly speed: number;
+  readonly scale: number;
+  /** Whether the camera follows the airplane. */
+  readonly follows: boolean;
+  /** Where the airplane is (the file's length unit) and its bank, elevation and heading (radians). */
+  readonly position: readonly number[];
+  readonly angles: readonly number[];
+  /** The numbers beside the frame: "f = 0.5088 cycles/s"... */
+  readonly numbers: readonly string[];
+}
+
 export class GeometryPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
@@ -149,6 +186,9 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly items = new vscode.EventEmitter<ItemsReport>();
   /** T2847: fires after the Show menu's items are drawn. */
   readonly onDidShowItems = this.items.event;
+  private readonly animated = new vscode.EventEmitter<AnimatedReport | null>();
+  /** T1640: fires with a mode's frame, five times a second while it plays, and with null when it stops. */
+  readonly onDidAnimate = this.animated.event;
   private pictureTarget: vscode.Uri | undefined;
   private readonly picture = new vscode.EventEmitter<PictureReport>();
   /** T2857: fires after the view's picture is written, with its file. */
@@ -364,6 +404,36 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "parts", kind, index });
   }
 
+  /**
+   * T1640: animate a mode in the view, opened when it isn't; onDidAnimate
+   * tells of it.
+   */
+  async animate({ uri, run, mode }: AnimationWanted): Promise<void> {
+    if (this.panel === undefined || this.shownUri !== uri) {
+      await this.show();
+    } else {
+      this.panel.reveal(undefined, true);
+    }
+    const document = { textDocument: { uri } };
+    // AVL's own names for the units without a mass file or a run file.
+    const level = await this.client
+      .sendRequest<RunCases | null>("volar/runCases", document)
+      .then((r) => r?.cases[0]?.level)
+      .catch(() => undefined);
+    const units = {
+      length: level?.lengthUnit ?? "Lunit",
+      time: level?.timeUnit ?? "Tunit",
+      velocity: level?.velocityUnit ?? "Lunit/Tunit",
+    };
+    const title = `Run ${run.case}, mode ${mode + 1}: ${modeLabel(run.modes[mode]?.name)}`;
+    this.post({ type: "animate", uri, run, mode, title, units });
+  }
+
+  /** T1640, for tests: press button `button` of the animation's bar ("play", "forth", "follow", "stop"...). */
+  pressPlayer(button: string): void {
+    this.post({ type: "player", button });
+  }
+
   /** T1659, for tests: point the camera; the panel answers with onDidView. */
   setView(view: CameraView): void {
     this.post({ type: "view", view });
@@ -462,6 +532,13 @@ export class GeometryPanel implements vscode.Disposable {
       });
     } else if (m.type === "picture") {
       void this.writePicture(String(m.data), Number(m.width), Number(m.height));
+    } else if (m.type === "animated") {
+      if (m.refused === true) {
+        void vscode.window.showErrorMessage(
+          "VOLAR: this mode can't be animated. Save the file and find its modes again; an older volar program doesn't give what the animation needs.",
+        );
+      }
+      this.animated.fire((m.state as AnimatedReport | null) ?? null);
     } else if (m.type === "survey") {
       void this.survey(String(m.text));
     } else if (m.type === "coloured") {
@@ -567,6 +644,14 @@ export class GeometryPanel implements vscode.Disposable {
   #scale.bad, #angles.bad, #survey.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #labels { position: absolute; left: 0; top: var(--head, 28px); width: 100%; height: calc(100% - var(--head, 28px)); overflow: hidden; pointer-events: none; }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
+  #motion { position: absolute; left: 8px; top: calc(var(--head, 28px) + 4px); pointer-events: none; font-variant-numeric: tabular-nums; }
+  #motion text { fill: currentColor; }
+  #player { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; padding: 4px 8px; width: max-content; max-width: calc(100% - 120px); box-sizing: border-box; font-size: 12px; font-variant-numeric: tabular-nums; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border)); }
+  #player[hidden] { display: none; }
+  #player button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); padding: 1px 7px; cursor: pointer; font-family: inherit; font-size: inherit; }
+  #player button[aria-pressed="false"] { opacity: 0.6; }
+  #player div { display: flex; align-items: center; gap: 4px; }
+  #player button + span { min-width: 3.2em; text-align: center; }
 </style>
 <script type="importmap" nonce="${nonce}">{"imports": {"three": "${three.toString()}"}}</script>
 </head>
@@ -576,6 +661,8 @@ export class GeometryPanel implements vscode.Disposable {
 <div id="keys-help" hidden></div>
 <div id="show-menu" role="group" aria-label="Show" hidden></div>
 <svg id="labels" text-anchor="middle" dominant-baseline="central"></svg>
+<svg id="motion" width="260" height="260" font-size="12"></svg>
+<div id="player" role="toolbar" aria-label="Animation of the mode" hidden></div>
 <div id="legend" hidden></div>
 <div id="tip" hidden role="tooltip"></div>
 <svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
@@ -590,6 +677,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.coloured.dispose();
     this.items.dispose();
     this.picture.dispose();
+    this.animated.dispose();
     this.hovered.dispose();
     this.pickedStrip.dispose();
     this.shownStrip.dispose();

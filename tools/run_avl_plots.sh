@@ -24,7 +24,16 @@
 #   geometry-flow.ps, whole-flow.ps               the axes and an off-body flow survey
 #                                                 of 5 by 4 points behind the wing with
 #                                                 their numbers (OPER's OB: G, P, LO)
-# all with run case 1 solved.
+#   mode-<name>.ps                                a frame of MODE's animation (X;
+#                                                 aplotmd.f PLOTMD): bd's Dutch roll in
+#                                                 run case 1 after 0.2 s; its phugoid in
+#                                                 the banked turn of run case 2 after 1 s
+#                                                 seen by a camera standing still (P), a
+#                                                 quarter larger (+); plane's phugoid
+#                                                 after 0.5 s 1.25 times as fast (}) with
+#                                                 the other sign (S)
+#   mode-<name>.txt                               that mode as MODE's N lists it
+# the others with run case 1 solved.
 #
 # Usage: tools/run_avl_plots.sh [avl-version]
 # Needs the AVL built by tools/build_avl.sh, and xvfb-run (AVL opens a window
@@ -38,6 +47,13 @@ RUNS="$ROOT/reference/avl-$VER/runs"
 AVL="$ROOT/reference/build/avl-$VER/bin/avl"
 OUT="$ROOT/tests/data/plots"
 [ -x "$AVL" ] || { echo "error: $AVL not built; run tools/build_avl.sh $VER" >&2; exit 1; }
+
+# The same AVL with the plot window's keys read from a file (tools/avl_cursor.c).
+KEYED="$(mktemp -d)"
+trap 'rm -rf "$KEYED"' EXIT
+gcc -O2 -c -o "$KEYED/cursor.o" "$ROOT/tools/avl_cursor.c"
+(cd "$(dirname "$AVL")" && gfortran -o "$KEYED/avl" ./*.o ../plotlib/libPlt_gDP.a ../eispack/libeispack.a \
+    -lX11 "$KEYED/cursor.o" -Wl,--wrap=getcursorxy_)
 
 # The keys of each plot, from OPER with run case 1 solved. PLOTGEOM's switches
 # start with the chord lines, bound legs and axes on (avl.f PLPARS), so CH, BO
@@ -72,20 +88,36 @@ declare -A KEYS=(
     [whole-normals]='g\no\nh\n\nch\nbo\nax\nno\nh\n\n'
     [whole-loading]='g\no\nh\n\nch\nbo\nax\nlo\nh\n\n'
 )
+# The animation's keys: the first is X's click on the root map, which its typed
+# sigma and omega follow; then those typed in its window.
+declare -A CURSOR=(
+    [mode-dutch]='x>>>>>>>>h '
+    [mode-turn]="xp+$(printf '>%.0s' {1..40})h "
+    [mode-phugoid]="xs}$(printf '>%.0s' {1..20})h "
+)
+declare -A MODES=( # RUN CASE, SIGMA AND OMEGA
+    [mode-dutch]='1\nn\nx\n-1.50921 3.19667'
+    [mode-turn]='2\nn\nx\n-0.151145 1.21829'
+    [mode-phugoid]='1\nn\nx\n-0.648094E-02 0.520639'
+)
 declare -A PLOTS=(
     [vanilla]="trefftz-y trefftz-z trefftz-trace geometry-outline geometry-chord geometry-bound geometry-axes geometry-camber geometry-points geometry-trailing geometry-normals geometry-loading whole-legs whole-axes whole-camber whole-points whole-normals whole-loading geometry-numbers whole-numbers"
-    [plane]="trefftz-y trefftz-trace trefftz-numbers trefftz-trace-numbers trefftz-limits trefftz-limits-ai roots roots-overlay"
-    [bd]="trefftz-y trefftz-z trefftz-trace roots geometry-outline geometry-axes geometry-loading whole-legs whole-axes whole-camber whole-points whole-normals whole-loading geometry-numbers whole-numbers geometry-some whole-some geometry-flow whole-flow"
+    [plane]="trefftz-y trefftz-trace trefftz-numbers trefftz-trace-numbers trefftz-limits trefftz-limits-ai roots roots-overlay mode-phugoid"
+    [bd]="trefftz-y trefftz-z trefftz-trace roots geometry-outline geometry-axes geometry-loading whole-legs whole-axes whole-camber whole-points whole-normals whole-loading geometry-numbers whole-numbers geometry-some whole-some geometry-flow whole-flow mode-dutch mode-turn"
 )
 
 STATUS=0
 plot() { # SAMPLE NAME KEYS
-    local work
+    local work avl="$AVL"
     work="$(mktemp -d)"
     cp "$RUNS"/*.dat "$RUNS/$1".* "$work/"
     [ ! -f "$OUT/$1/overlay.eig" ] || cp "$OUT/$1/overlay.eig" "$work/"
     printf "$3" > "$work/keys"
-    (cd "$work" && timeout 120 xvfb-run -a "$AVL" "$1" < keys > avl.log 2>&1) || { echo "$1 $2: AVL failed" >&2; STATUS=1; }
+    if [ -n "${CURSOR[$2]:-}" ]; then
+        printf '%s' "${CURSOR[$2]}" > "$work/cursor"
+        avl="$KEYED/avl"
+    fi
+    (cd "$work" && timeout 120 xvfb-run -a "$avl" "$1" < keys > avl.log 2>&1) || { echo "$1 $2: AVL failed" >&2; STATUS=1; }
     if [ -s "$work/plot.ps" ]; then
         mkdir -p "$OUT/$1"
         # The title line is padded with blanks to 256 columns.
@@ -94,12 +126,19 @@ plot() { # SAMPLE NAME KEYS
         echo "missing: $1/$2.ps" >&2
         STATUS=1
     fi
+    if [ -n "${CURSOR[$2]:-}" ]; then
+        # The mode's sigma as N lists it, and its eigenvector under it.
+        local sigma="${MODES[$2]##*n}"
+        grep -m 1 -F -A 5 -- "${sigma%% *} " "$work/avl.log" | sed 's/[[:space:]]*$//' > "$OUT/$1/$2.txt"
+    fi
     rm -rf "$work"
 }
 for s in vanilla plane bd; do
     for p in ${PLOTS[$s]}; do
         if [ "$p" = roots ]; then
             plot "$s" roots 'mode\nn\np\nh\n\nquit\n'
+        elif [ -n "${MODES[$p]:-}" ]; then
+            plot "$s" "$p" "mode\n${MODES[$p]}\n\nquit\n"
         elif [ "$p" = roots-overlay ]; then
             plot "$s" "$p" 'mode\nn\nd\noverlay.eig\np\nh\n\nquit\n'
         else

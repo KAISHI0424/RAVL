@@ -34,6 +34,8 @@ export interface Table {
   readonly diffs?: readonly (readonly string[])[];
   /** T1632: the panel shows the table folded until it is opened (each surface's strips). */
   readonly folded?: boolean;
+  /** T1640: each row has a button that animates its mode in the 3D view (the modes table). */
+  readonly animated?: true;
   /** T1637: per row, the title of the table its first cell opens (the Strips and modes tables). */
   readonly links?: readonly (string | null)[];
   /**
@@ -853,6 +855,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ...((m.modes as Json[]).some((k) => Array.isArray(k.vector))
         ? { links: (m.modes as Json[]).map((k, i) => (Array.isArray(k.vector) ? modeShapeTitle(i, k.name) : null)) }
         : {}),
+      // T1640: with the steady motion the modes are about (an older `volar` doesn't give it).
+      ...(typeof m.motion === "object" && m.motion !== null ? { animated: true as const } : {}),
     });
     // T1634: each mode's shape, folded under the modes table.
     (m.modes as Json[]).forEach((k, i) => {

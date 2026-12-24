@@ -408,6 +408,7 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
         "case": cs.case,
         "state": state_json(cs),
         "parameters": parameters_json(cs),
+        "motion": motion_json(cs),
         "eigenvalues": eig,
         "modes": modes,
     });
@@ -443,6 +444,24 @@ pub fn parameters_json(cs: &CaseSystem) -> Value {
         "turn_radius": number(cs.parval[ip::RAD]),
         "xcg": number(cs.parval[ip::XCG]),
         "zcg": number(cs.parval[ip::ZCG]),
+    })
+}
+
+/// A case's `motion` (T1640): the steady motion its modes are about, which
+/// AVL's mode animation adds them to (aplotmd.f `PLOTMD`): the bank,
+/// elevation and heading (degrees), the body rates pb/2V, qc/2V and rb/2V
+/// (geometry axes, `PARVAL(IPROTX..Z)`), the CG the airplane turns about, and
+/// the lengths that scale them.
+#[must_use]
+pub fn motion_json(cs: &CaseSystem) -> Value {
+    let at = |k: usize| number(cs.parval[k]);
+    serde_json::json!({
+        "attitude": [at(ip::PHI), at(ip::THE), at(ip::PSI)],
+        "rates": [at(ip::ROTX), at(ip::ROTX + 1), at(ip::ROTX + 2)],
+        "xyz_cg": [at(ip::XCG), at(ip::XCG + 1), at(ip::ZCG)],
+        "Cref": number(cs.inputs.cref),
+        "Bref": number(cs.inputs.bref),
+        "Lunit": number(cs.inputs.unitl),
     })
 }
 

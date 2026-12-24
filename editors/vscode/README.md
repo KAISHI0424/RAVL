@@ -310,6 +310,18 @@ hover shows a mode's numbers and a click finds the mode in the results.
 **Overlay file...** lays an eigenvalue file (AVL's `W`) over the plot, and
 **Run again** finds the roots after an edit.
 
+**Mode animation:** the **Animate** button beside a mode in the results' Modes
+table, or in the root locus plot after a click on a root, moves the model in
+the 3D view as that mode does, as the `X` of AVL's MODE menu does. The dashed
+outline is the airplane in the run case's steady motion, and the numbers are
+AVL's: frequency, damping ratio, time, phase, position, angles, speed, alpha
+and beta.
+
+**Its bar** plays, pauses, steps and restarts the motion, and changes its
+speed (at first a period takes 2 seconds; 1x is real time), size and sign.
+With **Follow** off the camera stands still and the airplane flies past.
+**Stop** puts the model back at rest.
+
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view
 buttons, Strip cl (normal), Strip c cl / Cref, or Delta Cp), with a colour
@@ -633,6 +645,10 @@ Results panel:
 > -: zoom in and out. ?: show or hide this list. Escape: hide it, or clear
 > the selection. Click a panel: select its strip; drag: orbit; right-drag or
 > Shift-drag: pan; wheel: zoom.
+
+> While a mode is animated: space: play or pause. < and >: a step back or on.
+> { and }: slower and faster. S: the other sign. P: the camera follows the
+> airplane or stands still. Escape: stop.
 
 ## Install a build from CI
 

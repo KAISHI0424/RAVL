@@ -15,6 +15,8 @@
       ],
       "level": {
         "CL": 0.544438,
+        "lengthUnit": "m",
+        "timeUnit": "s",
         "velocity": 250.0,
         "velocityUnit": "m/s"
       },

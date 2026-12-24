@@ -25,6 +25,8 @@
       ],
       "level": {
         "CL": 0.7,
+        "lengthUnit": "m",
+        "timeUnit": "s",
         "velocity": 5.64806,
         "velocityUnit": "m/s"
       },
@@ -62,6 +64,8 @@
       ],
       "level": {
         "CL": 0.7,
+        "lengthUnit": "m",
+        "timeUnit": "s",
         "velocity": 5.69146,
         "velocityUnit": "m/s"
       },
@@ -99,6 +103,8 @@
       ],
       "level": {
         "CL": 0.7,
+        "lengthUnit": "m",
+        "timeUnit": "s",
         "velocity": 5.82648,
         "velocityUnit": "m/s"
       },
@@ -136,6 +142,8 @@
       ],
       "level": {
         "CL": 0.7,
+        "lengthUnit": "m",
+        "timeUnit": "s",
         "velocity": 6.06924,
         "velocityUnit": "m/s"
       },
@@ -173,6 +181,8 @@
       ],
       "level": {
         "CL": 0.7,
+        "lengthUnit": "m",
+        "timeUnit": "s",
         "velocity": 6.45316,
         "velocityUnit": "m/s"
       },
@@ -210,6 +220,8 @@
       ],
       "level": {
         "CL": 0.7,
+        "lengthUnit": "m",
+        "timeUnit": "s",
         "velocity": 7.04475,
         "velocityUnit": "m/s"
       },
@@ -247,6 +259,8 @@
       ],
       "level": {
         "CL": 0.7,
+        "lengthUnit": "m",
+        "timeUnit": "s",
         "velocity": 7.98756,
         "velocityUnit": "m/s"
       },

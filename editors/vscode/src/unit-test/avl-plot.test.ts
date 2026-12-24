@@ -78,7 +78,7 @@ test("T2841: every recorded hardcopy reads to its last line, one segment for eac
       files++;
     }
   }
-  assert.strictEqual(files, 47);
+  assert.strictEqual(files, 50);
 });
 
 test("T2841: the spanload curves of vanilla: one line per surface, a point per strip", () => {

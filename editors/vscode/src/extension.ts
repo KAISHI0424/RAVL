@@ -11,7 +11,13 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { startClient } from "./server";
 import { serverPathSetting } from "./trust";
 import { watchSweepFolders } from "./sweep-watch";
-import { GeometryPanel, SHOW_GEOMETRY_COMMAND, TOGGLE_IN_GEOMETRY_COMMAND, VIEW_TYPE } from "./panels/geometry";
+import {
+  GeometryPanel,
+  SHOW_GEOMETRY_COMMAND,
+  TOGGLE_IN_GEOMETRY_COMMAND,
+  VIEW_TYPE,
+  type AnimationWanted,
+} from "./panels/geometry";
 import { SHOW_TREFFTZ_COMMAND, TREFFTZ_VIEW_TYPE, TrefftzPanel } from "./panels/trefftz";
 import { ROOTS_VIEW_TYPE, RootsPanel, SHOW_ROOTS_COMMAND } from "./panels/roots";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
@@ -272,6 +278,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         deserializeWebviewPanel: async (p) => plane.restore(p),
       }),
     );
+    // T1640: the 3D view shows the model tree's file: another one opens first.
+    const animate = async (wanted: AnimationWanted) => {
+      if (t.document?.toString() !== wanted.uri) {
+        await vscode.window.showTextDocument(vscode.Uri.parse(wanted.uri), { viewColumn: vscode.ViewColumn.One });
+        await t.refresh();
+      }
+      await panel.animate(wanted);
+    };
     // T2845: the root locus of a file's run cases; T2846: a click on a root
     // shows its mode in the results panel, which runs the case for it.
     const locus = new RootsPanel(context.extensionUri, client);
@@ -284,6 +298,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
           rp.revealMode(p.uri, p.case, p.mode);
         }
       }),
+      // T1640: their Animate buttons show a mode's motion in the 3D view.
+      rp.onDidAskAnimation((wanted) => void animate(wanted)),
+      locus.onDidAskAnimation((wanted) => void animate(wanted)),
       vscode.window.registerWebviewPanelSerializer(ROOTS_VIEW_TYPE, {
         deserializeWebviewPanel: async (p) => locus.restore(p),
       }),

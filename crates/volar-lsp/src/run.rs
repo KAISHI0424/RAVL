@@ -2708,8 +2708,11 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
         volar_io::run::lines::text_of(&bytes[..end], report.latin1)
     };
     // T1718: the unit names of the `.mass` file beside the `.avl` file.
-    let units = volar_io::mass::read_mass_file(&volar_io::case::companion_path(avl, "mass"))
-        .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
+    let mass = volar_io::mass::read_mass_file(&volar_io::case::companion_path(avl, "mass"));
+    let units = mass
+        .as_ref()
+        .map_or_else(|_| UnitNames::default(), UnitNames::from_mass);
+    let time = mass.as_ref().map_or("Tunit", |m| m.time_unit.unit.as_str());
     let cases = (0..tables.nrun)
         .map(|ir| {
             let trim: Vec<String> = tables
@@ -2747,8 +2750,10 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
             // C1 sets each from the other), for Trim's velocity warning.
             // T1718: with the velocity's unit, as `volar runcases` names it.
             let p = &tables.parval[ir];
+            // T2858: and the length's and the time's, for a mode's animation.
             let level = json!({"CL": p[Parameter::Cl as usize], "velocity": p[Parameter::Velocity as usize],
-                               "velocityUnit": Parameter::Velocity.unit(&units)});
+                               "velocityUnit": Parameter::Velocity.unit(&units),
+                               "lengthUnit": units.length, "timeUnit": time});
             json!({"number": ir + 1, "title": title.trim(), "trim": trim, "constraints": constraints, "level": level})
         })
         .collect();

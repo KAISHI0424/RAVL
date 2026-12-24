@@ -6,6 +6,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { openForServer } from "../commands/run";
 import type { RunAnswer } from "../commands/report";
+import type { AnimationWanted, ModesCase } from "./geometry";
 import { PlotPanel, fileName } from "./plot";
 
 export const SHOW_ROOTS_COMMAND = "volar.showRootLocus";
@@ -62,6 +63,9 @@ export class RootsPanel extends PlotPanel {
   private readonly picked = new vscode.EventEmitter<{ uri: string; case: number; mode: number }>();
   /** T2846: fires when a click selects a root: its run case and its mode's place in the case's modes, from 0. */
   readonly onDidPickMode = this.picked.event;
+  private readonly asked = new vscode.EventEmitter<AnimationWanted>();
+  /** T1640: fires when the Animate button is pressed for the selected root. */
+  readonly onDidAskAnimation = this.asked.event;
   /** The file shown. */
   private shownUri: string | undefined;
 
@@ -128,6 +132,7 @@ export class RootsPanel extends PlotPanel {
     super.dispose();
     this.drawn.dispose();
     this.picked.dispose();
+    this.asked.dispose();
   }
 
   protected svgFile(): vscode.Uri | undefined {
@@ -139,7 +144,11 @@ export class RootsPanel extends PlotPanel {
   }
 
   protected receive(m: { type?: string } & Record<string, unknown>): void {
-    if (m.type === "drawn") {
+    if (m.type === "animate") {
+      if (this.shownUri !== undefined) {
+        this.asked.fire({ uri: this.shownUri, run: m.run as ModesCase, mode: Number(m.mode) });
+      }
+    } else if (m.type === "drawn") {
       // A page restored after a reload says what it still shows.
       this.shownUri ??= typeof m.uri === "string" ? m.uri : undefined;
       this.drawn.fire({

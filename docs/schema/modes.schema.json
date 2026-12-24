@@ -186,6 +186,9 @@
         "parameters": {
           "$ref": "#/$defs/parameters"
         },
+        "motion": {
+          "$ref": "#/$defs/motion"
+        },
         "eigenvalues": {
           "type": "array",
           "items": {
@@ -347,6 +350,7 @@
         "case",
         "state",
         "parameters",
+        "motion",
         "eigenvalues",
         "modes"
       ],
@@ -375,6 +379,47 @@
         "mass"
       ],
       "additionalProperties": false
+    },
+    "motion": {
+      "description": "The steady motion the modes are about (T1640), which AVL's mode animation adds them to: attitude holds the bank, elevation and heading (degrees), rates the body rates pb/2V, qc/2V and rb/2V (geometry axes), xyz_cg the point the airplane turns about; Cref, Bref (as the .avl file gives them) and Lunit (the mass file's, 1 without one) are the lengths that scale them",
+      "type": "object",
+      "properties": {
+        "attitude": {
+          "$ref": "#/$defs/three"
+        },
+        "rates": {
+          "$ref": "#/$defs/three"
+        },
+        "xyz_cg": {
+          "$ref": "#/$defs/three"
+        },
+        "Cref": {
+          "$ref": "#/$defs/float"
+        },
+        "Bref": {
+          "$ref": "#/$defs/float"
+        },
+        "Lunit": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "attitude",
+        "rates",
+        "xyz_cg",
+        "Cref",
+        "Bref",
+        "Lunit"
+      ],
+      "additionalProperties": false
+    },
+    "three": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/float"
+      },
+      "minItems": 3,
+      "maxItems": 3
     },
     "parameters": {
       "description": "The other parameters AVL's root map lists above its plot, after the trim (T2845): the lift coefficient, the profile drag, the bank angle (degrees), the density, the turn radius (0 in level flight) and the CG's x and z, in the run case's units",

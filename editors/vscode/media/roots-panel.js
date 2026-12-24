@@ -42,6 +42,20 @@ add(
     }
   },
 );
+add(
+  "options",
+  "animate",
+  "Animate",
+  "Show the selected mode's motion in the 3D view (click a root to select it)",
+  () => {
+    const c = cases[selected.case];
+    vscode.postMessage({
+      type: "animate",
+      run: message.result.cases.find((r) => r.case === c.case),
+      mode: c.roots[selected.root].mode,
+    });
+  },
+);
 add("options", "again", "Run again", "Find every run case's roots again, after an edit", () =>
   vscode.postMessage({ type: "again" }),
 );
@@ -116,6 +130,7 @@ function draw() {
     buttons.get("options/overlay").setAttribute("aria-pressed", "true");
   }
   buttons.get("options/svg").hidden = !ready;
+  buttons.get("options/animate").hidden = !ready || selected === null;
   element("limits").hidden = !ready;
   points = [];
   let errors = [];

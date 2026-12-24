@@ -232,6 +232,9 @@ function draw(r) {
       }
       head.append(th);
     });
+    if (t.animated === true) {
+      head.append(el("th"));
+    }
     table.append(head);
     t.rows.forEach((row, i) => {
       const tr = el("tr");
@@ -256,9 +259,19 @@ function draw(r) {
         }
         tr.append(td);
       });
+      // T1640: a mode's row animates it in the 3D view.
+      if (t.animated === true) {
+        const b = el("button", "Animate");
+        b.className = "animate";
+        b.title = `Show the ${row[0]} mode's motion in the 3D view`;
+        b.addEventListener("click", () => vscode.postMessage({ type: "animate", mode: i }));
+        const td = el("td");
+        td.append(b);
+        tr.append(td);
+      }
       // T1657: a click on a row marks it and tells the extension (a strip row outlines its strip in 3D).
       tr.addEventListener("click", (e) => {
-        if (e.target.closest("a") === null) {
+        if (e.target.closest("a, button") === null) {
           pickRow(tr, t.title, i);
           // T1699: a Delta Cp row charts its strip under the table.
           if (Array.isArray(t.points?.[i])) {
@@ -910,9 +923,18 @@ window.addEventListener("message", (e) => {
     document.getElementById("back").hidden = e.data.back !== true;
   } else if (e.data?.type === "press") {
     // T1620: the extension's tests press a button the way a click does.
-    const b = ["export", "report", "save-report", "save-json", "clear", "trefftz", "pin", "compare", "diff-mode", "back"].includes(
-      e.data.button,
-    )
+    const b = [
+      "export",
+      "report",
+      "save-report",
+      "save-json",
+      "clear",
+      "trefftz",
+      "pin",
+      "compare",
+      "diff-mode",
+      "back",
+    ].includes(e.data.button)
       ? document.getElementById(e.data.button)
       : ["chart-copy", "chart-flip", "chart-save", "chart-copy-svg"].includes(e.data.button)
         ? document.querySelector(`button.${e.data.button}`)
@@ -921,11 +943,11 @@ window.addEventListener("message", (e) => {
             [...document.querySelectorAll("h2")]
               .find((x) => x.dataset.title === e.data.title)
               ?.nextElementSibling?.querySelectorAll("th")[e.data.row]
-          : e.data.button === "link"
+          : ["link", "animate"].includes(e.data.button)
             ? [...document.querySelectorAll("h2")]
                 .find((x) => x.dataset.title === e.data.title)
                 ?.nextElementSibling?.querySelectorAll("tr")
-                [e.data.row + 1]?.querySelector("a")
+                [e.data.row + 1]?.querySelector(e.data.button === "link" ? "a" : "button.animate")
             : [...document.querySelectorAll("h2")]
                 .find((x) => x.dataset.title === e.data.title)
                 ?.querySelector(`button.${e.data.button}`);

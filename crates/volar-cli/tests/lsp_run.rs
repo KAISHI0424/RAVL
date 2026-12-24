@@ -186,13 +186,17 @@ fn run_cases_are_volar_runcases_json() {
                         .unwrap_or_else(|| panic!("{name}: no {n}"))[key]
                         .clone()
                 };
+                // T2858: AVL names the velocity's unit after the length's and the time's.
+                let velocity = parameter("velocity", "unit");
+                let time = velocity.as_str().unwrap().split_once('/').unwrap().1;
                 json!({
                     "number": c["number"],
                     "title": c["title"].as_str().unwrap_or("-unnamed-").trim(),
                     "trim": c["trim"],
                     "constraints": constraints,
                     "level": {"CL": parameter("CL", "value"), "velocity": parameter("velocity", "value"),
-                              "velocityUnit": parameter("velocity", "unit")},
+                              "velocityUnit": velocity,
+                              "lengthUnit": parameter("turn_rad.", "unit"), "timeUnit": time},
                 })
             })
             .collect();

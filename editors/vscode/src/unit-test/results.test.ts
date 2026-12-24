@@ -843,6 +843,15 @@ test("row links of the Strips and modes tables", () => {
     "Mode 7 shape: phugoid",
     "Mode 8 shape: phugoid",
   ]);
+  // T1640: the Animate buttons need the steady motion, which an older program doesn't give.
+  const animated = (motion?: object) => {
+    const modes = JSON.parse(JSON.stringify(shapes)) as { modes: { cases: { motion?: object }[] } };
+    modes.modes.cases[0].motion = motion;
+    const all = resultTables({ ...a, ...(modes as unknown as object) } as RunAnswer, 1).tables;
+    return all.filter((t) => t.animated === true).map((t) => t.title);
+  };
+  assert.deepStrictEqual(animated({ attitude: [0, 0, 0] }), [MODES_TABLE]);
+  assert.deepStrictEqual(animated(), []);
 });
 
 // T1641: Copy report: the heading, then every table as Markdown.

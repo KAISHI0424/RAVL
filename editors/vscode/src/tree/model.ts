@@ -82,9 +82,16 @@ export interface RunCase {
   readonly constraints?: readonly { readonly variable: string; readonly constraint: string; readonly value: number }[];
   /**
    * T1717: the case's level-flight CL and velocity (its `CL =` and
-   * `velocity =` values); T1718: and the velocity's unit.
+   * `velocity =` values); T1718: and the velocity's unit; T2858: the
+   * length's and the time's.
    */
-  readonly level?: { readonly CL: number; readonly velocity: number; readonly velocityUnit?: string };
+  readonly level?: {
+    readonly CL: number;
+    readonly velocity: number;
+    readonly velocityUnit?: string;
+    readonly lengthUnit?: string;
+    readonly timeUnit?: string;
+  };
 }
 
 /** The `volar/runCases` answer (T119, docs/vscode-model.md). */

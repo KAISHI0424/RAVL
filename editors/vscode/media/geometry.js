@@ -14,6 +14,9 @@
 //                       {type: "show", item, on} or {type: "show", scale}   (T2847, as if set in the Show menu)
 //                       {type: "show", survey}   (T2855, as if typed in the points box)
 //                       {type: "survey", uri, text, answer}   (T2855: `volar/survey`'s, for a "survey" asked)
+//                       {type: "animate", uri, run, mode, title, units}   (T1640: a run case of `volar modes --json`
+//                       and its mode from 0; units: {length, time, velocity})
+//                       {type: "player", button}   (T1640, for tests: press a button of the animation's bar)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
@@ -28,6 +31,8 @@
 //                       {type: "items", shown, labels, scale, scaleError}   (T2847, the lines of each item shown)
 //                       {type: "survey", text}   (T2855: asks for the flow at these points)
 //                       {type: "picture", data, width, height}   (T2857: Save PNG's file, in base 64, and the drawing's size)
+//                       {type: "animated", state, refused}   (T1640: the frame on show, five times a second while it
+//                       plays; null once stopped; refused: that mode can't be animated)
 //                       {type: "turned", view, azimuth, elevation, target, distance}   (T1689, after a view key)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
@@ -84,6 +89,8 @@ import {
   seen,
   surveyLabel,
 } from "./geometry-items.js";
+import { airplaneLines, endPoints } from "./animation.js";
+import { Player, PLAYER_KEYS } from "./player.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
@@ -111,6 +118,14 @@ try {
 }
 
 const scene3 = new THREE.Scene();
+// T1640: the airplane with the lines on it, which a mode's animation moves,
+// and its outline in the steady motion meanwhile.
+const airplane = new THREE.Group();
+airplane.matrixAutoUpdate = false;
+const steady = new THREE.Group();
+steady.matrixAutoUpdate = false;
+steady.visible = false;
+scene3.add(airplane, steady);
 const FOV = 40; // degrees, top to bottom
 // T2856: with perspective and, as AVL draws by default, without.
 const cameras = { with: new THREE.PerspectiveCamera(), without: new THREE.OrthographicCamera() };
@@ -199,7 +214,9 @@ function render() {
   if (current !== null && current.scene !== null) {
     view.distance = clampedDistance(view.distance, fitDistance ?? framed(current.scene.bounds).distance);
     // T1715: and a pan moves the target only so far from it.
-    view.target = clampedTarget(view.target, current.scene.bounds);
+    if (!player.left) {
+      view.target = clampedTarget(view.target, current.scene.bounds);
+    }
   }
   if (model !== null) {
     vscode.setState(viewStateOf(model.uri, view, selection, range, quantity, show));
@@ -214,6 +231,7 @@ function render() {
   renderer.setSize(w, h);
   drawTriad();
   placeCamera();
+  dashSteady(h);
   renderer.render(scene3, camera);
   placeLabels(w, h);
 }
@@ -235,7 +253,7 @@ function itemColour(name) {
 /** T2847: draws the Show menu's items again. */
 function drawItems() {
   for (const part of itemParts) {
-    scene3.remove(part);
+    part.removeFromParent();
     part.geometry.dispose();
     part.material.dispose();
   }
@@ -253,9 +271,10 @@ function drawItems() {
         new THREE.LineBasicMaterial({ color: itemColour(colour) }),
       );
       itemParts.push(lines);
-      scene3.add(lines);
+      (ITEMS[id].still === true ? scene3 : airplane).add(lines);
     }
-    labels.push(...numbers.map((n) => ({ ...n, colour: itemColour(n.colour).getStyle() })));
+    const still = ITEMS[id].still === true;
+    labels.push(...numbers.map((n) => ({ ...n, still, colour: itemColour(n.colour).getStyle() })));
   }
   // The larger numbers over the smaller ones.
   labels.sort((a, b) => a.size - b.size);
@@ -319,10 +338,12 @@ function placeLabels(w, h) {
     // Behind the camera or past the far plane: no place, and it hides nothing.
     return p.z < -1 || p.z > 1 ? [NaN, NaN, NaN] : [p.x, p.y, -p.z];
   };
-  const triangles = labels.length > 0 ? hidingTriangles(geometryAnswer, project, hidden) : [];
+  // T1640: a number on the airplane is where the animation has moved it.
+  const moved = (at) => project(new THREE.Vector3(...at).applyMatrix4(airplane.matrix).toArray());
+  const triangles = labels.length > 0 ? hidingTriangles(geometryAnswer, moved, hidden) : [];
   document.getElementById("labels").replaceChildren(
-    ...labels.flatMap(({ text, at, colour, size, strip }) => {
-      const p = project(at);
+    ...labels.flatMap(({ text, at, colour, size, strip, still }) => {
+      const p = still ? project(at) : moved(at);
       if (Number.isNaN(p[0]) || (strip !== null && !seen(p, strip, triangles))) {
         return [];
       }
@@ -350,7 +371,7 @@ function clear() {
   for (const o of current.objects) {
     for (const part of [o.mesh, o.lines]) {
       if (part) {
-        scene3.remove(part);
+        part.removeFromParent();
         part.geometry.dispose();
         part.material.dispose();
       }
@@ -378,6 +399,10 @@ function paint() {
 }
 
 function draw(geometry, keepView) {
+  // T1640: a mode is the drawn model's: another's stops, the same one's goes on.
+  if (player.on && !(keepView && JSON.stringify(geometry) === JSON.stringify(geometryAnswer))) {
+    player.stop();
+  }
   clear();
   geometryAnswer = geometry;
   const scene = buildScene(geometry);
@@ -399,12 +424,12 @@ function draw(geometry, keepView) {
       mesh.geometry.computeVertexNormals();
       mesh.userData = { kind: "surface", source: s.source, surface: index };
       const lines = new THREE.LineSegments(geometryOf(s.grid), new THREE.LineBasicMaterial());
-      scene3.add(mesh, lines);
+      airplane.add(mesh, lines);
       objects.push({ kind: "surface", item: s, mesh, lines });
     }
     for (const b of scene.bodies) {
       const lines = new THREE.LineSegments(geometryOf(b.lines), new THREE.LineBasicMaterial());
-      scene3.add(lines);
+      airplane.add(lines);
       objects.push({ kind: "body", item: b, mesh: null, lines });
     }
   }
@@ -656,6 +681,7 @@ function hideParts() {
         }
       });
   }
+  outlineSteady();
   const rows = parts(geometryAnswer).map(({ key, label }) => {
     const row = document.createElement("label");
     const box = document.createElement("input");
@@ -718,6 +744,55 @@ function showMenuOpen(open) {
 }
 showButton.addEventListener("click", () => showMenuOpen(showMenu.hidden));
 
+// T1640, T2858: a mode's animation, as MODE's X shows it.
+const player = new Player(
+  document.getElementById("player"),
+  document.getElementById("motion"),
+  (frame) => {
+    const refit = current !== null && current.scene !== null && JSON.stringify(view) === fitted;
+    airplane.matrix.fromArray(frame?.displaced ?? new THREE.Matrix4().elements);
+    steady.matrix.fromArray(frame?.steady ?? new THREE.Matrix4().elements);
+    [airplane, steady].forEach((g) => (g.matrixWorldNeedsUpdate = true));
+    steady.visible = frame !== null;
+    if (refit) {
+      fit();
+    }
+    render();
+  },
+  (state) => vscode.postMessage({ type: "animated", state }),
+);
+
+/** The airplane's lines as PLOTMODE draws it in the steady motion, dashed. */
+function outlineSteady() {
+  for (const lines of [...steady.children]) {
+    lines.removeFromParent();
+    lines.geometry.dispose();
+    lines.material.dispose();
+  }
+  const { outline, inner } = airplaneLines(geometryAnswer, hidden);
+  for (const [segments, opacity] of [
+    [outline, 0.9],
+    [inner, 0.4],
+  ]) {
+    const material = new THREE.LineDashedMaterial({
+      color: itemColour("text"),
+      transparent: true,
+      opacity,
+      dashSize: 5,
+      gapSize: 4,
+    });
+    const lines = new THREE.LineSegments(geometryOf(segments.flat(2)), material);
+    lines.computeLineDistances();
+    steady.add(lines);
+  }
+}
+
+/** Dashes of as many pixels at any zoom, in a drawing `h` pixels high. */
+function dashSteady(h) {
+  const pixel = (2 * view.distance * Math.tan((FOV * Math.PI) / 360)) / h;
+  steady.children.forEach((lines) => (lines.material.scale = 1 / pixel));
+}
+
 // T2857: the Save PNG button: the drawing, its numbers, the legend and the
 // axes' directions at twice the size they have here.
 const saveButton = document.getElementById("save");
@@ -730,6 +805,11 @@ async function savePicture() {
   const own = (id) => new XMLSerializer().serializeToString(document.getElementById(id));
   const legend = document.getElementById("legend");
   const over = [{ x: 0, y: 0, svg: own("labels") }];
+  // T1640: a mode's numbers.
+  if (player.on) {
+    const box = document.getElementById("motion").getBoundingClientRect();
+    over.push({ x: box.left, y: box.top - head.offsetHeight, svg: own("motion") });
+  }
   // The triad's own corner is its box's; both keep their places on the page.
   for (const id of ["triad", "legend"].filter((k) => k !== "legend" || !legend.hidden)) {
     const box = document.getElementById(id).getBoundingClientRect();
@@ -757,7 +837,7 @@ async function savePicture() {
 // T1711: the ? button shows and hides the view's keys.
 const keysButton = document.getElementById("keys");
 const keysHelp = document.getElementById("keys-help");
-keysHelp.textContent = KEYS_HELP;
+keysHelp.textContent = `${KEYS_HELP} ${PLAYER_KEYS}`;
 function showKeys(shown) {
   keysHelp.hidden = !shown;
   keysButton.setAttribute("aria-expanded", String(shown));
@@ -779,7 +859,7 @@ let stripLines = null;
 /** T136: outline the selected strip. */
 function outlineStrip() {
   if (stripLines !== null) {
-    scene3.remove(stripLines);
+    stripLines.removeFromParent();
     stripLines.geometry.dispose();
     stripLines.material.dispose();
     stripLines = null;
@@ -792,7 +872,7 @@ function outlineStrip() {
         new THREE.LineBasicMaterial({ color: COLORS.selected, depthTest: false }),
       );
       stripLines.renderOrder = 1;
-      scene3.add(stripLines);
+      airplane.add(stripLines);
     }
   }
 }
@@ -832,6 +912,15 @@ window.addEventListener("message", (e) => {
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: String(msg.key), shiftKey: msg.shift === true, cancelable: true }),
     );
+  } else if (msg.type === "animate") {
+    // T1640: the extension's panels animate a mode of the file on show.
+    const started = msg.uri === model?.uri && current?.scene !== null && player.start(msg);
+    if (!started) {
+      vscode.postMessage({ type: "animated", state: null, refused: true });
+    }
+  } else if (msg.type === "player") {
+    // For tests: a button of the animation's bar.
+    player.press(String(msg.button));
   } else if (msg.type === "press" && ["keys", "save"].includes(msg.button)) {
     // T1711, T2857: the extension's tests press the ? or Save PNG button.
     document.getElementById(msg.button).click();
@@ -1079,7 +1168,7 @@ function outlineHover(strip) {
   }
   hovering = strip;
   if (hoverLines !== null) {
-    scene3.remove(hoverLines);
+    hoverLines.removeFromParent();
     hoverLines.geometry.dispose();
     hoverLines.material.dispose();
     hoverLines = null;
@@ -1091,7 +1180,7 @@ function outlineHover(strip) {
       new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.8 }),
     );
     hoverLines.renderOrder = 2;
-    scene3.add(hoverLines);
+    airplane.add(hoverLines);
   }
   render();
 }
@@ -1118,7 +1207,8 @@ const surveyPoints = () => (survey?.points ?? []).map((p) => p.point.map(Number)
 /** T2859: points the camera at the shown parts, as large as they fit at its angles. */
 function fit() {
   const { w, h } = area();
-  const f = fittedView(geometryAnswer, hidden, view, FOV, w / h, show.perspective, surveyPoints());
+  const others = [...surveyPoints(), ...player.places(endPoints(geometryAnswer, hidden))];
+  const f = fittedView(geometryAnswer, hidden, view, FOV, w / h, show.perspective, others);
   const { target, distance } = f ?? framed(current.scene.bounds);
   Object.assign(view, { target, distance });
   fitted = JSON.stringify(view);
@@ -1160,6 +1250,19 @@ window.addEventListener("keydown", (e) => {
     showMenuOpen(false);
     showButton.focus();
     return;
+  }
+  // T1640: the animation's keys, but a button's own space.
+  const button = e.target instanceof HTMLButtonElement && e.key === " ";
+  if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && player.on) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      player.stop();
+      return;
+    }
+    if (!button && player.key(e.key)) {
+      e.preventDefault();
+      return;
+    }
   }
   if (e.key === "Escape" && selection !== null && !typing) {
     e.preventDefault();

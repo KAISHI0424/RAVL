@@ -205,3 +205,54 @@ fn parameters_are_avls() {
         assert!((got - want).abs() <= 1e-9, "{got} for {want}");
     }
 }
+
+/// T1640: the steady motion the modes are about: the attitude, CG and
+/// lengths of bd's files, and the trimmed rates of AVL's FT listing, whose
+/// p and r are about axes that point ahead and down (`DIR`).
+#[test]
+fn motion_is_the_run_files_and_the_listings() {
+    let dir = runs_dir();
+    let run = std::fs::read_to_string(dir.join("bd.run")).unwrap();
+    let blocks: Vec<&str> = run.split("Run case").skip(1).collect();
+    let out = volar(&dir, &["modes", "bd.avl", "--json"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let cases = v["cases"].as_array().unwrap();
+    let reference = reference_case("bd").unwrap();
+    assert_eq!((cases.len(), reference.forces.len()), (7, 7));
+    let mut turning = 0;
+    for ((c, block), ft) in cases.iter().zip(&blocks).zip(&reference.forces) {
+        let named = |name: &str| -> f64 {
+            let line = block
+                .lines()
+                .find(|l| l.split('=').next().unwrap().trim() == name);
+            let value = line.unwrap().split_once('=').unwrap().1;
+            value.split_whitespace().next().unwrap().parse().unwrap()
+        };
+        let motion = &c["motion"];
+        assert_eq!(motion.as_object().unwrap().len(), 6);
+        for (key, names) in [
+            ("attitude", ["bank", "elevation", "heading"]),
+            ("xyz_cg", ["X_cg", "Y_cg", "Z_cg"]),
+        ] {
+            for (k, name) in names.iter().enumerate() {
+                let (got, want) = (f(&motion[key][k]), named(name));
+                assert!(
+                    (got - want).abs() <= 5.001e-6 * want.abs().max(1e-6),
+                    "case {} {name}: {got} for {want}",
+                    c["case"]
+                );
+            }
+        }
+        for (k, (name, sign)) in [("pb/2V", -1.0), ("qc/2V", 1.0), ("rb/2V", -1.0)]
+            .iter()
+            .enumerate()
+        {
+            let (got, want) = (f(&motion["rates"][k]), sign * ft.scalar(name).unwrap());
+            assert!((got - want).abs() <= 5.001e-6, "{name}: {got} for {want}");
+            turning += i32::from(want.abs() > 1e-3);
+        }
+        let lengths = ["Cref", "Bref", "Lunit"].map(|k| f(&motion[k]));
+        assert_eq!(lengths, [10.0, 116.6, 0.0254]);
+    }
+    assert!(turning >= 10, "{turning}");
+}

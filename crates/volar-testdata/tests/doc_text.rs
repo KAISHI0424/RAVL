@@ -72,3 +72,102 @@ fn no_test_reads_a_page_by_itself() {
     }
     assert!(calls >= 80, "{calls}");
 }
+
+/// Where `text` names a task ("T809": a capital T and three or four digits,
+/// with no letter, digit or underscore beside them), by line.
+fn task_numbers(text: &str) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    for (k, line) in text.lines().enumerate() {
+        for word in line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+            let digits = word.strip_prefix('T').unwrap_or("");
+            if (3..=4).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
+                found.push((k + 1, word.to_string()));
+            }
+        }
+    }
+    found
+}
+
+/// T2860: `python/volar-py/README.md` is the package's page on PyPI, whose
+/// readers know neither the task list nor the repository's folders: it names
+/// no task, and its links are whole addresses.
+#[test]
+fn the_pypi_page_reads_alone() {
+    let sample = "a (T805) b\n`T12`, T12345, xT999, T_100, T999x\n[T1234; T809]";
+    let found: Vec<(usize, String)> = [(1, "T805"), (3, "T1234"), (3, "T809")]
+        .map(|(k, t)| (k, t.to_string()))
+        .into();
+    assert_eq!(task_numbers(sample), found);
+
+    let page = doc_text("python/volar-py/README.md");
+    assert_eq!(task_numbers(&page), []);
+    let links: Vec<&str> = page
+        .match_indices("](")
+        .map(|(at, _)| &page[at + 2..])
+        .map(|rest| &rest[..rest.find(')').unwrap()])
+        .collect();
+    assert!(!links.is_empty());
+    for link in links {
+        assert!(link.starts_with("https://"), "{link}");
+    }
+}
+
+/// The functions and methods a stub's text declares, without the private
+/// ones and the properties: "volar.load", "Model.prepare".
+fn stub_functions(stub: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let (mut class, mut property) = ("volar", false);
+    for line in stub.lines() {
+        if let Some(name) = line.strip_prefix("class ") {
+            class = name.split([':', '(']).next().unwrap();
+        } else if line.trim() == "@property" {
+            property = true;
+        } else if let Some(def) = line.trim_start().strip_prefix("def ") {
+            if !line.starts_with(' ') {
+                class = "volar";
+            }
+            let name = def.split('(').next().unwrap();
+            let whole = format!("{class}.{name}");
+            let public = !property && !name.starts_with('_') && !class.starts_with('_');
+            if public && !found.contains(&whole) {
+                found.push(whole);
+            }
+            property = false;
+        }
+    }
+    found
+}
+
+/// T2861: the package's changelog starts with the version its Cargo.toml
+/// gives (which the release's tag must match), its versions go down, and it
+/// names every function of the stubs.
+#[test]
+fn the_python_changelog_is_complete() {
+    let sample = "class _P(X):\n    def a(self): ...\nclass M:\n    @property\n    def b(self): ...\n    \
+                  def c(self): ...\n    def __d__(self): ...\n@overload\ndef e(\ndef e(\ndef _f(): ...";
+    assert_eq!(stub_functions(sample), ["M.c", "volar.e"]);
+
+    let root = workspace_root().join("python/volar-py");
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let version = cargo
+        .lines()
+        .find_map(|l| l.strip_prefix("version = \""))
+        .and_then(|l| l.strip_suffix('"'))
+        .unwrap();
+    let page = doc_text("python/volar-py/CHANGELOG.md");
+    let versions: Vec<&str> = page.lines().filter_map(|l| l.strip_prefix("## ")).collect();
+    assert_eq!(versions[0], version);
+    let numbers = |v: &str| -> Vec<u32> { v.split('.').map(|n| n.parse().unwrap()).collect() };
+    for w in versions.windows(2) {
+        assert!(numbers(w[0]) > numbers(w[1]), "{w:?}");
+    }
+    assert_eq!(task_numbers(&page), []);
+    let functions = stub_functions(&doc_text("python/volar-py/volar.pyi"));
+    assert!(functions.len() > 25, "{functions:?}");
+    for f in functions {
+        assert!(
+            page.contains(&format!("`{f}`")),
+            "{f} is not in CHANGELOG.md"
+        );
+    }
+}

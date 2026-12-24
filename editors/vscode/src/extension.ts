@@ -355,7 +355,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
           return false;
         }
       }
-      trefftz.show(uri);
+      await trefftz.show(uri);
       return true;
     }),
   );

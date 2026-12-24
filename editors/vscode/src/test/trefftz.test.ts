@@ -46,7 +46,10 @@ suite("Trefftz plane panel", () => {
     const panel: TrefftzPanel = trefftz;
     const drawn = (what: string, ok: (d: TrefftzDrawn) => boolean) => next(panel.onDidDraw, what, ok);
 
-    // From a case not run yet: it runs first.
+    // From a case not run yet: it runs first, and the run before it isn't drawn again.
+    const before = drawn("case 2's plot", (d) => d.title === "vanilla.avl, case 2: beta 5");
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showTrefftz", uri, 2), true);
+    await before;
     const first = drawn("the plot", (d) => d.surfaces > 0);
     assert.strictEqual(await vscode.commands.executeCommand("volar.showTrefftz", uri, 1), true);
     const plot = await first;

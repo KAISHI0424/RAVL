@@ -75,6 +75,8 @@ export class TrefftzPanel extends PlotPanel {
   readonly onDidPickStrip = this.picked.event;
   /** Each file's last solved run with its geometry, by URI. */
   private readonly plots = new Map<string, { case: number; message: Record<string, unknown> }>();
+  /** The runs whose geometry is still on its way, by URI: the newest of each file. */
+  private readonly coming = new Map<string, Promise<void>>();
   /** T2863: whether each file still is the one that ran. */
   private readonly files = new RanFiles();
   /** The file and the case shown. */
@@ -99,10 +101,26 @@ export class TrefftzPanel extends PlotPanel {
       return;
     }
     this.files.ran(e.uri);
+    const mine = this.keep(e, run, () => this.coming.get(e.uri) === mine);
+    this.coming.set(e.uri, mine);
+    try {
+      await mine;
+    } finally {
+      if (this.coming.get(e.uri) === mine) {
+        this.coming.delete(e.uri);
+      }
+    }
+  }
+
+  /** Keeps the plot of `run` unless a later run of the file came meanwhile. */
+  private async keep(e: RunEvent, run: Record<string, unknown>, newest: () => boolean): Promise<void> {
     const [geometry, apart] = await Promise.all([
       this.client.sendRequest<unknown>("volar/geometry", { textDocument: { uri: e.uri } }),
       casesApart(this.client, e.uri),
     ]);
+    if (!newest()) {
+      return;
+    }
     this.plots.set(e.uri, {
       case: e.case,
       message: {
@@ -126,8 +144,9 @@ export class TrefftzPanel extends PlotPanel {
     }
   }
 
-  /** Opens the panel (or brings it forward) with the last run of `uri`. */
-  show(uri: vscode.Uri): void {
+  /** Opens the panel (or brings it forward) with the last run of `uri`, never first with the run before it. */
+  async show(uri: vscode.Uri): Promise<void> {
+    await this.coming.get(uri.toString())?.catch(() => undefined);
     this.open();
     this.draw(uri.toString());
   }

@@ -9,3 +9,15 @@ AVL models the ground as a `Z` image plane (`iZsym = 1`, `Zsym` the plane's heig
 | -1.0 | 0.5 | 0.464329 | 0.0047413 | 1.010323 | 0.929082 |
 
 Free air: CLtot 0.459585, CDind 0.0051032. Nearer the ground the wing lifts more and its induced drag falls, as the image method predicts (the image's upwash at the wing and the reduced downwash behind it); the effect fades with height: at half a span (Zsym -1.0) the lift is within 1.1 % of free air, while the induced drag is still 7 % lower. The wing lies in z = 0, so its height is `-Zsym`.
+
+## With a fuselage and a tail
+
+The same check on bd.avl (T1597), the Bubble Dancer sailplane with a wing, a horizontal and a vertical tail and a fuselage (inches; span 116.6), at alpha 4 deg with its controls at zero, without its run file: AVL images the body's sources and doublets in the ground too, for the velocity they induce at the surfaces; the force on the body itself comes from the freestream alone, so it is the same at every height. VOLAR gives AVL's CLtot, CDind and Cmtot to 1e-10 at both heights and in free air (`tests/data/ground-effect/bd-*`).
+
+| Zsym | CLtot | CDind | Cmtot | CL / CL free | CDind / CDind free |
+| --- | --- | --- | --- | --- | --- |
+| -15.0 | 0.860102 | 0.0112756 | -0.0624020 | 1.042085 | 0.712469 |
+| -30.0 | 0.843080 | 0.0134161 | -0.0456524 | 1.021463 | 0.847723 |
+| free air | 0.825366 | 0.0158261 | -0.0343397 | 1.000000 | 1.000000 |
+
+The ground adds a nose-down moment: it cuts the wing's downwash at the tail, so the tail lifts more.

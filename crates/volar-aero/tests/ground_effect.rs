@@ -7,6 +7,9 @@
 //! gives AVL's CLtot and CDind to 1e-10 and every strip's cl to 1e-10 of
 //! the largest; the heights' ratios to free air are pinned in
 //! docs/ground-effect.md, which this test reads.
+//! T1597: the same for bd.avl (wing, tail and fuselage) at `Zsym` -15 and
+//! -30 inches, CLtot, CDind and Cmtot to 1e-10, with the body's own
+//! moment not zero and the tail's lift growing.
 
 use volar_aero::exec::{AxisOptions, OperatingPoint};
 use volar_aero::outsurf::strip_force_blocks;
@@ -103,6 +106,100 @@ fn check(v: &str) -> [f64; 4] {
         assert!(!read(v, f).is_empty(), "{v}: {f}");
     }
     [acl, acdi, cl, cdi]
+}
+
+/// bd's (CLtot, CDind, Cmtot), its body's (CL, Cm) and its horizontal
+/// tail's CL from VOLAR, the totals checked against AVL's.
+fn check_bd(v: &str, zsym: Option<f64>) -> ([f64; 3], [f64; 2], f64) {
+    let runs = volar_testdata::runs_dir();
+    let bytes = std::fs::read(dir(v).join(format!("{v}.avl"))).unwrap();
+    let file = volar_geom::input::load_avl_bytes(&bytes, &runs).unwrap();
+    let mesh = Mesh::from_avl(&file, &runs, false).unwrap();
+    assert_eq!(file.header.izsym, i32::from(zsym.is_some()), "{v}");
+    assert_eq!(file.header.zsym, zsym.unwrap_or(0.0), "{v}");
+    let ft = parse_mrf(&read(v, "mrf-ft.txt")).unwrap();
+    let s = |k: &str| ft.scalar(k).unwrap_or_else(|| panic!("{v}: no {k}"));
+    for k in ["Beta", "pb/2V", "qc/2V", "rb/2V", "Mach"] {
+        assert_eq!(s(k), 0.0, "{v}: {k}");
+    }
+    assert_eq!(s("Alpha"), 4.0, "{v}");
+    assert_eq!(ft.controls.len(), 2, "{v}"); // elevator, rudder
+    let p = OperatingPoint {
+        alpha: 4.0_f64.to_radians(),
+        beta: 0.0,
+        wrot: Vec3::ZERO,
+        delcon: vec![0.0; ft.controls.len()],
+        mach: 0.0,
+        xyz_ref: [s("Xref"), s("Yref"), s("Zref")],
+        cdref: 0.0,
+    };
+    let sol = volar_aero::solve(&file, &mesh, &p, &[]).unwrap();
+    let t = &sol.totals;
+    let got = [t.loads.cl, t.loads.cd - t.cdv, t.loads.cm.y];
+    let want = [s("CLtot"), s("CDind"), s("Cmtot")];
+    for (what, (g, w)) in ["CL", "CDind", "Cm"].iter().zip(got.iter().zip(&want)) {
+        assert!((g - w).abs() <= 1e-10 * w.abs(), "{v}: {what} {g} vs {w}");
+    }
+    assert_eq!(sol.bodies.len(), 1, "{v}");
+    let b = &sol.bodies[0];
+    let tail: f64 = (mesh.surfaces.iter().zip(&sol.surfaces))
+        .filter(|(m, _)| m.name.trim().starts_with("Horizontal tail"))
+        .map(|(_, l)| l.cl)
+        .sum();
+    (got, [b.cl, b.cm.y], tail)
+}
+
+/// T1597: bd (wing, tail, fuselage) above the ground, against AVL and the
+/// second table of docs/ground-effect.md.
+#[test]
+fn a_fuselage_and_a_tail_above_the_ground_match_avl() {
+    let (free, free_body, free_tail) = check_bd("bd-free", None);
+    let rows = doc_table("| Zsym | CLtot | CDind | Cmtot | CL / CL free | CDind / CDind free |");
+    assert_eq!(rows.len(), 3);
+    for (row, (v, zsym)) in rows.iter().zip([
+        ("bd-z15", Some(-15.0)),
+        ("bd-z30", Some(-30.0)),
+        ("bd-free", None),
+    ]) {
+        let (t, body, tail) = check_bd(v, zsym);
+        assert_eq!(row[0].parse::<f64>().ok(), zsym, "{row:?}");
+        let mine = [t[0], t[1], t[2], t[0] / free[0], t[1] / free[1]];
+        for (cell, x) in row[1..].iter().zip(mine) {
+            let digits = cell.split('.').nth(1).unwrap().len();
+            assert_eq!(cell, &format!("{x:.digits$}"), "{v}");
+        }
+        // A closed body has next to no lift but a moment.
+        assert!(
+            body[1] > 1e-4 && body[0].abs() < 0.2 * body[1],
+            "{v}: {body:?}"
+        );
+        if zsym.is_some() {
+            // BDFORC takes the freestream alone: the body's own force
+            // doesn't see the ground, only the surfaces see its image.
+            assert_eq!(body, free_body, "{v}");
+            assert!(t[0] > free[0] && t[1] < free[1] && t[2] < free[2], "{v}");
+            // The nose-down moment is the tail's, in less downwash.
+            assert!(tail > free_tail + 1e-3, "{v}: {tail} vs {free_tail}");
+        }
+        eprintln!("{v}: {t:?}, body {body:?}, tail {tail}");
+    }
+}
+
+/// The rows of the table of docs/ground-effect.md with this header.
+fn doc_table(head: &str) -> Vec<Vec<String>> {
+    let text = std::fs::read_to_string(workspace_root().join("docs/ground-effect.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = text.find(head).expect("the table");
+    text[at..]
+        .lines()
+        .skip(2)
+        .take_while(|l| l.starts_with('|'))
+        .map(|l| {
+            let cells = l.trim_matches('|').split('|');
+            cells.map(|c| c.trim().to_string()).collect()
+        })
+        .collect()
 }
 
 /// (Zsym, CL ratio, CDind ratio) rows of docs/ground-effect.md's table.

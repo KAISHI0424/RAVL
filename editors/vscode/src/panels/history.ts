@@ -15,6 +15,8 @@ export class RunHistory {
   private other: number | undefined;
   /** T1684: what the last run was compared with (for a redraw in the other mode). */
   private base: Results | undefined;
+  /** T2903: whether that was the pinned baseline (it may be unpinned since). */
+  private basePinned = false;
 
   /**
    * The tables to show for a run of case `key` (file and case number):
@@ -33,6 +35,7 @@ export class RunHistory {
     const compare = before !== undefined && before.tables.length > 0 && fresh.tables.length > 0;
     const shown = compare ? withDifferences(fresh, before, mode) : fresh;
     this.base = compare ? before : undefined;
+    this.basePinned = this.pinned !== undefined;
     if (fresh.tables.length > 0 || this.plain === undefined) {
       this.plain = fresh;
     }
@@ -69,6 +72,11 @@ export class RunHistory {
   /** T1653: the other run case the case is compared with, or undefined. */
   get comparing(): number | undefined {
     return this.other;
+  }
+
+  /** T2903: the baseline the last run is compared with (undefined: none, or the run before it). */
+  get pinnedBase(): Results | undefined {
+    return this.basePinned ? this.base : undefined;
   }
 
   /** T1636: pin the last tables as the baseline; false when there are none. */

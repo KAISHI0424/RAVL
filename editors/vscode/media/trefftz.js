@@ -101,6 +101,26 @@ export function trefftzData(geometry, run) {
 }
 
 /**
+ * T2903: the strips of a run compared with the one drawn, as trefftzData
+ * has them but for what only its own geometry gives (which may have changed
+ * since): enough for the plots over y and z. Null when a value is missing.
+ */
+export function comparedData(run) {
+  const cref = num(run?.reference?.Cref);
+  const surfaces = (Array.isArray(run?.surfaces) ? run.surfaces : []).map((f) => ({
+    name: String(f.name),
+    strips: (Array.isArray(f.strips) ? f.strips : []).map((s) => {
+      const at = [num(s.Yle), num(s.Zle)];
+      const values = { cl: num(s.cl), cl_norm: num(s.cl_norm), cnc: num(s.c_cl) / cref, ai: -num(s.ai) };
+      return { y: at[0], z: at[1], from: at, to: at, ...values };
+    }),
+  }));
+  const strips = surfaces.flatMap((s) => s.strips);
+  const finite = strips.every((t) => ["y", "z", ...CURVES.map((c) => c.key)].every((k) => Number.isFinite(t[k])));
+  return cref > 0 && strips.length > 0 && finite ? { cref, surfaces } : null;
+}
+
+/**
  * The axis limits of the y and z coordinates, the loads and the induced
  * angle, as PLOTTP finds them. A value that is zero but for round-off (an
  * unloaded fin's cl of -1e-17) doesn't open one more step below zero, as it

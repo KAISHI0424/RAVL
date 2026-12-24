@@ -70,6 +70,7 @@ suite("Trefftz plane panel", () => {
         surfaces: 5,
         curves: 20,
         points: 0,
+        others: 0,
         chosen: 0,
         note: "",
         numbers: 0,
@@ -359,5 +360,66 @@ suite("Trefftz plane panel", () => {
       (await table).parameters.map((r) => r[0].trim()),
       ["case", "1, beta 0", "2, beta 5", "3, beta 10", "4, beta 15", "5, beta 20"],
     );
+  });
+
+  test("T2903: the run compared in the results panel is drawn thin behind the plot's own", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { trefftz, results } = await api();
+    assert.ok(trefftz && results);
+    const drawn = (what: string, others: number, title: string) =>
+      next(trefftz.onDidDraw, what, (d) => d.others === others && d.title === title);
+    const alone = "vanilla.avl, case 1: beta 0";
+
+    // Another case is run first: nothing pinned or compared is left of an earlier test.
+    await vscode.commands.executeCommand("volar.runCase", uri, 3);
+    let plot = drawn("case 1 alone", 0, alone);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showTrefftz", uri, 1), true);
+    await plot;
+
+    // Compare with case 2: its 5 surfaces' 4 curves.
+    plot = drawn("case 2 behind it", 20, `${alone}. Thin lines: case 2`);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.compareCase", 2), true);
+    assert.strictEqual((await plot).curves, 20, "the run's own are still there");
+    const target = vscode.Uri.file(path.join(folder.uri.fsPath, "compared.svg"));
+    const saved = next(trefftz.onDidSave, "the SVG file");
+    trefftz.savePlot(target);
+    await saved;
+    const svg = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
+    await vscode.workspace.fs.delete(target);
+    assert.strictEqual(svg.match(/<path class="other /g)?.length, 20);
+    assert.ok(svg.includes(`>${alone}. Thin lines: case 2</text>`));
+    // The trace of the strips has none, and says so by its heading.
+    plot = drawn("the trace alone", 0, alone);
+    trefftz.press("views/trace");
+    await plot;
+    plot = drawn("over y again", 20, `${alone}. Thin lines: case 2`);
+    trefftz.press("views/y");
+    await plot;
+    // Closed and opened again: still compared.
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    plot = drawn("the plot opened again", 20, `${alone}. Thin lines: case 2`);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showTrefftz", uri, 1), true);
+    await plot;
+
+    // Clear differences takes them away.
+    plot = drawn("no comparison", 0, alone);
+    assert.strictEqual(results.clearDifferences(), true);
+    await plot;
+
+    // A pinned run is behind each later run, until the differences from it are gone.
+    assert.strictEqual(results.setPinned(true), true);
+    plot = drawn("the pinned run behind it", 20, `${alone}. Thin lines: the pinned run`);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    await plot;
+    assert.strictEqual(results.setPinned(false), true);
+    // The run before is not drawn: only what one asked to compare with.
+    plot = drawn("the next run alone", 0, alone);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    await plot;
+    assert.strictEqual(results.clearDifferences(), true);
   });
 });

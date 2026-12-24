@@ -17,8 +17,8 @@ import {
   themeColours,
   toolbar,
 } from "./plot-page.js";
-import { CURVES, headingNumbers, trefftzData, trefftzLimits, typedAxis } from "./trefftz.js";
-import { VIEWS, stripLines, trefftzFile, trefftzSvg } from "./trefftz-view.js";
+import { CURVES, comparedData, headingNumbers, trefftzData, typedAxis } from "./trefftz.js";
+import { VIEWS, plotLimits, stripLines, trefftzFile, trefftzSvg } from "./trefftz-view.js";
 
 const vscode = acquireVsCodeApi();
 const element = (id) => document.getElementById(id);
@@ -34,6 +34,8 @@ let numbers = saved.numbers === true;
 let limits = { y: "auto", z: "auto", load: "auto", ...saved.limits };
 let size = null;
 let data = null;
+/** T2903: the run compared with the one drawn, over y and z (null: none). */
+let other = null;
 let points = [];
 
 const { buttons, add: button } = toolbar();
@@ -55,6 +57,8 @@ button("options", "numbers", "Surface numbers", "Show or hide each curve's surfa
   numbers = !numbers;
   draw();
 });
+/** The heading, with (T2903) the compared run the thin lines are of. */
+const headingText = () => `${message.heading}${other === null ? "" : `. Thin lines: ${message.other.label}`}`;
 /** The plot with its numbers as an SVG file. */
 const svgNow = () =>
   trefftzFile(
@@ -62,9 +66,9 @@ const svgNow = () =>
     view,
     shown,
     size,
-    { numbers, limits, notes: notes.list },
+    { numbers, limits, notes: notes.list, other },
     // T2863: with the note that the file has changed.
-    [message.heading, ...(message.changed === true ? [note.textContent] : [])].join(". "),
+    [headingText(), ...(message.changed === true ? [note.textContent] : [])].join(". "),
     headingNumbers(message.run),
     themeColours(),
   );
@@ -115,7 +119,8 @@ function draw() {
   tip.hidden = true;
   tellUnder(null);
   data = message === null ? null : trefftzData(message.geometry, message.run);
-  heading.textContent = message?.heading ?? "Run a case from the VOLAR Model tree.";
+  other = data === null || view === "trace" ? null : comparedData(message.other?.run);
+  heading.textContent = message === null ? "Run a case from the VOLAR Model tree." : headingText();
   note.textContent =
     message === null
       ? ""
@@ -142,7 +147,7 @@ function draw() {
     plot.replaceChildren();
   } else {
     size = roomFor(plot);
-    const drawn = trefftzSvg(data, view, shown, size, { numbers, limits });
+    const drawn = trefftzSvg(data, view, shown, size, { numbers, limits, other });
     plot.innerHTML = drawn.svg;
     points = drawn.points;
     markPoints(plot, pointsOf(chosen), "chosen");
@@ -159,6 +164,7 @@ function draw() {
     surfaces: data?.surfaces.length ?? 0,
     curves: plot.querySelectorAll(".curve").length,
     points: points.length,
+    others: plot.querySelectorAll(".other").length,
     chosen: plot.querySelectorAll(".chosen").length,
     note: note.textContent,
     numbers: plot.querySelectorAll(".number").length,
@@ -174,7 +180,7 @@ function draw() {
 
 /** The limit boxes for this view's axes; the errors of what is typed in them. */
 function drawLimits() {
-  const own = trefftzLimits(data);
+  const own = plotLimits(data, other);
   element("across-name").textContent = `${view} limits`;
   return Object.entries(boxes).flatMap(([name, box]) => {
     const axis = name === "across" ? view : "load";
@@ -233,6 +239,12 @@ window.addEventListener("message", ({ data: m }) => {
     chosen = message?.uri === m.uri ? chosen : null;
     message = m;
     draw();
+  } else if (m.type === "compare") {
+    // T2903: another comparison, or none.
+    if (message !== null && message.uri === m.uri) {
+      message = { ...message, other: m.other };
+      draw();
+    }
   } else if (m.type === "choose") {
     choose(m.at);
   } else if (m.type === "key") {

@@ -308,7 +308,9 @@ over z, or the wake seen from behind with each strip's loading as an arrow
 strip's values and outlines the strip in the results and in the 3D view (a
 strip under the mouse there is marked here too), a click goes to it there, the strip clicked in any of the
 three stays marked here until Escape, and the curves' buttons hide them. A note says when the file has changed since the
-run.
+run. While the results panel compares the run with another run case (its
+**Compare...** button) or with a pinned run, that run's curves are drawn thin behind
+its own, and the heading names it.
 
 **Plot options:** **Surface numbers** names the curves, the limits boxes take
 `auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save

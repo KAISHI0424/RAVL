@@ -36,8 +36,12 @@ const boxOf = (size, second) => ({
 const numberSvg = ([x, y], surface) =>
   `<text class="number" x="${(x + 5).toFixed(2)}" y="${(y - 5).toFixed(2)}">${surface + 1}</text>`;
 
-function loadingSvg(data, across, shown, size, { numbers = false, limits = {} }) {
-  const own = trefftzLimits(data);
+/** T2903: the limits of the plot of `data`, with room for the run `other` compared with it (null: none). */
+export const plotLimits = (data, other) =>
+  trefftzLimits(other === null ? data : { surfaces: [...data.surfaces, ...other.surfaces] });
+
+function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, other = null }) {
+  const own = plotLimits(data, other);
   const typed = {
     ...own,
     ratio: angleRatio(own),
@@ -79,6 +83,16 @@ function loadingSvg(data, across, shown, size, { numbers = false, limits = {} })
     }
     return `<path class="curve ${colour.colour}" stroke-dasharray="${colour.dash}" d="${pathOf(at)}"/>`;
   });
+  // T2903: the compared run's curves, thin, under the run's own.
+  const thin =
+    other === null
+      ? []
+      : loadingPlot(other, across, shown, typed).curves.map((c) => {
+          const { colour, dash } = CURVES.find((k) => k.key === c.key);
+          const at = c.points.map((q) => placed(p, c.key, q)).map(([u, v]) => [x(u), y(v)]);
+          return `<path class="other ${colour}" stroke-dasharray="${dash}" d="${pathOf(at)}"/>`;
+        });
+  lines.unshift(...thin);
   const markup = [
     ...axesSvg(box, {
       xs: ticksOf(p.s).map((t) => ({ at: along(t), label: tickLabel(t, p.s.step) })),
@@ -145,7 +159,8 @@ function traceSvg(data, size, { numbers = false }) {
  * The plot of `data` (trefftzData) in `view` ("y", "z" or "trace") with the
  * curves `shown`, `size` pixels large: its SVG `markup` and `points`, where
  * each strip is on each curve: `{x, y, surface, strip}`. T2844: `options`:
- * `numbers` for the surface numbers, `limits` the axes typed ({y, z, load}).
+ * `numbers` for the surface numbers, `limits` the axes typed ({y, z, load});
+ * T2903: `other` a run compared with it (comparedData), over y and z.
  */
 export function trefftzSvg(data, view, shown, size, options = {}) {
   const { markup, points } =
@@ -191,6 +206,7 @@ export function trefftzFile(data, view, shown, size, options, heading, numbers, 
     styles: (colour) => [
       ".curve { fill: none; stroke-width: 2; stroke-linejoin: round; }",
       ".arrow { stroke-width: 1.25; }",
+      ".other { fill: none; stroke-width: 1; stroke-opacity: 0.7; }",
       ...["orange", "red", "green", "blue"].map((c) => `.${c} { stroke: ${colour[c]}; }`),
     ],
     colours,

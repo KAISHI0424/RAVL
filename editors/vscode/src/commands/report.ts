@@ -40,6 +40,15 @@ export interface RunEvent {
   readonly zeroMoments?: ZeroMoments;
 }
 
+/** T2903: a run that the one on show, case `case` of file `uri`, is compared with. */
+export interface ComparedRun {
+  readonly uri: string;
+  readonly case: number;
+  /** What it is: "case 2", "case 2, trimmed to CL 0.5" or "the pinned run". */
+  readonly label: string;
+  readonly answer: RunAnswer | null;
+}
+
 /** T1648: controls trimmed to zero pitching (Cm), rolling (Cl) and yawing (Cn) moment, by name. */
 export interface ZeroMoments {
   readonly cm?: readonly string[];

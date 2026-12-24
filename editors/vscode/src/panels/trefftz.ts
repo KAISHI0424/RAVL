@@ -4,7 +4,7 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import type { RunEvent } from "../commands/report";
+import type { ComparedRun, RunEvent } from "../commands/report";
 import { caseName } from "../tree/nodes";
 import { PlotPanel, fileName, type PlotPlace } from "./plot";
 import { RanFiles } from "./ran-files";
@@ -25,6 +25,7 @@ const PAGE = {
   .key { vertical-align: middle; }
   .curve { fill: none; stroke-width: 2; stroke-linejoin: round; }
   .arrow { stroke-width: 1.25; }
+  .other { fill: none; stroke-width: 1; stroke-opacity: 0.7; }
   .orange { stroke: var(--vscode-charts-orange); }
   .red { stroke: var(--vscode-charts-red); }
   .green { stroke: var(--vscode-charts-green); }
@@ -44,6 +45,8 @@ export interface TrefftzDrawn {
   readonly curves: number;
   /** The places a hover finds a strip at. */
   readonly points: number;
+  /** T2903: the thin lines of the run compared with it. */
+  readonly others: number;
   /** T2882: the points marked of the strip chosen by a click. */
   readonly chosen: number;
   /** Why nothing is drawn, or a caution; "" without one. */
@@ -62,9 +65,9 @@ export interface TrefftzDrawn {
 }
 
 /** The one case of `volar solve --json` in a run's answer, or null. */
-function caseOf(e: RunEvent): Record<string, unknown> | null {
-  const cases = (e.answer?.result as { cases?: unknown[] } | null | undefined)?.cases;
-  return e.answer?.ok === true && Array.isArray(cases) ? ((cases[0] as Record<string, unknown>) ?? null) : null;
+function caseOf(answer: RunEvent["answer"]): Record<string, unknown> | null {
+  const cases = (answer?.result as { cases?: unknown[] } | null | undefined)?.cases;
+  return answer?.ok === true && Array.isArray(cases) ? ((cases[0] as Record<string, unknown>) ?? null) : null;
 }
 
 /** The plot's heading: the file, the case, its title and (T2863) what tells it from others of that title. */
@@ -106,6 +109,8 @@ export class TrefftzPanel extends PlotPanel {
   private readonly coming = new Map<string, Promise<void>>();
   /** T2863: whether each file still is the one that ran. */
   private readonly files = new RanFiles();
+  /** T2903: the run the results panel compares with (undefined: none). */
+  private compared: ComparedRun | undefined;
   /** The file and the case shown. */
   private shown: { uri: string; case: number } | undefined;
 
@@ -128,7 +133,7 @@ export class TrefftzPanel extends PlotPanel {
 
   /** Keeps run `e` for its file; an open panel turns to it. */
   async ran(e: RunEvent): Promise<void> {
-    const run = caseOf(e);
+    const run = caseOf(e.answer);
     if (run === null) {
       return;
     }
@@ -180,6 +185,21 @@ export class TrefftzPanel extends PlotPanel {
     this.draw(uri.toString());
   }
 
+  /** T2903: draw run `c` thin behind the run it is compared with, wherever that is on show; undefined: none. */
+  compare(c: ComparedRun | undefined): void {
+    this.compared = c;
+    if (this.visible && this.shown !== undefined) {
+      this.post({ type: "compare", uri: this.shown.uri, other: this.other(this.shown) });
+    }
+  }
+
+  /** What the page draws thin behind case `at.case` of file `at.uri`, or null. */
+  private other(at: { uri: string; case: number }): { label: string; run: Record<string, unknown> } | null {
+    const c = this.compared;
+    const run = c !== undefined && c.uri === at.uri && c.case === at.case ? caseOf(c.answer) : null;
+    return c === undefined || run === null ? null : { label: c.label, run };
+  }
+
   /** T2844, for tests: type `text` in the limits box of the axis "across" or "load". */
   setLimits(box: "across" | "load", text: string): void {
     this.post({ type: "limits", box, text });
@@ -229,7 +249,8 @@ export class TrefftzPanel extends PlotPanel {
     const plot = this.plots.get(uri);
     if (plot !== undefined) {
       this.shown = { uri, case: plot.case };
-      this.post({ ...plot.message, changed: this.files.changed(uri) }, fileName(uri));
+      const other = this.other(this.shown);
+      this.post({ ...plot.message, other, changed: this.files.changed(uri) }, fileName(uri));
     }
   }
 
@@ -253,6 +274,7 @@ export class TrefftzPanel extends PlotPanel {
         surfaces: Number(m.surfaces),
         curves: Number(m.curves),
         points: Number(m.points),
+        others: Number(m.others),
         chosen: Number(m.chosen),
         note: String(m.note ?? ""),
         numbers: Number(m.numbers),

@@ -4,7 +4,7 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
-import type { RunAnswer, RunEvent } from "../commands/report";
+import type { ComparedRun, RunAnswer, RunEvent } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
 import type { AnimationWanted, ModesCase } from "./geometry";
@@ -210,6 +210,14 @@ export class ResultsPanel implements vscode.Disposable {
   private readonly reports = new vscode.EventEmitter<ResultsReport>();
   /** Fires each time the webview has drawn the tables. */
   readonly onDidReport = this.reports.event;
+  /** T2903: the answers behind the tables of the runs shown, for {@link onDidCompare}. */
+  private readonly answers = new WeakMap<Results, RunEvent["answer"]>();
+  /** T2903: the answer of the case last compared with. */
+  private other: RunEvent["answer"] = null;
+  private told: ComparedRun | undefined;
+  private readonly compares = new vscode.EventEmitter<ComparedRun | undefined>();
+  /** T2903: fires when the run shown is compared with another run case or the pinned run, or no longer is (undefined). */
+  readonly onDidCompare = this.compares.event;
   /** T2893: the comparison whose case is still being solved (undefined: none). */
   private waiting: object | undefined;
   private readonly needComparison = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
@@ -305,6 +313,7 @@ export class ResultsPanel implements vscode.Disposable {
     if (solveJsonText(e.answer) !== undefined) {
       fresh = { ...fresh, json: true };
     }
+    this.answers.set(fresh, e.answer);
     // T1621: a new run of the case shown is compared with its last tables
     // (T1636: or its pinned baseline); another case starts afresh.
     this.last = e;
@@ -825,6 +834,7 @@ export class ResultsPanel implements vscode.Disposable {
     this.shown = comparedCases(plain, other, n, as, this.differences());
     this.redo = (m) => comparedCases(plain, other, n, as, m);
     this.shownMode = this.differences();
+    this.other = answer;
     // T1653: later runs of the case compare with case n again.
     this.history.compareWith(n);
     if (this.panel === undefined) {
@@ -1182,7 +1192,28 @@ export class ResultsPanel implements vscode.Disposable {
     void this.panel?.webview.postMessage({ type: "view" });
   }
 
+  /** T2903: the run the one shown is compared with (the run before it doesn't count), or undefined. */
+  private comparedRun(): ComparedRun | undefined {
+    const { last, shown } = this;
+    if (last === undefined || shown?.compared !== true) {
+      return undefined;
+    }
+    const at = { uri: last.uri, case: last.case };
+    if (shown.comparedWith !== undefined) {
+      const as = shown.comparedAs === undefined ? "" : `, ${shown.comparedAs}`;
+      return { ...at, label: `case ${shown.comparedWith}${as}`, answer: this.other };
+    }
+    const base = this.history.pinnedBase;
+    return base === undefined ? undefined : { ...at, label: "the pinned run", answer: this.answers.get(base) ?? null };
+  }
+
   private post(): void {
+    const c = this.comparedRun();
+    const same = (["uri", "case", "label", "answer"] as const).every((k) => c?.[k] === this.told?.[k]);
+    if (!same) {
+      this.told = c;
+      this.compares.fire(c);
+    }
     if (this.panel !== undefined && this.ready && this.shown !== undefined) {
       void this.panel.webview.postMessage({
         type: "results",
@@ -1302,6 +1333,7 @@ export class ResultsPanel implements vscode.Disposable {
     this.panel?.dispose();
     this.reports.dispose();
     this.needComparison.dispose();
+    this.compares.dispose();
     this.pickedStrip.dispose();
     this.hoveredVortex.dispose();
     this.strippedRow.dispose();

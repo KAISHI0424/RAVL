@@ -1345,8 +1345,12 @@ pub const LEVEL_WORDS: [&str; 4] = [
 /// ([`volar_dyn::ModeInfo::roll_sideslip`]), `dutch_roll.omega2_phi_beta`
 /// ([`volar_dyn::hq::omega2_phi_beta`], T2741) and its level
 /// `dutch_roll_level`, which that ratio raises the limits of
-/// ([`volar_dyn::hq::dutch_roll_ratio_level`]), as `sp_level` is written.
-pub const MODE_COLUMNS: [&str; 31] = [
+/// ([`volar_dyn::hq::dutch_roll_ratio_level`]), as `sp_level` is written;
+/// and (T2750) the levels of the other named modes
+/// ([`volar_dyn::hq::mode_level`]): `phugoid_level`, `roll_level` (its time
+/// constant) and `spiral_level` (its time to double), each the worst of the
+/// modes with that name.
+pub const MODE_COLUMNS: [&str; 34] = [
     "short_period.re",
     "short_period.im",
     "short_period.zeta",
@@ -1378,11 +1382,15 @@ pub const MODE_COLUMNS: [&str; 31] = [
     "dutch_roll.phi_beta",
     "dutch_roll.omega2_phi_beta",
     "dutch_roll_level",
+    "phugoid_level",
+    "roll_level",
+    "spiral_level",
 ];
 
 /// The index in [`MODE_COLUMNS`] of the first handling-qualities column
 /// (`n_alpha`, then `cap`, T1283; `sp_level`, T1905; and the Dutch roll's
-/// ratio, `omega^2 |phi/beta|` and level, T2733, T2741).
+/// ratio, `omega^2 |phi/beta|` and level, T2733, T2741; the phugoid's, the
+/// roll mode's and the spiral's levels, T2750).
 const HQ_FIRST: usize = MODE_PREFIXES.len() * MODE_QUANTITIES.len();
 
 /// T1905: a sweep file's `hq_category` and `hq_class` (checked by
@@ -1567,6 +1575,21 @@ fn mode_cells(
                             class,
                         ))
                     })
+                    .to_string();
+            }
+            // T2750: the other modes' levels.
+            if let Some(k) = c.checked_sub(HQ_FIRST + 6) {
+                use volar_dyn::ModeName as N;
+                let (cat, class) = hq.expect("a level column needs hq_category and hq_class");
+                // The worst of the modes with the name: two real roots can
+                // share it, one of them growing.
+                let name = [N::Phugoid, N::Roll, N::Spiral][k];
+                return infos
+                    .iter()
+                    .filter(|i| i.name == name)
+                    .map(|i| volar_dyn::hq::mode_level(i, cat, class))
+                    .max()
+                    .map_or(f64::NAN, level)
                     .to_string();
             }
             let (name, _) = MODE_PREFIXES[c / MODE_QUANTITIES.len()];

@@ -46,7 +46,7 @@ else to standard output; an existing file needs `--force`. `--fast` or
 sweep: N of M points` on stderr as it runs, and a summary follows on
 stderr (points solved and failed, the failed rows when any failed (the
 first ten, T1784), then each output column's least and greatest value with
-its row, and for an `sp_level` or `dutch_roll_level` column how many rows are at each level,
+its row, and for a level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) how many rows are at each level,
 such as `2 at level 1, 1 worse` (T1915; `level_counts` in the JSON),
 its least and greatest level with their meaning, such as `1 (satisfactory)`
 (T1985; numbers in the JSON);
@@ -145,7 +145,7 @@ the system's own message, which differs between systems.
 3. The model must read: ``line 2: model file gone.avl: ...``.
 4. A named mass file must read: ``line 5: mass file gone.mass: ...``.
 5. A named run file must read: ``line 3: run file gone.run: ...``.
-6. An `sp_level` or `dutch_roll_level` column needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
+6. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
 7. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
 
 After these the run loads the model and refuses, with their lines, an
@@ -436,7 +436,11 @@ its roll-to-sideslip ratio |phi/beta| (`volar modes --json --levels`'s
 `roll_sideslip`), `dutch_roll.omega2_phi_beta` (T2741), that ratio times
 the natural frequency squared, and `dutch_roll_level`, its level written
 the same way, with the limits the second raises where it is over 20
-([dynamics.md](dynamics.md)). A level column without the two keys is
+([dynamics.md](dynamics.md)). `phugoid_level`, `roll_level` (judged by
+the roll mode's time constant) and `spiral_level` (by its time to double)
+are the other named modes' levels (T2750), each the worst of the modes
+with that name (a phugoid split into two real roots has two, one of them
+often growing) and `NaN` in a row where no mode has it. A level column without the two keys is
 refused before any point runs:
 
 ```toml

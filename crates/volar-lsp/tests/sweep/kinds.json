@@ -52,7 +52,10 @@
     "sp_level",
     "dutch_roll.phi_beta",
     "dutch_roll.omega2_phi_beta",
-    "dutch_roll_level"
+    "dutch_roll_level",
+    "phugoid_level",
+    "roll_level",
+    "spiral_level"
   ],
   "companion_notes": {
     "mass": null,

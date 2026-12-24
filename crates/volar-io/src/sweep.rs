@@ -81,8 +81,15 @@ pub struct SweepFile {
 }
 
 /// The `[output]` columns that hold a MIL-F-8785C level for `hq_category` and
-/// `hq_class`, 1 to 4: the short period's (T1905) and the Dutch roll's (T2733).
-pub const LEVEL_COLUMNS: [&str; 2] = ["sp_level", "dutch_roll_level"];
+/// `hq_class`, 1 to 4: the short period's (T1905), the Dutch roll's (T2733)
+/// and the phugoid's, the roll mode's and the spiral's (T2750).
+pub const LEVEL_COLUMNS: [&str; 5] = [
+    "sp_level",
+    "dutch_roll_level",
+    "phugoid_level",
+    "roll_level",
+    "spiral_level",
+];
 
 /// Why a sweep with the level column `column` ([`LEVEL_COLUMNS`]) and
 /// without `hq_category` and `hq_class` is refused.

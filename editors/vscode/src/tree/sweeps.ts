@@ -112,7 +112,7 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
   const levels =
     typeof hq?.category === "string" &&
     typeof hq.class === "string" &&
-    (a.sweep?.columns ?? []).some((c) => c.name === "sp_level" || c.name === "dutch_roll_level")
+    (a.sweep?.columns ?? []).some((c) => typeof c.name === "string" && c.name.endsWith("_level"))
       ? `, levels ${hq.category},${hq.class}`
       : "";
   const text = `${sampled}${levels}`;

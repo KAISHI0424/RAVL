@@ -1658,7 +1658,7 @@ fn table_columns<'py>(
 /// the CSV's bit for bit. With `summary=True` it returns the pair
 /// `(columns, summary)`, `summary` being `sweep_summary`'s dict of the
 /// same points (the columns dict stays ready for pandas; with pandas
-/// installed an `sp_level` or `dutch_roll_level` column is then an ordered
+/// installed a level column (such as `sp_level`) is then an ordered
 /// `pandas.Categorical` of the levels 1 to 4; without pandas it stays a
 /// float64 array).
 #[pyfunction]
@@ -1806,7 +1806,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
 /// `failed_rows` (rows from 1) and `columns`, a list of dicts with `name`,
 /// `least` and `greatest`, each a `(value, row)` tuple or None for a
 /// column without values; a column with `missing` counts its solved rows
-/// without a value, and an `sp_level` or `dutch_roll_level` column has `level_counts`, its rows
+/// without a value, and a level column (such as `sp_level`) has `level_counts`, its rows
 /// at levels 1 to 4 (MIL-F-8785C: 1 satisfactory, 2 acceptable, 3
 /// controllable, 4 worse than Level 3), its `least` and `greatest` being
 /// those level numbers. Raises OSError when the file can't be read and

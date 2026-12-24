@@ -1251,7 +1251,7 @@ def test_mode_columns(tmp_path):
     assert run.returncode == 1
     listed = run.stderr.split("and the mode columns ", 1)[1].strip().split(", ")
     assert volar.MODE_COLUMNS == listed
-    assert len(volar.MODE_COLUMNS) == 31  # T1283 added n_alpha and cap, T1905 sp_level, T2733 and T2741 the Dutch roll's three
+    assert len(volar.MODE_COLUMNS) == 34  # T1283 added n_alpha and cap, T1905 sp_level, T2733 and T2741 the Dutch roll's three, T2750 three more levels
     assert "short_period.cond" in volar.MODE_COLUMNS
 
 
@@ -1699,11 +1699,11 @@ def test_sp_level_is_an_ordered_categorical(tmp_path):
     f.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
         '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
-        '[output]\ncolumns = ["CL", "sp_level", "dutch_roll_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+        '[output]\ncolumns = ["CL", "sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
     )
     columns, summary = volar.sweep(f, summary=True)
     plain = volar.sweep(f)
-    for name in ["sp_level", "dutch_roll_level"]:  # T2733: the second
+    for name in [c for c in volar.MODE_COLUMNS if c.endswith("_level")]:  # T2733, T2750
         col = columns[name]
         assert isinstance(col, pd.Categorical)
         assert col.ordered and list(col.categories) == [1.0, 2.0, 3.0, 4.0]

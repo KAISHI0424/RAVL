@@ -387,6 +387,12 @@ Each case holds:
   `strips`, one object per strip: `strip` (from 1), `cl`, and in degrees
   `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
   `margin`, the block's columns, null for a strip without a polar;
+- `convergence` (T1601), only with `--convergence`: for `CL` and `CDind`
+  each `mesh` (the file's own vortex counts, the case's `totals`), `twice`
+  (the state solved again with twice the vortices along the chord and the
+  span), `extrapolated` (Richardson's estimate for an endlessly fine mesh,
+  `twice + (twice - mesh)`, as the lattice converges about like 1/N) and
+  `error` (`mesh - extrapolated`);
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999

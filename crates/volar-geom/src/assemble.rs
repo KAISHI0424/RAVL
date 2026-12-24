@@ -116,6 +116,30 @@ impl Mesh {
         // NFMAX + 1 runs into (T1306); building past them would be a mesh
         // AVL never builds.
         crate::input::check_array_limits(file).map_err(|e| AssembleError(e.message))?;
+        Mesh::assembled(file, dir, latin1, saxfr)
+    }
+
+    /// [`Mesh::from_avl`] also where AVL's strip and vortex arrays are too
+    /// small for the file (T1601: a model at twice its vortex counts, to
+    /// see how far its own mesh is from a fine one). Within them the mesh is
+    /// `from_avl`'s.
+    ///
+    /// # Errors
+    /// As [`Mesh::from_avl`], but for the arrays' limits.
+    pub fn from_avl_past_limits(
+        file: &AvlFile,
+        dir: &Path,
+        latin1: bool,
+    ) -> Result<Mesh, AssembleError> {
+        Mesh::assembled(file, dir, latin1, SAXFR)
+    }
+
+    fn assembled(
+        file: &AvlFile,
+        dir: &Path,
+        latin1: bool,
+        saxfr: f64,
+    ) -> Result<Mesh, AssembleError> {
         let counts = control_counts(file);
         let n_controls = counts.last().copied().unwrap_or(0);
         let slots = control_slots(file);

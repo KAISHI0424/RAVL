@@ -83,6 +83,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar diff-mrf fs.txt fs.txt --tol 1e-10 --tol 1e-6` | `--tol` given twice | 2 |
 | `volar solve testdes.avl` | Prints the total forces of run case 1 | 0 |
 | `volar solve vanilla.avl` | Trims run case 1 and prints its total forces | 0 |
+| `volar solve plane.avl --convergence` | Prints how far CL and CDind are from a fine mesh's too | 0 |
+| `volar solve d81.avl --convergence` | Twice the fuselage's 32 chordwise vortices is over AVL's 50 | 1 |
 | `volar solve testdes.avl --case 2` | No run case 2 | 1 |
 | `volar solve stops.avl` | AVL stops on the blank value in `stops.run` | 1 |
 | `volar solve testdes.avl --case 0` | Run cases count from 1 | 2 |

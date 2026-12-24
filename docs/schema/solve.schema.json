@@ -673,6 +673,65 @@
             "strips"
           ],
           "additionalProperties": false
+        },
+        "convergence": {
+          "description": "Only with --convergence (T1601): CL and CDind on the file's mesh, solved again with twice the vortices along the chord and the span, Richardson's first-order estimate for an endlessly fine mesh (twice + (twice - mesh)) and the file's mesh's error (mesh - extrapolated)",
+          "type": "object",
+          "properties": {
+            "CL": {
+              "type": "object",
+              "properties": {
+                "mesh": {
+                  "type": "number"
+                },
+                "twice": {
+                  "type": "number"
+                },
+                "extrapolated": {
+                  "type": "number"
+                },
+                "error": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "mesh",
+                "twice",
+                "extrapolated",
+                "error"
+              ],
+              "additionalProperties": false
+            },
+            "CDind": {
+              "type": "object",
+              "properties": {
+                "mesh": {
+                  "type": "number"
+                },
+                "twice": {
+                  "type": "number"
+                },
+                "extrapolated": {
+                  "type": "number"
+                },
+                "error": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "mesh",
+                "twice",
+                "extrapolated",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "CL",
+            "CDind"
+          ],
+          "additionalProperties": false
         }
       },
       "additionalProperties": false,

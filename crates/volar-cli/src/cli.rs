@@ -316,6 +316,13 @@ pub enum Command {
         /// case's `decambered`
         #[arg(long, requires = "polars")]
         decamber: bool,
+        /// Also print how far CL and CDind are from their values on an
+        /// endlessly fine mesh, estimated (Richardson) by solving each
+        /// case's state once more with twice the vortices along the chord
+        /// and the span (VOLAR's own; a setup of four times the vortices);
+        /// with --json, each case's `convergence`
+        #[arg(long, conflicts_with = "polars")]
+        convergence: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,

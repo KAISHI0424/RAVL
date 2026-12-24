@@ -1594,6 +1594,36 @@ fn solve_polars_clamped() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T1601: `volar solve --json --convergence` gives each case
+/// `convergence`, whose every key is needed and no other allowed.
+#[test]
+fn solve_convergence() {
+    let s = schema("solve.schema.json");
+    let v = volar(
+        &volar_testdata::runs_dir(),
+        &["solve", "--json", "-q", "plane.avl", "--convergence"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    let at = "/cases/0/convergence";
+    for (place, keys) in [
+        (at.to_string(), &["CL", "CDind"][..]),
+        (
+            format!("{at}/CDind"),
+            &["mesh", "twice", "extrapolated", "error"][..],
+        ),
+    ] {
+        for key in keys {
+            let mut bad = v.clone();
+            let d = bad.pointer_mut(&place).unwrap().as_object_mut().unwrap();
+            d.remove(*key).unwrap();
+            assert!(check_against(&bad, &s).is_some(), "without {key}");
+        }
+        let mut bad = v.clone();
+        bad.pointer_mut(&place).unwrap()["more"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "an extra key");
+    }
+}
+
 /// T2714: `volar solve --json --polars --decamber` gives each case
 /// `decambered`, with a polar on every section of plane.avl but its
 /// first surface's: before stall and past it (alpha 22) against the schema,

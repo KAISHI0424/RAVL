@@ -278,6 +278,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         name: &name,
         file: &file,
         mesh: &mesh,
+        latin1,
         run: &run,
         overrides,
         controls,
@@ -484,6 +485,8 @@ pub const SETUP_STAGE: &str = "setup (AIC, LU, unit solutions, velocity matrices
 pub const SOLVE_STAGE: &str = "solve (GAMSUM, VELSUM, forces)";
 /// EXEC's whole trim, instead of the two above.
 pub const TRIM_STAGE: &str = "trim (EXEC: setup and Newton steps)";
+/// `--convergence`'s setup and solve at twice the vortex counts (T1601).
+pub const CONVERGENCE_STAGE: &str = "mesh convergence (setup and solve at twice the counts)";
 /// The listings' text, after the solve.
 pub const LISTING_STAGE: &str = "listings";
 /// `volar grid --timing`'s stage of every state's setup and solve (T953).
@@ -513,6 +516,8 @@ struct Model<'a> {
     name: &'a str,
     file: &'a AvlFile,
     mesh: &'a Mesh,
+    /// Whether the file's bytes were read as Latin-1.
+    latin1: bool,
     run: &'a RunFile,
     overrides: &'a Overrides,
     /// T1631: controls driven to zero of a moment (control index, constraint).
@@ -648,6 +653,10 @@ pub struct Listings {
     /// `volar solve --decamber` (T1592): the strips' stall margins by
     /// decambering onto `polars`, after the listings.
     pub decamber: bool,
+    /// `volar solve --convergence` (T1601): CL and CDind against their
+    /// Richardson estimates from a mesh at twice the vortex counts, after
+    /// the listings.
+    pub convergence: bool,
     /// `volar derivs --alpha-dot` (T1106): VOLAR's alpha-dot block
     /// (`volar_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -1300,6 +1309,58 @@ impl Model<'_> {
         Ok(format!(" {}\n{block}", "-".repeat(63)))
     }
 
+    /// `volar solve --convergence` (T1601): the estimates for run case
+    /// `case` solved at `point`, from one more setup and solve.
+    fn convergence(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<volar_aero::convergence::Convergence, Stop> {
+        let dir = self.path.parent().unwrap_or(Path::new(""));
+        self.timed(CONVERGENCE_STAGE, || {
+            volar_aero::convergence::check_solved(
+                self.file,
+                (dir, self.latin1),
+                point,
+                &self.deldes,
+                &solution.totals,
+            )
+        })
+        .map_err(|e| {
+            Stop::Error(format!(
+                "run case {case} of {}: --convergence: {e}",
+                self.name
+            ))
+        })
+    }
+
+    /// [`Self::convergence`]'s block, a line of dashes above it.
+    fn convergence_text(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<String, Stop> {
+        let c = self.convergence(case, point, solution)?;
+        let mut out = format!(
+            " {}\n Mesh convergence of run case {case} (Richardson, first order; VOLAR's own)\n\n",
+            "-".repeat(63)
+        );
+        out += "            this mesh   twice the counts   extrapolated    this mesh is off by\n";
+        for (name, e) in [("CLtot", c.cl), ("CDind", c.cdi)] {
+            let percent = 100.0 * e.coarse_error() / e.extrapolated;
+            out += &format!(
+                "  {name} {:>13.7} {:>18.7} {:>14.7} {:>12.7} ({percent:+.2} %)\n",
+                e.coarse,
+                e.fine,
+                e.extrapolated,
+                e.coarse_error(),
+            );
+        }
+        Ok(out)
+    }
+
     /// `volar solve --critical-mach` (T1338): the table of every strip's
     /// critical Mach number, a line of dashes above it as AVL's listings
     /// have; a strip the case's Mach number passes is marked `past`, one
@@ -1741,6 +1802,19 @@ impl Model<'_> {
         // T2714: the strips decambered onto their section polars.
         if self.listings.decamber {
             case["decambered"] = self.decambered(s.case, &s.point)?.json();
+        }
+        // T1601: against a mesh at twice the vortex counts.
+        if self.listings.convergence {
+            let c = self.convergence(s.case, &s.point, &s.solution)?;
+            let of = |e: volar_aero::convergence::Estimate| {
+                serde_json::json!({
+                    "mesh": number(e.coarse),
+                    "twice": number(e.fine),
+                    "extrapolated": number(e.extrapolated),
+                    "error": number(e.coarse_error()),
+                })
+            };
+            case["convergence"] = serde_json::json!({"CL": of(c.cl), "CDind": of(c.cdi)});
         }
         Ok(case)
     }
@@ -2851,6 +2925,9 @@ impl Model<'_> {
             if l.decamber {
                 out += &self.decambered_text(case, &point)?;
             }
+            if l.convergence {
+                out += &self.convergence_text(case, &point, &solution)?;
+            }
             return Ok(out);
         }
         if l.surfaces {
@@ -2931,6 +3008,9 @@ impl Model<'_> {
         }
         if l.decamber {
             out += &self.decambered_text(case, &point)?;
+        }
+        if l.convergence {
+            out += &self.convergence_text(case, &point, &solution)?;
         }
         Ok(out)
     }

@@ -159,6 +159,28 @@ solver warning, then a summary (exit code 1 when a trim fails):
 $ volar check vanilla.avl --solve
 ```
 
+## Is the mesh fine enough?
+
+`--convergence` solves each case's state once more with twice the vortices
+along the chord and the span (a VOLAR addition) and says how far CL and the
+induced drag are from their values on an endlessly fine mesh, by Richardson's
+estimate for a lattice that converges about like one over its counts:
+
+```console
+$ volar solve bd.avl --convergence
+```
+
+```text
+ Mesh convergence of run case 1 (Richardson, first order; VOLAR's own)
+
+            this mesh   twice the counts   extrapolated    this mesh is off by
+  CLtot     0.7000000          0.6912015      0.6824030    0.0175970 (+2.58 %)
+  CDind     0.0113123          0.0110559      0.0107995    0.0005128 (+4.75 %)
+```
+
+The finer mesh has four times the vortices, more than AVL's arrays hold on
+b737 (6020 against 5000): that takes about 10 seconds and 2.8 GB.
+
 ## Quiet runs in scripts
 
 `-q` leaves the files' warnings off stderr (suprabad.avl's missing body

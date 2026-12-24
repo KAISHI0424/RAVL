@@ -141,6 +141,7 @@ fn run(cli: Cli) -> ExitCode {
             kappa,
             critical_mach,
             decamber,
+            convergence,
         } => solve::run(
             &file,
             case,
@@ -176,6 +177,7 @@ fn run(cli: Cli) -> ExitCode {
                 kappa,
                 critical_mach,
                 decamber,
+                convergence,
                 alpha_dot: false,
                 lag_along: false,
                 lag_pairs: Vec::new(),

@@ -291,7 +291,7 @@ function drawItems() {
   const shown = {};
   const flow = needsSurvey(show.items) ? survey : null;
   for (const id of show.items) {
-    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scale, hidden, flow);
+    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scales[id], hidden, flow);
     shown[id] = groups.length > 0 ? groups.reduce((n, g) => n + g.segments.length, 0) : numbers.length;
     for (const { colour, segments } of groups.filter((g) => g.segments.length > 0)) {
       const lines = new THREE.LineSegments(
@@ -318,7 +318,7 @@ function drawItems() {
     box.parentElement.title = without ? "Shown after a run of this file" : "";
   }
   showButton.hidden = itemsAnswer === null;
-  vscode.postMessage({ type: "items", shown, labels: labels.length, scale: show.scale, scaleError, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError, survey: show.survey, surveyError });
+  vscode.postMessage({ type: "items", shown, labels: labels.length, scales: show.scales, scaleError: Object.values(scaleErrors).find((e) => e !== null) ?? null, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError, survey: show.survey, surveyError });
 }
 
 /** T2855: asks for the flow at the points box's points when it is shown and the file has a run. */
@@ -620,31 +620,36 @@ function applyQuantity(q) {
 quantityBox.addEventListener("change", () => applyQuantity(quantityBox.value));
 
 // T2847: the Show menu: a tick box per item of AVL's geometry plot, and the
-// loading arrows' scale.
+// scales of its arrows (T2886).
 const showButton = document.getElementById("show");
 const showMenu = document.getElementById("show-menu");
-const scaleBox = document.createElement("input");
-let scaleError = null;
+/** The scale boxes by their items, and why the last scale typed in each was refused. */
+const scaleBoxes = {};
+const scaleErrors = {};
+const scaleTitle = (id) => scaleErrors[id] ?? `1 is AVL's length: ${ITEMS[id].scale.length}`;
 const surveyBox = document.createElement("input");
 const surveyNote = document.createElement("div");
 const SURVEY_TITLE =
   "The points, apart by ;\nX,Y,Z: a point\nX,Y,Z:X,Y,Z:N: a line of N\nP1:P2:P3:P4:N:M: a grid with these corners\nor a file with x y z on each line";
 const showBoxes = new Map(
-  Object.entries(ITEMS).map(([id, { label }]) => {
+  Object.entries(ITEMS).map(([id, { label, scale }]) => {
     const row = document.createElement("label");
     const box = document.createElement("input");
     box.type = "checkbox";
     box.addEventListener("change", () => showItem(id, box.checked));
     row.append(box, ` ${label}`);
     showMenu.append(row);
-    if (id === "loading") {
-      const scale = document.createElement("label");
-      scaleBox.id = "scale";
-      scaleBox.value = String(show.scale);
-      scaleBox.addEventListener("change", () => applyScale(scaleBox.value));
-      scale.append("Loading arrow scale ", scaleBox);
-      scale.className = "sub";
-      showMenu.append(scale);
+    if (scale !== undefined) {
+      const row = document.createElement("label");
+      const box = document.createElement("input");
+      box.className = "scale";
+      box.value = String(show.scales[id]);
+      box.title = scaleTitle(id);
+      box.addEventListener("change", () => applyScale(id, box.value));
+      scaleBoxes[id] = box;
+      row.append(`${scale.label} `, box);
+      row.className = "sub";
+      showMenu.append(row);
     }
     if (id === "flow") {
       const points = document.createElement("label");
@@ -763,13 +768,14 @@ function showItem(id, on) {
   render();
 }
 
-function applyScale(text) {
+function applyScale(id, text) {
   const v = Number(text);
-  scaleError = Number.isFinite(v) && v > 0 && text.trim() !== "" ? null : "The scale is a number over 0";
-  scaleBox.classList.toggle("bad", scaleError !== null);
-  scaleBox.title = scaleError ?? "1 is AVL's length: the smaller of 0.4 Cref and 0.1 Bref for a Delta Cp of 1";
-  if (scaleError === null) {
-    show = { ...show, scale: v };
+  const error = Number.isFinite(v) && v > 0 && text.trim() !== "" ? null : "The scale is a number over 0";
+  scaleErrors[id] = error;
+  scaleBoxes[id].classList.toggle("bad", error !== null);
+  scaleBoxes[id].title = scaleTitle(id);
+  if (error === null) {
+    show = { ...show, scales: { ...show.scales, [id]: v } };
   }
   drawItems();
   render();
@@ -1027,8 +1033,8 @@ window.addEventListener("message", (e) => {
     } else if (msg.scale === undefined) {
       showItem(String(msg.item), msg.on === true);
     } else {
-      scaleBox.value = String(msg.scale);
-      applyScale(scaleBox.value);
+      scaleBoxes[msg.item].value = String(msg.scale);
+      applyScale(msg.item, scaleBoxes[msg.item].value);
     }
   } else if (msg.type === "survey") {
     if (msg.uri === model?.uri && msg.text === show.survey && needsSurvey(show.items)) {

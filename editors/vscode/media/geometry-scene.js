@@ -7,7 +7,7 @@
 // Coordinates stay in AVL's axes (x aft, y right, z up); the panel's camera
 // uses z as up.
 
-import { ITEMS, partKey, parts } from "./geometry-items.js";
+import { AVL_SCALES, ITEMS, partKey, parts } from "./geometry-items.js";
 import { colourAt, fraction, isRange } from "./legend.js";
 
 /** The `volar/geometry` shape this panel reads. */
@@ -482,12 +482,12 @@ export function viewStateOf(uri, view, selection, range = { mode: "auto" }, quan
 }
 
 /**
- * T2847: the Show menu with nothing picked: its items, the loading arrows'
- * scale, (T2853) the surfaces and bodies hidden (`hiddenParts`) and (T2856)
+ * T2847: the Show menu with nothing picked: its items, the arrows'
+ * scales (`AVL_SCALES`), (T2853) the surfaces and bodies hidden (`hiddenParts`) and (T2856)
  * no perspective, as in AVL's plot, and (T2855) the off-body flow's points
  * as `volar/survey` takes them, "" for `defaultSurvey`'s.
  */
-export const SHOW_NOTHING = { items: [], scale: 1, hidden: [], perspective: false, survey: "" };
+export const SHOW_NOTHING = { items: [], scales: AVL_SCALES, hidden: [], perspective: false, survey: "" };
 
 /**
  * T2853: the keys (`partKey`) of the surfaces and bodies that `hidden`
@@ -528,18 +528,22 @@ export function toggledParts(geometry, hidden, keys, on) {
     .map(({ key, label }) => ({ key, label }));
 }
 
-/** T2847: the Show menu's part of a saved state: known items only, and a scale over 0. */
+/** T2847: the Show menu's part of a saved state: known items only, and scales over 0 (`scale`, before T2886, was the loading's). */
 function restoredShow(show) {
   const items = Array.isArray(show?.items) ? Object.keys(ITEMS).filter((id) => show.items.includes(id)) : [];
   const hidden = (Array.isArray(show?.hidden) ? show.hidden : [])
     .filter((h) => typeof h?.key === "string" && typeof h.label === "string")
     .map(({ key, label }) => ({ key, label }));
+  const scales = { loading: show?.scale, ...show?.scales };
+  const over0 = (v) => Number.isFinite(v) && v > 0;
   return {
     items,
     hidden,
     perspective: show?.perspective === true,
     survey: typeof show?.survey === "string" ? show.survey : "",
-    scale: Number.isFinite(show?.scale) && show.scale > 0 ? show.scale : 1,
+    scales: Object.fromEntries(
+      Object.entries(AVL_SCALES).map(([id, one]) => [id, over0(scales[id]) ? scales[id] : one]),
+    ),
   };
 }
 

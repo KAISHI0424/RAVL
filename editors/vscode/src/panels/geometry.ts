@@ -127,8 +127,8 @@ export interface ItemsReport {
   readonly shown: Readonly<Record<string, number>>;
   /** The numbers beside points of the model. */
   readonly labels: number;
-  /** The loading arrows' scale, and why the last one typed was refused. */
-  readonly scale: number;
+  /** The arrows' scales by their items (T2886), and why the last one typed was refused. */
+  readonly scales: Readonly<Record<string, number>>;
   readonly scaleError: string | null;
   /** T2853: the hidden surfaces and bodies by their places in the geometry: "surface/1", "body/0". */
   readonly hidden: readonly string[];
@@ -439,9 +439,9 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "show", item, on });
   }
 
-  /** T2850, for tests: type `text` in the Show menu's scale box; onDidShowItems answers. */
-  setLoadingScale(text: string): void {
-    this.post({ type: "show", scale: text });
+  /** T2850, for tests: type `text` in the Show menu's scale box of `item`; onDidShowItems answers. */
+  setScale(item: string, text: string): void {
+    this.post({ type: "show", item, scale: text });
   }
 
   /** T2855, for tests: type `text` in the off-body flow's points box; onDidShowItems answers. */
@@ -655,7 +655,7 @@ export class GeometryPanel implements vscode.Disposable {
       this.items.fire({
         shown: (m.shown as Record<string, number> | undefined) ?? {},
         labels: Number(m.labels),
-        scale: Number(m.scale),
+        scales: (m.scales as Record<string, number> | undefined) ?? {},
         scaleError: (m.scaleError as string | null) ?? null,
         hidden: Array.isArray(m.hidden) ? m.hidden.map(String) : [],
         perspective: m.perspective === true,
@@ -799,11 +799,11 @@ export class GeometryPanel implements vscode.Disposable {
   #show-menu .title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 0 2px; border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border)); }
   #show-menu { max-height: calc(100% - var(--head, 28px) - 24px); overflow-y: auto; box-sizing: border-box; }
   #show-menu .sub { padding-left: 20px; }
-  #scale, #angles { width: 4em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
+  .scale, #angles { width: 4em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
   #angles { width: 7em; }
   #survey { width: 13em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
   #show-menu .error { max-width: 22em; color: var(--vscode-errorForeground); overflow-wrap: anywhere; }
-  #scale.bad, #angles.bad, #survey.bad { border-color: var(--vscode-inputValidation-errorBorder); }
+  .scale.bad, #angles.bad, #survey.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #labels { position: absolute; left: 0; top: var(--head, 28px); width: 100%; height: calc(100% - var(--head, 28px)); overflow: hidden; pointer-events: none; }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
   #motion { position: absolute; left: 8px; top: calc(var(--head, 28px) + 4px); pointer-events: none; font-variant-numeric: tabular-nums; }

@@ -162,13 +162,30 @@ suite("3D geometry panel", () => {
     });
     assert.strictEqual((await run).shown.loading, 294 + 294 - 41, "an arrow each, and the line through their ends");
     const refused = shows("refusal", (r) => r.scaleError !== null);
-    geometry.setLoadingScale("-1");
+    geometry.setScale("loading", "-1");
     const bad = await refused;
-    assert.deepStrictEqual([bad.scale, bad.scaleError], [1, "The scale is a number over 0"]);
-    const twice = shows("scale", (r) => r.scale === 2);
-    geometry.setLoadingScale("2");
+    assert.deepStrictEqual(
+      [bad.scales, bad.scaleError],
+      [{ normals: 1, loading: 1, flow: 1 }, "The scale is a number over 0"],
+    );
+    const twice = shows("scale", (r) => r.scales.loading === 2);
+    geometry.setScale("loading", "2");
     const good = await twice;
-    assert.deepStrictEqual([good.scale, good.scaleError], [2, null]);
+    assert.deepStrictEqual([good.scales, good.scaleError], [{ normals: 1, loading: 2, flow: 1 }, null]);
+    // T2886: the normal vectors have a box of their own, which a bad value leaves as it was.
+    const half = shows("the normals' scale", (r) => r.scales.normals === 0.5);
+    geometry.setScale("normals", "0.5");
+    assert.deepStrictEqual((await half).scales, { normals: 0.5, loading: 2, flow: 1 });
+    const kept = shows("the second refusal", (r) => r.scaleError !== null);
+    geometry.setScale("normals", "long");
+    assert.deepStrictEqual((await kept).scales, { normals: 0.5, loading: 2, flow: 1 });
+    const back = shows(
+      "AVL's scales",
+      (r) => r.scaleError === null && r.scales.normals === 1 && r.scales.loading === 1,
+    );
+    geometry.setScale("normals", "1");
+    geometry.setScale("loading", "1");
+    await back;
   });
 
   test("T2854: bd.avl's Show menu: the body's source line and its loading", async () => {

@@ -9,10 +9,8 @@ AVL's plot menus, in AVL's own words, and where VOLAR has it.
 The curves, arrows, axes and numbers are AVL's: the tests compare them with
 AVL's own plot files (`tests/data/plots`, made by `tools/run_avl_plots.sh`).
 The layout is VS Code's: buttons and boxes in place of menus, the theme's
-colours, and a plot as large as its panel. Three things of AVL's plots have no
-VOLAR counterpart, and the tables say so: adding text to a plot by hand, the
-scales of the normal vectors and of the off-body flow's arrows, and waiting for
-the clock.
+colours, and a plot as large as its panel. One thing of AVL's plots has no
+VOLAR counterpart yet, and the tables say so: adding text to a plot by hand.
 
 ## The Trefftz plane plot: OPER, `T`
 
@@ -92,8 +90,8 @@ Its options (`O`):
 | `D ist. to observer` | **Perspective** in the **Show** menu; the mouse wheel sets the distance |
 | `S ize of plot` | The drawing is as large as its panel |
 | `L oading scale factor` | **Loading arrow scale** in the **Show** menu |
-| `N ormal scale factor` | Not in VOLAR: AVL's first value always |
-| `O ff-body scale factor` | Not in VOLAR: AVL's first value always |
+| `N ormal scale factor` | **Normal vector scale** in the **Show** menu |
+| `O ff-body scale factor` | **Off-body arrow scale** in the **Show** menu |
 | `C olor hardcopy` | None needed: a saved picture has the colours on the screen |
 | `LN label surfaces` | **Surface numbers** in the **Show** menu |
 | `LS label strips` | **Strip numbers** in the **Show** menu |

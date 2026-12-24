@@ -16,3 +16,8 @@ after `# Vortices` when the listing is on the screen, alone (on the
 prompt's line, or after `W`'s question) when it goes to a file. `ft.txt`
 and `w.txt` are the files AVL wrote; they hold no symmetry line.
 `crates/volar-aero/tests/oper_symmetry.rs` replays it with `oper_session`.
+
+`testdes/` and `hers-zsym05/` (T1293; the latter with a Z ground plane):
+OPER, `X`, then `ST`, `SB`, `SM`, `FT`, `FN`, `FS`, `FB`, `VM` and `HM`
+each to a file (`st.lst` ...), recorded the same way. AVL prints the
+symmetry line on the screen for the first four and in no file.

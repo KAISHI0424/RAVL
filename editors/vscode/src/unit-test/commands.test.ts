@@ -306,6 +306,22 @@ test("T2588: a terminal's report of a command longer than its width", () => {
   const seen = "volar /tmp/volar-odd-psI7XA/it'\\''s b\u00fcndled \u7ffc $HOME `x` & 50%/vanilla.stl'.avl' -o '/";
   assert.ok(isLineOf(seen, other));
   assert.ok(!isLineOf(seen, command));
+  // T2759: as zsh on a Mac reported it: each byte outside ASCII as "ÿ",
+  // twelve f and its two digits.
+  const zsh = (line: string) =>
+    [...Buffer.from(line)]
+      .map((b) => (b < 128 ? String.fromCharCode(b) : `\u00ff${"f".repeat(12)}${b.toString(16)}`))
+      .join("");
+  const mac = "volar check '/var/T/volar-odd-Se7Kna/it'\\''s b\u00fcndled \u7ffc $HOME `x` & 50%/good.sweep.toml'";
+  assert.ok(
+    zsh(mac).includes(
+      "b\u00ffffffffffffffc3\u00ffffffffffffffbcndled \u00ffffffffffffffe7\u00ffffffffffffffbf\u00ffffffffffffffbc $HOME",
+    ),
+  );
+  assert.ok(isLineOf(zsh(mac), mac) && mayBeLineOf(zsh(mac), mac));
+  assert.ok(isLineOf(` ${zsh("\u00ff\u{1f6e9}")}\n`, "\u00ff\u{1f6e9}"));
+  assert.ok(!isLineOf(zsh(mac.replace("good", "poor")), mac));
+  assert.ok(!mayBeLineOf(zsh("source /tmp/b\u00fcndled/.venv/bin/activate"), mac));
   // Not another program's line, nor a short one.
   for (const other of [
     "source /tmp/volar-odd-42F9Fv/.venv/bin/activate",

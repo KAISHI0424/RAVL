@@ -1,0 +1,18 @@
+# T1552: two geometries of two points each (tests/sweep_models.rs).
+[sweep]
+model = "b737.avl"
+
+[[parameter]]
+path = "Wing.section2.chord"
+values = [15, 16]
+
+[[parameter]]
+path = "alpha"
+values = [0, 2]
+
+[output]
+columns = ["CL", "CD", "Cm"]
+
+[[derived]]
+path = "Sref"
+expr = "Wing.section2.chord * 80"

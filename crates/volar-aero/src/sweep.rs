@@ -947,19 +947,7 @@ pub fn sweep_file_csv_models_with(
         &designs,
     )
     .map_err(SweepFileError::Bind)?;
-    // The geometry groups: model values (bits) and their rows, in order.
-    let mut groups: Vec<(Vec<u64>, Vec<usize>)> = Vec::new();
-    for (i, row) in rows.iter().enumerate() {
-        let key: Vec<u64> = model
-            .iter()
-            .map(|&k| row[k].to_bits())
-            .chain(derived[i].iter().map(|x| x.to_bits()))
-            .collect();
-        match groups.iter_mut().find(|(g, _)| *g == key) {
-            Some((_, members)) => members.push(i),
-            None => groups.push((key, vec![i])),
-        }
-    }
+    let groups = geometry_groups(&model, &rows, &derived);
     let total = rows.len();
     type Solved = (
         Vec<usize>,
@@ -969,15 +957,8 @@ pub fn sweep_file_csv_models_with(
         Vec<Vec<String>>,
     );
     let solve_group = |members: &Vec<usize>| -> Solved {
-        let mut edited = file.clone();
-        for &k in &model {
-            let x = rows[members[0]][k];
-            volar_io::avl::set_model_value(&mut edited, &sweep.parameters[k].path, x)
-                .expect("checked above");
-        }
-        for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
-            volar_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
-        }
+        let i = members[0];
+        let edited = edited_model(sweep, file, &model, &rows[i], &derived[i]);
         let values: Vec<Vec<f64>> = members
             .iter()
             .map(|&i| run.iter().map(|&k| rows[i][k]).collect())
@@ -1086,15 +1067,8 @@ pub fn sweep_file_csv_models_with(
         }
         let mut parts = Vec::with_capacity(groups.len());
         for (_, members) in &groups {
-            let mut edited = file.clone();
-            for &k in &model {
-                let x = rows[members[0]][k];
-                volar_io::avl::set_model_value(&mut edited, &sweep.parameters[k].path, x)
-                    .expect("checked above");
-            }
-            for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
-                volar_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
-            }
+            let i = members[0];
+            let edited = edited_model(sweep, file, &model, &rows[i], &derived[i]);
             let m = volar_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1).ok()?;
             let values: Vec<Vec<f64>> = members
                 .iter()
@@ -1338,6 +1312,55 @@ fn derived_rows(
             })
         })
         .collect()
+}
+
+/// The geometry groups of a sweep's rows: the values (bits) of the `model`
+/// parameters and the derived paths, and the rows that share them, in the
+/// order they first appear.
+fn geometry_groups(
+    model: &[usize],
+    rows: &[Vec<f64>],
+    derived: &[Vec<f64>],
+) -> Vec<(Vec<u64>, Vec<usize>)> {
+    let mut groups: Vec<(Vec<u64>, Vec<usize>)> = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let key: Vec<u64> = model
+            .iter()
+            .map(|&k| row[k].to_bits())
+            .chain(derived[i].iter().map(|x| x.to_bits()))
+            .collect();
+        match groups.iter_mut().find(|(g, _)| *g == key) {
+            Some((_, members)) => members.push(i),
+            None => groups.push((key, vec![i])),
+        }
+    }
+    groups
+}
+
+/// `file` with the `model` parameters' values of `row` and the derived
+/// values of that row, whose paths were checked before.
+fn edited_model(
+    sweep: &volar_io::sweep::SweepFile,
+    file: &volar_io::avl::AvlFile,
+    model: &[usize],
+    row: &[f64],
+    derived: &[f64],
+) -> volar_io::avl::AvlFile {
+    let mut edited = file.clone();
+    let swept = model
+        .iter()
+        .map(|&k| (&sweep.parameters[k].path, row[k]))
+        .chain(
+            sweep
+                .derived
+                .iter()
+                .map(|d| &d.path)
+                .zip(derived.iter().copied()),
+        );
+    for (path, x) in swept {
+        volar_io::avl::set_model_value(&mut edited, path, x).expect("checked before");
+    }
+    edited
 }
 
 /// The fewest states of one design-change set that a chained fast
@@ -1916,18 +1939,7 @@ pub fn sweep_file_csv_trimmed(
         .collect();
     let rows = sweep.points();
     let derived = derived_rows(sweep, file, &controls, &designs, &rows)?;
-    let mut groups: Vec<(Vec<u64>, Vec<usize>)> = Vec::new();
-    for (i, row) in rows.iter().enumerate() {
-        let key: Vec<u64> = model
-            .iter()
-            .map(|&k| row[k].to_bits())
-            .chain(derived[i].iter().map(|x| x.to_bits()))
-            .collect();
-        match groups.iter_mut().find(|(g, _)| *g == key) {
-            Some((_, members)) => members.push(i),
-            None => groups.push((key, vec![i])),
-        }
-    }
+    let groups = geometry_groups(&model, &rows, &derived);
     let n_controls = controls.len();
     // One row's outcome: its state, the solution (or the whole error
     // text), the reference quantities and the cells after the outputs.
@@ -1971,18 +1983,8 @@ pub fn sweep_file_csv_trimmed(
         [c.mach, r[0], r[1], r[2]].map(f64::to_bits)
     };
     let share = |members: &Vec<usize>| -> Shared<'_> {
-        let mut edited = file.clone();
-        for &k in &model {
-            volar_io::avl::set_model_value(
-                &mut edited,
-                &sweep.parameters[k].path,
-                rows[members[0]][k],
-            )
-            .expect("checked above");
-        }
-        for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
-            volar_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
-        }
+        let i = members[0];
+        let edited = edited_model(sweep, file, &model, &rows[i], &derived[i]);
         let mesh = if model.is_empty() && sweep.derived.is_empty() {
             Ok(std::borrow::Cow::Borrowed(mesh))
         } else {
@@ -3308,6 +3310,91 @@ pub fn run_sweep_file_to(
             Ok(SweepOutput::Written(out))
         }
     }
+}
+
+/// The models of a sweep file's points ([`sweep_models`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepModels {
+    /// One edited `.avl` model per geometry, in the order the points first
+    /// use them: a single one, the sweep's own, when nothing of the model
+    /// is swept.
+    pub files: Vec<volar_io::avl::AvlFile>,
+    /// Whether the sweep's `.avl` file is Latin-1 text.
+    pub latin1: bool,
+    /// Every point's model (an index of `files`).
+    pub model_of: Vec<usize>,
+    /// The parameter and derived columns ([`input_columns`]).
+    pub columns: Vec<String>,
+    /// Their values at every point ([`input_values`]).
+    pub rows: Vec<Vec<f64>>,
+    /// The sweep's `.avl` file, whose folder `AFILE` and `BFILE` names are
+    /// relative to.
+    pub model: std::path::PathBuf,
+    /// The mass file (which may not exist).
+    pub mass: std::path::PathBuf,
+    /// The run file (which may not exist).
+    pub run: std::path::PathBuf,
+}
+
+/// The models a sweep file's points use (T1552), without solving: the
+/// sweep's `.avl` model with each geometry's swept and derived values, as
+/// [`run_sweep_file`] solves them.
+///
+/// # Errors
+/// As [`run_sweep_file`], for what can be checked without a mesh.
+pub fn sweep_models(path: &std::path::Path) -> Result<SweepModels, RunSweepError> {
+    let (sweep, model_path, mass, run) = checked_sweep_file(path)?;
+    let (case, latin1) = load_model(&model_path, &mass, &run)?;
+    let file = &case.avl;
+    let (controls, designs) = (file.control_names(), file.design_names());
+    let mut model = Vec::new();
+    for (k, p) in sweep.parameters.iter().enumerate() {
+        let name = p.path.as_str();
+        let message = if RUN_CASE_NAMES.contains(&name)
+            || controls.contains(&name)
+            || designs.contains(&name)
+            || volar_io::sweep::target_constraint(name).is_some()
+        {
+            continue;
+        } else if volar_io::avl::is_model_path(name) {
+            model.push(k);
+            volar_io::avl::model_value(file, name).err()
+        } else {
+            Some(format!(
+                "`{name}` is not a run-case variable, control or design variable"
+            ))
+        };
+        if let Some(message) = message {
+            return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
+                line: p.line,
+                message,
+            })));
+        }
+    }
+    let rows = sweep.points();
+    let derived =
+        derived_rows(&sweep, file, &controls, &designs, &rows).map_err(RunSweepError::Sweep)?;
+    let groups = geometry_groups(&model, &rows, &derived);
+    let mut model_of = vec![0; rows.len()];
+    for (g, (_, members)) in groups.iter().enumerate() {
+        for &i in members {
+            model_of[i] = g;
+        }
+    }
+    let files = groups
+        .iter()
+        .map(|(_, m)| edited_model(&sweep, file, &model, &rows[m[0]], &derived[m[0]]))
+        .collect();
+    Ok(SweepModels {
+        files,
+        latin1,
+        model_of,
+        columns: input_columns(&sweep),
+        rows: rows.iter().map(|r| input_values(&sweep, r)).collect(),
+        model: model_path,
+        mass,
+        run,
+    })
 }
 
 /// The [`PointGroups`] `volar sweep --dry-run` reports (T1556, T1891): for

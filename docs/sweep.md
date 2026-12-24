@@ -93,6 +93,21 @@ per parameter, for `sampling = "zip"`) to paste into a sweep file, with
 the same checks and refusals (example below). Tests:
 `crates/volar-cli/tests/sweep_cmd.rs`.
 
+`volar sweep FILE --models DIR` (T1552) solves nothing either: it writes
+each geometry of the points as an `.avl` file into the folder DIR, which
+must exist, so that AVL itself can open any row's model. `model-1.avl` is
+the geometry of the first point, and `models.csv` names every point's model
+next to its parameters (and derived values). The files each model needs come
+along: copies of the sweep's mass and run files (`model-1.mass`,
+`model-1.run`), so AVL starts from the same run cases, and the airfoil and
+body files. Those keep their names, except that a file outside the model's
+folder (`../lib/foil.dat`) is written into DIR under its last part, and one
+named by an absolute path is not copied. A file already there that would
+change needs `--force`; without it nothing is written. The swept run-case
+values and controls are not in the models: set them in AVL (`a a 2`). AVL
+3.52 gives the sweep's totals for the models of b737's sweep in
+`tests/data/sweepmodels` (`crates/volar-cli/tests/sweep_models.rs`).
+
 Example (T1804, run by `crates/volar-cli/tests/sweep_cmd.rs`): for the
 sweep of `tests/data/sweepfile/sweep.toml` (alpha -2, 0, 4 by rudder 0, 3)
 with rows 2 and 5 of its CSV `out.csv` failed,

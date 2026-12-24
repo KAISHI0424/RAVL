@@ -145,7 +145,9 @@ paths (`volar sweep --dry-run`). `dry_run_groups` (T1556, T1892) counts
 the geometries and design sets the points make (`PointGroups` from
 `point_groups`, re-exported from `volar_io::sweep` with `RUN_CASE_NAMES`;
 1 and 1 for a sweep of run-case names only), for the dry run, the
-Python `sweep_points` and the editor's preview. With the
+Python `sweep_points` and the editor's preview. `sweep_models` (T1552)
+gives the points' edited models themselves (`SweepModels`), for
+`volar sweep --models`. With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns
 (`sensitivity_column` names them, and `sensitivity_error_column` the
 error column that `sensitivity_tol` adds per path), each cell `geomsens::sensitivities`

@@ -4,7 +4,7 @@
 .SH NAME
 volar\-sweep \- Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run\-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
 .SH SYNOPSIS
-\fBvolar sweep\fR [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-failed\fR] [\fB\-\-best\fR] [\fB\-\-greatest\fR] [\fB\-\-first\fR] [\fB\-\-between\fR] [\fB\-\-per\fR] [\fB\-\-fast\fR] [\fB\-\-exact\fR] [\fB\-\-progress\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-\-no\-summary\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-dry\-run\fR] [\fB\-\-rerun\-failed\fR] [\fB\-\-failed\-parameters\fR] [\fB\-\-sensitivities\fR] [\fB\-\-tol\fR] [\fB\-\-columns\fR] [\fB\-\-sort\fR] [\fB\-\-top\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIFILE\fR] 
+\fBvolar sweep\fR [\fB\-\-summary\fR] [\fB\-\-json\fR] [\fB\-\-failed\fR] [\fB\-\-best\fR] [\fB\-\-greatest\fR] [\fB\-\-first\fR] [\fB\-\-between\fR] [\fB\-\-per\fR] [\fB\-\-fast\fR] [\fB\-\-exact\fR] [\fB\-\-progress\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-parquet\fR] [\fB\-\-force\fR] [\fB\-\-no\-summary\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-dry\-run\fR] [\fB\-\-models\fR] [\fB\-\-rerun\-failed\fR] [\fB\-\-failed\-parameters\fR] [\fB\-\-sensitivities\fR] [\fB\-\-tol\fR] [\fB\-\-columns\fR] [\fB\-\-sort\fR] [\fB\-\-top\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fIFILE\fR] 
 .SH DESCRIPTION
 Run a sweep file (a VOLAR addition, docs/sweep.md): every point of its parameters (run\-case values, controls, design variables and model paths such as WING.section2.chord) solved about its base run case, as CSV: the parameters, the output columns and an error column
 .PP
@@ -61,6 +61,9 @@ Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still prin
 .TP
 \fB\-\-dry\-run\fR
 Check the sweep file and print its points (a CSV of the parameters) and the files it reads, without solving
+.TP
+\fB\-\-models\fR \fI<DIR>\fR
+Write each geometry of the points as an .avl file (model\-1.avl, ...) into this folder, with its airfoil, mass and run files, so that AVL opens it, and models.csv naming every point\*(Aqs model, without solving
 .TP
 \fB\-\-rerun\-failed\fR \fI<CSV>\fR
 Solve again only the failed rows of a CSV this sweep file wrote and write the whole table with those rows replaced (to \-\-output, the csv key with \-\-force, or standard output)

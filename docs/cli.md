@@ -675,6 +675,7 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 | `--no-summary` |  |  | Leave out the summary on stderr (errors are still printed) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `--dry-run` |  |  | Check the sweep file and print its points (a CSV of the parameters) and the files it reads, without solving |
+| `--models` | `<DIR>` |  | Write each geometry of the points as an .avl file (model-1.avl, ...) into this folder, with its airfoil, mass and run files, so that AVL opens it, and models.csv naming every point's model, without solving |
 | `--rerun-failed` | `<CSV>` |  | Solve again only the failed rows of a CSV this sweep file wrote and write the whole table with those rows replaced (to --output, the csv key with --force, or standard output) |
 | `--failed-parameters` | `<CSV>` |  | Print the failed points of a CSV this sweep file wrote as `[[parameter]]` tables (zip value lists) to paste into a sweep file, without solving |
 | `--sensitivities` | `<PATH,...>` |  | Instead of running the sweep, print how the base run case's outputs change with these model paths (WING.section2.chord), as CSV: each path's value and step, then every output's derivative and its error bound. A case that trims is trimmed again on each side, and its trimmed variables follow. The word all takes every path of the model, and shape those that change the airplane's shape (not the references, spacings or gains) |

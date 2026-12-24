@@ -1815,6 +1815,12 @@ pub enum Command {
         /// parameters) and the files it reads, without solving
         #[arg(long, conflicts_with_all = ["summary", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         dry_run: bool,
+        /// Write each geometry of the points as an .avl file (model-1.avl,
+        /// ...) into this folder, with its airfoil, mass and run files, so
+        /// that AVL opens it, and models.csv naming every point's model,
+        /// without solving
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "sensitivities", "fast", "exact", "progress", "output", "parquet", "no_summary", "json", "quiet"])]
+        models: Option<PathBuf>,
         /// Solve again only the failed rows of a CSV this sweep file wrote
         /// and write the whole table with those rows replaced (to --output,
         /// the csv key with --force, or standard output)

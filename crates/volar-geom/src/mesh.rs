@@ -454,15 +454,22 @@ impl NoWakeLag {
         )
     }
 
-    /// The note for a sweep file with `rate_terms = true` (T2765), whose
-    /// `lag_pairs` key takes the pairs.
+    /// The sweep file's `lag_pairs = [...]` line that names the pairs (T2770),
+    /// or `None` when a name holds a character it can't take.
     #[must_use]
-    pub fn sweep_note(&self) -> String {
-        let advice = match self.options() {
-            Some(list) => {
-                let list: Vec<String> = list.iter().map(|p| format!("\"{p}\"")).collect();
-                format!("add lag_pairs = [{}]", list.join(", "))
-            }
+    pub fn sweep_key(&self) -> Option<String> {
+        let list: Vec<String> = self.options()?.iter().map(|p| format!("\"{p}\"")).collect();
+        Some(format!("lag_pairs = [{}]", list.join(", ")))
+    }
+
+    /// The note for a sweep file with `rate_terms = true` (T2765), whose
+    /// `lag_pairs` key takes the pairs; in place of its `lag` key when it
+    /// has one (`with_lag`), as a sweep file takes only one of them (T2770).
+    #[must_use]
+    pub fn sweep_note(&self, with_lag: bool) -> String {
+        let advice = match self.sweep_key() {
+            Some(key) if with_lag => format!("give {key} in place of lag"),
+            Some(key) => format!("add {key}"),
             None => self.own_components(),
         };
         format!(
@@ -480,7 +487,7 @@ pub fn sweep_lag_note(
     sweep: &volar_io::sweep::SweepFile,
     model: &std::path::Path,
 ) -> Option<String> {
-    sweep_no_wake_lag(sweep, model).map(|n| n.sweep_note())
+    sweep_no_wake_lag(sweep, model).map(|n| n.sweep_note(sweep.mode_system.lag.is_some()))
 }
 
 /// What [`sweep_lag_note`] writes out (T2766): the surfaces of a sweep's

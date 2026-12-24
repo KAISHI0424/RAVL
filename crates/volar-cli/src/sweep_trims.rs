@@ -57,7 +57,7 @@ pub fn no_wake_lag_json(sweep: &SweepFile, model: &Path) -> Option<serde_json::V
         "component": n.component,
         "surfaces": n.surfaces,
         "lag_pairs": n.pairs,
-        "message": n.sweep_note(),
+        "message": n.sweep_note(sweep.mode_system.lag.is_some()),
     }))
 }
 

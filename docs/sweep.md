@@ -495,6 +495,9 @@ and the VS Code editor marks the `rate_terms` line:
 volar sweep: note: all 11 surfaces of the model share COMPONENT 1, so rate_terms finds no wake lag between them; add lag_pairs = ["Wing:Stab", "Wing:Fin"]
 ```
 
+With a `lag` key, which can't stand beside `lag_pairs`, it says to give them in
+its place. The editor's quick fix on the line writes them (T2770).
+
 The `--json` of the dry run, of `volar check FILE.toml` and of a rerun hold it
 as `no_wake_lag` (T2766), and so do the dicts of the Python `volar.sweep_points`
 and `volar.check_sweep`.
@@ -786,8 +789,9 @@ helps write sweep files in its text editor:
   model paths, columns, samplings, categories and classes, and the model,
   mass, run and CSV files beside the sweep file.
 - **Quick fixes** change a misspelt key, table, path, column or file name
-  to the nearest one, add a missing mass file or levels, and remove Mach
-  values the solve refuses.
+  to the nearest one, add a missing mass file, levels or the
+  `lag_pairs` of a model without a wake lag, and remove Mach values the solve
+  refuses.
 - **Hints** count the sweep's points and each parameter's values, and show
   each derived value at the first point; the `model` and `case` lines show
   the model's and run case's titles, and the `mass` and `run` lines count

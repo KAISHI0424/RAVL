@@ -181,7 +181,9 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   `sampling = "`, `hq_category = "` and `hq_class = "` the names they take,
   each with its meaning. Hovering a key or a table header says what it
   sets or holds, and a misspelt key or table name gets a quick fix to the
-  nearest one the file accepts. Inside `lag = "`, completion offers the two
+  nearest one the file accepts. A `rate_terms = true` that finds no wake lag
+  in the model gets a note, and a quick fix that adds the `lag_pairs` naming
+  the surfaces that lag. Inside `lag = "`, completion offers the two
   ways `volar modes --lag` takes the wake lag. The Outline view lists the file's tables,
   each parameter and derived value by its path; each table folds, and the
   model, mass, run and CSV names open their files with Ctrl+click; the

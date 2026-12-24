@@ -134,13 +134,15 @@ fn a_pair_that_splits_inside_the_bracket() {
         }
     }
     assert!(chained > 50, "{chained}");
-    let names: Vec<_> = split
-        .iter()
-        .map(|(n, d, s, _)| (*n, d.name(), *s))
-        .collect();
-    eprintln!("{chained} {names:?}");
+    // Steps of 0.1 and 0.3 find the same place.
+    let scale = |step: f64| {
+        let row = split
+            .iter()
+            .find(|r| r.0 == "supra" && r.1.name() == "Cm_w" && r.2 == step);
+        row.and_then(|r| r.3).unwrap().scale
+    };
+    assert!((scale(-0.1) - scale(-0.3)).abs() < 1e-8);
     for (name, d, step, m) in split {
-        eprintln!("{name} {} {step} {m:?}", d.name());
         let base = inputs_of(&sys_dump(name).unwrap()[0].state);
         let m = m.unwrap();
         let before = unstable(&base, d, m.scale - 1e-5 * step.signum()).0;

@@ -8,6 +8,7 @@ import { pathToFileURL } from "url";
 import { test } from "node:test";
 import { avlPlot, distanceTo } from "./avl-plot";
 import { COLOURS, length, pieces, PLOTS, STROKES, TOL, viewed, type Flat, type Piece, type Point } from "./avl-paper";
+import { firstFrameName, frameNames } from "../panels/frame-files";
 
 type Triple = number[];
 type Complex = [number, number];
@@ -49,6 +50,7 @@ interface Module {
   movementMatrix(pose: Pose, about: Point): number[];
   lasting(a: { sigma: number; omega: number }): number;
   firstSpeed(a: { sigma: number; omega: number }): number;
+  framesOf(a: { sigma: number; omega: number }, speed: number): { count: number; step: number };
   stepped(factor: number, up: boolean): number;
   readouts(a: Animation, at: At, pose: Pose, units: { length: string; time: string; velocity: string }): Readout[];
   airplaneLines(geometry: unknown, hidden?: Set<string>): { outline: [Point, Point][]; inner: [Point, Point][] };
@@ -373,4 +375,36 @@ test("T2858: the matrix, the texts, hidden parts and answers that can't be anima
   ];
   bad.forEach((r, k) => assert.strictEqual(m.animationOf(r, 0), null, `answer ${k}`));
   assert.strictEqual(m.animationOf(run, 1), null);
+});
+
+// T2866: AVL's output-frame step of 0.05 s and its longest movie of 10 s.
+test("the frames of a period", async () => {
+  const m = await load();
+  // A period takes 2 s at the first speed: 40 frames, whatever the mode.
+  for (const omega of [0.3, -5.1, 60]) {
+    const a = { sigma: -0.1, omega };
+    const { count, step } = m.framesOf(a, m.firstSpeed(a));
+    assert.strictEqual(count, 40);
+    assert.ok(Math.abs(count * step - (2 * Math.PI) / Math.abs(omega)) < 1e-12 * count, "the period's end is frame 41");
+  }
+  const a = { sigma: 0, omega: 2 * Math.PI };
+  assert.deepStrictEqual(m.framesOf(a, 1), { count: 20, step: 0.05 });
+  assert.deepStrictEqual(m.framesOf(a, 0.1), { count: 200, step: 0.005 });
+  assert.deepStrictEqual(m.framesOf(a, 0.01), { count: 200, step: 0.005 }, "at most 200");
+  assert.deepStrictEqual(m.framesOf(a, 1000), { count: 2, step: 0.5 });
+  // Not an oscillation: all of it.
+  const { count, step } = m.framesOf({ sigma: -2, omega: 0 }, 1);
+  assert.deepStrictEqual([count, count * step], [Math.round(Math.log(50) / 2 / 0.05), Math.log(50) / 2]);
+});
+
+test("the frames' file names", () => {
+  assert.strictEqual(firstFrameName("bd.avl", 2, 3), "bd-case-2-mode-4-001.png");
+  assert.deepStrictEqual(frameNames("bd-case-2-mode-4-001.png", 3), [
+    "bd-case-2-mode-4-001.png",
+    "bd-case-2-mode-4-002.png",
+    "bd-case-2-mode-4-003.png",
+  ]);
+  assert.deepStrictEqual(frameNames("roll-1.PNG", 1), ["roll-1-001.png"]);
+  assert.strictEqual(frameNames("roll", 200)[199], "roll-200.png");
+  assert.deepStrictEqual(frameNames("roll.png", 0), []);
 });

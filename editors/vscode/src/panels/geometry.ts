@@ -12,6 +12,8 @@ import { revealLine, type ModelTreeProvider } from "../tree/provider";
 import type { RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
+import { firstFrameName, frameNames } from "./frame-files";
+import { fileName } from "./plot";
 import { RanFiles } from "./ran-files";
 import { runNotes } from "./run-notes";
 import { selectionOf, type Selection } from "./selection";
@@ -204,6 +206,12 @@ export class GeometryPanel implements vscode.Disposable {
   /** T1640: fires with a mode's frame, five times a second while it plays, and with null when it stops. */
   readonly onDidAnimate = this.animated.event;
   private pictureTarget: vscode.Uri | undefined;
+  private readonly framesSaved = new vscode.EventEmitter<readonly vscode.Uri[]>();
+  /** T2866: fires after an animation's frames are written, with their files (none: cancelled or stopped). */
+  readonly onDidSaveFrames = this.framesSaved.event;
+  /** T2866: where the frames on their way go, and those that came. */
+  private frames: { readonly first: vscode.Uri; readonly data: string[] } | undefined;
+  private framesTarget: vscode.Uri | null | undefined;
   private readonly picture = new vscode.EventEmitter<PictureReport>();
   /** T2857: fires after the view's picture is written, with its file. */
   readonly onDidSavePicture = this.picture.event;
@@ -504,6 +512,55 @@ export class GeometryPanel implements vscode.Disposable {
     }
   }
 
+  /** T2866, for tests: the next Save frames saves its first frame at `first` without asking; null: as a dialog cancelled. */
+  saveFramesTo(first: vscode.Uri | null): void {
+    this.framesTarget = first;
+  }
+
+  /** T2866: asks where the frames of mode `mode` (from 0) of run case `n` go, then the page for them. */
+  private async askFrames(n: number, mode: number): Promise<void> {
+    const target = this.framesTarget;
+    this.framesTarget = undefined;
+    const shown = this.shownUri === undefined ? undefined : vscode.Uri.parse(this.shownUri);
+    if (shown === undefined) {
+      return;
+    }
+    const first =
+      target !== undefined
+        ? target
+        : await vscode.window.showSaveDialog({
+            defaultUri: vscode.Uri.joinPath(shown, "..", firstFrameName(fileName(this.shownUri ?? ""), n, mode)),
+            filters: { PNG: ["png"] },
+            title: "Save the animation's frames as numbered PNG files: the first one",
+          });
+    if (first === undefined || first === null) {
+      this.framesSaved.fire([]);
+      return;
+    }
+    this.frames = { first, data: [] };
+    this.post({ type: "save-frames" });
+  }
+
+  /** T2866: writes the frames, once they are all there. */
+  private async writeFrames(complete: boolean): Promise<void> {
+    const frames = this.frames;
+    this.frames = undefined;
+    if (frames === undefined) {
+      return;
+    }
+    const files = complete
+      ? frameNames(fileName(frames.first.toString()), frames.data.length).map((name) =>
+          vscode.Uri.joinPath(frames.first, "..", name),
+        )
+      : [];
+    await Promise.all(files.map((f, k) => vscode.workspace.fs.writeFile(f, Buffer.from(frames.data[k], "base64"))));
+    if (files.length > 0) {
+      const last = fileName(files[files.length - 1].toString());
+      void vscode.window.setStatusBarMessage(`VOLAR: ${files.length} frames saved, up to ${last}`, 8000);
+    }
+    this.framesSaved.fire(files);
+  }
+
   /** T1711, for tests: press the toolbar's ? button (onDidShowKeys answers). */
   pressKeys(): void {
     this.post({ type: "press", button: "keys" });
@@ -569,6 +626,12 @@ export class GeometryPanel implements vscode.Disposable {
       });
     } else if (m.type === "picture") {
       void this.writePicture(String(m.data), Number(m.width), Number(m.height));
+    } else if (m.type === "save-frames") {
+      void this.askFrames(Number(m.case), Number(m.mode));
+    } else if (m.type === "frame") {
+      this.frames?.data.push(String(m.data));
+    } else if (m.type === "frames") {
+      void this.writeFrames(m.complete === true);
     } else if (m.type === "animated") {
       if (m.refused === true) {
         void vscode.window.showErrorMessage(
@@ -723,6 +786,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.coloured.dispose();
     this.items.dispose();
     this.picture.dispose();
+    this.framesSaved.dispose();
     this.animated.dispose();
     this.hovered.dispose();
     this.pickedStrip.dispose();

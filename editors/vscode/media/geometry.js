@@ -17,6 +17,7 @@
 //                       {type: "animate", uri, run, mode, title, units}   (T1640: a run case of `volar modes --json`
 //                       and its mode from 0; units: {length, time, velocity})
 //                       {type: "player", button}   (T1640, for tests: press a button of the animation's bar)
+//                       {type: "save-frames"}   (T2866: send the animation's frames)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
@@ -33,6 +34,9 @@
 //                       {type: "picture", data, width, height}   (T2857: Save PNG's file, in base 64, and the drawing's size)
 //                       {type: "animated", state, refused}   (T1640: the frame on show, five times a second while it
 //                       plays; null once stopped; refused: that mode can't be animated)
+//                       {type: "save-frames", case, mode, count}   (T2866: asks where to save an animation's frames)
+//                       {type: "frame", data, width, height}   (T2866: one of them, as a "picture")
+//                       {type: "frames", count, complete}   (T2866: that was the last; not complete: stopped before)
 //                       {type: "turned", view, azimuth, elevation, target, distance}   (T1689, after a view key)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
@@ -784,6 +788,7 @@ const player = new Player(
     render();
   },
   (state) => vscode.postMessage({ type: "animated", state }),
+  (wanted) => vscode.postMessage({ type: "save-frames", ...wanted }),
 );
 
 /** The airplane's lines as PLOTMODE draws it in the steady motion, dashed. */
@@ -824,6 +829,21 @@ saveButton.hidden = renderer === null;
 saveButton.addEventListener("click", () => void savePicture());
 
 async function savePicture() {
+  vscode.postMessage({ type: "picture", ...(await pictureNow()) });
+}
+
+/** T2866: every frame of the animation's period, then whether they are all. */
+async function saveFrames() {
+  let count = 0;
+  const complete = await player.each(async () => {
+    vscode.postMessage({ type: "frame", ...(await pictureNow()) });
+    count += 1;
+  });
+  vscode.postMessage({ type: "frames", count, complete });
+}
+
+/** The view as it is now: a PNG file in base 64, and the drawing's size. */
+async function pictureNow() {
   const { w, h } = area();
   const css = getComputedStyle(document.body);
   const own = (id) => new XMLSerializer().serializeToString(document.getElementById(id));
@@ -855,7 +875,7 @@ async function savePicture() {
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   await image.decode();
   context.drawImage(image, 0, 0, picture.width, picture.height);
-  vscode.postMessage({ type: "picture", data: picture.toDataURL("image/png").split(",")[1], width: w, height: h });
+  return { data: picture.toDataURL("image/png").split(",")[1], width: w, height: h };
 }
 
 // T1711: the ? button shows and hides the view's keys.
@@ -955,6 +975,8 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "player") {
     // For tests: a button of the animation's bar.
     player.press(String(msg.button));
+  } else if (msg.type === "save-frames") {
+    void saveFrames();
   } else if (msg.type === "press" && ["keys", "save"].includes(msg.button)) {
     // T1711, T2857: the extension's tests press the ? or Save PNG button.
     document.getElementById(msg.button).click();

@@ -139,6 +139,65 @@ suite("Mode animation", () => {
     assert.ok(after.equals(rest), "the airplane is back at rest");
   });
 
+  test("T2866: Save frames writes a period, and nothing when cancelled or stopped", async () => {
+    const { geometry, results, uri } = await start();
+    const table = next(results.onDidReport, "the modes", (r) => r.type === "drawn" && r.tables > 5);
+    const answer = (await vscode.commands.executeCommand(COMMANDS.showModes, uri, 1)) as RunAnswer | null;
+    await table;
+    const { modes } = (answer?.modes as { cases: { modes: Mode[] }[] }).cases[0];
+    const dutch = modes.findIndex((k) => k.name === "dutch_roll" && k.im > 0);
+    const press = (button: string, ok: (r: AnimatedReport) => boolean) =>
+      frame(geometry, button, () => geometry.pressPlayer(button), ok);
+    await frame(
+      geometry,
+      "the first frame",
+      () => assert.ok(results.press("animate", MODES_TABLE, dutch)),
+      (r) => r.frames >= 1,
+    );
+    await press("play", (r) => !r.playing);
+    await press("restart", (r) => r.time === 0);
+    const start0 = await picture(geometry);
+    const on = await press("forth", (r) => r.time > 0);
+
+    const folder = vscode.Uri.file(path.join(os.tmpdir(), `volar-frames-${process.pid}`));
+    await vscode.workspace.fs.createDirectory(folder);
+    const files = async () => (await vscode.workspace.fs.readDirectory(folder)).map(([name]) => name).sort();
+    const first = vscode.Uri.joinPath(folder, "roll-001.png");
+    try {
+      const none = next(geometry.onDidSaveFrames, "the cancelled dialog");
+      geometry.saveFramesTo(null);
+      geometry.pressPlayer("frames");
+      assert.deepStrictEqual([await none, await files()], [[], []]);
+
+      const stopped = next(geometry.onDidSaveFrames, "the frames");
+      geometry.saveFramesTo(first);
+      geometry.pressPlayer("frames");
+      const back = next(geometry.onDidAnimate, "the last frame", (r) => r !== null && r.time === on.time);
+      const saved = await stopped;
+      assert.strictEqual(saved.length, 40, "a period of 2 seconds, 0.05 s apart");
+      const names = Array.from({ length: 40 }, (_, k) => `roll-${String(k + 1).padStart(3, "0")}.png`);
+      assert.deepStrictEqual(await files(), names);
+      const pixels = await Promise.all(
+        saved.map(async (f) => png(Buffer.from(await vscode.workspace.fs.readFile(f))).pixels),
+      );
+      assert.ok(pixels[0].equals(start0), "the first is the picture at time 0");
+      pixels.slice(1).forEach((p, k) => assert.ok(!p.equals(pixels[k]), `frame ${k + 2} moved`));
+      const again = await back;
+      assert.deepStrictEqual([again?.playing, again?.speed], [false, on.speed], "back where it was");
+      await Promise.all(saved.map((f) => vscode.workspace.fs.delete(f)));
+
+      const cut = next(geometry.onDidSaveFrames, "the stopped frames");
+      const begun = next(geometry.onDidAnimate, "a frame", (r) => r !== null && r.time === 0);
+      geometry.saveFramesTo(first);
+      geometry.pressPlayer("frames");
+      await begun;
+      geometry.pressPlayer("stop");
+      assert.deepStrictEqual([await cut, await files()], [[], []]);
+    } finally {
+      await vscode.workspace.fs.delete(folder, { recursive: true });
+    }
+  });
+
   test("T1640: a root's Animate button, and the keys", async () => {
     const { geometry, roots, uri } = await start();
     const plot = next(roots.onDidDraw, "the plot", (d) => d.roots > 0);

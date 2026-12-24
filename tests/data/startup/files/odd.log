@@ -1,0 +1,151 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: odd
+    Trying alternative: odd.avl
+
+ Reading file: odd.avl  ...
+
+ Configuration: Odd élément start                                           
+
+ ** Misplaced line    6 ...
+ YDUPLICATE
+ ** No active surface or body to duplicate
+  * Line    7 ignored: FLAPS here   
+
+   Building surface: Wing é                                  
+ ** Polar data for surface (all sections)
+    Reading CD(CL) data for surface
+     CLneg    =   -0.300  CD@CLneg =    0.03000
+     CL@CDmin =    0.500  CDmin    =    0.02000
+     CLpos    =    1.200  CD@CLpos =    0.05000
+ ** dCL/da factor must be in the range 0..2 -- Setting factor to 1.0
+     Reading airfoil from file: none here.dat
+
+ File OPEN error:  none h
+ **   Airfoil file not found  : none here.dat
+ **   Using default zero-camber airfoil
+    Reading CD(CL) data for section
+     CLneg    =   -0.400  CD@CLneg =    0.02000
+     CL@CDmin =    0.400  CDmin    =    0.01000
+     CLpos    =    1.100  CD@CLpos =    0.04000
+
+ ** Bad quotes in file name    28 ...
+ "broken.dat
+  
+   Building duplicate image-surface: Wing é (YDUP)                           
+
+   Building body: Pod                                     
+     Reading body shape from file: none.dat
+
+ File OPEN error:  none.dat  
+ ** Error reading body from none.dat
+    Body not defined
+
+ ** Misplaced line   34 ...
+ YDUPLICATE
+ ** No active surface or body to duplicate
+  * Line   35 ignored: 0.0
+
+ Mach =    0.1000
+
+    0 Bodies
+    2 Solid surfaces
+   12 Strips
+   72 Vortices
+
+    1 Control variables
+    0 Design parameters
+
+ Z Symmetry: Ground plane at Zsym =    0.5000
+
+ ---------------------------------------------------------------
+ Trying to read file: odd.mass  ...
+ * Bad data line    7  ignored:   pilot é 0.1 0.2                                                                
+
+ Mass distribution read ...
+
+ Mass        =    3.000      Munit
+ Mass        =    3.000      kg
+
+ Ref. x,y,z  =   0.2500       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.3667       0.000      0.6667E-01  Lunit
+ C.G. x,y,z  =   0.3667       0.000      0.6667E-01  m
+
+ Ixx -Ixy -Ixz   |   0.1067      -0.000      0.1333E-01  |
+      Iyy -Iyz = |               0.2333      -0.000      |  kg-m^2
+           Izz   |                           0.3267      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |                0.000       0.000      |  kg
+           mzz   |                            5.773      |
+
+ Ixx -Ixy -Ixz   |    17.42      0.6800E-16   0.000      |
+      Iyy -Iyz = |                1.533       0.000      |  kg-m^2
+           Izz   |                            0.000      |
+
+ ---------------------------------------------------------------
+ Trying to read file: odd.run  ...
+ Ignoring unrecognized variable: gamma
+ Ignoring unrecognized constraint: sideways
+ Ignoring unrecognized parameter: weather
+
+
+ Run cases read  ...
+    1: Cruise                                  
+    2: Climb é                                 
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>   ** TIME domain operation not available
+
+ AVL   c>  
+ AVL   c>   ** TIME domain operation not available
+
+ AVL   c>  
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  

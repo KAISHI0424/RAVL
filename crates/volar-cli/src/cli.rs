@@ -1732,10 +1732,16 @@ pub enum Command {
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
         /// Compare the text with AVL's terminal log of the same keystrokes
-        /// (from its first top-level prompt) and report the first
-        /// difference (exit code 1)
+        /// (from its first top-level prompt; from its first line with
+        /// --start-up) and report the first difference (exit code 1)
         #[arg(long, value_name = "LOG")]
         check: Option<PathBuf>,
+        /// Print AVL's own start-up text first: its banner, what it says as
+        /// it loads the .avl, .mass and .run files, and its top-level menu.
+        /// Where AVL adds a message VOLAR does not repeat, this stops with
+        /// exit code 2
+        #[arg(long)]
+        start_up: bool,
         /// With --check: let a line differ in round-off numbers (below 1e-9
         /// on both sides, one unit in AVL's last printed digit, or 15-digit
         /// numbers within 1e-12 relative); everything else stays exact

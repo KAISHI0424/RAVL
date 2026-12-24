@@ -32,7 +32,7 @@ pub enum CheckError {
     Differs {
         /// The log's line number, from 1.
         line: usize,
-        /// The top-level command's number, from 1.
+        /// The top-level command's number, from 1; 0 for the start-up text.
         command: usize,
         /// AVL's line.
         avl: String,
@@ -53,10 +53,17 @@ impl std::fmt::Display for CheckError {
                 command,
                 avl,
                 volar,
-            } => write!(
-                f,
-                "differs at line {line} of the log (top-level command {command}):\n  AVL:  {avl}\n  VOLAR: {volar}"
-            ),
+            } => {
+                let place = if *command == 0 {
+                    "AVL's start-up text".to_string()
+                } else {
+                    format!("top-level command {command}")
+                };
+                write!(
+                    f,
+                    "differs at line {line} of the log ({place}):\n  AVL:  {avl}\n  VOLAR: {volar}"
+                )
+            }
         }
     }
 }
@@ -81,11 +88,30 @@ pub struct Rules {
 /// # Errors
 /// As [`check_log`].
 pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], rules: Rules) -> Result<usize, CheckError> {
+    check_log_from_start(log, None, segments, rules)
+}
+
+/// [`check_log_with`] with AVL's `start_up` text (T1056): what the log
+/// holds before its first top-level prompt, compared like a command's text,
+/// as command 0.
+///
+/// # Errors
+/// As [`check_log`].
+pub fn check_log_from_start(
+    log: &[u8],
+    start_up: Option<&[u8]>,
+    segments: &[Vec<u8>],
+    rules: Rules,
+) -> Result<usize, CheckError> {
     let lenient = rules.round_off || rules.skip_mode_shapes;
     let mut noise = 0;
-    let log: Vec<u8> = String::from_utf8_lossy(log)
-        .replace("\r\n", "\n")
-        .into_bytes();
+    // CRLF line ends, on the bytes: a log can hold Latin-1 names (T1056).
+    let log: Vec<u8> = log
+        .iter()
+        .enumerate()
+        .filter(|&(k, &b)| b != b'\r' || log.get(k + 1) != Some(&b'\n'))
+        .map(|(_, &b)| b)
+        .collect();
     let find = |from: usize, pat: &[u8]| {
         log[from..]
             .windows(pat.len())
@@ -107,22 +133,33 @@ pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], rules: Rules) -> Result<
             .map_or(text.len(), |k| k + at);
         String::from_utf8_lossy(&text[start..end]).into_owned()
     };
-    let mut at = first + PROMPT.len();
-    for (k, seg) in segments.iter().enumerate() {
+    let mut at = if start_up.is_some() {
+        0
+    } else {
+        first + PROMPT.len()
+    };
+    let texts = start_up.into_iter().map(|t| (0, t)).chain(
+        segments
+            .iter()
+            .map(Vec::as_slice)
+            .zip(1..)
+            .map(|(t, k)| (k, t)),
+    );
+    for (command, seg) in texts {
         if at >= log.len() && !seg.is_empty() {
-            return Err(CheckError::LogEnds { command: k + 1 });
+            return Err(CheckError::LogEnds { command });
         }
         let next = [b"\n".as_slice(), PROMPT].concat();
         let end = find(at, &next).unwrap_or(log.len());
         let avl = &log[at..end];
-        let near = if lenient && avl != seg.as_slice() {
+        let near = if lenient && avl != seg {
             lenient_lines(avl, seg, rules)
         } else {
             Err(0)
         };
         if let Ok(n) = near {
             noise += n;
-        } else if avl != seg.as_slice() {
+        } else if avl != seg {
             // Without `round_off`, the first differing byte; with it, the
             // first line that is not round-off apart.
             let d = match near {
@@ -136,7 +173,7 @@ pub fn check_log_with(log: &[u8], segments: &[Vec<u8>], rules: Rules) -> Result<
             let d_seg = if lenient { seg_offset(avl, seg, d) } else { d };
             return Err(CheckError::Differs {
                 line: line_of(at + d),
-                command: k + 1,
+                command,
                 avl: line_text(avl, d.min(avl.len())),
                 volar: line_text(seg, d_seg.min(seg.len())),
             });

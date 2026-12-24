@@ -18,6 +18,7 @@ mod response;
 mod runcases;
 mod solve;
 mod stall;
+mod startup;
 mod state_from;
 mod stl;
 mod sweep;
@@ -887,6 +888,7 @@ fn run(cli: Cli) -> ExitCode {
             round_off,
             skip_mode_shapes,
             json,
+            start_up,
         } => replay::run(
             &file,
             &keys,
@@ -896,7 +898,7 @@ fn run(cli: Cli) -> ExitCode {
                 round_off,
                 skip_mode_shapes,
             },
-            json,
+            (json, start_up),
         ),
         Command::Airfoil {
             designation,

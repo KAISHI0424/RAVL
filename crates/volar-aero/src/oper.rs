@@ -889,16 +889,49 @@ fn fetch(
     out: &mut Vec<u8>,
     top: bool,
 ) -> Result<bool, OperStop> {
-    let file = cx.file;
+    let read = run_file(cx.file, cx.tables, cx.latin1, (name, path), out, top)?;
+    if read && !top {
+        *cx.irun = (*cx.irun).min(cx.tables.nrun);
+    }
+    Ok(read)
+}
+
+/// The text AVL's start-up prints as it reads the run case file `path`,
+/// shown as `name` (T1056): RUNGET's messages, then the titles, and
+/// whether the file was read (otherwise AVL goes on with its default case).
+///
+/// # Errors
+/// [`OperStop::RunCrash`] where AVL's RUNGET crashes.
+pub fn start_up_run_file(
+    file: &AvlFile,
+    latin1: bool,
+    name: &str,
+    path: &std::path::Path,
+) -> Result<(Vec<u8>, bool), OperStop> {
+    let mut tables = RunTables::zeroed(file.control_name_bytes().len());
+    let mut out = Vec::new();
+    let read = run_file(file, &mut tables, latin1, (name, path), &mut out, true)?;
+    Ok((out, read))
+}
+
+/// RUNGET and the list of titles, for [`fetch`] and [`start_up_run_file`].
+fn run_file(
+    file: &AvlFile,
+    tables: &mut RunTables,
+    latin1: bool,
+    (name, path): (&str, &std::path::Path),
+    out: &mut Vec<u8>,
+    top: bool,
+) -> Result<bool, OperStop> {
     let controls = file.control_name_bytes();
     let shown = stripped(name).to_string();
     let Ok(bytes) = std::fs::read(path) else {
         out.extend_from_slice(b"\n Run case file  ");
-        out.extend(text_bytes(&shown, cx.latin1));
+        out.extend(text_bytes(&shown, latin1));
         out.extend_from_slice(b"  open error\n");
         return Ok(false);
     };
-    let report = read_run_bytes(&bytes, &RunNames::new(&controls), cx.tables);
+    let report = read_run_bytes(&bytes, &RunNames::new(&controls), tables);
     for m in &report.messages {
         out.extend(text_bytes(m, report.latin1));
         out.push(b'\n');
@@ -921,17 +954,14 @@ fn fetch(
             } else {
                 b" Run cases read in ...\n".as_slice()
             });
-            for ir in 1..=cx.tables.nrun {
-                let title = cx.tables.titles[ir - 1].as_deref().unwrap_or("");
+            for ir in 1..=tables.nrun {
+                let title = tables.titles[ir - 1].as_deref().unwrap_or("");
                 let title: String = title.chars().take(40).collect();
                 out.extend_from_slice(format!(" {ir:>4}: ").as_bytes());
                 out.extend(text_bytes(&format!("{title:<40}"), report.latin1));
                 out.push(b'\n');
             }
             out.push(b'\n');
-            if !top {
-                *cx.irun = (*cx.irun).min(cx.tables.nrun);
-            }
             Ok(true)
         }
     }

@@ -5,8 +5,9 @@
 //!
 //! The keystroke file holds what one types into AVL after starting it as
 //! `avl FILE`: at the top level `oper` and `mode` enter those menus, a
-//! blank line is skipped and `quit` ends the replay (the top level's own
-//! text, AVL's banner and menu, is not printed). OPER and MODE share the
+//! blank line is skipped and `quit` ends the replay. AVL's banner, what it
+//! prints as it loads the files, and its first menu come only with
+//! `--start-up` (T1056). OPER and MODE share the
 //! run cases, the current case and the flow solution as in AVL.
 
 use std::io::Write;
@@ -100,13 +101,18 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
 /// (`volar_cli::logcheck::check_log`); a difference gives exit code 1.
 /// `rules` (T1529, T1530) let lines differ in round-off numbers and in
 /// MODE's eigenvector numbers (`volar_cli::logcheck::Rules`).
+///
+/// With `start_up` (T1056) AVL's text from its banner to its first prompt
+/// comes first (`crate::startup::text`), and `check` compares the log from
+/// its first line. A FILE.avl given without its `.avl` is tried with it, as
+/// AVL does.
 pub fn run(
     path: &Path,
     keys_path: &Path,
     dir: Option<&Path>,
     check: Option<&Path>,
     rules: volar_cli::logcheck::Rules,
-    json: bool,
+    (json, start_up): (bool, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("volar replay: {msg}");
@@ -135,6 +141,14 @@ pub fn run(
         Ok(b) => String::from_utf8_lossy(&b).replace("\r\n", "\n"),
         Err(e) => return fail(format!("can't read {keys_name}: {e}")),
     };
+    // T1056: like AVL, a name that can't be opened is tried with `.avl`.
+    let with_ext = {
+        let mut p = path.as_os_str().to_owned();
+        p.push(".avl");
+        PathBuf::from(p)
+    };
+    let typed = (!path.exists() && with_ext.is_file()).then_some(path);
+    let path = if typed.is_some() { &with_ext } else { path };
     let name = path.display().to_string();
     let case = match volar_io::case::load(path) {
         Ok(c) => c,
@@ -192,6 +206,24 @@ pub fn run(
     // The text of each top-level command before `quit` (empty for a blank
     // line), for `--check`.
     let mut segments: Vec<Vec<u8>> = Vec::new();
+    let start_up = if start_up {
+        let mass = solver.case.mass.as_ref();
+        match crate::startup::text(path, typed, mass, &msho, TOP_MENU) {
+            Ok(text) => Some(text),
+            Err(why) => {
+                drop(stdout);
+                eprintln!(
+                    "volar replay: {name}: AVL's start-up text is not printed by VOLAR here: {why}"
+                );
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        None
+    };
+    if let (Some(text), false) = (&start_up, json) {
+        let _ = stdout.write_all(text);
+    }
     while let Some(line) = lines.next() {
         let (com, arg) = askc_split(line);
         match com.as_str() {
@@ -320,16 +352,10 @@ pub fn run(
                     }
                     Ok(bytes) => {
                         let file = volar_io::mass::parse_mass_bytes(&bytes);
-                        // T1548: MASGET's FORMAT 1500 for each table row it
-                        // skips (the line's first 80 characters, padded).
-                        // T1549: AVL prints nothing for VOLAR's other mass
-                        // warnings (text past a column, more than ten
-                        // numbers, a short row, a value set again) or for a
-                        // unit name cut at 32 bytes, recorded in
-                        // tests/data/masscmd.
+                        // T1548, T1549: the rows MASGET skips.
                         // A unit name cut inside a character: AVL prints the
                         // character's first bytes, which VOLAR does not keep.
-                        if file.unit_partial_bytes.iter().any(|&k| k > 0) {
+                        let Some(rows) = crate::startup::bad_mass_rows(&bytes, &file) else {
                             stop = Some((
                                 format!(
                                     "{keys_name}: the top-level command \"MASS\" is not replayed by \
@@ -338,23 +364,8 @@ pub fn run(
                                 2,
                             ));
                             break;
-                        }
-                        let bad =
-                            |w: &&volar_io::Warning| w.message.starts_with("bad data line ignored");
-                        let decoded = volar_io::text::decode(&bytes);
-                        let rows: Vec<&str> = decoded.text.split('\n').collect();
-                        for w in file.warnings.iter().filter(bad) {
-                            let row = rows
-                                .get(w.line - 1)
-                                .map_or("", |r| r.trim_end_matches('\r'));
-                            let row: String = row.chars().take(80).collect();
-                            let msg =
-                                format!(" * Bad data line{:5}  ignored:  {row:<80}\n", w.line);
-                            match volar_io::text::latin1_bytes(&msg).filter(|_| file.latin1) {
-                                Some(b) => text.extend(b),
-                                None => text.extend_from_slice(msg.as_bytes()),
-                            }
-                        }
+                        };
+                        text.extend(rows);
                         msho = crate::mass::msho_bytes(&file, avl.header.xyz_ref, &solver.mesh);
                         text.extend_from_slice(b"\n Mass distribution read ...\n");
                         text.extend_from_slice(&msho);
@@ -425,6 +436,14 @@ pub fn run(
                     // LSOL and LSEN false.
                     solver.last = None;
                 }
+            }
+            // T1056: `TIME` (avl.f) is not in AVL 3.52.
+            "TIME" => {
+                let text = b" ** TIME domain operation not available\n";
+                if !json {
+                    let _ = stdout.write_all(text);
+                }
+                segments.push(text.to_vec());
             }
             "QUIT" | "Q   " => break,
             "OPER" => {
@@ -522,7 +541,8 @@ pub fn run(
             Ok(l) => l,
             Err(e) => return fail(format!("--check {log_name}: can't read {log_name}: {e}")),
         };
-        let verdict = volar_cli::logcheck::check_log_with(&log, &segments, rules);
+        let verdict =
+            volar_cli::logcheck::check_log_from_start(&log, start_up.as_deref(), &segments, rules);
         if json {
             let v = volar_cli::logcheck::verdict_json(segments.len(), rules, &verdict);
             let mut out = std::io::stdout().lock();

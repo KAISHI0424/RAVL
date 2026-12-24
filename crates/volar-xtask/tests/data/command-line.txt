@@ -18,6 +18,6 @@ locus --case --speed --level --mass --approximate --rate-terms --lag --lag-pairs
 polars --case --run --mass --polars --karman-tsien --wave-drag --critical-mach --kappa --strips --alpha --mach --beta --control --design --timing -o --output --parquet --force --json -q --quiet
 stall --case --run --mass --polars --karman-tsien --kappa --alpha --mach --beta --control --design -o --output --force --json -q --quiet
 sweep --summary --json --failed --best --greatest --first --between --per --fast --exact --progress -o --output --parquet --force --no-summary -q --quiet --dry-run --rerun-failed --failed-parameters --sensitivities --tol --columns --sort --top
-replay --dir --check --round-off --skip-mode-shapes --json
+replay --dir --check --start-up --round-off --skip-mode-shapes --json
 airfoil --thickness -o --output --points --closed-te --force
 completions

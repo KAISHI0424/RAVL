@@ -1,5 +1,6 @@
 //! Parser for `.avl` files.
 
+use super::bodies::Unusable;
 use crate::lexer::{LexError, Line};
 use crate::userio::{Item, ReadError, read_items};
 
@@ -459,7 +460,7 @@ fn close_body(
 /// [`super::body_shapes`]).
 // Ported from AVL 3.52 ainput.f: INPUT (keyword loop)
 pub fn parse_avl(src: &str) -> Result<AvlFile, LexError> {
-    parse(src, None, None, None, false)
+    parse(src, None, None, None, false, &mut Printed::default())
 }
 
 /// Parse a whole `.avl` file as [`parse_avl`] does, reading each `BFILE` and
@@ -483,7 +484,14 @@ pub fn parse_avl_reading(
     src: &str,
     mut read: impl FnMut(&str) -> Result<String, String>,
 ) -> Result<AvlFile, LexError> {
-    parse(src, Some(&mut read), None, None, false)
+    parse(
+        src,
+        Some(&mut read),
+        None,
+        None,
+        false,
+        &mut Printed::default(),
+    )
 }
 
 /// [`parse_avl_reading`] with the files read from disk, relative to `dir`
@@ -504,7 +512,14 @@ pub fn parse_avl_in_checking(
     mut check: impl FnMut(&Surface) -> Result<(), LexError>,
 ) -> Result<AvlFile, LexError> {
     let mut read = |name: &str| crate::text::read_shape_file(dir, name);
-    parse(src, Some(&mut read), Some(&mut check), None, false)
+    parse(
+        src,
+        Some(&mut read),
+        Some(&mut check),
+        None,
+        false,
+        &mut Printed::default(),
+    )
 }
 
 /// [`parse_avl_in_checking`] on a file's bytes, read as AVL reads them
@@ -530,18 +545,181 @@ pub fn parse_avl_bytes_in_checking(
 pub fn parse_avl_bytes_with(
     bytes: &[u8],
     dir: &std::path::Path,
+    surface: impl FnMut(&Surface) -> Result<(), LexError>,
+    shape: impl FnMut(&ShapePoints<'_>) -> Result<Vec<Warning>, LexError>,
+) -> Result<AvlFile, LexError> {
+    parse_avl_bytes_printing(bytes, dir, surface, shape).map(|(file, ..)| file)
+}
+
+/// [`parse_avl_bytes_with`] with the text AVL prints while it reads the
+/// file (T1056), as its bytes: from the ` Configuration:` line to the last
+/// surface or body it builds, before the summary of counts. The names are
+/// the file's own bytes, padded with blanks to AVL's lengths. The messages
+/// of `GETCAM` ([`crate::Warning`]s that `shape` returns) and of the array
+/// limits AVL stops at are not in it. The warning names the first line
+/// where the text is not AVL's: a `BFILE` that can't be opened or read but
+/// whose body AVL keeps, with the points it read last (see
+/// [`super::body_shapes`]), or a line AVL prints with a part of a UTF-8
+/// character at its end.
+///
+/// # Errors
+/// As [`parse_avl_bytes_with`].
+pub fn parse_avl_bytes_printing(
+    bytes: &[u8],
+    dir: &std::path::Path,
     mut surface: impl FnMut(&Surface) -> Result<(), LexError>,
     mut shape: impl FnMut(&ShapePoints<'_>) -> Result<Vec<Warning>, LexError>,
-) -> Result<AvlFile, LexError> {
+) -> Result<(AvlFile, Vec<u8>, Option<Warning>), LexError> {
     let decoded = crate::text::decode(bytes);
     let mut read = |name: &str| crate::text::read_shape_file(dir, name);
-    parse(
+    let mut printed = Printed {
+        latin1: decoded.latin1,
+        ..Printed::default()
+    };
+    let file = parse(
         &decoded.text,
         Some(&mut read),
         Some(&mut surface),
         Some(&mut shape),
         decoded.latin1,
-    )
+        &mut printed,
+    )?;
+    Ok((file, printed.text, printed.differs))
+}
+
+/// The text AVL's INPUT prints while it reads a file
+/// ([`parse_avl_bytes_printing`]).
+#[derive(Default)]
+struct Printed {
+    text: Vec<u8>,
+    /// The file is read as Latin-1: one byte per character.
+    latin1: bool,
+    /// The active surface's (`true`) or body's name, blank-padded to AVL's
+    /// 40 bytes, for its image's name.
+    active: Option<(bool, Vec<u8>)>,
+    /// `NB`: how many points AVL read last.
+    points: usize,
+    /// The lines AVL cuts inside a UTF-8 character.
+    split: Vec<Warning>,
+    /// The first line on which AVL prints something else.
+    differs: Option<Warning>,
+}
+
+/// AVL's `LINE(1:NLINE)`: the stripped line up to its first `!` (blanks
+/// before the `!` stay, unlike in [`Line::text`]).
+// Ported from AVL 3.52 ainput.f: RDLINE (KEXL = INDEX(LINE(1:NLINE),'!'))
+fn nline<'a>(line: &Line<'a>) -> &'a str {
+    match line.full.find('!') {
+        Some(k) if k > 0 => &line.full[..k],
+        _ => line.full,
+    }
+}
+
+impl Printed {
+    fn bytes(&self, text: &str) -> Vec<u8> {
+        match crate::text::latin1_bytes(text).filter(|_| self.latin1) {
+            Some(b) => b,
+            None => text.as_bytes().to_vec(),
+        }
+    }
+
+    fn put(&mut self, text: &str) {
+        let b = self.bytes(text);
+        self.text.extend(b);
+    }
+
+    /// The line stored in a blank-padded `CHARACTER*len` variable.
+    fn padded(&self, line: &Line<'_>, len: usize) -> Vec<u8> {
+        let mut b = self.bytes(nline(line));
+        b.resize(len, b' ');
+        b
+    }
+
+    /// FORMAT 1001: ` Configuration: ` and TITLE(1:60).
+    fn title(&mut self, line: &Line<'_>) {
+        let title = self.padded(line, 60);
+        self.put("\n Configuration: ");
+        self.text.extend(title);
+        self.put("\n");
+    }
+
+    fn building(&mut self, surface: bool, line: &Line<'_>) {
+        let name = self.padded(line, NAME_LENGTH);
+        self.put(if surface {
+            "\n   Building surface: "
+        } else {
+            "\n   Building body: "
+        });
+        self.text.extend_from_slice(&name);
+        self.put("\n");
+        self.active = Some((surface, name));
+    }
+
+    /// The active surface or body is built; `image` when its `YDUPLICATE`
+    /// adds an image, whose name AVL prints.
+    // Ported from AVL 3.52 amake.f: SDUPL, BDUPL (STITLE(NNI) = STITLE(NN)(1:K) // ' (YDUP)')
+    fn built(&mut self, image: bool) {
+        let Some((surface, name)) = self.active.take().filter(|_| image) else {
+            return;
+        };
+        let k = name.iter().rposition(|&b| b != b' ').map_or(0, |k| k + 1);
+        let mut full = [&name[..k], b" (YDUP)".as_slice()].concat();
+        full.resize(NAME_LENGTH, b' ');
+        self.put(if surface {
+            "  \n   Building duplicate image-surface: "
+        } else {
+            "  \n   Building duplicate image-body: "
+        });
+        self.text.extend(full);
+        self.put("\n");
+    }
+
+    /// `line` is about to be printed: AVL's text differs if it is cut inside
+    /// a character.
+    fn note_split(&mut self, line: &Line<'_>) {
+        if self.differs.is_none() {
+            self.differs = self.split.iter().find(|w| w.line == line.number).cloned();
+        }
+    }
+
+    /// FORMAT 9000: `what`, the line's number and the line.
+    fn at_line(&mut self, what: &str, line: &Line<'_>) {
+        self.note_split(line);
+        self.put(&format!(
+            "\n {what}{:>5} ...\n {}\n",
+            line.number,
+            nline(line)
+        ));
+    }
+
+    /// READBL's message about a file it can't open or read: the name up to
+    /// its first blank, and the two characters after it.
+    // Ported from AVL 3.52 airutil.f: READBL (NF = INDEX(FNAME,' ') + 1; WRITE 1050, 1100)
+    fn readbl(&mut self, u: &Unusable, name: &str) {
+        let Some(what) = u.readbl else { return };
+        let mut b = self.bytes(name);
+        b.resize(b.len() + 2, b' ');
+        let first = b.iter().position(|&c| c == b' ').unwrap_or(b.len());
+        self.put(&format!("\n File {what} error:  "));
+        self.text.extend_from_slice(&b[..first + 2]);
+        self.put("\n");
+    }
+
+    /// FORMAT 1700 or 1701: a `CDCL` polar in CL order.
+    fn polar(&mut self, what: &str, polar: &CdCl) {
+        let f = crate::fortran_fmt::fortran_f;
+        let [neg, mid, pos] = polar.ordered();
+        let row = |cl: &str, cd: &str, p: [f64; 2]| {
+            format!("     {cl} = {}  {cd} = {}\n", f(p[0], 8, 3), f(p[1], 10, 5))
+        };
+        let text = format!(
+            "    Reading CD(CL) data for {what}\n{}{}{}",
+            row("CLneg   ", "CD@CLneg", neg),
+            row("CL@CDmin", "CDmin   ", mid),
+            row("CLpos   ", "CD@CLpos", pos)
+        );
+        self.put(&text);
+    }
 }
 
 /// Which kind of shape [`ShapePoints`] holds.
@@ -645,14 +823,17 @@ fn check_airfoil_file(
     name: &str,
     line: usize,
     read: &mut dyn FnMut(&str) -> Result<String, String>,
-) -> Result<Result<Vec<[f64; 2]>, Warning>, LexError> {
-    let not_found = |why: String| {
-        Ok(Err(Warning {
-            line,
-            message: format!(
-                "airfoil file not found: {name} ({why}); AVL 3.52 uses its default \
-                 zero-camber airfoil"
-            ),
+) -> Result<Result<Vec<[f64; 2]>, Unusable>, LexError> {
+    let not_found = |why: String, readbl| {
+        Ok(Err(Unusable {
+            warning: Warning {
+                line,
+                message: format!(
+                    "airfoil file not found: {name} ({why}); AVL 3.52 uses its default \
+                     zero-camber airfoil"
+                ),
+            },
+            readbl,
         }))
     };
     let refuse = |why: String| {
@@ -664,13 +845,13 @@ fn check_airfoil_file(
     };
     let text = match read(name) {
         Ok(t) => t,
-        Err(e) => return not_found(format!("can't read it: {e}")),
+        Err(e) => return not_found(format!("can't read it: {e}"), Some("OPEN")),
     };
     match crate::coords::read_coordinates(&text) {
-        Err(e) if crate::coords::is_file_read_error(&e) => not_found(e.to_string()),
+        Err(e) if crate::coords::is_file_read_error(&e) => not_found(e.to_string(), Some("READ")),
         Err(e) => refuse(e.to_string()),
         Ok(c) => match c.points.len() {
-            0 => not_found("no points".into()),
+            0 => not_found("no points".into(), None),
             1 => refuse("1 point; AVL 3.52 hangs on it".into()),
             _ => Ok(Ok(c.points)),
         },
@@ -683,9 +864,16 @@ fn parse(
     mut on_close: Option<SurfaceCheck<'_>>,
     mut on_shape: Option<ShapeCheck<'_>>,
     latin1: bool,
+    printed: &mut Printed,
 ) -> Result<AvlFile, LexError> {
     let mut lines = Lines::new_in(src, latin1);
     let mut warnings = Vec::new();
+    if !latin1 {
+        printed.split = crate::lexer::split_line_warnings(src);
+    }
+    if let Some(title) = lines.peek() {
+        printed.title(&title);
+    }
     let mut header = header(&mut lines, latin1, &mut warnings)?;
     let mut surfaces: Vec<Surface> = Vec::new();
     let mut bodies: Vec<Body> = Vec::new();
@@ -696,7 +884,15 @@ fn parse(
 
     while let Some(line) = lines.peek() {
         lines.advance();
-        let misplaced = |warnings: &mut Vec<Warning>, what: &str| {
+        let image = match active {
+            Active::Surface(i) => surfaces[i].y_duplicate.is_some(),
+            Active::Body(i) => bodies[i].y_duplicate.is_some(),
+            Active::None => false,
+        };
+        let mut misplaced = |warnings: &mut Vec<Warning>, what: &str| {
+            printed.at_line("** Misplaced line", &line);
+            // AVL's sentence is VOLAR's with a capital.
+            printed.put(&format!(" ** N{}\n", what.trim_start_matches('n')));
             warnings.push(Warning {
                 line: line.number,
                 message: format!("misplaced line '{}': {what}", line.text),
@@ -707,6 +903,7 @@ fn parse(
                 close_surface(&mut surfaces, active, None, &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 close_body(&bodies, active, line.number, &mut warnings)?;
+                printed.built(image);
                 active = Active::None;
                 break;
             }
@@ -725,8 +922,11 @@ fn parse(
             "SURF" => {
                 close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
                 close_body(&bodies, active, line.number, &mut warnings)?;
+                printed.built(image);
+                let name_line = lines.next_or("the surface name")?;
+                printed.building(true, &name_line);
                 let name = fortran_name(
-                    &lines.next_or("the surface name")?,
+                    &name_line,
                     NAME_LENGTH,
                     latin1,
                     "the surface name",
@@ -750,8 +950,11 @@ fn parse(
                 close_surface(&mut surfaces, active, Some(line.number), &mut on_close)?;
                 check_body_duplicate(&bodies, active, line.number)?;
                 close_body(&bodies, active, line.number, &mut warnings)?;
+                printed.built(image);
+                let name_line = lines.next_or("the body name")?;
+                printed.building(false, &name_line);
                 let name = fortran_name(
-                    &lines.next_or("the body name")?,
+                    &name_line,
                     NAME_LENGTH,
                     latin1,
                     "the body name",
@@ -845,6 +1048,8 @@ fn parse(
                 let l = lines.next_or("a body file name")?;
                 match file_name(l.text) {
                     Some(path) => {
+                        printed.note_split(&l);
+                        printed.put(&format!("     Reading body shape from file: {path}\n"));
                         let file = BodyFile {
                             path,
                             x_range,
@@ -855,6 +1060,7 @@ fn parse(
                             .map(|r| super::bodies::check_body_file(&bodies[i], &file, r));
                         let dropped = match shape {
                             Some(Ok(c)) => {
+                                printed.points = c.points.len();
                                 if let Some(w) = too_many_points("body", &file.path, &c, file.line)
                                 {
                                     warnings.push(w);
@@ -873,8 +1079,25 @@ fn parse(
                             None => None,
                         };
                         bodies[i].files.push(file);
-                        if let Some(w) = dropped {
-                            warnings.push(w);
+                        if let Some(u) = dropped {
+                            let path = &bodies[i].files[bodies[i].files.len() - 1].path;
+                            printed.readbl(&u, path);
+                            if u.readbl.is_some() && printed.points > 2 && printed.differs.is_none()
+                            {
+                                printed.differs = Some(Warning {
+                                    line: u.warning.line,
+                                    message: format!(
+                                        "AVL 3.52 keeps body \"{}\", with the {} points it read \
+                                         last, where VOLAR drops it",
+                                        bodies[i].name, printed.points
+                                    ),
+                                });
+                            }
+                            printed.put(&format!(
+                                " ** Error reading body from {path}\n    Body not defined\n"
+                            ));
+                            printed.active = None;
+                            warnings.push(u.warning);
                             if let Some(b) = bodies.pop() {
                                 dropped_bodies.push(DroppedBody {
                                     name: b.name,
@@ -885,10 +1108,13 @@ fn parse(
                             active = Active::None;
                         }
                     }
-                    None => warnings.push(Warning {
-                        line: l.number,
-                        message: format!("bad quotes in file name: {}", l.text),
-                    }),
+                    None => {
+                        printed.at_line("** Bad quotes in file name ", &l);
+                        warnings.push(Warning {
+                            line: l.number,
+                            message: format!("bad quotes in file name: {}", l.text),
+                        });
+                    }
                 }
             }
             k @ ("NOWA" | "NOAL" | "NOLO") => {
@@ -979,6 +1205,9 @@ fn parse(
                 let v = lines.next_or("the CLAF factor")?;
                 let c = v.read(&[Item::Real])?[0];
                 if c <= 0.0 || c >= 2.0 {
+                    printed.put(
+                        " ** dCL/da factor must be in the range 0..2 -- Setting factor to 1.0\n",
+                    );
                     warnings.push(Warning {
                         line: v.number,
                         message: format!("CLAF {c} is outside 0..2; AVL uses 1.0"),
@@ -1006,12 +1235,16 @@ fn parse(
                     points: [[r[0], r[1]], [r[2], r[3]], [r[4], r[5]]],
                 };
                 let surf = &mut surfaces[i];
+                if surf.sections.is_empty() {
+                    printed.put(" ** Polar data for surface (all sections)\n");
+                }
                 // AVL warns when the section before has CDmin <= 0 (its own
                 // polar, or the surface's, or none: zero).
                 // (AVL 3.52 ainput.f, INPUT: 'previous section defined with no polar'.)
                 if let [.., prev, _] = surf.sections.as_slice() {
                     let cd_min = prev.cdcl.or(surf.cdcl).map_or(0.0, |c| c.ordered()[1][1]);
                     if cd_min <= 0.0 {
+                        printed.put(" * AINPUT: previous section defined with no polar\n");
                         warnings.push(Warning {
                             line: line.number,
                             message: "previous section defined with no polar".into(),
@@ -1028,8 +1261,14 @@ fn parse(
                     });
                 }
                 match surf.sections.last_mut() {
-                    Some(sec) => sec.cdcl = Some(polar),
-                    None => surf.cdcl = Some(polar),
+                    Some(sec) => {
+                        printed.polar("section", &polar);
+                        sec.cdcl = Some(polar);
+                    }
+                    None => {
+                        printed.polar("surface", &polar);
+                        surf.cdcl = Some(polar);
+                    }
                 }
             }
             k @ ("NACA" | "AIRF" | "AFIL") => {
@@ -1053,6 +1292,7 @@ fn parse(
                         // Coordinate pairs until a line that isn't one; that line is
                         // then read as the next keyword.
                         let points = airfoil_points(lines.rest())?;
+                        printed.points = points.len();
                         for _ in &points {
                             lines.advance();
                         }
@@ -1098,9 +1338,12 @@ fn parse(
                         let l = lines.next_or("an airfoil file name")?;
                         match file_name(l.text) {
                             Some(name) => {
+                                printed.note_split(&l);
+                                printed.put(&format!("     Reading airfoil from file: {name}\n"));
                                 if let Some(r) = read.as_mut() {
                                     match check_airfoil_file(&name, l.number, *r)? {
                                         Ok(points) => {
+                                            printed.points = points.len();
                                             if points.len() > crate::coords::AVL_MAX_POINTS {
                                                 warnings.push(file_points_warning(
                                                     "airfoil",
@@ -1118,9 +1361,14 @@ fn parse(
                                                 })?);
                                             }
                                         }
-                                        Err(w) => {
+                                        Err(u) => {
                                             // AVL falls back to its zero-camber airfoil.
-                                            warnings.push(w);
+                                            printed.readbl(&u, &name);
+                                            printed.put(&format!(
+                                                " **   Airfoil file not found  : {name}\n \
+                                                 **   Using default zero-camber airfoil\n"
+                                            ));
+                                            warnings.push(u.warning);
                                             sec.airfoil = None;
                                             continue;
                                         }
@@ -1129,6 +1377,7 @@ fn parse(
                                 Airfoil::File(name)
                             }
                             None => {
+                                printed.at_line("** Bad quotes in file name ", &l);
                                 warnings.push(Warning {
                                     line: l.number,
                                     message: format!("bad quotes in file name: {}", l.text),
@@ -1140,19 +1389,33 @@ fn parse(
                 };
                 sec.airfoil = Some(AirfoilSpec { shape, x_range });
             }
-            _ => warnings.push(Warning {
-                line: line.number,
-                message: format!("line ignored: {}", line.text),
-            }),
+            _ => {
+                printed.note_split(&line);
+                printed.put(&format!(
+                    "  * Line{:>5} ignored: {}\n",
+                    line.number,
+                    nline(&line)
+                ));
+                warnings.push(Warning {
+                    line: line.number,
+                    message: format!("line ignored: {}", line.text),
+                });
+            }
         }
     }
+    let image = match active {
+        Active::Surface(i) => surfaces[i].y_duplicate.is_some(),
+        Active::Body(i) => bodies[i].y_duplicate.is_some(),
+        Active::None => false,
+    };
+    printed.built(image);
     close_surface(&mut surfaces, active, None, &mut on_close)?;
     check_body_duplicate(&bodies, active, lines.last_line)?;
     close_body(&bodies, active, lines.last_line, &mut warnings)?;
     // Lines cut inside a UTF-8 character at AVL's 256 bytes (Latin-1 text
     // has one byte per character and is never split).
     if !latin1 {
-        for w in crate::lexer::split_line_warnings(src) {
+        for w in std::mem::take(&mut printed.split) {
             crate::warning::insert_in_line_order(&mut warnings, w);
         }
     }

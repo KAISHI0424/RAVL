@@ -69,6 +69,13 @@ fn every_row_gives_its_code() {
 
     // T1058: keystrokes for `volar replay`.
     std::fs::write(dir.join("oper.keys"), "oper\nx\n\nquit\n").unwrap();
+    // T1056: a chordwise count AVL cuts with a message of its own.
+    let quirks = volar_testdata::workspace_root().join("tests/data/avl-quirks");
+    std::fs::copy(
+        quirks.join("kcmax/s03_nchord80.avl"),
+        dir.join("limits.avl"),
+    )
+    .unwrap();
     // T1529: AVL's recorded W session and its log, for `--round-off`.
     let operw = volar_testdata::workspace_root().join("tests/data/operw");
     std::fs::copy(operw.join("plane-w.keys"), dir.join("w.keys")).unwrap();
@@ -171,7 +178,7 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 183);
+    assert_eq!(rows.len(), 185);
     assert_eq!(untrim_rows, 2);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",

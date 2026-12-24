@@ -833,7 +833,8 @@ plane session with `--round-off --skip-mode-shapes`:
 adds `numbers_let_through` (numbers that differ from AVL's but the options
 let through; 0 without them). A failure has `matched` false, the `message`
 standard error shows, and a `reason`: `differs` (with the log's `line`,
-the top-level `command`, and the `avl` and `volar` lines), `log_ends` (with
+the top-level `command`, 0 for the text of `--start-up`, and the `avl` and
+`volar` lines), `log_ends` (with
 the `command` the log ends before) or `no_prompt`. A replay that stops
 before `quit` (a command VOLAR does not replay) prints no JSON.
 

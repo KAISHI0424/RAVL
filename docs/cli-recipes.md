@@ -291,6 +291,19 @@ options the check reports how many numbers it let through:
 $ volar replay plane.avl plane-w.keys --dir eig --check plane-w.log --round-off --skip-mode-shapes
 ```
 
+`--start-up` prints first what AVL itself prints before its first prompt
+when it is started on the file: its banner, each surface, body, shape file
+and polar as it reads the `.avl` file, with its complaints about lines it
+skips, the counts, the mass summary, the run cases and the top-level menu.
+With it `--check` compares AVL's log from its first line. A name without
+`.avl` is tried with it, and AVL's message about that is there too. Where
+AVL adds a message VOLAR does not repeat (its airfoil spline's, or a limit
+of its arrays), the command stops with exit code 2 and says so:
+
+```console
+$ volar replay plane plane-xfail.keys --dir session --start-up
+```
+
 ## VOLAR's own switches: alpha-dot and rate terms
 
 VOLAR adds two switches to OPER's `O` menu, both off by default so the

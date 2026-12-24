@@ -137,6 +137,8 @@ export class Notes {
       return;
     }
     e.preventDefault();
+    // Which keeps the keys in the editor too: Delete would edit the file there.
+    window.focus();
     const [from, note] = [this.at(e), this.list[k]];
     let moved = null;
     this.plot.classList.add("dragging");
@@ -253,6 +255,8 @@ export class Notes {
       mouse("dblclick", on);
       enter(m.text);
     } else if (m.action === "click") {
+      mouse("mousedown", on);
+      mouse("mouseup", on);
       mouse("click", on);
     } else {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, bubbles: true }));

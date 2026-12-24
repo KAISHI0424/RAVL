@@ -318,6 +318,10 @@ plot** saves the plot with its numbers, as an SVG file or, by the file type, as
 a PNG picture (the root locus plot too). In a narrow panel the plot comes first
 and its limits, buttons and numbers follow it.
 
+**Zoom:** drag a box over the Trefftz plane or root locus plot to zoom in on it
+(AVL's `Z oom`): the box sets the limits boxes, on round numbers. Escape gives
+up the box, and a double-click shows the whole plot again.
+
 **Notes on a plot:** press **Note**, click where the note goes and type it
 (AVL's `A nnotate`). Drag a note to move it, double-click it to change it, and
 click it and press Delete to take it off. Each view of a file keeps its own

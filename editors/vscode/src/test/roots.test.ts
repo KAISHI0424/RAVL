@@ -26,6 +26,13 @@ function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = (
   });
 }
 
+async function until(what: string, ok: () => boolean): Promise<void> {
+  for (let k = 0; !ok(); k++) {
+    assert.ok(k < 200, `timed out waiting until ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 suite("Root locus panel", () => {
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
@@ -78,6 +85,24 @@ suite("Root locus panel", () => {
     const back = drawn("auto", (d) => d.limits.y === "auto");
     panel.setLimits("y", "");
     assert.strictEqual((await back).roots, plot.roots);
+    // T2910: a box dragged over the plot sets both limits, a double-click takes them back.
+    // One given up with Escape sets nothing: the next drawing is of the other. The press took the keys from the editor.
+    await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+    assert.strictEqual(panel.active, false);
+    // VS Code looks every quarter of a second whether a page has the keys.
+    await new Promise((r) => setTimeout(r, 600));
+    const boxed = drawn("the box", () => true);
+    panel.zoom([0.2, 0.5], [0.4, 0.9], true);
+    panel.zoom([0.95, 0.9], [0.5, 0.1]);
+    const zoomed = await boxed;
+    await until("the plot has the keys", () => panel.active);
+    assert.match(zoomed.limits.x, /^-?[\d.]+ -?[\d.]+ [\d.]+$/);
+    assert.match(zoomed.limits.y, /^-?[\d.]+ -?[\d.]+ [\d.]+$/);
+    assert.deepStrictEqual(zoomed.errors, []);
+    assert.ok(zoomed.roots > 0 && zoomed.roots < plot.roots, `${zoomed.roots} of ${plot.roots}`);
+    const whole = drawn("the whole plot", (d) => d.limits.x === "auto" && d.limits.y === "auto");
+    panel.zoom();
+    assert.strictEqual((await whole).roots, plot.roots);
 
     // An eigenvalue file, as AVL's W writes it.
     const eig = file("overlay-test.eig");

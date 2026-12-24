@@ -115,7 +115,13 @@ function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, o
       : lines),
     ...labels,
   ];
-  return { markup, points };
+  // T2910: the values at the plot's edges, for a box dragged over it.
+  const area = {
+    box,
+    x: { min: p.s.min, max: p.s.min + 1 / p.scale.s },
+    y: { min: low / p.scale.load, max: high / p.scale.load },
+  };
+  return { markup, points, area };
 }
 
 function traceSvg(data, size, { numbers = false }) {
@@ -161,14 +167,19 @@ function traceSvg(data, size, { numbers = false }) {
  * each strip is on each curve: `{x, y, surface, strip}`. T2844: `options`:
  * `numbers` for the surface numbers, `limits` the axes typed ({y, z, load});
  * T2903: `other` a run compared with it (comparedData), over y and z.
+ * T2910: `area`, for boxLimits, null for the trace, which has no limits.
  */
 export function trefftzSvg(data, view, shown, size, options = {}) {
-  const { markup, points } =
-    view === "trace" ? traceSvg(data, size, options) : loadingSvg(data, view, shown, size, options);
+  const {
+    markup,
+    points,
+    area = null,
+  } = view === "trace" ? traceSvg(data, size, options) : loadingSvg(data, view, shown, size, options);
   const label = `Trefftz plane plot, ${VIEWS.find((v) => v.key === view)?.label.toLowerCase()}`;
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}" role="img" aria-label="${escape(label)}">${markup.join("")}</svg>`,
     points,
+    area,
   };
 }
 

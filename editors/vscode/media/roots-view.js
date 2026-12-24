@@ -106,6 +106,8 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${height}" viewBox="0 0 ${size.width} ${height}" role="img" aria-label="Root locus plot">${markup.join("")}</svg>`,
     points,
     height,
+    // T2910: the values at the plot's edges, for a box dragged over it.
+    area: { box, x: { min: x.min, max: x.max }, y: { min: y.min, max: y.max } },
     outside: others.length - crosses.length,
   };
 }

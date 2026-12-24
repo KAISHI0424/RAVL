@@ -16,6 +16,7 @@ import {
   themeColours,
   toolbar,
 } from "./plot-page.js";
+import { Zoom } from "./plot-zoom.js";
 import { PARAMETERS, caseColour, rootAxes, rootCases } from "./roots.js";
 import { parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
 import { typedAxis } from "./trefftz.js";
@@ -37,6 +38,8 @@ let cases = [];
 let axes = null;
 let size = null;
 let points = [];
+/** T2910: where the plot's axes are and what they span (null: no plot). */
+let area = null;
 
 const { buttons, add } = toolbar();
 add(
@@ -142,7 +145,8 @@ function limited() {
       box.value = limits[name];
       box.classList.toggle("bad", error !== null);
       box.title =
-        error ?? `auto (${own[name].min} ${own[name].max} ${own[name].step}), or a minimum, a maximum and a step`;
+        error ??
+        `auto (${own[name].min} ${own[name].max} ${own[name].step}), or a minimum, a maximum and a step; a box dragged over the plot sets them`;
       errors.push(...(error === null ? [] : [error]));
       return [name, axis];
     }),
@@ -166,6 +170,7 @@ function draw() {
   buttons.get("options/animate").hidden = !ready || selected === null;
   element("limits").hidden = !ready;
   points = [];
+  area = null;
   let errors = [];
   let outside = 0;
   if (ready) {
@@ -174,7 +179,7 @@ function draw() {
     size = roomFor(plot);
     const drawn = rootsSvg(cases, size, axes, { overlay: overlay?.roots, selected, moved: message.moved });
     plot.innerHTML = drawn.svg;
-    ({ points, outside } = drawn);
+    ({ points, outside, area } = drawn);
   } else {
     plot.replaceChildren();
   }
@@ -227,6 +232,14 @@ const pick = (k) => {
   }
 };
 follow(plot, (x, y) => nearest(points, x, y), show, pick);
+const zoom = new Zoom(
+  plot,
+  () => area,
+  (l) => {
+    limits = { x: l?.x ?? "auto", y: l?.y ?? "auto" };
+    draw();
+  },
+);
 
 window.addEventListener("message", ({ data: m }) => {
   if (m.type === "plot") {
@@ -250,6 +263,9 @@ window.addEventListener("message", ({ data: m }) => {
   } else if (m.type === "note") {
     // For tests: the mouse and the keys on the notes.
     notes.act(m);
+  } else if (m.type === "zoom") {
+    // For tests: the mouse on the plot.
+    zoom.act(m);
   } else if (m.type === "press") {
     buttons.get(m.button)?.click();
   } else if (m.type === "limits") {

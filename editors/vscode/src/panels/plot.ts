@@ -24,6 +24,10 @@ export const NOTE_STYLE = `  .placing { cursor: crosshair; }
   svg .note.picked { text-decoration: underline; }
   .note-text { position: absolute; width: 14em; }`;
 
+/** T2910: the box dragged over a plot (media/plot-zoom.js). */
+const ZOOM_STYLE = `  svg .zoom-box { fill: var(--vscode-editor-selectionBackground); fill-opacity: 0.4; stroke: var(--vscode-focusBorder); }
+  .zooming { cursor: crosshair; }`;
+
 const STYLE = `
   body { margin: 0; padding: 8px 12px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: 13px; }
   h1 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
@@ -51,6 +55,7 @@ const STYLE = `
     #tables, #table { order: 2; margin: 8px 0 0; }
   }
 ${NOTE_STYLE}
+${ZOOM_STYLE}
   svg text { fill: currentColor; font-size: 11px; font-family: var(--vscode-font-family); }
   svg .name { font-size: 12px; }
   .grid { stroke: currentColor; stroke-opacity: 0.14; fill: none; }
@@ -137,6 +142,16 @@ export abstract class PlotPanel implements vscode.Disposable {
   /** T2887, for tests: work on the plot's notes with the mouse and the keys. */
   note(act: NoteAct): void {
     this.post({ type: "note", ...act });
+  }
+
+  /** T2910, for tests: drag a box between two places of the plot ([across, down], 0 to 1), with `escape` given up; without them, double-click it. */
+  zoom(from?: readonly [number, number], to?: readonly [number, number], escape = false): void {
+    this.post({ type: "zoom", from, to, escape });
+  }
+
+  /** For tests: whether the panel has the keys. */
+  get active(): boolean {
+    return this.panel?.active === true;
   }
 
   dispose(): void {

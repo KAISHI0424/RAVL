@@ -238,6 +238,21 @@ suite("Trefftz plane panel", () => {
     const cleared = drawn("auto", (d) => d.limits.y === "auto");
     panel.setLimits("across", "");
     assert.deepStrictEqual((await cleared).errors, []);
+    // T2910: a box dragged over the plot sets both limits, a double-click takes them back.
+    let picks = 0;
+    const picking = panel.onDidPickStrip(() => picks++);
+    const boxed = drawn("the box", (d) => d.limits.y !== "auto");
+    panel.zoom([0.6, 0.1], [0.9, 0.5]);
+    const zoomed = await boxed;
+    assert.match(zoomed.limits.y, /^[\d.]+ [\d.]+ [\d.]+$/);
+    assert.match(zoomed.limits.load, /^-?[\d.]+ [\d.]+ [\d.]+$/);
+    assert.ok(zoomed.points > 0 && zoomed.points < plot.points, `${zoomed.points} of ${plot.points}`);
+    assert.deepStrictEqual([zoomed.errors, zoomed.limits.z], [[], "auto"]);
+    const whole = drawn("the whole plot", (d) => d.limits.y === "auto" && d.limits.load === "auto");
+    panel.zoom();
+    assert.strictEqual((await whole).points, plot.points);
+    picking.dispose();
+    assert.strictEqual(picks, 0, "the end of the drag picks no strip");
 
     // T2887: a note where a click puts it, which a click elsewhere, a run or another view leaves as it is.
     const notesAfter = async (what: string, act: () => void): Promise<readonly PlotNote[]> => {
@@ -269,7 +284,16 @@ suite("Trefftz plane panel", () => {
     panel.note({ action: "click", note: 0 });
     panel.note({ action: "key", key: "Escape" });
     panel.note({ action: "key", key: "Delete" });
+    // The click takes the keys from the editor, where Delete would edit the file.
+    await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+    assert.strictEqual(panel.active, false);
+    // VS Code looks every quarter of a second whether a page has the keys.
+    await new Promise((r) => setTimeout(r, 600));
     panel.note({ action: "click", note: 1 });
+    for (let k = 0; !panel.active; k++) {
+      assert.ok(k < 200, "timed out waiting until the plot has the keys");
+      await new Promise((r) => setTimeout(r, 50));
+    }
     assert.deepStrictEqual(await notesAfter("the deletion", () => panel.note({ action: "key", key: "Delete" })), [put]);
 
     // Save plot.

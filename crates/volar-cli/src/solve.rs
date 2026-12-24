@@ -2091,33 +2091,10 @@ impl Model<'_> {
                 self.name
             ))
         };
-        let xyz_ref = point.xyz_ref;
-        let prep =
-            volar_aero::Prepared::new(file, mesh, point.mach, xyz_ref, xyz_ref).map_err(fail)?;
-        // A thousand points at a time (the matrices grow with points times
-        // vortices), and never as many as there are vortices: AVL's VVOR
-        // would take them for control points and use other vortex cores.
-        let size = if mesh.vortices.len() == 1000 {
-            999
-        } else {
-            1000
-        };
-        let mut v = Vec::with_capacity(points.len());
-        for part in points.chunks(size) {
-            let cut = if part.len() == mesh.vortices.len() {
-                1
-            } else {
-                0
-            };
-            let (one, rest) = part.split_at(cut);
-            for some in [one, rest] {
-                let m = prep.off_body_matrices(&file.header, mesh, xyz_ref, some);
-                v.extend(
-                    prep.off_body_velocities(mesh, point, &self.deldes, &m)
-                        .map_err(fail)?,
-                );
-            }
-        }
+        let r = point.xyz_ref;
+        let prep = volar_aero::Prepared::new(file, mesh, point.mach, r, r).map_err(fail)?;
+        let v = volar_cli::survey::velocities(&prep, file, mesh, point, &self.deldes, points)
+            .map_err(fail)?;
         let state = self.survey_state(point);
         Ok(match format {
             SurveyFormat::Listing => volar_aero::off_body_listing(&state, points, &v),
@@ -2140,15 +2117,8 @@ impl Model<'_> {
         dcp: &[f64],
         format: Option<volar_cli::cli::PressureFormat>,
     ) -> Result<String, Stop> {
-        let surfaces = volar_aero::oml::oml_surfaces(self.mesh, dcp).map_err(|_| {
-            let part = self.mesh.surfaces.iter().filter(|s| !s.full_airfoil_range);
-            let names: Vec<&str> = part.map(|s| s.name.trim()).collect();
-            Stop::Error(format!(
-                "{} has no surface pressures: only a part of the airfoils' x range is used on {}",
-                self.name,
-                names.join(", ")
-            ))
-        })?;
+        let surfaces = volar_aero::oml::oml_surfaces(self.mesh, dcp)
+            .map_err(|_| Stop::Error(volar_cli::survey::no_pressures(self.name, self.mesh)))?;
         let Some(format) = format else {
             let (head, state) = (self.case_json(case, title), self.survey_state(point));
             let v = volar_cli::survey::pressures_json(head, &state, &surfaces);

@@ -124,6 +124,12 @@ def main(folder: pathlib.Path) -> None:
     loads = volar.loads(folder / "plane.avl", 1, q=500.0)
     up: float = float(loads["force"][loads["kind"] == "surface"][:, 2].sum())
     print(up, loads["q"], int(loads["vortex"][0]))
+    wake = volar.survey(folder / "plane.avl", [[5.0, 0.0, 1.0]], 1, alpha=2)
+    print(float(wake["velocity"][0, 2]), wake["state"]["Mach"], wake["cp0"].max())
+    print(volar.survey("a.avl", up * loads["point"], None)[0]["speed"].shape)
+    cp = volar.pressures(folder / "plane.avl", controls={"elevator": 1.0})
+    peak: float = float(cp["cp_upper"][cp["surface"] == 0].min())
+    print(peak, cp["surfaces"][0], volar.pressures("a.avl", [1, 2])[1]["point_lower"])
     lifts: list[float] = [c["totals"]["CL"] for c in volar.solve(folder / "bd.avl", None)]
     slopes = volar.derivatives(folder / "bd.avl", [1, 2])
     print(lifts, slopes[0]["neutral_point"], len(volar.shear(folder / "bd.avl", range(1, 3))))

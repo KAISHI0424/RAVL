@@ -3143,6 +3143,164 @@ fn derivatives<'py>(
     })
 }
 
+/// `state` of a dict: the solved angles in degrees and the Mach number.
+fn state_dict<'py>(py: Python<'py>, p: &OperatingPoint) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    let degrees = |a: f64| a / (std::f64::consts::PI / 180.0);
+    d.set_item("alpha", degrees(p.alpha))?;
+    d.set_item("beta", degrees(p.beta))?;
+    d.set_item("Mach", p.mach)?;
+    Ok(d)
+}
+
+/// The flow's velocity at points off the configuration, as `volar survey`
+/// and AVL's OB menu give it: the case (from 1) is solved (or trimmed from
+/// a fresh state) once, and `points` is an array of x, y, z in its last
+/// axis, of any shape before it: `(N, 3)`, or `(ny, nz, 3)` for a plane
+/// across the wake. The dict holds `case`, `state` (the solved `alpha` and
+/// `beta` in degrees and `Mach`) and numpy arrays of the points' shape:
+/// `velocity` (x, y, z in geometry axes over the freestream speed, in the
+/// last axis), `speed` (its size), `mach`, the flow angles `alpha_deg` and
+/// `beta_deg`, and `cp0`, the incompressible pressure coefficient
+/// `1 - speed**2`. The velocity is that of the air in axes that do not turn
+/// with a rolling or pitching aircraft, as in AVL. A case that is not there
+/// or can't be trimmed raises ValueError with the message `volar survey`
+/// prints.
+/// `case=None` gives every run case's dict, in a list, and a list of cases
+/// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
+/// order; cases of one Mach number and reference point share one setup.
+/// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
+/// deflections in degrees by name) set those of each case directly, as
+/// `volar survey`'s options of those names.
+#[pyfunction]
+#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None))]
+#[allow(clippy::too_many_arguments)]
+fn survey<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    points: &Bound<'py, PyAny>,
+    case: Option<Cases>,
+    alpha: Option<f64>,
+    beta: Option<f64>,
+    mach: Option<f64>,
+    controls: Option<std::collections::BTreeMap<String, f64>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use numpy::{PyArray1, PyArrayMethods};
+    let np = py.import("numpy")?;
+    let points = np.call_method1("asarray", (points, "float64"))?;
+    let shape: Vec<usize> = points.getattr("shape")?.extract()?;
+    if shape.last() != Some(&3) {
+        return Err(PyValueError::new_err(
+            "points needs x, y and z in its last axis",
+        ));
+    }
+    let flat = points.call_method1("reshape", (-1,))?;
+    let flat = flat.cast_into::<PyArray1<f64>>()?.to_vec()?;
+    if !flat.iter().all(|x| x.is_finite()) {
+        return Err(PyValueError::new_err("points must be finite"));
+    }
+    let at: Vec<Vec3> = flat
+        .chunks_exact(3)
+        .map(|p| Vec3::new(p[0], p[1], p[2]))
+        .collect();
+    let overrides = Overrides::new(alpha, beta, mach, controls);
+    of_cases(py, &path, case, &overrides, |m, case, r| {
+        let (prepared, point) = (&r.setup.prepared, &r.solved.point);
+        let deldes = r.setup.deldes();
+        let v = volar_cli::survey::velocities(prepared, &m.case.avl, &m.mesh, point, &deldes, &at);
+        let v = v.map_err(|e| {
+            let name = path.display();
+            PyValueError::new_err(format!(
+                "can't compute the flow survey of run case {case} of {name}: {e}"
+            ))
+        })?;
+        let rows: Vec<[f64; 11]> = at
+            .iter()
+            .zip(&v)
+            .map(|(p, v)| volar_aero::offbody::survey_row(point.mach, *p, v))
+            .collect();
+        let d = PyDict::new(py);
+        d.set_item("case", case)?;
+        d.set_item("state", state_dict(py, point)?)?;
+        let velocity = rows.iter().flat_map(|r| r[3..6].to_vec()).collect();
+        let velocity = PyArray1::<f64>::from_vec(py, velocity);
+        d.set_item("velocity", velocity.call_method1("reshape", (&shape,))?)?;
+        let names = ["speed", "mach", "alpha_deg", "beta_deg", "cp0"];
+        for (k, name) in names.into_iter().enumerate() {
+            let column = PyArray1::from_vec(py, rows.iter().map(|r| r[6 + k]).collect());
+            let lead = pyo3::types::PyTuple::new(py, &shape[..shape.len() - 1])?;
+            d.set_item(name, column.call_method1("reshape", (lead,))?)?;
+        }
+        Ok(d.into_any())
+    })
+}
+
+/// The pressure coefficients on the wing's real lower and upper surface, as
+/// `volar pressures` and AVL's CPOM find them: half of each vortex element's
+/// load on either side and the pressure from the airfoil's thickness (AVL's
+/// file has the two sides swapped, this has not). The case (from 1) is
+/// solved (or trimmed from a fresh state), and the dict holds `case`,
+/// `state` (the solved `alpha` and `beta` in degrees and `Mach`),
+/// `surfaces` (their names) and one entry per vortex element in numpy
+/// columns, in the order of `volar.loads`: `surface`, `strip` and `vortex`
+/// (from 0), `point_lower` and `point_upper` (N, 3), the element's centre on
+/// each side in geometry axes, and `cp_lower` and `cp_upper`. A case that is
+/// not there or can't be trimmed, or a surface built from a part of its
+/// airfoils' x range, raises ValueError with the message `volar pressures`
+/// prints.
+/// `case=None` gives every run case's dict, in a list, and a list of cases
+/// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
+/// order; cases of one Mach number and reference point share one setup.
+/// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
+/// deflections in degrees by name) set those of each case directly, as
+/// `volar pressures`' options of those names.
+#[pyfunction]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None))]
+fn pressures<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: Option<Cases>,
+    alpha: Option<f64>,
+    beta: Option<f64>,
+    mach: Option<f64>,
+    controls: Option<std::collections::BTreeMap<String, f64>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use numpy::PyArray1;
+    let overrides = Overrides::new(alpha, beta, mach, controls);
+    of_cases(py, &path, case, &overrides, |m, case, r| {
+        let surfaces =
+            volar_aero::oml::oml_surfaces(&m.mesh, &r.solved.solution.dcp).map_err(|_| {
+                let name = path.display().to_string();
+                PyValueError::new_err(volar_cli::survey::no_pressures(&name, &m.mesh))
+            })?;
+        let mut rows: Vec<([usize; 3], [f64; 8])> = Vec::with_capacity(m.mesh.vortices.len());
+        for (k, s) in surfaces.iter().enumerate() {
+            let ids = s.ids.iter().zip(&s.elements);
+            rows.extend(ids.map(|(i, e)| ([k, i[0], i[1]], *e)));
+        }
+        rows.sort_by_key(|r| r.0[2]);
+        let d = PyDict::new(py);
+        d.set_item("case", case)?;
+        d.set_item("state", state_dict(py, &r.solved.point)?)?;
+        let names: Vec<&str> = surfaces.iter().map(|s| s.name.trim()).collect();
+        d.set_item("surfaces", names)?;
+        for (k, name) in ["surface", "strip", "vortex"].into_iter().enumerate() {
+            let column = rows.iter().map(|r| r.0[k] as i64).collect();
+            d.set_item(name, PyArray1::from_vec(py, column))?;
+        }
+        for (side, name) in ["point_lower", "point_upper"].into_iter().enumerate() {
+            let point = rows.iter().flat_map(|r| [0, 2, 4].map(|c| r.1[c + side]));
+            let point = PyArray1::from_vec(py, point.collect());
+            d.set_item(name, point.call_method1("reshape", ((-1, 3),))?)?;
+        }
+        for (side, name) in ["cp_lower", "cp_upper"].into_iter().enumerate() {
+            let cp = rows.iter().map(|r| r.1[6 + side]).collect();
+            d.set_item(name, PyArray1::from_vec(py, cp))?;
+        }
+        Ok(d.into_any())
+    })
+}
+
 #[pymodule]
 fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(load, m)?)?;
@@ -3158,6 +3316,8 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(hinge_moments, m)?)?;
     m.add_function(wrap_pyfunction!(shear, m)?)?;
     m.add_function(wrap_pyfunction!(loads, m)?)?;
+    m.add_function(wrap_pyfunction!(survey, m)?)?;
+    m.add_function(wrap_pyfunction!(pressures, m)?)?;
     m.add_function(wrap_pyfunction!(sensitivities, m)?)?;
     m.add_function(wrap_pyfunction!(strip_polars, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;

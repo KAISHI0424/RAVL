@@ -1506,7 +1506,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 35  # Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 37  # survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -4384,3 +4384,95 @@ def test_dynamics_page_python_block_runs(tmp_path, monkeypatch, capsys):
         assert sp2["natural_frequency"] > 1.1 * sp["natural_frequency"]
         assert abs(sp2["damping_ratio"] / sp["damping_ratio"] - 1) < 0.01
         assert ph2["natural_frequency"] < ph["natural_frequency"]
+
+
+SURVEY_CASES = [
+    ("vanilla", 5, {}, []),
+    (
+        "supra",
+        1,
+        {"alpha": 3, "beta": -4, "mach": 0.4, "controls": {"flap": 5}},
+        ["--alpha=3", "--beta=-4", "--mach=0.4", "--control=flap=5"],
+    ),
+    ("bd", 3, {}, []),
+]
+
+
+@pytest.mark.parametrize("sample, case, options, args", SURVEY_CASES)
+def test_survey_equals_volar_survey(sample, case, options, args):
+    """T2804: `volar survey --json`'s numbers bit for bit, for more than a
+    thousand points in one go, and in the points' own shape."""
+    import numpy as np
+
+    avl = RUNS / f"{sample}.avl"
+    grid = "--grid=60,-30,-9:60,30,-9:60,30,20:60,-30,20:41:26"
+    want = derivs_json(avl, f"--case={case}", grid, *args, command="survey")
+    points = np.array([p["point"] for p in want["points"]])
+    assert points.shape == (1066, 3)
+    got = volar.survey(avl, points, case, **options)
+    assert (got["case"], got["state"]) == (case, want["state"])
+    names = {"velocity": "velocity", "speed": "speed", "mach": "Mach", "alpha_deg": "alpha", "beta_deg": "beta", "cp0": "cp0"}
+    assert set(got) == {"case", "state", *names}
+    for name, key in names.items():
+        assert got[name].tolist() == [p[key] for p in want["points"]], name
+    plane = volar.survey(str(avl), points.reshape(41, 26, 3), case, **options)
+    assert plane["velocity"].shape == (41, 26, 3) and plane["cp0"].shape == (41, 26)
+    for name in names:
+        assert np.array_equal(plane[name].ravel(), got[name].ravel()), name
+    one = volar.survey(avl, points[7].tolist(), case, **options)
+    assert one["speed"].shape == () and one["velocity"].shape == (3,)
+    assert one["speed"] == pytest.approx(got["speed"][7], rel=1e-12)
+
+
+@pytest.mark.parametrize("sample, case, options, args", SURVEY_CASES + [("d81", 1, {"alpha": 2}, ["--alpha=2"])])
+def test_pressures_equal_volar_pressures(sample, case, options, args):
+    """T2804: `volar pressures --json`'s numbers bit for bit."""
+    import numpy as np
+
+    avl = RUNS / f"{sample}.avl"
+    want = derivs_json(avl, f"--case={case}", *args, command="pressures")
+    got = volar.pressures(avl, case, **options)
+    for key in ["case", "state", "surfaces"]:
+        assert got[key] == want[key], key
+    rows = want["elements"]
+    for name in ["surface", "strip", "vortex"]:
+        assert got[name].tolist() == [e[name] for e in rows], name
+    for side in ["lower", "upper"]:
+        cp = np.array([float(e[side]["cp"]) for e in rows])
+        point = np.array([[float(x) for x in e[side]["point"]] for e in rows])
+        assert np.array_equal(got[f"cp_{side}"], cp, equal_nan=True), side
+        assert np.array_equal(got[f"point_{side}"], point, equal_nan=True), side
+    assert bool(np.isnan(got["cp_lower"]).any()) == (sample == "d81")
+    # The difference is the element's load.
+    if sample != "d81":
+        solved = volar.solve(avl, case, elements=True, **options)
+        dcp = [x for s in solved["surfaces"] for strip in s["strips"] for x in strip["dcp"]]
+        assert (got["cp_lower"] - got["cp_upper"]).tolist() == pytest.approx(dcp, rel=1e-9, abs=1e-12)
+
+
+def test_survey_and_pressures_of_cases_and_refusals():
+    """T2804: several run cases, and what is refused."""
+    import numpy as np
+
+    avl = RUNS / "vanilla.avl"
+    points = [[2, 0, 1], [3, 1, 1]]
+    every = volar.survey(avl, points, None)
+    assert [c["case"] for c in every] == [1, 2, 3, 4, 5]
+    assert every[4]["speed"].tolist() == volar.survey(avl, points, 5)["speed"].tolist()
+    some = volar.pressures(avl, [5, 2])
+    assert [c["case"] for c in some] == [2, 5]
+    assert some[1]["cp_upper"].tolist() == volar.pressures(avl, 5)["cp_upper"].tolist()
+    assert volar.survey(avl, np.zeros((0, 3)))["velocity"].shape == (0, 3)
+    for wrong in [[1.0, 2.0], [[1, 2, 3, 4]], 5.0]:
+        with pytest.raises(ValueError, match="points needs x, y and z in its last axis"):
+            volar.survey(avl, wrong)
+    with pytest.raises(ValueError, match="points must be finite"):
+        volar.survey(avl, [[1, 2, float("nan")]])
+    for call in [lambda: volar.survey(avl, points, 9), lambda: volar.pressures(avl, 9)]:
+        with pytest.raises((ValueError, IndexError), match="9"):
+            call()
+    part = ROOT / "tests" / "data" / "cpoml" / "files" / "part-range.avl"
+    message = derivs_json(part, command="pressures", code=1).strip()
+    with pytest.raises(ValueError) as e:
+        volar.pressures(part)
+    assert message == f"volar pressures: {e.value}"

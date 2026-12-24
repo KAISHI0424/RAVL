@@ -169,13 +169,24 @@ in numpy columns: `kind`, `surface_or_body`, `strip_or_segment`, `vortex`
 `per_strip=True` (T2665) gives one force and one `moment` per strip instead,
 about the strip's quarter-chord point (or the chord fraction `at=`), for a
 beam model.
+`volar.survey("plane.avl", points, 1)` (T2804) returns the flow's velocity at
+points off the aircraft as `volar survey` gives it, in arrays of the points'
+shape: `points` holds x, y, z in its last axis, so `(N, 3)` or a whole plane
+`(ny, nz, 3)` for a contour plot. The dict has `velocity` (over the
+freestream speed), `speed`, `mach`, `alpha_deg`, `beta_deg`, `cp0` and the
+solved `state`.
+`volar.pressures("plane.avl", 1)` (T2804) returns `volar pressures`' numbers
+as columns, one entry per vortex element: `surface`, `strip`, `vortex`,
+`point_lower`, `point_upper`, `cp_lower` and `cp_upper`, with the `surfaces`'
+names.
 `volar.strip_polars("test.avl", [0, 4, 8])` (T2617) returns `volar polars`'
 table as numpy columns: each strip's Reynolds and Mach number, cl, cd and cm
 at each alpha (degrees), solved with the section polars of the side file
 beside the .avl file (or `polars=FILE`), and its table's `table_cd` and
 `table_cm` (NaN for a strip without a section polar). Strips that read their
 table past an edge give a `UserWarning`.
-`derivatives`, `solve`, `hinge_moments`, `shear` and `loads` take several run
+`derivatives`, `solve`, `hinge_moments`, `shear`, `loads`, `survey` and
+`pressures` take several run
 cases as `modes` does (T2640): `volar.solve("bd.avl", [1, 3])` returns those
 cases' dicts in a list, and `volar.solve("bd.avl", None)` every run case's.
 `volar.solve("b737.avl", mach=0.78, critical_mach=True, kappa=0.95)` (T2677)

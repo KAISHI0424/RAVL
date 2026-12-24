@@ -5,8 +5,10 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use volar_aero::oml::OmlSurface;
-use volar_aero::{OffBodyVelocity, SurveyState};
+use volar_aero::{OffBodyVelocity, OperatingPoint, Prepared, SolveError, SurveyState};
 use volar_geom::Vec3;
+use volar_geom::mesh::Mesh;
+use volar_io::avl::AvlFile;
 
 use crate::modes_json::number;
 
@@ -165,6 +167,47 @@ pub fn read_points(path: &Path) -> Result<Vec<Vec3>, String> {
         return Err(format!("{name} holds no points"));
     }
     Ok(out)
+}
+
+/// The velocity at each of `points` in the solved state `point`, from a
+/// setup about that state's Mach number and reference point.
+///
+/// # Errors
+/// When the solver stops.
+pub fn velocities(
+    prep: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    point: &OperatingPoint,
+    deldes: &[f64],
+    points: &[Vec3],
+) -> Result<Vec<OffBodyVelocity>, SolveError> {
+    // A thousand points at a time (the matrices grow with points times
+    // vortices), and never as many as there are vortices: AVL's VVOR
+    // would take them for control points and use other vortex cores.
+    let n = mesh.vortices.len();
+    let size = if n == 1000 { 999 } else { 1000 };
+    let mut v = Vec::with_capacity(points.len());
+    for part in points.chunks(size) {
+        let (one, rest) = part.split_at(usize::from(part.len() == n));
+        for some in [one, rest] {
+            let m = prep.off_body_matrices(&file.header, mesh, point.xyz_ref, some);
+            v.extend(prep.off_body_velocities(mesh, point, deldes, &m)?);
+        }
+    }
+    Ok(v)
+}
+
+/// Why `volar pressures` refuses the file `name`: the surfaces of `mesh`
+/// built from a part of their airfoils' x range.
+#[must_use]
+pub fn no_pressures(name: &str, mesh: &Mesh) -> String {
+    let part = mesh.surfaces.iter().filter(|s| !s.full_airfoil_range);
+    let names: Vec<&str> = part.map(|s| s.name.trim()).collect();
+    format!(
+        "{name} has no surface pressures: only a part of the airfoils' x range is used on {}",
+        names.join(", ")
+    )
 }
 
 /// The survey as CSV, each number in the shortest form that reads back to

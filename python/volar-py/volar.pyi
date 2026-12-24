@@ -480,6 +480,36 @@ class _ShearTorsion(_PolarKeys):
     Bref: float
     surfaces: list[_TorsionSurface]
 
+# The solved state in `volar.survey`'s and `volar.pressures`' dicts, degrees.
+class _SolvedState(TypedDict):
+    alpha: float
+    beta: float
+    Mach: float
+
+# `volar.survey`'s arrays (T2804), of the points' shape.
+class _Survey(TypedDict):
+    case: int
+    state: _SolvedState
+    velocity: _Floats
+    speed: _Floats
+    mach: _Floats
+    alpha_deg: _Floats
+    beta_deg: _Floats
+    cp0: _Floats
+
+# `volar.pressures`' columns (T2804), one entry per vortex element.
+class _Pressures(TypedDict):
+    case: int
+    state: _SolvedState
+    surfaces: list[str]
+    surface: npt.NDArray[np.int64]
+    strip: npt.NDArray[np.int64]
+    vortex: npt.NDArray[np.int64]
+    point_lower: _Floats
+    point_upper: _Floats
+    cp_lower: _Floats
+    cp_upper: _Floats
+
 # `volar.loads`'s columns (T2638), one entry per load.
 class _Loads(TypedDict):
     case: int
@@ -863,6 +893,48 @@ def hinge_moments(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
 ) -> list[_HingeMoments]: ...
+@overload
+def survey(
+    path: _Path,
+    points: npt.ArrayLike,
+    case: int = 1,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> _Survey: ...
+@overload
+def survey(
+    path: _Path,
+    points: npt.ArrayLike,
+    case: Optional[Sequence[int]],
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> list[_Survey]: ...
+@overload
+def pressures(
+    path: _Path,
+    case: int = 1,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> _Pressures: ...
+@overload
+def pressures(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> list[_Pressures]: ...
 @overload
 def shear(
     path: _Path,

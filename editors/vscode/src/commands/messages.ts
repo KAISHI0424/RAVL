@@ -94,12 +94,28 @@ export function quoted(path: string, shell: Shell): string {
  * middle of what was there (T2738).
  */
 export function isLineOf(reported: string, command: string): boolean {
-  const line = reported.trim();
+  if (reported.trim() === command) {
+    return true;
+  }
+  const line = withoutEscapes(reported.trim());
   if (line === command) {
     return true;
   }
   const { count, strange } = piecesOf(line, command);
   return line.length >= 20 && strange === 0 && count <= 3;
+}
+
+/**
+ * T2759: `line` with each letter outside ASCII put back that VS Code's zsh
+ * integration reports as its UTF-8 bytes: where a C `char` is signed, zsh
+ * writes the byte 0xc3 as `\xffffffffffffffc3`, which VS Code reads as
+ * `ÿ` and the text `ffffffffffffc3`.
+ */
+function withoutEscapes(line: string): string {
+  return line.replace(/(?:\u00fff{12}[0-9a-f]{2})+/g, (run) => {
+    const bytes = run.match(/.{15}/g)?.map((b) => parseInt(b.slice(-2), 16)) ?? [];
+    return new TextDecoder().decode(Uint8Array.from(bytes));
+  });
 }
 
 /**
@@ -128,7 +144,7 @@ function piecesOf(line: string, command: string): { count: number; strange: numb
  * characters on average. A shell that reports no line at all is believed.
  */
 export function mayBeLineOf(reported: string, command: string): boolean {
-  const line = reported.trim();
+  const line = withoutEscapes(reported.trim());
   return line === "" || isLineOf(line, command) || line.length >= 5 * piecesOf(line, command).count;
 }
 

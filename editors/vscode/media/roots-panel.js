@@ -263,9 +263,11 @@ window.addEventListener("message", ({ data: m }) => {
   } else if (m.type === "note") {
     // For tests: the mouse and the keys on the notes.
     notes.act(m);
+    vscode.postMessage({ type: "acted", keys: document.hasFocus() });
   } else if (m.type === "zoom") {
     // For tests: the mouse on the plot.
     zoom.act(m);
+    vscode.postMessage({ type: "acted", keys: document.hasFocus() });
   } else if (m.type === "press") {
     buttons.get(m.button)?.click();
   } else if (m.type === "limits") {

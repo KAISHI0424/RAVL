@@ -286,14 +286,12 @@ suite("Trefftz plane panel", () => {
     panel.note({ action: "key", key: "Delete" });
     // The click takes the keys from the editor, where Delete would edit the file.
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
-    assert.strictEqual(panel.active, false);
-    // VS Code looks every quarter of a second whether a page has the keys.
-    await new Promise((r) => setTimeout(r, 600));
+    const inEditor = next(panel.onDidAct, "the editor has the keys", (keys) => !keys);
+    panel.note({ action: "key", key: "Escape" });
+    await inEditor;
+    const pressed = next(panel.onDidAct, "the plot has the keys", (keys) => keys);
     panel.note({ action: "click", note: 1 });
-    for (let k = 0; !panel.active; k++) {
-      assert.ok(k < 200, "timed out waiting until the plot has the keys");
-      await new Promise((r) => setTimeout(r, 50));
-    }
+    await pressed;
     assert.deepStrictEqual(await notesAfter("the deletion", () => panel.note({ action: "key", key: "Delete" })), [put]);
 
     // Save plot.

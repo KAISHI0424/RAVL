@@ -109,6 +109,9 @@ export abstract class PlotPanel implements vscode.Disposable {
   private readonly noted = new vscode.EventEmitter<readonly PlotNote[]>();
   /** T2887: fires with the plot's notes when they change. */
   readonly onDidChangeNotes = this.noted.event;
+  private readonly acted = new vscode.EventEmitter<boolean>();
+  /** For tests: whether the page has the keys, after what `note` or `zoom` did. */
+  readonly onDidAct = this.acted.event;
   /** For tests: where the next Save plot writes, without asking. */
   private target: vscode.Uri | undefined;
 
@@ -147,11 +150,6 @@ export abstract class PlotPanel implements vscode.Disposable {
   /** T2910, for tests: drag a box between two places of the plot ([across, down], 0 to 1), with `escape` given up; without them, double-click it. */
   zoom(from?: readonly [number, number], to?: readonly [number, number], escape = false): void {
     this.post({ type: "zoom", from, to, escape });
-  }
-
-  /** For tests: whether the panel has the keys. */
-  get active(): boolean {
-    return this.panel?.active === true;
   }
 
   dispose(): void {
@@ -219,6 +217,8 @@ export abstract class PlotPanel implements vscode.Disposable {
         this.noted.fire(m.notes as PlotNote[]);
       } else if (m.type === "picture-copied") {
         this.copied.fire(pictureCopied(m));
+      } else if (m.type === "acted") {
+        this.acted.fire(m.keys === true);
       } else if (m.type === "save") {
         void this.write(plotOf(m), String(m.view ?? ""));
       } else {

@@ -26,13 +26,6 @@ function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = (
   });
 }
 
-async function until(what: string, ok: () => boolean): Promise<void> {
-  for (let k = 0; !ok(); k++) {
-    assert.ok(k < 200, `timed out waiting until ${what}`);
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
-
 suite("Root locus panel", () => {
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
@@ -88,14 +81,12 @@ suite("Root locus panel", () => {
     // T2910: a box dragged over the plot sets both limits, a double-click takes them back.
     // One given up with Escape sets nothing: the next drawing is of the other. The press took the keys from the editor.
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
-    assert.strictEqual(panel.active, false);
-    // VS Code looks every quarter of a second whether a page has the keys.
-    await new Promise((r) => setTimeout(r, 600));
     const boxed = drawn("the box", () => true);
+    const keys = next(panel.onDidAct, "the plot has the keys", (k) => k);
     panel.zoom([0.2, 0.5], [0.4, 0.9], true);
     panel.zoom([0.95, 0.9], [0.5, 0.1]);
     const zoomed = await boxed;
-    await until("the plot has the keys", () => panel.active);
+    await keys;
     assert.match(zoomed.limits.x, /^-?[\d.]+ -?[\d.]+ [\d.]+$/);
     assert.match(zoomed.limits.y, /^-?[\d.]+ -?[\d.]+ [\d.]+$/);
     assert.deepStrictEqual(zoomed.errors, []);

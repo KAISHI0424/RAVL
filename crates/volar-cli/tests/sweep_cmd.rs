@@ -437,7 +437,8 @@ fn an_unknown_column_is_refused_with_every_known_name() {
              short_period.cond, phugoid.re, phugoid.im, phugoid.zeta, phugoid.wn, \
              phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, dutch_roll.wn, \
              dutch_roll.cond, roll.re, roll.im, roll.zeta, roll.wn, roll.cond, spiral.re, \
-             spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap, sp_level\n"
+             spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap, sp_level, \
+             dutch_roll.phi_beta, dutch_roll_level\n"
         )
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -775,6 +776,19 @@ fn summary_counts_sp_levels() {
     assert_eq!(
         v["columns"][1]["level_counts"],
         serde_json::json!([2, 0, 0, 1])
+    );
+    // T2733: the Dutch roll's level column too.
+    std::fs::write(
+        dir.join("f.csv"),
+        "alpha,dutch_roll_level,dutch_roll.phi_beta,error\n0,2,1,\n2,3,2,\n",
+    )
+    .unwrap();
+    let out = volar(&dir, &["--summary", "f.csv"]);
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "volar sweep: 2 points: 2 solved, 0 failed\n\
+         \x20 dutch_roll_level     2 (acceptable) (row 1) to 3 (controllable) (row 2); 1 at level 2, 1 at level 3\n\
+         \x20 dutch_roll.phi_beta  1 (row 1) to 2 (row 2)\n"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

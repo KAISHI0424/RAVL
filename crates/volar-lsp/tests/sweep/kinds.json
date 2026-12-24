@@ -49,7 +49,9 @@
     "spiral.cond",
     "n_alpha",
     "cap",
-    "sp_level"
+    "sp_level",
+    "dutch_roll.phi_beta",
+    "dutch_roll_level"
   ],
   "companion_notes": {
     "mass": null,

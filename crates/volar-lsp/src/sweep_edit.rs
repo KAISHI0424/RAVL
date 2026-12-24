@@ -131,7 +131,7 @@ pub enum Change {
         index: usize,
     },
     /// T1913: set `[output]`'s `hq_category` and `hq_class` together (the
-    /// `sp_level` column's MIL-F-8785C category and class, which the parser
+    /// level columns' MIL-F-8785C category and class, which the parser
     /// takes only together), or remove both when `levels` is null.
     SetLevels {
         /// `[category, class]` such as `["A", "IIL"]`, or null.

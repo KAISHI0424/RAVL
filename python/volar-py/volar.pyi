@@ -283,7 +283,7 @@ class _PolarModesCase(_ModesCase, _KarmanKeys):
 
 class _SweepColumnCounts(TypedDict, total=False):
     missing: int
-    # sp_level only: rows at levels 1 (satisfactory), 2 (acceptable),
+    # sp_level and dutch_roll_level only: rows at levels 1 (satisfactory), 2 (acceptable),
     # 3 (controllable) and 4 (worse than Level 3).
     level_counts: list[int]
 

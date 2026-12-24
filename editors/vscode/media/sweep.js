@@ -308,7 +308,7 @@ function showSummary(reply) {
     }, "Copy"));
     const table = el("table", { class: "summary" });
     table.append(el("tr", {}, ...t.header.map((h) => el("th", {}, h))));
-    // T1984: sp_level values with their meaning; Copy keeps the numbers.
+    // T1984: level values with their meaning; Copy keeps the numbers.
     for (const r of summaryCells(t)) {
       table.append(el("tr", {}, ...r.map((v) => el("td", {}, v))));
     }

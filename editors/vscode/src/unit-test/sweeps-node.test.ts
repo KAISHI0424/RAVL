@@ -89,6 +89,10 @@ test("T1766: a Sweeps item's description", () => {
   const hq = { category: "A", class: "IIL" };
   const sp = { sampling: { kind: "zip" }, hq, columns: [{ name: "CL" }, { name: "sp_level" }] };
   assert.deepStrictEqual(sweepDescription({ ...ok, sweep: sp }), { text: "8 points, zip, levels A,IIL", error: false });
+  assert.deepStrictEqual(sweepDescription({ ...ok, sweep: { ...sp, columns: [{ name: "dutch_roll_level" }] } }), {
+    text: "8 points, zip, levels A,IIL",
+    error: false,
+  });
   assert.deepStrictEqual(
     sweepDescription({ ...ok, sweep: sp }, { summary: { solved: 7, failed: 1, failed_rows: [] } }),
     { text: "8 points, zip, levels A,IIL; 7 solved, 1 failed", error: false },

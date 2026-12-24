@@ -275,9 +275,12 @@ export function namesFor(answer, id) {
   return [];
 }
 
+/** T2733: the columns that hold a MIL-F-8785C level (volar_io::sweep::LEVEL_COLUMNS). */
+export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level"];
+
 /** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905). */
 export function isModeColumn(name) {
-  return /^(\w+\.(re|im|zeta|wn|cond)|n_alpha|cap|sp_level)$/.test(name);
+  return /^(\w+\.(re|im|zeta|wn|cond)|n_alpha|cap|sp_level|dutch_roll\.phi_beta|dutch_roll_level)$/.test(name);
 }
 
 /** T2597: the mode columns' options (T1603) the file has, each null when it doesn't (or from an older server). */
@@ -542,8 +545,8 @@ export const FIELD_HINTS = {
     "adds an error(PATH) column per path; empty: one step, no bounds",
   // T1983: with the levels the column holds.
   hq_category:
-    "MIL-F-8785C category and class for the sp_level column, such as A,IIL; " +
-    "the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3",
+    "MIL-F-8785C category and class for the sp_level and dutch_roll_level columns, such as A,IIL; " +
+    "they hold the short period's and the Dutch roll's level 1, 2 or 3, and 4 for worse than Level 3",
   // T2597: how the mode columns' system is built (T1603).
   approximate: "the mode columns by Etkin's approximate expressions, as volar modes --approximate (default no)",
   rate_terms: "the alpha-dot and beta-dot terms in the mode columns' system, as volar modes --rate-terms (default no)",
@@ -695,12 +698,13 @@ export function fieldsOf(answer) {
       hint: FIELD_HINTS.sensitivity_tol,
     });
   }
-  // T1913: the sp_level column's category and class; a note while the column has none.
+  // T1913: the level columns' category and class; a note while a column has none.
+  const level = s.columns.find((c) => LEVEL_COLUMNS.includes(c.name))?.name;
   const hq = s.hq === null || s.hq === undefined ? "" : `${s.hq.category},${s.hq.class}`;
   add("output.hq", "Levels for", "text", hq, 0, {
     hint: FIELD_HINTS.hq_category,
-    ...(hq === "" && s.columns.some((c) => c.name === "sp_level")
-      ? { note: 'mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")' }
+    ...(hq === "" && level !== undefined
+      ? { note: `mode column \`${level}\` needs [output] \`hq_category\` and \`hq_class\` (such as "A" and "IIL")` }
       : {}),
   });
   // T2597: with a mode column (or an option left without one); the lag
@@ -962,7 +966,7 @@ export function summaryOf(reply) {
   // T1899: a "NaN rows" column (solved rows without a value: a mode the
   // point does not have) only when some column has any.
   const nan = s.columns.some((c) => typeof c.missing === "number" && c.missing > 0);
-  // T1919: a "Levels" column when an sp_level column counts its levels (T1915).
+  // T1919: a "Levels" column when a level column counts its levels (T1915).
   const lv = s.columns.some((c) => Array.isArray(c.level_counts));
   return {
     caption: `${name}: ${s.solved} solved, ${s.failed} failed${rows}`,
@@ -977,25 +981,25 @@ export function summaryOf(reply) {
   };
 }
 
-/** T1984: what each sp_level value means (MIL-F-8785C, `volar_dyn::hq::Level`). */
+/** T1984: what each level column's value means (MIL-F-8785C, `volar_dyn::hq::Level`). */
 export const LEVEL_WORDS = { 1: "satisfactory", 2: "acceptable", 3: "controllable", 4: "worse than Level 3" };
 
 /**
- * T1984: the summary table's cells as the form shows them: the `sp_level`
+ * T1984: the summary table's cells as the form shows them: a level column
  * row's least and greatest values with their meaning ("1 (satisfactory)",
  * "4 (worse than Level 3)"); every other cell as `summaryOf` gives it, which
  * Copy keeps (numbers only).
  */
 export function summaryCells(t) {
   return t.rows.map((r) =>
-    r[0] !== "sp_level"
+    !LEVEL_COLUMNS.includes(r[0])
       ? r
       : r.map((v, k) => ((k === 1 || k === 3) && LEVEL_WORDS[v] !== undefined ? `${v} (${LEVEL_WORDS[v]})` : v)),
   );
 }
 
 /**
- * T1919: an sp_level column's `level_counts` as `volar sweep`'s summary
+ * T1919: a level column's `level_counts` as `volar sweep`'s summary
  * writes them ("2 at level 1, 1 worse"; levels without rows left out), or
  * "" for a column without counts.
  */

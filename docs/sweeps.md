@@ -174,7 +174,8 @@ point (`sweep_targets.rs`; `parameter_column` names its column
 the `MODE_COLUMNS` in `[output]` (T1554) every point goes this way, and
 its `ModeBase` (the base case's `PARVAL` and the mass file's length
 unit) builds each point's system as `volar modes` does (docs/sweep.md,
-"Mode columns"); `LEVEL_WORDS` says what each `sp_level` number 1 to 4
+"Mode columns"); `LEVEL_COLUMNS` names the two level columns, which `level_needs_hq` refuses
+without their category and class, and `LEVEL_WORDS` says what each number 1 to 4
 means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
 (T1987). A `RunSweepError`
 names an unreadable file by its resolved path and a run case that does

@@ -1251,7 +1251,7 @@ def test_mode_columns(tmp_path):
     assert run.returncode == 1
     listed = run.stderr.split("and the mode columns ", 1)[1].strip().split(", ")
     assert volar.MODE_COLUMNS == listed
-    assert len(volar.MODE_COLUMNS) == 28  # T1283 added n_alpha and cap, T1905 sp_level
+    assert len(volar.MODE_COLUMNS) == 30  # T1283 added n_alpha and cap, T1905 sp_level, T2733 the Dutch roll's two
     assert "short_period.cond" in volar.MODE_COLUMNS
 
 
@@ -1699,17 +1699,19 @@ def test_sp_level_is_an_ordered_categorical(tmp_path):
     f.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
         '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
-        '[output]\ncolumns = ["CL", "sp_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+        '[output]\ncolumns = ["CL", "sp_level", "dutch_roll_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
     )
     columns, summary = volar.sweep(f, summary=True)
-    col = columns["sp_level"]
-    assert isinstance(col, pd.Categorical)
-    assert col.ordered and list(col.categories) == [1.0, 2.0, 3.0, 4.0]
-    counts = pd.DataFrame(columns)["sp_level"].value_counts(sort=False)
-    level = [c for c in summary["columns"] if c["name"] == "sp_level"][0]
-    assert list(counts) == level["level_counts"]
-    # Without summary=True the column stays a float array.
-    assert not isinstance(volar.sweep(f)["sp_level"], pd.Categorical)
+    plain = volar.sweep(f)
+    for name in ["sp_level", "dutch_roll_level"]:  # T2733: the second
+        col = columns[name]
+        assert isinstance(col, pd.Categorical)
+        assert col.ordered and list(col.categories) == [1.0, 2.0, 3.0, 4.0]
+        counts = pd.DataFrame(columns)[name].value_counts(sort=False)
+        level = [c for c in summary["columns"] if c["name"] == name][0]
+        assert list(counts) == level["level_counts"] and sum(counts) == 4
+        # Without summary=True the column stays a float array.
+        assert not isinstance(plain[name], pd.Categorical)
 
 
 def test_sweep_points_levels_follow_the_dry_run(tmp_path):

@@ -89,7 +89,7 @@ line) and `S` is `null`; otherwise `E` is `null`, the answer also has
 `"files": {"model", "mass", "run"}` (T1740: each key's error when the file
 it names, beside the sweep file, does not read, as the editor's
 diagnostic on that line says; else `null`; T1922: the editor also marks an
-`sp_level` column without `hq_category` and `hq_class` on its line, with
+level column (`sp_level`, `dutch_roll_level`) without `hq_category` and `hq_class` on its line, with
 `volar sweep`'s message, when the mass file reads, T1923 each
 mode column when no mass file reads, T1924 each column
 `volar sweep` does not know (T1943: every one, not only the first), with its "is none of" message, T1925 each
@@ -129,7 +129,7 @@ the Sweeps view's tooltip shows; empty otherwise), and `S` is:
 |---|---|---|
 | `model`, `mass`, `run`, `csv` | string (`mass`, `run`, `csv` or `null`) | The file names as written |
 | `case`, `max_points` | number or `null` | `[sweep]` `case` and `max_points` |
-| `hq` | object or `null` | T1913: `[output]` `hq_category` and `hq_class` as `{"category", "class"}` (the `sp_level` column's MIL-F-8785C category and class) |
+| `hq` | object or `null` | T1913: `[output]` `hq_category` and `hq_class` as `{"category", "class"}` (the level columns' MIL-F-8785C category and class) |
 | `sensitivity_steps` | array of numbers | T1559: `[output]` `sensitivity_steps`; empty when the file doesn't have it |
 | `sensitivity_tol` | number or `null` | T1559: `[output]` `sensitivity_tol` |
 | `mode_system` | object or `null` | T1603: `[output]` `approximate`, `rate_terms` and `lag` as `{"approximate", "rate_terms", "lag"}`, each `null` when the file doesn't have it; `null` with none of them |
@@ -211,7 +211,7 @@ names the published diagnostic it fixes (`diagnostics`), and a lone
 candidate is `isPreferred`. T1950: a mode column without a mass file
 (none named, no companion) offers `mass = "NAME"` after the `model`
 line for each `.mass` file beside the sweep file (at most 3, by name).
-T1951: `sp_level` without `hq_category`/`hq_class` offers both keys
+T1951: a level column without `hq_category`/`hq_class` offers both keys
 after `[output]` for category A, B or C with class IIL.
 
 # `volar/sweepEdit`: form changes as text edits (T1615)

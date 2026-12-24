@@ -456,7 +456,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
             "geometries": groups.as_ref().map(|g| g.geometries),
             "design_sets": groups.as_ref().map(|g| g.design_sets),
         });
-        // T1921: the sp_level column's category and class, when given.
+        // T1921: the level columns' category and class, when given.
         let mut v = v;
         if let Some((a, b)) = &sweep.hq {
             v["levels"] = serde_json::json!({"category": a, "class": b});
@@ -773,7 +773,7 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
         out.push('\n');
     }
     let width = s.columns.iter().map(|c| c.name.len()).max().unwrap_or(0);
-    // T1984/T1985: an sp_level value with its meaning (MIL-F-8785C).
+    // T1984/T1985: a level column's value with its meaning (MIL-F-8785C).
     // T1987: the words are volar_aero::sweep::LEVEL_WORDS.
     let level = |v: f64, sp: bool| {
         let k = [1.0, 2.0, 3.0, 4.0].iter().position(|&n| n == v);
@@ -796,7 +796,7 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
             1 => "; 1 row NaN".to_string(),
             n => format!("; {n} rows NaN"),
         };
-        // T1915: the sp_level column's rows at each level.
+        // T1915: a level column's rows at each level.
         let levels = c.level_counts.map_or_else(String::new, |n| {
             let parts: Vec<String> = n
                 .iter()

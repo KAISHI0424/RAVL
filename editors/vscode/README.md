@@ -500,7 +500,7 @@ The line under each field while it has no note (T1981):
 | Sensitivities | model paths: adds a d(COLUMN)/d(PATH) column per path and output column |
 | Steps | one step per path, in the paths' order and units; empty: 0.0001 times the value, at least 0.0001 |
 | Tolerance | halve the steps until every error bound is within this fraction of its output, such as 1e-5; adds an error(PATH) column per path; empty: one step, no bounds |
-| Levels for | MIL-F-8785C category and class for the sp_level column, such as A,IIL; the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3 |
+| Levels for | MIL-F-8785C category and class for the sp_level and dutch_roll_level columns, such as A,IIL; they hold the short period's and the Dutch roll's level 1, 2 or 3, and 4 for worse than Level 3 |
 | Approximate modes | the mode columns by Etkin's approximate expressions, as volar modes --approximate (default no) |
 | Rate terms | the alpha-dot and beta-dot terms in the mode columns' system, as volar modes --rate-terms (default no) |
 | Wake lag | how the rate terms take the wake lag: x, along the x axis (the default), or along the freestream |

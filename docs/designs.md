@@ -51,7 +51,7 @@ $ volar check testdes.avl --designs
 ## JSON
 
 With `--json`, `volar solve` and `volar run` give each case a `designs`
-array (each variable's `name` and its value as `deflection`). `volar polars --json` and
-`volar loads --json` give a `designs` object, every design variable of the
+array (each variable's `name` and its value as `deflection`). `volar polars --json`,
+`volar loads --json` and `volar stall --json` give a `designs` object, every design variable of the
 configuration with its value, empty when there are none (see
 [cli-json.md](cli-json.md)).

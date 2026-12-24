@@ -70,7 +70,7 @@ pub struct SweepFile {
     pub derived: Vec<Derived>,
     /// T1905: the MIL-F-8785C flight phase category (`A`, `B` or `C`) and
     /// aircraft class (`I`, `IIL`, `IIC`, `III` or `IV`) for the
-    /// `sp_level` column (`[output]` `hq_category` and `hq_class`, given
+    /// [`LEVEL_COLUMNS`] (`[output]` `hq_category` and `hq_class`, given
     /// together), if given.
     pub hq: Option<(String, String)>,
     /// T1603: how the mode columns' system is built.
@@ -78,6 +78,19 @@ pub struct SweepFile {
     /// T2680: Korn's technology factor of the [`PAST_MCR`] column
     /// (`[output]` `kappa`), if given.
     pub kappa: Option<f64>,
+}
+
+/// The `[output]` columns that hold a MIL-F-8785C level for `hq_category` and
+/// `hq_class`, 1 to 4: the short period's (T1905) and the Dutch roll's (T2733).
+pub const LEVEL_COLUMNS: [&str; 2] = ["sp_level", "dutch_roll_level"];
+
+/// Why a sweep with the level column `column` ([`LEVEL_COLUMNS`]) and
+/// without `hq_category` and `hq_class` is refused.
+#[must_use]
+pub fn level_needs_hq(column: &str) -> String {
+    format!(
+        "mode column `{column}` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")"
+    )
 }
 
 /// T2680: the `[output]` column that counts the strips past their critical

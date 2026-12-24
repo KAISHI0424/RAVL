@@ -107,12 +107,12 @@ export function sweepDescription(answer: unknown, summary?: unknown): SweepDescr
   const count = typeof n === "number" ? (n === 1 ? "1 point" : `${n} points`) : "too many points";
   const kind = a.sweep?.sampling?.kind;
   const sampled = typeof kind === "string" ? `${count}, ${kind}` : count;
-  // T1918: a sweep with the sp_level column names the levels' category and class.
+  // T1918: a sweep with a level column (T2733: LEVEL_COLUMNS of media/sweep-form.js) names the levels' category and class.
   const hq = a.sweep?.hq;
   const levels =
     typeof hq?.category === "string" &&
     typeof hq.class === "string" &&
-    (a.sweep?.columns ?? []).some((c) => c.name === "sp_level")
+    (a.sweep?.columns ?? []).some((c) => c.name === "sp_level" || c.name === "dutch_roll_level")
       ? `, levels ${hq.category},${hq.class}`
       : "";
   const text = `${sampled}${levels}`;

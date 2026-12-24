@@ -210,8 +210,8 @@ sp["damping_ratio"], sp["level"], sp["level_words"]  # (0.7233..., "one", "satis
 a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`) without
 raising for a refused one.
 
-With pandas installed, `summary=True` also turns an `sp_level` column
-(T1905) into an ordered categorical of the levels 1 to 4 (T1920), and
+With pandas installed, `summary=True` also turns an `sp_level` (T1905) or
+`dutch_roll_level` (T2733) column into an ordered categorical of the levels 1 to 4 (T1920), and
 `volar.LEVELS` (T1987) names them (`volar.REQUIREMENTS` names the
 MIL-F-8785C paragraph and table each mode's level is judged by):
 

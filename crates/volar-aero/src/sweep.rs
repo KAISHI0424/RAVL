@@ -606,7 +606,8 @@ impl std::fmt::Display for BindError {
 impl std::error::Error for BindError {}
 
 pub use volar_io::sweep::{
-    PointGroups, RUN_CASE_NAMES, TARGET_NAMES, parameter_column, point_groups,
+    LEVEL_COLUMNS, PointGroups, RUN_CASE_NAMES, TARGET_NAMES, level_needs_hq, parameter_column,
+    point_groups,
 };
 
 /// The run-case values and design changes of each point of a sweep file
@@ -1313,7 +1314,7 @@ const MODE_PREFIXES: [(volar_dyn::ModeName, &str); 5] = [
 /// ([`volar_dyn::eigen::condition_numbers`]).
 const MODE_QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
 
-/// What each `sp_level` value 1 to 4 means (MIL-F-8785C's levels, and
+/// What each level column's value 1 to 4 means (MIL-F-8785C's levels, and
 /// worse than Level 3), as `volar sweep --summary` writes it after the
 /// number (T1987).
 pub const LEVEL_WORDS: [&str; 4] = [
@@ -1339,8 +1340,12 @@ pub const LEVEL_WORDS: [&str; 4] = [
 /// ([`volar_dyn::hq::short_period_pair_level`] of its damping ratio and
 /// natural frequency and `n_alpha`) for `[output]`'s `hq_category` and
 /// `hq_class`, as a number: 1, 2 or 3, and 4 for worse than Level 3
-/// (`NaN` without a short period).
-pub const MODE_COLUMNS: [&str; 28] = [
+/// (`NaN` without a short period); and (T2733) the Dutch roll's
+/// roll-to-sideslip ratio `dutch_roll.phi_beta`
+/// ([`volar_dyn::ModeInfo::roll_sideslip`]) and its level
+/// `dutch_roll_level`, which that ratio raises the limits of
+/// ([`volar_dyn::hq::dutch_roll_ratio_level`]), as `sp_level` is written.
+pub const MODE_COLUMNS: [&str; 30] = [
     "short_period.re",
     "short_period.im",
     "short_period.zeta",
@@ -1369,10 +1374,13 @@ pub const MODE_COLUMNS: [&str; 28] = [
     "n_alpha",
     "cap",
     "sp_level",
+    "dutch_roll.phi_beta",
+    "dutch_roll_level",
 ];
 
 /// The index in [`MODE_COLUMNS`] of the first handling-qualities column
-/// (`n_alpha`, then `cap`, T1283; then `sp_level`, T1905).
+/// (`n_alpha`, then `cap`, T1283; `sp_level`, T1905; and the Dutch roll's
+/// ratio and level, T2733).
 const HQ_FIRST: usize = MODE_PREFIXES.len() * MODE_QUANTITIES.len();
 
 /// T1905: a sweep file's `hq_category` and `hq_class` (checked by
@@ -1411,7 +1419,7 @@ pub struct ModeBase {
 }
 
 /// The mode columns a sweep asks for: their indices into
-/// [`MODE_COLUMNS`], the category and class of `sp_level` and (T1603) how
+/// [`MODE_COLUMNS`], the category and class of the level columns and (T1603) how
 /// each point's system is built.
 #[derive(Clone, Copy)]
 struct Wanted<'a> {
@@ -1480,7 +1488,8 @@ fn mode_cells(
             .then(b.value.im.total_cmp(&a.value.im))
     });
     let infos = volar_dyn::mode_infos(&modes, vee);
-    let kappas = if wanted.iter().any(|c| c % MODE_QUANTITIES.len() == 4) {
+    let cond = |c: &usize| *c < HQ_FIRST && c % MODE_QUANTITIES.len() == 4;
+    let kappas = if wanted.iter().any(cond) {
         volar_dyn::eigen::condition_numbers(&system.a, &modes)
             .map_err(|e| format!("modes: {}", e.0))?
     } else {
@@ -1491,11 +1500,19 @@ fn mode_cells(
         let (cl, cl_a) = volar_dyn::hq::lift_and_slope(&inp);
         volar_dyn::hq::load_factor_per_alpha(cl, cl_a)
     };
-    let short_period = modes
-        .iter()
-        .zip(&infos)
-        .find(|(m, i)| i.name == volar_dyn::ModeName::ShortPeriod && m.value.im >= 0.0)
-        .map(|(_, i)| i);
+    let named = |name| {
+        let mut both = modes.iter().zip(&infos);
+        both.find(|(m, i)| i.name == name && m.value.im >= 0.0)
+            .map(|(_, i)| i)
+    };
+    let short_period = named(volar_dyn::ModeName::ShortPeriod);
+    let dutch_roll = named(volar_dyn::ModeName::DutchRoll);
+    let level = |level| match level {
+        volar_dyn::hq::Level::One => 1.0,
+        volar_dyn::hq::Level::Two => 2.0,
+        volar_dyn::hq::Level::Three => 3.0,
+        volar_dyn::hq::Level::Worse => 4.0,
+    };
     let omega_sp = short_period.map(|i| i.natural_frequency);
     Ok(wanted
         .iter()
@@ -1515,18 +1532,32 @@ fn mode_cells(
                 let (cat, class) = hq.expect("sp_level needs hq_category and hq_class");
                 return short_period
                     .map_or(f64::NAN, |i| {
-                        match volar_dyn::hq::short_period_pair_level(
+                        level(volar_dyn::hq::short_period_pair_level(
                             i.damping_ratio,
                             i.natural_frequency,
                             n_alpha,
                             cat,
                             class,
-                        ) {
-                            volar_dyn::hq::Level::One => 1.0,
-                            volar_dyn::hq::Level::Two => 2.0,
-                            volar_dyn::hq::Level::Three => 3.0,
-                            volar_dyn::hq::Level::Worse => 4.0,
-                        }
+                        ))
+                    })
+                    .to_string();
+            }
+            // T2733: the Dutch roll's ratio and level.
+            let ratio = |i: &volar_dyn::ModeInfo| i.roll_sideslip.unwrap_or(f64::NAN);
+            if c == HQ_FIRST + 3 {
+                return dutch_roll.map_or(f64::NAN, ratio).to_string();
+            }
+            if c == HQ_FIRST + 4 {
+                let (cat, class) = hq.expect("dutch_roll_level needs hq_category and hq_class");
+                return dutch_roll
+                    .map_or(f64::NAN, |i| {
+                        level(volar_dyn::hq::dutch_roll_ratio_level(
+                            i.damping_ratio,
+                            i.natural_frequency,
+                            ratio(i),
+                            cat,
+                            class,
+                        ))
                     })
                     .to_string();
             }
@@ -1666,7 +1697,7 @@ pub fn sweep_file_csv_trimmed(
     use rayon::prelude::*;
     use volar_io::run::tables::IVTOT;
     let sens_paths = sensitivity_paths(sweep, file)?;
-    // T1905: the category and class of `sp_level`.
+    // T1905: the category and class of the level columns.
     let hq = sweep.hq.as_ref().map(|(a, b)| hq_names(a, b));
     // T1554: the mode columns, apart from the other outputs.
     let mut rest = sweep.clone();
@@ -1687,11 +1718,11 @@ pub fn sweep_file_csv_trimmed(
                         ),
                     }));
                 }
-                // T1905: the level column needs the category and class.
-                if MODE_COLUMNS[k] == "sp_level" && hq.is_none() {
+                // T1905: a level column needs the category and class.
+                if LEVEL_COLUMNS.contains(&MODE_COLUMNS[k]) && hq.is_none() {
                     return Err(SweepFileError::Bind(BindError {
                         line,
-                        message: SP_LEVEL_NEEDS_HQ.to_string(),
+                        message: level_needs_hq(c),
                     }));
                 }
                 wanted_modes.push(k);
@@ -2421,7 +2452,7 @@ pub struct ColumnRange {
     /// mode the point does not have); left out of the JSON when 0.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "is_zero"))]
     pub missing: usize,
-    /// T1915: for the `sp_level` column (T1905), how many solved rows are
+    /// T1915: for a level column (`LEVEL_COLUMNS`), how many solved rows are
     /// at level 1, 2 and 3 and worse (the values 1 to 4); `None` for any
     /// other column, and left out of the JSON then.
     #[cfg_attr(
@@ -2751,7 +2782,7 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
             least: None,
             greatest: None,
             missing: 0,
-            level_counts: (name == "sp_level").then_some([0; 4]),
+            level_counts: LEVEL_COLUMNS.contains(&name.as_str()).then_some([0; 4]),
         })
         .collect();
     let mut solved = 0;
@@ -2773,7 +2804,7 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
             if c.greatest.is_none_or(|(m, _)| v > m) {
                 c.greatest = Some((v, k + 1));
             }
-            // T1915: the sp_level column's rows at each level.
+            // T1915: a level column's rows at each level.
             if let Some(counts) = &mut c.level_counts
                 && let Some(slot) = [1.0, 2.0, 3.0, 4.0].iter().position(|&l| l == v)
             {
@@ -3187,7 +3218,7 @@ pub fn dry_run_groups(
 /// is the model's companion, which may not exist), after the same checks
 /// in the same order: the sweep file reads and parses, its point count is
 /// within `max_points`, the model and each named file read, and (T1921)
-/// an `sp_level` column has its levels' category and class when the mass
+/// a level column has its levels' category and class when the mass
 /// file reads.
 ///
 /// # Errors
@@ -3241,23 +3272,20 @@ pub fn checked_sweep_file(
     std::fs::read(&model).map_err(|e| read_at("model", sweep.model_line, &model, e))?;
     let mass = named("mass", &sweep.mass, sweep.mass_line, "mass")?;
     let run = named("run", &sweep.run, sweep.run_line, "run")?;
-    // T1921: `sp_level` without the levels' category and class, before the
+    // T1921: a level column without the levels' category and class, before the
     // model loads (so a dry run refuses it too); without a mass file the
     // run names that first, as before.
     if sweep.hq.is_none()
         && std::fs::read(&mass).is_ok()
-        && let Some(k) = sweep.columns.iter().position(|c| c == "sp_level")
+        && let Some(k) = (sweep.columns.iter()).position(|c| LEVEL_COLUMNS.contains(&c.as_str()))
     {
         return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
             line: sweep.column_lines[k],
-            message: SP_LEVEL_NEEDS_HQ.to_string(),
+            message: level_needs_hq(&sweep.columns[k]),
         })));
     }
     Ok((sweep, model, mass, run))
 }
-
-/// T1905: why `sp_level` is refused without `hq_category` and `hq_class`.
-const SP_LEVEL_NEEDS_HQ: &str = "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")";
 
 /// A sweep's model with its mass and run files, and whether the `.avl`
 /// file's text is Latin-1.

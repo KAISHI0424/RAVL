@@ -1658,8 +1658,9 @@ fn table_columns<'py>(
 /// the CSV's bit for bit. With `summary=True` it returns the pair
 /// `(columns, summary)`, `summary` being `sweep_summary`'s dict of the
 /// same points (the columns dict stays ready for pandas; with pandas
-/// installed an `sp_level` column is then an ordered `pandas.Categorical`
-/// of the levels 1 to 4; without pandas it stays a float64 array).
+/// installed an `sp_level` or `dutch_roll_level` column is then an ordered
+/// `pandas.Categorical` of the levels 1 to 4; without pandas it stays a
+/// float64 array).
 #[pyfunction]
 #[pyo3(signature = (path, *, fast = None, summary = false))]
 fn sweep<'py>(
@@ -1677,17 +1678,17 @@ fn sweep<'py>(
     }
     let s = volar_aero::sweep::sweep_summary(&text)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
-    // T1920: with pandas, an sp_level column becomes an ordered categorical
+    // T1920: with pandas, a level column becomes an ordered categorical
     // of the levels 1 to 4 (NaN: no level), so value_counts gives the
     // summary's level_counts.
-    if let (Ok(pd), Some(col)) = (py.import("pandas"), d.get_item("sp_level")?) {
-        let kw = PyDict::new(py);
-        kw.set_item("categories", vec![1.0_f64, 2.0, 3.0, 4.0])?;
-        kw.set_item("ordered", true)?;
-        d.set_item(
-            "sp_level",
-            pd.getattr("Categorical")?.call((col,), Some(&kw))?,
-        )?;
+    for level in volar_aero::sweep::LEVEL_COLUMNS {
+        if let (Some(col), Ok(pd)) = (d.get_item(level)?, py.import("pandas")) {
+            let kw = PyDict::new(py);
+            kw.set_item("categories", vec![1.0_f64, 2.0, 3.0, 4.0])?;
+            kw.set_item("ordered", true)?;
+            let levels = pd.getattr("Categorical")?.call((col,), Some(&kw))?;
+            d.set_item(level, levels)?;
+        }
     }
     let pair = pyo3::types::PyTuple::new(py, [d.into_any(), summary_dict(py, s)?.into_any()])?;
     Ok(pair.into_any())
@@ -1788,7 +1789,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
         dropped.append(w)?;
     }
     d.set_item("dropped_trims", dropped)?;
-    // T2435: the sp_level column's category and class, when given, as the
+    // T2435: the level columns' category and class, when given, as the
     // dry run's JSON has them (T1921).
     if let Some((category, class)) = &sweep.hq {
         let l = PyDict::new(py);
@@ -1805,7 +1806,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
 /// `failed_rows` (rows from 1) and `columns`, a list of dicts with `name`,
 /// `least` and `greatest`, each a `(value, row)` tuple or None for a
 /// column without values; a column with `missing` counts its solved rows
-/// without a value, and an `sp_level` column has `level_counts`, its rows
+/// without a value, and an `sp_level` or `dutch_roll_level` column has `level_counts`, its rows
 /// at levels 1 to 4 (MIL-F-8785C: 1 satisfactory, 2 acceptable, 3
 /// controllable, 4 worse than Level 3), its `least` and `greatest` being
 /// those level numbers. Raises OSError when the file can't be read and
@@ -1964,7 +1965,7 @@ fn summary_dict(py: Python<'_>, s: volar_aero::sweep::SweepSummary) -> PyResult<
             if c.missing > 0 {
                 col.set_item("missing", c.missing)?;
             }
-            // T1915: the sp_level column's rows at each level.
+            // T1915: a level column's rows at each level.
             if let Some(n) = c.level_counts {
                 col.set_item("level_counts", n.to_vec())?;
             }
@@ -3137,7 +3138,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "PRINTED_MOMENTS",
         volar_aero::sweep::PRINTED_MOMENTS.to_vec(),
     )?;
-    // T1987: what each sp_level number means.
+    // T1987: what each level number means.
     let levels = PyDict::new(m.py());
     for (k, w) in volar_aero::sweep::LEVEL_WORDS.iter().enumerate() {
         levels.set_item(k + 1, *w)?;

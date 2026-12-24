@@ -678,7 +678,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 49); // 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905)
+  assert.strictEqual(columns.length, 51); // 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's two (T2733)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",
@@ -1200,6 +1200,9 @@ test("T1984: the summary shows sp_level values with their meaning, Copy the numb
     "2",
     "3 (controllable)",
   ]);
+  // T2733: the Dutch roll's level reads the same way.
+  const roll = f.summaryCells({ ...t, rows: [["dutch_roll_level", "1", "2", "4", "5", ""]] });
+  assert.deepStrictEqual(roll, [["dutch_roll_level", "1 (satisfactory)", "2", "4 (worse than Level 3)", "5", ""]]);
   // Copy (previewText of summaryOf) keeps the numbers.
   assert.ok(f.previewText(t).includes("sp_level\t1\t2\t4\t5"));
 });
@@ -1280,6 +1283,12 @@ test("T1913: the Levels for field", async () => {
     none?.note,
     'mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")',
   );
+  // T2733: the Dutch roll's column alone needs them too.
+  const roll = [{ name: "dutch_roll.phi_beta" }, { name: "dutch_roll_level" }];
+  assert.strictEqual(
+    field({ ...full, sweep: { ...full.sweep, columns: roll, hq: null } })?.note,
+    'mode column `dutch_roll_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")',
+  );
   // Without sp_level, no levels is fine.
   assert.strictEqual(field({ ...full, sweep: { ...full.sweep, hq: null } })?.note, undefined);
 });
@@ -1339,8 +1348,8 @@ const HINT_T1979 =
   "where volar sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one";
 
 const HINT_T1983 =
-  "MIL-F-8785C category and class for the sp_level column, such as A,IIL; " +
-  "the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3";
+  "MIL-F-8785C category and class for the sp_level and dutch_roll_level columns, such as A,IIL; " +
+  "they hold the short period's and the Dutch roll's level 1, 2 or 3, and 4 for worse than Level 3";
 
 test("T1757: the explained fields carry their hints", async () => {
   const f = await form();
@@ -1974,8 +1983,8 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   ];
   assert.deepStrictEqual(fields(["CL"], null), []);
   assert.deepStrictEqual(fields(["CL"], undefined), [], "an older server");
-  // Every column the server knows: the 28 mode columns, its last, and no other.
-  assert.strictEqual(full.columns.length, 49);
+  // Every column the server knows: the 30 mode columns, its last, and no other.
+  assert.strictEqual(full.columns.length, 51);
   for (const [k, name] of full.columns.entries()) {
     assert.deepStrictEqual(fields(["CL", name], null), k < 21 ? [] : none, name);
   }

@@ -61,7 +61,7 @@
     },
     "levels": {
       "type": "object",
-      "description": "T1921: only when [output] has hq_category and hq_class: the sp_level column's MIL-F-8785C category and class.",
+      "description": "T1921: only when [output] has hq_category and hq_class: the level columns' MIL-F-8785C category and class.",
       "properties": {
         "category": {
           "enum": [

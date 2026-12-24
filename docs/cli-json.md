@@ -856,7 +856,7 @@ swept path that the base run case trims: the sweep sets that variable
 directly at each point, so its trim is dropped (the text `--dry-run`
 notes it on stderr, and the VS Code editor marks the path's line); it is
 always there, empty when none is. A
-sweep the checks refuse (since T1921 also an `sp_level` column without
+sweep the checks refuse (since T1921 also a level column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
 

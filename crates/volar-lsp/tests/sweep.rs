@@ -430,7 +430,7 @@ fn sp_level_without_levels_gets_its_line() {
         d[0].message,
         "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")"
     );
-    assert_eq!(d[0].message, volar_lsp::sweep::SP_LEVEL_NEEDS_HQ);
+    assert_eq!(d[0].message, volar_io::sweep::level_needs_hq("sp_level"));
     let with = format!("{text}hq_category = \"A\"\nhq_class = \"IIL\"\n");
     assert!(sweep_diagnostics_at(&with, Some(&here)).is_empty());
     let without = text.replace(",\n  \"sp_level\"", "");
@@ -1091,6 +1091,19 @@ fn sp_level_without_levels_offers_three_pairs() {
     );
     assert!(sweep_diagnostics_at(&fixed, Some(&here)).is_empty());
     assert!(volar_lsp::sweep::sweep_fixes(&fixed, &uri, Some(&here), 0, 20).is_empty());
+    // T2733: the Dutch roll's level column gets them too.
+    let roll = text.replace("sp_level", "dutch_roll_level");
+    let published = sweep_diagnostics_at(&roll, Some(&here));
+    assert_eq!(published.len(), 1);
+    assert_eq!(
+        published[0].message,
+        "mode column `dutch_roll_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")"
+    );
+    let fixes = volar_lsp::sweep::sweep_fixes(&roll, &uri, Some(&here), 0, 20);
+    let titles: Vec<&str> = fixes.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(titles.len(), 3);
+    assert!(titles.iter().all(|t| t.starts_with("Add levels for ")));
+    assert_eq!(fixes[0].diagnostics.as_ref().unwrap(), &published);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

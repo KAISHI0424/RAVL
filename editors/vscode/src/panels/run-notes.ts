@@ -3,14 +3,14 @@
 
 import type { RunEvent } from "../commands/report";
 import type { RunCases } from "../tree/model";
-import { caseApart, UNNAMED } from "../tree/nodes";
+import { caseApart, caseName } from "../tree/nodes";
 import { trimmedAs } from "./results-tables";
 
 /** The title of run `e`'s case as its answer gives it, "" for none. */
 function titleOf(e: RunEvent): string {
   const cases = (e.answer?.result as { cases?: { title?: unknown }[] } | null | undefined)?.cases;
   const title = cases?.[0]?.title;
-  return typeof title !== "string" || title.trim() === UNNAMED ? "" : title.trim();
+  return typeof title === "string" ? title : "";
 }
 
 /**
@@ -21,7 +21,7 @@ function titleOf(e: RunEvent): string {
  */
 export function runNotes(e: RunEvent, cases: RunCases | undefined, changed: boolean): string[] {
   const c = cases?.cases.find((x) => x.number === e.case);
-  const name = [titleOf(e), c === undefined ? "" : caseApart(c)].filter((t) => t !== "").join(", ");
+  const name = caseName(titleOf(e), c === undefined ? "" : caseApart(c));
   const trimmed = trimmedAs(e);
   return [
     `Run case ${e.case}${name === "" ? "" : `: ${name}`}`,

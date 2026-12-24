@@ -26,7 +26,7 @@ interface Case {
 interface Module {
   PARAMETERS: [string, string, string][];
   axisAdjust2(min: number, max: number): Axis;
-  rootCases(result: unknown): Case[];
+  rootCases(result: unknown, apart?: Record<string, string>): Case[];
   rootAxes(cases: Case[]): { x: Axis; y: Axis } | null;
   hertzAxis(y: Axis): Axis;
   caseColour(n: number): number;
@@ -192,6 +192,12 @@ test("T2845: the cases' parameters and roots, and what is left out", async () =>
   assert.strictEqual(small[0].parameters[0], 0);
   assert.strictEqual(small[0].parameters[1], null);
   assert.strictEqual(small[0].roots.length, 1);
+  // T2867: what tells the cases apart, by number.
+  const named = m.rootCases(r, { 2: "beta 5" }) as (Case & { apart: string })[];
+  assert.deepStrictEqual(
+    named.map((x) => x.apart),
+    ["", "beta 5", "", "", "", "", ""],
+  );
   for (const bad of [
     null,
     {},

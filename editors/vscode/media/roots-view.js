@@ -105,7 +105,7 @@ export function parameterText(v) {
 const short = (v) => String(Number(v.toPrecision(5)) + 0);
 
 /** The hover text of root `r` of run case `n`: its mode's name, sigma and omega, and the mode's numbers. */
-export function rootLines(n, r) {
+export function rootLines(n, r, apart = "") {
   const name = typeof r.name === "string" ? r.name.replace(/_/g, " ") : "mode";
   const numbers = [
     ["natural frequency", r.natural_frequency, "rad/s"],
@@ -115,7 +115,7 @@ export function rootLines(n, r) {
     ["time to double", r.time_to_double, "s"],
   ];
   return [
-    `Case ${n}, ${name}`,
+    `Case ${n}${apart === "" ? "" : ` (${apart})`}, ${name}`,
     `sigma ${short(r.re)} 1/s, omega ${short(r.im)} rad/s`,
     ...numbers
       .filter(([, v]) => typeof v === "number")
@@ -141,6 +141,8 @@ export function rootsFile(cases, size, axes, options, heading, colours = {}) {
         return [
           { text: `${c.case}:`, x: 12, line: j + 1, colour },
           ...c.parameters.map((v, k) => ({ text: parameterText(v), x: column(k), line: j + 1, colour })),
+          // T2867: what tells the case apart, after its numbers.
+          ...(c.apart ? [{ text: c.apart, x: column(PARAMETERS.length), line: j + 1, colour }] : []),
         ];
       }),
     ],

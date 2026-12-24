@@ -91,7 +91,7 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   file of the same name beside it, and each such line ends with how many
   variables the case trims.
 - Cases with the same title and trims show what sets them apart, such as
-  `beta 5`, in the tree, the run case lists and the All cases table.
+  `beta 5`, in the tree, the run case lists, the results and the plots.
 - Hovering a constraint line (`alpha -> CL = 0.5`) says what the variable
   is and whether the case sets it directly or drives it until the
   constraint reaches the value.
@@ -299,7 +299,8 @@ c cl / Cref, cl, cl normal to the strip and the induced angle `ai`, over y or
 over z, or the wake seen from behind with each strip's loading as an arrow
 (**Rear view**). The scales and the numbers above it are AVL's. A hover shows a
 strip's values, a click finds the strip in the results and in the 3D view, and
-the curves' buttons hide them.
+the curves' buttons hide them. A note says when the file has changed since the
+run.
 
 **Plot options:** **Surface numbers** names the curves, the limits boxes take
 `auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save

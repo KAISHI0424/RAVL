@@ -222,6 +222,8 @@ export class ResultsPanel implements vscode.Disposable {
     private readonly format: () => NumberFormat = () => "avl",
     // T1665: changes as differences or percentages.
     private readonly differences: () => DifferenceMode = () => "absolute",
+    // T2864: what tells a run case of a file from the others of its title.
+    private readonly apart: (uri: string, n: number) => string = () => "",
   ) {}
 
   /** Whether the panel is open (T121 re-runs only then). */
@@ -242,7 +244,7 @@ export class ResultsPanel implements vscode.Disposable {
     let fresh: Results =
       e.answer === null
         ? { heading: `run case ${e.case}`, tables: [], error: "the server gave no answer", stale: false }
-        : withTargets(resultTables(e.answer, e.case, this.format()), e);
+        : withTargets(resultTables(e.answer, e.case, this.format(), this.apart(e.uri, e.case)), e);
     // T1818: a run that gave JSON can be saved as it is.
     if (solveJsonText(e.answer) !== undefined) {
       fresh = { ...fresh, json: true };

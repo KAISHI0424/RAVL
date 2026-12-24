@@ -89,7 +89,7 @@ function drawParameters() {
   element("parameters").replaceChildren(
     ...(cases.length === 0 ? [] : [row("th", ["case", ...PARAMETERS.map(([name]) => name)])]),
     ...cases.map((c) => {
-      const tr = row("td", [` ${c.case}`, ...c.parameters.map(parameterText)]);
+      const tr = row("td", [` ${c.case}${c.apart === "" ? "" : `, ${c.apart}`}`, ...c.parameters.map(parameterText)]);
       tr.firstChild.insertAdjacentHTML(
         "afterbegin",
         `<svg class="key" width="12" height="12" aria-hidden="true"><circle class="root c${caseColour(c.case)}" cx="6" cy="6" r="4"/></svg>`,
@@ -119,7 +119,7 @@ function limited() {
 
 function draw() {
   showTip(plot, null, null);
-  cases = message === null ? [] : rootCases(message.result);
+  cases = message === null ? [] : rootCases(message.result, message.apart);
   const ready = cases.some((c) => c.roots.length > 0);
   heading.textContent = message?.heading ?? "VOLAR: Show Root Locus draws a file's roots here.";
   drawParameters();
@@ -176,7 +176,7 @@ function draw() {
 function show(k) {
   const p = points[k];
   const c = cases[p?.case];
-  return showTip(plot, p, p === undefined ? null : rootLines(c.case, c.roots[p.root]), p && [p]);
+  return showTip(plot, p, p === undefined ? null : rootLines(c.case, c.roots[p.root], c.apart), p && [p]);
 }
 
 const pick = (k) => {

@@ -108,6 +108,8 @@ test("T2845: the parameters' and the hover box's text", async () => {
     ],
   );
   assert.deepStrictEqual(view.rootLines(1, { re: 0, im: -0 }), ["Case 1, mode", "sigma 0 1/s, omega 0 rad/s"]);
+  // T2867: what tells the case from others of its title.
+  assert.strictEqual(view.rootLines(2, { name: "spiral", re: 0, im: 0 }, "beta 5")[0], "Case 2 (beta 5), spiral");
 });
 
 test("T2846: a file's roots are plus signs, the selected root has a larger one, and the SVG file has the table", async () => {
@@ -146,6 +148,17 @@ test("T2846: a file's roots are plus signs, the selected root has a larger one, 
     assert.ok(svg.includes(`>${k}:</text>`));
   }
   assert.strictEqual((svg.match(/<circle class="root /g) ?? []).length, plain.points.length);
+  // T2867: bd's cases have titles of their own; what tells a case apart stands after its numbers.
+  const texts = (s: string) => (s.match(/<text /g) ?? []).length;
+  const named = view.rootsFile(
+    cases.map((c, k) => ({ ...c, apart: k === 1 ? "beta <5>" : "" })),
+    size,
+    undefined,
+    { overlay },
+    "bd.avl, every run case",
+  ) as string;
+  assert.ok(named.includes(">beta &lt;5&gt;</text>"));
+  assert.strictEqual(texts(named), texts(svg) + 1);
   const open = (svg.match(/<(svg|g|text|style|clipPath)\b/g) ?? []).length;
   assert.strictEqual((svg.match(/<\/(svg|g|text|style|clipPath)>/g) ?? []).length, open);
 });

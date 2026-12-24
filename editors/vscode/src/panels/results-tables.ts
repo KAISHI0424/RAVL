@@ -5,7 +5,7 @@
 
 import { runDescription, type RunAnswer, type RunOptions } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
-import { titleApart } from "../tree/nodes";
+import { caseName, titleApart } from "../tree/nodes";
 
 /**
  * T1674: results of a trimmed run name its targets after the heading, as
@@ -709,13 +709,17 @@ export function caseOfRow(
   return Number.isNaN(n) ? undefined : { uri: r.allCasesOf, case: n };
 }
 
-/** The panel's content for answer `a` of run case `n`, numbers in `format` (T131). */
-export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "avl"): Results {
+/**
+ * The panel's content for answer `a` of run case `n`, numbers in `format`
+ * (T131); T2864: `apart` tells the case from others of its title ("beta 5").
+ */
+export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "avl", apart = ""): Results {
   const num = (v: unknown, d: number) => formatNumber(v, d, format);
   const c = obj((obj(a.result).cases as unknown[] | undefined)?.[0]);
   const d = obj((obj((a as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
   const tables: Table[] = [];
-  const title = typeof c.title === "string" ? c.title : "";
+  const own = typeof c.title === "string" ? c.title : "";
+  const title = apart === "" ? own : caseName(own, apart);
   const config = typeof c.configuration === "string" ? c.configuration : "";
   const heading = `${config === "" ? "" : `${config}, `}run case ${n}${title === "" ? "" : `: ${title}`}`;
   if (Object.keys(c).length > 0) {

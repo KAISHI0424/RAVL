@@ -5,7 +5,9 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunEvent } from "../commands/report";
+import { caseName } from "../tree/nodes";
 import { PlotPanel, fileName } from "./plot";
+import { RanFiles, casesApart } from "./ran-files";
 
 export const SHOW_TREFFTZ_COMMAND = "volar.showTrefftz";
 export const TREFFTZ_VIEW_TYPE = "volar.trefftz";
@@ -30,6 +32,8 @@ const PAGE = {
 
 /** The page's report after drawing. */
 export interface TrefftzDrawn {
+  /** T2863: the heading's text: "vanilla.avl, case 2: beta 5". */
+  readonly title: string;
   /** "y", "z" or "trace". */
   readonly view: string;
   /** The curves shown (keys of media/trefftz.js CURVES). */
@@ -56,11 +60,10 @@ function caseOf(e: RunEvent): Record<string, unknown> | null {
   return e.answer?.ok === true && Array.isArray(cases) ? ((cases[0] as Record<string, unknown>) ?? null) : null;
 }
 
-/** The plot's heading: the file, the case and its title. */
-export function trefftzHeading(uri: string, n: number, run: Record<string, unknown>): string {
-  const name = fileName(uri);
-  const title = typeof run.title === "string" ? run.title.trim() : "";
-  return `${name}, case ${n}${title === "" || title === "-unnamed-" ? "" : `: ${title}`}`;
+/** The plot's heading: the file, the case, its title and (T2863) what tells it from others of that title. */
+export function trefftzHeading(uri: string, n: number, run: Record<string, unknown>, apart = ""): string {
+  const title = caseName(typeof run.title === "string" ? run.title : "", apart);
+  return `${fileName(uri)}, case ${n}${title === "" ? "" : `: ${title}`}`;
 }
 
 export class TrefftzPanel extends PlotPanel {
@@ -72,6 +75,8 @@ export class TrefftzPanel extends PlotPanel {
   readonly onDidPickStrip = this.picked.event;
   /** Each file's last solved run with its geometry, by URI. */
   private readonly plots = new Map<string, { case: number; message: Record<string, unknown> }>();
+  /** T2863: whether each file still is the one that ran. */
+  private readonly files = new RanFiles();
   /** The file and the case shown. */
   private shown: { uri: string; case: number } | undefined;
 
@@ -93,13 +98,17 @@ export class TrefftzPanel extends PlotPanel {
     if (run === null) {
       return;
     }
-    const geometry = await this.client.sendRequest<unknown>("volar/geometry", { textDocument: { uri: e.uri } });
+    this.files.ran(e.uri);
+    const [geometry, apart] = await Promise.all([
+      this.client.sendRequest<unknown>("volar/geometry", { textDocument: { uri: e.uri } }),
+      casesApart(this.client, e.uri),
+    ]);
     this.plots.set(e.uri, {
       case: e.case,
       message: {
         type: "plot",
         uri: e.uri,
-        heading: trefftzHeading(e.uri, e.case, run),
+        heading: trefftzHeading(e.uri, e.case, run, apart.get(e.case)),
         geometry,
         run,
         stale: e.answer?.stale === true,
@@ -107,6 +116,13 @@ export class TrefftzPanel extends PlotPanel {
     });
     if (this.visible) {
       this.draw(e.uri);
+    }
+  }
+
+  /** T2863: the files may have changed: the note says when the one shown did since its run. */
+  edited(): void {
+    if (this.visible && this.shown !== undefined) {
+      this.post({ type: "changed", uri: this.shown.uri, changed: this.files.changed(this.shown.uri) });
     }
   }
 
@@ -136,7 +152,7 @@ export class TrefftzPanel extends PlotPanel {
     const plot = this.plots.get(uri);
     if (plot !== undefined) {
       this.shown = { uri, case: plot.case };
-      this.post(plot.message, fileName(uri));
+      this.post({ ...plot.message, changed: this.files.changed(uri) }, fileName(uri));
     }
   }
 
@@ -154,6 +170,7 @@ export class TrefftzPanel extends PlotPanel {
       // A page restored after a reload says what it still shows.
       this.shown ??= typeof m.uri === "string" ? { uri: m.uri, case: Number(m.case) } : undefined;
       this.drawn.fire({
+        title: String(m.title ?? ""),
         view: String(m.view),
         shown: Array.isArray(m.shown) ? m.shown.map(String) : [],
         surfaces: Number(m.surfaces),

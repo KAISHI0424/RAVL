@@ -1684,3 +1684,25 @@ test("T1989: the level meanings are the sweep's level words", async () => {
     [levelLabel("worse")]: f.LEVEL_WORDS[4],
   });
 });
+
+// T2864: the heading names what tells a case from others of its title.
+test("the heading of a case without a title of its own", () => {
+  const untitled = (title: string): RunAnswer => ({
+    schema: 1,
+    ok: true,
+    result: { cases: [{ configuration: "Plane Vanilla", title }] },
+    error: null,
+    stale: false,
+  });
+  const heading = (title: string, apart?: string) => resultTables(untitled(title), 2, "avl", apart).heading;
+  assert.strictEqual(heading("-unnamed-", "beta 5"), "Plane Vanilla, run case 2: beta 5");
+  assert.strictEqual(heading("", "beta 5"), "Plane Vanilla, run case 2: beta 5");
+  assert.strictEqual(heading("Cruise", "beta 5"), "Plane Vanilla, run case 2: Cruise, beta 5");
+  // Nothing tells it apart: as ever.
+  assert.strictEqual(heading("-unnamed-"), "Plane Vanilla, run case 2: -unnamed-");
+  assert.strictEqual(heading("0 deg. bank", ""), "Plane Vanilla, run case 2: 0 deg. bank");
+  assert.strictEqual(heading(""), "Plane Vanilla, run case 2");
+  // In the copied report too.
+  const r = resultTables(untitled("-unnamed-"), 2, "avl", "beta 5");
+  assert.match(resultsMarkdown(r), /^#+ Plane Vanilla, run case 2: beta 5\n/);
+});

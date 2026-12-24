@@ -55,6 +55,7 @@ suite("Trefftz plane panel", () => {
     assert.deepStrictEqual(
       { ...plot, points: 0, heading: [] },
       {
+        title: "vanilla.avl, case 1: beta 0",
         view: "y",
         shown: ["cl", "cl_norm", "cnc", "ai"],
         surfaces: 5,
@@ -146,12 +147,51 @@ suite("Trefftz plane panel", () => {
     assert.strictEqual((await saved).toString(), target.toString());
     const text = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
     await vscode.workspace.fs.delete(target);
-    assert.ok(text.includes(">vanilla.avl, case 1</text>"));
+    assert.ok(text.includes(">vanilla.avl, case 1: beta 0</text>"));
     assert.strictEqual((text.match(/class="curve /g) ?? []).length, 20);
 
+    // T2863: a note once the file is no longer the one that ran, in the file too, until it is again.
+    const edit = async (line: string) => {
+      const doc = await vscode.workspace.openTextDocument(uri);
+      const change = new vscode.WorkspaceEdit();
+      change.replace(uri, doc.lineAt(0).range, line);
+      assert.ok(await vscode.workspace.applyEdit(change));
+    };
+    const title = (await vscode.workspace.openTextDocument(uri)).lineAt(0).text;
+    const noted = drawn("the note", (d) => d.note !== "");
+    await edit(`${title} again`);
+    const now = await noted;
+    assert.deepStrictEqual([now.note, now.curves], ["The file has changed since this run.", 20]);
+    const savedNote = next(panel.onDidSave, "the SVG file with the note");
+    panel.saveSvg(target);
+    await savedNote;
+    const withNote = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
+    await vscode.workspace.fs.delete(target);
+    assert.ok(withNote.includes(">vanilla.avl, case 1: beta 0. The file has changed since this run.</text>"));
+    const gone = drawn("no note", (d) => d.note === "");
+    await edit(title);
+    await gone;
+    // Not saved: a save would run the case again meanwhile.
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), vscode.ViewColumn.One);
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+
     // The results panel's button brings the plot forward again.
+    // (Run again first: an earlier test may have run this case and closed the results since.)
+    const rerun = drawn("the plot of the run", (d) => d.surfaces === 5);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    await rerun;
     const again = drawn("the plot from the results panel", (d) => d.surfaces === 5);
     results.press("trefftz");
     await again;
+
+    // T2867: the root locus names the five cases by their sideslip.
+    const { roots } = await api();
+    assert.ok(roots);
+    const table = next(roots.onDidDraw, "the root locus", (d) => d.parameters.length === 6);
+    await vscode.commands.executeCommand("volar.showRootLocus", uri);
+    assert.deepStrictEqual(
+      (await table).parameters.map((r) => r[0].trim()),
+      ["case", "1, beta 0", "2, beta 5", "3, beta 10", "4, beta 15", "5, beta 20"],
+    );
   });
 });

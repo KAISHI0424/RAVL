@@ -133,6 +133,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       context.extensionUri,
       () => settings().numberFormat,
       () => settings().differences,
+      (uri, n) => tree?.apart(uri, n) ?? "",
     );
     results = rp;
     context.subscriptions.push(
@@ -266,6 +267,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     context.subscriptions.push(
       plane,
       r.onDidRun((e) => void plane.ran(e)),
+      t.onDidRefresh(() => plane.edited()),
       plane.onDidPickStrip((p) => {
         if (rp.last?.uri === p.uri && rp.last.case === p.case) {
           rp.revealStrip(p.case, p.surface, p.strip);

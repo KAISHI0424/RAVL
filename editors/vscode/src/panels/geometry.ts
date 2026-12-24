@@ -5,7 +5,6 @@
 // selection, and a click on a surface jumps to its SURFACE line.
 
 import * as crypto from "crypto";
-import * as fs from "fs";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunCases } from "../tree/model";
@@ -13,7 +12,8 @@ import { revealLine, type ModelTreeProvider } from "../tree/provider";
 import type { RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
-import { runNotes, sameText } from "./run-notes";
+import { RanFiles } from "./ran-files";
+import { runNotes } from "./run-notes";
 import { selectionOf, type Selection } from "./selection";
 
 export { selectionOf, type Selection };
@@ -166,15 +166,6 @@ export interface AnimatedReport {
   readonly numbers: readonly string[];
 }
 
-/** T2837: the file `uri` names as it is saved, or undefined when it can't be read. */
-function savedText(uri: string): string | undefined {
-  try {
-    return fs.readFileSync(vscode.Uri.parse(uri).fsPath, "utf8");
-  } catch {
-    return undefined;
-  }
-}
-
 export class GeometryPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
@@ -223,7 +214,7 @@ export class GeometryPanel implements vscode.Disposable {
   /** T2559: each file's last solved run (by URI), for a panel opened or turned to the file after it. */
   private readonly runs = new Map<string, RunEvent>();
   /** T2837: the text of the file each of those runs read. */
-  private readonly ranText = new Map<string, string>();
+  private readonly files = new RanFiles();
   /** T2837: the lines under the colour scale now. */
   private notes: readonly string[] = [];
   /** Fires after each drawing (tests wait on it). */
@@ -332,11 +323,8 @@ export class GeometryPanel implements vscode.Disposable {
 
   /** T2837: which run `e` is, and whether the file still is the one that ran. */
   private notesOf(e: RunEvent): string[] {
-    const ran = this.ranText.get(e.uri);
-    const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === e.uri)?.getText();
-    const now = open ?? savedText(e.uri);
     const cases = this.tree.document?.toString() === e.uri ? this.tree.currentRunCases : undefined;
-    return runNotes(e, cases, ran !== undefined && now !== undefined && !sameText(ran, now));
+    return runNotes(e, cases, this.files.changed(e.uri));
   }
 
   /** T138: send run `e` of the file shown to the page. */
@@ -355,13 +343,7 @@ export class GeometryPanel implements vscode.Disposable {
       return;
     }
     this.runs.set(e.uri, e);
-    // T2837: a run reads the saved file.
-    const text = savedText(e.uri);
-    if (text === undefined) {
-      this.ranText.delete(e.uri);
-    } else {
-      this.ranText.set(e.uri, text);
-    }
+    this.files.ran(e.uri);
     if (this.panel === undefined || e.uri !== this.shownUri) {
       return;
     }

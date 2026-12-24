@@ -190,6 +190,16 @@ export function caseApart(c: Pick<RunCases["cases"][number], "apart">, named: ""
     .join(", ");
 }
 
+/**
+ * T2837, T2864: the name of a run case of title `title` with `apart` telling
+ * it from others: "Cruise", "Cruise, beta 5", without a title "beta 5", or
+ * "" without either.
+ */
+export function caseName(title: string, apart: string): string {
+  const own = title.trim() === UNNAMED ? "" : title.trim();
+  return [own, apart].filter((t) => t !== "").join(", ");
+}
+
 /** T2835: `title` with what tells the case apart after it: "-unnamed- (beta 5)". */
 export function titleApart(title: string, apart: string): string {
   return apart === "" ? title : title === "" ? apart : `${title} (${apart})`;

@@ -45,7 +45,7 @@ suite("results panel", () => {
     const shown = results.current;
     assert.ok(shown);
     if (solved(results.last?.answer)) {
-      assert.strictEqual(r.heading, "Plane Vanilla, run case 1: -unnamed-");
+      assert.strictEqual(r.heading, "Plane Vanilla, run case 1: beta 0");
       // 7, the Strips table (T1632), then each surface's strips (T1626) and
       // Delta Cp (T1694), folded.
       const surfaces = ["Wing", "Wing (YDUP)", "H-stab", "H-stab (YDUP)", "V-stab"];

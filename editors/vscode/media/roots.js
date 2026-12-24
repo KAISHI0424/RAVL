@@ -38,9 +38,10 @@ export function axisAdjust2(min, max) {
  * The plot's cases from `result` (`volar modes --json`): each case's number,
  * PLTPAR's numbers (0 for one below 1e-8) and its roots, the modes with
  * `omega` of -1e-4 or more (a pair once): `{re, im, mode}`, `mode` its index
- * among the case's modes. A case whose numbers don't read is left out.
+ * among the case's modes; T2867: `apart` tells it from others of its title
+ * (from `apart`, by number: "beta 5"). A case whose numbers don't read is left out.
  */
-export function rootCases(result) {
+export function rootCases(result, apart = {}) {
   const cases = Array.isArray(result?.cases) ? result.cases : [];
   return cases.flatMap((c) => {
     const modes = Array.isArray(c?.modes) ? c.modes : [];
@@ -54,7 +55,7 @@ export function rootCases(result) {
       const v = c[part]?.[key];
       return typeof v === "number" ? (Math.abs(v) < 1e-8 ? 0 : v) : null;
     });
-    return [{ case: c.case, parameters, roots: roots.filter((r) => r.im >= -1e-4) }];
+    return [{ case: c.case, apart: apart[c.case] ?? "", parameters, roots: roots.filter((r) => r.im >= -1e-4) }];
   });
 }
 

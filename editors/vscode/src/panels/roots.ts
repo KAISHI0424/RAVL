@@ -8,6 +8,7 @@ import { openForServer } from "../commands/run";
 import type { RunAnswer } from "../commands/report";
 import type { AnimationWanted, ModesCase } from "./geometry";
 import { PlotPanel, fileName } from "./plot";
+import { casesApart } from "./ran-files";
 
 export const SHOW_ROOTS_COMMAND = "volar.showRootLocus";
 export const ROOTS_VIEW_TYPE = "volar.roots";
@@ -79,11 +80,15 @@ export class RootsPanel extends PlotPanel {
   /** Finds every run case's roots of `uri` and draws them. */
   async show(uri: vscode.Uri): Promise<RunAnswer | null> {
     const name = fileName(uri.toString());
-    const answer = await vscode.window.withProgress(
+    const [answer, apart] = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Window, title: `VOLAR: finding the roots of ${name}` },
       async () => {
         await openForServer(uri);
-        return this.client.sendRequest<RunAnswer | null>("volar/roots", { textDocument: { uri: uri.toString() } });
+        const document = { textDocument: { uri: uri.toString() } };
+        return Promise.all([
+          this.client.sendRequest<RunAnswer | null>("volar/roots", document),
+          casesApart(this.client, uri.toString()),
+        ]);
       },
     );
     if (answer === null) {
@@ -100,6 +105,8 @@ export class RootsPanel extends PlotPanel {
         result: answer.result,
         error: answer.error,
         stale: answer.stale,
+        // T2867: what tells the cases of one title apart, by number.
+        apart: Object.fromEntries([...apart].filter(([, text]) => text !== "")),
       },
       name,
     );

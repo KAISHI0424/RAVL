@@ -50,7 +50,8 @@ button("options", "svg", "Save SVG", "Save the plot with its numbers as an SVG f
     shown,
     size,
     { numbers, limits },
-    message.heading,
+    // T2863: with the note that the file has changed.
+    [message.heading, ...(message.changed === true ? [note.textContent] : [])].join(". "),
     headingNumbers(message.run),
     themeColours(),
   );
@@ -95,8 +96,8 @@ function draw() {
       ? ""
       : data === null
         ? (message.error ?? "This run doesn't match the file as it is now. Run the case again.")
-        : message.stale === true
-          ? "The file has unsaved changes: the run used the saved file."
+        : message.changed === true
+          ? "The file has changed since this run."
           : "";
   note.hidden = note.textContent === "";
   element("toolbar").hidden = data === null;
@@ -125,6 +126,7 @@ function draw() {
     type: "drawn",
     uri: message?.uri,
     case: message?.run?.case,
+    title: heading.textContent,
     view,
     shown,
     surfaces: data?.surfaces.length ?? 0,
@@ -178,6 +180,12 @@ window.addEventListener("message", ({ data: m }) => {
     }
     message = m;
     draw();
+  } else if (m.type === "changed") {
+    // T2863: the file was edited, or is back as it ran.
+    if (message !== null && message.uri === m.uri && (message.changed === true) !== m.changed) {
+      message = { ...message, changed: m.changed };
+      draw();
+    }
   } else if (m.type === "press") {
     // For tests: a button by its group and key ("views/z", "curves/ai").
     buttons.get(m.button)?.click();

@@ -106,7 +106,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 310);
+    assert_eq!(options, 328);
 }
 
 #[test]
@@ -163,9 +163,9 @@ fn xtask_writes_the_page() {
 
 /// T1514: the subcommands with `-q, --quiet` (they read a configuration
 /// and print its files' warnings on stderr).
-const QUIET: [&str; 15] = [
+const QUIET: [&str; 16] = [
     "fmt", "stl", "solve", "derivs", "hinge", "modes", "trim", "shear", "run", "loads", "grid",
-    "response", "locus", "polars", "sweep",
+    "response", "locus", "polars", "stall", "sweep",
 ];
 
 /// T1514: the subcommands without it: `check` reports the warnings as its

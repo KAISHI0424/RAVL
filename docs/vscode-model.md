@@ -88,8 +88,8 @@ file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
 line) and `S` is `null`; otherwise `E` is `null`, the answer also has
 `"files": {"model", "mass", "run"}` (T1740: each key's error when the file
 it names, beside the sweep file, does not read, as the editor's
-diagnostic on that line says; else `null`; T1922: the editor also marks an
-`sp_level` column without `hq_category` and `hq_class` on its line, with
+diagnostic on that line says; else `null`; T1922: the editor also marks a
+level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) without `hq_category` and `hq_class` on its line, with
 `volar sweep`'s message, when the mass file reads, T1923 each
 mode column when no mass file reads, T1924 each column
 `volar sweep` does not know (T1943: every one, not only the first), with its "is none of" message, T1925 each
@@ -129,10 +129,11 @@ the Sweeps view's tooltip shows; empty otherwise), and `S` is:
 |---|---|---|
 | `model`, `mass`, `run`, `csv` | string (`mass`, `run`, `csv` or `null`) | The file names as written |
 | `case`, `max_points` | number or `null` | `[sweep]` `case` and `max_points` |
-| `hq` | object or `null` | T1913: `[output]` `hq_category` and `hq_class` as `{"category", "class"}` (the `sp_level` column's MIL-F-8785C category and class) |
+| `hq` | object or `null` | T1913: `[output]` `hq_category` and `hq_class` as `{"category", "class"}` (the level columns' MIL-F-8785C category and class) |
 | `sensitivity_steps` | array of numbers | T1559: `[output]` `sensitivity_steps`; empty when the file doesn't have it |
 | `sensitivity_tol` | number or `null` | T1559: `[output]` `sensitivity_tol` |
 | `mode_system` | object or `null` | T1603: `[output]` `approximate`, `rate_terms` and `lag` as `{"approximate", "rate_terms", "lag"}`, each `null` when the file doesn't have it; `null` with none of them |
+| `kappa` | number or `null` | T2680: `[output]` `kappa`, the `past_mcr` column's technology factor |
 | `fast` | boolean or `null` | `[sweep]` `fast` |
 | `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
 | `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |
@@ -210,7 +211,7 @@ names the published diagnostic it fixes (`diagnostics`), and a lone
 candidate is `isPreferred`. T1950: a mode column without a mass file
 (none named, no companion) offers `mass = "NAME"` after the `model`
 line for each `.mass` file beside the sweep file (at most 3, by name).
-T1951: `sp_level` without `hq_category`/`hq_class` offers both keys
+T1951: a level column without `hq_category`/`hq_class` offers both keys
 after `[output]` for category A, B or C with class IIL.
 
 # `volar/sweepEdit`: form changes as text edits (T1615)
@@ -244,6 +245,7 @@ again (T1961).
 | `setParameterValues` | `index`, `values` | Replaces `values`/`start`/`stop`/`count`/`step` (the kind may change) |
 | `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
 | `setLevels` (T1913) | `levels` (`[category, class]` or `null`) | Sets `[output]` `hq_category` and `hq_class` together (the parser takes them only together), or removes both; the editor's "Levels for" field sends it |
+| `setModeSystem` (T2597) | `approximate`, `rate_terms` (each a boolean or `null`), `lag` (`"x"`, `"along"` or `null`) | Sets the mode columns' options in `[output]` to exactly these (a missing one is `null`: removed), so `lag` can't stay without the `rate_terms = true` it needs; the editor's "Approximate modes", "Rate terms" and "Wake lag" fields send it |
 | `replaceParameters` (T1801) | `parameters` (`[{path, values}]`, at least one) | Every `[[parameter]]` replaced where the first stood (its comment kept); `[sweep]` gets `sampling = "zip"` and loses `samples` and `seed`. The editor's "Paste parameters" sends it with the clipboard's `[[parameter]]` tables |
 
 `values` is the `values` object of `volar/sweep` (`list`, `count`, `step`
@@ -276,7 +278,8 @@ category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
 `IIL`, `IIC`, `III` or `IV`; the `volar.levels` setting), adds `--levels` to
 `volar modes`, so each mode has its `level` and `requirement` (T1993, the
 MIL-F-8785C requirement it was judged by; the Modes table's row hover and
-its "Levels judged by" list show it, T1994-T1996) and the short period its
+its "Levels judged by" list show it, T1994-T1996, and since T2747 the number a
+roll, spiral or phugoid mode was judged by) and the short period its
 `cap`.
 T1890: `"conditions": true` (default `false`) adds `--conditions` to `volar
 modes`, so each mode has its eigenvalue's `condition` number.

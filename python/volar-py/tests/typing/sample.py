@@ -15,6 +15,9 @@ def main(folder: pathlib.Path) -> None:
     print(model.title, model.n_cases, names, volar.OUTPUTS)
     prepared = model.prepare(1, mach=0.3, xyz_ref=[0.0, 0.0, 0.0], cdref=0.01)
     print(prepared.mach, prepared.xyz_ref, prepared.cdref)
+    curve = prepared.stall(np.radians(np.linspace(0, 16, 17)), polars=folder / "stall.polars")
+    if curve["CLmax"] is not None and curve["onset"] is not None:
+        print(curve["CLmax"]["alpha"] - curve["onset"]["alpha"], curve["stalled"].sum(axis=1), curve["message"][0])
     outputs: dict[str, float] = prepared.evaluate(0.1, 0.0, [0.0, 0.0, 0.0], [1.0], fast=True)
     arrays = prepared.evaluate_arrays(alpha=0.1)
     batch: list[dict[str, float]] = prepared.evaluate_batch([{"alpha": 0.1}], fast=False)
@@ -25,6 +28,17 @@ def main(folder: pathlib.Path) -> None:
     polar_trimmed = prepared.trim(cl=0.5, polars=folder / "test.polars")
     past_the_table: list[int] = [c["strip"] for c in polar_trimmed["clamped"] if c["reynolds"]]
     print(polar_trimmed["state"]["alpha"], past_the_table)
+    with_side = prepared.evaluate(**polar_trimmed["state"], polars=folder / "test.polars")
+    drag: float = with_side["CD"]
+    side_strips = prepared.evaluate_arrays(alpha=0.1, polars="test.polars")
+    kt_modes = volar.modes("test.avl", polars="test.polars", karman_tsien=True, kappa=0.95)
+    print(kt_modes["near_critical_strips"], volar.strip_polars("test.avl", 2.0, karman_tsien=True)["cd"])
+    print(volar.strip_polars("test.avl", 2.0, critical_mach=True, kappa=0.95)["mcr"])
+    kt_trim = prepared.trim(polars="test.polars", karman_tsien=True, kappa=0.95)
+    print(kt_trim["critical_mach_strips"], prepared.evaluate(polars="t.polars", karman_tsien=True)["karman_tsien"])
+    print(drag, with_side["swept"], side_strips["cdv"].sum(), side_strips["clamped"])
+    for state in prepared.evaluate_batch([{"alpha": 0.1}], polars="test.polars"):
+        print(state["CL"], [c["strip"] for c in state["clamped"]])
     rows: int = arrays["le"].shape[0]
     first: float = float(arrays["chord"][0])
     print(outputs["CL"], rows, first, arrays["outputs"]["CL"], batch[0]["CD"])
@@ -40,6 +54,12 @@ def main(folder: pathlib.Path) -> None:
     best = volar.sweep_best(folder / "out.csv", "CD", per="CL")
     top = volar.sweep_best(text=text, column="e", greatest=True)
     print(best["rows"][0]["outputs"]["CD"], top["rows"][0]["parameters"]["CL"], top["per"])
+    reached = volar.sweep_first(folder / "out.csv", "past_mcr", 0, per="CL")
+    crossed = volar.sweep_first(text=text, column="CL", value=0.5)
+    line = volar.sweep_first(folder / "out.csv", "CL", 0.5, between=True)["rows"][0]["between"]
+    met: Optional[float] = line["at"]
+    print(line["parameter"], met, line["before"])
+    print(reached["rows"][0]["row"], crossed["value"], [u["at"] for u in reached["unreached"]])
     strongest = volar.sensitivities(sweep_file, "all", sort="CD", top=5)
     volar.sensitivities(sweep_file, ["Sref"], tol=1e-3, columns=["CL"])
     for dim in strongest["paths"]:
@@ -82,8 +102,13 @@ def main(folder: pathlib.Path) -> None:
     print(slope_a, neutral, body["derivatives"]["CXu"], body["controls"][0]["name"])
     setup = volar.load(folder / "plane.avl").prepare()
     lift_slope: float = setup.derivatives(alpha=0.05, fast=True)["derivatives"]["CLa"]
+    polar_derivs = setup.derivatives(0.05, polars="test.polars", karman_tsien=True, kappa=0.95)
+    print(polar_derivs["swept"], polar_derivs["critical_mach_strips"])
     print(lift_slope, setup.derivatives(0.05, axes="body")["designs"])
     answer = volar.solve(folder / "plane.avl", 1, elements=True)
+    vortex = volar.solve(folder / "plane.avl", 1, elements="gamma,force")
+    tip = vortex["surfaces"][0]["strips"][0]
+    print(sum(tip["gamma"]), tip["force"][0][2])
     lift: float = answer["totals"]["CL"]
     strip = answer["surfaces"][0]["strips"][0]
     print(lift, strip["cl"], strip["dcp"][0], answer["trim"][-1]["largest_residual"])
@@ -128,6 +153,10 @@ def main(folder: pathlib.Path) -> None:
     side = folder / "test.polars"
     polar_solved = volar.solve(folder / "test.avl", polars=side)
     strips_re: Optional[list[float]] = polar_solved["re_range"]
+    kt = volar.solve(folder / "test.avl", mach=0.7, polars=side, karman_tsien=True, kappa=0.95)
+    print(kt["karman_tsien"], kt["critical_mach_strips"], volar.solve_table("a.avl", polars=side, karman_tsien=True))
+    kt_loads = volar.loads(folder / "test.avl", polars=side, karman_tsien=True)
+    print(kt_loads["near_critical_strips"], volar.shear("a.avl", polars=side, karman_tsien=True)["karman_tsien"])
     polar_slopes = volar.derivatives(folder / "test.avl", None, axes="body", polars=side)
     polar_hinges = volar.hinge_moments(folder / "test.avl", 1, polars=side)
     polar_curves = volar.shear(folder / "test.avl", [1], polars=side)
@@ -140,6 +169,8 @@ def main(folder: pathlib.Path) -> None:
     second: float = float(strips["cd"][strips["strip"] == 2][0])
     print(second, volar.strip_polars(folder / "test.avl", 2)["table_cm"].shape)
     at_speeds = [volar.modes(folder / "bd.avl", velocity=v, cm_zero="elevator", roll_zero=["aileron"]) for v in (30, 40.0)]
+    volar.modes("bd.avl", None, rate_terms=True, lag="along", approximate=True)
+    volar.modes("bd.avl", rate_terms=True, lag_pairs=[("Wing", "Horizontal tail")])
     print(at_speeds[0]["state"], volar.modes("bd.avl", None, polars=side, cl=0.5)[0]["swept"])
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])

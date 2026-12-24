@@ -85,10 +85,8 @@ pub(crate) fn load_with_run(
     };
     let run_name = run_path.display().to_string();
     let RunFile::Read { tables, .. } = &run else {
-        return Err(fail(format!(
-            "{run_name}: can't be read; the eigenvalues need its run cases (mass, \
-             inertia, velocity)"
-        )));
+        let need = volar_cli::modes_json::run_need(command);
+        return Err(fail(format!("{run_name}: can't be read; {need}")));
     };
     if tables.nrun == 0 {
         return Err(fail(format!("{run_name} holds no run cases")));
@@ -617,10 +615,32 @@ fn locus_csv(runs: &[(usize, Vec<Eigenvalue>)]) -> String {
     s
 }
 
+/// T2746: the number a roll, spiral or phugoid mode's MIL-F-8785C level is
+/// judged by: the time constant of a decaying roll mode, a spiral's time to
+/// double, a phugoid's damping ratio and, growing, its time to double.
+fn judged_number(info: &volar_dyn::names::ModeInfo) -> String {
+    use volar_dyn::ModeName as M;
+    let double = info
+        .time_to_double
+        .map(|t| format!("time to double {t:.4e} s"));
+    match info.name {
+        M::Roll => info.time_to_half.map_or_else(
+            || "no time constant (it does not decay)".into(),
+            |t| format!("time constant {:.4e} s", t / std::f64::consts::LN_2),
+        ),
+        M::Spiral => double.unwrap_or_else(|| "no time to double (it does not grow)".into()),
+        _ => {
+            let zeta = format!("damping ratio {:.4e}", info.damping_ratio);
+            double.map_or_else(|| zeta.clone(), |d| format!("{zeta}, {d}"))
+        }
+    }
+}
+
 /// The level text `--table --levels` adds under a case's table (T1613):
 /// the category and class, then one line per named mode (a conjugate pair
 /// once, in the table's order) with its level, the short period's also
-/// with its CAP, n/alpha and pair level.
+/// with its CAP, n/alpha and pair level, the Dutch roll's with its
+/// `|phi/beta|` and the limits it raised (T2732).
 fn levels_text(
     modes: &[Mode],
     infos: &[volar_dyn::names::ModeInfo],
@@ -644,17 +664,57 @@ fn levels_text(
         // T1990: the requirement the level was judged by, at the end.
         let req = volar_dyn::hq::requirement(info.name);
         if info.name == volar_dyn::ModeName::ShortPeriod {
-            let (cap, pair) = hq.short_period(info);
+            let (cap, pair) = hq.short_period(infos);
             out.push_str(&format!(
-                "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {} (level by {req})\n",
+                "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {}{} (level by {req})\n",
                 hq.n_alpha,
-                level_words(pair)
+                level_words(pair),
+                overdamped_note(infos)
+            ));
+        } else if let Some(ratio) = info.roll_sideslip {
+            // T2732: the footnote's ratio, and what it raised.
+            let w = info.natural_frequency;
+            let rise = volar_dyn::hq::dutch_roll_product_rise(w, ratio);
+            let product = volar_dyn::hq::omega2_phi_beta(w, ratio);
+            // T2743: the product on every line, also where it raises nothing.
+            let raised = if rise[0] > 0.0 {
+                format!(
+                    "over 20 raises the damping times frequency limits of Levels 1, 2 and 3 by {:.4e}, {:.4e} and {:.4e} rad/s",
+                    rise[0], rise[1], rise[2]
+                )
+            } else {
+                "up to 20 raises no limit".to_string()
+            };
+            out.push_str(&format!(
+                "   {name:<14}  level {level}; |phi/beta| {ratio:.4e}, omega^2 |phi/beta| {product:.4e} (rad/s)^2 {raised} (level by {req})\n"
             ));
         } else {
-            out.push_str(&format!("   {name:<14}  level {level} (by {req})\n"));
+            let judged = judged_number(info);
+            out.push_str(&format!(
+                "   {name:<14}  level {level}; {judged} (level by {req})\n"
+            ));
         }
     }
     out
+}
+
+/// T2756: what the short period's line adds after the pair level when the
+/// short period of `infos` is two real roots: that they are judged as one
+/// motion and its frequency and damping ratio, or that one of them grows.
+/// Empty for an oscillation.
+fn overdamped_note(infos: &[volar_dyn::names::ModeInfo]) -> String {
+    let real = |i: &&volar_dyn::names::ModeInfo| {
+        i.name == volar_dyn::ModeName::ShortPeriod && i.period.is_none()
+    };
+    if infos.iter().filter(real).count() != 2 {
+        return String::new();
+    }
+    match volar_dyn::hq::short_period_pair(infos) {
+        Some((w, zeta)) if !w.is_nan() => format!(
+            ", its two real roots judged as one motion: frequency {w:.4e} rad/s, damping ratio {zeta:.4e}"
+        ),
+        _ => ", one of its two real roots grows (past the maneuver point): no frequency".into(),
+    }
 }
 
 /// T2236: a level and its meaning, `2 (acceptable)` or `worse (worse than
@@ -776,4 +836,54 @@ pub fn animate(
     }
     let _ = std::io::stdout().lock().write_all(listing.as_bytes());
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod judged_tests {
+    use super::judged_number;
+    use volar_dyn::ModeName as M;
+    use volar_dyn::names::ModeInfo;
+
+    /// T2746: the cases no sample has: a growing roll mode and phugoid.
+    #[test]
+    fn numbers_a_level_is_judged_by() {
+        let info = |name, zeta, half, double| ModeInfo {
+            name,
+            natural_frequency: 0.5,
+            damping_ratio: zeta,
+            period: None,
+            time_to_half: half,
+            time_to_double: double,
+            roll_sideslip: None,
+        };
+        let ln2 = std::f64::consts::LN_2;
+        for (i, want) in [
+            (
+                info(M::Roll, 1.0, Some(ln2 * 0.25), None),
+                "time constant 2.5000e-1 s",
+            ),
+            (
+                info(M::Roll, -1.0, None, Some(3.0)),
+                "no time constant (it does not decay)",
+            ),
+            (
+                info(M::Spiral, -1.0, None, Some(12.0)),
+                "time to double 1.2000e1 s",
+            ),
+            (
+                info(M::Spiral, 1.0, Some(9.0), None),
+                "no time to double (it does not grow)",
+            ),
+            (
+                info(M::Phugoid, 0.04, Some(9.0), None),
+                "damping ratio 4.0000e-2",
+            ),
+            (
+                info(M::Phugoid, -0.02, None, Some(55.0)),
+                "damping ratio -2.0000e-2, time to double 5.5000e1 s",
+            ),
+        ] {
+            assert_eq!(judged_number(&i), want);
+        }
+    }
 }

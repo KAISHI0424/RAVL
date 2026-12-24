@@ -123,7 +123,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 103);
+    assert_eq!(list.len(), 107);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -145,6 +145,8 @@ fn every_recipe_runs() {
         "section.polars",
         "root.csv",
         "tip.csv",
+        "stall.polars",
+        "stall.csv",
         "plane-switches.keys",
         "plane-switches-la.keys",
     ] {
@@ -221,6 +223,19 @@ fn every_recipe_runs() {
         .replace("\r\n", "\n");
     assert!(page.contains(&format!("```toml\n{sweep}```\n")));
     std::fs::write(dir.join("wing-span.toml"), sweep).unwrap();
+    // T2688: the straight wing, its run case and the sweep of its tip.
+    for (f, kind) in [
+        ("swept-wing.avl", "text"),
+        ("swept-wing.run", "text"),
+        ("sweep-angle.toml", "toml"),
+    ] {
+        let text = std::fs::read_to_string(workspace_root().join("tests/data/recipes").join(f))
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert!(page.contains(&format!("```{kind}\n{text}```\n")), "{f}");
+        std::fs::write(dir.join(f), text).unwrap();
+    }
+    swept_wing(&dir, "swept-wing-28", 2.8);
     // The side files and keystrokes shown on the page are the ones used.
     // (Not test.polars: a side file beside test.avl would join its
     // `volar check` report, T1132.)
@@ -311,6 +326,7 @@ fn every_recipe_runs() {
     flap_polars(&page, &dir);
     drag_dimensions(&page, &dir);
     strongest_dimension(&page, &dir);
+    least_sweep_angle(&page, &dir);
     beam_loads(&dir);
     // T1215: the twist changes the strips' polars of the same sweep.
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
@@ -806,4 +822,106 @@ fn strongest_dimension(page: &str, dir: &Path) {
     assert_eq!(format!("{:.0}", 100.0 * ten), "87");
     let central = (cd[2] - cd[0]) / 0.02;
     assert!((central / slope - 1.0).abs() < 3e-4, "{central} {slope}");
+}
+
+/// T2688: writes swept-wing.avl with its tip leading edge at `xle`, and its
+/// run file, as NAME.avl and NAME.run.
+fn swept_wing(dir: &Path, name: &str, xle: f64) {
+    let avl = std::fs::read_to_string(dir.join("swept-wing.avl")).unwrap();
+    let tip = "SECTION\n0 5 0 1 0\n";
+    assert_eq!(avl.matches(tip).count(), 1);
+    std::fs::write(
+        dir.join(format!("{name}.avl")),
+        avl.replace(tip, &format!("SECTION\n{xle} 5 0 1 0\n")),
+    )
+    .unwrap();
+    std::fs::copy(dir.join("swept-wing.run"), dir.join(format!("{name}.run"))).unwrap();
+}
+
+/// T2688: the least sweep angle the page names is the first row of the sweep
+/// with no strip past, for good; `volar solve --critical-mach` on the edited
+/// wing agrees on both sides of it, and says which strips are last.
+fn least_sweep_angle(page: &str, dir: &Path) {
+    let csv = std::fs::read_to_string(dir.join("sweep-angle.csv")).unwrap();
+    let t = volar_aero::sweep::read_sweep_file_csv(&csv).unwrap();
+    assert_eq!(t.rows.len(), 71);
+    let column = |name: &str| -> Vec<f64> {
+        let k = t.outputs.iter().position(|o| o == name).unwrap();
+        t.rows
+            .iter()
+            .map(|r| r.result.as_ref().unwrap()[k])
+            .collect()
+    };
+    let (cl, cdff, past) = (column("CL"), column("CDff"), column("past_mcr"));
+    assert!(cl.iter().all(|c| (c - 0.5).abs() < 1e-12), "{cl:?}");
+    // The count never rises again as the wing sweeps.
+    assert!(past.windows(2).all(|p| p[1] <= p[0]), "{past:?}");
+    let degrees = |k: usize| (t.rows[k].values[0] / 5.0).atan().to_degrees();
+    let first = past.iter().position(|p| *p == 0.0).unwrap();
+    let mut table = String::new();
+    for xle in [0.0, 1.5, 2.0, 2.5, 2.75, 2.8, 2.85, 3.5] {
+        let k = t
+            .rows
+            .iter()
+            .position(|r| (r.values[0] - xle).abs() < 1e-9)
+            .unwrap();
+        table += &format!(
+            "| {xle:.2} | {:.1} | {} | {:.5} |\n",
+            degrees(k),
+            past[k],
+            cdff[k]
+        );
+    }
+    assert!(page.contains(&format!("{table}\n")), "{table}");
+    assert!((t.rows[first].values[0] - 2.85).abs() < 1e-9);
+    // `--first past_mcr=0` prints that row's line.
+    let out = run(
+        dir,
+        "volar sweep --summary sweep-angle.csv --first past_mcr=0",
+    );
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!("{}\n{}\n", lines[0], lines[first + 1])
+    );
+    assert!(page.contains(&format!("about {:.1} degrees", degrees(first))));
+    assert_eq!(
+        format!("{:.0}", 100.0 * (cdff[first] / cdff[0] - 1.0)),
+        "10"
+    );
+
+    // The strips past, by surface and number, from the program's listing.
+    let listed = |name: &str, kappa: &str| -> Vec<(usize, usize)> {
+        let line = format!("volar solve {name}.avl --critical-mach --kappa {kappa}");
+        let out = run(dir, &line);
+        assert_eq!(out.status.code(), Some(0), "{line}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        let text = &text[text.find("Critical Mach number of each strip").unwrap()..];
+        let mut surface = 0;
+        let mut strips = Vec::new();
+        for l in text.lines() {
+            let words: Vec<&str> = l.split_whitespace().collect();
+            if words.first() == Some(&"Surface") {
+                surface = words[2].parse().unwrap();
+            } else if words.last() == Some(&"past") {
+                assert!(!l.contains("strips"), "{l}");
+                strips.push((surface, words[0].parse().unwrap()));
+            }
+        }
+        strips
+    };
+    swept_wing(dir, "swept-wing-285", 2.85);
+    assert_eq!(
+        listed("swept-wing-28", "0.95"),
+        [(1, 10), (1, 11), (2, 30), (2, 31)]
+    );
+    assert_eq!(listed("swept-wing-285", "0.95"), []);
+    assert_eq!(listed("swept-wing-285", "0.87").len(), 40);
+    // The first strips to clear are the tips (the last strip of each half).
+    swept_wing(dir, "swept-wing-150", 1.5);
+    let past = listed("swept-wing-150", "0.95");
+    let clear: Vec<usize> = (1..=40)
+        .filter(|k| past.iter().all(|(_, strip)| strip != k))
+        .collect();
+    assert_eq!(clear, [20, 40]);
 }

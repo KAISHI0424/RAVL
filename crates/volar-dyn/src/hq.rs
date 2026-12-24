@@ -150,6 +150,37 @@ pub fn short_period_pair_level(
     short_period_level(zeta, cat).max(short_period_frequency_level(omega_sp, n_alpha, cat, class))
 }
 
+/// The natural frequency (rad/s) and damping ratio of a run case's short
+/// period (T2754), from its named modes ([`crate::names::mode_infos`]):
+/// what [`control_anticipation`] and [`short_period_pair_level`] take.
+/// `None` without a short period.
+///
+/// An oscillating pair's are the mode's own. An overdamped short period is
+/// two real roots `a` and `b`, which are one second-order motion
+/// `(s - a)(s - b) = s^2 + 2 zeta omega s + omega^2`: `omega = sqrt(a b)`
+/// and `zeta = -(a + b) / (2 omega)`, over 1. (Either root's own `|a|`
+/// would make the frequency jump where the pair meets the real axis.)
+/// When one of the two grows, `a b < 0` has no such frequency: both are
+/// `NaN`, which is below Level 3.
+#[must_use]
+pub fn short_period_pair(infos: &[ModeInfo]) -> Option<(f64, f64)> {
+    let named = || infos.iter().filter(|i| i.name == ModeName::ShortPeriod);
+    let own = |i: &ModeInfo| (i.natural_frequency, i.damping_ratio);
+    if let Some(i) = named().find(|i| i.period.is_some()) {
+        return Some(own(i));
+    }
+    let mut real = named();
+    let first = real.next()?;
+    let Some(second) = real.next() else {
+        return Some(own(first));
+    };
+    // A real mode's damping ratio is 1 or -1: the root's sign.
+    let root = |i: &ModeInfo| -i.damping_ratio * i.natural_frequency;
+    let (a, b) = (root(first), root(second));
+    let omega = (a * b).sqrt();
+    Some((omega, -(a + b) / (2.0 * omega)))
+}
+
 /// Phugoid (3.2.1.2, p. 12): damping ratio at least 0.04 for Level 1 and
 /// 0 for Level 2; Level 3 allows an unstable phugoid whose time to double
 /// is at least 55 s.
@@ -170,10 +201,46 @@ pub fn phugoid_level(zeta: f64, time_to_double: Option<f64>) -> Level {
 /// 0.4; Level 3: 0, 0, 0.4. Footnote: a damping ratio of 0.7 is the most
 /// required of Class III (it passes the damping test whatever the
 /// product). Not applied: the 0.4 damping ratio of Category A's CO and GA
-/// phases for Class IV (VOLAR's categories have no phases) and the larger
-/// product needed when `omega^2 |phi/beta|` passes 20 (T1612).
+/// phases for Class IV (VOLAR's categories have no phases). The larger
+/// product needed when `omega^2 |phi/beta|` passes 20 is
+/// [`dutch_roll_ratio_level`]'s, which this is for a ratio of 0.
 #[must_use]
 pub fn dutch_roll_level(zeta: f64, wn: f64, cat: Category, class: AircraftClass) -> Level {
+    dutch_roll_ratio_level(zeta, wn, 0.0, cat, class)
+}
+
+/// `omega^2 |phi/beta|` ((rad/s)^2; T2741) at frequency `wn` (rad/s) and
+/// roll-to-sideslip ratio `phi_beta`: what over 20 raises the Dutch roll's
+/// limits ([`dutch_roll_product_rise`]).
+#[must_use]
+pub fn omega2_phi_beta(wn: f64, phi_beta: f64) -> f64 {
+    wn * wn * phi_beta
+}
+
+/// How much Table VI's last footnote (p. 22; T1612) raises the least damping
+/// times frequency (rad/s) of Levels 1, 2 and 3 at frequency `wn` (rad/s) and
+/// roll-to-sideslip ratio `phi_beta`: 0.014, 0.009 and 0.004 times what
+/// [`omega2_phi_beta`] is over 20 (rad/s)^2, zeros up to 20.
+#[must_use]
+pub fn dutch_roll_product_rise(wn: f64, phi_beta: f64) -> [f64; 3] {
+    let over = (omega2_phi_beta(wn, phi_beta) - 20.0).max(0.0);
+    [0.014 * over, 0.009 * over, 0.004 * over]
+}
+
+/// [`dutch_roll_level`] with Table VI's last footnote (T1612): the least
+/// damping times frequency is the table's plus
+/// [`dutch_roll_product_rise`]. `phi_beta` is the Dutch roll's roll-to-sideslip ratio
+/// ([`crate::names::roll_sideslip_ratio`]). (The retyped copy lost the
+/// parentheses about `omega^2 |phi/beta| - 20`; without them the limit
+/// would jump at 20.)
+#[must_use]
+pub fn dutch_roll_ratio_level(
+    zeta: f64,
+    wn: f64,
+    phi_beta: f64,
+    cat: Category,
+    class: AircraftClass,
+) -> Level {
     use AircraftClass as K;
     let w1 = match (cat, class) {
         (Category::A, K::I | K::IV) | (Category::C, K::I | K::IIC | K::IV) => 1.0,
@@ -185,11 +252,12 @@ pub fn dutch_roll_level(zeta: f64, wn: f64, cat: Category, class: AircraftClass)
         (Category::B | Category::C, _) => (0.08, 0.15),
     };
     let capped = class == K::III && zeta >= 0.7;
+    let rise = dutch_roll_product_rise(wn, phi_beta);
     let meets = |z: f64, zw: f64, w: f64| wn >= w && ((zeta >= z && zeta * wn >= zw) || capped);
     first([
-        meets(z1, zw1, w1),
-        meets(0.02, 0.05, 0.4),
-        meets(0.0, f64::NEG_INFINITY, 0.4),
+        meets(z1, zw1 + rise[0], w1),
+        meets(0.02, 0.05 + rise[1], 0.4),
+        meets(0.0, rise[2], 0.4),
     ])
 }
 
@@ -250,7 +318,16 @@ pub fn mode_level(info: &ModeInfo, cat: Category, class: AircraftClass) -> Level
         ModeName::ShortPeriod => short_period_level(info.damping_ratio, cat),
         ModeName::Phugoid => phugoid_level(info.damping_ratio, info.time_to_double),
         ModeName::DutchRoll => {
-            dutch_roll_level(info.damping_ratio, info.natural_frequency, cat, class)
+            // Without the ratio (an info read from an older JSON), the
+            // table's own limits.
+            let ratio = info.roll_sideslip.unwrap_or(0.0);
+            dutch_roll_ratio_level(
+                info.damping_ratio,
+                info.natural_frequency,
+                ratio,
+                cat,
+                class,
+            )
         }
         ModeName::Roll => roll_level(
             info.time_to_half.map(|t| t / std::f64::consts::LN_2),

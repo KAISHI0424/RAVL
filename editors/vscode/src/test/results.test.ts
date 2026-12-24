@@ -644,6 +644,22 @@ suite("results panel", () => {
     assert.strictEqual(clip[0], "x/c\tWing strip 1\tx/c\tH-stab strip 3");
     assert.strictEqual(clip.length, 10);
     assert.ok(clip[8].endsWith("\t\t"), clip[8]);
+    // T1736: Save SVG writes the chart, in the theme's colours.
+    const svgFile = vscode.Uri.file(path.join(os.tmpdir(), `volar-chart-${process.pid}.svg`));
+    const savedChart = next("exported");
+    assert.strictEqual(results.saveChart(svgFile), true);
+    assert.deepStrictEqual(await savedChart, { type: "exported", path: svgFile.fsPath });
+    const svg = fs.readFileSync(svgFile.fsPath, "utf8");
+    fs.rmSync(svgFile.fsPath);
+    assert.ok(svg.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" '), svg);
+    assert.ok(svg.endsWith("</svg>\n"), svg);
+    assert.strictEqual(svg.match(/<circle /g)?.length, 8 + 6, svg);
+    assert.ok(svg.includes(">H-stab strip 3</text>") && !svg.includes("var("), svg);
+    // T2740: Copy SVG puts the same text on the clipboard.
+    const copiedSvg = next("chart-svg-copied");
+    results.press("chart-copy-svg");
+    assert.deepStrictEqual(await copiedSvg, { type: "chart-svg-copied", characters: svg.length });
+    assert.strictEqual(await vscode.env.clipboard.readText(), svg);
     charted = next("chart");
     results.key("Escape");
     assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [] });

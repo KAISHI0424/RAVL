@@ -131,11 +131,22 @@ pub enum Change {
         index: usize,
     },
     /// T1913: set `[output]`'s `hq_category` and `hq_class` together (the
-    /// `sp_level` column's MIL-F-8785C category and class, which the parser
+    /// level columns' MIL-F-8785C category and class, which the parser
     /// takes only together), or remove both when `levels` is null.
     SetLevels {
         /// `[category, class]` such as `["A", "IIL"]`, or null.
         levels: Option<[String; 2]>,
+    },
+    /// T2597: set `[output]`'s mode-column options (T1603) to exactly these:
+    /// each given key is written, each null (or missing) one removed, so
+    /// `lag` never stays behind without the `rate_terms = true` it needs.
+    SetModeSystem {
+        /// Etkin's approximate expressions, or null.
+        approximate: Option<bool>,
+        /// The alpha-dot and beta-dot terms, or null.
+        rate_terms: Option<bool>,
+        /// How those take the wake lag (`x` or `along`), or null.
+        lag: Option<String>,
     },
     /// Change derived value `index`'s `path` and `expr` (when given).
     SetDerived {
@@ -175,17 +186,7 @@ pub fn apply(text: &str, change: &Change) -> Result<String, String> {
                 let t = doc[table.as_str()]
                     .as_table_mut()
                     .ok_or_else(|| format!("`{table}` is not a table"))?;
-                match t.get_mut(key).and_then(Item::as_value_mut) {
-                    // Keep the key's own spacing and comment.
-                    Some(old) => {
-                        let decor = old.decor().clone();
-                        *old = v;
-                        *old.decor_mut() = decor;
-                    }
-                    None => {
-                        t.insert(key, Item::Value(v));
-                    }
-                }
+                set_in(t, key, v);
             }
             if table == "output" && key == "sensitivities" {
                 follow_paths(&mut doc, text, value);
@@ -209,6 +210,33 @@ pub fn apply(text: &str, change: &Change) -> Result<String, String> {
                 set_string(t, "hq_class", class);
             }
         },
+        Change::SetModeSystem {
+            approximate,
+            rate_terms,
+            lag,
+        } => {
+            let new: [(&str, Option<toml_edit::Value>); 3] = [
+                ("approximate", approximate.map(Into::into)),
+                ("rate_terms", rate_terms.map(Into::into)),
+                ("lag", lag.as_deref().map(Into::into)),
+            ];
+            if doc.get("output").is_none() && new.iter().any(|(_, v)| v.is_some()) {
+                doc.insert("output", Item::Table(Table::new()));
+            }
+            if let Some(output) = doc.get_mut("output") {
+                let t = output
+                    .as_table_mut()
+                    .ok_or_else(|| "`output` is not a table".to_string())?;
+                for (key, v) in new {
+                    match v {
+                        Some(v) => set_in(t, key, v),
+                        None => {
+                            t.remove(key);
+                        }
+                    }
+                }
+            }
+        }
         Change::AddParameter { path, values } => {
             add_table(&mut doc, "parameter", |t| {
                 t.insert("path", toml_edit::value(path.as_str()));
@@ -421,14 +449,19 @@ fn set_values(t: &mut Table, values: &ValuesForm) {
 }
 
 fn set_string(t: &mut Table, key: &str, s: &str) {
+    set_in(t, key, s.into());
+}
+
+/// Set `key` of `t`, keeping its own spacing and comment when it is there.
+fn set_in(t: &mut Table, key: &str, v: toml_edit::Value) {
     match t.get_mut(key).and_then(Item::as_value_mut) {
         Some(old) => {
             let decor = old.decor().clone();
-            *old = s.into();
+            *old = v;
             *old.decor_mut() = decor;
         }
         None => {
-            t.insert(key, toml_edit::value(s));
+            t.insert(key, Item::Value(v));
         }
     }
 }

@@ -43,6 +43,8 @@ interface Scene {
   KEYS_HELP: string;
   ZOOM_LIMIT: number;
   clampedDistance(d: number, framed: number): number;
+  PAN_LIMIT: number;
+  clampedTarget(target: unknown[], bounds: { min: number[]; max: number[] } | null): number[];
 }
 interface Surface {
   name: string;
@@ -477,4 +479,44 @@ test("the camera distance stays within 1000 times the framed distance", async ()
     d = s.clampedDistance(d * 0.8, 16);
   }
   assert.strictEqual(d, 0.016);
+});
+
+test("the camera's target stays within ten radii of the model (T1715)", async () => {
+  const s = await scene();
+  assert.strictEqual(s.PAN_LIMIT, 10);
+  // The box's diagonal is 2, 4, 4: radius 3, so 30 more at every face.
+  const bounds = { min: [1, -2, 0], max: [3, 2, 4] };
+  for (const inside of [
+    [2, 0, 2],
+    [-29, -32, -30],
+    [33, 32, 34],
+    [33, 0, -30],
+    [0.1 + 0.2, 1e-300, 7],
+  ]) {
+    assert.deepStrictEqual(s.clampedTarget(inside, bounds), inside);
+  }
+  for (const [k, lo, hi] of [
+    [0, -29, 33],
+    [1, -32, 32],
+    [2, -30, 34],
+  ]) {
+    for (const [value, want] of [
+      [lo - 0.001, lo],
+      [-1e30, lo],
+      [hi + 0.001, hi],
+      [1e30, hi],
+    ]) {
+      const target = [2, 0, 2];
+      target[k] = value;
+      const kept = [2, 0, 2];
+      kept[k] = want;
+      assert.deepStrictEqual(s.clampedTarget(target, bounds), kept, `${k}: ${value}`);
+    }
+  }
+  // A coordinate that isn't a number goes to the box's middle, alone.
+  assert.deepStrictEqual(s.clampedTarget([NaN, 1, Infinity], bounds), [2, 1, 2]);
+  assert.deepStrictEqual(s.clampedTarget([undefined, null, 1], bounds), [2, 0, 1]);
+  // Without bounds the framed box is the unit box at the origin.
+  const far = 1 + 10 * Math.sqrt(3);
+  assert.deepStrictEqual(s.clampedTarget([100, -100, 0.5], null), [far, -far, 0.5]);
 });

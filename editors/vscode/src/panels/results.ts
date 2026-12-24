@@ -81,6 +81,8 @@ export type ResultsReport =
   | { readonly type: "recent"; readonly items: readonly string[]; readonly pinned: readonly string[] }
   /** T1701: the chart's data was copied: how many strips and rows. */
   | { readonly type: "chart-copied"; readonly lines: number; readonly rows: number }
+  /** T2740: the chart was copied as SVG text this long. */
+  | { readonly type: "chart-svg-copied"; readonly characters: number }
   /** T1641: the report was copied (false without tables). */
   | { readonly type: "reported"; readonly copied: boolean }
   /** T1637: after Open all or Fold all under the table titled `title`: how many tables are folded. */
@@ -343,6 +345,7 @@ export class ResultsPanel implements vscode.Disposable {
         order?: unknown[];
         orders?: Record<string, unknown> | null;
         flip?: boolean;
+        svg?: string;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -436,6 +439,17 @@ export class ResultsPanel implements vscode.Disposable {
           void vscode.env.clipboard
             .writeText(String(m.text ?? ""))
             .then(() => this.reports.fire({ type: "chart-copied", lines, rows }));
+        } else if (m.type === "copy-chart-svg") {
+          const svg = String(m.svg ?? "");
+          void vscode.env.clipboard
+            .writeText(svg)
+            .then(() => this.reports.fire({ type: "chart-svg-copied", characters: svg.length }));
+        } else if (m.type === "save-chart") {
+          const target = this.chartTarget;
+          this.chartTarget = undefined;
+          void this.writeChart(String(m.svg ?? ""), target).then((uri) =>
+            this.reports.fire({ type: "exported", path: uri?.fsPath }),
+          );
         } else if (m.type === "difference-mode") {
           // T1684: the switch redraws the comparison and keeps the choice.
           const mode: DifferenceMode = m.mode === "relative" ? "relative" : "absolute";
@@ -743,6 +757,39 @@ export class ResultsPanel implements vscode.Disposable {
     return uri;
   }
 
+  /** T1736, for tests: where the next Save SVG writes, without asking. */
+  private chartTarget: vscode.Uri | undefined;
+
+  /** T1736, for tests: press the chart's Save SVG button, with `target` for the file (its "exported" report follows). */
+  saveChart(target: vscode.Uri): boolean {
+    this.chartTarget = target;
+    return this.press("chart-save");
+  }
+
+  /**
+   * T1736: write the Delta Cp chart `svg` to `target`, or to a file the
+   * user picks (offered beside the .avl file as NAME-case-N.delta-cp.svg);
+   * the file written, if any.
+   */
+  private async writeChart(svg: string, target: vscode.Uri | undefined): Promise<vscode.Uri | undefined> {
+    const last = this.last;
+    if (last === undefined || svg === "") {
+      return undefined;
+    }
+    const avl = vscode.Uri.parse(last.uri);
+    const uri =
+      target ??
+      (await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, "delta-cp.svg")),
+        filters: { SVG: ["svg"] },
+        title: "Save the Delta Cp chart as SVG",
+      }));
+    if (uri !== undefined) {
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(svg, "utf8"));
+    }
+    return uri;
+  }
+
   /** T1832: write `text` to `target`, or to a JSON file the user picks (offered as `offered`). */
   private async writeJson(target: vscode.Uri | undefined, offered: vscode.Uri, text: string) {
     const uri =
@@ -807,6 +854,8 @@ export class ResultsPanel implements vscode.Disposable {
       | "link"
       | "chart-copy"
       | "chart-flip"
+      | "chart-save"
+      | "chart-copy-svg"
       | "diff-mode"
       | "back"
       | "sort"
@@ -897,6 +946,8 @@ export class ResultsPanel implements vscode.Disposable {
   h2.fold > span::before { content: "▸ "; }
   h2.fold.open > span::before { content: "▾ "; }
   table.fold { margin-left: 16px; }
+  tr.range td.cases { cursor: pointer; }
+  tr.range td { color: var(--vscode-descriptionForeground); border-top: 1px solid var(--vscode-panel-border); }
   p.caption { color: var(--vscode-descriptionForeground); margin: 4px 0 0; white-space: pre-line; }
   details.noted-list { color: var(--vscode-descriptionForeground); margin: 4px 0 0; }
   details.noted-list ul { margin: 2px 0 0; padding-left: 18px; }

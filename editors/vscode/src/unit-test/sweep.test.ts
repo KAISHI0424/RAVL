@@ -128,6 +128,10 @@ test("full.json: every field, in order, with its value", async () => {
       ["output.sensitivity_steps", "2.5e-7"],
       ["output.sensitivity_tol", "0.00001"],
       ["output.hq", "A,IIL"],
+      ["output.approximate", "false"],
+      ["output.rate_terms", "true"],
+      ["output.lag", "along"],
+      ["output.kappa", "0.95"],
       ["output.csv", "out.csv"],
       ["sweep.max_points", "100"],
       ["sweep.fast", "true"],
@@ -674,7 +678,7 @@ test("T1753: the names fields complete the name after the last comma", async () 
   const f = await form();
   const full = answer("full");
   const columns = f.namesFor(full, "output.columns");
-  assert.strictEqual(columns.length, 48); // 16 outputs, 4 moments as AVL prints them (T2595), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905)
+  assert.strictEqual(columns.length, 55); // 16 outputs, 4 moments as AVL prints them (T2595), past_mcr (T2680), 25 mode columns (T1888 added MODE.cond), n_alpha and cap (T1283), sp_level (T1905), the Dutch roll's three (T2733, T2741), three more levels (T2750)
   assert.deepStrictEqual(columns.slice(0, 3), ["CL", "CD", "CY"]);
   assert.deepStrictEqual(f.listCompletions("CL, C", columns), [
     "CL, CD",
@@ -1196,6 +1200,11 @@ test("T1984: the summary shows sp_level values with their meaning, Copy the numb
     "2",
     "3 (controllable)",
   ]);
+  // T2733: the Dutch roll's level reads the same way.
+  for (const name of ["dutch_roll_level", "phugoid_level", "roll_level", "spiral_level"]) {
+    const cells = f.summaryCells({ ...t, rows: [[name, "1", "2", "4", "5", ""]] });
+    assert.deepStrictEqual(cells, [[name, "1 (satisfactory)", "2", "4 (worse than Level 3)", "5", ""]]);
+  }
   // Copy (previewText of summaryOf) keeps the numbers.
   assert.ok(f.previewText(t).includes("sp_level\t1\t2\t4\t5"));
 });
@@ -1276,6 +1285,12 @@ test("T1913: the Levels for field", async () => {
     none?.note,
     'mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")',
   );
+  // T2733: the Dutch roll's column alone needs them too.
+  const roll = [{ name: "dutch_roll.phi_beta" }, { name: "dutch_roll_level" }];
+  assert.strictEqual(
+    field({ ...full, sweep: { ...full.sweep, columns: roll, hq: null } })?.note,
+    'mode column `dutch_roll_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")',
+  );
   // Without sp_level, no levels is fine.
   assert.strictEqual(field({ ...full, sweep: { ...full.sweep, hq: null } })?.note, undefined);
 });
@@ -1335,8 +1350,8 @@ const HINT_T1979 =
   "where volar sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one";
 
 const HINT_T1983 =
-  "MIL-F-8785C category and class for the sp_level column, such as A,IIL; " +
-  "the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3";
+  "MIL-F-8785C category and class for the level columns (sp_level, dutch_roll_level, phugoid_level, " +
+  "roll_level, spiral_level), such as A,IIL; they hold the mode's level 1, 2 or 3, and 4 for worse than Level 3";
 
 test("T1757: the explained fields carry their hints", async () => {
   const f = await form();
@@ -1382,6 +1397,20 @@ test("T1757: the explained fields carry their hints", async () => {
       "halve the steps until every error bound is within this fraction of its output, such as 1e-5; adds an error(PATH) column per path; empty: one step, no bounds",
     ],
     ["output.hq", HINT_T1983],
+    // T2597: the mode columns' options.
+    [
+      "output.approximate",
+      "the mode columns by Etkin's approximate expressions, as volar modes --approximate (default no)",
+    ],
+    [
+      "output.rate_terms",
+      "the alpha-dot and beta-dot terms in the mode columns' system, as volar modes --rate-terms (default no)",
+    ],
+    ["output.lag", "how the rate terms take the wake lag: x, along the x axis (the default), or along the freestream"],
+    [
+      "output.kappa",
+      "Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, 0.95 for a supercritical one; a larger factor raises every strip's critical Mach number",
+    ],
     // T1979: the CSV file.
     ["output.csv", HINT_T1979],
     // T1930: with the point count of the answer.
@@ -1910,6 +1939,88 @@ test("T2608: the sensitivities' steps and tolerance fields", async () => {
   ];
   assert.deepStrictEqual(ids({ ...full.sweep, sensitivity_steps: [], sensitivity_tol: null }), empty);
   assert.deepStrictEqual(ids({ ...full.sweep, sensitivity_steps: undefined, sensitivity_tol: undefined }), empty);
+});
+
+test("T2687: the technology factor goes with the past_mcr column", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const set = (value: unknown) => ({ change: { op: "set", table: "output", key: "kappa", value } });
+  assert.deepStrictEqual(f.changeOf(full, "output.kappa", " 0.9 "), set(0.9));
+  assert.deepStrictEqual(f.changeOf(full, "output.kappa", " "), set(null));
+  assert.deepStrictEqual(f.changeOf(full, "output.kappa", "high"), {
+    error: 'Technology factor: "high" is not a number',
+  });
+  // The server's refusal is that field's note.
+  const msg = "line 10: `kappa` must be positive, not -1";
+  assert.strictEqual(f.refusedNote("output.kappa", msg), msg);
+  const field = (columns: string[], kappa: number | null | undefined) =>
+    f
+      .fieldsOf({ ...full, sweep: { ...full.sweep, columns: columns.map((name) => ({ name, line: 28 })), kappa } })
+      .fields.filter((x) => x.id === "output.kappa")
+      .map((x) => [x.label, x.value, x.placeholder]);
+  assert.deepStrictEqual(field(["CL"], null), []);
+  assert.deepStrictEqual(field(["CL"], undefined), [], "an older server");
+  assert.deepStrictEqual(field(["CL", "past_mcr"], null), [["Technology factor", "", "0.87"]]);
+  assert.deepStrictEqual(field(["past_mcr"], 0.95), [["Technology factor", "0.95", undefined]]);
+  // A factor the file holds shows without the column too, so it can be removed.
+  assert.deepStrictEqual(field(["CL"], 0.95), [["Technology factor", "0.95", undefined]]);
+});
+
+test("T2597: the mode columns' options go with a mode column", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; columns: string[] };
+  type Options = Record<string, boolean | string | null> | null | undefined;
+  const at = (columns: string[], mode_system: Options) => ({
+    ...full,
+    sweep: { ...full.sweep, columns: columns.map((name) => ({ name, line: 28 })), mode_system },
+  });
+  const fields = (columns: string[], options: Options) =>
+    f
+      .fieldsOf(at(columns, options))
+      .fields.filter((x) => /^output\.(approximate|rate_terms|lag)$/.test(x.id))
+      .map((x) => [x.label, x.kind, x.value]);
+  const none = [
+    ["Approximate modes", "bool", ""],
+    ["Rate terms", "bool", ""],
+  ];
+  assert.deepStrictEqual(fields(["CL"], null), []);
+  assert.deepStrictEqual(fields(["CL"], undefined), [], "an older server");
+  // Every column the server knows: the 34 mode columns, its last, and no other.
+  assert.strictEqual(full.columns.length, 55);
+  for (const [k, name] of full.columns.entries()) {
+    assert.deepStrictEqual(fields(["CL", name], null), k < 21 ? [] : none, name);
+  }
+  // The lag shows only with the rate terms, whose own default is x.
+  const rates = { approximate: null, rate_terms: true, lag: null };
+  assert.deepStrictEqual(fields(["cap"], rates), [none[0], ["Rate terms", "bool", "true"], ["Wake lag", "choice", ""]]);
+  assert.deepStrictEqual(f.fieldsOf(at(["cap"], rates)).fields.find((x) => x.id === "output.lag")?.choices, [
+    "",
+    "x",
+    "along",
+  ]);
+  assert.deepStrictEqual(fields(["cap"], { ...rates, rate_terms: false }), [none[0], ["Rate terms", "bool", "false"]]);
+  // Options the file holds show without a mode column too, so they can be removed.
+  assert.strictEqual(fields(["CL"], rates).length, 3);
+  // Each change sends all three; the lag goes when the rate terms do.
+  const set = (approximate: boolean | null, rate_terms: boolean | null, lag: string | null) => ({
+    change: { op: "setModeSystem", approximate, rate_terms, lag },
+  });
+  const along = at(["cap"], { approximate: false, rate_terms: true, lag: "along" });
+  assert.deepStrictEqual(f.changeOf(along, "output.approximate", "true"), set(true, true, "along"));
+  assert.deepStrictEqual(f.changeOf(along, "output.approximate", ""), set(null, true, "along"));
+  assert.deepStrictEqual(f.changeOf(along, "output.lag", "x"), set(false, true, "x"));
+  assert.deepStrictEqual(f.changeOf(along, "output.lag", ""), set(false, true, null));
+  assert.deepStrictEqual(f.changeOf(along, "output.rate_terms", "false"), set(false, false, null));
+  assert.deepStrictEqual(f.changeOf(along, "output.rate_terms", ""), set(false, null, null));
+  for (const options of [null, undefined]) {
+    assert.deepStrictEqual(f.changeOf(at(["cap"], options), "output.rate_terms", "true"), set(null, true, null));
+  }
+  // The server's refusal is that field's note.
+  const msg = "line 13: `lag` needs `rate_terms = true`";
+  for (const id of ["output.approximate", "output.rate_terms", "output.lag"]) {
+    assert.strictEqual(f.refusedNote(id, msg), msg);
+    assert.strictEqual(f.refusedNote(`${id}s`, msg), null);
+  }
 });
 
 test("T2611: a path whose surface name holds a space stays one name", async () => {

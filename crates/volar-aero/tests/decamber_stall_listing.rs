@@ -113,6 +113,8 @@ fn b737_stall_flags_and_listing() {
         .replace("\r\n", "\n");
     if volar_testdata::GLIBC_MATH {
         assert_eq!(text, want);
+        // T1591: a round-off lift prints without a sign.
+        assert!(text.contains("   0.00000 ") && !text.contains("-0.00000 "));
     } else {
         assert_eq!(text.lines().count(), want.lines().count());
         for (a, b) in text.lines().zip(want.lines()) {

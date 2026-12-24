@@ -56,6 +56,18 @@ export interface Table {
    * row (the modes table's "Levels judged by").
    */
   readonly notesHeading?: string;
+  /**
+   * T1734: a last row the panel shows under the others, which is none of
+   * them (not sorted, filtered, clicked, copied or saved): the All cases
+   * table's lowest and highest numbers.
+   */
+  readonly footer?: readonly string[];
+  /**
+   * T2739: per cell of the footer, the rows its lowest and highest number
+   * stand in (by their index in `rows`), which a click on the cell marks,
+   * and the text a hover on it shows; null where the cell names no spread.
+   */
+  readonly footerRows?: readonly ({ readonly rows: readonly number[]; readonly note: string } | null)[];
   /** T1904: lines the panel shows under the table (the modes table's missing names; T1910: the short period's pair level). */
   readonly caption?: string;
 }
@@ -264,9 +276,16 @@ export const MODE_REQUIREMENTS: Readonly<Record<string, string>> = {
  * T1917: a modes table row's hover with levels: "level 2 (acceptable) by MIL-F-8785C ...";
  * null for an unnamed mode. T1994: the mode's own `requirement` (the modes
  * JSON's, T1993) wins; the table serves an older volar. T2356: so do its
- * `level_words` (T2238) over LEVEL_MEANINGS.
+ * `level_words` (T2238) over LEVEL_MEANINGS. T2747: `judged`, the number the
+ * level was judged by ([`judgedNumber`]), stands before the requirement.
  */
-export function levelNote(name: unknown, level: unknown, requirement?: unknown, levelWords?: unknown): string | null {
+export function levelNote(
+  name: unknown,
+  level: unknown,
+  requirement?: unknown,
+  levelWords?: unknown,
+  judged: string | null = null,
+): string | null {
   const req =
     typeof requirement === "string" && requirement !== ""
       ? requirement
@@ -279,7 +298,38 @@ export function levelNote(name: unknown, level: unknown, requirement?: unknown, 
   // T1989: and what the level means: "level 2 (acceptable) by ...".
   const label = levelLabel(level);
   const meaning = typeof levelWords === "string" && levelWords !== "" ? levelWords : LEVEL_MEANINGS[label];
-  return `level ${label}${meaning === undefined ? "" : ` (${meaning})`} by ${req}`;
+  const number = judged === null ? "" : `, ${judged},`;
+  return `level ${label}${meaning === undefined ? "" : ` (${meaning})`}${number} by ${req}`;
+}
+
+/**
+ * T2747: the number a roll, spiral or phugoid mode's level is judged by, in
+ * the words of `volar modes --table --levels` (T2746), the numbers as `text`
+ * writes them; null for the other modes, whose notes stand under the table.
+ */
+export function judgedNumber(mode: Json, text: (x: number) => string): string | null {
+  const double = typeof mode.time_to_double === "number" ? `time to double ${text(mode.time_to_double)} s` : null;
+  switch (mode.name) {
+    case "roll":
+      // T2749: the JSON's own; an older volar gives none.
+      if (typeof mode.time_constant === "number") {
+        return `time constant ${text(mode.time_constant)} s`;
+      }
+      return typeof mode.time_to_half === "number"
+        ? `time constant ${text(mode.time_to_half / Math.LN2)} s`
+        : "no time constant (it does not decay)";
+    case "spiral":
+      return double ?? "no time to double (it does not grow)";
+    case "phugoid": {
+      if (typeof mode.damping_ratio !== "number") {
+        return null;
+      }
+      const zeta = `damping ratio ${text(mode.damping_ratio)}`;
+      return double === null ? zeta : `${zeta}, ${double}`;
+    }
+    default:
+      return null;
+  }
 }
 
 /**
@@ -288,7 +338,50 @@ export function levelNote(name: unknown, level: unknown, requirement?: unknown, 
  */
 export function missingModesNote(modes: readonly { name?: unknown }[]): string | null {
   const missing = ["phugoid", "spiral"].filter((n) => modes.every((k) => k.name !== n));
-  return missing.length === 0 ? null : `no mode named ${missing.join(" or ")} (see docs/dynamics.md, "Names in a banked turn")`;
+  return missing.length === 0
+    ? null
+    : `no mode named ${missing.join(" or ")} (see docs/dynamics.md, "Names in a banked turn")`;
+}
+
+/**
+ * T2756: what the short period's line under the modes table adds when the
+ * short period of `modes` (the modes JSON's) is two real roots: that they
+ * are judged as one motion (`volar_dyn::hq::short_period_pair`) and its
+ * frequency and damping ratio, or that one of them grows. Empty for an
+ * oscillation.
+ */
+export function overdampedNote(modes: Json[], text: (x: number) => string): string {
+  const real = modes.filter((k) => k.name === "short_period" && k.im === 0).map((k) => k.re);
+  const [a, b] = real;
+  if (real.length !== 2 || typeof a !== "number" || typeof b !== "number") {
+    return "";
+  }
+  if (a * b < 0) {
+    return "; one of its two real roots grows (past the maneuver point), so it has no CAP";
+  }
+  const w = Math.sqrt(a * b);
+  return `; its two real roots are judged as one motion: frequency ${text(w)} rad/s, damping ratio ${text(-(a + b) / (2 * w))}`;
+}
+
+/**
+ * T2732: what a Dutch roll's `omega2_phi_beta` (T2742; absent from an older
+ * server) and `damping_frequency_rise` (the modes JSON's) add to its line
+ * under the modes table: the first beside the 20 (rad/s)^2 it is judged
+ * against, and the limits it raised.
+ */
+function raisedLimits(product: unknown, rise: unknown, text: (x: unknown) => string): string {
+  const raised = Array.isArray(rise) && rise.length === 3 && Number(rise[0]) > 0 ? rise.map(text) : null;
+  const limits =
+    raised === null
+      ? ""
+      : `the damping times frequency limits of Levels 1, 2 and 3 by ${raised[0]}, ${raised[1]} and ${raised[2]} rad/s`;
+  if (typeof product !== "number") {
+    return raised === null ? "" : ` (over 20 (rad/s)^2 with the frequency squared, it raises ${limits})`;
+  }
+  const value = `, omega^2 |phi/beta| ${text(product)} (rad/s)^2`;
+  return raised === null
+    ? `${value} (over 20 it would raise the damping times frequency limits)`
+    : `${value} (over 20 it raises ${limits})`;
 }
 
 /** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
@@ -384,6 +477,49 @@ function quantityOf(c: Json, d: Json, name: string): unknown {
 }
 
 /**
+ * T1734: the spread of a column's `values` over the solved cases: "low to
+ * high" as `text` writes them, or the one number when both read the same;
+ * "" with fewer than two numbers.
+ */
+export function rangeText(values: readonly unknown[], text: (v: number) => string): string {
+  const numbers = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (numbers.length < 2) {
+    return "";
+  }
+  const [low, high] = [text(Math.min(...numbers)), text(Math.max(...numbers))];
+  // As numbers: -0.00000 to 0.00000 is no spread.
+  return Number(low) === Number(high) ? high : `${low} to ${high}`;
+}
+
+/**
+ * T2739: the cases behind a range cell: "low: case 2, high: cases 1 and 4",
+ * and their rows, the lows first. A case counts when its number reads as the
+ * lowest or highest does (`text`, so ties are what the table shows); null
+ * where [`rangeText`] shows no spread.
+ */
+export function rangeCases(
+  solved: readonly { readonly n: number; readonly row: number; readonly value: unknown }[],
+  text: (v: number) => string,
+): { rows: number[]; note: string } | null {
+  const seen = solved.flatMap(({ n, row, value }) =>
+    typeof value === "number" && Number.isFinite(value) ? [{ n, row, value, shown: Number(text(value)) }] : [],
+  );
+  const values = seen.map((s) => s.value);
+  const low = Number(text(Math.min(...values)));
+  const high = Number(text(Math.max(...values)));
+  if (seen.length < 2 || low === high) {
+    return null;
+  }
+  const lows = seen.filter((s) => s.shown === low);
+  const highs = seen.filter((s) => s.shown === high);
+  const cases = (of: typeof seen) => {
+    const n = of.map((s) => String(s.n));
+    return n.length === 1 ? `case ${n[0]}` : `cases ${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
+  };
+  return { rows: [...lows, ...highs].map((s) => s.row), note: `low: ${cases(lows)}, high: ${cases(highs)}` };
+}
+
+/**
  * T1722: one table comparing the run cases of a file after Run All Cases:
  * a row per case (its number and title, then alpha, CL, CD, Cm and e of
  * its answer, 5 decimals), or for a failed case "failed: " and the first
@@ -404,7 +540,9 @@ export function allCasesTables(
   let config = "";
   // T1797: a failed case's whole error, shown on hover over its row.
   const notes: (string | null)[] = [];
-  const rows = runs.map(({ n, answer }) => {
+  // T1734: the solved cases' numbers, for the range row.
+  const solved: { n: number; row: number; values: unknown[] }[] = [];
+  const rows = runs.map(({ n, answer }, row) => {
     const c = obj((obj(answer?.result).cases as unknown[] | undefined)?.[0]);
     if (config === "" && typeof c.configuration === "string") {
       config = c.configuration.trim();
@@ -418,8 +556,22 @@ export function allCasesTables(
     notes.push(null);
     const d = obj((obj((answer as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
     const title = typeof c.title === "string" ? c.title.trim() : "";
-    return [String(n), title, ...quantities.map((q) => num(quantityOf(c, d, q)))];
+    const values = quantities.map((q) => quantityOf(c, d, q));
+    solved.push({ n, row, values });
+    return [String(n), title, ...values.map(num)];
   });
+  const ranges = quantities.map((_, j) =>
+    rangeText(
+      solved.map((s) => s.values[j]),
+      num,
+    ),
+  );
+  const cases = quantities.map((_, j) =>
+    rangeCases(
+      solved.map(({ n, row, values }) => ({ n, row, value: values[j] })),
+      num,
+    ),
+  );
   // T1730: the cases still to run, while Run All Cases runs.
   for (const n of waiting) {
     rows.push([String(n), "waiting", ...blank]);
@@ -438,6 +590,8 @@ export function allCasesTables(
         rows,
         sortable: true,
         columnsButton: true,
+        ...(ranges.some((t) => t !== "") ? { footer: ["range", "", ...ranges] } : {}),
+        ...(cases.some((c) => c !== null) ? { footerRows: [null, null, ...cases] } : {}),
         ...(notes.some((t) => t !== null) ? { notes } : {}),
       },
     ],
@@ -575,6 +729,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const conditions = (m.modes as Json[]).some((k) => typeof k.condition === "number");
     // T1910: with levels, the short period's n/alpha and pair level under the table.
     const sp = (m.modes as Json[]).find((k) => k.name === "short_period" && typeof k.pair_level === "string");
+    // T2732: with levels, the Dutch roll's |phi/beta| and the limits it raised.
+    const dr = (m.modes as Json[]).find((k) => k.name === "dutch_roll" && typeof k.roll_sideslip === "number");
     // T1914: the category and class the levels are for, as `volar modes --table` heads its levels block.
     const lv = obj(obj((a as unknown as Json).modes).levels);
     const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
@@ -585,7 +741,11 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         : null,
       sp === undefined
         ? null
-        : `short period: n/alpha ${v(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)`,
+        : `short period: n/alpha ${v(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)${overdampedNote(m.modes as Json[], (x) => v(x, 4))}`,
+      // T2732: the Dutch roll's |phi/beta|, and the limits it raised.
+      dr === undefined
+        ? null
+        : `Dutch roll: |phi/beta| ${v(dr.roll_sideslip, 4)}${raisedLimits(dr.omega2_phi_beta, dr.damping_frequency_rise, (x) => v(x, 4))}`,
     ].filter((n): n is string => n !== null);
     const caption = notes.length === 0 ? null : notes.join("\n");
     tables.push({
@@ -618,7 +778,15 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       // T1917: with levels, each named mode's row names the requirement on hover.
       ...(levels
         ? {
-            notes: (m.modes as Json[]).map((k) => levelNote(k.name, k.level, k.requirement, k.level_words)),
+            notes: (m.modes as Json[]).map((k) =>
+              levelNote(
+                k.name,
+                k.level,
+                k.requirement,
+                k.level_words,
+                judgedNumber(k, (x) => v(x, 4)),
+              ),
+            ),
             // T1995: the copies and the report list them.
             notesHeading: "Levels judged by",
           }
@@ -722,10 +890,14 @@ export function errorsText(t: Table): string {
 function captionLines(t: Table): string[] {
   const caption = typeof t.caption === "string" && t.caption !== "" ? t.caption.split("\n") : [];
   // T1995: the rows' notes under their heading.
-  const noted = (t.notes ?? []).flatMap((n, i) => (typeof n === "string" && n !== "" ? [`${t.rows[i]?.[0]}: ${n}`] : []));
+  const noted = (t.notes ?? []).flatMap((n, i) =>
+    typeof n === "string" && n !== "" ? [`${t.rows[i]?.[0]}: ${n}`] : [],
+  );
   // A conjugate pair's two rows give one line.
   const lines = [...new Set(noted)];
-  return typeof t.notesHeading === "string" && lines.length > 0 ? [...caption, `${t.notesHeading}:`, ...lines] : caption;
+  return typeof t.notesHeading === "string" && lines.length > 0
+    ? [...caption, `${t.notesHeading}:`, ...lines]
+    : caption;
 }
 
 /** Table `t` as tab-separated text: its title, headings and rows, then (T1911) its caption's lines. */

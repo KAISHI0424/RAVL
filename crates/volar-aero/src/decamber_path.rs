@@ -1,0 +1,407 @@
+//! Decambering where Newton's iteration stops (T1587, T1590): the strips'
+//! equations solved along paths from states with one solution, and the
+//! solution nearest the start.
+//!
+//! A polar is straight between its rows, so with each strip's effective
+//! angle `e` as the unknown the equations
+//! `F(e) = P(e) - cl0 - S (P(e)/slope + zero_lift - e) = 0` (`P` the polars'
+//! lift, `S` the strips' camber sensitivities) are linear as long as no
+//! strip passes a row. A path `F(e) = (1 - t) F(a)` starts with every strip
+//! at an angle `a` (`t = 0`) and passes a solution wherever `t = 1`; `t`
+//! works like the angle of attack. It runs in straight pieces: each ends
+//! where a strip reaches a row, and the next leaves that row on its other
+//! side. It needs no step size and does not stop at a peak or in a stall
+//! jump, where `t` runs backwards for a while: there it can pass `t = 1`
+//! more than once, at attached, partly and fully stalled solutions. The
+//! first path starts at the start itself and ends at its first solution,
+//! the branch's own. Where it closes on itself instead, others start from
+//! those angles moved together by a degree or more, and then from the
+//! strips' zero-lift angles and from their polars' two ends, fully stalled.
+
+use crate::decamber::StripSection;
+use crate::linsolve::Lu;
+
+/// The most pieces of a path from zero lift or full stall with `strips`
+/// strips: two dozen strips' paths end by themselves after a few thousand,
+/// but more strips have more partly stalled solutions than are worth
+/// passing, and a piece costs the strips' square.
+fn most_pieces(strips: usize) -> usize {
+    (40_000_000 / (strips * strips).max(1)).clamp(BRANCH_PIECES, 20_000)
+}
+
+/// A path from zero lift or full stall goes on past its first solution until
+/// it has this many pieces, for one nearer the start.
+const ENOUGH: usize = 2000;
+
+/// The most pieces of a path from near the start, where a solution comes
+/// within a few hundred.
+const BRANCH_PIECES: usize = 2000;
+
+/// How far (degrees) the start's angles are moved for the paths near it.
+const SHIFTS: [f64; 6] = [1.0, -1.0, 2.0, -2.0, 4.0, -4.0];
+
+/// Strips this close to a row (radians) when another reaches its own pass
+/// together: a symmetric wing's two sides, but for round-off.
+const TOGETHER: f64 = 1e-9;
+
+/// Where a path starts: the angle (radians) of a strip, by its number.
+type From<'a> = dyn Fn(usize, &StripSection) -> f64 + 'a;
+
+/// One decambered strip on the path.
+#[derive(Clone, Copy)]
+struct Strip<'a> {
+    section: &'a StripSection,
+    /// The strip's number (from 0).
+    index: usize,
+    /// Its effective angle, radians.
+    angle: f64,
+    /// The polar's interval it is in: from row `piece` to `piece + 1`.
+    piece: usize,
+}
+
+impl Strip<'_> {
+    /// Row `k`'s angle, radians.
+    fn row(&self, k: usize) -> f64 {
+        self.section.polar.alpha[k].to_radians()
+    }
+
+    /// The polar's lift slope in the strip's interval, per radian.
+    fn slope(&self) -> f64 {
+        let (cl, k) = (&self.section.polar.cl, self.piece);
+        (cl[k + 1] - cl[k]) / (self.row(k + 1) - self.row(k))
+    }
+
+    /// The polar's lift at the strip's angle.
+    fn lift(&self) -> f64 {
+        let k = self.piece;
+        self.section.polar.cl[k] + self.slope() * (self.angle - self.row(k))
+    }
+
+    /// Whether the angle is one of the polar's (to round-off at its ends).
+    fn inside(&self) -> bool {
+        let last = self.section.polar.alpha.len() - 1;
+        (self.row(0) - 1e-12..=self.row(last) + 1e-12).contains(&self.angle)
+    }
+
+    /// The decambering that belongs to the angle and that lift.
+    fn decambering(&self) -> f64 {
+        let c = &self.section.curve;
+        self.lift() / c.slope + c.zero_lift - self.angle
+    }
+}
+
+/// The first solution on a path from the decambering `start`, or the
+/// nearest to it (by the largest difference of any strip) on the paths from
+/// zero lift and full stall; `delta` per strip and how many pieces the paths
+/// had. `None` where they pass no solution inside the polars.
+pub fn nearest(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+) -> Option<(Vec<f64>, usize)> {
+    let mut best: Option<(f64, Vec<f64>)> = None;
+    let problem = (cl0, s, sections);
+    // From the start itself: where that path gets to a solution, it is the
+    // branch's own.
+    let from_start = |i: usize, s: &StripSection| {
+        let cl = (0..cl0.len()).filter(|&j| sections[j].is_some());
+        let cl = cl.fold(cl0[i], |c, j| c + problem.1[i][j] * start[j]);
+        s.curve.effective_alpha(cl, start[i])
+    };
+    let mut pieces = walk(problem, start, &from_start, (1, BRANCH_PIECES), &mut best)?;
+    // That path can close on itself: from the start's angles moved together.
+    for shift in SHIFTS {
+        if best.is_some() {
+            break;
+        }
+        let from = |i: usize, s: &StripSection| from_start(i, s) + shift.to_radians();
+        pieces += walk(problem, start, &from, (1, BRANCH_PIECES), &mut best)?;
+    }
+    if best.is_none() {
+        let ends: [&From; 3] = [
+            &|_, s| s.curve.zero_lift,
+            &|_, s| s.polar.alpha[s.polar.alpha.len() - 1].to_radians(),
+            &|_, s| s.polar.alpha[0].to_radians(),
+        ];
+        for from in ends {
+            pieces += walk(
+                problem,
+                start,
+                from,
+                (ENOUGH, most_pieces(start.len())),
+                &mut best,
+            )?;
+        }
+    }
+    best.map(|(_, delta)| (delta, pieces))
+}
+
+/// One path of [`nearest`], from every strip at the angle `from` gives (in
+/// radians): the nearest solution into `best`, with its distance; how many
+/// pieces it had. `None` for a polar of a single row.
+fn walk(
+    (cl0, s, sections): (&[f64], &[Vec<f64>], &[Option<StripSection>]),
+    start: &[f64],
+    from: &From,
+    (enough, most): (usize, usize),
+    best: &mut Option<(f64, Vec<f64>)>,
+) -> Option<usize> {
+    let mut strips: Vec<Strip> = Vec::new();
+    for (index, section) in sections.iter().enumerate() {
+        let Some(section) = section else { continue };
+        let rows = &section.polar.alpha;
+        if rows.len() < 2 || rows.len() != section.polar.cl.len() {
+            return None;
+        }
+        let angle = from(index, section);
+        let above = rows.partition_point(|a| a.to_radians() <= angle);
+        strips.push(Strip {
+            section,
+            index,
+            angle,
+            piece: above.clamp(1, rows.len() - 1) - 1,
+        });
+    }
+    let m = strips.len();
+    let away: Vec<f64> = strips
+        .iter()
+        .map(|a| {
+            let camber: f64 = strips
+                .iter()
+                .map(|b| s[a.index][b.index] * b.decambering())
+                .sum();
+            a.lift() - cl0[a.index] - camber
+        })
+        .collect();
+    let camber = strips
+        .iter()
+        .flat_map(|a| strips.iter().map(|b| s[a.index][b.index]))
+        .collect();
+    let mut system = System {
+        strips,
+        camber,
+        inverse: None,
+        changes: 0,
+    };
+    system.refresh();
+    let mut t = 0.0;
+    // The strips that just passed a row and the way each moves on.
+    let mut passed: Vec<(usize, f64)> = Vec::new();
+    let mut found = false;
+    for pieces in 1..=most {
+        if found && pieces > enough {
+            return Some(pieces - 1);
+        }
+        let Some((way, dt)) = system.direction(&away, &passed) else {
+            return Some(pieces);
+        };
+        // How far (in the direction's length) each strip's row is.
+        let reach = |a: &Strip, v: f64| {
+            if v == 0.0 {
+                return f64::INFINITY;
+            }
+            // Past the polar's ends its first and last pieces go on.
+            let end = if v > 0.0 {
+                a.piece + 2 == a.section.polar.alpha.len()
+            } else {
+                a.piece == 0
+            };
+            if end {
+                return f64::INFINITY;
+            }
+            let row = a.row(if v > 0.0 { a.piece + 1 } else { a.piece });
+            ((row - a.angle) / v).max(0.0)
+        };
+        let reaches: Vec<f64> = system
+            .strips
+            .iter()
+            .zip(&way)
+            .map(|(a, &v)| reach(a, v))
+            .collect();
+        let step = reaches.iter().copied().fold(f64::INFINITY, f64::min);
+        let to_solution = (1.0 - t) / dt;
+        if to_solution >= 0.0 && to_solution <= step {
+            let mut delta = vec![0.0; cl0.len()];
+            let mut inside = true;
+            for (a, v) in system.strips.iter().zip(&way) {
+                let end = Strip {
+                    angle: a.angle + v * to_solution,
+                    ..*a
+                };
+                inside &= end.inside();
+                delta[a.index] = end.decambering();
+            }
+            let far = system.strips.iter().fold(0.0_f64, |m, a| {
+                m.max((delta[a.index] - start[a.index]).abs())
+            });
+            found |= inside;
+            if inside && best.as_ref().is_none_or(|(d, _)| far < *d) {
+                *best = Some((far, delta));
+            }
+        }
+        if !step.is_finite() {
+            return Some(pieces);
+        }
+        t += dt * step;
+        passed.clear();
+        for k in 0..m {
+            let (a, v) = (&mut system.strips[k], way[k]);
+            if (reaches[k] - step) * v.abs() <= TOGETHER {
+                let up = v > 0.0;
+                a.angle = a.row(a.piece + usize::from(up));
+                passed.push((k, v.signum()));
+            } else {
+                a.angle += v * step;
+            }
+        }
+        for &(k, sign) in &passed {
+            system.shift(k, sign > 0.0);
+        }
+    }
+    Some(most)
+}
+
+/// The strips' linear system in their present intervals: `J`'s inverse,
+/// kept up to date as strips change interval (one column of `J` each).
+struct System<'a> {
+    strips: Vec<Strip<'a>>,
+    /// The camber sensitivities between the strips, by row.
+    camber: Vec<f64>,
+    /// `J`'s inverse, by row; `None` when `J` is singular.
+    inverse: Option<Vec<f64>>,
+    /// Interval changes since the inverse was made anew.
+    changes: usize,
+}
+
+/// A strip's share of the path's direction, none for one that only moves by
+/// round-off (a fin without sideslip stays on its zero-lift row).
+fn still(share: f64) -> f64 {
+    if share.abs() < 1e-12 { 0.0 } else { share }
+}
+
+/// Interval changes after which [`System`] makes its inverse anew, so
+/// round-off does not build up.
+const REFRESH: usize = 64;
+
+impl System<'_> {
+    /// `J` factored and inverted: `J[a][b] = p_a [a = b] - S[a][b]
+    /// (p_b / slope_b - 1)`, `p` the polars' slopes.
+    fn refresh(&mut self) {
+        let m = self.strips.len();
+        let mut jac = vec![0.0; m * m];
+        for (b, strip) in self.strips.iter().enumerate() {
+            let p = strip.slope();
+            let camber = p / strip.section.curve.slope - 1.0;
+            for a in 0..m {
+                jac[a * m + b] = -self.camber[a * m + b] * camber;
+            }
+            jac[b * m + b] += p;
+        }
+        self.changes = 0;
+        self.inverse = Lu::from_rows(m, &jac).ok().and_then(|lu| {
+            let mut inverse = vec![0.0; m * m];
+            for b in 0..m {
+                let mut unit = vec![0.0; m];
+                unit[b] = 1.0;
+                lu.solve_in_place(&mut unit).ok()?;
+                for a in 0..m {
+                    inverse[a * m + b] = unit[a];
+                }
+            }
+            Some(inverse)
+        });
+    }
+
+    /// Moves strip `k` to the next interval up or down.
+    fn shift(&mut self, k: usize, up: bool) {
+        let m = self.strips.len();
+        let strip = &mut self.strips[k];
+        let before = strip.slope();
+        strip.piece = if up { strip.piece + 1 } else { strip.piece - 1 };
+        let change = strip.slope() - before;
+        let curve = strip.section.curve.slope;
+        self.changes += 1;
+        // Column k of J changes by `u`; the inverse by Sherman and Morrison.
+        let updated = self.inverse.as_mut().is_some_and(|inverse| {
+            let u: Vec<f64> = (0..m)
+                .map(|a| {
+                    let own = if a == k { 1.0 } else { 0.0 };
+                    change * (own - self.camber[a * m + k] / curve)
+                })
+                .collect();
+            let w: Vec<f64> = (0..m)
+                .map(|a| (0..m).map(|b| inverse[a * m + b] * u[b]).sum())
+                .collect();
+            let size = 1.0 + w[k];
+            if size.abs() < 1e-6 {
+                return false;
+            }
+            let row: Vec<f64> = inverse[k * m..(k + 1) * m].to_vec();
+            for a in 0..m {
+                let f = w[a] / size;
+                for b in 0..m {
+                    inverse[a * m + b] -= f * row[b];
+                }
+            }
+            true
+        });
+        if !updated || self.changes >= REFRESH {
+            self.refresh();
+        }
+    }
+
+    /// The path's tangent with `t` growing, scaled so its largest part is
+    /// 1; `None` when `J` is singular.
+    fn tangent(&self, away: &[f64]) -> Option<(Vec<f64>, f64)> {
+        let m = self.strips.len();
+        let inverse = self.inverse.as_ref()?;
+        let v: Vec<f64> = (0..m)
+            .map(|a| -(0..m).map(|b| inverse[a * m + b] * away[b]).sum::<f64>())
+            .collect();
+        let big = v.iter().fold(1.0_f64, |m, x| m.max(x.abs()));
+        big.is_finite()
+            .then(|| (v.iter().map(|x| still(x / big)).collect(), 1.0 / big))
+    }
+
+    /// The path's direction, each strip's angle and `t` with the largest
+    /// change 1: `t` growing at the start, then every strip in `passed`
+    /// moving on the way it came. Where several strips passed a row together
+    /// and cannot all move on, all but one of them turn back into the
+    /// interval they came from.
+    fn direction(&mut self, away: &[f64], passed: &[(usize, f64)]) -> Option<(Vec<f64>, f64)> {
+        let v = self.tangent(away);
+        if passed.is_empty() {
+            return v;
+        }
+        // The tangent, either way round, if the strips `on` go on and those
+        // `back` turn back.
+        let fits = |v: (Vec<f64>, f64), on: &[(usize, f64)], back: &[(usize, f64)]| {
+            [1.0, -1.0].into_iter().find_map(|way| {
+                let moves = |&(k, sign): &(usize, f64)| way * sign * v.0[k];
+                (on.iter().all(|p| moves(p) >= 0.0) && back.iter().all(|p| moves(p) <= 0.0))
+                    .then(|| (v.0.iter().map(|x| way * x).collect(), way * v.1))
+            })
+        };
+        if let Some(found) = v.and_then(|v| fits(v, passed, &[])) {
+            return Some(found);
+        }
+        if passed.len() < 2 {
+            return None;
+        }
+        for &(k, sign) in passed {
+            self.shift(k, sign < 0.0);
+        }
+        for (n, &(k, sign)) in passed.iter().enumerate() {
+            self.shift(k, sign > 0.0);
+            let mut others = passed.to_vec();
+            others.remove(n);
+            let v = self.tangent(away);
+            if let Some(found) = v.and_then(|v| fits(v, &[(k, sign)], &others)) {
+                return Some(found);
+            }
+            self.shift(k, sign < 0.0);
+        }
+        None
+    }
+}

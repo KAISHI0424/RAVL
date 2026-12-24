@@ -387,7 +387,7 @@
           "type": "string"
         },
         "cap": {
-          "description": "Only with --levels, on the short period (T1613): the control anticipation parameter, (rad/s)^2 per g",
+          "description": "Only with --levels, on the short period (T1613): the control anticipation parameter, (rad/s)^2 per g; of two real roots, their product over n_alpha (T2754)",
           "$ref": "#/$defs/float"
         },
         "n_alpha": {
@@ -397,6 +397,34 @@
         "pair_level": {
           "description": "Only with --levels, on the short period (T1613): the worse of its frequency (CAP) and damping levels",
           "enum": ["one", "two", "three", "worse"]
+        },
+        "time_constant": {
+          "description": "Only with --levels, on the roll mode (T2749): its time constant, time_to_half / ln 2, s; null when it does not decay",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/float"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "roll_sideslip": {
+          "description": "Only with --levels, on the Dutch roll (T2732): its roll-to-sideslip ratio |phi/beta| (volar_dyn::names::roll_sideslip_ratio)",
+          "$ref": "#/$defs/float"
+        },
+        "omega2_phi_beta": {
+          "description": "Only with --levels, on the Dutch roll (T2741): omega^2 |phi/beta|, the natural frequency squared times roll_sideslip, (rad/s)^2; over 20 it raises the damping limits (volar_dyn::hq::omega2_phi_beta)",
+          "$ref": "#/$defs/float"
+        },
+        "damping_frequency_rise": {
+          "description": "Only with --levels, on the Dutch roll (T2732): how much MIL-F-8785C Table VI's last footnote raises the least damping times frequency of Levels 1, 2 and 3, rad/s; zeros while omega^2 |phi/beta| is at most 20 (volar_dyn::hq::dutch_roll_product_rise)",
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/float"
+          }
         },
         "mass_sensitivities": {
           "description": "Only with --mass-sensitivities (T1906): the eigenvalue's change per unit of each mass property (volar_dyn::eigen::mass_sensitivities), in the mass file's units",

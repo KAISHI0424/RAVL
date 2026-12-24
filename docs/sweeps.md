@@ -174,7 +174,8 @@ point (`sweep_targets.rs`; `parameter_column` names its column
 the `MODE_COLUMNS` in `[output]` (T1554) every point goes this way, and
 its `ModeBase` (the base case's `PARVAL` and the mass file's length
 unit) builds each point's system as `volar modes` does (docs/sweep.md,
-"Mode columns"); `LEVEL_WORDS` says what each `sp_level` number 1 to 4
+"Mode columns"); `LEVEL_COLUMNS` names the five level columns, which `level_needs_hq` refuses
+without their category and class, and `LEVEL_WORDS` says what each number 1 to 4
 means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
 (T1987). A `RunSweepError`
 names an unreadable file by its resolved path and a run case that does
@@ -195,7 +196,11 @@ its line. `sweep_summary` reads the same text and gives a `SweepSummary`: the
 solved and failed row counts and, per output column, a `ColumnRange` with
 the least and greatest value and its row (from 1; NaN takes no part, the first row wins a tie). `best_rows` finds the rows of a table with an
 output's least or greatest value, in all or per parameter value
-(`BestRows`, `sweep_best.rs`). With the `serde`
+(`BestRows`, `sweep_best.rs`), and `first_rows` the first row where an
+output reaches a value (`FirstRows`, with an `Unreached` for each parameter
+value whose rows never do, `sweep_first.rs`); `between_rows` then gives the
+value of the varying parameter where a straight line from the row before
+meets that value (`BetweenRows`, one `Between` per row). With the `serde`
 feature (on by default) both serialize, a range as `[value, row]` and a
 column without one as `null`, for the sweep editor.
 

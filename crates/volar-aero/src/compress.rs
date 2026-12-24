@@ -164,6 +164,26 @@ pub fn strip_critical_rows(
         .collect()
 }
 
+/// [`strip_critical_rows`] at a solved state: each strip's cl from the
+/// spanloading (FS's `cl`).
+///
+/// # Panics
+/// If `t_over_c` does not hold one value per strip.
+#[must_use]
+pub fn state_critical_rows(
+    mesh: &Mesh,
+    point: &crate::OperatingPoint,
+    solution: &crate::Solution,
+    t_over_c: &[f64],
+    kappa: f64,
+) -> Vec<StripCritical> {
+    let cl: Vec<f64> = crate::outsurf::spanload_rows(mesh, solution, point.xyz_ref)
+        .iter()
+        .map(|r| r.cl)
+        .collect();
+    strip_critical_rows(mesh, &cl, t_over_c, kappa)
+}
+
 /// A section's thickness ratio for [`critical_mach`]: the largest of its
 /// shape's full thicknesses (`TASEC`, as a fraction of chord); 0 for a
 /// flat section.
@@ -236,6 +256,27 @@ pub fn karman_tsien_slope(c0: f64, mach: f64) -> f64 {
 pub fn karman_tsien_inverse(c: f64, mach: f64) -> f64 {
     let (beta, k) = kt_factors(mach);
     c * beta / (1.0 - c * k / 2.0)
+}
+
+/// A section polar measured at Mach 0 at Mach `mach` by the Karman-Tsien
+/// rule, row by row (T2711): lift and moment by [`karman_tsien`], drag and
+/// the angles as they are, as [`lookup_karman_tsien`] reads it. At Mach 0
+/// its numbers bit for bit. `None` when a row's lift or moment is so
+/// negative that the rule turns its sign (`c0 <= -2 beta / k`, about -5.0 at
+/// Mach 0.7).
+#[must_use]
+pub fn karman_tsien_polar(set: &PolarSet, mach: f64) -> Option<PolarSet> {
+    let (beta, k) = kt_factors(mach);
+    let rule = |v: &[f64]| -> Option<Vec<f64>> {
+        let at = |&c: &f64| (beta + k * c / 2.0 > 0.0).then(|| karman_tsien(c, mach));
+        v.iter().map(at).collect()
+    };
+    Some(PolarSet {
+        mach,
+        cl: rule(&set.cl)?,
+        cm: rule(&set.cm)?,
+        ..set.clone()
+    })
 }
 
 /// [`crate::polar::lookup`] of section polars measured at Mach 0, with

@@ -45,7 +45,24 @@ at the Reynolds numbers of the run case's velocity and density. The dict
 then has `clamped` too: the strips that read their table past an edge
 (`strip` from 1, and whether in `cl`, `reynolds` or `mach`), which a
 `UserWarning` names as well; and `re_range` and `re_range_at` (T2661) and
-`swept` (T2670), as `volar.solve` gives them.
+`swept` (T2670), as `volar.solve` gives them. `setup.evaluate`,
+`evaluate_batch` and `evaluate_arrays` take `polars=` too (T2653), at the
+Reynolds numbers of the setup's run case, equal to `volar grid --polars`;
+each dict then has the same four keys, and a warning from `evaluate_batch`
+names the state's index. All four, and `volar.modes`, take
+`karman_tsien=True` and `kappa=` (T2705) as `volar.solve` does;
+`volar.strip_polars` takes `karman_tsien=True`, and `critical_mach=True`
+(with `kappa=`, T2706) for a column `mcr`, each row's critical Mach number.
+
+`setup.stall(np.radians(np.linspace(0, 16, 17)), polars="stall.polars")`
+(T2710) is the lift curve past stall, `volar stall`'s: every strip's lift held
+to its section polar by decambering (docs/decambering.md),
+at each angle in turn, so begin below stall. Its dict holds numpy arrays,
+angles in radians: `CL` and the lattice's own `CL_lattice` per angle; `cl`,
+`decambering`, `alpha_eff` and `stalled` per angle and strip; and
+`alpha_stall` per strip. `CLmax` and `onset` say where the lift peaks and where
+stall starts. An angle without a solution has NaN and its reason in `message`.
+`karman_tsien=True` and `kappa=` (T2734) are for polars measured at Mach 0.
 
 A trim that stops raises `ValueError` with AVL's message, such as `run case
 1: Cannot trim.  Alpha too large.  a = ...`.
@@ -73,7 +90,11 @@ column's `least` and `greatest` as `(value, row)` tuples, rows from 1);
 `volar.sweep_summary(text=csv_text)` (T1777) summarises `sweep_csv`'s text
 without a file, `volar.sweep_best("out.csv", "CD", per="CL")` (T2620)
 gives the row with the least CD for each CL, as `volar sweep --summary CSV
---best` does, and `volar.sweep(path, summary=True)` (T1778) returns the
+--best` does, `volar.sweep_first("out.csv", "past_mcr", 0)` (T2690) the first
+row where an output reaches a value, as `--first past_mcr=0` does (with
+`between=True` (T2701) also the parameter's value on the straight line from
+the row before, as `--between`), and
+`volar.sweep(path, summary=True)` (T1778) returns the
 pair `(columns, summary)`. `volar.sweep_csv(path, points=[[...], ...])`
 (T1789) runs only the given points, and `volar.rerun_failed(path, csv)`
 returns a CSV's text with its failed rows solved again, as `volar sweep
@@ -90,7 +111,10 @@ trims the case for level flight at that speed first (in the .mass file's
 units), or `cl=0.6` to that lift coefficient, as `volar modes --velocity`
 and `--cl` do, so a loop over speeds needs no run files;
 `cm_zero="elevator"` (T2682; also `roll_zero` and `yaw_zero`, a name or a
-list) trims that control to zero moment too. `case=[1, 3]` returns
+list) trims that control to zero moment too. `rate_terms=True` (T2685) adds
+the alpha-dot and beta-dot terms of the lagged wake (`lag="along"` or
+`lag_pairs=[("WING", "STAB")]` choose the lags) and `approximate=True` takes
+Etkin's approximate equations, as `volar modes`' options do. `case=[1, 3]` returns
 a list of those cases' dicts (each case once, in run-file order, as
 `volar modes --case 3,1` lists them) and `case=None` one for every
 run case.
@@ -101,11 +125,12 @@ control. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).
 `setup.derivatives(alpha=0.05, beta=0.0, ...)` (T2634) returns the same dict
 at a state of your own (`evaluate`'s keywords, or `**setup.trim()["state"]`),
-without a trim.
+without a trim; `polars=FILE` (T2703) solves it with section polars.
 `volar.solve("plane.avl", 1)` (T2639) solves run case 1 as `volar solve
 --json` does and returns the same dict: `["totals"]["CL"]`,
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the
-surfaces with their strips. `elements=True` adds each vortex's Delta Cp.
+surfaces with their strips. `elements=True` adds each vortex's Delta Cp, and
+`elements="gamma,force"` its circulation and force too.
 `alpha=5`, `beta=2` (degrees), `mach=0.3` and `controls={"elevator": -2}`
 (T2646) set those directly instead of the run case's values, in
 `derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too.
@@ -115,7 +140,11 @@ all of them, as the program's `--polars` does: a case's dict then has
 too), `re_range`, the strips' smallest and largest Reynolds number,
 `re_range_at`, the strip, surface and sections whose tables those two read,
 and `swept` (T2670), true when the side file's `swept` line turned simple
-sweep theory on.
+sweep theory on. `karman_tsien=True` (T2704) reads the side file's tables as
+measured at Mach 0, with the Karman-Tsien rule at the case's Mach number, as
+`--karman-tsien` does, and lists the strips past their critical Mach number
+(`critical_mach_strips`) and near it (`near_critical_strips`), with the
+technology factor `kappa=` (0.87); a `UserWarning` names them.
 `volar.hinge_moments("plane.avl", 1)` (T2635) returns run case 1's control
 hinge moments as `volar hinge --json` gives them: in `["hinges"]` a dict per
 control with its `chinge`, `deflection` (degrees) and `moment` (`None` where
@@ -178,11 +207,12 @@ sp["damping_ratio"], sp["level"], sp["level_words"]  # (0.7233..., "one", "satis
 ```
 
 `volar.check_sweep("sweep.toml")` returns `volar check --json`'s object for
-a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`) without
-raising for a refused one.
+a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`,
+and `levels` when the sweep has `hq_category` and `hq_class`) without raising
+for a refused one.
 
-With pandas installed, `summary=True` also turns an `sp_level` column
-(T1905) into an ordered categorical of the levels 1 to 4 (T1920), and
+With pandas installed, `summary=True` also turns an `sp_level` (T1905),
+`dutch_roll_level` (T2733), `phugoid_level`, `roll_level` or `spiral_level` (T2750) column into an ordered categorical of the levels 1 to 4 (T1920), and
 `volar.LEVELS` (T1987) names them (`volar.REQUIREMENTS` names the
 MIL-F-8785C paragraph and table each mode's level is judged by):
 

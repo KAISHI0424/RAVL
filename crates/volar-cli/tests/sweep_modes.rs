@@ -543,6 +543,362 @@ fn sp_level_column() {
     );
 }
 
+/// T2733: `dutch_roll.phi_beta` and `dutch_roll_level` are the Dutch roll's
+/// `roll_sideslip` (to 1e-12, as the sweep's modes are the command's) and
+/// `level` of `volar modes --json --levels` on suprad's five run cases (the
+/// last one's ratio raises the limits), a bd case, b737 and plane (Level 2 for A,I); at
+/// other Mach numbers the level is `dutch_roll_ratio_level` of the row's own
+/// numbers, also where the mode's other columns are not asked for.
+#[test]
+fn dutch_roll_columns() {
+    use volar_dyn::hq::{AircraftClass as K, Category as C, Level, dutch_roll_ratio_level};
+    let dir = folder("dutch-roll", "suprad", &["a1.dat"], &[]);
+    for name in ["b737", "bd", "plane"] {
+        for end in ["avl", "mass", "run"] {
+            let f = format!("{name}.{end}");
+            std::fs::copy(runs_dir().join(&f), dir.join(&f)).unwrap();
+        }
+    }
+    let row =
+        |name: &str, mach: f64, case: usize, columns: &str, hq: (&str, &str)| -> Vec<Vec<f64>> {
+            let text = format!(
+                "[sweep]\nmodel = \"{name}.avl\"\ncase = {case}\n\n[[parameter]]\npath = \"Mach\"\n\
+             values = [{mach}, 0.3]\n\n[output]\ncolumns = [{columns}]\nhq_category = \"{}\"\n\
+             hq_class = \"{}\"\n",
+                hq.0, hq.1
+            );
+            std::fs::write(dir.join("s.toml"), text).unwrap();
+            let out = volar(&dir, &["sweep", "s.toml", "-q", "--no-summary"]);
+            let err = String::from_utf8(out.stderr).unwrap();
+            assert_eq!(out.status.code(), Some(0), "{err}");
+            let text = String::from_utf8(out.stdout).unwrap();
+            let mut lines = text.lines();
+            // After the trimmed variables' columns.
+            let wanted = columns.replace(['"', ' '], "");
+            let head = lines.next().unwrap();
+            assert!(head.starts_with("Mach,"), "{head}");
+            assert!(head.ends_with(&format!("),{wanted},error")), "{head}");
+            let n = wanted.split(',').count();
+            lines
+                .map(|l| {
+                    let cells: Vec<&str> = l.split(',').collect();
+                    assert_eq!(cells.last(), Some(&""), "{l}");
+                    let at = cells.len() - 1 - n;
+                    let own = cells[at..at + n].iter();
+                    let row = std::iter::once(&cells[0]).chain(own);
+                    row.map(|c| c.parse().unwrap()).collect()
+                })
+                .collect()
+        };
+    let all = "\"dutch_roll_level\", \"dutch_roll.phi_beta\", \"dutch_roll.zeta\", \
+               \"dutch_roll.wn\", \"dutch_roll.omega2_phi_beta\"";
+    let mut seen = std::collections::BTreeSet::new();
+    let mut largest = 0.0_f64;
+    let cases = (1..=5).map(|case| ("suprad", 0.0, case));
+    for (name, mach, case) in cases.chain([("b737", 0.7, 1), ("bd", 0.0, 2), ("plane", 0.0, 1)]) {
+        for (cat, class, c, k) in [
+            ("A", "I", C::A, K::I),
+            ("B", "IIL", C::B, K::IIL),
+            ("C", "III", C::C, K::III),
+        ] {
+            // The big sample is slow: only its Level 2.
+            if name == "b737" && cat != "A" {
+                continue;
+            }
+            let at = format!("{name} case {case}, {cat},{class}");
+            let rows = row(name, mach, case, all, (cat, class));
+            assert_eq!(rows.len(), 2, "{at}");
+            for r in &rows {
+                let want = match dutch_roll_ratio_level(r[3], r[4], r[2], c, k) {
+                    Level::One => 1.0,
+                    Level::Two => 2.0,
+                    Level::Three => 3.0,
+                    Level::Worse => 4.0,
+                };
+                assert_eq!(r[1], want, "{at}: {r:?}");
+                // T2741: the product of the row's own numbers.
+                assert_eq!(r[5], r[4] * r[4] * r[2], "{at}: {r:?}");
+                largest = largest.max(r[5]);
+                seen.insert(want as i32);
+            }
+            // Alone, the same numbers.
+            let alone = row(name, mach, case, "\"dutch_roll_level\"", (cat, class));
+            assert_eq!(alone[1], rows[1][..2], "{at}");
+            // The first point is the case as it is.
+            let levels = format!("{cat},{class}");
+            let n = case.to_string();
+            let args = [
+                "modes",
+                &format!("{name}.avl"),
+                "--case",
+                &n,
+                "--json",
+                "-q",
+            ];
+            let out = volar(&dir, &[&args[..], &["--levels", &levels]].concat());
+            assert_eq!(out.status.code(), Some(0), "{at}");
+            let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+            let modes = v["cases"][0]["modes"].as_array().unwrap();
+            let roll = modes.iter().find(|m| m["name"] == "dutch_roll").unwrap();
+            let ratio = roll["roll_sideslip"].as_f64().unwrap();
+            assert!(close(ratio, rows[0][2]), "{at}: {ratio} {:?}", rows[0]);
+            let product = roll["omega2_phi_beta"].as_f64().unwrap();
+            assert!(close(product, rows[0][5]), "{at}: {product} {:?}", rows[0]);
+            let word = ["one", "two", "three", "worse"][rows[0][1] as usize - 1];
+            assert_eq!(roll["level"], word, "{at}");
+        }
+    }
+    assert!(largest > 20.0, "{largest}");
+    assert!(seen.len() >= 2, "{seen:?}");
+    // Without the category and class the level is refused, the ratio not.
+    let text = "[sweep]\nmodel = \"suprad.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"dutch_roll.phi_beta\",\n  \"dutch_roll_level\"]\n";
+    std::fs::write(dir.join("s.toml"), text).unwrap();
+    for args in [&["sweep", "s.toml"][..], &["sweep", "s.toml", "--dry-run"]] {
+        let out = volar(&dir, args);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(
+            String::from_utf8(out.stderr).unwrap(),
+            "volar sweep: line 10: mode column `dutch_roll_level` needs [output] `hq_category` \
+             and `hq_class` (such as \"A\" and \"IIL\")\n"
+        );
+    }
+    let ratio = text.replace(",\n  \"dutch_roll_level\"", "");
+    std::fs::write(dir.join("s.toml"), ratio).unwrap();
+    assert_eq!(volar(&dir, &["sweep", "s.toml"]).status.code(), Some(0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2754: with the rate terms the short period of supergee and of suprad's
+/// cases 3 to 5 is two real roots, judged as one motion: `volar modes`'
+/// `cap` and `pair_level` (the same on both) are of the frequency
+/// `sqrt(a b)` and damping `-(a + b) / (2 sqrt(a b))`, and the sweep's
+/// `cap` and `sp_level` are those. Without the terms the pair oscillates
+/// and its CAP is within 11 % (either root's own frequency would be up to
+/// twice off). Moving plane's reference point aft across the point where the pair
+/// splits, the CAP goes on falling evenly.
+#[test]
+fn overdamped_short_period_is_one_motion() {
+    use volar_dyn::hq::{AircraftClass, Category, Level, short_period_pair_level};
+    let dir = folder("overdamped", "suprad", &[], &[]);
+    let copy = |f: &str| std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    for f in std::fs::read_dir(runs_dir()).unwrap() {
+        let f = f.unwrap().file_name().into_string().unwrap();
+        if f.ends_with(".dat") || f.starts_with("supergee.") || f.starts_with("plane.") {
+            copy(&f);
+        }
+    }
+    // The short period's roots, CAP, n/alpha and pair level (both modes').
+    let modes = |name: &str, case: usize, flags: &[&str]| -> (Vec<[f64; 2]>, f64, f64, String) {
+        let (n, model) = (case.to_string(), format!("{name}.avl"));
+        let args = ["modes", &model, "--case", &n, "--json", "-q"];
+        let out = volar(&dir, &[&args[..], &["--levels", "A,IIL"], flags].concat());
+        assert_eq!(out.status.code(), Some(0), "{name} {case}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let modes = v["cases"][0]["modes"].as_array().unwrap();
+        let sp: Vec<&Value> = (modes.iter())
+            .filter(|m| m["name"] == "short_period")
+            .collect();
+        assert_eq!(sp.len(), 2, "{name} {case}");
+        for key in ["cap", "n_alpha", "pair_level"] {
+            assert_eq!(sp[0][key], sp[1][key], "{name} {case} {key}");
+        }
+        let f = |m: &Value, k: &str| m[k].as_f64().unwrap();
+        (
+            sp.iter().map(|m| [f(m, "re"), f(m, "im")]).collect(),
+            f(sp[0], "cap"),
+            f(sp[0], "n_alpha"),
+            sp[0]["pair_level"].as_str().unwrap().to_string(),
+        )
+    };
+    let word = |l: Level| match l {
+        Level::One => ("one", "1"),
+        Level::Two => ("two", "2"),
+        Level::Three => ("three", "3"),
+        Level::Worse => ("worse", "4"),
+    };
+    for (name, case) in [("supergee", 1), ("suprad", 3), ("suprad", 4), ("suprad", 5)] {
+        let at = format!("{name} case {case}");
+        let (roots, cap, n_alpha, level) = modes(name, case, &["--rate-terms"]);
+        let ([a, 0.0], [b, 0.0]) = (roots[0], roots[1]) else {
+            panic!("{at}: {roots:?}");
+        };
+        let w = (a * b).sqrt();
+        assert!(close(cap, a * b / n_alpha), "{at}: {cap}");
+        let zeta = -(a + b) / (2.0 * w);
+        let want = short_period_pair_level(zeta, w, n_alpha, Category::A, AircraftClass::IIL);
+        assert_eq!(level, word(want).0, "{at}");
+        let (plain, without, ..) = modes(name, case, &[]);
+        assert!(plain[0][1] != 0.0, "{at}: {plain:?}");
+        assert!((cap / without - 1.0).abs() < 0.11, "{at}: {cap} {without}");
+        let text = format!(
+            "[sweep]\nmodel = \"{name}.avl\"\ncase = {case}\n\n[[parameter]]\npath = \"Mach\"\n\
+             values = [0]\n\n[output]\ncolumns = [\"cap\", \"sp_level\"]\nrate_terms = true\n\
+             hq_category = \"A\"\nhq_class = \"IIL\"\n"
+        );
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+        let out = volar(&dir, &["sweep", "s.toml", "-q", "--no-summary"]);
+        assert_eq!(out.status.code(), Some(0), "{at}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        let cells: Vec<&str> = text.lines().last().unwrap().split(',').collect();
+        let n = cells.len();
+        assert!(close(cells[n - 3].parse().unwrap(), cap), "{at}: {text}");
+        assert_eq!(cells[n - 2], word(want).1, "{at}");
+    }
+    // Even steps of plane's reference point: the CAP falls by nearly even steps.
+    let run = std::fs::read_to_string(dir.join("plane.run")).unwrap();
+    let mass = std::fs::read_to_string(dir.join("plane.mass")).unwrap();
+    let mut real = Vec::new();
+    let caps: Vec<f64> = [0.40, 0.42, 0.44, 0.46, 0.48, 0.50]
+        .iter()
+        .map(|x| {
+            for (end, text, from) in [("run", &run, "0.246300E-01"), ("mass", &mass, "0.02463")] {
+                assert_eq!(text.matches(from).count(), 1);
+                let text = text.replace(from, &format!("{x:.2}"));
+                std::fs::write(dir.join(format!("plane.{end}")), text).unwrap();
+            }
+            let (roots, cap, ..) = modes("plane", 1, &[]);
+            real.push(roots[0][1] == 0.0);
+            cap
+        })
+        .collect();
+    assert_eq!(real, [false, false, false, true, true, true]);
+    let steps: Vec<f64> = caps.windows(2).map(|c| c[0] - c[1]).collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    let mean = steps.iter().sum::<f64>() / 5.0;
+    assert!(mean > 0.1, "{steps:?}");
+    assert!(
+        steps.iter().all(|s| (s / mean - 1.0).abs() < 0.03),
+        "{steps:?}"
+    );
+}
+
+/// T2750: `phugoid_level`, `roll_level` and `spiral_level` are the levels
+/// `volar modes --json --levels` gives the modes of those names, the worst
+/// where two have one (bd2's phugoid as two real roots, one growing) and
+/// `NaN` where none has it (bd's case 4 has no spiral), for three flight
+/// phase categories and classes. `heavy` is plane with 30 times the roll
+/// inertia, for a slow roll mode. Each column is refused without the
+/// category and class.
+#[test]
+fn other_mode_level_columns() {
+    const COLUMNS: [&str; 3] = ["phugoid_level", "roll_level", "spiral_level"];
+    let dir = folder("other-levels", "suprad", &[], &[]);
+    // The samples' airfoils and body shapes.
+    for f in std::fs::read_dir(runs_dir()).unwrap() {
+        let f = f.unwrap();
+        if f.path().extension().is_some_and(|e| e == "dat") {
+            std::fs::copy(f.path(), dir.join(f.file_name())).unwrap();
+        }
+    }
+    for name in ["bd", "bd2", "plane", "supergee", "supra0"] {
+        for end in ["avl", "mass", "run"] {
+            let f = format!("{name}.{end}");
+            std::fs::copy(runs_dir().join(&f), dir.join(&f)).unwrap();
+        }
+    }
+    for (end, from, to) in [
+        ("avl", "", ""),
+        ("mass", "  1.350  ", "  40.50  "),
+        ("run", " 1.35000 ", " 40.5000 "),
+    ] {
+        let text = std::fs::read_to_string(dir.join(format!("plane.{end}"))).unwrap();
+        assert!(end == "avl" || text.matches(from).count() == 1);
+        let text = if end == "avl" {
+            text
+        } else {
+            text.replace(from, to)
+        };
+        std::fs::write(dir.join(format!("heavy.{end}")), text).unwrap();
+    }
+    let sweep = |name: &str, case: usize, hq: &str| {
+        let text = format!(
+            "[sweep]\nmodel = \"{name}.avl\"\ncase = {case}\n\n[[parameter]]\npath = \"Mach\"\n\
+             values = [0]\n\n[output]\ncolumns = [\"{}\"]\n{hq}",
+            COLUMNS.join("\", \"")
+        );
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+        volar(&dir, &["sweep", "s.toml", "-q", "--no-summary"])
+    };
+    // Which levels each column took.
+    let mut seen = [const { std::collections::BTreeSet::new() }; 3];
+    let cases = [
+        ("plane", 1),
+        ("supergee", 1),
+        ("suprad", 5),
+        ("supra0", 1),
+        ("supra0", 3),
+        ("supra0", 4),
+        ("bd", 4),
+        ("bd2", 4),
+        ("heavy", 1),
+    ];
+    for (name, case) in cases {
+        for (cat, class) in [("A", "IV"), ("B", "IIL"), ("C", "III")] {
+            let at = format!("{name} case {case}, {cat},{class}");
+            let hq = format!("hq_category = \"{cat}\"\nhq_class = \"{class}\"\n");
+            let out = sweep(name, case, &hq);
+            let err = String::from_utf8(out.stderr).unwrap();
+            assert_eq!(out.status.code(), Some(0), "{at}: {err}");
+            let text = String::from_utf8(out.stdout).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!(lines.len(), 2, "{at}: {text}");
+            assert!(lines[0].ends_with(&format!("),{},error", COLUMNS.join(","))));
+            let cells: Vec<&str> = lines[1].split(',').collect();
+            let own = &cells[cells.len() - 4..cells.len() - 1];
+            let (n, levels) = (case.to_string(), format!("{cat},{class}"));
+            let model = format!("{name}.avl");
+            let args = ["modes", &model, "--case", &n, "--json", "-q"];
+            let out = volar(&dir, &[&args[..], &["--levels", &levels]].concat());
+            assert_eq!(out.status.code(), Some(0), "{at}");
+            let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+            let modes = v["cases"][0]["modes"].as_array().unwrap();
+            for (k, column) in COLUMNS.iter().enumerate() {
+                let mode = column.strip_suffix("_level").unwrap();
+                let of = |m: &Value| match m["level"].as_str().unwrap() {
+                    "one" => "1",
+                    "two" => "2",
+                    "three" => "3",
+                    "worse" => "4",
+                    other => panic!("{at}: {other}"),
+                };
+                let own_modes = modes.iter().filter(|m| m["name"] == mode);
+                let want = own_modes.map(of).max().unwrap_or("NaN");
+                assert_eq!(own[k], want, "{at}: {column}");
+                seen[k].insert(want);
+            }
+        }
+    }
+    assert_eq!(
+        seen.map(Vec::from_iter),
+        [
+            vec!["1", "2", "4"],
+            vec!["1", "2", "3"],
+            vec!["1", "2", "3", "4", "NaN"],
+        ]
+    );
+    for (k, column) in COLUMNS.iter().enumerate() {
+        let text = format!(
+            "[sweep]\nmodel = \"plane.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0]\n\n\
+             [output]\ncolumns = [\"roll.re\",\n{}\"{column}\"]\n",
+            " ".repeat(k)
+        );
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+        for args in [&["sweep", "s.toml"][..], &["sweep", "s.toml", "--dry-run"]] {
+            let out = volar(&dir, args);
+            assert_eq!(out.status.code(), Some(1));
+            assert_eq!(
+                String::from_utf8(out.stderr).unwrap(),
+                format!(
+                    "volar sweep: line 10: mode column `{column}` needs [output] `hq_category` \
+                     and `hq_class` (such as \"A\" and \"IIL\")\n"
+                )
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1921: a dry run refuses `sp_level` without the levels exactly as a
 /// run does (message, line, exit 1, nothing on stdout), and its JSON names
 /// the levels when given; without a mass file the run names that first.

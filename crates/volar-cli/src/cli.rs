@@ -38,6 +38,13 @@ const KARMAN_TSIEN_HELP: &str = "With --polars: the polar tables were measured a
 /// `--kappa`'s help on the commands with `--karman-tsien` (T1434).
 const KAPPA_HELP: &str = "With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own)";
 
+/// `--karman-tsien`'s help on `volar stall`, which always has polars
+/// (T2734).
+const KARMAN_TSIEN_STALL_HELP: &str = "The polar tables were measured at Mach 0; take them to the case's Mach number with the Karman-Tsien rule (lift and moment at the same angle; VOLAR's own)";
+
+/// `--kappa`'s help on `volar stall` (T2734).
+const KAPPA_STALL_HELP: &str = "With --karman-tsien: the technology factor of the critical Mach check at the largest lift (the warnings and the JSON's strip lists; default 0.87, a conventional section; VOLAR's own)";
+
 /// `--kappa`'s help on `volar solve` and `volar grid`, which also have
 /// `--critical-mach` (T1338, T2678).
 const KAPPA_SOLVE_HELP: &str = "With --karman-tsien or --critical-mach: the technology factor of the critical Mach checks (the warnings, the table and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own)";
@@ -220,8 +227,8 @@ pub enum Command {
         #[arg(long, value_name = "K|m", value_parser = scale)]
         scale: Option<Scale>,
         /// Also print each solid's triangle count, area, enclosed volume
-        /// and bounding box (after any scaling) on stderr, and name the
-        /// pairs of solids that overlap
+        /// and bounding box (after any scaling) and each section's airfoil
+        /// on stderr, and name the pairs of solids that overlap
         #[arg(long)]
         info: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
@@ -302,6 +309,13 @@ pub enum Command {
         /// below it; with --json, each strip gains "t_c", "sweep" and "mcr"
         #[arg(long = "critical-mach")]
         critical_mach: bool,
+        /// Also print which strips stall (VOLAR's own): each strip's lift by
+        /// decambering onto its section polar, its effective angle, its
+        /// section's stall angle and the margin left; the other listings
+        /// stay the lattice's (see docs/decambering.md); with --json, each
+        /// case's `decambered`
+        #[arg(long, requires = "polars")]
+        decamber: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,
@@ -310,9 +324,19 @@ pub enum Command {
         strips: bool,
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing); with --json, each strip gains its vortices' Delta Cp
-        /// as "dcp" and their places along the chord as "x_c"
-        #[arg(long)]
-        elements: bool,
+        /// as "dcp" and their places along the chord as "x_c", and with
+        /// --elements=gamma,force also their circulations over the flight
+        /// speed as "gamma" and their forces [x, y, z] per unit dynamic
+        /// pressure in geometry axes as "force"
+        #[arg(
+            long,
+            value_name = "VALUES",
+            num_args = 0..=1,
+            require_equals = true,
+            default_missing_value = "dcp",
+            value_parser = crate::solve_json::Elements::parse
+        )]
+        elements: Option<crate::solve_json::Elements>,
         /// Also print the forces of each body (AVL's FB listing)
         #[arg(long)]
         bodies: bool,
@@ -799,9 +823,18 @@ pub enum Command {
         /// Also print the vortex strengths and loads of each element (AVL's
         /// FE listing) after each trimmed case; with --json, each strip
         /// gains its vortices' Delta Cp as "dcp" and their places along the
-        /// chord as "x_c"
-        #[arg(long)]
-        elements: bool,
+        /// chord as "x_c", and with --elements=gamma,force also their
+        /// circulations over the flight speed as "gamma" and their forces
+        /// [x, y, z] per unit dynamic pressure in geometry axes as "force"
+        #[arg(
+            long,
+            value_name = "VALUES",
+            num_args = 0..=1,
+            require_equals = true,
+            default_missing_value = "dcp",
+            value_parser = crate::solve_json::Elements::parse
+        )]
+        elements: Option<crate::solve_json::Elements>,
         /// Also write AVL's machine-readable files of each trimmed case
         /// (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and
         /// fs-N.txt for run case N) into this folder, made if missing, as
@@ -1450,6 +1483,83 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// The lift curve past stall (a VOLAR addition, docs/decambering.md):
+    /// every strip's lift held to its section polar by decambering, at each
+    /// angle of attack in turn, as CSV: alpha, CL, the lattice's own CL and
+    /// the count of stalled strips
+    ///
+    /// The largest CL and the angle where stall starts, found to 0.01
+    /// degrees between the angles given, follow on stderr. Each state starts
+    /// from the one before, so angles that go up past stall and back down
+    /// follow the stalled wing on the way down.
+    Stall {
+        /// The .avl file (with NAME.polars, the .run file, and the .mass
+        /// file for the units, beside it)
+        file: PathBuf,
+        /// The run case, from 1; its other variables stay at its state
+        /// (trimmed from a fresh session when it needs trim)
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
+        /// Read the section polars from this side file instead of
+        /// NAME.polars beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        polars: Option<PathBuf>,
+        #[arg(long = "karman-tsien", help = KARMAN_TSIEN_STALL_HELP)]
+        karman_tsien: bool,
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", help = KAPPA_STALL_HELP)]
+        kappa: Option<f64>,
+        /// The angles of attack (degrees) in the order solved: numbers and
+        /// ranges FROM:TO:COUNT, comma-separated, such as 0:20:21 or
+        /// 0:20:41,20:0:41 for up and back down; start below stall
+        #[arg(
+            long,
+            value_name = "LIST",
+            required = true,
+            value_parser = angles_arg,
+            allow_hyphen_values = true
+        )]
+        alpha: AngleList,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set the sideslip to this angle (degrees) instead of the run
+        /// case's
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Set a control's deflection (degrees) instead of the run case's;
+        /// may be given once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale) on every state and in the trim; may be given
+        /// once per design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// Write the table (or the JSON) into this file instead of standard
+        /// output
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Write JSON instead of CSV, with each state's stalled strips, the
+        /// largest CL and the start of stall
+        /// (docs/schema/stall.schema.json)
+        #[arg(long)]
+        json: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
     /// Run a sweep file (a VOLAR addition, docs/sweep.md): every point of
     /// its parameters (run-case values, controls, design variables and
     /// model paths such as WING.section2.chord) solved about its base run
@@ -1462,6 +1572,7 @@ pub enum Command {
     /// file's mass key names the mass file (there is no --mass here).
     #[command(group(clap::ArgGroup::new("json_of").args(["summary", "dry_run", "rerun_failed", "sensitivities"])))]
     #[command(group(clap::ArgGroup::new("failed_of").args(["summary"])))]
+    #[command(group(clap::ArgGroup::new("picked").args(["best", "first"])))]
     Sweep {
         /// The sweep file (TOML); its model, mass and run files are read
         /// relative to its folder
@@ -1492,10 +1603,28 @@ pub enum Command {
         )]
         best: Option<String>,
         /// With --best: the greatest value instead of the least
-        #[arg(long, requires = "best")]
+        #[arg(long, requires = "best", conflicts_with = "first")]
         greatest: bool,
-        /// With --best: one row for each value of this parameter column
-        #[arg(long, value_name = "PARAMETER", requires = "best")]
+        /// With --summary: print only the first row where this output
+        /// reaches the value (equals it, or lies on the other side of it
+        /// than the first solved row), such as past_mcr=0
+        #[arg(
+            long,
+            value_name = "COLUMN=VALUE",
+            requires = "failed_of",
+            conflicts_with = "failed",
+            allow_hyphen_values = true,
+            value_parser = crate::sweep_best::parse_first
+        )]
+        first: Option<(String, f64)>,
+        /// With --first: print the parameter's value where a straight line
+        /// from the row before meets the output's value, instead of the row
+        /// (as CSV; --json gives both); one parameter must vary
+        #[arg(long, requires = "first", conflicts_with = "best")]
+        between: bool,
+        /// With --best or --first: one row for each value of this parameter
+        /// column
+        #[arg(long, value_name = "PARAMETER", requires = "picked")]
         per: Option<String>,
         /// Solve each geometry's states in batches with a shared setup
         /// (equal to round-off) instead of each alone; overrides the
@@ -1735,6 +1864,26 @@ pub fn sweep_arg(s: &str) -> Result<Sweep, String> {
         format!("must be FROM:TO:COUNT: the count {count:?} must be a whole number from 2 up")
     })?;
     Ok(Sweep { from, to, count })
+}
+
+/// `volar stall --alpha`'s angles, in the order given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AngleList(pub Vec<f64>);
+
+/// Numbers and ranges `FROM:TO:COUNT`, comma-separated, for `volar stall
+/// --alpha` (T2712).
+fn angles_arg(s: &str) -> Result<AngleList, String> {
+    let mut out = Vec::new();
+    for item in s.split(',') {
+        if item.contains(':') {
+            out.extend(sweep_arg(item)?.values());
+        } else {
+            out.push(finite(item).map_err(|_| {
+                format!("{item:?} is neither a finite number nor a range FROM:TO:COUNT")
+            })?);
+        }
+    }
+    Ok(AngleList(out))
 }
 
 /// `VAR=FROM:TO:COUNT`, for `volar grid --vary` (T950).
@@ -2064,7 +2213,8 @@ impl Command {
             | Self::Shear { mass, .. }
             | Self::Loads { mass, .. }
             | Self::Grid { mass, .. }
-            | Self::Polars { mass, .. } => mass.as_ref(),
+            | Self::Polars { mass, .. }
+            | Self::Stall { mass, .. } => mass.as_ref(),
             _ => None,
         }
     }
@@ -2089,6 +2239,7 @@ impl Command {
             | Command::Loads { .. }
             | Command::Locus { .. }
             | Command::Polars { .. }
+            | Command::Stall { .. }
             | Command::Grid { .. }
             | Command::Sweep { .. }
             | Command::Replay { .. }
@@ -2176,6 +2327,7 @@ mod tests {
                 "response",
                 "locus",
                 "polars",
+                "stall",
                 "sweep",
                 "replay",
                 "airfoil",
@@ -2309,7 +2461,9 @@ mod tests {
     }
 
     /// T1436: every subcommand with `--polars` (but `volar check`, which
-    /// only checks the side file) has `--karman-tsien`, `--wave-drag` and
+    /// only checks the side file, and `volar stall`, which uses the polars'
+    /// lift alone, T2712, and has the other two with its own texts, T2734)
+    /// has `--karman-tsien`, `--wave-drag` and
     /// `--kappa` with the shared help texts (T1433-T1435);
     /// `volar polars` (a sweep of the strips' polars, not a solve's) has its
     /// own texts.
@@ -2333,6 +2487,14 @@ mod tests {
                     let name = c.get_name();
                     // `volar polars` has its own texts (below).
                     if name == "polars" {
+                        continue;
+                    }
+                    // `volar stall` has no drag to correct (T2734).
+                    if name == "stall" {
+                        assert_eq!(help(c, "wave-drag"), None);
+                        let own = Some(KARMAN_TSIEN_STALL_HELP);
+                        assert_eq!(help(c, "karman-tsien").as_deref(), own);
+                        assert_eq!(help(c, "kappa").as_deref(), Some(KAPPA_STALL_HELP));
                         continue;
                     }
                     // `volar check --polars` only checks the side file.

@@ -21,6 +21,7 @@
     "Cl_stab",
     "Cn_std",
     "Cn_stab",
+    "past_mcr",
     "short_period.re",
     "short_period.im",
     "short_period.zeta",
@@ -48,7 +49,13 @@
     "spiral.cond",
     "n_alpha",
     "cap",
-    "sp_level"
+    "sp_level",
+    "dutch_roll.phi_beta",
+    "dutch_roll.omega2_phi_beta",
+    "dutch_roll_level",
+    "phugoid_level",
+    "roll_level",
+    "spiral_level"
   ],
   "companion_notes": {
     "mass": null,
@@ -81,6 +88,7 @@
     "derived": [],
     "fast": null,
     "hq": null,
+    "kappa": null,
     "mass": null,
     "max_points": null,
     "mode_system": null,

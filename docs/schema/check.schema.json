@@ -262,16 +262,66 @@
                   }
                 },
                 "uncovered_strips": {
-                  "description": "T1176: the strips (from 1, in the lattice's order) that no section polar covers, as the text's note names them; they keep the CDCL or zero profile drag.",
+                  "description": "T1176: the strips (from 1, in the lattice's order) that no section polar covers, as the text's note names them; they keep their CDCL profile drag, or have none (profile_drag_strips).",
                   "type": "array",
                   "items": {
                     "type": "integer",
                     "minimum": 1
                   }
                 },
+                "profile_drag_strips": {
+                  "description": "T2669: how many strips take their profile drag from the section polars, from their own CDCL lines, and from neither; together every strip.",
+                  "type": "object",
+                  "properties": {
+                    "polar": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "cdcl": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "none": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "polar",
+                    "cdcl",
+                    "none"
+                  ],
+                  "additionalProperties": false
+                },
                 "swept": {
                   "description": "T1437: whether the side file holds the swept line (simple sweep theory, as volar polars uses it for the case).",
                   "type": "boolean"
+                },
+                "flaps": {
+                  "description": "T2727: the flap tables of volar stall and volar solve --decamber, only when the side file has flap lines: each one's control and deflections in degrees.",
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "control": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "deflections": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "required": [
+                      "control",
+                      "deflections"
+                    ],
+                    "additionalProperties": false
+                  }
                 },
                 "symmetry_plane_warnings": {
                   "description": "T1181: the polars on surfaces in the plane of symmetry whose cm is not zero at cl 0 (they roll and yaw the airplane), as the text's warning lines give them.",
@@ -311,6 +361,7 @@
                 "tables",
                 "summary",
                 "uncovered_strips",
+                "profile_drag_strips",
                 "swept",
                 "symmetry_plane_warnings"
               ],

@@ -296,8 +296,10 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
   scrolls to its row.
 - A row click also charts that strip's Delta Cp against x/c under the table
   (up to 4 strips, one colour each; **Copy data** copies the numbers,
-  **Flip** draws Delta Cp negative up, Escape clears the chart), and a click
-  on a chart's dot opens its strip's row and outlines the strip.
+  **Flip** draws Delta Cp negative up, **Save SVG** writes the chart as an
+  `.svg` file in the panel's colours, **Copy SVG** puts the same text on the
+  clipboard, Escape clears the chart), and a click on a chart's dot opens
+  its strip's row and outlines the strip.
 
 **Commands:**
 
@@ -308,12 +310,16 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 - The terminal uses the `volar` program Run Case uses, found through
   `volar.cliPath`, `VOLAR_CLI` or beside the server (its file must be called
   `volar`), else the one on `PATH`.
+- File names are quoted for the terminal's own shell (sh, bash, zsh, fish,
+  PowerShell or cmd), so a folder with spaces, `$`, `&` or accents in its
+  name works.
 - Export STL leaves out surfaces that have no airfoil, such as flat tails,
   unless `volar.stlFlatThickness` gives them a thickness.
 - When Export STL is done, a message names the file, with a **Show in
   Folder** button. When Run Sweep is done, a message has the number of
   points solved and failed, with an **Open CSV** button. A sweep whose CSV
-  exists already asks before it replaces the file. A run that fails
+  exists already asks before it replaces the file. Export STL replaces an
+  existing file without asking, and its message says so. A run that fails
   gives its exit code. These messages need the
   terminal's shell integration, which VS Code sets up by itself for bash,
   zsh, fish and PowerShell.
@@ -347,7 +353,9 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
   with each case's alpha, CL, CD, Cm and e (the `volar.allCasesColumns`
   setting picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp,
   spiral, ...; the table's **Columns...** button picks them in a list and
-  redraws the table), or its failure.
+  redraws the table), or its failure. A last row, "range", gives the lowest
+  and highest of each number over the solved cases; a hover on one names the
+  cases they come from, and a click marks their rows.
 - A click on a row runs that case again and shows its full results, with a
   **Back to all cases** button that shows the table again, without running
   anything, with the case just viewed picked.
@@ -441,8 +449,9 @@ applies):
 
 With the `volar.levels` setting (such as `A,IIL`), the Modes table adds a
 **level** column (MIL-F-8785C, 1 to 3 or worse) and the short period's CAP.
-A hover on a mode's row names the requirement its level was judged by, and
-the **Levels judged by** list under the table (click to open) holds them
+A hover on a mode's row names the requirement its level was judged by, with
+the roll's time constant, the spiral's time to double or the phugoid's
+damping ratio, and the **Levels judged by** list under the table (click to open) holds them
 all; the copies and reports end with the same list.
 
 ## Sweep editor
@@ -494,7 +503,11 @@ The line under each field while it has no note (T1981):
 | Sensitivities | model paths: adds a d(COLUMN)/d(PATH) column per path and output column |
 | Steps | one step per path, in the paths' order and units; empty: 0.0001 times the value, at least 0.0001 |
 | Tolerance | halve the steps until every error bound is within this fraction of its output, such as 1e-5; adds an error(PATH) column per path; empty: one step, no bounds |
-| Levels for | MIL-F-8785C category and class for the sp_level column, such as A,IIL; the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3 |
+| Levels for | MIL-F-8785C category and class for the level columns (sp_level, dutch_roll_level, phugoid_level, roll_level, spiral_level), such as A,IIL; they hold the mode's level 1, 2 or 3, and 4 for worse than Level 3 |
+| Approximate modes | the mode columns by Etkin's approximate expressions, as volar modes --approximate (default no) |
+| Rate terms | the alpha-dot and beta-dot terms in the mode columns' system, as volar modes --rate-terms (default no) |
+| Wake lag | how the rate terms take the wake lag: x, along the x axis (the default), or along the freestream |
+| Technology factor | Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, 0.95 for a supercritical one; a larger factor raises every strip's critical Mach number |
 | CSV file | where volar sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one |
 
 ## Running cases

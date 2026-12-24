@@ -5,7 +5,7 @@
 
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 use serde_json::{Value, json};
-use volar_io::sweep::{Sampling, SweepFile, Values, parse_sweep};
+use volar_io::sweep::{LEVEL_COLUMNS, Sampling, SweepFile, Values, level_needs_hq, parse_sweep};
 
 use crate::diagnostics;
 
@@ -126,7 +126,7 @@ pub fn sweep_fixes(
     // T1950: mode columns without a mass file: add a `mass` key naming one
     // of the `.mass` files beside the sweep file.
     out.extend(mass_fixes(&s, path, uri, &published, &in_range));
-    // T1951: `sp_level` without the levels: add a common category and class.
+    // T1951: a level column without the levels: add a common category and class.
     out.extend(levels_fixes(&s, &lines, uri, &published, &in_range));
     // T2220: refused Mach values in a list: remove them.
     out.extend(mach_fixes(&s, &lines, uri, &published, &in_range));
@@ -609,6 +609,9 @@ pub fn key_detail(table: &str, key: &str) -> &'static str {
         }
         (_, "lag") => {
             "how rate_terms takes the wake lag: \"x\" (default) or \"along\" (the freestream)"
+        }
+        (_, "kappa") => {
+            "Korn's technology factor for past_mcr: 0.87 (default) or 0.95 for supercritical sections"
         }
         _ => "",
     }
@@ -2205,14 +2208,14 @@ fn mach_fixes(
     }]
 }
 
-/// T1951: the category and class pairs the `sp_level` quick fix offers:
+/// T1951: the category and class pairs the level columns' quick fix offers:
 /// flight phase category A, B and C for class II-L.
 const LEVEL_FIXES: [(&str, &str); 3] = [("A", "IIL"), ("B", "IIL"), ("C", "IIL")];
 
-/// T1951: for an `sp_level` column on a line in range without
+/// T1951: for a level column (`LEVEL_COLUMNS`) on a line in range without
 /// `hq_category`/`hq_class`, one quick fix per [`LEVEL_FIXES`] pair adding
 /// both keys right after the `[output]` header; each names the published
-/// diagnostics on that column's line that name `sp_level`.
+/// diagnostics on that column's line that name it.
 fn levels_fixes(
     s: &SweepFile,
     lines: &[&str],
@@ -2220,24 +2223,22 @@ fn levels_fixes(
     published: &[Diagnostic],
     in_range: &dyn Fn(usize) -> bool,
 ) -> Vec<lsp_types::CodeAction> {
-    let Some(&line) = s
-        .columns
-        .iter()
-        .zip(&s.column_lines)
-        .find(|(c, _)| c.as_str() == "sp_level")
-        .map(|(_, l)| l)
+    let mut columns = s.columns.iter().zip(&s.column_lines);
+    let Some((column, &line)) =
+        columns.find(|(c, l)| LEVEL_COLUMNS.contains(&c.as_str()) && in_range(**l - 1))
     else {
         return Vec::new();
     };
-    if s.hq.is_some() || !in_range(line - 1) {
+    if s.hq.is_some() {
         return Vec::new();
     }
+    let named = format!("`{column}`");
     let Some(header) = lines.iter().position(|l| l.trim() == "[output]") else {
         return Vec::new();
     };
     let fixes: Vec<Diagnostic> = published
         .iter()
-        .filter(|d| d.range.start.line as usize == line - 1 && d.message.contains("`sp_level`"))
+        .filter(|d| d.range.start.line as usize == line - 1 && d.message.contains(&named))
         .cloned()
         .collect();
     let at = lsp_types::Position::new(header as u32 + 1, 0);
@@ -2823,17 +2824,36 @@ fn all_cases(
 }
 
 /// How many of [`column_names`] come before the mode columns.
-const OTHER_COLUMNS: usize = 20;
+const OTHER_COLUMNS: usize = 21;
 
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
-/// AVL prints them (T2595, `PRINTED_MOMENTS`), then the mode
-/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap` and `sp_level`); a test
+/// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), then the mode
+/// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta`, `dutch_roll_level`, `phugoid_level`, `roll_level` and `spiral_level`); a test
 /// checks they are the CLI's.
 pub fn column_names() -> Vec<String> {
     const OUTPUTS: [&str; OTHER_COLUMNS] = [
-        "CL", "CD", "CY", "Cl", "Cm", "Cn", "CLff", "CDff", "CYff", "e", "CLa", "CYb", "Clp",
-        "Cmq", "Cnr", "Cma", "Cl_std", "Cl_stab", "Cn_std", "Cn_stab",
+        "CL",
+        "CD",
+        "CY",
+        "Cl",
+        "Cm",
+        "Cn",
+        "CLff",
+        "CDff",
+        "CYff",
+        "e",
+        "CLa",
+        "CYb",
+        "Clp",
+        "Cmq",
+        "Cnr",
+        "Cma",
+        "Cl_std",
+        "Cl_stab",
+        "Cn_std",
+        "Cn_stab",
+        volar_io::sweep::PAST_MCR,
     ];
     const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
     const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
@@ -2841,8 +2861,21 @@ pub fn column_names() -> Vec<String> {
     for m in MODES {
         out.extend(QUANTITIES.iter().map(|q| format!("{m}.{q}")));
     }
-    // T1283: the handling-qualities columns (T1905: and the short period's level).
-    out.extend(["n_alpha", "cap", "sp_level"].map(str::to_string));
+    // T1283: the handling-qualities columns (T1905: and the short period's
+    // level; T2733: the Dutch roll's ratio and level; T2750: the other
+    // modes' levels).
+    let more = [
+        "n_alpha",
+        "cap",
+        "sp_level",
+        "dutch_roll.phi_beta",
+        "dutch_roll.omega2_phi_beta",
+        "dutch_roll_level",
+        "phugoid_level",
+        "roll_level",
+        "spiral_level",
+    ];
+    out.extend(more.map(str::to_string));
     out
 }
 
@@ -2876,9 +2909,26 @@ pub fn column_meaning(column: &str) -> String {
         "Cn_stab" => {
             "the yawing-moment coefficient about the stability axes, which a run case trims (AVL's Cn'tot)"
         }
+        volar_io::sweep::PAST_MCR => {
+            "how many strips are past their critical Mach number (Korn's equation, `kappa`)"
+        }
         "n_alpha" => "the short period's load factor per angle of attack, g per radian",
         "cap" => "the short period's control anticipation parameter, (rad/s)^2 per g",
         "sp_level" => "the short period's MIL-F-8785C level (needs `hq_category` and `hq_class`)",
+        "dutch_roll.phi_beta" => "the Dutch roll's bank angle over its sideslip, |phi/beta|",
+        "dutch_roll.omega2_phi_beta" => {
+            "omega^2 |phi/beta| of the Dutch roll, (rad/s)^2; over 20 it raises the damping limits"
+        }
+        "dutch_roll_level" => {
+            "the Dutch roll's MIL-F-8785C level (needs `hq_category` and `hq_class`)"
+        }
+        "phugoid_level" => "the phugoid's MIL-F-8785C level (needs `hq_category` and `hq_class`)",
+        "roll_level" => {
+            "the roll mode's MIL-F-8785C level, by its time constant (needs `hq_category` and `hq_class`)"
+        }
+        "spiral_level" => {
+            "the spiral's MIL-F-8785C level, by its time to double (needs `hq_category` and `hq_class`)"
+        }
         _ => "",
     };
     if !fixed.is_empty() {
@@ -3233,15 +3283,11 @@ pub fn sweep_diagnostics(text: &str) -> Vec<Diagnostic> {
     sweep_diagnostics_at(text, None)
 }
 
-/// The message `volar sweep` gives for an `sp_level` column without
-/// `hq_category` and `hq_class` (T1905, T1921).
-pub const SP_LEVEL_NEEDS_HQ: &str = "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")";
-
 /// [`sweep_diagnostics`] of the sweep file at `path` (T1739): when it
 /// parses, also each model, mass or run key whose file (beside the sweep
 /// file) does not read, on that key's line, with the message `volar sweep`
 /// gives ("mass file DIR/x.mass: No such file or directory (os error 2)"),
-/// and (T1922) an `sp_level` column without the levels' category and
+/// and (T1922) a level column without the levels' category and
 /// class, on its line, when the mass file reads, or (T1923) the first mode
 /// column, on its line, when no mass file reads; (T1924) the first
 /// `[output]` column `volar sweep` does not know, with its message, with or
@@ -3386,17 +3432,18 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     ),
                 ));
             }
-            // T1922: `sp_level` without the levels, which `volar sweep`
+            // T1922: a level column without the levels, which `volar sweep`
             // refuses before any point runs (when the mass file reads).
             if s.hq.is_none()
                 && mass
-                && let Some(k) = s.columns.iter().position(|c| c == "sp_level")
+                && let Some(k) =
+                    (s.columns.iter()).position(|c| LEVEL_COLUMNS.contains(&c.as_str()))
             {
                 d.push(diagnostics::line_diagnostic(
                     text,
                     s.column_lines[k],
                     DiagnosticSeverity::ERROR,
-                    SP_LEVEL_NEEDS_HQ,
+                    &level_needs_hq(&s.columns[k]),
                 ));
             }
             d
@@ -3613,7 +3660,7 @@ fn form(s: &SweepFile) -> Value {
         "sensitivity_tol": s.sensitivity_control.tol,
         "csv": s.csv,
         "max_points": s.max_points,
-        // T1913: the `sp_level` column's category and class, or null.
+        // T1913: the level columns' category and class, or null.
         "hq": s.hq.as_ref().map(|(a, b)| json!({"category": a, "class": b})),
         // T1603: the mode columns' options the file has (each null when
         // not given), or null with none of them.
@@ -3624,6 +3671,8 @@ fn form(s: &SweepFile) -> Value {
                 "lag": s.mode_system.lag,
             })
         }),
+        // T2680: the past_mcr column's technology factor, or null.
+        "kappa": s.kappa,
         "fast": s.fast,
     })
 }

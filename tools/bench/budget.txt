@@ -31,6 +31,9 @@
 #                   stored factors (T1292, T1561; b737's 11 right-hand
 #                   sides, each refined once) over building the factors
 #                   (b737 only: 33-40 of 70-106 ms)         0.36-0.57
+#   strip_camber_vs_setup  the strips' camber solutions (T1591: 822
+#                   right-hand sides in blocks of 48) over the setup (b737
+#                   only: 36-47 of 340-420 ms; one at a time and refined: 3.1)  0.09-0.14
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy).
 b737.fast_vs_exact = 0.25
 b737.setup_with_fast = 2.0
@@ -51,3 +54,4 @@ plane.aic_update_vs_full = 3.0
 b737.moved_sweep_vs_fresh = 0.5
 # Factoring a second time in there would add 1 to the ratio.
 b737.unit_solutions_vs_lu = 1.0
+b737.strip_camber_vs_setup = 0.4

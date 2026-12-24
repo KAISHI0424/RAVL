@@ -70,11 +70,16 @@ fn keys_and_words() {
         period: Some(3.0),
         time_to_half: None,
         time_to_double: Some(4.0),
+        roll_sideslip: Some(1.5),
     };
     assert_eq!(
         round_trip(&info),
-        r#"{"name":"dutch_roll","natural_frequency":2.0,"damping_ratio":0.1,"period":3.0,"time_to_half":null,"time_to_double":4.0}"#
+        r#"{"name":"dutch_roll","natural_frequency":2.0,"damping_ratio":0.1,"period":3.0,"time_to_half":null,"time_to_double":4.0,"roll_sideslip":1.5}"#
     );
+    // One written before the ratio was there (T1612).
+    let older = r#"{"name":"roll","natural_frequency":2.0,"damping_ratio":1.0,"period":null,"time_to_half":0.3,"time_to_double":null}"#;
+    let read: ModeInfo = serde_json::from_str(older).unwrap();
+    assert_eq!(read.roll_sideslip, None);
     assert_eq!(round_trip(&ModeName::ShortPeriod), r#""short_period""#);
     assert_eq!(round_trip(&Level::Worse), r#""worse""#);
     assert_eq!(round_trip(&Category::B), r#""B""#);

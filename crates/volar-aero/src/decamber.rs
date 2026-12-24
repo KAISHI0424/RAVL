@@ -57,6 +57,20 @@ pub fn strip_cl_gamma(mesh: &Mesh, gam: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+/// Right-hand sides substituted at once by [`StripCamber::new`] (T1591).
+const BLOCK: usize = 48;
+
+/// Solve `aic x = b` for every `b` of `rhs` with the factors `lu`, all in
+/// one blocked substitution (T1591).
+fn solve_block(lu: &Lu, rhs: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, LuError> {
+    let n = rhs.first().map_or(0, Vec::len);
+    let mut x = faer::Mat::from_fn(n, rhs.len(), |i, c| rhs[c][i]);
+    lu.solve_block_in_place(x.as_mut())?;
+    Ok((0..rhs.len())
+        .map(|c| (0..n).map(|i| x[(i, c)]).collect())
+        .collect())
+}
+
 /// The unit circulations of every strip's camber change (T1034): for strip
 /// `j` and unit `u` (freestream x, y, z, rotation x, y, z), each vortex's
 /// circulation per radian of strip `j`'s camber.
@@ -67,8 +81,9 @@ pub struct StripCamber {
 
 impl StripCamber {
     /// Solve the six unit right-hand sides of every strip's camber change
-    /// with the factors `lu` of `aic` (one step of iterative refinement,
-    /// as the unit solutions get), in parallel over the right-hand sides.
+    /// with the factors `lu` of `aic`, in blocks solved in parallel. The
+    /// unit solutions' step of iterative refinement is left out (T1585): the
+    /// solutions differ from refined ones by round-off only.
     /// `xyzref` and `bodies` (the bodies' velocities at the control
     /// points, six per vortex) as for the unit solutions.
     ///
@@ -82,8 +97,23 @@ impl StripCamber {
         bodies: Option<&[Vec3]>,
     ) -> Result<Self, LuError> {
         use rayon::prelude::*;
+        let rhs = Self::rhs(mesh, aic, xyzref, bodies);
+        let solved: Vec<Vec<Vec<f64>>> = rhs
+            .par_chunks(BLOCK)
+            .map(|b| solve_block(lu, b))
+            .collect::<Result<_, _>>()?;
+        let mut it = solved.into_iter().flatten();
+        let units = (0..mesh.strips.len())
+            .map(|_| std::array::from_fn(|_| it.next().expect("six solutions per strip")))
+            .collect();
+        Ok(Self { units })
+    }
+
+    /// The six unit right-hand sides of every strip's camber change, strip
+    /// by strip.
+    fn rhs(mesh: &Mesh, aic: &Aic, xyzref: [f64; 3], bodies: Option<&[Vec3]>) -> Vec<Vec<f64>> {
         let n = mesh.vortices.len();
-        let rhs: Vec<Vec<f64>> = (0..mesh.strips.len())
+        (0..mesh.strips.len())
             .flat_map(|j| {
                 let dn = camber_normal(mesh, j);
                 let first = mesh.strips[j].first_vortex;
@@ -102,16 +132,7 @@ impl StripCamber {
                     })
                     .collect::<Vec<_>>()
             })
-            .collect();
-        let solved: Vec<Vec<f64>> = rhs
-            .par_iter()
-            .map(|b| crate::unit::solve_refined(lu, aic, b))
-            .collect::<Result<_, _>>()?;
-        let mut it = solved.into_iter();
-        let units = (0..mesh.strips.len())
-            .map(|_| std::array::from_fn(|_| it.next().expect("six solutions per strip")))
-            .collect();
-        Ok(Self { units })
+            .collect()
     }
 
     /// Strip `j`'s unit circulations (`[u][i]`).
@@ -433,6 +454,12 @@ pub struct DecamberOptions {
     /// The largest change of any strip's decambering in one step,
     /// radians (a longer Newton step is scaled down to it).
     pub max_step: f64,
+    /// Where Newton's steps stop short of a solution, look for one along
+    /// paths through the polars' rows, from zero lift and from full stall,
+    /// and take the one nearest the start (T1587, T1590). States that
+    /// Newton's steps solve stay the same. `false`, the default, gives
+    /// Newton's error.
+    pub follow: bool,
 }
 
 impl Default for DecamberOptions {
@@ -444,6 +471,7 @@ impl Default for DecamberOptions {
             // test stops 2 degrees past CLmax.
             max_iterations: 200,
             max_step: 0.02,
+            follow: false,
         }
     }
 }
@@ -473,16 +501,104 @@ pub struct Decambered {
 /// `cl_p'` each polar's slope at the strip's effective angle; a step is
 /// scaled down to `max_step` and then halved (up to 30 times) until the
 /// largest residual drops (or the effective angles stay inside the
-/// polars).
+/// polars). Where that stops short, at a sharp peak, inside a stall jump or
+/// far past stall, [`DecamberOptions::follow`] finds the solution nearest
+/// `start` on paths that pass the polars' rows one by one, or by way of
+/// states with a little more or less lift; `iterations` then counts Newton's
+/// steps and those paths' pieces.
 ///
 /// # Errors
-/// [`DecamberError::NotConverged`] after `max_iterations` steps,
-/// [`DecamberError::SingularJacobian`], and [`residuals`]' error for an
+/// [`DecamberError::NotConverged`] after `max_iterations` steps when no
+/// solution is found from `start`, and [`residuals`]' error for an
 /// effective angle outside a polar at the start.
 ///
 /// # Panics
 /// If the lengths of `cl0`, `s`, `sections` and `start` differ.
 pub fn decamber(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    opts: DecamberOptions,
+) -> Result<Decambered, DecamberError> {
+    newton_or_nearest(cl0, s, sections, start, opts).map(|(found, _)| found)
+}
+
+/// [`decamber`], and whether the solution is off the paths of
+/// [`DecamberOptions::follow`].
+fn newton_or_nearest(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    opts: DecamberOptions,
+) -> Result<(Decambered, bool), DecamberError> {
+    let error = match newton(cl0, s, sections, start, opts) {
+        Err(e @ DecamberError::NotConverged { .. }) if opts.follow => e,
+        found => return found.map(|d| (d, false)),
+    };
+    let DecamberError::NotConverged { iterations, .. } = error else {
+        return Err(error);
+    };
+    let Some((delta, pieces)) = crate::decamber_path::nearest(cl0, s, sections, start) else {
+        return around(cl0, s, sections, start, opts)
+            .map(|d| (d, true))
+            .ok_or(error);
+    };
+    // The path's solution is one but for round-off.
+    let mut found = newton(cl0, s, sections, &delta, opts).map_err(|_| error)?;
+    found.iterations += iterations + pieces;
+    Ok((found, true))
+}
+
+/// How much [`around`] scales the lattice's lift: about 0.3 to 2 degrees at
+/// 16 degrees.
+const AROUND: [f64; 4] = [0.02, 0.04, 0.08, 0.12];
+
+/// The solution nearest `start` (by the largest difference of any strip)
+/// that Newton's steps reach by way of a state beside this one (T2729): the
+/// lattice's lift scaled up or down a few percent, as an angle of attack a
+/// little higher or lower does, solved from `start`, and from there back in
+/// quarters of the way. Between two neighbouring strips' stalls the state
+/// itself can have no solution that Newton's steps or a path from `start`
+/// reach, with one that the states around it lead to. `None` where they do
+/// not either.
+fn around(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    opts: DecamberOptions,
+) -> Option<Decambered> {
+    let mut best: Option<(f64, Decambered)> = None;
+    for part in AROUND.into_iter().flat_map(|p| [p, -p]) {
+        let mut steps = 0;
+        let mut from = start.to_vec();
+        let mut last = None;
+        for left in [1.0, 0.75, 0.5, 0.25, 0.0] {
+            let scaled: Vec<f64> = cl0.iter().map(|c| c * (1.0 + part * left)).collect();
+            last = newton(&scaled, s, sections, &from, opts).ok();
+            if let Some(d) = &last {
+                steps += d.iterations;
+                from.clone_from(&d.delta);
+            } else if steps == 0 {
+                break; // No state beside this one to come back from.
+            }
+        }
+        // The last one is this state's own.
+        let Some(mut found) = last else { continue };
+        found.iterations = steps;
+        let apart = found.delta.iter().zip(start).map(|(a, b)| (a - b).abs());
+        let far = apart.fold(0.0, f64::max);
+        if best.as_ref().is_none_or(|(d, _)| far < *d) {
+            best = Some((far, found));
+        }
+    }
+    best.map(|(_, found)| found)
+}
+
+/// [`decamber`]'s Newton iteration.
+fn newton(
     cl0: &[f64],
     s: &[Vec<f64>],
     sections: &[Option<StripSection>],
@@ -665,8 +781,13 @@ pub struct StallPoint {
     /// Set when the state is solved and some strip is past its section's
     /// CLmax ([`stall_alpha`]): post-stall decambering can have several
     /// solutions, so the text says which branch this one is
-    /// ([`branch_warning`]).
+    /// ([`branch_warning`], or for a state that is not `on_branch` that it
+    /// is the nearest one to the branch).
     pub warning: Option<String>,
+    /// `false` for a solved state that Newton's steps from the branch do not
+    /// reach, found by [`DecamberOptions::follow`]: a sweep's next states
+    /// go on from the branch, not from it.
+    pub on_branch: bool,
 }
 
 /// The warning of a solved post-stall state (T1039, plan D6): `past`
@@ -678,13 +799,19 @@ pub struct StallPoint {
 /// from alpha 16.500 deg`.
 #[must_use]
 pub fn branch_warning(alpha: f64, past: usize, total: usize, from: Option<f64>) -> String {
+    stall_warning(alpha, past, total, from, "continues the branch from")
+}
+
+/// [`branch_warning`] with `how` this solution goes with the state at
+/// `from`.
+fn stall_warning(alpha: f64, past: usize, total: usize, from: Option<f64>, how: &str) -> String {
     let start = from.map_or_else(
         || "zero decambering".to_owned(),
         |a| format!("alpha {:.3} deg", a.to_degrees()),
     );
     format!(
         "alpha {:.3} deg: {past} of {total} strips past their section's CLmax; \
-         post-stall solutions are not unique, this one continues the branch from {start}",
+         post-stall solutions are not unique, this one {how} {start}",
         alpha.to_degrees()
     )
 }
@@ -699,8 +826,158 @@ pub struct StallSweep {
     pub clmax: Option<(f64, f64)>,
     /// The first solved state with a strip past its section's stall angle
     /// ([`stall_alpha`]): its angle (radians) and the strip (from 0)
-    /// furthest past it.
+    /// furthest past it, the first of two sides that are as far. [`stall_onset`] finds the angle between two states.
     pub onset: Option<(f64, usize)>,
+}
+
+/// Which strips of a solved state are past their section's CLmax.
+struct PastStall {
+    /// How many.
+    count: usize,
+    /// The one furthest past, from 0; of several within [`AS_FAR`], the
+    /// first.
+    worst: Option<usize>,
+}
+
+/// Strips this close (degrees) are as far past their CLmax as each other:
+/// the two sides of a symmetric wing differ by round-off only (T2712).
+const AS_FAR: f64 = 1e-7;
+
+impl PastStall {
+    /// The strips of `d` whose effective angle passes [`stall_alpha`].
+    fn of(sections: &[Option<StripSection>], d: &Decambered) -> Self {
+        let mut worst: Option<(f64, usize)> = None;
+        let mut count = 0;
+        for (i, sec) in sections.iter().enumerate() {
+            let Some(sec) = sec else { continue };
+            let past = sec.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees()
+                - stall_alpha(&sec.polar);
+            if past > 0.0 {
+                count += 1;
+                if worst.is_none_or(|(w, _)| past > w + AS_FAR) {
+                    worst = Some((past, i));
+                }
+            }
+        }
+        Self {
+            count,
+            worst: worst.map(|(_, i)| i),
+        }
+    }
+}
+
+/// The decambered state of `base` at angle `alpha` (radians), started from
+/// the decambering `start`, and whether it is off the paths of
+/// [`DecamberOptions::follow`].
+fn state_at(
+    prepared: &crate::exec::Prepared,
+    (mesh, camber): (&Mesh, &StripCamber),
+    base: &crate::exec::OperatingPoint,
+    alpha: f64,
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    opts: DecamberOptions,
+) -> Result<(Decambered, bool), DecamberError> {
+    let p = crate::exec::OperatingPoint {
+        alpha,
+        ..base.clone()
+    };
+    let cl0 = prepared.strip_cl0(mesh, &p, &vec![0.0; mesh.n_designs]);
+    let s = camber.matrix(mesh, crate::vinfab(p.alpha, p.beta).v, p.wrot);
+    newton_or_nearest(&cl0, &s, sections, start, opts)
+}
+
+/// Where stall starts, between the angles of a sweep ([`stall_onset`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StallOnset {
+    /// The angle (radians) of the state found with a strip past its
+    /// section's CLmax, `tolerance` or less from [`StallOnset::below`].
+    pub alpha: f64,
+    /// The angle (radians) of the nearest state found with none; `None`
+    /// when the sweep's first solved state is stalled already, whose angle
+    /// is then `alpha`.
+    pub below: Option<f64>,
+    /// The strip (from 0) furthest past its CLmax at `alpha`.
+    pub strip: usize,
+}
+
+/// Where [`stall_onset`] tries to split its interval, in order: a state with
+/// a strip right at its polar's peak, where the lift slope jumps, may not
+/// solve while one beside it does.
+const SPLITS: [f64; 5] = [0.5, 0.375, 0.625, 0.25, 0.75];
+
+/// The angle where stall starts in `sweep` ([`stall_sweep`] with the same
+/// arguments), found between its states (T1588): the interval from the last
+/// state before [`StallSweep::onset`] to that one is halved (or split a
+/// little off the middle where that state does not solve), each middle state
+/// started from the decambering of the interval's unstalled end, until
+/// it is `tolerance` (radians) wide or less, so the angle does not depend on
+/// the sweep's step. `None` when no state of the sweep is stalled.
+///
+/// # Errors
+/// [`decamber`]'s error when no state tried inside an interval solves: right
+/// where a strip reaches a sharp peak there is a gap without solutions
+/// (0.003 deg wide on a rectangular wing of aspect ratio 8), so a
+/// `tolerance` below about 0.005 deg may not be reached. With
+/// [`DecamberOptions::follow`] there is no such gap, and 1e-6 deg is reached
+/// at rounded and sharp peaks (T2718).
+///
+/// # Panics
+/// If `tolerance` is not above zero, or `sweep` has another strip count.
+#[allow(clippy::too_many_arguments)]
+pub fn stall_onset(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    base: &crate::exec::OperatingPoint,
+    sections: &[Option<StripSection>],
+    opts: DecamberOptions,
+    sweep: &StallSweep,
+    tolerance: f64,
+) -> Result<Option<StallOnset>, DecamberError> {
+    assert!(tolerance > 0.0, "a tolerance above zero");
+    let Some((mut alpha, mut strip)) = sweep.onset else {
+        return Ok(None);
+    };
+    // The last solved state before the first stalled one.
+    let before = sweep
+        .points
+        .iter()
+        .filter_map(|p| Some((p.alpha, p.solution.as_ref().ok()?)))
+        .take_while(|(_, d)| PastStall::of(sections, d).worst.is_none())
+        .last();
+    let Some((mut below, d)) = before else {
+        return Ok(Some(StallOnset {
+            alpha,
+            below: None,
+            strip,
+        }));
+    };
+    let mut start = d.delta.clone();
+    while (alpha - below).abs() > tolerance {
+        let state = |t: f64| {
+            let mid = below + t * (alpha - below);
+            let from = (mesh, camber);
+            state_at(prepared, from, base, mid, sections, &start, opts).map(|(d, _)| (mid, d))
+        };
+        let (mid, d) = SPLITS[1..]
+            .iter()
+            .fold(state(SPLITS[0]), |found, &t| found.or_else(|_| state(t)))?;
+        if mid == below || mid == alpha {
+            break;
+        }
+        if let Some(worst) = PastStall::of(sections, &d).worst {
+            (alpha, strip) = (mid, worst);
+        } else {
+            below = mid;
+            start = d.delta;
+        }
+    }
+    Ok(Some(StallOnset {
+        alpha,
+        below: Some(below),
+        strip,
+    }))
 }
 
 /// An alpha sweep with decambering (T1037): at each angle of `alphas`
@@ -712,6 +989,8 @@ pub struct StallSweep {
 /// state with a strip whose effective angle passes its section's stall
 /// angle, and that strip. Each state records the branch it followed
 /// ([`StallPoint::from`]) and, past a section's CLmax, a warning (T1039):
+/// with [`DecamberOptions::follow`] a state Newton's steps don't reach is
+/// the nearest solution found, and the sweep goes on from the state before;
 /// a sweep that goes up past stall and back down follows the stalled
 /// branch on the way down, so a sharp stall polar gives a hysteresis loop.
 #[must_use]
@@ -724,23 +1003,46 @@ pub fn stall_sweep(
     sections: &[Option<StripSection>],
     opts: DecamberOptions,
 ) -> StallSweep {
+    stall_sweep_while(prepared, mesh, camber, base, alphas, sections, opts, |_| {
+        true
+    })
+}
+
+/// [`stall_sweep`] that ends after the first state `go_on` says no to
+/// (T2717): with `|p| p.solution.is_ok()`, the first one that does not
+/// solve, whose search is the slow part of a sweep. The angles after it have
+/// no point.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn stall_sweep_while(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    base: &crate::exec::OperatingPoint,
+    alphas: &[f64],
+    sections: &[Option<StripSection>],
+    opts: DecamberOptions,
+    mut go_on: impl FnMut(&StallPoint) -> bool,
+) -> StallSweep {
     let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
     let total: f64 = area.iter().sum();
-    let deldes = vec![0.0; mesh.n_designs];
     let mut start = vec![0.0; mesh.strips.len()];
     let mut from: Option<f64> = None;
     let mut points = Vec::with_capacity(alphas.len());
     let mut clmax: Option<(f64, f64)> = None;
     let mut onset: Option<(f64, usize)> = None;
     for &alpha in alphas {
-        let p = crate::exec::OperatingPoint {
+        let found = state_at(
+            prepared,
+            (mesh, camber),
+            base,
             alpha,
-            ..base.clone()
-        };
-        let cl0 = prepared.strip_cl0(mesh, &p, &deldes);
-        let vinf = crate::vinfab(p.alpha, p.beta).v;
-        let s = camber.matrix(mesh, vinf, p.wrot);
-        let solution = decamber(&cl0, &s, sections, &start, opts);
+            sections,
+            &start,
+            opts,
+        );
+        let on_branch = !matches!(found, Ok((_, true)));
+        let solution = found.map(|(d, _)| d);
         let cl = solution
             .as_ref()
             .ok()
@@ -748,30 +1050,26 @@ pub fn stall_sweep(
         let mut warning = None;
         let started = from;
         if let Ok(d) = &solution {
-            start.clone_from(&d.delta);
-            from = Some(alpha);
+            if on_branch {
+                start.clone_from(&d.delta);
+                from = Some(alpha);
+            }
             let c = cl.expect("a solved state has a lift");
             if clmax.is_none_or(|(m, _)| c > m) {
                 clmax = Some((c, alpha));
             }
-            let mut worst: Option<(f64, usize)> = None;
-            let mut past_count = 0;
-            for (i, sec) in sections.iter().enumerate() {
-                let Some(sec) = sec else { continue };
-                let past = sec.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees()
-                    - stall_alpha(&sec.polar);
-                if past > 0.0 {
-                    past_count += 1;
-                    if worst.is_none_or(|(w, _)| past > w) {
-                        worst = Some((past, i));
-                    }
-                }
-            }
+            let past = PastStall::of(sections, d);
             if onset.is_none() {
-                onset = worst.map(|(_, i)| (alpha, i));
+                onset = past.worst.map(|i| (alpha, i));
             }
-            if past_count > 0 {
-                warning = Some(branch_warning(alpha, past_count, sections.len(), started));
+            if past.count > 0 {
+                let how = if on_branch {
+                    "continues the branch from"
+                } else {
+                    "is the nearest found to the branch from"
+                };
+                let total = sections.len();
+                warning = Some(stall_warning(alpha, past.count, total, started, how));
             }
         }
         points.push(StallPoint {
@@ -780,7 +1078,11 @@ pub fn stall_sweep(
             cl,
             from: started,
             warning,
+            on_branch,
         });
+        if !points.last().is_some_and(&mut go_on) {
+            break;
+        }
     }
     StallSweep {
         points,
@@ -789,17 +1091,65 @@ pub fn stall_sweep(
     }
 }
 
-/// The decambered lift's derivatives with respect to the angle of attack
-/// at a solved state (T1038).
+/// The decambered lift's derivatives with respect to one variable of a
+/// solved state (T1038, T1589).
 #[derive(Debug, Clone, PartialEq)]
-pub struct AlphaDerivative {
-    /// `d delta_i / d alpha`, per strip (zero for strips without a
-    /// section).
+pub struct StateDerivative {
+    /// `d delta_i / d x`, per strip (zero for strips without a section).
     pub delta: Vec<f64>,
-    /// `d cl_i / d alpha`, per strip (per radian).
+    /// `d cl_i / d x`, per strip (per radian for the angles, per degree for
+    /// a control).
     pub cl: Vec<f64>,
-    /// The wing's `d CL / d alpha` (area-weighted as in [`stall_sweep`]).
+    /// The wing's `d CL / d x` (area-weighted as in [`stall_sweep`]).
     pub wing: f64,
+}
+
+/// A variable of [`state_derivative`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateVariable {
+    /// The angle of attack, radians; the rotation (geometry axes) is held.
+    Alpha,
+    /// The sideslip angle, radians; the rotation is held.
+    Beta,
+    /// The rotation rate about the geometry's x axis
+    /// ([`crate::exec::OperatingPoint::wrot`], per unit speed and length):
+    /// roll.
+    RotationX,
+    /// About its y axis: pitch.
+    RotationY,
+    /// About its z axis: yaw.
+    RotationZ,
+    /// Control `k`'s deflection (from 0), degrees (T2713): the lattice's
+    /// lift changes, each strip's section polar is held (a flapped
+    /// section's own polar is [`flapped_sections`]' matter).
+    Control(usize),
+}
+
+impl StateVariable {
+    /// Every variable of the flow (not the controls, whose number is the
+    /// model's).
+    pub const ALL: [Self; 5] = [
+        Self::Alpha,
+        Self::Beta,
+        Self::RotationX,
+        Self::RotationY,
+        Self::RotationZ,
+    ];
+
+    /// The change of the freestream and of the rotation at `point` per unit
+    /// of the variable ([`crate::vinfab`]'s derivatives).
+    fn flow(self, point: &crate::exec::OperatingPoint) -> (Vec3, Vec3) {
+        let v = crate::vinfab(point.alpha, point.beta);
+        let axis = |x, y, z| (Vec3::ZERO, Vec3::new(x, y, z));
+        match self {
+            Self::Alpha => (v.v_alpha, Vec3::ZERO),
+            Self::Beta => (v.v_beta, Vec3::ZERO),
+            Self::RotationX => axis(1.0, 0.0, 0.0),
+            Self::RotationY => axis(0.0, 1.0, 0.0),
+            Self::RotationZ => axis(0.0, 0.0, 1.0),
+            Self::Control(_) => (Vec3::ZERO, Vec3::ZERO),
+        }
+    }
 }
 
 /// Each strip's lift coefficient from unit circulations `units` (`[u][i]`)
@@ -818,21 +1168,10 @@ fn strip_cl_units(mesh: &Mesh, units: &[Vec<f64>; UNITS], w: [f64; UNITS]) -> Ve
     strip_cl_gamma(mesh, &gam)
 }
 
-/// The derivatives with respect to alpha at a decambered state (T1038,
-/// plan D5), by the chain rule through the converged system: with
-/// `R(delta, alpha) = 0`, `d delta / d alpha = -J^-1 dR/d alpha` (`J` the
-/// Newton Jacobian at the solution, `dR/d alpha` at fixed decambering:
-/// the lattice lift's change `dcl0/d alpha + dS/d alpha delta` times
-/// `1 - cl_p' / slope`), then
-/// `d cl / d alpha = dcl0/d alpha + dS/d alpha delta + S d delta / d alpha`.
-/// The freestream's derivative is
-/// `(-sin alpha cos beta, 0, cos alpha cos beta)`; the rotation (geometry
-/// axes) is held.
+/// [`state_derivative`] with respect to the angle of attack (T1038).
 ///
 /// # Errors
-/// [`DecamberError::SingularJacobian`] (step 0) when `J` is singular, and
-/// [`residuals`]' error.
-#[allow(clippy::too_many_arguments)]
+/// As [`state_derivative`].
 pub fn alpha_derivative(
     prepared: &crate::exec::Prepared,
     mesh: &Mesh,
@@ -840,18 +1179,53 @@ pub fn alpha_derivative(
     point: &crate::exec::OperatingPoint,
     sections: &[Option<StripSection>],
     solution: &Decambered,
-) -> Result<AlphaDerivative, DecamberError> {
+) -> Result<StateDerivative, DecamberError> {
+    let alpha = StateVariable::Alpha;
+    state_derivative(prepared, mesh, camber, point, sections, solution, alpha)
+}
+
+/// The derivatives with respect to `variable` (`x` below) at a decambered
+/// state (T1038, T1589, plan D5), by the chain rule through the converged
+/// system: with `R(delta, x) = 0`, `d delta / d x = -J^-1 dR/d x` (`J` the
+/// Newton Jacobian at the solution, `dR/d x` at fixed decambering: the
+/// lattice lift's change `dcl0/d x + dS/d x delta` times
+/// `1 - cl_p' / slope`), then
+/// `d cl / d x = dcl0/d x + dS/d x delta + S d delta / d x`. The lattice's
+/// circulations are linear in the freestream and the rotation, so its
+/// changes are theirs at the freestream's or rotation's own derivative; a
+/// control changes the lattice's unit circulations
+/// ([`crate::exec::Prepared::control_gammas`]), not the strips' camber
+/// sensitivities.
+///
+/// # Errors
+/// [`DecamberError::SingularJacobian`] (step 0) when `J` is singular, and
+/// [`residuals`]' error.
+///
+/// # Panics
+/// For a [`StateVariable::Control`] the model does not have.
+#[allow(clippy::too_many_arguments)]
+pub fn state_derivative(
+    prepared: &crate::exec::Prepared,
+    mesh: &Mesh,
+    camber: &StripCamber,
+    point: &crate::exec::OperatingPoint,
+    sections: &[Option<StripSection>],
+    solution: &Decambered,
+    variable: StateVariable,
+) -> Result<StateDerivative, DecamberError> {
     let n = mesh.strips.len();
     let vinf = crate::vinfab(point.alpha, point.beta).v;
     let s = camber.matrix(mesh, vinf, point.wrot);
-    let dv = Vec3::new(
-        -point.alpha.sin() * point.beta.cos(),
-        0.0,
-        point.alpha.cos() * point.beta.cos(),
-    );
-    let ds = camber.matrix(mesh, dv, Vec3::ZERO);
-    let units = prepared.unit_gammas_at(point, &vec![0.0; mesh.n_designs]);
-    let dcl0 = strip_cl_units(mesh, &units, [dv.x, dv.y, dv.z, 0.0, 0.0, 0.0]);
+    let (dv, dw) = variable.flow(point);
+    let ds = camber.matrix(mesh, dv, dw);
+    let dcl0 = if let StateVariable::Control(k) = variable {
+        let (v, w) = (vinf, point.wrot);
+        let flow = [v.x, v.y, v.z, w.x, w.y, w.z];
+        strip_cl_units(mesh, prepared.control_gammas(k), flow)
+    } else {
+        let units = prepared.unit_gammas_at(point, &vec![0.0; mesh.n_designs]);
+        strip_cl_units(mesh, &units, [dv.x, dv.y, dv.z, dw.x, dw.y, dw.z])
+    };
     let active: Vec<usize> = (0..n).filter(|&i| sections[i].is_some()).collect();
     let delta = &solution.delta;
     // The lattice lift's change at fixed decambering.
@@ -900,7 +1274,7 @@ pub fn alpha_derivative(
     let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
     let total: f64 = area.iter().sum();
     let wing = cl.iter().zip(&area).map(|(c, a)| c * a).sum::<f64>() / total;
-    Ok(AlphaDerivative {
+    Ok(StateDerivative {
         delta: ddelta,
         cl,
         wing,
@@ -956,7 +1330,10 @@ pub fn stall_listing(
     );
     let mut stalled = 0;
     for (i, s) in mesh.strips.iter().enumerate() {
-        let _ = write!(out, " {:5} {:9.4} {:9.5}", i + 1, s.le.y, solution.cl[i]);
+        // A lift that prints as zero has no sign: a fin's is round-off.
+        let cl = solution.cl[i];
+        let cl = if cl.abs() < 5e-6 { 0.0 } else { cl };
+        let _ = write!(out, " {:5} {:9.4} {cl:9.5}", i + 1, s.le.y);
         match (&sections[i], margins[i]) {
             (Some(sec), Some(m)) => {
                 let eff = sec
@@ -1145,4 +1522,83 @@ pub fn flapped_sections(
             StripSection::new(polar).map(Some)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exec::Prepared;
+    use volar_testdata::runs_dir;
+
+    /// T1585, T1591: on plane, bd (with a body) and b737 every unit
+    /// circulation of the blocked substitution is within 1e-12 of its
+    /// solution's peak of the one solved alone and refined, and so is the
+    /// sensitivity matrix; any number of threads gives the same bits.
+    #[test]
+    fn blocked_solutions_equal_refined_ones() {
+        for name in ["plane.avl", "bd.avl", "b737.avl"] {
+            let case = volar_io::case::load(&runs_dir().join(name)).unwrap();
+            let mesh = Mesh::from_avl(&case.avl, &runs_dir(), false).unwrap();
+            let h = &case.avl.header;
+            let prep = Prepared::new(&case.avl, &mesh, h.mach, h.xyz_ref, h.xyz_ref).unwrap();
+            let got = prep.strip_camber(&mesh).unwrap();
+            for threads in 1..=3 {
+                let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+                let other = pool.build().unwrap();
+                let other = other.install(|| prep.strip_camber(&mesh).unwrap());
+                assert!(got == other, "{name}: {threads} threads");
+            }
+
+            let bodies = prep.body_velocities();
+            let rhs = StripCamber::rhs(&mesh, prep.aic(), h.xyz_ref, bodies);
+            assert_eq!(rhs.len(), UNITS * mesh.strips.len());
+            let refined: Vec<Vec<f64>> = rhs
+                .iter()
+                .map(|b| crate::unit::solve_refined(prep.lu(), prep.aic(), b).unwrap())
+                .collect();
+            for (k, want) in refined.iter().enumerate() {
+                let g = &got.unit_gamma(k / UNITS)[k % UNITS];
+                let peak = want.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+                for (i, (a, b)) in g.iter().zip(want).enumerate() {
+                    assert!(
+                        (a - b).abs() <= 1e-12 * peak,
+                        "{name} solution {k} vortex {i}: {a} vs {b} (peak {peak})"
+                    );
+                }
+            }
+            let mut it = refined.into_iter();
+            let refined = StripCamber {
+                units: (0..mesh.strips.len())
+                    .map(|_| std::array::from_fn(|_| it.next().unwrap()))
+                    .collect(),
+            };
+            let v = crate::vinfab(0.07, 0.03).v;
+            let w = Vec3::new(0.01, -0.02, 0.015);
+            let (a, b) = (got.matrix(&mesh, v, w), refined.matrix(&mesh, v, w));
+            let peak = b.iter().flatten().fold(0.0_f64, |m, x| m.max(x.abs()));
+            assert!(peak > 1.0, "{name}: {peak}");
+            for (a, b) in a.iter().flatten().zip(b.iter().flatten()) {
+                assert!((a - b).abs() <= 1e-12 * peak, "{name}: {a} vs {b}");
+            }
+        }
+    }
+
+    /// Factors of another matrix size are refused.
+    #[test]
+    fn a_factorization_of_another_size_is_refused() {
+        let lu = Lu::from_rows(2, &[2.0, 0.0, 0.0, 4.0]).unwrap();
+        let solved = solve_block(&lu, &[vec![2.0, 2.0], vec![4.0, -4.0]]).unwrap();
+        assert_eq!(solved, [[1.0, 0.5], [2.0, -1.0]]);
+        assert_eq!(
+            solve_block(&lu, &[]).err(),
+            solve_block(&lu, &[vec![]]).err()
+        );
+        assert!(matches!(
+            solve_block(&lu, &[vec![1.0; 3]]),
+            Err(LuError::RhsLength {
+                expected: 2,
+                got: 3
+            })
+        ));
+    }
 }

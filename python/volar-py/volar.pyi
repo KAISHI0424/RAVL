@@ -61,19 +61,44 @@ class _RangeEnds(TypedDict):
     low: _RangeEnd
     high: _RangeEnd
 
+# The strips past their critical Mach number and those near it, with
+# `critical_mach=True` (T2677) or `karman_tsien=True` (T2704).
+class _CriticalLists(TypedDict, total=False):
+    critical_mach_strips: list[int]
+    near_critical_strips: list[int]
+
+class _KarmanKeys(_CriticalLists, total=False):
+    karman_tsien: bool
+
 # What a side file's section polars add to a case's dict (T2651; only with
 # `polars=`).
-class _PolarKeys(TypedDict, total=False):
+class _PolarKeys(_KarmanKeys, total=False):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
     swept: bool
 
-class _PolarTrimmed(_Trimmed):
+# The same keys where `polars=` was given.
+class _PolarState(_KarmanKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
     swept: bool
+
+class _PolarTrimmed(_Trimmed, _PolarState): ...
+
+# `Prepared.evaluate`'s dict with `polars=` (T2653).
+class _PolarOutputs(_PolarState):
+    CL: float
+    CD: float
+    CY: float
+    Cl: float
+    Cm: float
+    Cn: float
+    CLff: float
+    CDff: float
+    CYff: float
+    e: float
 
 # `volar.derivatives`'s dicts (T2624): `volar derivs --json`'s case objects,
 # as docs/schema/derivs.schema.json describes them. A control's or design
@@ -104,6 +129,9 @@ class _Deflection(TypedDict):
 class _StripElements(TypedDict, total=False):
     dcp: list[float]
     x_c: list[float]
+    # Only with `elements="gamma,force"` (T2693).
+    gamma: list[float]
+    force: list[list[float]]
     # Only with `critical_mach=True` (T2677).
     t_c: float
     sweep: float
@@ -160,8 +188,6 @@ class _TrimStep(TypedDict):
 
 # Only with `critical_mach=True` (T2677).
 class _CriticalKeys(TypedDict, total=False):
-    critical_mach_strips: list[int]
-    near_critical_strips: list[int]
     kappa: float
 
 class _Solved(_PolarKeys, _CriticalKeys):
@@ -228,6 +254,12 @@ class _Mode(_ModeBase, total=False):
     cap: float
     n_alpha: float
     pair_level: _Level
+    # And on the Dutch roll.
+    roll_sideslip: float
+    omega2_phi_beta: float
+    damping_frequency_rise: list[float]
+    # And on the roll mode.
+    time_constant: float | None
     # Only with mass_sensitivities=True.
     mass_sensitivities: _MassSensitivities
 
@@ -246,7 +278,7 @@ class _ModesCase(TypedDict):
     modes: list[_Mode]
 
 # With `polars=` (T2672).
-class _PolarModesCase(_ModesCase):
+class _PolarModesCase(_ModesCase, _KarmanKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -254,7 +286,7 @@ class _PolarModesCase(_ModesCase):
 
 class _SweepColumnCounts(TypedDict, total=False):
     missing: int
-    # sp_level only: rows at levels 1 (satisfactory), 2 (acceptable),
+    # the level columns only (such as sp_level): rows at levels 1 (satisfactory), 2 (acceptable),
     # 3 (controllable) and 4 (worse than Level 3).
     level_counts: list[int]
 
@@ -308,13 +340,17 @@ class _MachWarning(TypedDict):
     point: int
     message: str
 
-class _CheckSweep(TypedDict):
+class _CheckSweepBase(TypedDict):
     file: str
     status: Literal["ok", "error"]
     points: Optional[int]
     error: Optional[_CheckError]
     mach_warnings: list[_MachWarning]
     dropped_trims: list[_DroppedTrim]
+
+class _CheckSweep(_CheckSweepBase, total=False):
+    # Only when a sweep that passes has hq_category and hq_class.
+    levels: _SweepLevels
 
 class _PathSensitivity(TypedDict):
     path: str
@@ -341,8 +377,33 @@ class _SweepBest(TypedDict):
     per: Optional[str]
     rows: list[_BestRow]
 
+class _Unreached(TypedDict):
+    at: Optional[float]
+    least: Optional[float]
+    greatest: Optional[float]
+
+class _Between(TypedDict):
+    parameter: str
+    at: Optional[float]
+    before: Optional[int]
+
+# `between` with `between=True` only.
+class _FirstRow(_BestRow, total=False):
+    between: _Between
+
+class _SweepFirst(TypedDict):
+    column: str
+    value: float
+    per: Optional[str]
+    rows: list[_FirstRow]
+    unreached: list[_Unreached]
+
 # `volar.strip_polars`'s columns (T2617), one entry per strip and alpha.
-class _StripPolars(TypedDict):
+class _StripPolarsMcr(TypedDict, total=False):
+    # With `critical_mach=True` (T2706).
+    mcr: _Floats
+
+class _StripPolars(_StripPolarsMcr):
     strip: npt.NDArray[np.int64]
     re: _Floats
     mach: _Floats
@@ -410,7 +471,7 @@ class _Loads(TypedDict):
     force: _Floats
 
 # With `polars=` (T2641).
-class _PolarLoads(_Loads):
+class _PolarLoads(_Loads, _KarmanKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -427,7 +488,7 @@ class _StripLoads(TypedDict):
     force: _Floats
     moment: _Floats
 
-class _PolarStripLoads(_StripLoads):
+class _PolarStripLoads(_StripLoads, _KarmanKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -452,6 +513,33 @@ class _Arrays(TypedDict):
     vortex_point: _Floats
     vortex_force: _Floats
     outputs: dict[str, float]
+
+class _PolarArrays(_Arrays, _PolarState): ...
+
+class _ClMax(TypedDict):
+    CL: float
+    alpha: float
+
+class _StallOnset(TypedDict):
+    alpha: float
+    below: Optional[float]
+    strip: int
+    message: Optional[str]
+
+class _Stall(_KarmanKeys):
+    alpha: _Floats
+    CL: _Floats
+    CL_lattice: _Floats
+    on_branch: npt.NDArray[np.bool_]
+    cl: _Floats
+    decambering: _Floats
+    alpha_eff: _Floats
+    stalled: npt.NDArray[np.bool_]
+    alpha_stall: _Floats
+    message: list[Optional[str]]
+    warning: list[Optional[str]]
+    CLmax: Optional[_ClMax]
+    onset: Optional[_StallOnset]
 
 class Model:
     """A configuration loaded by `volar.load`."""
@@ -480,6 +568,7 @@ class Prepared:
     def xyz_ref(self) -> list[float]: ...
     @property
     def cdref(self) -> float: ...
+    @overload
     def evaluate(
         self,
         alpha: float = 0.0,
@@ -488,7 +577,21 @@ class Prepared:
         delcon: Optional[Sequence[float]] = None,
         *,
         fast: bool = False,
+        polars: None = None,
     ) -> dict[str, float]: ...
+    @overload
+    def evaluate(
+        self,
+        alpha: float = 0.0,
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+    ) -> _PolarOutputs: ...
+    @overload
     def evaluate_arrays(
         self,
         alpha: float = 0.0,
@@ -497,7 +600,20 @@ class Prepared:
         delcon: Optional[Sequence[float]] = None,
         *,
         fast: bool = False,
+        polars: None = None,
     ) -> _Arrays: ...
+    @overload
+    def evaluate_arrays(
+        self,
+        alpha: float = 0.0,
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+    ) -> _PolarArrays: ...
     @overload
     def derivatives(
         self,
@@ -508,6 +624,9 @@ class Prepared:
         *,
         axes: Literal["stability", "mixed"] = "stability",
         fast: bool = False,
+        polars: Optional[_Path] = None,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
     ) -> _StabilityDerivatives: ...
     @overload
     def derivatives(
@@ -519,10 +638,34 @@ class Prepared:
         *,
         axes: Literal["body"],
         fast: bool = False,
+        polars: Optional[_Path] = None,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
     ) -> _BodyDerivatives: ...
+    @overload
     def evaluate_batch(
-        self, states: Sequence[dict[str, object]], *, fast: bool = False
+        self, states: Sequence[dict[str, object]], *, fast: bool = False, polars: None = None
     ) -> list[dict[str, float]]: ...
+    @overload
+    def evaluate_batch(
+        self,
+        states: Sequence[dict[str, object]],
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+    ) -> list[_PolarOutputs]: ...
+    def stall(
+        self,
+        alpha: Union[float, Sequence[float], _Floats],
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+    ) -> _Stall: ...
     @overload
     def trim(
         self,
@@ -540,6 +683,8 @@ class Prepared:
         cl: Optional[float] = None,
         alpha: Optional[float] = None,
         polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
     ) -> _PolarTrimmed: ...
 
 def load(path: _Path) -> Model: ...
@@ -569,6 +714,8 @@ def derivatives(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> _StabilityDerivatives: ...
 @overload
 def derivatives(
@@ -581,6 +728,8 @@ def derivatives(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> _BodyDerivatives: ...
 @overload
 def derivatives(
@@ -593,6 +742,8 @@ def derivatives(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> list[_StabilityDerivatives]: ...
 @overload
 def derivatives(
@@ -605,18 +756,21 @@ def derivatives(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> list[_BodyDerivatives]: ...
 @overload
 def solve(
     path: _Path,
     case: int = 1,
     *,
-    elements: bool = False,
+    elements: Union[bool, str] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
 ) -> _Solved: ...
@@ -625,12 +779,13 @@ def solve(
     path: _Path,
     case: Optional[Sequence[int]],
     *,
-    elements: bool = False,
+    elements: Union[bool, str] = False,
     alpha: Optional[float] = None,
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
 ) -> list[_Solved]: ...
@@ -644,6 +799,7 @@ def solve_table(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
 ) -> dict[str, npt.NDArray[Any]]: ...
 def grid(
     path: _Path,
@@ -670,6 +826,8 @@ def hinge_moments(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> _HingeMoments: ...
 @overload
 def hinge_moments(
@@ -681,6 +839,8 @@ def hinge_moments(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
 ) -> list[_HingeMoments]: ...
 @overload
 def shear(
@@ -692,6 +852,8 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     torsion: Literal[False] = False,
 ) -> _Shear: ...
 @overload
@@ -704,6 +866,8 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     torsion: Literal[False] = False,
 ) -> list[_Shear]: ...
 @overload
@@ -716,6 +880,8 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     torsion: Literal[True],
     at: Optional[float] = None,
 ) -> _ShearTorsion: ...
@@ -729,6 +895,8 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     torsion: Literal[True],
     at: Optional[float] = None,
 ) -> list[_ShearTorsion]: ...
@@ -771,6 +939,8 @@ def loads(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[False] = False,
 ) -> _PolarLoads: ...
@@ -785,6 +955,8 @@ def loads(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[False] = False,
 ) -> list[_PolarLoads]: ...
@@ -829,6 +1001,8 @@ def loads(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
@@ -844,6 +1018,8 @@ def loads(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
@@ -863,6 +1039,9 @@ def strip_polars(
     case: int = 1,
     *,
     polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    critical_mach: bool = False,
+    kappa: Optional[float] = None,
 ) -> _StripPolars: ...
 @overload
 def modes(
@@ -879,6 +1058,10 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    approximate: bool = False,
 ) -> _ModesCase: ...
 @overload
 def modes(
@@ -890,6 +1073,8 @@ def modes(
     conditions: bool = False,
     eispack: bool = False,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     velocity: Optional[float] = None,
     cl: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
@@ -911,6 +1096,10 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    approximate: bool = False,
 ) -> list[_ModesCase]: ...
 @overload
 def modes(
@@ -922,6 +1111,8 @@ def modes(
     conditions: bool = False,
     eispack: bool = False,
     polars: _Path,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
     velocity: Optional[float] = None,
     cl: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
@@ -940,3 +1131,21 @@ def sweep_best(
 def sweep_best(
     *, column: str, text: str, greatest: bool = False, per: Optional[str] = None
 ) -> _SweepBest: ...
+@overload
+def sweep_first(
+    path: _Path,
+    column: str,
+    value: float,
+    *,
+    per: Optional[str] = None,
+    between: bool = False,
+) -> _SweepFirst: ...
+@overload
+def sweep_first(
+    *,
+    column: str,
+    value: float,
+    text: str,
+    per: Optional[str] = None,
+    between: bool = False,
+) -> _SweepFirst: ...

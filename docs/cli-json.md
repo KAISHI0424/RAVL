@@ -141,9 +141,14 @@ per surface (file order) and section, `surface`, `section` (from 1),
 `cl` ranges as `[smallest, largest]` (zeros without a polar), the lines
 the text prints after its count, and (T1176) `uncovered_strips`: the
 strips (from 1) no section polar covers, as the text's note names them,
-and (T1437) `swept`: whether the side file has the `swept` line (simple
+and (T2669) `profile_drag_strips`: how many strips take their profile drag
+from the section polars (`polar`), from their own `CDCL` lines (`cdcl`) and
+from neither (`none`), and (T1437) `swept`: whether the side file has the `swept` line (simple
 sweep theory, which every command reading the file uses, T1456; `--solve`
-is text only and names it in its summary line, T1458), and (T1181)
+is text only and names it in its summary line, T1458), and (T2727), only
+when the side file has `flap` lines, `flaps`: each flap table's `control`
+and its `deflections` in degrees (read by `volar stall` and
+`volar solve --decamber`), and (T1181)
 `symmetry_plane_warnings`: one object per polar on a surface in the plane
 of symmetry whose cm is not zero at cl 0 (`surface`, `table` from 1,
 `cm`, and the text's warning as `message`); or, when the side file stops, `error`
@@ -152,7 +157,7 @@ read), and exit code 1. Without `--polars`, a side file `<name>.polars`
 beside the `.avl` file is reported the same way:
 
 ```text
-{"file":"section.polars","sections":2,"sections_with_polar":2,"summary":[{"cl":[-0.3,0.9],"mach":[0.0,0.0],"reynolds":[500000.0,2000000.0],"section":1,"surface":"WING","table":0},...],"swept":false,"symmetry_plane_warnings":[],"tables":2,"uncovered_strips":[]}
+{"file":"section.polars","profile_drag_strips":{"cdcl":0,"none":0,"polar":10},"sections":2,"sections_with_polar":2,"summary":[{"cl":[-0.3,0.9],"mach":[0.0,0.0],"reynolds":[500000.0,2000000.0],"section":1,"surface":"WING","table":0},...],"swept":false,"symmetry_plane_warnings":[],"tables":2,"uncovered_strips":[]}
 ```
 
 ## `volar check --json --limits <file.avl>` (T257)
@@ -193,6 +198,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `error` | object or null | The first refusal: `line` (from the message's `line N: `, or null) and `message` (the rest); null when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
+| `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 
 ## `volar mass --json <file.mass>` (T296)
 
@@ -371,6 +377,14 @@ Each case holds:
   drag's share of `CD` at the solved state, the strips' wave drag through
   the same lookups and projection as `CDvis`, so it equals the rise of
   `CDvis` over the same solve without `--wave-drag`;
+- `decambered` (T2714), only with `--decamber`: the state with its strips
+  decambered onto their section polars ([decambering.md](decambering.md)):
+  `CL`, the wing's lift coefficient from the strips'; `stalled`, the strips
+  (from 1) past their polar's largest lift; `warning`, which branch the
+  solution follows past stall, as stderr says it (null before stall); and
+  `strips`, one object per strip: `strip` (from 1), `cl`, and in degrees
+  `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
+  `margin`, the block's columns, null for a strip without a polar;
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
@@ -378,7 +392,11 @@ Each case holds:
   (-1, 2)); with `--elements` (T1690) also `dcp`, each of its vortices'
   Delta Cp, front to back (the FE listing's `dCp`), and (T1698) `x_c`,
   each vortex's place along the chord (the FE listing's `X`, the bound
-  leg's midpoint, minus `Xle`, over `chord`); with `--critical-mach`
+  leg's midpoint, minus `Xle`, over `chord`); with
+  `--elements=gamma,force` (T2655; either name alone too) also `gamma`,
+  each vortex's circulation over the flight speed in the geometry's length
+  unit, and `force`, its force `[x, y, z]` per unit dynamic pressure in
+  geometry axes, as `volar loads` lists it for `q` 1; with `--critical-mach`
   (T1338) also `t_c`, its thickness ratio, `sweep`, the size of its
   quarter-chord sweep in degrees, and `mcr`, its critical Mach number
   from Korn's equation at its `cl` with the top-level `kappa`.
@@ -395,7 +413,8 @@ with the same overrides, as one object in the form of `volar solve
 the converged `state`, `controls` and `totals`, the surfaces and strips,
 and `trim`, EXEC's Newton steps (one step for a case that needs no
 trim). A case whose trim fails is listed under `skipped` with AVL's
-message (exit code 1). `--elements` adds each strip's `dcp` (T1692).
+message (exit code 1). `--elements` adds each strip's `dcp` (T1692), and
+`--elements=gamma,force` the two values more (T2655).
 For `plane.avl` (trimmed in 3 steps), shortened (`...`):
 
 ```text
@@ -549,7 +568,15 @@ it (T2238: `"satisfactory"`, `"acceptable"`, `"controllable"` or
 `"worse than Level 3"`), and `requirement`, the MIL-F-8785C requirement
 it was judged by (T1993, `volar_dyn::hq::requirement`), and on the short
 period `cap`, `n_alpha` and
-`pair_level`; with `--mass-sensitivities` (T1906) also
+`pair_level` (T2754: two real roots `a` and `b` are judged as one motion of
+frequency `sqrt(a b)` and damping ratio `-(a + b) / (2 sqrt(a b))`, so both
+modes have the same three; `cap` is `"NaN"` and the pair level `"worse"` when
+one of them grows), and on the Dutch roll (T2732) `roll_sideslip`, its
+`|phi/beta|`, `omega2_phi_beta` (T2741), `omega^2 |phi/beta|` in
+(rad/s)^2, and `damping_frequency_rise`, how much that raises the least
+damping times frequency of Levels 1, 2 and 3 (rad/s; zeros while it is at
+most 20), and on the roll mode (T2749) `time_constant` in s (`null` when it
+does not decay); with `--mass-sensitivities` (T1906) also
 `mass_sensitivities`, the eigenvalue's change per unit of `mass`, `ixx`,
 `iyy`, `izz`, `ixy`, `iyz` and `izx`, each `{"re", "im"}`)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
@@ -703,6 +730,42 @@ or null for a strip without a table). With `--critical-mach` each strip also hol
 number from Korn's equation at that cl (T1348), and with `--wave-drag` as well `cdw`, its Lock wave
 drag at that cl and Mach number, the part of `cd` the rule added (T1360).
 
+## `volar stall --json <file.avl> --alpha ...` (T2712)
+
+The lift curve past stall of `volar stall` ([decambering.md](decambering.md))
+as one object instead of the CSV, full precision, angles in degrees. The
+schema is `docs/schema/stall.schema.json`. For `test.avl`
+with a side file whose polar stalls at 19 degrees, `--alpha 0:20:3`,
+shortened (`...`):
+
+```text
+{"CLmax":{"CL":0.9822453153821368,"alpha":10.0},"Mach":0.0,"beta":0.0,"case":1,"designs":{},"file":"test.avl","onset":{"alpha":9.775390624999998,"at":{"strip":6,"surface":"Wing","y":2.173684519347863},"below":9.765624999999998,"message":null},"points":[{"CL":0.5981825444437253,"CL_lattice":0.6507761053270738,"alpha":0.0,"message":null,"on_branch":true,"stalled":[],"warning":null},...],"polars":"test.polars","run":"test.run"}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string | The `.run` file read beside it, or `--run`'s |
+| `case` | integer | The run case whose state the sweep varies, from 1 |
+| `polars` | string | The side file beside the `.avl` file, or `--polars`' |
+| `Mach` | number | The Mach number of every state |
+| `beta` | number | The sideslip of every state |
+| `designs` | object | Every design variable of the model and its value (`--design`, zero otherwise); empty without design variables |
+| `karman_tsien` | boolean | Only with `--karman-tsien` (T2734): `true`; the polar tables, measured at Mach 0, were taken to the case's Mach number with the Karman-Tsien rule |
+| `critical_mach_strips` | array | Only with `--karman-tsien` (T2734): the strips (from 1) past their Korn critical Mach number at the largest `CL`; empty when no state solved |
+| `near_critical_strips` | array | Only with `--karman-tsien` (T2734): the strips within 0.05 below their Korn critical Mach number at the largest `CL` |
+| `points` | array | One object per `--alpha` angle, in the order given |
+| `CLmax` | object or null | The largest `CL` of the solved states and its `alpha`; null when none solved |
+| `onset` | object or null | Where stall starts: `alpha`, the smallest angle found with a stalled strip; `below`, the largest found with none, 0.01 degrees away or less (null when the first solved state is stalled already); `at`, the strip furthest past its polar's largest lift there (`strip` from 1, its `surface`, and `y` of its leading edge); and `message`, null, or why no state nearer than the sweep's own solves (`alpha` is then the sweep's first stalled angle, and `below` null). Null when no strip is stalled at any angle |
+
+Each point holds `alpha`, `CL` (from the decambered strips), `CL_lattice`
+(the lattice's own), `stalled` (the strips past their polar's largest lift,
+from 1), `on_branch` (whether the state continues the one before it, or is
+the nearest solution found), `warning` (past a strip's largest lift, which of
+several possible solutions this is, else null) and `message`. A state without a solution has its
+reason in `message` and null for the others but `alpha` and `CL_lattice`; the
+exit code is then 1, with the object still written.
+
 ## `volar loads --json <file.avl>` (T1210)
 
 The loads of `volar loads` as one object instead of the CSV, the numbers
@@ -801,7 +864,7 @@ swept path that the base run case trims: the sweep sets that variable
 directly at each point, so its trim is dropped (the text `--dry-run`
 notes it on stderr, and the VS Code editor marks the path's line); it is
 always there, empty when none is. A
-sweep the checks refuse (since T1921 also an `sp_level` column without
+sweep the checks refuse (since T1921 also a level column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
 
@@ -866,6 +929,42 @@ as one JSON object (schema `docs/schema/sweep-best.schema.json`). For the
 
 Rows that failed and values that are NaN take no part, so a parameter value
 with no others has no row. The first of equal rows is taken.
+
+## `volar sweep --json --summary <file.csv> --first COLUMN=VALUE` (T2689)
+
+With `--first COLUMN=VALUE`, `volar sweep --summary` prints the first row of
+the CSV, in file order, where that output reaches the value: it equals it, or
+lies on the other side of it than the first solved row. `--per PARAMETER`
+gives one such row for each value of a parameter; `--json` prints them as one
+JSON object (schema `docs/schema/sweep-first.schema.json`). For the
+`tests/data/sweepfile` sweep and `--first CL=0.1`:
+
+```json
+{"column":"CL","per":null,"rows":[{"outputs":{"CL":0.15104171188076249,...},"parameters":{"alpha":4.0,"rudder":0.0},"row":5}],"unreached":[],"value":0.1}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `column` | string | The output looked at |
+| `value` | number | The value to reach |
+| `per` | string or null | The parameter of `--per` |
+| `rows` | array | The rows found, as `--best` gives them |
+| `unreached` | array | For each value of `per` whose rows never reach the value: `at` (that value), and `least` and `greatest`, the output's range there (null when no solved row has a value) |
+
+`--between` (T2692) adds to each row where a straight line from the row before
+it meets the value, for a coarse sweep:
+
+| Key of `between` | Type | Meaning |
+|-----|------|---------|
+| `parameter` | string | The one parameter that varies (with `--per`, besides that one); with two the command is refused |
+| `at` | number or null | Its value there; null when the output is infinite in one of the two rows |
+| `before` | integer or null | The row the line starts from, the last solved one before the row found; null when that row has the value itself |
+
+Without `--json`, `--between` prints these as a CSV of their own (the `--per`
+parameter, the varying parameter, the output) in place of the rows, and the
+unreached values are notes on standard error. When no row
+at all reaches the value, the message says so with the output's range,
+standard output stays empty and the exit code is 1.
 
 ## `volar sweep --json --summary <file.csv>` (T1309)
 

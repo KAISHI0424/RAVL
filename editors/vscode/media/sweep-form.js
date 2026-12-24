@@ -188,9 +188,10 @@ export function refusedNote(id, message) {
   // output columns and sensitivities; T1964: and the sampling fields;
   // T1965: and the run case; T1966: and the CSV file; T1967: and the
   // Levels for field; T1968: and the model, mass and run files; T2608:
-  // and the sensitivities' steps and tolerance.
+  // and the sensitivities' steps and tolerance; T2687: and the factor;
+  // T2597: and the mode columns' options.
   const fields =
-    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|sensitivity_(steps|tol)|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
+    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|sensitivity_(steps|tol)|approximate|rate_terms|lag|kappa|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
   if (typeof id !== "string" || !fields.test(id)) {
     return null;
   }
@@ -272,6 +273,20 @@ export function namesFor(answer, id) {
     return pathOptions(answer).filter((p) => p.includes(".") || HEADER_PATHS.includes(p));
   }
   return [];
+}
+
+/** T2733: the columns that hold a MIL-F-8785C level (volar_io::sweep::LEVEL_COLUMNS). */
+export const LEVEL_COLUMNS = ["sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level"];
+
+/** T2597: whether `volar sweep` builds the modes' system for column `name` (T1554, T1283, T1905). */
+export function isModeColumn(name) {
+  return /^(\w+\.(re|im|zeta|wn|cond)|n_alpha|cap|dutch_roll\.(omega2_)?phi_beta|(sp|dutch_roll|phugoid|roll|spiral)_level)$/.test(name);
+}
+
+/** T2597: the mode columns' options (T1603) the file has, each null when it doesn't (or from an older server). */
+function modeSystemOf(answer) {
+  const m = answer?.sweep?.mode_system ?? {};
+  return { approximate: m.approximate ?? null, rate_terms: m.rate_terms ?? null, lag: m.lag ?? null };
 }
 
 /**
@@ -530,8 +545,16 @@ export const FIELD_HINTS = {
     "adds an error(PATH) column per path; empty: one step, no bounds",
   // T1983: with the levels the column holds.
   hq_category:
-    "MIL-F-8785C category and class for the sp_level column, such as A,IIL; " +
-    "the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3",
+    "MIL-F-8785C category and class for the level columns (sp_level, dutch_roll_level, phugoid_level, " +
+    "roll_level, spiral_level), such as A,IIL; they hold the mode's level 1, 2 or 3, and 4 for worse than Level 3",
+  // T2597: how the mode columns' system is built (T1603).
+  approximate: "the mode columns by Etkin's approximate expressions, as volar modes --approximate (default no)",
+  rate_terms: "the alpha-dot and beta-dot terms in the mode columns' system, as volar modes --rate-terms (default no)",
+  lag: "how the rate terms take the wake lag: x, along the x axis (the default), or along the freestream",
+  // T2687: the past_mcr column's technology factor.
+  kappa:
+    "Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, " +
+    "0.95 for a supercritical one; a larger factor raises every strip's critical Mach number",
 };
 
 /**
@@ -675,14 +698,34 @@ export function fieldsOf(answer) {
       hint: FIELD_HINTS.sensitivity_tol,
     });
   }
-  // T1913: the sp_level column's category and class; a note while the column has none.
+  // T1913: the level columns' category and class; a note while a column has none.
+  const level = s.columns.find((c) => LEVEL_COLUMNS.includes(c.name))?.name;
   const hq = s.hq === null || s.hq === undefined ? "" : `${s.hq.category},${s.hq.class}`;
   add("output.hq", "Levels for", "text", hq, 0, {
     hint: FIELD_HINTS.hq_category,
-    ...(hq === "" && s.columns.some((c) => c.name === "sp_level")
-      ? { note: 'mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")' }
+    ...(hq === "" && level !== undefined
+      ? { note: `mode column \`${level}\` needs [output] \`hq_category\` and \`hq_class\` (such as "A" and "IIL")` }
       : {}),
   });
+  // T2597: with a mode column (or an option left without one); the lag
+  // goes with the rate terms.
+  const m = modeSystemOf(answer);
+  if (s.columns.some((c) => isModeColumn(c.name)) || Object.values(m).some((v) => v !== null)) {
+    const flag = (v) => (v === null ? "" : String(v));
+    add("output.approximate", "Approximate modes", "bool", flag(m.approximate), 0, { hint: FIELD_HINTS.approximate });
+    add("output.rate_terms", "Rate terms", "bool", flag(m.rate_terms), 0, { hint: FIELD_HINTS.rate_terms });
+    if (m.rate_terms === true) {
+      add("output.lag", "Wake lag", "choice", m.lag ?? "", 0, { choices: ["", "x", "along"], hint: FIELD_HINTS.lag });
+    }
+  }
+  // T2687: with the past_mcr column (or a factor left without it).
+  const kappa = s.kappa ?? null;
+  if (kappa !== null || s.columns.some((c) => c.name === "past_mcr")) {
+    add("output.kappa", "Technology factor", "text", numberText(kappa), 0, {
+      hint: FIELD_HINTS.kappa,
+      ...(kappa === null ? { placeholder: "0.87" } : {}),
+    });
+  }
   add("output.csv", "CSV file", "text", s.csv ?? "", 0, { hint: FIELD_HINTS.csv });
   const over = maxPointsNote(answer);
   add("sweep.max_points", "Most points", "integer", numberText(s.max_points), 0, {
@@ -859,6 +902,14 @@ export function changeOf(answer, id, text) {
         ? { error: `Levels for: "${text}" is not CAT,CLASS such as A,IIL (A, B or C; I, IIL, IIC, III or IV)` }
         : { change: { op: "setLevels", levels: [m[1], m[2]] } };
     }
+    // T2597: the three options together, so that turning the rate terms off
+    // also removes the lag, which needs them.
+    case "output.approximate":
+    case "output.rate_terms":
+    case "output.lag": {
+      const m = { ...modeSystemOf(answer), [key]: t === "" ? null : key === "lag" ? t : t === "true" };
+      return { change: { op: "setModeSystem", ...m, lag: m.rate_terms === true ? m.lag : null } };
+    }
     case "output.sensitivity_steps": {
       if (t === "") {
         return set("output", key, null);
@@ -866,11 +917,12 @@ export function changeOf(answer, id, text) {
       const n = parseList(t, "Sensitivity steps");
       return n.error !== undefined ? n : set("output", key, n.value);
     }
+    case "output.kappa":
     case "output.sensitivity_tol": {
       if (t === "") {
         return set("output", key, null);
       }
-      const n = parseNumber(t, "Sensitivity tolerance");
+      const n = parseNumber(t, id === "output.kappa" ? "Technology factor" : "Sensitivity tolerance");
       return n.error !== undefined ? n : set("output", key, n.value);
     }
     case "output.columns":
@@ -914,7 +966,7 @@ export function summaryOf(reply) {
   // T1899: a "NaN rows" column (solved rows without a value: a mode the
   // point does not have) only when some column has any.
   const nan = s.columns.some((c) => typeof c.missing === "number" && c.missing > 0);
-  // T1919: a "Levels" column when an sp_level column counts its levels (T1915).
+  // T1919: a "Levels" column when a level column counts its levels (T1915).
   const lv = s.columns.some((c) => Array.isArray(c.level_counts));
   return {
     caption: `${name}: ${s.solved} solved, ${s.failed} failed${rows}`,
@@ -929,25 +981,25 @@ export function summaryOf(reply) {
   };
 }
 
-/** T1984: what each sp_level value means (MIL-F-8785C, `volar_dyn::hq::Level`). */
+/** T1984: what each level column's value means (MIL-F-8785C, `volar_dyn::hq::Level`). */
 export const LEVEL_WORDS = { 1: "satisfactory", 2: "acceptable", 3: "controllable", 4: "worse than Level 3" };
 
 /**
- * T1984: the summary table's cells as the form shows them: the `sp_level`
+ * T1984: the summary table's cells as the form shows them: a level column
  * row's least and greatest values with their meaning ("1 (satisfactory)",
  * "4 (worse than Level 3)"); every other cell as `summaryOf` gives it, which
  * Copy keeps (numbers only).
  */
 export function summaryCells(t) {
   return t.rows.map((r) =>
-    r[0] !== "sp_level"
+    !LEVEL_COLUMNS.includes(r[0])
       ? r
       : r.map((v, k) => ((k === 1 || k === 3) && LEVEL_WORDS[v] !== undefined ? `${v} (${LEVEL_WORDS[v]})` : v)),
   );
 }
 
 /**
- * T1919: an sp_level column's `level_counts` as `volar sweep`'s summary
+ * T1919: a level column's `level_counts` as `volar sweep`'s summary
  * writes them ("2 at level 1, 1 worse"; levels without rows left out), or
  * "" for a column without counts.
  */

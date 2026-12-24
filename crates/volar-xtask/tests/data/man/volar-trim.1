@@ -63,8 +63,8 @@ Trim this control to zero rolling moment (Cl), as a .run line `NAME \-> Cl roll 
 \fB\-\-yaw\-zero\fR \fI<CONTROL>\fR
 Trim this control to zero yawing moment (Cn), as a .run line `NAME \-> Cn yaw mom = 0` does; may be given once per control
 .TP
-\fB\-\-elements\fR
-Also print the vortex strengths and loads of each element (AVL\*(Aqs FE listing) after each trimmed case; with \-\-json, each strip gains its vortices\*(Aq Delta Cp as "dcp" and their places along the chord as "x_c"
+\fB\-\-elements\fR[=\fI<VALUES>\fR]
+Also print the vortex strengths and loads of each element (AVL\*(Aqs FE listing) after each trimmed case; with \-\-json, each strip gains its vortices\*(Aq Delta Cp as "dcp" and their places along the chord as "x_c", and with \-\-elements=gamma,force also their circulations over the flight speed as "gamma" and their forces [x, y, z] per unit dynamic pressure in geometry axes as "force"
 .TP
 \fB\-\-mrf\fR \fI<DIR>\fR
 Also write AVL\*(Aqs machine\-readable files of each trimmed case (ft\-N.txt, st\-N.txt, sb\-N.txt, sm\-N.txt, fn\-N.txt and fs\-N.txt for run case N) into this folder, made if missing, as `volar solve \-\-mrf` does

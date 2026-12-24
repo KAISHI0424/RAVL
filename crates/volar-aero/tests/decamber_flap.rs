@@ -141,6 +141,54 @@ fn flapped_strips_sit_on_their_deflections_polar() {
     }
 }
 
+/// T1594: the same table and sections from a side file's flap line, written
+/// and read back: equal bit for bit, the solved state too.
+#[test]
+fn the_table_from_files_is_the_one_in_code() {
+    use volar_aero::side_flaps::{SideFlap, read_side_file_with_flaps, write_flap_line};
+    let dir = std::env::temp_dir().join(format!("volar-flap-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let names = ["up.csv", "ten.csv", "twenty degrees.csv"];
+    for (name, d) in names.iter().zip([0.0, 10.0, 20.0]) {
+        let csv = volar_io::polar::write_polar_csv(&[polar(d)]);
+        std::fs::write(dir.join(name), csv).unwrap();
+    }
+    let list = [(0.0, names[0]), (10.0, names[1]), (20.0, names[2])];
+    let line = write_flap_line("flap", &list).unwrap();
+    assert_eq!(
+        line,
+        "flap flap, 0 = up.csv; 10 = ten.csv; 20 = twenty degrees.csv\n"
+    );
+    let side = format!("Wing, 1, up.csv\n{line}Wing, 2, up.csv\n\nWing, 3, up.csv\n");
+    let file = parse_avl(AVL).unwrap();
+    let (polars, flaps) = read_side_file_with_flaps(&side, &file, &dir).unwrap();
+    let want = SideFlap {
+        control: 0,
+        table: table(),
+    };
+    assert_eq!(flaps, [want]);
+    assert_eq!(polars.sections, [[Some(0); 3]]);
+    assert_eq!(polars.tables, [[polar(0.0)]]);
+
+    let w = wing();
+    let n = w.mesh.strips.len();
+    let base = vec![Some(StripSection::new(polar(0.0)).unwrap()); n];
+    for flap in [5.0, 10.0, 17.5] {
+        let sections = flapped_sections(&w.mesh, &base, 0, &table(), &[flap]).unwrap();
+        let read = &flaps[0];
+        let from_files =
+            flapped_sections(&w.mesh, &base, read.control, &read.table, &[flap]).unwrap();
+        assert_eq!(from_files, sections, "{flap}");
+        let (a, b) = (
+            solve(&w, &sections, 6.0, flap),
+            solve(&w, &from_files, 6.0, flap),
+        );
+        assert_eq!((a.cl, a.delta), (b.cl, b.delta), "{flap}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn blends_and_table_entries() {
     let t = table();

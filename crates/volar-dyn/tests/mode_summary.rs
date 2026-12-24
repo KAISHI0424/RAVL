@@ -108,6 +108,7 @@ fn real_and_complex_modes_line_up() {
         period: p,
         time_to_half: h,
         time_to_double: d,
+        roll_sideslip: None,
     };
     let infos = [
         info(

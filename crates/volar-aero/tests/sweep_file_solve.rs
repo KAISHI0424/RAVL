@@ -147,11 +147,13 @@ fn unknown_column_and_name() {
     assert_eq!(
         e.to_string(),
         "line 7: [output] column `Lift` is none of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e, \
-         CLa, CYb, Clp, Cmq, Cnr, Cma, Cl_std, Cl_stab, Cn_std, Cn_stab and the mode columns short_period.re, short_period.im, \
+         CLa, CYb, Clp, Cmq, Cnr, Cma, Cl_std, Cl_stab, Cn_std, Cn_stab, past_mcr and the mode columns short_period.re, short_period.im, \
          short_period.zeta, short_period.wn, short_period.cond, phugoid.re, phugoid.im, \
          phugoid.zeta, phugoid.wn, phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, \
          dutch_roll.wn, dutch_roll.cond, roll.re, roll.im, roll.zeta, roll.wn, roll.cond, \
-         spiral.re, spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap, sp_level"
+         spiral.re, spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap, sp_level, \
+         dutch_roll.phi_beta, dutch_roll.omega2_phi_beta, dutch_roll_level, \
+         phugoid_level, roll_level, spiral_level"
     );
     let g = parse_sweep("[sweep]\nmodel='m'\n[[parameter]]\npath='flapz'\nvalues=[1]\n").unwrap();
     let e = sweep_file_csv(&g, &case.avl, &mesh, &base, &[], axes, false).unwrap_err();

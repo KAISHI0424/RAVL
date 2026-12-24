@@ -30,4 +30,5 @@ hq_class = "IIL"
 approximate = false
 rate_terms = true
 lag = "along"
+kappa = 0.95
 csv = "out-failed.csv"

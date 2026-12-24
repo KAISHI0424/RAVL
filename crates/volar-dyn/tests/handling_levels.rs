@@ -8,8 +8,8 @@ mod common;
 use common::inputs_of;
 use volar_dyn::eigen::eigenmodes;
 use volar_dyn::hq::{
-    AircraftClass as K, Category as C, Level as L, dutch_roll_level, mode_level, phugoid_level,
-    roll_level, short_period_level, spiral_level,
+    AircraftClass as K, Category as C, Level as L, dutch_roll_level, dutch_roll_ratio_level,
+    mode_level, phugoid_level, roll_level, short_period_level, spiral_level,
 };
 use volar_dyn::names::mode_infos;
 use volar_dyn::sysmat::{ip, sysmat};
@@ -299,4 +299,111 @@ fn extension_mode_requirements_match() {
     .map(|(k, m)| (k.to_string(), volar_dyn::hq::requirement(m).to_string()))
     .collect();
     assert_eq!(entries, want);
+}
+
+/// T1612, Table VI's last footnote: with `omega^2 |phi/beta|` over 20 the
+/// least damping times frequency rises by 0.014, 0.009 and 0.004 of what it
+/// is over. Checked on both sides of every level's limit at 40, and at 20
+/// and below nothing changes.
+#[test]
+fn a_large_roll_to_sideslip_ratio_raises_the_dutch_roll_product() {
+    // zeta omega limits at omega^2 |phi/beta| = 40 for B and I.
+    let (wn, ratio) = (2.0, 10.0);
+    let level =
+        |product: f64, ratio: f64| dutch_roll_ratio_level(product / wn, wn, ratio, C::B, K::I);
+    let limits = [
+        (0.15 + 0.014 * 20.0, L::One, L::Two),
+        (0.05 + 0.009 * 20.0, L::Two, L::Three),
+        (0.004 * 20.0, L::Three, L::Worse),
+    ];
+    for (limit, at, below) in limits {
+        assert_eq!(level(limit + 1e-12, ratio), at, "{limit}");
+        assert_eq!(level(limit - 1e-12, ratio), below, "{limit}");
+        // The table's own limits judge the same modes one level or more
+        // better, or as well, without the ratio.
+        assert!(level(limit - 1e-12, 0.0) < below, "{limit}");
+    }
+    // At 20 and under, and through dutch_roll_level, nothing changes.
+    for k in 0..200 {
+        let product = 0.005 * f64::from(k);
+        let table = dutch_roll_level(product / wn, wn, C::B, K::I);
+        assert_eq!(level(product, 0.0), table, "{product}");
+        assert_eq!(level(product, 5.0), table, "{product}");
+        assert!(level(product, 5.0 + 1e-9) >= table, "{product}");
+        // The limit grows without a jump from 20 on.
+        assert_eq!(
+            level(product + 1e-9, 5.0 + 1e-9),
+            dutch_roll_level((product + 1e-9) / wn, wn, C::B, K::I),
+            "{product}"
+        );
+    }
+    // Category A's and C's Level 1 rise by the same amount.
+    for (cat, class, zw) in [
+        (C::A, K::IV, 0.35),
+        (C::C, K::IIL, 0.10),
+        (C::C, K::IIC, 0.15),
+    ] {
+        let limit = zw + 0.014 * 20.0;
+        let level = |p: f64| dutch_roll_ratio_level(p / wn, wn, ratio, cat, class);
+        assert_eq!(level(limit + 1e-12), L::One, "{cat:?} {class:?}");
+        assert_eq!(level(limit - 1e-12), L::Two, "{cat:?} {class:?}");
+    }
+    // Class III's 0.7 of damping is enough whatever the product.
+    let (wn, ratio) = (0.5, 1000.0);
+    assert_eq!(dutch_roll_ratio_level(0.7, wn, ratio, C::B, K::III), L::One);
+    assert_eq!(
+        dutch_roll_ratio_level(0.7, wn, ratio, C::B, K::IIL),
+        L::Worse
+    );
+}
+
+/// T1612: the samples' Dutch rolls whose `omega^2 |phi/beta|` passes 20, and
+/// the levels the raised limit gives them (Category B, Class II-L, and A,
+/// IV) beside the table's.
+#[test]
+fn samples_over_twenty() {
+    let mut text = String::new();
+    let mut rolls = 0;
+    for name in SYS_CASES {
+        for s in sys_dump(name).unwrap() {
+            let inp = inputs_of(&s.state);
+            let vee = inp.parval[ip::VEE];
+            let modes = eigenmodes(&sysmat(&inp).unwrap().a, vee, inp.bref, inp.unitl).unwrap();
+            for (m, i) in modes.iter().zip(mode_infos(&modes, vee)) {
+                let dutch = i.name == volar_dyn::ModeName::DutchRoll;
+                let ratio = volar_dyn::roll_sideslip_ratio(m, vee);
+                assert_eq!(i.roll_sideslip, dutch.then_some(ratio), "{name} {}", s.run);
+                if !dutch || m.value.im < 0.0 {
+                    continue;
+                }
+                rolls += 1;
+                let (z, w) = (i.damping_ratio, i.natural_frequency);
+                for (cat, class) in [(C::B, K::IIL), (C::A, K::IV)] {
+                    let got = mode_level(&i, cat, class);
+                    assert_eq!(got, dutch_roll_ratio_level(z, w, ratio, cat, class));
+                    if w * w * ratio <= 20.0 {
+                        assert_eq!(got, dutch_roll_level(z, w, cat, class));
+                    }
+                }
+                if w * w * ratio > 20.0 {
+                    let both = |cat, class| {
+                        (
+                            dutch_roll_level(z, w, cat, class),
+                            mode_level(&i, cat, class),
+                        )
+                    };
+                    let (b, a) = (both(C::B, K::IIL), both(C::A, K::IV));
+                    text += &format!(
+                        "{name} {}: {:.1} {:.3} {b:?} {a:?}\n",
+                        s.run,
+                        w * w * ratio,
+                        z * w
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(rolls, 39);
+    // The product is well over the raised 0.15 + 0.014 * 8.6 = 0.27.
+    assert_eq!(text, "suprad 5: 28.6 3.749 (One, One) (One, One)\n");
 }

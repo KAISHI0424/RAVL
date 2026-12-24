@@ -432,12 +432,14 @@ fn an_unknown_column_is_refused_with_every_known_name() {
         format!(
             "volar sweep: line {line}: [output] column `Lift` is none of CL, CD, CY, Cl, Cm, Cn, \
              CLff, CDff, CYff, e, CLa, CYb, Clp, Cmq, Cnr, Cma, Cl_std, Cl_stab, Cn_std, \
-             Cn_stab and the mode columns \
+             Cn_stab, past_mcr and the mode columns \
              short_period.re, short_period.im, short_period.zeta, short_period.wn, \
              short_period.cond, phugoid.re, phugoid.im, phugoid.zeta, phugoid.wn, \
              phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, dutch_roll.wn, \
              dutch_roll.cond, roll.re, roll.im, roll.zeta, roll.wn, roll.cond, spiral.re, \
-             spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap, sp_level\n"
+             spiral.im, spiral.zeta, spiral.wn, spiral.cond, n_alpha, cap, sp_level, \
+             dutch_roll.phi_beta, dutch_roll.omega2_phi_beta, dutch_roll_level, \
+             phugoid_level, roll_level, spiral_level\n"
         )
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -776,6 +778,19 @@ fn summary_counts_sp_levels() {
         v["columns"][1]["level_counts"],
         serde_json::json!([2, 0, 0, 1])
     );
+    // T2733: the Dutch roll's level column too.
+    std::fs::write(
+        dir.join("f.csv"),
+        "alpha,dutch_roll_level,dutch_roll.phi_beta,error\n0,2,1,\n2,3,2,\n",
+    )
+    .unwrap();
+    let out = volar(&dir, &["--summary", "f.csv"]);
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "volar sweep: 2 points: 2 solved, 0 failed\n\
+         \x20 dutch_roll_level     2 (acceptable) (row 1) to 3 (controllable) (row 2); 1 at level 2, 1 at level 3\n\
+         \x20 dutch_roll.phi_beta  1 (row 1) to 2 (row 2)\n"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -889,6 +904,150 @@ fn best_prints_the_best_lines() {
         let out = volar(&dir, args);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2689: `--summary CSV --first COLUMN=VALUE` prints the header and the
+/// first line that reaches the value as it is in the file, names the
+/// parameter values that never do, and fails when none does.
+#[test]
+fn first_prints_the_line_that_reaches_a_value() {
+    let dir = folder(&sweep_text());
+    let csv = "flap,target(CL),past_mcr,error\r\n0,1,4.0,\r\n0,2,0e0,\r\n5,1,8,\r\n5,2,3,\r\n\
+               7,1,2,\r\n9,1,,singular\r\n";
+    std::fs::write(dir.join("b.csv"), csv).unwrap();
+    let line = |k: usize| csv.split_inclusive('\n').nth(k).unwrap();
+    let notes = "volar sweep: note: `past_mcr` never reaches 0 at flap = 5 (it goes from 3 to 8)\n\
+                 volar sweep: note: `past_mcr` never reaches 0 at flap = 7 (it stays 2)\n\
+                 volar sweep: note: `past_mcr` never reaches 0 at flap = 9 (no solved row has a value)\n";
+    let at_two = "volar sweep: note: `past_mcr` never reaches 3.5 at target(CL) = 2 \
+                  (it goes from 0 to 3)\n";
+    for (args, rows, err) in [
+        (&["--first", "past_mcr=0"][..], &[2][..], ""),
+        (&["--first= past_mcr = 5 "], &[3], ""),
+        (&["--first=past_mcr=0", "--per=flap"], &[2], notes),
+        (&["--first=past_mcr=3.5", "--per=CL"], &[5], at_two),
+    ] {
+        let out = volar(&dir, &[&["--summary", "b.csv"], args].concat());
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), err, "{args:?}");
+        let want: String = std::iter::once(&0).chain(rows).map(|&k| line(k)).collect();
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), want, "{args:?}");
+    }
+    for (args, code, want) in [
+        (
+            &["--first=past_mcr=-1"][..],
+            1,
+            "volar sweep: b.csv: `past_mcr` never reaches -1 (it goes from 0 to 8)\n",
+        ),
+        (
+            &["--first=past_mcr=-1", "--json"],
+            1,
+            "volar sweep: b.csv: `past_mcr` never reaches -1 (it goes from 0 to 8)\n",
+        ),
+        (
+            &["--first=CL=0"],
+            1,
+            "volar sweep: b.csv: `CL` is not an output column (past_mcr)\n",
+        ),
+        (
+            &["--first=past_mcr=0", "--per=past_mcr"],
+            1,
+            "volar sweep: b.csv: `past_mcr` is not a parameter column (flap, target(CL))\n",
+        ),
+        (
+            &["--first=past_mcr"],
+            2,
+            "error: invalid value 'past_mcr' for '--first <COLUMN=VALUE>': \
+             expected COLUMN=VALUE, such as past_mcr=0\n",
+        ),
+        (
+            &["--first==0"],
+            2,
+            "error: invalid value '=0' for '--first <COLUMN=VALUE>': \
+             expected COLUMN=VALUE, such as past_mcr=0\n",
+        ),
+        (
+            &["--first=past_mcr=inf"],
+            2,
+            "error: invalid value 'past_mcr=inf' for '--first <COLUMN=VALUE>': \
+             `inf` is not a finite number\n",
+        ),
+        (&["--first=past_mcr=0", "--best=past_mcr"], 2, "error: "),
+        (&["--first=past_mcr=0", "--greatest"], 2, "error: "),
+        (&["--first=past_mcr=0", "--failed"], 2, "error: "),
+        (&["--per=flap"], 2, "error: "),
+    ] {
+        let out = volar(&dir, &[&["--summary", "b.csv"], args].concat());
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.starts_with(want), "{args:?}: {err}");
+        assert!(code == 2 || err == want, "{args:?}: {err}");
+    }
+    let out = volar(&dir, &["s.toml", "--first=CL=0"]);
+    assert_eq!(out.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2692: `--first COLUMN=VALUE --between` prints the varying parameter's
+/// value on the straight line from the row before, one line for each `--per`
+/// value; the notes stay, and two varying parameters are refused.
+#[test]
+fn first_between_prints_the_parameter_there() {
+    let dir = folder(&sweep_text());
+    let csv = "flap,target(CL),CD,error\r\n0,1,4,\r\n0,2,0,\r\n5,1,8,\r\n5,1.5,,no trim\r\n5,2,3,\r\n7,1,2,\r\n";
+    std::fs::write(dir.join("b.csv"), csv).unwrap();
+    std::fs::write(
+        dir.join("one.csv"),
+        "alpha,CL,error\n-2,0.25,\n0,0.5,\n4,1.5,\n",
+    )
+    .unwrap();
+    let stays = "volar sweep: note: `CD` never reaches 3.5 at flap = 7 (it stays 2)\n";
+    let two = "volar sweep: b.csv: flap, target(CL) vary together: a value between two rows needs \
+               one varying parameter (--per takes one)\n";
+    let both = "volar sweep: b.csv: no parameter varies, so there is nothing between two rows\n";
+    for (args, code, want, err) in [
+        (&["one.csv", "--first=CL=1"][..], 0, "alpha,CL\n2,1\n", ""),
+        (
+            &["one.csv", "--first=CL=0.375"],
+            0,
+            "alpha,CL\n-1,0.375\n",
+            "",
+        ),
+        // A row with the value itself.
+        (&["one.csv", "--first=CL=0.5"], 0, "alpha,CL\n0,0.5\n", ""),
+        (
+            &["b.csv", "--first=CD=3.5", "--per=flap"],
+            0,
+            "flap,target(CL),CD\n0,1.125,3.5\n5,1.9,3.5\n",
+            stays,
+        ),
+        (&["b.csv", "--first=CD=3.5"], 1, "", two),
+        (
+            &["one.csv", "--first=CL=2"],
+            1,
+            "",
+            "volar sweep: one.csv: `CL` never reaches 2 (it goes from 0.25 to 1.5)\n",
+        ),
+        (&["one.csv", "--best=CL"], 2, "", "error: "),
+        (&["one.csv"], 2, "", "error: "),
+    ] {
+        let out = volar(&dir, &[&["--between", "--summary"], args].concat());
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{args:?}");
+        let e = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            e.starts_with(err) && (code == 2 || e == err),
+            "{args:?}: {e}"
+        );
+    }
+    // Every group one row: nothing varies besides `--per`.
+    std::fs::write(dir.join("b.csv"), "a,CD,error\n1,4,\n2,3,\n").unwrap();
+    let args = ["--summary", "b.csv", "--first=CD=4", "--per=a", "--between"];
+    let out = volar(&dir, &args);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&out.stderr), both);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

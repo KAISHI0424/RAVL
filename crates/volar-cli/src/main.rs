@@ -17,6 +17,7 @@ mod replay;
 mod response;
 mod runcases;
 mod solve;
+mod stall;
 mod state_from;
 mod stl;
 mod sweep;
@@ -137,6 +138,7 @@ fn run(cli: Cli) -> ExitCode {
             wave_drag,
             kappa,
             critical_mach,
+            decamber,
         } => solve::run(
             &file,
             case,
@@ -171,6 +173,7 @@ fn run(cli: Cli) -> ExitCode {
                 wave_drag,
                 kappa,
                 critical_mach,
+                decamber,
                 alpha_dot: false,
                 lag_along: false,
                 lag_pairs: Vec::new(),
@@ -389,6 +392,40 @@ fn run(cli: Cli) -> ExitCode {
                 critical_mach,
             },
             (output.as_deref(), parquet.as_deref(), force),
+            (json, quiet),
+        ),
+        Command::Stall {
+            // Read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            polars,
+            karman_tsien,
+            kappa,
+            alpha,
+            mach,
+            beta,
+            controls,
+            designs,
+            output,
+            force,
+            json,
+            quiet,
+        } => stall::run(
+            &file,
+            (run.as_deref(), polars.as_deref()),
+            &stall::State {
+                case,
+                alphas: &alpha.0,
+                mach,
+                beta,
+                controls: &controls,
+                designs: &designs,
+                karman_tsien,
+                kappa,
+            },
+            (output.as_deref(), force),
             (json, quiet),
         ),
         Command::Run {
@@ -769,6 +806,14 @@ fn run(cli: Cli) -> ExitCode {
             json,
             ..
         } => sweep::best(&csv, (&column, greatest, per.as_deref()), json),
+        Command::Sweep {
+            summary: Some(csv),
+            first: Some((column, value)),
+            between,
+            per,
+            json,
+            ..
+        } => sweep::first(&csv, (&column, value, per.as_deref()), between, json),
         Command::Sweep {
             summary: Some(csv),
             json,

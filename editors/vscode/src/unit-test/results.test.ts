@@ -21,6 +21,7 @@ import {
   withTargets,
   formatNumber,
   levelLabel,
+  judgedNumber,
   levelNote,
   LEVEL_MEANINGS,
   MODE_REQUIREMENTS,
@@ -31,6 +32,8 @@ import {
   csvCell,
   csvFileName,
   allCasesSolveJson,
+  rangeCases,
+  rangeText,
   extraJsonFiles,
   solveJsonFileName,
   solveJsonText,
@@ -41,6 +44,7 @@ import {
   copiedTable,
   resultsCsv,
   resultsMarkdown,
+  overdampedNote,
   resultTables,
   orderedResults,
   rowOfCase,
@@ -123,7 +127,10 @@ test("bd modes table, exact", () => {
 // times (before T1907's level columns); bd-modes.json has none.
 test("modes table with condition numbers", () => {
   const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
-  const conds = [1.0832299549056827, 1.1034185972716541, 1.1034185972716541, 2.1731561081865123, 2.1731561081865123, 168.75947056695864, 6.667517987476048, 6.667517987476048];
+  const conds = [
+    1.0832299549056827, 1.1034185972716541, 1.1034185972716541, 2.1731561081865123, 2.1731561081865123,
+    168.75947056695864, 6.667517987476048, 6.667517987476048,
+  ];
   const with_ = (extra: (i: number) => object) => {
     const modes = plain.modes.cases[0].modes.map((m, i) => ({ ...m, ...extra(i) }));
     const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
@@ -229,11 +236,7 @@ test("modes table with levels", () => {
   assert.deepStrictEqual(t.columns.slice(8), ["level", "CAP (rad/s)^2/g"]);
   assert.deepStrictEqual(
     t.rows.map((r) => [r[0], ...r.slice(8)]),
-    modes.map((m, i) => [
-      t.rows[i][0],
-      ["1", "2", "3", "worse"][i % 4],
-      m.name === "short_period" ? "16.8671" : "-",
-    ]),
+    modes.map((m, i) => [t.rows[i][0], ["1", "2", "3", "worse"][i % 4], m.name === "short_period" ? "16.8671" : "-"]),
   );
   assert.ok(modes.some((m) => m.name === "short_period"));
   const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
@@ -262,6 +265,80 @@ test("modes table with levels", () => {
     t.caption,
     "short period: n/alpha 8.1000 g/rad, pair level 3 (the worse of its damping level and its CAP frequency level)",
   );
+  // T2756: two real roots as one motion, or one of them growing.
+  const note = (m: Parameters<typeof overdampedNote>[0]) => overdampedNote(m, (x) => x.toFixed(4));
+  const roots = (a: number, b: number) => [
+    { name: "short_period", re: a, im: 0 },
+    { name: "roll", re: -9, im: 0 },
+    { name: "short_period", re: b, im: 0 },
+  ];
+  assert.strictEqual(
+    note(roots(-2, -8)),
+    "; its two real roots are judged as one motion: frequency 4.0000 rad/s, damping ratio 1.2500",
+  );
+  assert.strictEqual(note(roots(-8, -2)), note(roots(-2, -8)));
+  assert.strictEqual(
+    note(roots(-8, 0.5)),
+    "; one of its two real roots grows (past the maneuver point), so it has no CAP",
+  );
+  assert.strictEqual(note(roots(-2, -8).slice(0, 2)), "");
+  assert.strictEqual(
+    note([
+      { name: "short_period", re: -2, im: 1 },
+      { name: "short_period", re: -2, im: -1 },
+    ]),
+    "",
+  );
+  let pair = 0;
+  const split = modes.map((m) => (m.name === "short_period" ? { ...m, re: pair++ === 0 ? -2 : -8, im: 0 } : m));
+  assert.strictEqual(
+    resultTables(
+      { ...a, modes: { ...(a.modes as object), cases: [{ modes: split }] } } as unknown as RunAnswer,
+      1,
+    ).tables.find((x) => x.title === MODES_TABLE)?.caption,
+    `${t.caption}${note(roots(-2, -8))}`,
+  );
+  // T2732: the Dutch roll's |phi/beta| under it, and the limits it raised.
+  for (const [rise, tail] of [
+    [[0, 0, 0], ""],
+    [
+      [0.1204, 0.0774, 0.0344],
+      " (over 20 (rad/s)^2 with the frequency squared, it raises the damping times frequency limits of Levels 1, 2 and 3 by 0.1204, 0.0774 and 0.0344 rad/s)",
+    ],
+  ] as const) {
+    const rolls = modes.map((m) =>
+      m.name === "dutch_roll" ? { ...m, roll_sideslip: 1.25, damping_frequency_rise: rise } : m,
+    );
+    const table = resultTables(
+      { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: rolls }] } } as unknown as RunAnswer,
+      1,
+    ).tables.find((x) => x.title === MODES_TABLE);
+    assert.strictEqual(table?.caption?.split("\n").pop(), `Dutch roll: |phi/beta| 1.2500${tail}`);
+    assert.strictEqual(table?.caption?.split("\n").length, 2);
+  }
+  // T2742: with omega^2 |phi/beta|: suprad's run case 5 (over 20) and case 1.
+  for (const [ratio, product, rise, want] of [
+    [
+      0.36564083311684636,
+      28.611012791032984,
+      [0.12055417907446177, 0.07749911511929684, 0.034444051164131934],
+      "|phi/beta| 0.3656, omega^2 |phi/beta| 28.6110 (rad/s)^2 (over 20 it raises the damping times frequency limits of Levels 1, 2 and 3 by 0.1206, 0.0775 and 0.0344 rad/s)",
+    ],
+    [
+      0.3585804102255385,
+      4.937872920713975,
+      [0, 0, 0],
+      "|phi/beta| 0.3586, omega^2 |phi/beta| 4.9379 (rad/s)^2 (over 20 it would raise the damping times frequency limits)",
+    ],
+  ] as const) {
+    const more = { roll_sideslip: ratio, omega2_phi_beta: product, damping_frequency_rise: rise };
+    const rolls = modes.map((m) => (m.name === "dutch_roll" ? { ...m, ...more } : m));
+    const table = resultTables(
+      { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: rolls }] } } as unknown as RunAnswer,
+      1,
+    ).tables.find((x) => x.title === MODES_TABLE);
+    assert.strictEqual(table?.caption?.split("\n").pop(), `Dutch roll: ${want}`);
+  }
   // With a missing spiral too, both notes, the missing name first.
   const noSpiral = modes.filter((m) => m.name !== "spiral");
   const both = resultTables(
@@ -967,7 +1044,34 @@ test("the All cases table from five answers, one failed, exact", () => {
     "-0.00000",
     "1.01450",
   ]);
+  // T1734: the solved cases' range: Cm reads -0.00000 in both, one number.
+  const both = (k: number) => [r.tables[0].rows[0][k], r.tables[0].rows[1][k]].sort((a, b) => Number(a) - Number(b));
+  assert.deepStrictEqual(r.tables[0].footer, [
+    "range",
+    "",
+    ...[2, 3, 4, 5, 6].map((k) => {
+      const [low, high] = both(k);
+      return Number(low) === Number(high) ? high : `${low} to ${high}`;
+    }),
+  ]);
+  assert.match(r.tables[0].footer?.[2] ?? "", /^-?\d+\.\d{5} to \d+\.\d{5}$/);
+  // T2739: the cases behind each range; Cm shows one number and names none.
+  const [a, b] = [r.tables[0].rows[0], r.tables[0].rows[1]];
+  assert.deepStrictEqual(r.tables[0].footerRows, [
+    null,
+    null,
+    ...[2, 3, 4, 5, 6].map((k) =>
+      Number(a[k]) === Number(b[k])
+        ? null
+        : Number(a[k]) < Number(b[k])
+          ? { rows: [0, 4, 1], note: "low: cases 1 and 5, high: case 2" }
+          : { rows: [1, 0, 4], note: "low: case 2, high: cases 1 and 5" },
+    ),
+  ]);
+  assert.strictEqual("footerRows" in allCasesTables([{ n: 1, answer: bd }]).tables[0], false);
   // Without a configuration name (every case failed), and one case.
+  assert.strictEqual("footer" in allCasesTables([{ n: 1, answer: failed }]).tables[0], false);
+  assert.strictEqual("footer" in allCasesTables([{ n: 1, answer: bd }], "avl", undefined, [2]).tables[0], false);
   assert.strictEqual(allCasesTables([{ n: 1, answer: failed }]).heading, "All cases: 1 run case");
   // T1797: the failed cases' whole errors, for a hover on their rows.
   assert.deepStrictEqual(r.tables[0].notes, [
@@ -980,6 +1084,43 @@ test("the All cases table from five answers, one failed, exact", () => {
   assert.strictEqual("notes" in allCasesTables([{ n: 1, answer: bd }]).tables[0], false);
   const waiting = allCasesTables([{ n: 1, answer: { ...failed, error: "  " } }], "avl", undefined, [2]);
   assert.deepStrictEqual(waiting.tables[0].notes, ["no message", null]);
+});
+
+test("T1734: the range of a column, exact", () => {
+  const text = (v: number) => avlNumber(v, 5);
+  for (const [values, want] of [
+    [[], ""],
+    [[1.5], ""],
+    [[undefined, 2, null, "NaN", NaN, Infinity], ""],
+    [[2, undefined, -1.25, 0.5], "-1.25000 to 2.00000"],
+    [[3, 3], "3.00000"],
+    [[1.000001, 1.000002], "1.00000"],
+    [[-1e-9, 1e-9], "0.00000"],
+    [[-2e-9, -1e-9], "-0.00000"],
+    [[-1e-9, 0.25], "-0.00000 to 0.25000"],
+  ] as [unknown[], string][]) {
+    assert.strictEqual(rangeText(values, text), want, JSON.stringify(values));
+  }
+});
+
+test("T2739: the cases behind a range, exact", () => {
+  const text = (v: number) => avlNumber(v, 5);
+  // Case 4 failed (no value), the rows are not the case numbers.
+  const at = (values: unknown[]) => values.map((value, row) => ({ n: [2, 3, 4, 7][row], row, value }));
+  for (const [values, want] of [
+    [[], null],
+    [[1.5], null],
+    [[1.5, undefined, null, NaN], null],
+    [[2, 2, undefined, 2], null],
+    [[-1e-9, 1e-9], null],
+    [[1, 2], { rows: [0, 1], note: "low: case 2, high: case 3" }],
+    [[2, 1, undefined, 0.5], { rows: [3, 0], note: "low: case 7, high: case 2" }],
+    [[1, 3, undefined, 1.000001], { rows: [0, 3, 1], note: "low: cases 2 and 7, high: case 3" }],
+    [[0, 5, 5, 5], { rows: [0, 1, 2, 3], note: "low: case 2, high: cases 3, 4 and 7" }],
+  ] as [unknown[], unknown][]) {
+    assert.deepStrictEqual(rangeCases(at(values), text), want, JSON.stringify(values));
+    assert.strictEqual(want !== null, rangeText(values, text).includes(" to "), JSON.stringify(values));
+  }
 });
 
 test("T1723: a row of the All cases table stands for its file's run case", () => {
@@ -1269,6 +1410,13 @@ test("T1832: the All cases table's Save JSON is one solve document of its runs",
   assert.strictEqual(allCasesSolveJson([]), undefined);
 });
 
+/** T2747: what bd-modes' notes hold of each mode's number: its roll time constant, a spiral that decays, its phugoid. */
+const BD_NUMBERS: Readonly<Record<string, string>> = {
+  roll: ", time constant 0.0451 s,",
+  spiral: ", no time to double (it does not grow),",
+  phugoid: ", damping ratio 0.1100,",
+};
+
 // T1917: with levels, a hover on a named mode's row names the MIL-F-8785C
 // requirement its level was judged by, the words of volar_dyn::hq::requirement.
 test("modes table rows name their level's requirement on hover", () => {
@@ -1279,7 +1427,11 @@ test("modes table rows name their level's requirement on hover", () => {
   assert.ok(t?.notes);
   assert.deepStrictEqual(
     t.notes,
-    modes.map((m) => (MODE_REQUIREMENTS[m.name] === undefined ? null : `level 2 (acceptable) by ${MODE_REQUIREMENTS[m.name]}`)),
+    modes.map((m) =>
+      MODE_REQUIREMENTS[m.name] === undefined
+        ? null
+        : `level 2 (acceptable)${BD_NUMBERS[m.name] ?? ""} by ${MODE_REQUIREMENTS[m.name]}`,
+    ),
   );
   assert.ok(t.notes.some((n) => n?.includes("Table VI: Dutch roll")));
   assert.strictEqual(
@@ -1301,15 +1453,56 @@ test("modes table rows name their level's requirement on hover", () => {
   const b = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: withReq }] } } as unknown as RunAnswer;
   assert.deepStrictEqual(
     resultTables(b, 1).tables.find((x) => x.title === MODES_TABLE)?.notes,
-    withReq.map((m) => `level 1 (satisfactory) by R ${m.name}`),
+    withReq.map((m) => `level 1 (satisfactory)${BD_NUMBERS[m.name] ?? ""} by R ${m.name}`),
   );
   // Without levels, no hovers.
   const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
   assert.strictEqual(before.tables.find((x) => x.title === MODES_TABLE)?.notes, undefined);
   // The same words as the Rust function (crates/volar-dyn/src/hq.rs, pinned by handling_levels.rs).
-  const rust = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "crates", "volar-dyn", "src", "hq.rs"), "utf8");
+  const rust = fs.readFileSync(
+    path.join(__dirname, "..", "..", "..", "..", "crates", "volar-dyn", "src", "hq.rs"),
+    "utf8",
+  );
   for (const req of Object.values(MODE_REQUIREMENTS)) {
     assert.ok(rust.replace(/"\s*\n\s*"/g, "").includes(`"${req}"`), req);
+  }
+});
+
+// T2747: a roll, spiral or phugoid mode's number, in the command's words.
+test("the number a level is judged by, exact", () => {
+  const text = (x: number) => avlNumber(x, 4);
+  for (const [mode, want] of [
+    [{ name: "roll", time_to_half: Math.LN2 / 4, time_to_double: null }, "time constant 0.2500 s"],
+    [{ name: "roll", time_to_half: 9, time_constant: 1.5, time_to_double: null }, "time constant 1.5000 s"],
+    [{ name: "roll", time_to_half: null, time_to_double: 3 }, "no time constant (it does not decay)"],
+    [{ name: "spiral", time_to_half: null, time_to_double: 12 }, "time to double 12.0000 s"],
+    [{ name: "spiral", time_to_half: 9, time_to_double: null }, "no time to double (it does not grow)"],
+    [{ name: "phugoid", damping_ratio: 0.04, time_to_double: null }, "damping ratio 0.0400"],
+    [{ name: "phugoid", damping_ratio: -0.02, time_to_double: 55 }, "damping ratio -0.0200, time to double 55.0000 s"],
+    [{ name: "phugoid" }, null],
+    [{ name: "short_period", damping_ratio: 0.5 }, null],
+    [{ name: "dutch_roll", damping_ratio: 0.5, time_to_double: 3 }, null],
+    [{ name: "mode 3", time_to_double: 3 }, null],
+  ] as const) {
+    assert.strictEqual(judgedNumber(mode, text), want, JSON.stringify(mode));
+  }
+  assert.strictEqual(
+    levelNote("roll", "one", "R", "words", "time constant 0.2500 s"),
+    "level 1 (words), time constant 0.2500 s, by R",
+  );
+  // The words of `volar modes --table --levels` (crates/volar-cli/src/modes.rs).
+  const rust = fs.readFileSync(
+    path.join(__dirname, "..", "..", "..", "..", "crates", "volar-cli", "src", "modes.rs"),
+    "utf8",
+  );
+  for (const words of [
+    "time constant {",
+    "no time constant (it does not decay)",
+    "time to double {",
+    "no time to double (it does not grow)",
+    "damping ratio {",
+  ]) {
+    assert.ok(rust.includes(`"${words}`), words);
   }
 });
 
@@ -1324,7 +1517,10 @@ test("copies and the report list the levels' requirements", () => {
   assert.ok(t);
   const named = [...new Set(modes.map((m) => m.name))].filter((n) => MODE_REQUIREMENTS[n] !== undefined);
   const label = (n: string) => t.rows[modes.findIndex((m) => m.name === n)][0];
-  const want = ["Levels judged by:", ...named.map((n) => `${label(n)}: level 1 (satisfactory) by ${MODE_REQUIREMENTS[n]}`)];
+  const want = [
+    "Levels judged by:",
+    ...named.map((n) => `${label(n)}: level 1 (satisfactory)${BD_NUMBERS[n] ?? ""} by ${MODE_REQUIREMENTS[n]}`),
+  ];
   const text = tableText(t).trimEnd().split("\n");
   assert.deepStrictEqual(text.slice(text.length - want.length), want);
   // Each pair once: one line per name.

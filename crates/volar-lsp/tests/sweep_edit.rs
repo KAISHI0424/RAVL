@@ -530,3 +530,129 @@ fn sensitivity_steps_follow_their_paths() {
         "line 10: `sensitivity_tol` needs `sensitivities`"
     );
 }
+
+/// T2687: the form's technology factor sets, changes and removes `[output]`
+/// `kappa`, every other byte kept, and a refused value changes nothing.
+#[test]
+fn the_technology_factor_is_an_output_key() {
+    let head = "# drag rise\n[sweep]\nmodel = \"a.avl\"\n\n[[parameter]]\npath = \"Mach\" # cruise\n\
+                values = [0.7]\n\n[output]\ncolumns = [\"past_mcr\"] # strips\n";
+    let set = |value| Change::Set {
+        table: "output".into(),
+        key: "kappa".into(),
+        value,
+    };
+    let with = apply(head, &set(json!(0.95))).unwrap();
+    assert_eq!(with, format!("{head}kappa = 0.95\n"));
+    let noted = format!("{head}kappa = 0.95 # supercritical\n");
+    assert_eq!(
+        apply(&noted, &set(json!(0.9))).unwrap(),
+        format!("{head}kappa = 0.9 # supercritical\n")
+    );
+    assert_eq!(apply(&with, &set(json!(null))).unwrap(), head);
+    assert_eq!(
+        apply(head, &set(json!(-1))).unwrap_err(),
+        "line 11: `kappa` must be positive, not -1"
+    );
+    assert_eq!(
+        apply(head, &set(json!("x"))).unwrap_err(),
+        "line 11: `kappa` must be a finite number"
+    );
+}
+
+/// T2597: `setModeSystem` writes exactly the asked options of the mode
+/// columns' system. Every combination, from every combination, parses to
+/// the asked options and leaves each other line byte for byte; `lag`
+/// without `rate_terms = true` is refused in the parser's words.
+#[test]
+fn set_mode_system_writes_exactly_the_asked_options() {
+    let bools = [None, Some(true), Some(false)];
+    let lags = [None, Some("x"), Some("along")];
+    let mut all = Vec::new();
+    for a in bools {
+        for r in bools {
+            for l in lags {
+                all.push((a, r, l));
+            }
+        }
+    }
+    let set = |(a, r, l): (Option<bool>, Option<bool>, Option<&str>)| {
+        ch(json!({"op": "setModeSystem", "approximate": a, "rate_terms": r, "lag": l}))
+    };
+    let mode_line = |l: &str| {
+        ["approximate", "rate_terms", "lag"]
+            .iter()
+            .any(|k| l.starts_with(&format!("{k} = ")))
+    };
+    let base = "# modes\n[sweep]\nmodel = \"a.avl\"  # the model\n\n[[parameter]]\npath = \"alpha\"\n\
+                values = [0, 1.50]\n\n[output]\ncolumns = [\"cap\"] # strips\ncsv = \"o.csv\"\n";
+    let (mut written, mut refused) = (0, 0);
+    for from in &all {
+        let Ok(start) = apply(base, &set(*from)) else {
+            continue;
+        };
+        for to in &all {
+            let got = apply(&start, &set(*to));
+            if to.2.is_some() && to.1 != Some(true) {
+                let line = 1
+                    + base.lines().count()
+                    + usize::from(to.0.is_some())
+                    + usize::from(to.1.is_some());
+                let e = got.unwrap_err();
+                assert!(e.ends_with(": `lag` needs `rate_terms = true`"), "{e}");
+                // From the plain file the keys come in the parser's order.
+                if *from == (None, None, None) {
+                    assert_eq!(e, format!("line {line}: `lag` needs `rate_terms = true`"));
+                }
+                refused += 1;
+                continue;
+            }
+            let text = got.unwrap_or_else(|e| panic!("{from:?} to {to:?}: {e}"));
+            let read = volar_io::sweep::parse_sweep(&text).unwrap().mode_system;
+            assert_eq!(
+                (read.approximate, read.rate_terms, read.lag.as_deref()),
+                *to,
+                "{text}"
+            );
+            let rest: String = text
+                .split_inclusive('\n')
+                .filter(|l| !mode_line(l))
+                .collect();
+            assert_eq!(rest, base, "{from:?} to {to:?}");
+            written += 1;
+        }
+    }
+    // 27 combinations, 12 of them with a lag but no rate_terms = true.
+    assert_eq!((written, refused), (15 * 15, 15 * 12));
+
+    // In place, with their spacing and comments; the last option goes
+    // with its line only, and a missing key is a null.
+    let noted = format!("{base}rate_terms  =  true   # with lag\nlag = \"x\" # tail\n");
+    let along = apply(&noted, &set((None, Some(true), Some("along")))).unwrap();
+    assert_eq!(along, noted.replace("\"x\" # tail", "\"along\" # tail"));
+    let only = ch(json!({"op": "setModeSystem", "rate_terms": true}));
+    assert_eq!(
+        apply(&along, &only).unwrap(),
+        format!("{base}rate_terms  =  true   # with lag\n")
+    );
+    assert_eq!(
+        apply(&along, &ch(json!({"op": "setModeSystem"}))).unwrap(),
+        base
+    );
+
+    // Without [output]: added for an option, left out for none.
+    let bare = "[sweep]\nmodel = \"a.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    assert_eq!(apply(bare, &set((None, None, None))).unwrap(), bare);
+    assert_eq!(
+        apply(bare, &set((Some(true), None, None))).unwrap(),
+        format!("{bare}\n[output]\napproximate = true\n")
+    );
+    // An unknown lag is the parser's refusal; an unknown key is no change.
+    assert_eq!(
+        apply(base, &set((None, Some(true), Some("y")))).unwrap_err(),
+        "line 13: `lag` must be \"x\" or \"along\", not `y`"
+    );
+    assert!(
+        serde_json::from_value::<Change>(json!({"op": "setModeSystem", "order": "x"})).is_err()
+    );
+}

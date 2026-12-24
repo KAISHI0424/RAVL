@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/sweep-first.schema.json",
+  "title": "volar sweep --summary CSV --first COLUMN=VALUE --json",
+  "description": "The first rows of a sweep's CSV where an output reaches a value (T2689). See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "column": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The output looked at."
+    },
+    "value": {
+      "type": "number",
+      "description": "The value to reach."
+    },
+    "per": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The parameter with one row for each of its values (--per), or null for one row in all."
+    },
+    "rows": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The rows, in the order the parameter's values first appear in the CSV; at least one.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The row in the CSV, from 1 (the header not counted)."
+          },
+          "parameters": {
+            "type": "object",
+            "description": "The row's parameters and derived values by name.",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "outputs": {
+            "type": "object",
+            "description": "The row's outputs by name (null for NaN).",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "between": {
+            "type": "object",
+            "description": "With --between (T2692): where a straight line from the row before meets the value.",
+            "properties": {
+              "parameter": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The one parameter that varies."
+              },
+              "at": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Its value there, or null when the output is infinite in one of the two rows."
+              },
+              "before": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "description": "The row the line starts from, or null when the row found has the value itself."
+              }
+            },
+            "required": [
+              "parameter",
+              "at",
+              "before"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "row",
+          "parameters",
+          "outputs"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "unreached": {
+      "type": "array",
+      "description": "The parameter values whose rows never reach the value.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The parameter's value (null without --per)."
+          },
+          "least": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The output's least value there, or null when no solved row has one."
+          },
+          "greatest": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The output's greatest value there, or null when no solved row has one."
+          }
+        },
+        "required": [
+          "at",
+          "least",
+          "greatest"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "column",
+    "value",
+    "per",
+    "rows",
+    "unreached"
+  ],
+  "additionalProperties": false
+}

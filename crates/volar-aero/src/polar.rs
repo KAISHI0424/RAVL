@@ -158,7 +158,7 @@ fn blend(a: SectionPolar, b: SectionPolar, t: f64) -> SectionPolar {
 /// Where `x` falls among the sorted distinct `keys`: one index (exactly
 /// on a key, or clamped past an end) or two with the weight on the
 /// second, `f` mapping the variable (log for Reynolds numbers).
-fn bracket(keys: &[f64], x: f64, f: fn(f64) -> f64) -> (usize, usize, f64, bool) {
+pub(crate) fn bracket(keys: &[f64], x: f64, f: fn(f64) -> f64) -> (usize, usize, f64, bool) {
     let last = keys.len() - 1;
     if x.is_nan() || x <= keys[0] {
         return (0, 0, 0.0, x.is_nan() || x < keys[0]);
@@ -513,7 +513,36 @@ pub struct StripWeight {
     pub cdcl: Option<[f64; 6]>,
 }
 
+/// Where a strip's profile drag comes from when its case has section polars
+/// (T2669; [`StripWeight::drag_source`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragSource {
+    /// A section polar of one of its two sections, or of both.
+    Polar,
+    /// Its own `CDCL` line: neither section has a section polar.
+    Cdcl,
+    /// Nowhere: neither a section polar nor a `CDCL` (or one whose CL
+    /// values are out of order, for which AVL's CDCL returns zeros).
+    None,
+}
+
 impl StripWeight {
+    /// Where [`polar_drag`] takes the strip's profile drag from (T2669).
+    ///
+    /// # Panics
+    /// If the strip names a surface or section that `polars` lacks.
+    #[must_use]
+    pub fn drag_source(&self, polars: &SpanPolars) -> DragSource {
+        let secs = &polars.sections[self.surface];
+        if secs[self.section].is_some() || secs[self.section + 1].is_some() {
+            DragSource::Polar
+        } else if self.cdcl_drag(0.0).is_some() {
+            DragSource::Cdcl
+        } else {
+            DragSource::None
+        }
+    }
+
     /// The strip's `CDCL` drag `(cd, dcd/dcl)` at `cl`, for a strip no
     /// section polar covers; `None` without a `CDCL`, or with one whose
     /// CL values are out of order (AVL's CDCL then returns zeros).
@@ -649,6 +678,28 @@ pub enum SideFileError {
         /// What went wrong (the reader's or the system's message).
         message: String,
     },
+    /// A flap line ([`crate::side_flaps`], T1594) that is refused.
+    Flap {
+        /// The line.
+        line: usize,
+        /// What is wrong with it.
+        problem: crate::side_flaps::FlapLineProblem,
+    },
+}
+
+impl SideFileError {
+    /// The line the reader stopped on, from 1.
+    #[must_use]
+    pub fn line(&self) -> usize {
+        match self {
+            Self::Syntax { line }
+            | Self::UnknownSurface { line, .. }
+            | Self::BadSection { line, .. }
+            | Self::Repeated { line, .. }
+            | Self::Csv { line, .. }
+            | Self::Flap { line, .. } => *line,
+        }
+    }
 }
 
 impl std::fmt::Display for SideFileError {
@@ -675,6 +726,7 @@ impl std::fmt::Display for SideFileError {
                 path,
                 message,
             } => write!(f, "line {line}: {}: {message}", path.display()),
+            Self::Flap { line, problem } => write!(f, "line {line}: {problem}"),
         }
     }
 }
@@ -686,7 +738,7 @@ impl std::error::Error for SideFileError {}
 /// blank or a `#` comment holds a comma, otherwise an XFOIL polar file
 /// ([`volar_io::polar::read_xfoil_polar`]) turned into one set
 /// ([`volar_io::polar::XfoilPolar::to_set`]).
-fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
+pub(crate) fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
     let first = text
         .lines()
         .map(str::trim)
@@ -723,7 +775,8 @@ pub fn side_file_swept(text: &str) -> bool {
 /// several lines is read once and shared. A line holding only the
 /// keyword [`SWEPT_KEYWORD`] switches on simple sweep theory for the case
 /// ([`side_file_swept`] tells; [`PolarSession::for_case`] honours it) and
-/// adds no polar.
+/// adds no polar. Flap tables are refused:
+/// [`crate::side_flaps::read_side_file_with_flaps`] reads them.
 ///
 /// # Errors
 /// [`SideFileError`], with the line it stopped on.
@@ -750,6 +803,10 @@ pub fn read_side_file(
         let t = l.trim();
         if t.is_empty() || t.starts_with('#') || t == SWEPT_KEYWORD {
             continue;
+        }
+        if crate::side_flaps::flap_line(t, file).is_some() {
+            let problem = crate::side_flaps::FlapLineProblem::NotUsed;
+            return Err(SideFileError::Flap { line, problem });
         }
         let parts: Vec<&str> = t.split(',').map(str::trim).collect();
         let [name, section, csv] = parts[..] else {

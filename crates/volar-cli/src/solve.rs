@@ -38,9 +38,9 @@ use volar_cli::cli::CaseArg;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
 use volar_cli::shear_json::shear_json;
-use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
+use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json};
 pub(crate) use volar_cli::strip_polars::{
-    Polars, clamp_note, clamped_json, polar_loads, read_polars, strip_runs,
+    Polars, clamp_note, clamped_json, polar_loads, read_polars, read_polars_with_flaps, strip_runs,
 };
 use volar_cli::strip_polars::{ReRange, StripTables, add_side_json, add_state_json};
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
@@ -112,6 +112,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         eprintln!("volar {command}: {msg}");
         ExitCode::FAILURE
     };
+    if !listings.json && listings.elements.is_some_and(|e| e.needs_json()) {
+        return fail("--elements=gamma,force adds to the JSON: give --json too".to_string());
+    }
     // `volar loads` for several cases (T942): `--output` is a folder.
     let loads_dir = listings.loads.is_some() && !matches!(case, CaseArg::One(_));
     if loads_dir && listings.output.is_none() {
@@ -240,8 +243,14 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             }
         }
     }
+    // T2727: the stall model reads flap tables too.
+    let read = if listings.decamber {
+        read_polars_with_flaps
+    } else {
+        read_polars
+    };
     let polars = match &listings.polars {
-        Some(p) => match read_polars(p, &file, path) {
+        Some(p) => match read(p, &file, path) {
             Ok(mut polars) => {
                 polars.span.karman_tsien = listings.karman_tsien;
                 // T1354: Lock's wave drag over each strip's profile drag.
@@ -536,7 +545,7 @@ pub struct Listings {
     /// FS: the forces of each strip.
     pub strips: bool,
     /// FE: the vortex strengths and loads of each element.
-    pub elements: bool,
+    pub elements: Option<volar_cli::solve_json::Elements>,
     /// FB: the forces of each body.
     pub bodies: bool,
     /// `volar derivs` (T379): the derivative listing printed after FT.
@@ -626,6 +635,9 @@ pub struct Listings {
     /// `volar solve --critical-mach` (T1338): every strip's Korn critical
     /// Mach number after the listings, or in the JSON's strips.
     pub critical_mach: bool,
+    /// `volar solve --decamber` (T1592): the strips' stall margins by
+    /// decambering onto `polars`, after the listings.
+    pub decamber: bool,
     /// `volar derivs --alpha-dot` (T1106): VOLAR's alpha-dot block
     /// (`volar_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -853,11 +865,9 @@ fn resultant_json(res: &[Resultant]) -> Value {
 /// (T1371).
 type GridPolarExtras = (Vec<volar_aero::polar::StripClamps>, Vec<Option<f64>>);
 
-/// `--karman-tsien` (T1344, T1045): the warning naming the strips whose
-/// critical Mach number (`critical`, one per strip) `mach` passes, and the
-/// one naming those within [`CRITICAL_BAND`] below theirs, each when it
-/// names any; `command` is the command's name (`volar solve`), `name` the
-/// .avl file's.
+/// `--karman-tsien` (T1344, T1045): a warning for each of
+/// [`volar_cli::critical::critical_notes`]; `command` is the command's name
+/// (`volar solve`), `name` the .avl file's.
 pub(crate) fn print_critical_lines(
     command: &str,
     case: usize,
@@ -865,19 +875,8 @@ pub(crate) fn print_critical_lines(
     mach: f64,
     critical: &[f64],
 ) {
-    let (past, near) = critical_bands(critical, mach);
-    if !past.is_empty() {
-        eprintln!(
-            "{command}: warning: run case {case} of {name}: Mach {mach} passes Korn's critical Mach on {} (the Karman-Tsien rule no longer holds there)",
-            strip_runs(&past)
-        );
-    }
-    // T1045 (plan C3): the strips within CRITICAL_BAND below theirs.
-    if !near.is_empty() {
-        eprintln!(
-            "{command}: warning: run case {case} of {name}: Mach {mach} is within {CRITICAL_BAND} of Korn's critical Mach on {} (drag rise is near)",
-            strip_runs(&near)
-        );
+    for note in volar_cli::critical::critical_notes(critical, mach) {
+        eprintln!("{command}: warning: run case {case} of {name}: {note}");
     }
 }
 
@@ -894,12 +893,11 @@ pub(crate) fn warn_dynamics_critical(
     polars: &Polars,
     kappa: Option<f64>,
 ) -> Result<(), String> {
-    use volar_aero::compress::{KAPPA_CONVENTIONAL, strip_critical_machs, strip_thickness_ratios};
+    use volar_aero::compress::KAPPA_CONVENTIONAL;
     if !polars.span.karman_tsien {
         return Ok(());
     }
     let name = avl_path.display().to_string();
-    let dir = avl_path.parent().unwrap_or(Path::new(""));
     let kappa = polars
         .span
         .wave_drag
@@ -907,12 +905,10 @@ pub(crate) fn warn_dynamics_critical(
         .map_or(kappa.unwrap_or(KAPPA_CONVENTIONAL), |w| w.kappa);
     for (k, outcome) in outcomes {
         if let volar_cli::dynamics::Outcome::System(cs) = outcome
-            && let Some((cl, mach)) = &cs.strip_cl
+            && let Some((critical, mach)) =
+                volar_cli::critical::case_criticals((file, mesh, avl_path), cs, kappa)?
         {
-            let t = strip_thickness_ratios(file, dir)
-                .map_err(|e| format!("run case {k} of {name}: {e}"))?;
-            let critical = strip_critical_machs(mesh, cl, &t, kappa);
-            print_critical_lines(command, *k, &name, *mach, &critical);
+            print_critical_lines(command, *k, &name, mach, &critical);
         }
     }
     Ok(())
@@ -930,17 +926,10 @@ pub(crate) fn case_critical_lists(
     cs: &volar_cli::dynamics::CaseSystem,
     kappa: f64,
 ) -> Result<Option<CriticalLists>, String> {
-    use volar_aero::compress::{strip_critical_machs, strip_thickness_ratios};
-    let Some((cl, mach)) = &cs.strip_cl else {
-        return Ok(None);
-    };
-    let dir = avl_path.parent().unwrap_or(Path::new(""));
-    let t = strip_thickness_ratios(file, dir)
-        .map_err(|e| format!("run case {} of {}: {e}", cs.case, avl_path.display()))?;
-    Ok(Some(critical_bands(
-        &strip_critical_machs(mesh, cl, &t, kappa),
-        *mach,
-    )))
+    Ok(
+        volar_cli::critical::case_criticals((file, mesh, avl_path), cs, kappa)?
+            .map(|(critical, mach)| critical_bands(&critical, mach)),
+    )
 }
 
 /// What `volar grid` (T950) sweeps and how.
@@ -1253,6 +1242,46 @@ impl Model<'_> {
             self.critical_kappa(),
         )
         .map_err(|e| Stop::Error(format!("run case {case} of {}: {e}", self.name)))
+    }
+
+    /// `volar solve --decamber` (T1592): the state `point` of run case
+    /// `case` with its strips decambered; past stall, which branch it
+    /// follows on stderr.
+    fn decambered(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+    ) -> Result<volar_cli::decambered::DecamberedState, Stop> {
+        let run = format!("run case {case} of {}", self.name);
+        let fail = |e: String| Stop::Error(format!("{run}: --decamber: {e}"));
+        let polars = self.polars.as_ref().expect("clap: --polars");
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
+        let (file, mesh, p) = (self.file, self.mesh, point);
+        // T2730: with the design variables' twist.
+        let prep = volar_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
+            .map_err(|e| fail(e.to_string()))?
+            .twisted(&self.deldes);
+        let state = volar_cli::decambered::decambered_state(
+            &prep,
+            (file, mesh),
+            (&polars.span, &polars.flaps),
+            &reynolds,
+            point,
+        )
+        .map_err(fail)?;
+        if let Some(w) = &state.warning {
+            eprintln!("{}: warning: {run}: --decamber: {w}", self.command());
+        }
+        Ok(state)
+    }
+
+    /// The stall block of [`Self::decambered`]'s state, a line of dashes
+    /// above it.
+    fn decambered_text(&self, case: usize, point: &OperatingPoint) -> Result<String, Stop> {
+        let block = self
+            .decambered(case, point)?
+            .listing(self.mesh, point.alpha);
+        Ok(format!(" {}\n{block}", "-".repeat(63)))
     }
 
     /// `volar solve --critical-mach` (T1338): the table of every strip's
@@ -1662,9 +1691,24 @@ impl Model<'_> {
                 solution: &s.solution,
                 steps: &steps,
                 deldes: &self.deldes,
-                elements: self.listings.elements,
+                elements: self.listings.elements.is_some(),
             },
         );
+        // T2655: the values `--elements` names beside `dcp`.
+        if let Some(e) = self.listings.elements.filter(|e| e.needs_json()) {
+            let fail = |e: String| {
+                Stop::Error(format!(
+                    "can't solve run case {} of {}: {e}",
+                    s.case, self.name
+                ))
+            };
+            let p = &s.point;
+            let prep =
+                volar_aero::Prepared::new(self.file, self.mesh, p.mach, p.xyz_ref, p.xyz_ref)
+                    .map_err(|e| fail(e.to_string()))?;
+            add_elements_json(&mut case, e, self.mesh, &prep, p, &self.deldes)
+                .map_err(|e| fail(e.to_string()))?;
+        }
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).
         if self.polars.is_some() {
@@ -1677,6 +1721,10 @@ impl Model<'_> {
         // gives grid rows).
         if let Some(cdw) = self.wave_drag_share(s.case, &s.point)? {
             case["cdw"] = number(cdw);
+        }
+        // T2714: the strips decambered onto their section polars.
+        if self.listings.decamber {
+            case["decambered"] = self.decambered(s.case, &s.point)?.json();
         }
         Ok(case)
     }
@@ -2677,6 +2725,9 @@ impl Model<'_> {
             if l.critical_mach {
                 out += &self.critical_text(case, &point, &solution)?;
             }
+            if l.decamber {
+                out += &self.decambered_text(case, &point)?;
+            }
             return Ok(out);
         }
         if l.surfaces {
@@ -2687,7 +2738,7 @@ impl Model<'_> {
             let blocks = strip_force_blocks(mesh, &solution, xyz_ref, dir);
             out += &strip_forces_text(refs, xyz_ref, axes, &blocks);
         }
-        if l.elements {
+        if l.elements.is_some() {
             out += &element_forces_text(axes, &element_blocks(mesh, &solution, xyz_ref, dir));
         }
         if let (Some(kind), Some(_)) = (l.derivs, &l.mrf_file) {
@@ -2754,6 +2805,9 @@ impl Model<'_> {
         }
         if l.critical_mach {
             out += &self.critical_text(case, &point, &solution)?;
+        }
+        if l.decamber {
+            out += &self.decambered_text(case, &point)?;
         }
         Ok(out)
     }

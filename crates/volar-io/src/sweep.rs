@@ -70,12 +70,39 @@ pub struct SweepFile {
     pub derived: Vec<Derived>,
     /// T1905: the MIL-F-8785C flight phase category (`A`, `B` or `C`) and
     /// aircraft class (`I`, `IIL`, `IIC`, `III` or `IV`) for the
-    /// `sp_level` column (`[output]` `hq_category` and `hq_class`, given
+    /// [`LEVEL_COLUMNS`] (`[output]` `hq_category` and `hq_class`, given
     /// together), if given.
     pub hq: Option<(String, String)>,
     /// T1603: how the mode columns' system is built.
     pub mode_system: ModeSystem,
+    /// T2680: Korn's technology factor of the [`PAST_MCR`] column
+    /// (`[output]` `kappa`), if given.
+    pub kappa: Option<f64>,
 }
+
+/// The `[output]` columns that hold a MIL-F-8785C level for `hq_category` and
+/// `hq_class`, 1 to 4: the short period's (T1905), the Dutch roll's (T2733)
+/// and the phugoid's, the roll mode's and the spiral's (T2750).
+pub const LEVEL_COLUMNS: [&str; 5] = [
+    "sp_level",
+    "dutch_roll_level",
+    "phugoid_level",
+    "roll_level",
+    "spiral_level",
+];
+
+/// Why a sweep with the level column `column` ([`LEVEL_COLUMNS`]) and
+/// without `hq_category` and `hq_class` is refused.
+#[must_use]
+pub fn level_needs_hq(column: &str) -> String {
+    format!(
+        "mode column `{column}` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")"
+    )
+}
+
+/// T2680: the `[output]` column that counts the strips past their critical
+/// Mach number, as `volar grid --critical-mach` does.
+pub const PAST_MCR: &str = "past_mcr";
 
 /// T1603: how a sweep's mode columns build each point's system
 /// (`[output]` `approximate`, `rate_terms` and `lag`), as `volar modes`'
@@ -337,7 +364,7 @@ pub struct SensitivityControl {
 }
 
 /// The keys the `[output]` table may hold (T2287).
-pub const OUTPUT_KEYS: [&str; 10] = [
+pub const OUTPUT_KEYS: [&str; 11] = [
     "columns",
     "csv",
     "sensitivities",
@@ -348,6 +375,7 @@ pub const OUTPUT_KEYS: [&str; 10] = [
     "approximate",
     "rate_terms",
     "lag",
+    "kappa",
 ];
 
 /// A parameter's values.
@@ -540,6 +568,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         derived: Vec::new(),
         hq: None,
         mode_system: ModeSystem::default(),
+        kappa: None,
     };
     let (mut sampling, mut samples, mut seed) = (None, None, None);
     let mut model = None;
@@ -838,6 +867,15 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
                 lag_at = Some(k.span().start);
                 continue;
             }
+            // T2680: the technology factor of `past_mcr`.
+            if key == "kappa" {
+                let x = cx.number(key, v)?;
+                if x <= 0.0 {
+                    return cx.err(v.span().start, format!("`kappa` must be positive, not {x}"));
+                }
+                file.kappa = Some(x);
+                continue;
+            }
             // T1559: the sensitivities' steps.
             if key == "sensitivity_steps" || key == "sensitivity_tol" {
                 control_at.get_or_insert((key.to_string(), k.span().start));
@@ -930,7 +968,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
 /// `start`/`stop` with `count` or `step`, or the bounds alone), each
 /// table after a blank line, and `[output]` when there are columns, sensitivities, a
 /// `csv`, (T1905) `hq_category` and `hq_class` or (T1603) `approximate`,
-/// `rate_terms` or `lag` (all columns on one line). Numbers in Rust's shortest round-trip form, so
+/// `rate_terms` or `lag`, or (T2680) `kappa` (all columns on one line). Numbers in Rust's shortest round-trip form, so
 /// [`parse_sweep`] reads every value back bit for bit; strings as TOML
 /// basic strings with escapes.
 ///
@@ -1011,6 +1049,7 @@ pub fn write_sweep(file: &SweepFile) -> String {
         || file.sensitivity_control != SensitivityControl::default()
         || file.hq.is_some()
         || file.mode_system != ModeSystem::default()
+        || file.kappa.is_some()
     {
         out.push_str("\n[output]\n");
         if !file.columns.is_empty() {
@@ -1047,6 +1086,9 @@ pub fn write_sweep(file: &SweepFile) -> String {
         }
         if let Some(l) = &file.mode_system.lag {
             let _ = writeln!(out, "lag = {}", toml_string(l));
+        }
+        if let Some(k) = file.kappa {
+            let _ = writeln!(out, "kappa = {}", toml_float(k));
         }
         if let Some(c) = &file.csv {
             let _ = writeln!(out, "csv = {}", toml_string(c));

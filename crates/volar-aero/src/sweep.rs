@@ -86,7 +86,7 @@ pub struct SweepRow {
 }
 
 /// The column of [`SweepRow::past_mcr`], the last before `error`.
-pub const PAST_MCR: &str = "past_mcr";
+pub use volar_io::sweep::PAST_MCR;
 
 /// The header of a table with `n_controls` controls: `alpha,beta,wx,wy,wz`,
 /// `d1` to `dN`, [`OUTPUTS`], [`DERIVATIVES`] when `derivatives`,
@@ -606,7 +606,8 @@ impl std::fmt::Display for BindError {
 impl std::error::Error for BindError {}
 
 pub use volar_io::sweep::{
-    PointGroups, RUN_CASE_NAMES, TARGET_NAMES, parameter_column, point_groups,
+    LEVEL_COLUMNS, PointGroups, RUN_CASE_NAMES, TARGET_NAMES, level_needs_hq, parameter_column,
+    point_groups,
 };
 
 /// The run-case values and design changes of each point of a sweep file
@@ -707,7 +708,7 @@ pub enum SweepFileError {
     /// A parameter name ([`bind_points`]).
     Bind(BindError),
     /// An `[output]` column that is none of [`OUTPUTS`], [`DERIVATIVES`],
-    /// [`PRINTED_MOMENTS`] and [`MODE_COLUMNS`], and its line.
+    /// [`PRINTED_MOMENTS`], [`PAST_MCR`] and [`MODE_COLUMNS`], and its line.
     Column {
         /// The column's name.
         name: String,
@@ -722,7 +723,7 @@ impl std::fmt::Display for SweepFileError {
             Self::Bind(e) => e.fmt(f),
             Self::Column { name, line } => write!(
                 f,
-                "line {line}: [output] column `{name}` is none of {}, {}, {} and the mode columns {}",
+                "line {line}: [output] column `{name}` is none of {}, {}, {}, {PAST_MCR} and the mode columns {}",
                 OUTPUTS.join(", "),
                 DERIVATIVES.join(", "),
                 PRINTED_MOMENTS.join(", "),
@@ -1313,7 +1314,7 @@ const MODE_PREFIXES: [(volar_dyn::ModeName, &str); 5] = [
 /// ([`volar_dyn::eigen::condition_numbers`]).
 const MODE_QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
 
-/// What each `sp_level` value 1 to 4 means (MIL-F-8785C's levels, and
+/// What each level column's value 1 to 4 means (MIL-F-8785C's levels, and
 /// worse than Level 3), as `volar sweep --summary` writes it after the
 /// number (T1987).
 pub const LEVEL_WORDS: [&str; 4] = [
@@ -1334,13 +1335,23 @@ pub const LEVEL_WORDS: [&str; 4] = [
 /// of [`volar_dyn::hq::lift_and_slope`] at the point's system) and `cap`
 /// (the control anticipation parameter,
 /// [`volar_dyn::hq::control_anticipation`] of the short period's natural
-/// frequency; `NaN` without a short period), built from the same system;
+/// frequency; `NaN` without a short period; T2754: two real roots are one
+/// motion, [`volar_dyn::hq::short_period_pair`]), built from the same system;
 /// and (T1905) `sp_level`, the short period's MIL-F-8785C level
 /// ([`volar_dyn::hq::short_period_pair_level`] of its damping ratio and
 /// natural frequency and `n_alpha`) for `[output]`'s `hq_category` and
 /// `hq_class`, as a number: 1, 2 or 3, and 4 for worse than Level 3
-/// (`NaN` without a short period).
-pub const MODE_COLUMNS: [&str; 28] = [
+/// (`NaN` without a short period); and (T2733) the Dutch roll's
+/// roll-to-sideslip ratio `dutch_roll.phi_beta`
+/// ([`volar_dyn::ModeInfo::roll_sideslip`]), `dutch_roll.omega2_phi_beta`
+/// ([`volar_dyn::hq::omega2_phi_beta`], T2741) and its level
+/// `dutch_roll_level`, which that ratio raises the limits of
+/// ([`volar_dyn::hq::dutch_roll_ratio_level`]), as `sp_level` is written;
+/// and (T2750) the levels of the other named modes
+/// ([`volar_dyn::hq::mode_level`]): `phugoid_level`, `roll_level` (its time
+/// constant) and `spiral_level` (its time to double), each the worst of the
+/// modes with that name.
+pub const MODE_COLUMNS: [&str; 34] = [
     "short_period.re",
     "short_period.im",
     "short_period.zeta",
@@ -1369,10 +1380,18 @@ pub const MODE_COLUMNS: [&str; 28] = [
     "n_alpha",
     "cap",
     "sp_level",
+    "dutch_roll.phi_beta",
+    "dutch_roll.omega2_phi_beta",
+    "dutch_roll_level",
+    "phugoid_level",
+    "roll_level",
+    "spiral_level",
 ];
 
 /// The index in [`MODE_COLUMNS`] of the first handling-qualities column
-/// (`n_alpha`, then `cap`, T1283; then `sp_level`, T1905).
+/// (`n_alpha`, then `cap`, T1283; `sp_level`, T1905; and the Dutch roll's
+/// ratio, `omega^2 |phi/beta|` and level, T2733, T2741; the phugoid's, the
+/// roll mode's and the spiral's levels, T2750).
 const HQ_FIRST: usize = MODE_PREFIXES.len() * MODE_QUANTITIES.len();
 
 /// T1905: a sweep file's `hq_category` and `hq_class` (checked by
@@ -1411,7 +1430,7 @@ pub struct ModeBase {
 }
 
 /// The mode columns a sweep asks for: their indices into
-/// [`MODE_COLUMNS`], the category and class of `sp_level` and (T1603) how
+/// [`MODE_COLUMNS`], the category and class of the level columns and (T1603) how
 /// each point's system is built.
 #[derive(Clone, Copy)]
 struct Wanted<'a> {
@@ -1480,7 +1499,8 @@ fn mode_cells(
             .then(b.value.im.total_cmp(&a.value.im))
     });
     let infos = volar_dyn::mode_infos(&modes, vee);
-    let kappas = if wanted.iter().any(|c| c % MODE_QUANTITIES.len() == 4) {
+    let cond = |c: &usize| *c < HQ_FIRST && c % MODE_QUANTITIES.len() == 4;
+    let kappas = if wanted.iter().any(cond) {
         volar_dyn::eigen::condition_numbers(&system.a, &modes)
             .map_err(|e| format!("modes: {}", e.0))?
     } else {
@@ -1491,12 +1511,20 @@ fn mode_cells(
         let (cl, cl_a) = volar_dyn::hq::lift_and_slope(&inp);
         volar_dyn::hq::load_factor_per_alpha(cl, cl_a)
     };
-    let short_period = modes
-        .iter()
-        .zip(&infos)
-        .find(|(m, i)| i.name == volar_dyn::ModeName::ShortPeriod && m.value.im >= 0.0)
-        .map(|(_, i)| i);
-    let omega_sp = short_period.map(|i| i.natural_frequency);
+    let named = |name| {
+        let mut both = modes.iter().zip(&infos);
+        both.find(|(m, i)| i.name == name && m.value.im >= 0.0)
+            .map(|(_, i)| i)
+    };
+    // T2754: two real roots as one motion.
+    let short_period = volar_dyn::hq::short_period_pair(&infos);
+    let dutch_roll = named(volar_dyn::ModeName::DutchRoll);
+    let level = |level| match level {
+        volar_dyn::hq::Level::One => 1.0,
+        volar_dyn::hq::Level::Two => 2.0,
+        volar_dyn::hq::Level::Three => 3.0,
+        volar_dyn::hq::Level::Worse => 4.0,
+    };
     Ok(wanted
         .iter()
         .map(|&c| {
@@ -1504,8 +1532,8 @@ fn mode_cells(
                 return n_alpha.to_string();
             }
             if c == HQ_FIRST + 1 {
-                return omega_sp
-                    .map_or(f64::NAN, |w| {
+                return short_period
+                    .map_or(f64::NAN, |(w, _)| {
                         volar_dyn::hq::control_anticipation(w, n_alpha)
                     })
                     .to_string();
@@ -1514,20 +1542,51 @@ fn mode_cells(
                 // T1905: checked before the sweep runs.
                 let (cat, class) = hq.expect("sp_level needs hq_category and hq_class");
                 return short_period
+                    .map_or(f64::NAN, |(w, zeta)| {
+                        level(volar_dyn::hq::short_period_pair_level(
+                            zeta, w, n_alpha, cat, class,
+                        ))
+                    })
+                    .to_string();
+            }
+            // T2733: the Dutch roll's ratio and level.
+            let ratio = |i: &volar_dyn::ModeInfo| i.roll_sideslip.unwrap_or(f64::NAN);
+            if c == HQ_FIRST + 3 {
+                return dutch_roll.map_or(f64::NAN, ratio).to_string();
+            }
+            if c == HQ_FIRST + 4 {
+                let of = |i: &volar_dyn::ModeInfo| {
+                    volar_dyn::hq::omega2_phi_beta(i.natural_frequency, ratio(i))
+                };
+                return dutch_roll.map_or(f64::NAN, of).to_string();
+            }
+            if c == HQ_FIRST + 5 {
+                let (cat, class) = hq.expect("dutch_roll_level needs hq_category and hq_class");
+                return dutch_roll
                     .map_or(f64::NAN, |i| {
-                        match volar_dyn::hq::short_period_pair_level(
+                        level(volar_dyn::hq::dutch_roll_ratio_level(
                             i.damping_ratio,
                             i.natural_frequency,
-                            n_alpha,
+                            ratio(i),
                             cat,
                             class,
-                        ) {
-                            volar_dyn::hq::Level::One => 1.0,
-                            volar_dyn::hq::Level::Two => 2.0,
-                            volar_dyn::hq::Level::Three => 3.0,
-                            volar_dyn::hq::Level::Worse => 4.0,
-                        }
+                        ))
                     })
+                    .to_string();
+            }
+            // T2750: the other modes' levels.
+            if let Some(k) = c.checked_sub(HQ_FIRST + 6) {
+                use volar_dyn::ModeName as N;
+                let (cat, class) = hq.expect("a level column needs hq_category and hq_class");
+                // The worst of the modes with the name: two real roots can
+                // share it, one of them growing.
+                let name = [N::Phugoid, N::Roll, N::Spiral][k];
+                return infos
+                    .iter()
+                    .filter(|i| i.name == name)
+                    .map(|i| volar_dyn::hq::mode_level(i, cat, class))
+                    .max()
+                    .map_or(f64::NAN, level)
                     .to_string();
             }
             let (name, _) = MODE_PREFIXES[c / MODE_QUANTITIES.len()];
@@ -1636,6 +1695,10 @@ pub(crate) fn run_file_value(
 /// ...`) in its `error` cell. `fast` has no effect here: each trim is
 /// exact.
 ///
+/// The [`PAST_MCR`] column (T2680), how many strips are past Korn's
+/// critical Mach number at the point ([`crate::compress`], with `[output]`
+/// `kappa`, 0.87 without it), comes after those, before the mode columns.
+///
 /// With `[output]` `sensitivities` (T2602) each path adds, after the
 /// outputs, [`sensitivity_column`] of every output column, and at the end
 /// (before `error`) one of every [`trim_column`]:
@@ -1662,13 +1725,16 @@ pub fn sweep_file_csv_trimmed(
     use rayon::prelude::*;
     use volar_io::run::tables::IVTOT;
     let sens_paths = sensitivity_paths(sweep, file)?;
-    // T1905: the category and class of `sp_level`.
+    // T1905: the category and class of the level columns.
     let hq = sweep.hq.as_ref().map(|(a, b)| hq_names(a, b));
     // T1554: the mode columns, apart from the other outputs.
     let mut rest = sweep.clone();
     rest.columns.clear();
     rest.column_lines.clear();
     let mut wanted_modes = Vec::new();
+    // T2680: the critical Mach count, from the same solved state.
+    let past_mcr = sweep.columns.iter().any(|c| c == PAST_MCR);
+    let kappa = sweep.kappa.unwrap_or(crate::compress::KAPPA_CONVENTIONAL);
     for (c, &line) in sweep.columns.iter().zip(&sweep.column_lines) {
         match MODE_COLUMNS.iter().position(|m| m == c) {
             Some(k) => {
@@ -1680,15 +1746,16 @@ pub fn sweep_file_csv_trimmed(
                         ),
                     }));
                 }
-                // T1905: the level column needs the category and class.
-                if MODE_COLUMNS[k] == "sp_level" && hq.is_none() {
+                // T1905: a level column needs the category and class.
+                if LEVEL_COLUMNS.contains(&MODE_COLUMNS[k]) && hq.is_none() {
                     return Err(SweepFileError::Bind(BindError {
                         line,
-                        message: SP_LEVEL_NEEDS_HQ.to_string(),
+                        message: level_needs_hq(c),
                     }));
                 }
                 wanted_modes.push(k);
             }
+            None if c == PAST_MCR => {}
             None => {
                 rest.columns.push(c.clone());
                 rest.column_lines.push(line);
@@ -1763,6 +1830,9 @@ pub fn sweep_file_csv_trimmed(
     }
     let mut extra = vec![ITERATIONS_COLUMN.to_string()];
     extra.extend(trimmed.iter().map(|&v| trim_column(variable(v))));
+    if past_mcr {
+        extra.push(PAST_MCR.to_string());
+    }
     extra.extend(wanted_modes.iter().map(|&k| MODE_COLUMNS[k].to_string()));
     // T2602: the trimmed variables' own sensitivities, path by path.
     for (path, _) in &sens_paths {
@@ -1827,6 +1897,11 @@ pub fn sweep_file_csv_trimmed(
                 format!("geometry: {}", lines.join(" "))
             })
         };
+        // T2680: the strips' thickness ratios of this geometry.
+        let thickness = past_mcr.then(|| {
+            crate::compress::strip_thickness_ratios(&edited, model_dir)
+                .map_err(|e| format!("past_mcr: {e}"))
+        });
         // Setups by Mach number and reference point (bits).
         let mut setups: Vec<([u64; 4], Result<crate::Prepared, String>)> = Vec::new();
         members
@@ -1921,6 +1996,23 @@ pub fn sweep_file_csv_trimmed(
                                 run_file_value(&t.point, v, bref, cref, axes).to_string()
                             }),
                         );
+                        match &thickness {
+                            Some(Ok(tc)) => {
+                                let rows = crate::compress::state_critical_rows(
+                                    mesh,
+                                    &t.point,
+                                    &t.solution,
+                                    tc,
+                                    kappa,
+                                );
+                                let past = rows.iter().filter(|r| c.mach > r.mach).count();
+                                cells.push(past.to_string());
+                            }
+                            Some(Err(e)) => {
+                                return (i, (t.point, Err(e.clone()), refs, empty.clone()));
+                            }
+                            None => {}
+                        }
                         if let Some(m) = modes.filter(|_| !wanted_modes.is_empty()) {
                             use volar_io::run::tables::Parameter as P;
                             let mut parval = m.parval;
@@ -2388,7 +2480,7 @@ pub struct ColumnRange {
     /// mode the point does not have); left out of the JSON when 0.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "is_zero"))]
     pub missing: usize,
-    /// T1915: for the `sp_level` column (T1905), how many solved rows are
+    /// T1915: for a level column (`LEVEL_COLUMNS`), how many solved rows are
     /// at level 1, 2 and 3 and worse (the values 1 to 4); `None` for any
     /// other column, and left out of the JSON then.
     #[cfg_attr(
@@ -2415,23 +2507,13 @@ pub struct BestRows {
     pub rows: Vec<usize>,
 }
 
-/// The rows of `table` with the least value of the output
-/// `column`, or with `greatest` the greatest (T2601): one row of the whole
-/// table, or with `per` one for each value of that parameter, in the order
-/// the values first appear. `per` is the column's name, or for a target a
-/// trim is driven to, `target(CL)`, also the sweep file's path `CL`. The
-/// first row wins a tie. Failed rows and
-/// values that are NaN take no part, so a parameter value with nothing else
-/// has no row.
-///
-/// # Errors
-/// The message when `column` is no output or `per` no parameter.
-pub fn best_rows(
+/// The output column `column` and the parameter column `per` names, for
+/// [`best_rows`] and [`first_rows`].
+fn picked_columns(
     table: &SweepFileTable,
     column: &str,
-    greatest: bool,
     per: Option<&str>,
-) -> Result<BestRows, String> {
+) -> Result<(usize, Option<usize>), String> {
     let find = |names: &[String], name: &str, kind: &str| {
         names.iter().position(|n| n == name).ok_or_else(|| {
             let known = if names.is_empty() {
@@ -2452,6 +2534,27 @@ pub fn best_rows(
             }
         })
         .transpose()?;
+    Ok((k, per))
+}
+
+/// The rows of `table` with the least value of the output
+/// `column`, or with `greatest` the greatest (T2601): one row of the whole
+/// table, or with `per` one for each value of that parameter, in the order
+/// the values first appear. `per` is the column's name, or for a target a
+/// trim is driven to, `target(CL)`, also the sweep file's path `CL`. The
+/// first row wins a tie. Failed rows and
+/// values that are NaN take no part, so a parameter value with nothing else
+/// has no row.
+///
+/// # Errors
+/// The message when `column` is no output or `per` no parameter.
+pub fn best_rows(
+    table: &SweepFileTable,
+    column: &str,
+    greatest: bool,
+    per: Option<&str>,
+) -> Result<BestRows, String> {
+    let (k, per) = picked_columns(table, column, per)?;
     // Per parameter value, its best row so far and the value there.
     let mut best: Vec<(f64, Option<(usize, f64)>)> = Vec::new();
     for (at, row) in table.rows.iter().enumerate() {
@@ -2473,6 +2576,206 @@ pub fn best_rows(
     Ok(BestRows {
         per: per.map(|p| table.parameters[p].clone()),
         rows: best.into_iter().filter_map(|(_, b)| Some(b?.0)).collect(),
+    })
+}
+
+/// What [`first_rows`] gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FirstRows {
+    /// The parameter column's name, when one was asked for.
+    pub per: Option<String>,
+    /// The rows, from 0.
+    pub rows: Vec<usize>,
+    /// The parameter's values (one entry without a parameter) whose rows
+    /// never reach the value.
+    pub unreached: Vec<Unreached>,
+}
+
+/// Rows that never reach the value [`first_rows`] looks for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Unreached {
+    /// The parameter's value there, when one was asked for.
+    pub at: Option<f64>,
+    /// The column's least and greatest value there; `None` when no solved
+    /// row has one.
+    pub range: Option<(f64, f64)>,
+}
+
+/// The first row of `table` where the output `column` reaches `value`
+/// (T2689): the first one that equals it or lies on the other side of it
+/// than the first solved row, so a count that falls to 0 and a lift
+/// coefficient that rises past 0.5 are both found. One row of the whole
+/// table, or with `per` (named as for [`best_rows`]) one for each value of
+/// that parameter, in the order the values first appear. Rows are taken in
+/// file order; failed rows and values that are NaN take no part.
+///
+/// # Errors
+/// The message when `column` is no output or `per` no parameter.
+pub fn first_rows(
+    table: &SweepFileTable,
+    column: &str,
+    value: f64,
+    per: Option<&str>,
+) -> Result<FirstRows, String> {
+    /// One parameter value's rows so far.
+    struct Group {
+        at: f64,
+        /// Whether the first solved row lies above `value`.
+        above: Option<bool>,
+        found: Option<usize>,
+        range: Option<(f64, f64)>,
+    }
+    let (k, per) = picked_columns(table, column, per)?;
+    let mut groups: Vec<Group> = Vec::new();
+    for (at, row) in table.rows.iter().enumerate() {
+        let key = per.map_or(0.0, |p| row.values[p]);
+        let slot = groups.iter().position(|g| g.at == key).unwrap_or_else(|| {
+            groups.push(Group {
+                at: key,
+                above: None,
+                found: None,
+                range: None,
+            });
+            groups.len() - 1
+        });
+        let group = &mut groups[slot];
+        let Ok(values) = &row.result else { continue };
+        let v = values[k];
+        if v.is_nan() || group.found.is_some() {
+            continue;
+        }
+        let above = *group.above.get_or_insert(v > value);
+        if v == value || (v > value) != above {
+            group.found = Some(at);
+        }
+        let (least, greatest) = group.range.unwrap_or((v, v));
+        group.range = Some((least.min(v), greatest.max(v)));
+    }
+    if groups.is_empty() && per.is_none() {
+        groups.push(Group {
+            at: 0.0,
+            above: None,
+            found: None,
+            range: None,
+        });
+    }
+    Ok(FirstRows {
+        per: per.map(|p| table.parameters[p].clone()),
+        rows: groups.iter().filter_map(|g| g.found).collect(),
+        unreached: groups
+            .iter()
+            .filter(|g| g.found.is_none())
+            .map(|g| Unreached {
+                at: per.map(|_| g.at),
+                range: g.range,
+            })
+            .collect(),
+    })
+}
+
+/// What [`between_rows`] gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BetweenRows {
+    /// The name of the one parameter column that varies.
+    pub parameter: String,
+    /// One for each of [`FirstRows::rows`], in their order.
+    pub points: Vec<Between>,
+}
+
+/// Where a straight line between two rows meets a value.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Between {
+    /// The parameter's value there; `NaN` when the output is infinite in
+    /// one of the two rows.
+    pub at: f64,
+    /// The row (from 0) the line starts from: the last one with a value
+    /// before the row found. `None` when the row found has the value itself.
+    pub before: Option<usize>,
+}
+
+/// For each row of `found` ([`first_rows`]' answer for `table`, `column`
+/// and `value`), the value of the varying parameter where a straight line
+/// from the row before it meets `value` (T2692), so that a coarse sweep
+/// gives a finer answer. The row before is the last solved one of the same
+/// `per` value whose output is not NaN.
+///
+/// # Errors
+/// The message when `column` is no output, or not exactly one parameter
+/// column besides `per` varies between rows with the same `per` value.
+///
+/// # Panics
+/// If `found` is not [`first_rows`]' answer for these arguments.
+pub fn between_rows(
+    table: &SweepFileTable,
+    column: &str,
+    value: f64,
+    found: &FirstRows,
+) -> Result<BetweenRows, String> {
+    let (k, per) = picked_columns(table, column, found.per.as_deref())?;
+    let same = |a: &SweepFileRow, b: &SweepFileRow| per.is_none_or(|p| a.values[p] == b.values[p]);
+    // Each group's first row, against which the others are compared.
+    let mut firsts: Vec<&SweepFileRow> = Vec::new();
+    let mut varies = vec![false; table.parameters.len()];
+    for row in &table.rows {
+        match firsts.iter().find(|f| same(f, row)) {
+            Some(f) => {
+                for (v, (a, b)) in varies.iter_mut().zip(f.values.iter().zip(&row.values)) {
+                    *v |= a != b;
+                }
+            }
+            None => firsts.push(row),
+        }
+    }
+    let varying: Vec<usize> = (0..varies.len()).filter(|&i| varies[i]).collect();
+    let [x] = varying[..] else {
+        let names: Vec<&str> = varying
+            .iter()
+            .map(|&i| table.parameters[i].as_str())
+            .collect();
+        return Err(if names.is_empty() {
+            "no parameter varies, so there is nothing between two rows".to_string()
+        } else {
+            format!(
+                "{} vary together: a value between two rows needs one varying parameter{}",
+                names.join(", "),
+                if per.is_none() {
+                    " (--per takes one)"
+                } else {
+                    ""
+                }
+            )
+        });
+    };
+    let output = |row: &SweepFileRow| row.result.as_ref().map_or(f64::NAN, |v| v[k]);
+    let points = found.rows.iter().map(|&at| {
+        let row = &table.rows[at];
+        let (x1, v1) = (row.values[x], output(row));
+        if v1 == value {
+            return Between {
+                at: x1,
+                before: None,
+            };
+        }
+        let before = (0..at)
+            .rev()
+            .find(|&b| same(&table.rows[b], row) && !output(&table.rows[b]).is_nan())
+            .expect("a row on the value's other side before the one found");
+        let (x0, v0) = (table.rows[before].values[x], output(&table.rows[before]));
+        let t = (value - v0) / (v1 - v0);
+        let line = x0 + t * (x1 - x0);
+        Between {
+            // Rounding must not leave the two rows; an infinite output is no line.
+            at: if v0.is_finite() && v1.is_finite() {
+                line.clamp(x0.min(x1), x0.max(x1))
+            } else {
+                f64::NAN
+            },
+            before: Some(before),
+        }
+    });
+    Ok(BetweenRows {
+        points: points.collect(),
+        parameter: table.parameters[x].clone(),
     })
 }
 
@@ -2507,7 +2810,7 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
             least: None,
             greatest: None,
             missing: 0,
-            level_counts: (name == "sp_level").then_some([0; 4]),
+            level_counts: LEVEL_COLUMNS.contains(&name.as_str()).then_some([0; 4]),
         })
         .collect();
     let mut solved = 0;
@@ -2529,7 +2832,7 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
             if c.greatest.is_none_or(|(m, _)| v > m) {
                 c.greatest = Some((v, k + 1));
             }
-            // T1915: the sp_level column's rows at each level.
+            // T1915: a level column's rows at each level.
             if let Some(counts) = &mut c.level_counts
                 && let Some(slot) = [1.0, 2.0, 3.0, 4.0].iter().position(|&l| l == v)
             {
@@ -2943,7 +3246,7 @@ pub fn dry_run_groups(
 /// is the model's companion, which may not exist), after the same checks
 /// in the same order: the sweep file reads and parses, its point count is
 /// within `max_points`, the model and each named file read, and (T1921)
-/// an `sp_level` column has its levels' category and class when the mass
+/// a level column has its levels' category and class when the mass
 /// file reads.
 ///
 /// # Errors
@@ -2997,23 +3300,20 @@ pub fn checked_sweep_file(
     std::fs::read(&model).map_err(|e| read_at("model", sweep.model_line, &model, e))?;
     let mass = named("mass", &sweep.mass, sweep.mass_line, "mass")?;
     let run = named("run", &sweep.run, sweep.run_line, "run")?;
-    // T1921: `sp_level` without the levels' category and class, before the
+    // T1921: a level column without the levels' category and class, before the
     // model loads (so a dry run refuses it too); without a mass file the
     // run names that first, as before.
     if sweep.hq.is_none()
         && std::fs::read(&mass).is_ok()
-        && let Some(k) = sweep.columns.iter().position(|c| c == "sp_level")
+        && let Some(k) = (sweep.columns.iter()).position(|c| LEVEL_COLUMNS.contains(&c.as_str()))
     {
         return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
             line: sweep.column_lines[k],
-            message: SP_LEVEL_NEEDS_HQ.to_string(),
+            message: level_needs_hq(&sweep.columns[k]),
         })));
     }
     Ok((sweep, model, mass, run))
 }
-
-/// T1905: why `sp_level` is refused without `hq_category` and `hq_class`.
-const SP_LEVEL_NEEDS_HQ: &str = "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")";
 
 /// A sweep's model with its mass and run files, and whether the `.avl`
 /// file's text is Latin-1.
@@ -3289,6 +3589,8 @@ fn run_parsed(
         .columns
         .iter()
         .any(|c| MODE_COLUMNS.contains(&c.as_str()));
+    // T2680: and so does the critical Mach count.
+    let with_exec = with_modes || sweep.columns.iter().any(|c| c == PAST_MCR);
     let trimmed = |progress: &mut dyn FnMut(usize, usize)| -> Result<String, RunSweepError> {
         let c = crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
             .map_err(|e| base_err(&e))?;
@@ -3314,7 +3616,7 @@ fn run_parsed(
         .map_err(RunSweepError::Sweep)
     };
     let base = match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
-        Ok(_) if with_modes => {
+        Ok(_) if with_exec => {
             let text = trimmed(progress)?;
             return Ok((sweep, text));
         }

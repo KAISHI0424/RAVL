@@ -36,6 +36,7 @@ fn scratch(tag: &str) -> PathBuf {
 
 /// The solids of `volar stl --ascii ARGS`, and its stderr.
 fn ascii(name: &str, args: &[&str], out: &Path) -> (Vec<volar_io::stl::ReadSolid>, String) {
+    let _ = std::fs::remove_file(out);
     let o = out.display().to_string();
     let mut all = vec!["stl", "-q", name, "--ascii", "-o", &o];
     all.extend_from_slice(args);

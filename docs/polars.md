@@ -5,6 +5,8 @@ measured or computed polars (for example XFOIL's) instead of AVL's
 `CDCL` three-point drag curve. This is VOLAR's own feature (improvement
 plan P1-P7). Nothing changes unless you ask for it: without polars every
 solve and trim is AVL's, bit for bit.
+The same polars can also make the wing stall:
+[decambering.md](decambering.md).
 
 ## The two file formats (`volar_io::polar`)
 
@@ -72,7 +74,7 @@ first line that is not a comment has no comma); it becomes a one-set
 table through `XfoilPolar::to_set`. Several files may be listed for one
 section, separated by `;` (`Wing, 1, re3e5.pol; re1e6.pol`), to combine
 XFOIL runs at several Reynolds numbers into one table; two polars of the
-same Reynolds and Mach number are refused. Errors are `SideFileError` (the line and what is wrong: an unknown
+same Reynolds and Mach number are refused. Errors are `SideFileError` (the line, `SideFileError::line`, and what is wrong: an unknown
 surface, a section number out of range, a section named twice, a CSV that
 could not be read) and `CasePolarsError`, which names the side file.
 
@@ -92,6 +94,19 @@ case's own `.avl`, mass, run or side file.
 and that table's Reynolds, Mach and cl ranges (`SectionPolarSummary`), for
 `volar check` and the GUI's tree; `polar_summary_text` prints it, one line
 per section, `none` for a section without a polar.
+
+A line `flap CONTROL, 0 = up.csv; 10 = ten.csv; 20 = twenty.csv` gives a
+control one polar per deflection (degrees, increasing), each with the same
+rows of alpha, for the stall model (T1594, [decambering.md](decambering.md)).
+`volar_aero::side_flaps::read_side_file_with_flaps` reads them with the other
+lines, as a `FlapTable` per control, and `write_flap_line` writes one
+(`side_flaps.rs`).
+`volar stall`, `volar solve --decamber` and Python's `Prepared.stall` give
+the strips the control moves the polar of their deflection, between the
+table's by straight lines (T2727); a deflection outside the table stops with
+the strip's name. `volar check` lists the tables, one line each. Every other
+command refuses the lines, as `read_side_file` does, since its lookups have
+no use for them, and so does a side file with the `swept` line below.
 
 A side file whose first line is `swept` switches on simple sweep theory
 (`side_file_swept`), and `volar check --polars` says so after its count
@@ -128,7 +143,7 @@ H-stab  section 1: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 
 H-stab  section 2: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900
 V-stab  section 1: none
 V-stab  section 2: none
-test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDCL or zero profile drag)
+test-swept.polars: note: no section polar covers strips 37-41 (profile drag: 36 strips from section polars, 0 from CDCL lines, 5 without)
 ```
 
 ## How a strip's cd and cm are found (`volar_aero::polar`)
@@ -148,6 +163,9 @@ test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDC
   section keeps the `.avl` file's own `CDCL` drag
   (`StripWeight::cdcl_drag`, T2657), or none without one; a `CDCL` whose
   CL values can't be ordered adds none there, as AVL's CDCL returns zeros.
+  `StripWeight::drag_source` names which of the three a strip takes
+  (`DragSource`, T2669), and `volar check` counts them when some strip has
+  no section polar.
 - Each strip's Reynolds number is `V c / nu`: `strip_reynolds` takes the
   speed, the length unit and an `Atmosphere` from the ISA (`isa`, with
   its constants `ISA_T0`, `ISA_P0`, `ISA_LAPSE`, `ISA_R`, `ISA_G0`, and
@@ -273,8 +291,8 @@ SYSMAT's system bit for bit.
 ## Command line
 
 Every `volar` command that solves takes the side file with `--polars FILE`
-(see [docs/cli.md](cli.md)), and `volar check` and `volar polars` read
-NAME.polars beside the .avl file unless `--polars` names another:
+(see [docs/cli.md](cli.md)), and `volar check`, `volar polars` and
+`volar stall` read NAME.polars beside the .avl file unless `--polars` names another:
 
 - `volar solve`, `volar trim`, `volar run`: the totals, strips and trim with
   the polars' drag and moments; a case that needs trim is trimmed with
@@ -295,6 +313,9 @@ NAME.polars beside the .avl file unless `--polars` names another:
   table's cd and cm at that cl), as CSV or JSON, and with `--parquet FILE`
   as a Parquet file too (`strip` an integer, the rest doubles, null where
   the CSV's cell is empty).
+- `volar stall`: the lift curve past stall, every strip decambered onto its
+  polar (see [decambering.md](decambering.md)); it needs polars with rows
+  past their largest lift, such as `stall.polars` below.
 - `volar check`: the side file's sections and tables, the strips no section
   covers, and its errors with their line.
 
@@ -317,6 +338,7 @@ $ volar response test.avl --polars test.polars --control elevator --step 1 --tim
 $ volar locus test.avl --polars test.polars --speed 20:40:3
 $ volar grid test.avl --polars test.polars --vary alpha=0:8:3
 $ volar polars test.avl --alpha 0,4,8 --json
+$ volar stall test.avl --polars stall.polars --alpha 0:16:5
 ```
 
 ### When a case cannot be trimmed
@@ -341,11 +363,12 @@ volar response: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   
 volar locus: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
 volar grid: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
 volar polars: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.15604223096796
+volar stall: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.15604223096796
 ```
 
 `volar run` goes on with the file's other cases, so it also counts the
-skipped ones. `volar polars` trims without the polars (it looks its strips
-up at the trimmed state), so its last angle differs. With `--json`,
+skipped ones. `volar polars` and `volar stall` trim without the polars (they
+look their strips up at the trimmed state), so their last angle differs. With `--json`,
 `volar solve`, `trim`, `run` and `modes` put the message in the `skipped`
 list instead (see [docs/cli-json.md](cli-json.md)). A trim that runs out
 of steps says `Trim convergence failed` in the same place.
@@ -392,7 +415,7 @@ H-stab  section 1: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 
 H-stab  section 2: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
 V-stab  section 1: none
 V-stab  section 2: none
-xfoil.polars: note: no section polar covers strips 37-41 (they keep the CDCL or zero profile drag)
+xfoil.polars: note: no section polar covers strips 37-41 (profile drag: 36 strips from section polars, 0 from CDCL lines, 5 without)
 ```
 
 Every command of the section before then takes `--polars xfoil.polars`;
@@ -631,6 +654,7 @@ Every command that names strips near or past their Korn critical Mach number tak
 | `volar modes` | two lines per trimmed case (T1384) | each case's two lists (T1385) | each case's (T1418) |
 | `volar response` | two lines for its trimmed case (T1384) | `--json` (T1296): the two lists at the top (T1391) | at the top (T1419) |
 | `volar locus` | two lines per trimmed case (T1384) | `--json` (T1392): the two lists at the top (T1393) | at the top (T1419) |
+| `volar stall` | two lines at the largest CL (T2734) | the two lists at the top, at the largest CL (T2734) | none |
 | `volar polars` | none | with `--critical-mach`, each row's `mcr` (and `cdw` with `--wave-drag`) and the top-level `kappa` (T1360, T1377); `--kappa` needs `--critical-mach` | with `--critical-mach`, each row's, per strip (T1360); each alpha's share (T1428) |
 
 ## Tests

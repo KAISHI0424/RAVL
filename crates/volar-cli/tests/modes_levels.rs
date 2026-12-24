@@ -122,9 +122,11 @@ fn level_meanings_are_the_sweep_words() {
 
 #[test]
 fn levels_equal_the_library() {
+    let mut kinds = std::collections::BTreeSet::new();
     for (name, class, arg_class) in [
         ("plane", AircraftClass::I, "I"),
         ("b737", AircraftClass::III, "III"),
+        ("bd", AircraftClass::I, "I"),
     ] {
         let path = sample(&format!("{name}.avl"));
         let p = path.to_str().unwrap();
@@ -178,6 +180,26 @@ fn levels_equal_the_library() {
                 } else {
                     assert!(m.get("cap").is_none() && m.get("pair_level").is_none());
                 }
+                // T2749: the roll mode's time constant.
+                if info.name == ModeName::Roll {
+                    let tau = info.time_to_half.map(|t| t / std::f64::consts::LN_2);
+                    assert!(tau.is_some(), "{name}: it decays");
+                    assert_eq!(m["time_constant"], serde_json::json!(tau));
+                } else {
+                    assert!(m.get("time_constant").is_none());
+                }
+                // T2732: the Dutch roll's ratio; nothing raised here.
+                if info.name == ModeName::DutchRoll {
+                    assert_eq!(m["roll_sideslip"], serde_json::json!(info.roll_sideslip));
+                    let w = info.natural_frequency;
+                    let product = w * w * info.roll_sideslip.unwrap(); // T2741
+                    assert_eq!(m["omega2_phi_beta"], serde_json::json!(product));
+                    let none = serde_json::json!([0.0, 0.0, 0.0]);
+                    assert_eq!(m["damping_frequency_rise"], none);
+                } else {
+                    let keys = ["roll_sideslip", "omega2_phi_beta", "damping_frequency_rise"];
+                    assert!(keys.iter().all(|k| m.get(k).is_none()));
+                }
             }
             assert_eq!(short, 2, "{name}");
             // The table: one line per named mode, a pair once.
@@ -222,13 +244,86 @@ fn levels_equal_the_library() {
                 let req = volar_dyn::hq::requirement(info.0.name);
                 let tail = if info.0.name == ModeName::ShortPeriod {
                     format!(" (level by {req})")
+                } else if info.0.name == ModeName::DutchRoll {
+                    // T2732: the ratio before it; both samples are under 20.
+                    let ratio = info.0.roll_sideslip.unwrap();
+                    let product = info.0.natural_frequency.powi(2) * ratio;
+                    assert!(product < 20.0);
+                    // T2743: the product, which raises nothing here.
+                    format!(
+                        "; |phi/beta| {ratio:.4e}, omega^2 |phi/beta| {product:.4e} (rad/s)^2 \
+                         up to 20 raises no limit (level by {req})"
+                    )
                 } else {
-                    format!(" (by {req})")
+                    // T2746: the number the level was judged by.
+                    let i = info.0;
+                    let double = i
+                        .time_to_double
+                        .map(|t| format!("time to double {t:.4e} s"));
+                    let number = match (i.name, double) {
+                        (ModeName::Roll, _) => {
+                            let tau = i.time_to_half.unwrap() / std::f64::consts::LN_2;
+                            assert!((tau * info.1.value.re + 1.0).abs() < 1e-12);
+                            format!("time constant {tau:.4e} s")
+                        }
+                        (ModeName::Spiral, Some(d)) => d,
+                        (ModeName::Spiral, None) => "no time to double (it does not grow)".into(),
+                        (_, Some(d)) => format!("damping ratio {:.4e}, {d}", i.damping_ratio),
+                        (_, None) => format!("damping ratio {:.4e}", i.damping_ratio),
+                    };
+                    kinds.insert((i.name.label(), i.time_to_double.is_some()));
+                    format!("; {number} (level by {req})")
                 };
                 assert!(line.ends_with(&tail), "{line}");
             }
         }
     }
+    // A growing spiral (plane) and a decaying one (b737, bd).
+    let seen: Vec<_> = kinds.into_iter().collect();
+    let want = [
+        ("phugoid", false),
+        ("roll", false),
+        ("spiral", false),
+        ("spiral", true),
+    ];
+    assert_eq!(seen, want);
+}
+
+/// T2732: suprad's run case 5 has the one Dutch roll of the samples past
+/// Table VI's 20 (rad/s)^2: its line and its JSON give the raised limits.
+#[test]
+fn a_ratio_past_twenty_names_the_raised_limits() {
+    let p = sample("suprad.avl");
+    let p = p.to_str().unwrap();
+    let args = ["modes", p, "--levels", "B,II-L", "--case", "5", "-q"];
+    let out = volar(&[&args[..], &["--json"]].concat());
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let modes = v["cases"][0]["modes"].as_array().unwrap();
+    let roll = modes.iter().find(|m| m["name"] == "dutch_roll").unwrap();
+    let num = |v: &serde_json::Value| v.as_f64().unwrap();
+    let ratio = num(&roll["roll_sideslip"]);
+    let product = num(&roll["natural_frequency"]).powi(2) * ratio;
+    assert!((product - 28.611).abs() < 0.001, "{product}");
+    assert_eq!(num(&roll["omega2_phi_beta"]), product); // T2741
+    for (k, per) in [0.014, 0.009, 0.004].into_iter().enumerate() {
+        let rise = num(&roll["damping_frequency_rise"][k]);
+        assert!((rise - per * (product - 20.0)).abs() <= 1e-15, "{rise}");
+    }
+    let out = volar(&[&args[..], &["--table"]].concat());
+    let text = String::from_utf8(out.stdout).unwrap();
+    let line = text.lines().find(|l| l.contains("Dutch roll      level"));
+    let rise = |k: usize| num(&roll["damping_frequency_rise"][k]);
+    let want = format!(
+        "   Dutch roll      level 1 (satisfactory); |phi/beta| {ratio:.4e}, omega^2 |phi/beta| \
+         {product:.4e} (rad/s)^2 over 20 raises the damping times frequency limits of Levels 1, 2 \
+         and 3 by {:.4e}, {:.4e} and {:.4e} rad/s (level by {})",
+        rise(0),
+        rise(1),
+        rise(2),
+        volar_dyn::hq::requirement(ModeName::DutchRoll)
+    );
+    assert_eq!(line, Some(want.as_str()));
 }
 
 #[test]
@@ -333,4 +428,115 @@ fn the_docs_example_is_the_output() {
     let (dw, dn) = split(doc);
     assert_eq!(gw, dw);
     assert_eq!(gn.len(), dn.len());
+}
+
+/// T2756: the short period's `--table --levels` lines say when it is two
+/// real roots: supergee with the rate terms (both lines, with the one
+/// motion's frequency and damping ratio), not without them.
+#[test]
+fn two_real_roots_are_named_in_the_table() {
+    let p = sample("supergee.avl");
+    let args = ["modes", p.to_str().unwrap(), "--levels", "A,IIL", "-q"];
+    let run = |extra: &[&str]| {
+        let out = volar(&[&args[..], extra].concat());
+        assert_eq!(out.status.code(), Some(0), "{extra:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let v: serde_json::Value = serde_json::from_str(&run(&["--rate-terms", "--json"])).unwrap();
+    let roots: Vec<f64> = (v["cases"][0]["modes"].as_array().unwrap().iter())
+        .filter(|m| m["name"] == "short_period")
+        .map(|m| m["re"].as_f64().unwrap())
+        .collect();
+    let w = (roots[0] * roots[1]).sqrt();
+    let want = format!(
+        ", pair level 3 (controllable), its two real roots judged as one motion: frequency \
+         {w:.4e} rad/s, damping ratio {:.4e} (level by {})",
+        -(roots[0] + roots[1]) / (2.0 * w),
+        volar_dyn::hq::requirement(ModeName::ShortPeriod)
+    );
+    let text = run(&["--rate-terms", "--table"]);
+    let lines: Vec<&str> = (text.lines())
+        .filter(|l| l.starts_with("   short period    level"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines.iter().all(|l| l.ends_with(&want)), "{lines:?}");
+    assert!(!run(&["--table"]).contains("real roots"));
+}
+
+/// T2755: plane with its reference point 0.60 to 1.00 ft aft (it is
+/// unstable there): in every case two modes are the short period and two the
+/// phugoid, both halves of an oscillation have one name, and from 0.70 on,
+/// where the slow short period root and a phugoid root have met and
+/// oscillate, that oscillation is the phugoid at every step and the short
+/// period, one of its roots growing, is below Level 3.
+#[test]
+fn an_aft_center_of_gravity_names_whole_oscillations() {
+    let dir = std::env::temp_dir().join(format!("volar-aft-cg-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(sample("plane.avl"), dir.join("aft.avl")).unwrap();
+    for x in ["0.60", "0.70", "0.75", "0.80", "0.90", "1.00"] {
+        for (end, from) in [("run", "0.246300E-01"), ("mass", "0.02463")] {
+            let text = std::fs::read_to_string(sample(&format!("plane.{end}"))).unwrap();
+            assert_eq!(text.matches(from).count(), 1);
+            std::fs::write(dir.join(format!("aft.{end}")), text.replace(from, x)).unwrap();
+        }
+        let model = dir.join("aft.avl");
+        let args = [
+            "modes",
+            model.to_str().unwrap(),
+            "--json",
+            "-q",
+            "--levels",
+            "A,I",
+        ];
+        let out = volar(&args);
+        assert_eq!(out.status.code(), Some(0), "{x}");
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let modes = v["cases"][0]["modes"].as_array().unwrap();
+        let of = |name: &str| -> Vec<(f64, f64)> {
+            (modes.iter())
+                .filter(|m| m["name"] == name)
+                .map(|m| (m["re"].as_f64().unwrap(), m["im"].as_f64().unwrap()))
+                .collect()
+        };
+        let (short, phugoid) = (of("short_period"), of("phugoid"));
+        assert_eq!(
+            (short.len(), phugoid.len()),
+            (2, 2),
+            "{x}: {short:?} {phugoid:?}"
+        );
+        assert!(short.iter().all(|r| r.1 == 0.0), "{x}: {short:?}");
+        let split = x == "0.60";
+        assert_eq!(phugoid[0].1 == 0.0, split, "{x}: {phugoid:?}");
+        assert_eq!(phugoid[0].1, -phugoid[1].1, "{x}: {phugoid:?}");
+        assert_eq!(short.iter().any(|r| r.0 > 0.0), !split, "{x}: {short:?}");
+        let pair: Vec<&serde_json::Value> = (modes.iter())
+            .filter(|m| m["name"] == "short_period")
+            .map(|m| &m["pair_level"])
+            .collect();
+        assert_eq!(pair, [if split { "one" } else { "worse" }; 2], "{x}");
+        let cap = modes.iter().find(|m| m["name"] == "short_period").unwrap();
+        assert_eq!(cap["cap"] == "NaN", !split, "{x}");
+        // T2756: the table says so.
+        let table = [
+            "modes",
+            model.to_str().unwrap(),
+            "--table",
+            "-q",
+            "--levels",
+            "A,I",
+        ];
+        let text = String::from_utf8(volar(&table).stdout).unwrap();
+        let grows = "CAP NaN (rad/s)^2/g, n/alpha ";
+        let end = ", pair level worse (worse than Level 3), one of its two real roots grows \
+                   (past the maneuver point): no frequency (level by ";
+        let told = (text.lines()).filter(|l| l.contains(grows) && l.contains(end));
+        assert_eq!(told.count(), if split { 0 } else { 2 }, "{x}: {text}");
+        assert_eq!(
+            text.matches("judged as one motion").count(),
+            if split { 2 } else { 0 }
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

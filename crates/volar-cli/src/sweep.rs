@@ -8,9 +8,13 @@ use std::process::ExitCode;
 
 use volar_aero::exec::AxisOptions;
 use volar_aero::sweep::{
-    SweepSummary, best_rows, read_sweep_file_csv, run_sweep_file_with, sweep_summary,
+    SweepFileTable, SweepSummary, best_rows, between_rows, read_sweep_file_csv,
+    run_sweep_file_with, sweep_summary,
 };
 use volar_cli::sensitivities::{Options, Refused, table, table_json};
+use volar_cli::sweep_best::{
+    add_between_json, best_json, between_csv, first_found, first_json, unreached_lines,
+};
 
 /// `volar sweep FILE --sensitivities PATH,...` (T1558): the base case's
 /// sensitivities (`volar_cli::sensitivities::table`), only the
@@ -315,8 +319,9 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// `status` (`ok` or `error`), `points` (null when refused), `error`
 /// (`{line, message}`, `line` from the message's `line N: ` or null; null
 /// when it passes), `mach_warnings` (`{point, message}` each) and
-/// `dropped_trims` (T2364: `{path, message}` each, as the dry run's), and
-/// stderr nothing. Without `json` each dropped trim is a
+/// `dropped_trims` (T2364: `{path, message}` each, as the dry run's), with
+/// `levels` (T2437: `{category, class}`) when a sweep that passes has
+/// `hq_category` and `hq_class`, and stderr nothing. Without `json` each dropped trim is a
 /// `volar check: note: ...` line on stderr after the warnings.
 pub fn check(path: &Path, json: bool) -> ExitCode {
     let name = path.display().to_string();
@@ -354,7 +359,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     // T2364: the base case's trims the sweep drops (T2354).
     let dropped = volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run);
     if json {
-        let v = serde_json::json!({
+        let mut v = serde_json::json!({
             "file": name, "status": "ok", "points": points.len(), "error": null,
             "mach_warnings": mach_warnings(&sweep, &points)
                 .iter()
@@ -365,6 +370,10 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
                 .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
                 .collect::<Vec<_>>(),
         });
+        // T2437: the level columns' category and class, as the dry run's.
+        if let Some((a, b)) = &sweep.hq {
+            v["levels"] = serde_json::json!({"category": a, "class": b});
+        }
         println!("{v}");
         return ExitCode::SUCCESS;
     }
@@ -452,7 +461,7 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
             "geometries": groups.as_ref().map(|g| g.geometries),
             "design_sets": groups.as_ref().map(|g| g.design_sets),
         });
-        // T1921: the sp_level column's category and class, when given.
+        // T1921: the level columns' category and class, when given.
         let mut v = v;
         if let Some((a, b)) = &sweep.hq {
             v["levels"] = serde_json::json!({"category": a, "class": b});
@@ -624,6 +633,63 @@ pub fn best(
     (column, greatest, per): (&str, bool, Option<&str>),
     json: bool,
 ) -> ExitCode {
+    picked(csv, |table| {
+        let found = best_rows(table, column, greatest, per)?;
+        Ok(if json {
+            Picked::Json(best_json(table, column, greatest, &found))
+        } else {
+            Picked::Rows(found.rows)
+        })
+    })
+}
+
+/// `volar sweep --summary CSV --first COLUMN=VALUE` (T2689): the rows
+/// [`volar_aero::sweep::first_rows`] picks, printed as [`best`] prints its own. Rows of one
+/// parameter value that never reach the value are named on stderr (with
+/// `json`, in the object); when no row at all reaches it, that is the
+/// error and the exit code is 1. With `between` (T2692) the varying
+/// parameter's value on the straight line from the row before instead
+/// ([`between_rows`]), in the JSON beside each row.
+pub fn first(
+    csv: &Path,
+    (column, value, per): (&str, f64, Option<&str>),
+    between: bool,
+    json: bool,
+) -> ExitCode {
+    picked(csv, |table| {
+        let found = first_found(table, column, value, per)?;
+        let line = between
+            .then(|| between_rows(table, column, value, &found))
+            .transpose()?;
+        if json {
+            let mut v = first_json(table, column, value, &found);
+            if let Some(b) = &line {
+                add_between_json(&mut v, b);
+            }
+            return Ok(Picked::Json(v));
+        }
+        for l in unreached_lines(column, value, &found) {
+            eprintln!("volar sweep: note: {l}");
+        }
+        Ok(match line {
+            Some(b) => Picked::Text(between_csv(table, column, value, &found, &b)),
+            None => Picked::Rows(found.rows),
+        })
+    })
+}
+
+/// What a search in a CSV prints.
+enum Picked {
+    /// The header line and these rows' lines (from 0), as in the file.
+    Rows(Vec<usize>),
+    /// This text.
+    Text(String),
+    /// This JSON on one line.
+    Json(serde_json::Value),
+}
+
+/// Reads `csv` and prints what `pick` finds in it.
+fn picked(csv: &Path, pick: impl Fn(&SweepFileTable) -> Result<Picked, String>) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("volar sweep: {msg}");
         ExitCode::FAILURE
@@ -636,21 +702,18 @@ pub fn best(
         Ok(t) => t,
         Err(e) => return fail(format!("{}: {e}", csv.display())),
     };
-    let found = match best_rows(&table, column, greatest, per) {
-        Ok(r) => r,
+    let out = match pick(&table) {
+        Ok(Picked::Json(v)) => format!("{v}\n"),
+        Ok(Picked::Text(t)) => t,
+        Ok(Picked::Rows(rows)) => {
+            // Line k of the file (from 0) is row k (from 1; the header is 0).
+            let lines: Vec<&str> = text.split_inclusive('\n').collect();
+            std::iter::once(0)
+                .chain(rows.iter().map(|k| k + 1))
+                .map(|k| lines.get(k).copied().unwrap_or(""))
+                .collect()
+        }
         Err(e) => return fail(format!("{}: {e}", csv.display())),
-    };
-    let out = if json {
-        let v = volar_cli::sweep_best::best_json(&table, column, greatest, &found);
-        format!("{v}\n")
-    } else {
-        // Line k of the file (from 0) is row k (from 1; the header is 0).
-        let lines: Vec<&str> = text.split_inclusive('\n').collect();
-        let picked = found.rows.iter().map(|k| k + 1);
-        std::iter::once(0)
-            .chain(picked)
-            .map(|k| lines.get(k).copied().unwrap_or(""))
-            .collect()
     };
     if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
         return fail(format!("can't write the output: {e}"));
@@ -715,7 +778,7 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
         out.push('\n');
     }
     let width = s.columns.iter().map(|c| c.name.len()).max().unwrap_or(0);
-    // T1984/T1985: an sp_level value with its meaning (MIL-F-8785C).
+    // T1984/T1985: a level column's value with its meaning (MIL-F-8785C).
     // T1987: the words are volar_aero::sweep::LEVEL_WORDS.
     let level = |v: f64, sp: bool| {
         let k = [1.0, 2.0, 3.0, 4.0].iter().position(|&n| n == v);
@@ -738,7 +801,7 @@ pub fn summary_text(s: &SweepSummary, written: Option<&Path>) -> String {
             1 => "; 1 row NaN".to_string(),
             n => format!("; {n} rows NaN"),
         };
-        // T1915: the sp_level column's rows at each level.
+        // T1915: a level column's rows at each level.
         let levels = c.level_counts.map_or_else(String::new, |n| {
             let parts: Vec<String> = n
                 .iter()

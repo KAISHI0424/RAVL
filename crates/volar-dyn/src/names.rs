@@ -51,6 +51,10 @@ pub struct ModeInfo {
     pub time_to_half: Option<f64>,
     /// Time to double amplitude ln 2 / Re(lambda) of a growing mode, s.
     pub time_to_double: Option<f64>,
+    /// The Dutch roll's roll-to-sideslip ratio `|phi/beta|`
+    /// ([`roll_sideslip_ratio`]), which raises its damping limits (T1612);
+    /// `None` for the other modes.
+    pub roll_sideslip: Option<f64>,
 }
 
 /// Names `mode` from its eigenvector and gives its time scales. The
@@ -76,14 +80,17 @@ pub fn mode_info(mode: &Mode, vee: f64) -> ModeInfo {
     } else {
         ModeName::Spiral
     };
-    info(mode, name)
+    info(mode, name, vee)
 }
 
 /// [`mode_info`] for all the modes of one run case, which names them
 /// better when their motions are clear: when exactly four modes are
 /// longitudinal, the two fastest (largest |lambda|) are the short period
 /// and the two slowest the phugoid, whether they oscillate or not (an
-/// overdamped short period is two real modes); when exactly two real modes
+/// overdamped short period is two real modes) - or, when the middle two are
+/// the halves of one oscillation (T2755: a center of gravity far aft), that
+/// oscillation is the phugoid and the two real modes about it are the short
+/// period, so that both halves have one name; when exactly two real modes
 /// are lateral, the faster is the roll mode and the slower the spiral.
 /// Otherwise each mode is named alone, as [`mode_info`] does.
 pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
@@ -99,13 +106,16 @@ pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
             .collect(),
     );
     if lon.len() == 4 {
+        let (b, c) = (modes[lon[1]].value, modes[lon[2]].value);
+        let middle_pair = b.im != 0.0 && b.im == -c.im && b.re == c.re;
         for (n, &k) in lon.iter().enumerate() {
-            let name = if n < 2 {
+            let slow = if middle_pair { n == 1 || n == 2 } else { n < 2 };
+            let name = if slow {
                 ModeName::Phugoid
             } else {
                 ModeName::ShortPeriod
             };
-            out[k] = info(&modes[k], name);
+            out[k] = info(&modes[k], name, vee);
         }
     }
     let lat_real = by_size(
@@ -114,8 +124,8 @@ pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
             .collect(),
     );
     if lat_real.len() == 2 {
-        out[lat_real[0]] = info(&modes[lat_real[0]], ModeName::Spiral);
-        out[lat_real[1]] = info(&modes[lat_real[1]], ModeName::Roll);
+        out[lat_real[0]] = info(&modes[lat_real[0]], ModeName::Spiral, vee);
+        out[lat_real[1]] = info(&modes[lat_real[1]], ModeName::Roll, vee);
     }
     out
 }
@@ -241,7 +251,7 @@ impl Shares {
 }
 
 /// `mode`'s time scales under `name`.
-fn info(mode: &Mode, name: ModeName) -> ModeInfo {
+fn info(mode: &Mode, name: ModeName, vee: f64) -> ModeInfo {
     let (re, im) = (mode.value.re, mode.value.im);
     let size = re.hypot(im);
     let ln2 = std::f64::consts::LN_2;
@@ -252,6 +262,7 @@ fn info(mode: &Mode, name: ModeName) -> ModeInfo {
         period: (im != 0.0).then(|| 2.0 * std::f64::consts::PI / im.abs()),
         time_to_half: (re < 0.0).then(|| ln2 / -re),
         time_to_double: (re > 0.0).then(|| ln2 / re),
+        roll_sideslip: (name == ModeName::DutchRoll).then(|| roll_sideslip_ratio(mode, vee)),
     }
 }
 

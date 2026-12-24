@@ -72,7 +72,7 @@ function input(f) {
   if (f.kind === "choice") {
     const s = el("select", { id: f.id, onchange: (e) => send(f.id, e.target.value) });
     for (const c of f.choices) {
-      const o = el("option", { value: c }, c);
+      const o = el("option", { value: c }, c === "" ? "default" : c);
       if (c === f.value) {
         o.selected = true;
       }
@@ -308,7 +308,7 @@ function showSummary(reply) {
     }, "Copy"));
     const table = el("table", { class: "summary" });
     table.append(el("tr", {}, ...t.header.map((h) => el("th", {}, h))));
-    // T1984: sp_level values with their meaning; Copy keeps the numbers.
+    // T1984: level values with their meaning; Copy keeps the numbers.
     for (const r of summaryCells(t)) {
       table.append(el("tr", {}, ...r.map((v) => el("td", {}, v))));
     }

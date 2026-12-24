@@ -602,6 +602,26 @@ fn solve_outputs() {
             assert!(check_against(&bad, &s).is_some(), "{key} {wrong}");
         }
     }
+    // T2655: --elements=gamma,force adds the circulations and forces.
+    let v = volar(
+        &dir,
+        &["solve", "--json", "--elements=gamma,force", "vanilla.avl"],
+    );
+    if let Some(e) = check_against(&v, &s) {
+        panic!("vanilla --elements=gamma,force: {e}");
+    }
+    for (key, wrong) in [
+        ("gamma", json!(1.0)),
+        ("gamma", json!([null])),
+        ("force", json!([1.0, 2.0, 3.0])),
+        ("force", json!([[1.0, 2.0]])),
+        ("force", json!([[1.0, 2.0, "x"]])),
+    ] {
+        let mut bad = v.clone();
+        let strip = "/cases/0/surfaces/0/strips/0";
+        *bad.pointer_mut(&format!("{strip}/{key}")).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{key} {wrong}");
+    }
     // T1338: --critical-mach adds each strip's critical Mach number, the
     // two lists and the kappa.
     let v = volar(&dir, &["solve", "--json", "--critical-mach", "vanilla.avl"]);
@@ -1160,6 +1180,32 @@ fn solve_polars_output() {
     }
 }
 
+/// T2727: `volar check --json` of a side file with flap tables has `flaps`.
+#[test]
+fn check_flap_tables_output() {
+    let s = schema("check.schema.json");
+    let dir = workspace_root().join("tests/data/flap-tables");
+    let v = volar(
+        &dir,
+        &["check", "--json", "wing.avl", "--polars", "wing.polars"],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    let flaps = json!([{"control": "flap", "deflections": [0.0, 10.0, 20.0]}]);
+    assert_eq!(v["polars"]["flaps"], flaps);
+    for wrong in [
+        json!([]),
+        json!(null),
+        json!([{"control": "flap"}]),
+        json!([{"control": "", "deflections": [0.0]}]),
+        json!([{"control": "flap", "deflections": []}]),
+        json!([{"control": "flap", "deflections": ["0"]}]),
+    ] {
+        let mut m = v.clone();
+        m["polars"]["flaps"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "flaps {wrong}");
+    }
+}
+
 /// T1111: `volar derivs`, `hinge` and `shear` with `--json --polars`
 /// name the side file, as their schemas allow.
 #[test]
@@ -1536,6 +1582,218 @@ fn solve_polars_clamped() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T2714: `volar solve --json --polars --decamber` gives each case
+/// `decambered`, with a polar on every section of plane.avl but its
+/// first surface's: before stall and past it (alpha 22) against the schema,
+/// which refuses each number, key and strip that is wrong.
+#[test]
+fn solve_decambered() {
+    let s = schema("solve.schema.json");
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-decambered-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in ["avl", "run", "mass"] {
+        let name = format!("plane.{e}");
+        std::fs::copy(runs_dir().join(&name), dir.join(&name)).unwrap();
+    }
+    let mut csv = String::from("re,mach,alpha,cl,cd,cm\n");
+    for a in -40..=60 {
+        let r = f64::from(a).to_radians();
+        csv += &format!("1e6,0,{a},{},0.01,0\n", (4.0 * r).sin() * 1.5);
+    }
+    std::fs::write(dir.join("stall.csv"), csv).unwrap();
+    let case = volar_io::case::load(&dir.join("plane.avl")).unwrap();
+    let (mut side, mut named) = (String::new(), Vec::new());
+    for f in &case.avl.surfaces {
+        if named.contains(&f.name) {
+            continue;
+        }
+        named.push(f.name.clone());
+        for k in 1..=f.sections.len() {
+            if named.len() > 1 {
+                side += &format!("{}, {k}, stall.csv\n", f.name.trim());
+            }
+        }
+    }
+    assert!(named.len() > 1);
+    std::fs::write(dir.join("some.polars"), &side).unwrap();
+    let first = case.avl.surfaces[0].name.trim();
+    for k in 1..=case.avl.surfaces[0].sections.len() {
+        side += &format!("{first}, {k}, stall.csv\n");
+    }
+    std::fs::write(dir.join("all.polars"), side).unwrap();
+    let solve = |polars: &str, alpha: &str| -> Value {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args([
+                "solve",
+                "--json",
+                "plane.avl",
+                "--decamber",
+                "--control=elevator=0",
+            ])
+            .args(["--polars", polars, "--alpha", alpha])
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(0), "{err}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let calm = solve("some.polars", "2");
+    let past = solve("all.polars", "22");
+    for v in [&calm, &past] {
+        assert_eq!(check_against(v, &s), None);
+        for key in ["CL", "stalled", "warning", "strips"] {
+            let mut bad = v.clone();
+            let d = bad.pointer_mut("/cases/0/decambered").unwrap();
+            d.as_object_mut().unwrap().remove(key).unwrap();
+            assert!(check_against(&bad, &s).is_some(), "without {key}");
+            bad = v.clone();
+            bad["cases"][0]["decambered"]["more"] = json!(1);
+            assert!(check_against(&bad, &s).is_some(), "an extra key");
+        }
+    }
+    let strips = |v: &Value| {
+        v["cases"][0]["decambered"]["strips"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let bare = |v: &Value| strips(v).iter().filter(|r| r["margin"].is_null()).count();
+    assert!(bare(&calm) > 0 && bare(&calm) < strips(&calm).len());
+    assert_eq!(bare(&past), 0);
+    assert_eq!(calm["cases"][0]["decambered"]["stalled"], json!([]));
+    assert!(calm["cases"][0]["decambered"]["warning"].is_null());
+    assert!(past["cases"][0]["decambered"]["warning"].is_string());
+    for (at, wrong) in [
+        ("CL", json!(null)),
+        ("stalled", json!([0])),
+        ("warning", json!("")),
+        ("strips/0/strip", json!(0)),
+        ("strips/0/cl", json!(null)),
+        ("strips/0/margin", json!("small")),
+        ("strips/0/alpha_eff", json!([1.0])),
+    ] {
+        let mut bad = past.clone();
+        *bad.pointer_mut(&format!("/cases/0/decambered/{at}"))
+            .unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
+    }
+    for key in [
+        "strip",
+        "cl",
+        "decambering",
+        "alpha_eff",
+        "alpha_stall",
+        "margin",
+    ] {
+        let mut bad = past.clone();
+        let row = bad.pointer_mut("/cases/0/decambered/strips/0").unwrap();
+        row.as_object_mut().unwrap().remove(key).unwrap();
+        assert!(check_against(&bad, &s).is_some(), "without {key}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2712: `volar stall --json` against `stall.schema.json`: a sweep past
+/// stall with an unsolved state, one with no state solved and one stalled
+/// from the start pass; a missing or extra key and wrong values don't.
+#[test]
+fn stall_output() {
+    let s = schema("stall.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-stall-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["test.avl", "test.run", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["stall.polars", "stall.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let stall = |alpha: &str, code: i32| -> Value {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
+            .args(["--alpha", alpha])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{alpha}");
+        let v = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{alpha}");
+        v
+    };
+    let v = stall("0:20:11,24", 1);
+    let points = v["points"].as_array().unwrap();
+    assert_eq!(points.len(), 12);
+    assert!(points[0]["warning"].is_null() && points[10]["warning"].is_string());
+    assert!(points[11]["CL"].is_null() && points[11]["message"].is_string());
+    let nearest = points.iter().any(|p| p["on_branch"] == false);
+    assert!(nearest, "a state off the branch");
+    assert!(stall("60", 1)["CLmax"].is_null());
+    assert!(stall("0,4", 0)["onset"].is_null());
+    assert!(stall("14", 0)["onset"]["below"].is_null());
+    // T2734: the rule's three keys.
+    let mut rule = v.clone();
+    rule["karman_tsien"] = json!(true);
+    rule["critical_mach_strips"] = json!([1, 2]);
+    rule["near_critical_strips"] = json!([]);
+    assert_eq!(check_against(&rule, &s), None);
+    for (key, wrong) in [
+        ("karman_tsien", json!(false)),
+        ("critical_mach_strips", json!([0])),
+        ("near_critical_strips", json!(null)),
+    ] {
+        let mut bad = rule.clone();
+        bad[key] = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+    }
+    // Each object needs every one of its keys, and no other.
+    let mut checked = 0;
+    for at in ["", "/points/0", "/CLmax", "/onset", "/onset/at"] {
+        let object = v.pointer(at).unwrap().as_object().unwrap();
+        for key in object.keys() {
+            let mut bad = v.clone();
+            let o = bad.pointer_mut(at).unwrap().as_object_mut().unwrap();
+            o.remove(key).unwrap();
+            assert!(check_against(&bad, &s).is_some(), "{at} without {key}");
+            checked += 1;
+        }
+        let mut bad = v.clone();
+        bad.pointer_mut(at).unwrap()["more"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "{at} with an extra key");
+    }
+    assert_eq!(checked, 10 + 7 + 2 + 4 + 3);
+    for (at, wrong) in [
+        ("/file", json!("")),
+        ("/case", json!(0)),
+        ("/Mach", json!(null)),
+        ("/designs", json!(null)),
+        ("/designs", json!({"twist": "1"})),
+        ("/points", json!([])),
+        ("/points/0/alpha", json!("0")),
+        ("/points/0/CL_lattice", json!(null)),
+        ("/points/0/stalled", json!([0])),
+        ("/points/0/on_branch", json!("yes")),
+        ("/points/11/message", json!("")),
+        ("/CLmax/CL", json!(null)),
+        ("/onset/alpha", json!(null)),
+        ("/onset/at", json!(null)),
+        ("/onset/at/strip", json!(0)),
+        ("/onset/message", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(at).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T1172: `volar grid --json --polars` gives each row its clamped strips
 /// (`clamped`), exactly `solve_with_span_polars_clamps`' strips and kinds
 /// at that state; the low-alpha rows have none; the plain grid's rows
@@ -1733,8 +1991,9 @@ fn check_uncovered_strips_output() {
         .find_map(|l| l.strip_prefix("test.polars: note: no section polar covers strips "))
         .unwrap_or_else(|| panic!("{text}"));
     let note = note
-        .strip_suffix(" (they keep the CDCL or zero profile drag)")
-        .unwrap();
+        .split_once(" (profile drag: 36 strips from section polars, ")
+        .unwrap()
+        .0;
     let mut named = Vec::new();
     for part in note.split(", ") {
         match part.split_once('-') {
@@ -1752,6 +2011,12 @@ fn check_uncovered_strips_output() {
         .unwrap()
         .remove("uncovered_strips");
     assert!(check_against(&m, &s).is_some());
+    // T2669: the counts, whole and never negative.
+    for bad in [json!(-1), json!(0.5), json!(null)] {
+        let mut m = v.clone();
+        m["polars"]["profile_drag_strips"]["cdcl"] = bad;
+        assert!(check_against(&m, &s).is_some());
+    }
 
     let side = data.join("section.polars");
     let v = volar(
@@ -3949,6 +4214,41 @@ fn check_sweep_output() {
     let (code, parse) = run("p.toml", "[sweep]\nnope = 1\n");
     assert_eq!(code, Some(1));
     assert_eq!(parse["error"]["line"], 2);
+    // T2437: the levels, only when the sweep has them and passes.
+    let levels = "\nhq_category = \"C\"\nhq_class = \"IIC\"\n";
+    assert_eq!(base.matches("[output]\n").count(), 1);
+    let with = base.replace("[output]\n", &format!("[output]{levels}"));
+    let (code, hq) = run("hq.toml", &with);
+    assert_eq!(code, Some(0));
+    let want = serde_json::json!({"category": "C", "class": "IIC"});
+    assert_eq!(hq["levels"], want);
+    for (bad, why) in [
+        (
+            serde_json::json!({"category": "D", "class": "IIC"}),
+            "no category D",
+        ),
+        (
+            serde_json::json!({"category": "C", "class": "II-C"}),
+            "the file's class names",
+        ),
+        (serde_json::json!({"category": "C"}), "both keys"),
+        (
+            serde_json::json!({"category": "C", "class": "IIC", "x": 1}),
+            "no other key",
+        ),
+        (Value::Null, "left out, not null"),
+    ] {
+        let mut v = hq.clone();
+        v["levels"] = bad;
+        assert!(check_against(&v, &s).is_some(), "{why}");
+    }
+    let mut same = hq.clone();
+    same.as_object_mut().unwrap().remove("levels");
+    same["file"] = serde_json::json!("sweep.toml");
+    assert_eq!(same, ok);
+    let (code, gone) = run("hqg.toml", &with.replace("sub.avl", "gone.avl"));
+    assert_eq!(code, Some(1));
+    assert!(gone.get("levels").is_none());
     // T2364: a refused sweep lists no dropped trim; base case 2 lists alpha.
     assert_eq!(parse["dropped_trims"], serde_json::json!([]));
     let (code, trim) = run("t.toml", &base.replace("case = 1", "case = 2"));
@@ -4104,6 +4404,139 @@ fn sweep_sensitivities_output() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Each picked row of `got` fits the schema `s` and is `table`'s, bit for
+/// bit.
+fn assert_csv_rows(
+    got: &[Value],
+    table: &volar_aero::sweep::SweepFileTable,
+    s: &Value,
+    file: &str,
+) {
+    for r in got {
+        assert_mutations_fail(r, &s["properties"]["rows"]["items"], file);
+        let row = &table.rows[usize::try_from(r["row"].as_u64().unwrap()).unwrap() - 1];
+        let same = |j: &Value, names: &[String], values: &[f64]| {
+            assert_eq!(j.as_object().unwrap().len(), names.len());
+            for (n, x) in names.iter().zip(values) {
+                match j[n].as_f64() {
+                    Some(y) => assert_eq!(x.to_bits(), y.to_bits(), "{n}"),
+                    None => assert!(x.is_nan() && j[n].is_null(), "{n}"),
+                }
+            }
+        };
+        same(&r["parameters"], &table.parameters, &row.values);
+        same(&r["outputs"], &table.outputs, row.result.as_ref().unwrap());
+    }
+}
+
+/// T2689: `volar sweep --summary CSV --first COLUMN=VALUE --json` against
+/// its schema: the rows found are the CSV's bit for bit, and a parameter
+/// value whose rows never reach the value has its range.
+#[test]
+fn sweep_first_output() {
+    let s = schema("sweep-first.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-first-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = "a,CL,e,error\n1,0.5,NaN,\n2,,,singular\n1,0.25,-0.1,\n3,0.7,2,\n";
+    std::fs::write(dir.join("f.csv"), text).unwrap();
+    let table = volar_aero::sweep::read_sweep_file_csv(text).unwrap();
+    let never = |at: Value, range: Value| json!({"at": at, "least": range, "greatest": range});
+    for (args, value, per, rows, unreached) in [
+        (
+            &["--first=CL=0.3"][..],
+            0.3,
+            Value::Null,
+            vec![3],
+            json!([]),
+        ),
+        (
+            &["--first", "e=-0.1"],
+            -0.1,
+            Value::Null,
+            vec![3],
+            json!([]),
+        ),
+        (
+            &["--first=CL=0.3", "--per=a"],
+            0.3,
+            json!("a"),
+            vec![3],
+            json!([
+                never(json!(2.0), Value::Null),
+                never(json!(3.0), json!(0.7))
+            ]),
+        ),
+        (
+            &["--first=CL=0.7", "--per=a"],
+            0.7,
+            json!("a"),
+            vec![4],
+            json!([
+                {"at": 1.0, "least": 0.25, "greatest": 0.5},
+                never(json!(2.0), Value::Null),
+            ]),
+        ),
+    ] {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["sweep", "--summary", "f.csv", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        assert!(out.stderr.is_empty(), "{args:?}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{args:?}");
+        assert_mutations_fail(&v, &s, "f.csv");
+        for u in v["unreached"].as_array().unwrap() {
+            assert_mutations_fail(u, &s["properties"]["unreached"]["items"], "f.csv");
+        }
+        assert_eq!(v["value"], value);
+        assert_eq!(v["per"], per);
+        assert_eq!(v["unreached"], unreached, "{args:?}");
+        let got = v["rows"].as_array().unwrap();
+        let numbers: Vec<u64> = got.iter().map(|r| r["row"].as_u64().unwrap()).collect();
+        assert_eq!(numbers, rows, "{args:?}");
+        assert_csv_rows(got, &table, &s, "f.csv");
+    }
+    // T2692: `--between` adds where the line from the row before meets the value.
+    let text = "a,CL,error\n1,0.5,\n2,,singular\n5,1.5,\n6,inf,\n";
+    std::fs::write(dir.join("g.csv"), text).unwrap();
+    for (first, row, at, before) in [
+        ("--first=CL=0.75", 3, json!(2.0), json!(1)),
+        ("--first=CL=1.5", 3, json!(5.0), Value::Null),
+        ("--first=CL=2", 4, Value::Null, json!(3)),
+    ] {
+        let run = |more: &[&str]| -> Value {
+            let out = Command::cargo_bin("volar")
+                .unwrap()
+                .current_dir(&dir)
+                .args(["sweep", "--summary", "g.csv", "--json", first])
+                .args(more)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(0), "{first}");
+            serde_json::from_slice(&out.stdout).unwrap()
+        };
+        let mut v = run(&["--between"]);
+        assert_eq!(check_against(&v, &s), None, "{first}");
+        let rows = &s["properties"]["rows"]["items"];
+        let between = v["rows"][0]["between"].clone();
+        assert_mutations_fail(&between, &rows["properties"]["between"], "g.csv");
+        assert_eq!(
+            between,
+            json!({"parameter": "a", "at": at, "before": before})
+        );
+        assert_eq!(v["rows"][0]["row"], row);
+        // Nothing else changes.
+        v["rows"][0].as_object_mut().unwrap().remove("between");
+        assert_eq!(v, run(&[]));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// T2601: `volar sweep --summary CSV --best COLUMN --json` against its
 /// schema, its numbers the CSV's bit for bit; the page's example.
 #[test]
@@ -4150,21 +4583,7 @@ fn sweep_best_output() {
         let got = v["rows"].as_array().unwrap();
         let numbers: Vec<u64> = got.iter().map(|r| r["row"].as_u64().unwrap()).collect();
         assert_eq!(numbers, rows, "{file} {args:?}");
-        for r in got {
-            assert_mutations_fail(r, &s["properties"]["rows"]["items"], file);
-            let row = &table.rows[usize::try_from(r["row"].as_u64().unwrap()).unwrap() - 1];
-            let same = |j: &Value, names: &[String], values: &[f64]| {
-                assert_eq!(j.as_object().unwrap().len(), names.len());
-                for (n, x) in names.iter().zip(values) {
-                    match j[n].as_f64() {
-                        Some(y) => assert_eq!(x.to_bits(), y.to_bits(), "{n}"),
-                        None => assert!(x.is_nan() && j[n].is_null(), "{n}"),
-                    }
-                }
-            };
-            same(&r["parameters"], &table.parameters, &row.values);
-            same(&r["outputs"], &table.outputs, row.result.as_ref().unwrap());
-        }
+        assert_csv_rows(got, &table, &s, file);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

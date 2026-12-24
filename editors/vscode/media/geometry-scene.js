@@ -327,6 +327,24 @@ export function clampedDistance(d, framed) {
   return Math.min(framed * ZOOM_LIMIT, Math.max(framed / ZOOM_LIMIT, d));
 }
 
+/** T1715: how many of the framed box's radii the camera's target may leave it by. */
+export const PAN_LIMIT = 10;
+
+/**
+ * T1715: camera target `target` kept inside the framed box of `bounds`
+ * grown by PAN_LIMIT times its radius at every face; a coordinate that
+ * isn't a finite number becomes the box's middle.
+ */
+export function clampedTarget(target, bounds) {
+  const { target: middle, radius } = frame(bounds);
+  const room = PAN_LIMIT * radius;
+  return middle.map((m, k) => {
+    const lo = (bounds?.min?.[k] ?? m - 1) - room;
+    const hi = (bounds?.max?.[k] ?? m + 1) + room;
+    return Number.isFinite(target[k]) ? Math.min(hi, Math.max(lo, target[k])) : m;
+  });
+}
+
 /**
  * T1705: camera `view` ({azimuth, elevation, distance}) after `step`
  * (from `keyStep`): the elevation kept within MAX_ELEVATION either way.

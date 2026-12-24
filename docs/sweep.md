@@ -46,7 +46,7 @@ else to standard output; an existing file needs `--force`. `--fast` or
 sweep: N of M points` on stderr as it runs, and a summary follows on
 stderr (points solved and failed, the failed rows when any failed (the
 first ten, T1784), then each output column's least and greatest value with
-its row, and for an `sp_level` column how many rows are at each level,
+its row, and for a level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) how many rows are at each level,
 such as `2 at level 1, 1 worse` (T1915; `level_counts` in the JSON),
 its least and greatest level with their meaning, such as `1 (satisfactory)`
 (T1985; numbers in the JSON);
@@ -75,7 +75,11 @@ on standard output; with `--json` as one object
 (T1785) prints only the CSV's header line and its failed rows' lines, as
 in the file, and `--summary CSV --best CD` (T2601) the header and the row
 where CD is least (`--greatest`: greatest; `--per PARAMETER`: one row for
-each value of that parameter; `CL` also names the column `target(CL)`). `volar sweep FILE --rerun-failed CSV` (T1787) solves only
+each value of that parameter; `CL` also names the column `target(CL)`).
+`--summary CSV --first past_mcr=0` (T2689) prints the header and the first
+row where the output reaches the value or crosses it, with `--per` too;
+`--between` (T2692) prints instead the parameter's value where a straight
+line from the row before meets the value. `volar sweep FILE --rerun-failed CSV` (T1787) solves only
 the failed rows of a CSV that FILE wrote (its parameter columns and points
 must be FILE's) and writes the whole table with those lines replaced, the
 others as in the file, where a sweep writes its CSV (`--output`, the csv
@@ -141,7 +145,7 @@ the system's own message, which differs between systems.
 3. The model must read: ``line 2: model file gone.avl: ...``.
 4. A named mass file must read: ``line 5: mass file gone.mass: ...``.
 5. A named run file must read: ``line 3: run file gone.run: ...``.
-6. An `sp_level` column needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
+6. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
 7. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
 
 After these the run loads the model and refuses, with their lines, an
@@ -188,6 +192,8 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
 - `approximate` and `rate_terms` (T1603) are `true` or `false`; `lag` is
   `"x"` or `"along"` and needs `rate_terms = true`, as `volar modes --lag`
   needs `--rate-terms`.
+- `kappa` (T2680), a positive number, is the `past_mcr` column's
+  technology factor (0.87 without it).
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
@@ -392,6 +398,18 @@ the same words when hovering the parameter's path, in the Problems view
 (as information), under the path on the form and in the Sweeps view's
 tooltip.
 
+### Strips past their critical Mach number
+
+The `[output]` column `past_mcr` (T2680) counts the strips past their
+critical Mach number at each point, as `volar grid --critical-mach` counts
+them: Korn's equation with each strip's lift coefficient, thickness ratio and
+quarter-chord sweep at that point's geometry. `kappa` in `[output]` is the
+technology factor, 0.87 (a conventional section) without it and 0.95 for a
+supercritical one. A sweep over wing sweep or thickness at the cruise Mach
+number then shows where drag rise starts. Every point goes through EXEC,
+so the table also has the `iterations` column; `past_mcr` stands after the
+`trim(...)` columns and has no sensitivity columns.
+
 ### Mode columns
 
 The `[output]` columns may also ask for each point's eigenmodes (T1554,
@@ -405,7 +423,9 @@ handling-qualities columns come from the same system (T1283): `n_alpha`,
 the load factor per angle of attack in level flight (`CL_alpha / CL`, g
 per radian), and `cap`, the control anticipation parameter
 `short_period.wn^2 / n_alpha` (rad/s^2 per g; `NaN` without a short
-period) behind MIL-F-8785C's short-period frequency limits. A third,
+period; T2754: with an overdamped one, two real roots `a` and `b`, the
+frequency is `sqrt(a b)` and the damping ratio `-(a + b) / (2 sqrt(a b))`,
+one motion's, and `cap` is `NaN` and the level 4 when one of the two grows) behind MIL-F-8785C's short-period frequency limits. A third,
 `sp_level` (T1905), is the short period's MIL-F-8785C level for the
 flight phase category and aircraft class `[output]` names as
 `hq_category` (`"A"`, `"B"` or `"C"`) and `hq_class` (`"I"`, `"IIL"`,
@@ -413,8 +433,17 @@ flight phase category and aircraft class `[output]` names as
 CAT,CLASS` takes them: the worse of its damping level and its CAP
 frequency level (`volar modes --json --levels`'s `pair_level`), written
 as 1, 2 or 3, and 4 for worse than Level 3 (`NaN` without a short
-period). The column without the two keys is refused before any point
-runs:
+period). Three more are the Dutch roll's (T2733): `dutch_roll.phi_beta`,
+its roll-to-sideslip ratio |phi/beta| (`volar modes --json --levels`'s
+`roll_sideslip`), `dutch_roll.omega2_phi_beta` (T2741), that ratio times
+the natural frequency squared, and `dutch_roll_level`, its level written
+the same way, with the limits the second raises where it is over 20
+([dynamics.md](dynamics.md)). `phugoid_level`, `roll_level` (judged by
+the roll mode's time constant) and `spiral_level` (by its time to double)
+are the other named modes' levels (T2750), each the worst of the modes
+with that name (a phugoid split into two real roots has two, one of them
+often growing) and `NaN` in a row where no mode has it. A level column without the two keys is
+refused before any point runs:
 
 ```toml
 [output]

@@ -175,13 +175,36 @@ fn default_output_beside_the_file() {
         std::fs::read(dir.join("vanilla.stl")).unwrap(),
         c.binary_stl().unwrap()
     );
-    // The same command again overwrites it with the same bytes.
-    let again = volar(&dir, &["stl", "vanilla.avl", "--output", "vanilla.stl"]);
-    assert_eq!(again.status.code(), Some(0));
-    assert_eq!(
-        std::fs::read(dir.join("vanilla.stl")).unwrap(),
-        c.binary_stl().unwrap()
-    );
+    // The same command again replaces it with the same bytes, and says so
+    // (T2695), by its default name or with -o; another file is new.
+    std::fs::write(dir.join("vanilla.stl"), "old").unwrap();
+    let first = text(&out.stderr);
+    for (args, says) in [
+        (&["stl", "vanilla.avl"][..], "replaced vanilla.stl"),
+        (
+            &["stl", "vanilla.avl", "--output", "vanilla.stl"],
+            "replaced vanilla.stl",
+        ),
+        (&["stl", "vanilla.avl", "-o", "new.stl"], "wrote new.stl"),
+    ] {
+        let again = volar(&dir, args);
+        assert_eq!(again.status.code(), Some(0));
+        assert_eq!(
+            text(&again.stderr),
+            first.replace("wrote vanilla.stl", says)
+        );
+        assert_eq!(
+            std::fs::read(dir.join("vanilla.stl")).unwrap(),
+            c.binary_stl().unwrap()
+        );
+    }
+    // A folder of that name is neither: it can't be written.
+    std::fs::create_dir(dir.join("d.stl")).unwrap();
+    let folder = volar(&dir, &["stl", "vanilla.avl", "-o", "d.stl"]);
+    assert_eq!(folder.status.code(), Some(1));
+    let err = text(&folder.stderr);
+    assert!(err.contains("volar stl: can't write d.stl: "), "{err}");
+    assert!(!err.contains("replaced") && !err.contains("wrote"), "{err}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -92,7 +92,8 @@ export function dotTarget(lines, k) {
   return typeof l?.table === "string" && Number.isInteger(l.row) && l.row >= 0 ? { table: l.table, row: l.row } : null;
 }
 
-const escape = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escape = (s) =>
+  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**
  * The chart of `points` as SVG markup, labelled `title`, or "" when no
@@ -184,4 +185,45 @@ export function chartText(lines) {
 export function chartTitle(lines, flip = false) {
   const what = `Delta Cp${flip ? " (negative up)" : ""} against x/c`;
   return Array.isArray(lines) && lines.length === 1 ? `${lines[0].label}: ${what}` : what;
+}
+
+/** T1736: the colours of a chart saved without a theme's (a light page's), by name. */
+export const CHART_COLOURS = {
+  background: "#ffffff",
+  text: "#616161",
+  frame: "#c8c8c8",
+  lines: ["#1a85ff", "#d18616", "#388a34", "#652d90"],
+};
+
+/**
+ * T1736: the chart as an SVG file that needs no style sheet: `linesSvg`'s
+ * markup with the SVG namespace, a background and `colours` (as
+ * CHART_COLOURS; a missing one, or one that isn't a plain CSS colour,
+ * takes its value there) written in; "" when no point is finite.
+ */
+export function standaloneSvg(lines, title, colours = {}, size = CHART, flip = false) {
+  const svg = linesSvg(lines, title, size, flip);
+  if (svg === "") {
+    return "";
+  }
+  const plain = (c, or) => (typeof c === "string" && /^[#\w\s.,%()/-]+$/.test(c.trim()) ? c.trim() : or);
+  const [background, text, frame] = ["background", "text", "frame"].map((k) => plain(colours[k], CHART_COLOURS[k]));
+  const style = [
+    `svg { font: 10px sans-serif; fill: ${text}; }`,
+    `.frame { fill: none; stroke: ${frame}; }`,
+    `.zero { stroke: ${text}; stroke-dasharray: 3 3; }`,
+    `.line { fill: none; stroke-width: 1.5; }`,
+    ...CHART_COLOURS.lines.flatMap((or, k) => {
+      const c = plain(colours.lines?.[k], or);
+      return [`.line-${k} .line { stroke: ${c}; }`, `.line-${k} .dots, text.line-${k} { fill: ${c}; }`];
+    }),
+  ].join("\n");
+  const at = svg.indexOf("</title>") + "</title>".length;
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    svg.slice(0, at).replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ') +
+    `\n<style>\n${style}\n</style>\n` +
+    `<rect width="${size.width}" height="${size.height}" fill="${background}"/>\n` +
+    `${svg.slice(at)}\n`
+  );
 }

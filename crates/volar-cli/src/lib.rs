@@ -19,6 +19,7 @@
 
 pub mod cli;
 pub mod critical;
+pub mod decambered;
 pub mod derivs_json;
 pub mod dynamics;
 pub mod grid_table;
@@ -30,6 +31,7 @@ pub mod mrf_diff;
 pub mod sensitivities;
 pub mod shear_json;
 pub mod solve_json;
+pub mod stall_table;
 pub mod strip_polars;
 pub mod sweep_best;
 #[cfg(feature = "parquet")]

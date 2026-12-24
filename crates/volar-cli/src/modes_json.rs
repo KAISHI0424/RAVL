@@ -141,13 +141,18 @@ impl Hq {
         volar_dyn::hq::mode_level(info, self.levels.0, self.levels.1)
     }
 
-    /// The short period's control anticipation parameter and pair level.
-    pub fn short_period(&self, info: &volar_dyn::names::ModeInfo) -> (f64, volar_dyn::hq::Level) {
-        let w = info.natural_frequency;
+    /// The short period's control anticipation parameter and pair level,
+    /// of a case's modes `infos` (T2754: two real roots as one motion,
+    /// [`volar_dyn::hq::short_period_pair`]).
+    pub fn short_period(
+        &self,
+        infos: &[volar_dyn::names::ModeInfo],
+    ) -> (f64, volar_dyn::hq::Level) {
+        let (w, zeta) = volar_dyn::hq::short_period_pair(infos).unwrap_or((f64::NAN, f64::NAN));
         (
             volar_dyn::hq::control_anticipation(w, self.n_alpha),
             volar_dyn::hq::short_period_pair_level(
-                info.damping_ratio,
+                zeta,
                 w,
                 self.n_alpha,
                 self.levels.0,
@@ -156,9 +161,15 @@ impl Hq {
         )
     }
 
-    /// Adds `level` to a mode's JSON, and for the short period `cap`,
-    /// `n_alpha` and `pair_level`.
-    pub fn add_json(&self, m: &mut serde_json::Value, info: &volar_dyn::names::ModeInfo) {
+    /// Adds `level` to the JSON of `info`, a mode of `infos`, for the short period `cap`,
+    /// `n_alpha` and `pair_level`, and for the Dutch roll `roll_sideslip`,
+    /// `omega2_phi_beta` and `damping_frequency_rise`, and for the roll mode `time_constant`.
+    pub fn add_json(
+        &self,
+        m: &mut serde_json::Value,
+        info: &volar_dyn::names::ModeInfo,
+        infos: &[volar_dyn::names::ModeInfo],
+    ) {
         let level = |l| serde_json::to_value(l).expect("a level serializes");
         m["level"] = level(self.level(info));
         // T2238: the level's meaning, as the table prints it (T2236).
@@ -166,10 +177,24 @@ impl Hq {
         // T1993: the requirement the level was judged by.
         m["requirement"] = serde_json::Value::String(volar_dyn::hq::requirement(info.name).into());
         if info.name == volar_dyn::ModeName::ShortPeriod {
-            let (cap, pair) = self.short_period(info);
+            let (cap, pair) = self.short_period(infos);
             m["cap"] = number(cap);
             m["n_alpha"] = number(self.n_alpha);
             m["pair_level"] = level(pair);
+        }
+        // T2749: what Table VII judges; null for one that does not decay.
+        if info.name == volar_dyn::ModeName::Roll {
+            m["time_constant"] = info.time_to_half.map_or(serde_json::Value::Null, |t| {
+                number(t / std::f64::consts::LN_2)
+            });
+        }
+        // T2732: what Table VI's last footnote takes.
+        if let Some(ratio) = info.roll_sideslip {
+            let w = info.natural_frequency;
+            let rise = volar_dyn::hq::dutch_roll_product_rise(w, ratio);
+            m["roll_sideslip"] = number(ratio);
+            m["omega2_phi_beta"] = number(volar_dyn::hq::omega2_phi_beta(w, ratio));
+            m["damping_frequency_rise"] = rise.iter().map(|&x| number(x)).collect();
         }
     }
 }
@@ -252,7 +277,7 @@ pub fn modes_value(
         let infos = mode_infos(modes, cs.parval[ip::VEE]);
         let hq = Hq::of(&cs.inputs, l);
         for (m, info) in list.iter_mut().zip(&infos) {
-            hq.add_json(m, info);
+            hq.add_json(m, info, &infos);
         }
     }
     Ok(v)
@@ -273,7 +298,7 @@ pub fn modes_value(
 /// use volar_cli::dynamics::{Outcome, session_systems};
 /// use volar_cli::modes_json::{CaseOptions, case_json, load_quiet};
 /// let path = volar_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
-/// let loaded = load_quiet(&path).unwrap();
+/// let loaded = load_quiet(&path, "modes").unwrap();
 /// let bref = volar_aero::references(&loaded.file.header).bref;
 /// let (k, outcome) = session_systems(&loaded, &[1]).unwrap().remove(0);
 /// assert_eq!(k, 1);
@@ -317,13 +342,27 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
     }))
 }
 
-/// The configuration at `path` loaded as `volar modes -q` loads it (T2201):
+/// What `volar COMMAND` needs a run file for, as its message about one that
+/// can't be read says it (T2728): the section polars' commands less than
+/// the modes'.
+#[must_use]
+pub fn run_need(command: &str) -> &'static str {
+    match command {
+        "polars" | "stall" => "the strips' Reynolds numbers need its run cases (velocity, density)",
+        _ => "the eigenvalues need its run cases (mass, inertia, velocity)",
+    }
+}
+
+/// The configuration at `path` loaded as `volar COMMAND -q` loads it (T2201):
 /// the `.avl` file, its lattice, the `.run` file beside it (which must
 /// hold run cases) and `UNITL`, without printing warnings.
 ///
 /// # Errors
 /// The file can't be read or loaded, or the `.run` file holds no cases.
-pub fn load_quiet(path: &std::path::Path) -> Result<crate::dynamics::Loaded, String> {
+pub fn load_quiet(
+    path: &std::path::Path,
+    command: &str,
+) -> Result<crate::dynamics::Loaded, String> {
     use volar_io::case::{RunFile, companion_path};
     use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
     let name = path.display().to_string();
@@ -335,7 +374,7 @@ pub fn load_quiet(path: &std::path::Path) -> Result<crate::dynamics::Loaded, Str
     let run_path = companion_path(path, "run");
     let run_name = run_path.display().to_string();
     let run_bytes = std::fs::read(&run_path)
-        .map_err(|_| format!("{run_name}: can't be read; the eigenvalues need its run cases (mass, inertia, velocity)"))?;
+        .map_err(|_| format!("{run_name}: can't be read; {}", run_need(command)))?;
     let controls = file.control_name_bytes();
     let mut tables = RunTables::zeroed(controls.len());
     let report = read_run_bytes(
@@ -417,41 +456,63 @@ pub fn file_cases_json(
     wanted: &[usize],
     o: &CaseOptions,
 ) -> Result<Vec<Result<Value, String>>, String> {
-    let cases = file_cases_json_with(
-        path,
-        wanted,
-        o,
-        None,
-        &crate::trim_edit::TrimTargets::default(),
-        &[],
-    )?;
+    let cases = file_cases_json_with(path, wanted, o, &CaseSetup::default())?;
     Ok(cases.into_iter().map(|c| c.map(|(v, _)| v)).collect())
 }
 
-/// [`file_cases_json`] with the section polars of the side file `polars`
+/// How [`file_cases_json_with`] trims each case and builds its system.
+#[derive(Debug, Clone, Default)]
+pub struct CaseSetup {
+    /// The side file of section polars (T2672).
+    pub polars: Option<std::path::PathBuf>,
+    /// With `polars`: their tables read with the Karman-Tsien rule
+    /// (`--karman-tsien`, T2705), the critical Mach numbers at this
+    /// technology factor.
+    pub karman_tsien: Option<f64>,
+    /// The targets of `volar modes --cl` and `--velocity` (T2679).
+    pub targets: crate::trim_edit::TrimTargets,
+    /// The controls trimmed to zero moment (T2682), as
+    /// [`crate::trim_edit::resolve_zero_moments`] takes them.
+    pub zero_moments: Vec<(volar_io::run::tables::Constraint, String, &'static str)>,
+    /// Etkin's approximate expressions (`--approximate`, T2685).
+    pub approximate: bool,
+    /// The alpha-dot and beta-dot terms (`--rate-terms`, T2685) with these
+    /// wake lags; not with `polars`.
+    pub rate_terms: Option<crate::dynamics::LagModel>,
+}
+
+/// [`file_cases_json`] with the section polars of `setup`
 /// (T2672), each case trimmed as `volar modes --polars` trims it. The
 /// object then also holds `clamped`, `re_range` and `re_range_at` as the
 /// program gives them, and `swept` (the program's own is at its top); the
-/// text beside it names the strips read past a table's edge at the trimmed
-/// state ([`crate::strip_polars::clamp_note`]), `None` when there are none.
-/// Each case is first edited for `targets` (T2679), as `volar modes --cl` and
-/// `--velocity` edit it, and its controls named in `zero_moments`
-/// ([`crate::trim_edit::resolve_zero_moments`]) trimmed to zero moment
-/// (T2682).
+/// texts beside it name the strips read past a table's edge at the trimmed
+/// state ([`crate::strip_polars::clamp_note`]), if there are any. With the
+/// Karman-Tsien rule the object also has `karman_tsien`,
+/// `critical_mach_strips` and `near_critical_strips`, and the texts those of
+/// [`crate::critical::critical_notes`].
+/// Each case is first edited for `setup`'s targets, as `volar modes --cl` and
+/// `--velocity` edit it, and its controls named there trimmed to zero moment.
 ///
 /// # Errors
-/// As [`file_cases_json`], and when the side file is refused.
+/// As [`file_cases_json`], and when the side file is refused, a control or
+/// a lagged surface is not there, or `setup` has both polars and one of the
+/// options that need AVL's own trim.
 #[allow(clippy::type_complexity)]
 pub fn file_cases_json_with(
     path: &std::path::Path,
     wanted: &[usize],
     o: &CaseOptions,
-    polars: Option<&std::path::Path>,
-    targets: &crate::trim_edit::TrimTargets,
-    zero_moments: &[(volar_io::run::tables::Constraint, String, &'static str)],
-) -> Result<Vec<Result<(Value, Option<String>), String>>, String> {
+    setup: &CaseSetup,
+) -> Result<Vec<Result<(Value, Vec<String>), String>>, String> {
+    use crate::dynamics::{LagModel, named_pairs, session_systems_model};
     use crate::strip_polars::{add_state_json, clamp_note, read_polars};
-    let mut loaded = load_quiet(path)?;
+    if setup.polars.is_none() && setup.karman_tsien.is_some() {
+        return Err("the Karman-Tsien rule needs section polars".to_string());
+    }
+    if setup.polars.is_some() && (setup.approximate || setup.rate_terms.is_some()) {
+        return Err("section polars can't go with approximate or rate terms".to_string());
+    }
+    let mut loaded = load_quiet(path, "modes")?;
     // T2239: the run file's cases only, as `volar modes` refuses others.
     let n = match &loaded.run {
         volar_io::case::RunFile::Read { tables, .. } => tables.nrun,
@@ -469,23 +530,36 @@ pub fn file_cases_json_with(
     };
     let wanted = wanted_cases(asked, n, &loaded.run_name)?;
     let wanted = wanted.as_slice();
-    let mut targets = targets.clone();
+    let mut targets = setup.targets.clone();
     targets
         .moment_zero
         .extend(crate::trim_edit::resolve_zero_moments(
-            zero_moments,
+            &setup.zero_moments,
             &targets.controls,
             &loaded.file.control_names(),
             &path.display().to_string(),
         )?);
     crate::trim_edit::edit_loaded(&mut loaded, path, wanted, &targets);
     let refs = volar_aero::references(&loaded.file.header);
-    let polars = polars
+    let mut polars = setup
+        .polars
+        .as_deref()
         .map(|side| read_polars(side, &loaded.file, path).map(|p| p.with_mesh(&loaded.mesh)))
         .transpose()?;
+    if let Some(p) = &mut polars {
+        p.span.karman_tsien = setup.karman_tsien.is_some();
+    }
     let outcomes = match &polars {
         Some(p) => crate::dynamics::polar_systems(&loaded, wanted, (&p.span, p.scales))?,
-        None => crate::dynamics::session_systems(&loaded, wanted)?,
+        None => {
+            if let Some(LagModel::Named(names)) = &setup.rate_terms {
+                named_pairs(&loaded.mesh, names)
+                    .map_err(|e| format!("lag_pairs: {e} in {}", path.display()))?;
+            }
+            let lag = setup.rate_terms.clone().unwrap_or_default();
+            let rate_terms = setup.rate_terms.is_some();
+            session_systems_model(&loaded, wanted, setup.approximate, rate_terms, &lag)?
+        }
     };
     Ok(outcomes
         .into_iter()
@@ -493,15 +567,26 @@ pub fn file_cases_json_with(
             crate::dynamics::Outcome::System(cs) => {
                 let mut v = case_json(&cs, refs.bref, loaded.unitl, o)
                     .map_err(|e| format!("run case {k} of {}: {e}", loaded.run_name))?;
-                let mut note = None;
+                let mut notes = Vec::new();
                 if let (Some(p), Some(clamps)) = (&polars, &cs.clamped) {
                     add_state_json(&mut v, clamps, &cs.re_range);
                     v["swept"] = Value::Bool(p.swept);
                     if !clamps.is_empty() {
-                        note = Some(clamp_note(clamps));
+                        notes.push(clamp_note(clamps));
                     }
                 }
-                Ok((v, note))
+                let files = (&loaded.file, &loaded.mesh, path);
+                if let Some(kappa) = setup.karman_tsien
+                    && let Some((critical, mach)) =
+                        crate::critical::case_criticals(files, &cs, kappa)?
+                {
+                    let (past, near) = crate::critical::critical_bands(&critical, mach);
+                    v["karman_tsien"] = Value::Bool(true);
+                    v["critical_mach_strips"] = past.into();
+                    v["near_critical_strips"] = near.into();
+                    notes.extend(crate::critical::critical_notes(&critical, mach));
+                }
+                Ok((v, notes))
             }
             crate::dynamics::Outcome::Skipped(lines) => Err(lines.join("\n")),
         })

@@ -36,7 +36,7 @@ import {
   stateOf,
   notedLines,
 } from "./results-state.js";
-import { addedLine, chartText, chartTitle, dotTarget, linesSvg } from "./chart.js";
+import { addedLine, chartText, chartTitle, dotTarget, linesSvg, standaloneSvg } from "./chart.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -266,6 +266,27 @@ function draw(r) {
       });
       table.append(tr);
     });
+    // T1734: the numbers' range, below the rows whatever their order.
+    if (Array.isArray(t.footer)) {
+      const foot = el("tfoot");
+      const tr = el("tr");
+      tr.className = "range";
+      tr.title = "The lowest and highest number of the solved cases";
+      t.footer.forEach((cell, j) => {
+        const td = el("td", cell);
+        td.classList.toggle("text", text[j]);
+        // T2739: the cases behind the numbers, marked by a click.
+        const from = Array.isArray(t.footerRows) ? t.footerRows[j] : null;
+        if (from) {
+          td.title = `${from.note} (click to mark them)`;
+          td.classList.add("cases");
+          td.addEventListener("click", () => markRows(table, t.title, from.rows));
+        }
+        tr.append(td);
+      });
+      foot.append(tr);
+      table.append(foot);
+    }
     root.append(table);
     // T1904: a line under the table (the modes table's missing names).
     if (typeof t.caption === "string" && t.caption !== "") {
@@ -407,10 +428,11 @@ function applyFilter(report) {
     const h = heads[k];
     const kept = shownRows(filter, t);
     const keep = new Set(kept);
-    // T1699: the chart row (last, after a Delta Cp row click) is no table row.
+    // T1699: the chart row (last, after a Delta Cp row click) is no table
+    // row, nor is the range row (T1734).
     const trs = [...h.nextElementSibling.querySelectorAll("tr")]
       .slice(1)
-      .filter((tr) => !tr.classList.contains("chart"));
+      .filter((tr) => !tr.classList.contains("chart") && !tr.classList.contains("range"));
     // T1726: stripes in the order the rows show (a sorted table's own order).
     const striped = stripes(
       trs.length,
@@ -735,7 +757,30 @@ function renderChart(table, columns) {
     saveState();
     vscode.postMessage({ type: "chart-flipped", flip: chartFlip });
   });
-  tr.firstChild.prepend(copy, flip, el("br"));
+  // T1736: the chart as an .svg file, in the panel's colours.
+  const save = el("button", "Save SVG");
+  save.className = "chart-save";
+  save.title = "Save the chart as an .svg file (NAME-case-N.delta-cp.svg)";
+  const svg = () => standaloneSvg(lines, title, panelColours(), undefined, chartFlip);
+  save.addEventListener("click", () => vscode.postMessage({ type: "save-chart", svg: svg() }));
+  // T2740: the same text on the clipboard.
+  const copySvg = el("button", "Copy SVG");
+  copySvg.className = "chart-copy-svg";
+  copySvg.title = "Copy the chart as SVG text, for pasting into Inkscape or a document";
+  copySvg.addEventListener("click", () => vscode.postMessage({ type: "copy-chart-svg", svg: svg() }));
+  tr.firstChild.prepend(copy, flip, save, copySvg, el("br"));
+}
+
+/** T1736: the colours the chart is drawn in (results.ts's styles), read from the VS Code theme. */
+function panelColours() {
+  const css = getComputedStyle(document.body);
+  const of = (name) => css.getPropertyValue(`--vscode-${name}`);
+  return {
+    background: of("editor-background"),
+    text: of("descriptionForeground"),
+    frame: of("panel-border"),
+    lines: ["blue", "orange", "green", "purple"].map((c) => of(`charts-${c}`)),
+  };
 }
 
 /** T1729: tell the extension the sorted tables' row orders. */
@@ -774,6 +819,17 @@ function sortTable(table, t, column, descending, report) {
     postOrders();
     vscode.postMessage({ type: "sorted", title: t.title, column: t.columns[column], descending, order });
   }
+}
+
+/** T2739: mark the rows `rows` of `table` (titled `title`) and no other, and report which. */
+function markRows(table, title, rows) {
+  for (const r of document.querySelectorAll("tr.picked")) {
+    r.classList.remove("picked");
+  }
+  for (const i of rows) {
+    table.querySelector(`tr[data-row="${i}"]`)?.classList.add("picked");
+  }
+  vscode.postMessage({ type: "marked", title, rows });
 }
 
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */
@@ -855,7 +911,7 @@ window.addEventListener("message", (e) => {
       e.data.button,
     )
       ? document.getElementById(e.data.button)
-      : e.data.button === "chart-copy" || e.data.button === "chart-flip"
+      : ["chart-copy", "chart-flip", "chart-save", "chart-copy-svg"].includes(e.data.button)
         ? document.querySelector(`button.${e.data.button}`)
         : e.data.button === "sort"
           ? // T1729: a sortable table's column heading (row: the column, from 0).

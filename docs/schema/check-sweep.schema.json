@@ -107,6 +107,33 @@
         ],
         "additionalProperties": false
       }
+    },
+    "levels": {
+      "type": "object",
+      "description": "T2437: only when a sweep that passes has hq_category and hq_class: the level columns' MIL-F-8785C category and class, as volar sweep --dry-run --json gives them.",
+      "properties": {
+        "category": {
+          "enum": [
+            "A",
+            "B",
+            "C"
+          ]
+        },
+        "class": {
+          "enum": [
+            "I",
+            "IIL",
+            "IIC",
+            "III",
+            "IV"
+          ]
+        }
+      },
+      "required": [
+        "category",
+        "class"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

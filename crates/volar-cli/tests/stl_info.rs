@@ -4,7 +4,10 @@
 //!   `volar_testdata::exact_match_tol` of its quantity's size), and on every sample each line
 //!   carries the library's `SolidInfo` of the solid written (count, area,
 //!   volume, bounding box), in the STL's names and order.
-//! - After them comes a note per pair of solids that overlap (T2563), and
+//! - After them comes a line per section with its airfoil, `volar check
+//!   --airfoils`' own words (T2585), on every sample; not for a surface
+//!   left out by `--skip`.
+//! - Last comes a note per pair of solids that overlap (T2563), and
 //!   none for supra's wings, which only share a section.
 //! - `--scale 2` multiplies every area by exactly 4, volume by 8 and bound
 //!   by 2 (the sums scale exactly with a power of two).
@@ -79,6 +82,19 @@ fn run_stl(dir: &Path, name: &str, args: &[&str], out: &Path) -> (Option<Vec<u8>
     )
 }
 
+/// What an airfoil line starts with (T2585).
+const AIRFOIL: &str = "volar stl: airfoil: surface ";
+
+/// `volar check FILE --airfoils`' lines, as `volar stl` prefixes them.
+fn check_airfoils(name: &str) -> Vec<String> {
+    let out = volar(&runs_dir(), &["check", name, "--airfoils"]);
+    text(&out.stdout)
+        .lines()
+        .filter_map(|l| l.strip_prefix(&format!("{name}: airfoil: ")))
+        .map(|l| format!("volar stl: airfoil: {l}"))
+        .collect()
+}
+
 /// One parsed info line: name, triangles, area, volume, [lo, hi].
 #[derive(Debug, PartialEq)]
 struct Line {
@@ -90,7 +106,7 @@ struct Line {
 }
 
 /// The info lines of `volar stl --info`'s stderr (those after the summary,
-/// without the overlap notes).
+/// without the airfoils and the overlap notes).
 fn info(err: &str) -> Vec<Line> {
     let mut lines = err.lines();
     for l in lines.by_ref() {
@@ -99,7 +115,7 @@ fn info(err: &str) -> Vec<Line> {
         }
     }
     lines
-        .filter(|l| !l.starts_with("volar stl: note: "))
+        .filter(|l| !l.starts_with("volar stl: note: ") && !l.starts_with(AIRFOIL))
         .map(|l| {
             let rest = l.strip_prefix("volar stl: ").unwrap();
             let (name, rest) = rest.split_once(": ").unwrap();
@@ -147,7 +163,15 @@ fn vanilla_exact() {
          volar stl: wrote {}: 1 solid, 590 triangles\n\
          volar stl: Wing: 590 triangles, area 16.58116515224191, volume 0.398339163006274, \
          x -0.000004601479952246578 to 0.9994084099850742, y -5 to 5, \
-         z -0.035400265309508704 to 1.0387460003713498\n",
+         z -0.035400265309508704 to 1.0387460003713498\n\
+         volar stl: airfoil: surface 1 (Wing), section 1: AFILE sd7037.dat: \
+         thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of the chord\n\
+         volar stl: airfoil: surface 1 (Wing), section 2: AFILE sd7037.dat: \
+         thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of the chord\n\
+         volar stl: airfoil: surface 2 (H-stab), section 1: no airfoil: flat\n\
+         volar stl: airfoil: surface 2 (H-stab), section 2: no airfoil: flat\n\
+         volar stl: airfoil: surface 3 (V-stab), section 1: no airfoil: flat\n\
+         volar stl: airfoil: surface 3 (V-stab), section 2: no airfoil: flat\n",
         out.display()
     );
     match volar_testdata::exact_match_tol() {
@@ -163,6 +187,11 @@ fn vanilla_exact() {
                 err.lines().take(3).collect::<Vec<_>>(),
                 want.lines().take(3).collect::<Vec<_>>()
             );
+            let airfoils = |t: &str| -> Vec<String> {
+                let lines = t.lines().filter(|l| l.starts_with(AIRFOIL));
+                lines.map(str::to_string).collect()
+            };
+            assert_eq!(airfoils(&err), airfoils(&want));
             for (g, w) in got.iter().zip(&want_lines) {
                 assert_eq!((&g.name, g.triangles), (&w.name, w.triangles));
                 assert!((g.area - w.area).abs() <= tol * w.area, "{g:?}");
@@ -188,7 +217,7 @@ fn vanilla_exact() {
 fn every_sample_is_the_librarys() {
     let dir = scratch("all");
     let out = dir.join("a.stl");
-    let mut solids = 0;
+    let (mut solids, mut sections) = (0, 0);
     for name in samples() {
         let c = expected(&name);
         let (bytes, err, code) = run_stl(&runs_dir(), &name, &["--info"], &out);
@@ -200,6 +229,15 @@ fn every_sample_is_the_librarys() {
             continue;
         }
         assert!(err.starts_with(&plain_err), "{name}");
+        // Between the solids and the notes, the airfoils in one block.
+        let after = &err[plain_err.len()..];
+        let airfoils: Vec<&str> = after
+            .lines()
+            .skip(c.solids.len())
+            .take_while(|l| !l.starts_with("volar stl: note: "))
+            .collect();
+        assert_eq!(airfoils, check_airfoils(&name), "{name}");
+        sections += airfoils.len();
         let got = info(&err);
         let names = c.stl_solids();
         assert_eq!(got.len(), c.solids.len(), "{name}");
@@ -227,7 +265,7 @@ fn every_sample_is_the_librarys() {
             assert_eq!(g2.bounds, g.bounds.map(|p| p.map(|x| 2.0 * x)), "{name}");
         }
     }
-    assert_eq!(solids, 46);
+    assert_eq!((solids, sections), (46, 360));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -413,4 +451,33 @@ fn overlapping_solids_are_named() {
             assert_eq!(overlaps(&name, &["--info"]), [], "{name}");
         }
     }
+}
+
+/// T2585: asondnaca's airfoils, from a file and from a NACA number; the
+/// tail's go when `--skip` leaves it out, in any case of the name.
+#[test]
+fn asondnaca_airfoils_exact() {
+    let dir = scratch("airfoils");
+    let out = dir.join("a.stl");
+    let wing = "AFILE sd7037.dat: thickness 9.24 % at 28 % of the chord, \
+                camber 3.03 % at 42 % of the chord";
+    let tail = "NACA 2412: thickness 12.00 % at 30 % of the chord, \
+                camber 2.00 % at 40 % of the chord";
+    let lines = |surface: usize, name: &str, sections: usize, words: &str| -> Vec<String> {
+        (1..=sections)
+            .map(|k| format!("{AIRFOIL}{surface} ({name}), section {k}: {words}"))
+            .collect()
+    };
+    let (wing, tail) = (lines(1, "Wing", 3, wing), lines(2, "Tail", 2, tail));
+    for (args, want) in [
+        (&["--info"][..], [wing.clone(), tail].concat()),
+        (&["--info", "--skip", " tAIL "], wing),
+        (&[], vec![]),
+    ] {
+        let (_, err, code) = run_stl(&runs_dir(), "asondnaca.avl", args, &out);
+        assert_eq!(code, 0, "{err}");
+        let got: Vec<&str> = err.lines().filter(|l| l.contains("airfoil: ")).collect();
+        assert_eq!(got, want, "{args:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }

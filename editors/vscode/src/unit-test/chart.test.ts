@@ -341,3 +341,72 @@ test("T1736, T2872: the chart as an SVG file, exact", async () => {
   assert.ok(c.chartFile(lines, "h".repeat(60), "t").includes('width="564" height="194"'));
   assert.strictEqual(c.chartFile([{ label: "a", points: [] }], "h", "t"), "");
 });
+
+// T2671: a shear curve's own axes, and its dots' rows in the stations table.
+test("a line with its own axes", async () => {
+  const c = (await chart()) as Chart & {
+    addedLine(lines: unknown, line: unknown): { label: string }[];
+    chartText(lines: unknown): string;
+    chartTitle(lines: unknown, flip?: boolean): string;
+    dotTarget(lines: unknown, k: number, dot?: number): unknown;
+    dotTitle(label: string, p: number[], axes?: unknown): string;
+    linesSvg(lines: unknown, title: string): string;
+  };
+  const shear = (label: string, y = "shear") => ({
+    label,
+    points: [
+      [0, 0.5],
+      [-1, 0],
+    ],
+    axes: { x: "2y/Bref", y },
+    stations: { table: `Shear and bending: ${label}`, column: 1 },
+  });
+  const strip = { label: "Wing strip 1", points: [[0.1, 1]], table: "Delta Cp: Wing", row: 0 };
+  const labels = (lines: unknown, line: unknown) => c.addedLine(lines, line).map((l) => l.label);
+  // Only lines of the same axes share the plot.
+  assert.deepStrictEqual(labels([strip], shear("Wing")), ["Wing"]);
+  assert.deepStrictEqual(labels([shear("Wing")], strip), ["Wing strip 1"]);
+  assert.deepStrictEqual(labels([shear("Wing")], shear("Tail")), ["Wing", "Tail"]);
+  assert.deepStrictEqual(labels([shear("Wing")], shear("Tail", "bending")), ["Tail"]);
+  assert.deepStrictEqual(labels([shear("Wing"), shear("Tail")], shear("Wing")), ["Tail", "Wing"]);
+  const two = [shear("Wing"), shear("Tail")];
+  assert.strictEqual(c.chartTitle([two[0]]), "Wing: shear against 2y/Bref");
+  assert.strictEqual(c.chartTitle(two, true), "shear (negative up) against 2y/Bref");
+  assert.strictEqual(c.chartText(two), "2y/Bref\tWing: shear\t2y/Bref\tTail: shear\n0\t0.5\t0\t0.5\n-1\t0\t-1\t0\n");
+  assert.strictEqual(c.dotTitle("Wing", [0.25, 1 / 3], two[0].axes), "Wing: 2y/Bref 0.250, shear 0.33333");
+  const svg = c.linesSvg(two, "t");
+  assert.ok(svg.includes('text-anchor="middle">2y/Bref</text>'));
+  assert.ok(svg.includes("<title>Tail: 2y/Bref -1.000, shear 0</title>"));
+  assert.ok(!svg.includes("Cp"));
+  // The left half's stations reach -1.
+  assert.ok(svg.includes(">-1</text>"));
+  // Each dot is a row of the stations table; no such dot, none.
+  assert.deepStrictEqual(c.dotTarget(two, 1, 1), { table: "Shear and bending: Tail", column: 1, row: 1 });
+  assert.strictEqual(c.dotTarget(two, 1, 2), null);
+  assert.strictEqual(c.dotTarget(two, 1, -1), null);
+  assert.strictEqual(c.dotTarget(two, 2, 0), null);
+});
+
+// T2671: the ends of the axis up were cut off at the chart's left edge.
+test("the axis up has room for its longest number", async () => {
+  const c = (await chart()) as Chart & { linesSvg(lines: unknown, title: string): string };
+  const ends = (points: number[][]) => {
+    const svg = c.linesSvg([{ label: "a", points }], "t");
+    const labels = [...svg.matchAll(/<text x="([\d.]+)" y="(?:34|130)" text-anchor="end">([^<]*)<\/text>/g)];
+    assert.strictEqual(labels.length, 2, svg);
+    const frame = Number(/class="frame" x="(\d+)" y="30" width="(\d+)"/.exec(svg)?.[1]);
+    const width = Number(/class="frame" x="(\d+)" y="30" width="(\d+)"/.exec(svg)?.[2]);
+    // The frame ends where it did, and the line starts and ends on it.
+    assert.strictEqual(frame + width, 330);
+    assert.ok(svg.includes(` d="M ${frame} `) && svg.includes(" L 330 "), svg);
+    for (const [, x, text] of labels) {
+      assert.strictEqual(Number(x), frame - 4);
+      // 10 px type is 6 px a character.
+      assert.ok(Number(x) - 6 * text.length >= 0, `${text} at ${x}`);
+    }
+    return [frame, ...labels.map((l) => l[2])];
+  };
+  assert.deepStrictEqual(ends([[0, 4.25], [1, 0]]), [30, "4.25", "0"]); // prettier-ignore
+  assert.deepStrictEqual(ends([[0, 0.1236753], [1, -0.1236753]]), [42, "0.124", "-0.124"]); // prettier-ignore
+  assert.deepStrictEqual(ends([[0, -8.25109e-7], [1, 0]]), [54, "0", "-8.25e-7"]); // prettier-ignore
+});

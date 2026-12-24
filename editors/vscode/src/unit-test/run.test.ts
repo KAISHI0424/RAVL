@@ -104,6 +104,9 @@ test("volar/run parameters for each kind of run", () => {
     convergence: true,
   });
   assert.deepStrictEqual(runParams(u, 2, { convergence: false }), runParams(u, 2));
+  // T2671: the shear curves, only when asked for.
+  assert.deepStrictEqual(runParams(u, 2, { shear: true }), { ...runParams(u, 2), shear: true });
+  assert.deepStrictEqual(runParams(u, 2, { shear: false }), runParams(u, 2));
   assert.deepStrictEqual(runParams(u, 1, { trimCl: 0.5 }), {
     textDocument: { uri: u },
     case: 1,

@@ -153,10 +153,16 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimCl": 0.5}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimVelocity": 230}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "zeroMoments": {"cm": ["elevator"]}}),
+        // T2671: and so is shear.
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": 1}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": true, "trimCl": 0.5}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": true, "trimVelocity": 230}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": true, "zeroMoments": {"yaw": ["rudder"]}}),
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false; convergence is true or false, not true with a trim)",
+            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false; convergence and shear are true or false, not true with a trim)",
             "{p}"
         );
     }
@@ -192,6 +198,8 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": false, "trimCl": 0.5}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "zeroMoments": {"cm": []}}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": true, "modes": true}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": false, "trimCl": 0.5}),
     ] {
         assert_eq!(ask(&mut s, p.clone()).unwrap(), Value::Null, "{p}");
     }

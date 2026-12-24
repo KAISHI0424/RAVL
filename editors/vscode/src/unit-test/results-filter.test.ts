@@ -521,6 +521,19 @@ test("the Delta Cp chart's state round trip", async () => {
   assert.deepStrictEqual(s.restoredChart(JSON.parse(JSON.stringify(saved))), { table: "Delta Cp: Wing", lines });
   assert.deepStrictEqual(s.stateOf(r), { schema: 1, results: r });
   assert.strictEqual(s.restoredChart(s.stateOf(r)), null);
+  // T2671: a shear curve keeps its axes and its stations; broken ones are left out.
+  const shear = {
+    label: "WING",
+    points: [[-1, 0]],
+    axes: { x: "2y/Bref", y: "shear" },
+    stations: { table: "Shear and bending: WING", column: 1 },
+  };
+  const back = (l: object) => s.restoredChart({ schema: 1, chart: { table: "T", lines: [{ ...shear, ...l }] } });
+  assert.deepStrictEqual(back({}), { table: "T", lines: [shear] });
+  assert.deepStrictEqual(back({ axes: { x: "2y/Bref" }, stations: { table: "T", column: 0 } }), {
+    table: "T",
+    lines: [{ label: "WING", points: [[-1, 0]] }],
+  });
   // Bad lines are dropped; none left, or no table, is no chart.
   const bad = [
     { label: 3, points: [] },

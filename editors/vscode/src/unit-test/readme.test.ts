@@ -29,6 +29,7 @@ test("T1825: README's Running cases section names every run command", () => {
     "trim",
     "trimToCl",
     "showModes",
+    "showShear",
     "checkConvergence",
   ];
   for (const id of run) {

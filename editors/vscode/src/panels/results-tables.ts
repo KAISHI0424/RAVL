@@ -24,6 +24,14 @@ export function trimmedAs(opts: RunOptions): string | undefined {
   return d === "solving" ? undefined : d.replace(/^trimming/, "trimmed");
 }
 
+/** T2671: a charted line that isn't a strip's Delta Cp: its name, its axes and where its dots' numbers are. */
+export interface ChartLine {
+  readonly label: string;
+  readonly axes: { readonly x: string; readonly y: string };
+  /** The table with a row per dot, and the column (from 0) of the line's number in it. */
+  readonly stations: { readonly table: string; readonly column: number };
+}
+
 /** One table: a title, column headings and rows of text cells. */
 export interface Table {
   readonly title: string;
@@ -42,9 +50,12 @@ export interface Table {
   readonly links?: readonly (string | null)[];
   /**
    * T1699: per row, the points a click on it charts ([x/c, Delta Cp] for
-   * each vortex of the Delta Cp tables' strips, when the run gives x/c).
+   * each vortex of the Delta Cp tables' strips, when the run gives x/c;
+   * T2671: [2y/Bref, load] of a shear curve's stations), or null for none.
    */
-  readonly points?: readonly (readonly (readonly [number, number])[])[];
+  readonly points?: readonly (readonly (readonly [number, number])[] | null)[];
+  /** T2671: per row, what its chart's line is when it isn't a strip's Delta Cp against x/c. */
+  readonly charts?: readonly ChartLine[];
   /** T1726: a click on a column heading sorts the rows by that column's numbers (the All cases table). */
   readonly sortable?: boolean;
   /** T1733: the heading has a Columns... button (the All cases table's quantities). */
@@ -430,6 +441,80 @@ function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): T
         caption:
           "Richardson's estimate, first order: what an endlessly fine mesh would give (volar solve --convergence)",
       };
+}
+
+/** T2671: the title of the table of AVL's VM curves (`volar shear --torsion`). */
+export const SHEAR_TABLE = "Shear and bending";
+
+/** T2671: the title of surface `name`'s stations under it. */
+export function shearTableTitle(name: string): string {
+  return `${SHEAR_TABLE}: ${name}`;
+}
+
+/** T2671: the curves of `volar shear --torsion --json`: the station's key, its name and what it is, as AVL's VM listing heads it. */
+const SHEAR_CURVES = [
+  ["shear", "shear", "Vz/(q Sref)"],
+  ["moment", "bending", "Mx/(q Bref Sref)"],
+  ["torsion", "torsion", "T/(q Bref Sref)"],
+] as const;
+
+/**
+ * T2671: the answer of `volar shear --torsion --json` as tables: a row per
+ * surface and curve with the curve's largest value (by size) and its place,
+ * which a click charts, then each surface's stations, folded. The curves
+ * run along y, so a surface without a span along it (a vertical tail) has
+ * no chart, and the caption says why.
+ */
+function shearTables(answer: unknown, num: (v: unknown, d: number) => string): Table[] {
+  const run = obj((obj(answer).cases as unknown[] | undefined)?.[0]);
+  const surfaces = (Array.isArray(run.surfaces) ? (run.surfaces as Json[]) : []).filter(
+    (f) => Array.isArray(f.stations) && f.stations.length > 0,
+  );
+  if (surfaces.length === 0) {
+    return [];
+  }
+  const flat: string[] = [];
+  const curves = surfaces.flatMap((f) => {
+    const name = String(f.name);
+    const stations = f.stations as Json[];
+    const spans = stations.some((s) => s.y !== stations[0].y);
+    if (!spans) {
+      flat.push(name);
+    }
+    return SHEAR_CURVES.map(([key, curve, unit], k) => {
+      const largest = stations.reduce((a, s) => (Math.abs(Number(s[key])) > Math.abs(Number(a[key])) ? s : a));
+      const points = stations.map((s): [number, number] => [Number(s.y), Number(s[key])]);
+      return {
+        row: [`${name}: ${curve}`, num(largest[key], 7), num(largest.y, 4)],
+        // A number that isn't finite arrives as text: no chart of half a curve.
+        points: spans && points.every((p) => p.every(Number.isFinite)) ? points : null,
+        chart: {
+          label: name,
+          axes: { x: "2y/Bref", y: `${curve} ${unit}` },
+          stations: { table: shearTableTitle(name), column: k + 1 },
+        },
+      };
+    });
+  });
+  return [
+    {
+      title: SHEAR_TABLE,
+      columns: ["curve", "largest", "at 2y/Bref"],
+      rows: curves.map((c) => c.row),
+      points: curves.map((c) => c.points),
+      charts: curves.map((c) => c.chart),
+      caption: [
+        `What each surface carries of the loads outboard of a station, as AVL's VM: ${SHEAR_CURVES.map(([, curve, unit]) => `${curve} ${unit}`).join(", ")} about the quarter chord. Click a row to chart it.`,
+        ...(flat.length === 0 ? [] : [`No chart without a span along y: ${flat.join(", ")}`]),
+      ].join("\n"),
+    },
+    ...surfaces.map((f) => ({
+      title: shearTableTitle(String(f.name)),
+      columns: ["2y/Bref", ...SHEAR_CURVES.map(([, curve, unit]) => `${curve} ${unit}`)],
+      rows: (f.stations as Json[]).map((s) => [num(s.y, 4), ...SHEAR_CURVES.map(([key]) => num(s[key], 7))]),
+      folded: true,
+    })),
+  ];
 }
 
 /** `volar modes --json` mode names as `volar modes --table` prints them. */
@@ -867,6 +952,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       }
     });
   }
+  // T2671: AVL's shear, bending and torsion curves.
+  tables.push(...shearTables(a.shear, num));
   // T1626: each surface's strips as AVL's FS listing shows them (4 decimals,
   // 3 for the centre of pressure).
   const surfaces = Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [];
@@ -1190,12 +1277,14 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
       const diffs = pick(t.diffs, o);
       const links = pick(t.links, o);
       const points = pick(t.points, o);
+      const charts = pick(t.charts, o);
       return {
         ...t,
         rows: o.map((i) => t.rows[i]),
         ...(diffs === undefined ? {} : { diffs }),
         ...(links === undefined ? {} : { links }),
         ...(points === undefined ? {} : { points }),
+        ...(charts === undefined ? {} : { charts }),
       };
     }),
   };

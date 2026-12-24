@@ -1,9 +1,18 @@
 // T1699: a small line chart of one strip's chordwise Delta Cp for the
 // results panel: x/c across (the leading edge at the left), Delta Cp up
-// (AVL's sign: positive where the strip lifts), the zero line drawn. Free of
-// the DOM, so the unit tests check its numbers.
+// (AVL's sign: positive where the strip lifts), the zero line drawn. T2671:
+// a line may name other `axes` ({x, y}: a shear curve along the span). Free
+// of the DOM, so the unit tests check its numbers.
 
 import { pictureFile } from "./plot-frame.js";
+
+/** T2671: the axes of a line that names none. */
+const DELTA_CP = { x: "x/c", y: "Delta Cp" };
+
+/** T2671: the axes the chart's `lines` share (addedLine keeps them the same). */
+export function chartAxes(lines) {
+  return (Array.isArray(lines) ? lines.at(-1)?.axes : undefined) ?? DELTA_CP;
+}
 
 /** The chart's size in pixels and the margin around the plot. */
 export const CHART = { width: 360, height: 160, pad: 30 };
@@ -33,9 +42,10 @@ export function chartRange(points) {
 
 /** Point `[x, y]` in the chart's pixels for range `r`, to 2 decimals (T1708: `flip`, y down). */
 function pixel([x, y], r, size, flip = false) {
-  const w = size.width - 2 * size.pad;
+  const left = size.left ?? size.pad;
+  const w = size.width - left - size.pad;
   const h = size.height - 2 * size.pad;
-  const px = size.pad + ((x - r.xmin) / (r.xmax - r.xmin)) * w;
+  const px = left + ((x - r.xmin) / (r.xmax - r.xmin)) * w;
   const up = ((y - r.ymin) / (r.ymax - r.ymin)) * h;
   const py = flip ? size.pad + up : size.height - size.pad - up;
   return [Number(px.toFixed(2)), Number(py.toFixed(2))];
@@ -55,10 +65,13 @@ export const MAX_LINES = 4;
 
 /**
  * T1700: the chart's lines after a click on `line` ({label, points}): the
- * same label moves to the end, the oldest goes past `MAX_LINES`.
+ * same label moves to the end, the oldest goes past `MAX_LINES`. T2671:
+ * lines of other axes go, as they can't share the plot.
  */
 export function addedLine(lines, line) {
-  const kept = lines.filter((l) => l.label !== line.label);
+  const { x, y } = chartAxes([line]);
+  const same = (l) => chartAxes([l]).x === x && chartAxes([l]).y === y;
+  const kept = lines.filter((l) => l.label !== line.label && same(l));
   return [...kept, line].slice(-MAX_LINES);
 }
 
@@ -79,18 +92,22 @@ export function pathOn(points, r, size = CHART, flip = false) {
 }
 
 /** T1703: a dot's hover text: "Wing strip 3: x/c 0.199, Delta Cp 1.5375" (no label: from "x/c"). */
-export function dotTitle(label, [x, y]) {
-  const text = `x/c ${x.toFixed(3)}, Delta Cp ${Number(y.toPrecision(5))}`;
+export function dotTitle(label, [x, y], axes = DELTA_CP) {
+  const text = `${axes.x} ${x.toFixed(3)}, ${axes.y} ${Number(y.toPrecision(5))}`;
   return label === "" || label === undefined ? text : `${label}: ${text}`;
 }
 
 /**
  * T1704: the table row a dot of line `k` of `lines` came from, `{table,
  * row}` (the Delta Cp table's title and the strip's row), or null when the
- * line has none.
+ * line has none. T2671: a line whose dots have a row each (its `stations`)
+ * gives dot `dot`'s, with the number's `column`.
  */
-export function dotTarget(lines, k) {
+export function dotTarget(lines, k, dot = 0) {
   const l = Array.isArray(lines) ? lines[k] : undefined;
+  if (l?.stations !== undefined) {
+    return dot >= 0 && dot < l.points.length ? { ...l.stations, row: dot } : null;
+  }
   return typeof l?.table === "string" && Number.isInteger(l.row) && l.row >= 0 ? { table: l.table, row: l.row } : null;
 }
 
@@ -128,8 +145,11 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
     return "";
   }
   const { width, height, pad } = size;
-  const [, zero] = pixel([0, 0], r, size, flip);
   const label = (v) => String(Number(v.toPrecision(3)));
+  // T2671: room at the left for the longest end of the axis up (6 px a character).
+  const left = Math.max(pad, 6 + 6 * Math.max(label(r.ymin).length, label(r.ymax).length));
+  size = { ...size, left };
+  const [, zero] = pixel([0, 0], r, size, flip);
   const t = escape(title);
   const drawn = lines
     .map((l, k) => {
@@ -140,7 +160,7 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
       const dots = points
         .map((p) => {
           const [x, y] = pixel(p, r, size, flip);
-          return `<circle cx="${x}" cy="${y}" r="2"><title>${escape(dotTitle(l.label, p))}</title></circle>`;
+          return `<circle cx="${x}" cy="${y}" r="2"><title>${escape(dotTitle(l.label, p, l.axes))}</title></circle>`;
         })
         .join("");
       return `<g class="line-${k}"><path class="line" d="${pathOn(points, r, size, flip)}"/><g class="dots">${dots}</g></g>`;
@@ -158,32 +178,35 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
   return (
     `<svg class="chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${t}">` +
     `<title>${t}</title>` +
-    `<rect class="frame" x="${pad}" y="${pad}" width="${width - 2 * pad}" height="${height - 2 * pad}"/>` +
-    `<line class="zero" x1="${pad}" y1="${zero}" x2="${width - pad}" y2="${zero}"/>` +
+    `<rect class="frame" x="${left}" y="${pad}" width="${width - left - pad}" height="${height - 2 * pad}"/>` +
+    `<line class="zero" x1="${left}" y1="${zero}" x2="${width - pad}" y2="${zero}"/>` +
     drawn +
     legend +
-    `<text x="${pad}" y="${height - pad + 14}">${label(r.xmin)}</text>` +
+    `<text x="${left}" y="${height - pad + 14}">${label(r.xmin)}</text>` +
     `<text x="${width - pad}" y="${height - pad + 14}" text-anchor="end">${label(r.xmax)}</text>` +
-    `<text x="${width / 2}" y="${height - 4}" text-anchor="middle">x/c</text>` +
+    `<text x="${(left + width - pad) / 2}" y="${height - 4}" text-anchor="middle">${escape(chartAxes(lines).x)}</text>` +
     // T1708: flipped, the lowest Delta Cp is at the top.
-    `<text x="${pad - 4}" y="${pad + 4}" text-anchor="end">${label(flip ? r.ymin : r.ymax)}</text>` +
-    `<text x="${pad - 4}" y="${height - pad}" text-anchor="end">${label(flip ? r.ymax : r.ymin)}</text>` +
-    `<text x="${pad}" y="${pad - 8}">${t}</text>` +
+    `<text x="${left - 4}" y="${pad + 4}" text-anchor="end">${label(flip ? r.ymin : r.ymax)}</text>` +
+    `<text x="${left - 4}" y="${height - pad}" text-anchor="end">${label(flip ? r.ymax : r.ymin)}</text>` +
+    `<text x="${left}" y="${pad - 8}">${t}</text>` +
     `</svg>`
   );
 }
 
 /**
  * T1701: the charted `lines` as tab-separated text for a spreadsheet: a
- * pair of columns per strip ("x/c" and its label), a row per vortex (blank
- * where a strip has fewer), full precision, lines ending in "\n".
+ * pair of columns per strip ("x/c" and its label; T2671: with what it is
+ * when it isn't Delta Cp), a row per vortex (blank where a strip has
+ * fewer), full precision, lines ending in "\n".
  */
 export function chartText(lines) {
   const points = lines.map((l) =>
     (Array.isArray(l.points) ? l.points : []).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])),
   );
   const n = Math.max(0, ...points.map((p) => p.length));
-  const head = lines.flatMap((l) => ["x/c", String(l.label)]).join("\t");
+  const head = lines
+    .flatMap((l) => [chartAxes([l]).x, l.axes === undefined ? String(l.label) : `${l.label}: ${l.axes.y}`])
+    .join("\t");
   const rows = Array.from({ length: n }, (_, i) =>
     points.flatMap((p) => (i < p.length ? [String(p[i][0]), String(p[i][1])] : ["", ""])).join("\t"),
   );
@@ -196,7 +219,8 @@ export function chartText(lines) {
  * Delta Cp when flipped (T1708), so a flipped chart can't be misread.
  */
 export function chartTitle(lines, flip = false) {
-  const what = `Delta Cp${flip ? " (negative up)" : ""} against x/c`;
+  const { x, y } = chartAxes(lines);
+  const what = `${y}${flip ? " (negative up)" : ""} against ${x}`;
   return Array.isArray(lines) && lines.length === 1 ? `${lines[0].label}: ${what}` : what;
 }
 

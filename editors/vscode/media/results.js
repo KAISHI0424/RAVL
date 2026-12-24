@@ -36,7 +36,7 @@ import {
   stateOf,
   notedLines,
 } from "./results-state.js";
-import { addedLine, chartFile, chartText, chartTitle, dotColumn, dotTarget, linesSvg } from "./chart.js";
+import { addedLine, chartAxes, chartFile, chartText, chartTitle, dotColumn, dotTarget, linesSvg } from "./chart.js";
 import { pngOf, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
@@ -278,7 +278,7 @@ function draw(r) {
       tr.addEventListener("click", (e) => {
         if (e.target.closest("a, button") === null) {
           pickRow(tr, t.title, i);
-          // T1699: a Delta Cp row charts its strip under the table.
+          // T1699: a Delta Cp row charts its strip under the table, T2671: a shear row its curve.
           if (Array.isArray(t.points?.[i])) {
             showChart(table, t, i);
           }
@@ -745,6 +745,8 @@ function showChart(table, t, row) {
     // T1704: where a click on its dots goes.
     table: t.title,
     row,
+    // T2671: a shear curve's own name, axes and stations.
+    ...t.charts?.[row],
   });
   renderChart(table, t.columns.length);
   chartTable = t.title;
@@ -769,8 +771,10 @@ function renderChart(table, columns) {
     td.colSpan = columns;
     // T1704: a click on a dot opens its strip's row and picks the strip, as a row click does.
     td.addEventListener("click", (e) => {
-      const g = e.target.closest?.("circle")?.closest("g[class^='line-']");
-      const to = g ? dotTarget(chartLines, Number(g.getAttribute("class").slice(5))) : null;
+      const circle = e.target.closest?.("circle");
+      const g = circle?.closest("g[class^='line-']");
+      const dot = g ? [...g.querySelectorAll("circle")].indexOf(circle) : -1;
+      const to = g ? dotTarget(chartLines, Number(g.getAttribute("class").slice(5)), dot) : null;
       if (to !== null) {
         scrollTo(to.table, to.row);
         vscode.postMessage({ type: "row", title: to.table, row: to.row });
@@ -784,11 +788,12 @@ function renderChart(table, columns) {
   }
   hoverDot(null);
   const title = chartTitle(chartLines, chartFlip);
+  const { x, y } = chartAxes(chartLines);
   tr.firstChild.innerHTML = linesSvg(chartLines, title, undefined, chartFlip);
   // T1701: the charted numbers to the clipboard.
   const copy = el("button", "Copy data");
   copy.className = "chart-copy";
-  copy.title = "Copy the charted x/c and Delta Cp as tab-separated columns";
+  copy.title = `Copy the charted ${x} and ${y} as tab-separated columns`;
   const lines = chartLines;
   copy.addEventListener("click", () =>
     vscode.postMessage({
@@ -801,7 +806,7 @@ function renderChart(table, columns) {
   // T1708: the Delta Cp axis negative up (as pressure plots are read), or back.
   const flip = el("button", "Flip");
   flip.className = "chart-flip";
-  flip.title = "Draw Delta Cp negative up, or positive up again";
+  flip.title = `Draw ${y} negative up, or positive up again`;
   flip.setAttribute("aria-pressed", String(chartFlip));
   flip.addEventListener("click", () => {
     chartFlip = !chartFlip;
@@ -812,13 +817,14 @@ function renderChart(table, columns) {
   // T1736, T2883: the chart as an SVG or PNG file, in the panel's colours.
   const save = el("button", "Save chart");
   save.className = "chart-save";
-  save.title = "Save the chart as an SVG or PNG file (NAME-case-N.delta-cp.svg)";
+  const kind = y === "Delta Cp" ? "delta-cp" : y.split(" ")[0];
+  save.title = `Save the chart as an SVG or PNG file (NAME-case-N.${kind}.svg)`;
   // T2872: with the run's heading, as the plot panels' files have.
   const svg = () =>
     chartFile(lines, document.getElementById("heading").textContent, title, themeColours(), undefined, chartFlip);
   save.addEventListener("click", async () => {
     const text = svg();
-    vscode.postMessage({ type: "save-chart", svg: text, png: await pngOf(text) });
+    vscode.postMessage({ type: "save-chart", kind, svg: text, png: await pngOf(text) });
   });
   // T2740: the same text on the clipboard.
   const copySvg = el("button", "Copy SVG");
@@ -917,7 +923,8 @@ let hoveredDot = null;
 function hoverDot(circle) {
   const g = circle?.closest("g[class^='line-']");
   const line = g ? Number(g.getAttribute("class").slice(5)) : -1;
-  const to = dotTarget(chartLines, line);
+  const dot = g ? [...g.querySelectorAll("circle")].indexOf(circle) : -1;
+  const to = dotTarget(chartLines, line, dot);
   let cell = null;
   if (to !== null) {
     const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === to.table);
@@ -925,7 +932,7 @@ function hoverDot(circle) {
     const cells = [...(tr?.children ?? [])];
     // A cell's own text, without a comparison's difference after it.
     const texts = cells.map((td) => td.firstChild?.textContent ?? "");
-    const column = dotColumn(texts, [...g.querySelectorAll("circle")].indexOf(circle));
+    const column = to.column ?? dotColumn(texts, dot);
     if (column >= 0) {
       cell = { title: to.table, row: to.row, column, td: cells[column] };
     }

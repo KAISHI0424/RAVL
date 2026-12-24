@@ -90,6 +90,11 @@ export function restoredChart(state) {
       points: l.points,
       // T1704: the row the line came from, when it says.
       ...(typeof l.table === "string" && Number.isInteger(l.row) && l.row >= 0 ? { table: l.table, row: l.row } : {}),
+      // T2671: a shear curve's axes, and the table with its dots' numbers.
+      ...(typeof l.axes?.x === "string" && typeof l.axes.y === "string" ? { axes: { x: l.axes.x, y: l.axes.y } } : {}),
+      ...(typeof l.stations?.table === "string" && Number.isInteger(l.stations.column) && l.stations.column > 0
+        ? { stations: { table: l.stations.table, column: l.stations.column } }
+        : {}),
     }));
   // T1708: the Delta Cp axis drawn negative up.
   return lines.length === 0 ? null : { table: c.table, lines, ...(c.flip === true ? { flip: true } : {}) };

@@ -512,6 +512,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Show Modes** | yes | yes |  | yes |
 | **VOLAR: Show Trefftz Plane** | yes | yes |  | yes |
 | **VOLAR: Show Root Locus** | yes | yes |  | yes |
+| **VOLAR: Show Shear and Bending** | yes |  |  | yes |
 | **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
 | **VOLAR: Run All Cases** | yes |  |  | yes |
 | **VOLAR: Run Failed Cases** | yes |  |  | yes |
@@ -628,6 +629,12 @@ The line under each field while it has no note (T1981):
   same name.
   **VOLAR: Trim** and **VOLAR: Trim to This CL...** trim the case first;
   **VOLAR: Show Modes** adds its eigenvalues and mode shapes.
+- **VOLAR: Show Shear and Bending** adds AVL's `VM` curves: the shear force, the
+  bending moment and the torsional moment along each surface (`volar shear
+  --torsion`). The Shear and bending table has each curve's largest value and
+  where it is, a click on a row charts the curve (up to four of the same kind
+  together, to compare surfaces), and a click on a dot of the chart opens that
+  station's numbers.
 - **VOLAR: Check Mesh Convergence** solves the case again with twice the
   vortices along the chord and the span and adds a Mesh convergence table: how
   far CL and CDind are from an endlessly fine mesh, as `volar solve

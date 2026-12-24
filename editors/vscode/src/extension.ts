@@ -554,6 +554,7 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
     if (last !== undefined && panel.isOpen) {
       void runner.run(vscode.Uri.parse(last.uri), last.case, {
         modes: last.modes,
+        shear: last.shear,
         trimCl: last.trimCl,
         trimVelocity: last.trimVelocity,
         zeroMoments: last.zeroMoments,

@@ -28,6 +28,8 @@ import {
   MODE_REQUIREMENTS,
   CONVERGENCE_TABLE,
   MODES_TABLE,
+  SHEAR_TABLE,
+  shearTableTitle,
   STRIPS_TABLE,
   cellDifference,
   csvCell,
@@ -1705,4 +1707,94 @@ test("the heading of a case without a title of its own", () => {
   // In the copied report too.
   const r = resultTables(untitled("-unnamed-"), 2, "avl", "beta 5");
   assert.match(resultsMarkdown(r), /^#+ Plane Vanilla, run case 2: beta 5\n/);
+});
+
+// T2671: AVL's VM curves (`volar shear --torsion --json`), bd's.
+test("the shear, bending and torsion tables", () => {
+  const answer = { ...load("bd"), ...(load("bd-shear") as unknown as object) } as RunAnswer;
+  type Station = { y: number; shear: number; moment: number; torsion: number };
+  type Curves = { cases: { surfaces: { name: string; stations: Station[] }[] }[] };
+  const surfaces = (answer.shear as Curves).cases[0].surfaces;
+  assert.strictEqual(surfaces.length, 5);
+  const { tables } = resultTables(answer, 1);
+  const i = tables.findIndex((t) => t.title === SHEAR_TABLE);
+  const t = tables[i];
+  assert.deepStrictEqual(t.columns, ["curve", "largest", "at 2y/Bref"]);
+  assert.deepStrictEqual(t.rows.slice(0, 6), [
+    ["WING: shear", "0.3552928", "0.0000"],
+    ["WING: bending", "0.0765073", "0.0000"],
+    ["WING: torsion", "-0.0020955", "0.0000"],
+    ["WING (YDUP): shear", "0.3552928", "0.0000"],
+    ["WING (YDUP): bending", "-0.0765073", "0.0000"],
+    ["WING (YDUP): torsion", "-0.0020955", "0.0000"],
+  ]);
+  assert.strictEqual(t.rows.length, 15);
+  // A click anywhere on a row charts it: no link in the way.
+  assert.strictEqual(t.links, undefined);
+  // The rows' names are unique, so a comparison with another case finds them.
+  assert.strictEqual(new Set(t.rows.map((r) => r[0])).size, 15);
+  // Every curve: its points in full precision, its largest value the largest of them, its stations a table.
+  surfaces.forEach((f, s) => {
+    const stations = tables[i + 1 + s];
+    assert.strictEqual(stations.title, shearTableTitle(f.name));
+    assert.strictEqual(stations.folded, true);
+    assert.deepStrictEqual(stations.columns, [
+      "2y/Bref",
+      "shear Vz/(q Sref)",
+      "bending Mx/(q Bref Sref)",
+      "torsion T/(q Bref Sref)",
+    ]);
+    assert.deepStrictEqual(
+      stations.rows,
+      f.stations.map((p) => [avlNumber(p.y, 4), ...[p.shear, p.moment, p.torsion].map((v) => avlNumber(v, 7))]),
+    );
+    (["shear", "moment", "torsion"] as const).forEach((key, k) => {
+      const row = 3 * s + k;
+      const label = stations.columns[k + 1];
+      const size = Math.max(...f.stations.map((p) => Math.abs(p[key])));
+      const at = f.stations.find((p) => Math.abs(p[key]) === size);
+      assert.deepStrictEqual(t.rows[row], [
+        `${f.name}: ${label.split(" ")[0]}`,
+        avlNumber(at?.[key], 7),
+        avlNumber(at?.y, 4),
+      ]);
+      // The vertical tail has no span along y to chart over.
+      const flat = f.name === "Vertical tail";
+      assert.deepStrictEqual(t.points?.[row], flat ? null : f.stations.map((p) => [p.y, p[key]]));
+      assert.deepStrictEqual(t.charts?.[row], {
+        label: f.name,
+        axes: { x: "2y/Bref", y: label },
+        stations: { table: stations.title, column: k + 1 },
+      });
+    });
+  });
+  assert.ok(t.caption?.endsWith("\nNo chart without a span along y: Vertical tail"), t.caption);
+  // The Strips tables follow, and a run without the curves has none of this.
+  assert.strictEqual(tables.length, resultTables(load("bd"), 1).tables.length + 6);
+  assert.ok(!resultTables(load("bd"), 1).tables.some((x) => x.title.startsWith(SHEAR_TABLE)));
+  // Six significant digits, when the setting asks for them.
+  const s6 = resultTables(answer, 1, "significant").tables[i];
+  assert.deepStrictEqual(s6.rows[8], ["Horizontal tail: torsion", "-8.25109e-7", "0.00000"]);
+});
+
+// T2671: answers with something missing or not finite.
+test("odd shear answers", () => {
+  const tablesOf = (shear: unknown) => resultTables({ ...load("bd"), shear } as RunAnswer, 1).tables;
+  const plain = tablesOf(undefined).length;
+  const surface = (stations: unknown) => ({ cases: [{ surfaces: [{ name: "W", stations }] }] });
+  for (const none of [null, {}, { cases: [] }, { cases: [{}] }, surface([]), surface("no")]) {
+    assert.strictEqual(tablesOf(none).length, plain, JSON.stringify(none));
+  }
+  const at = (y: number, shear: unknown) => ({ y, shear, moment: 0, torsion: 0 });
+  const t = tablesOf(surface([at(0, "NaN"), at(-0.5, -2), at(-1, 1)])).find((x) => x.title === SHEAR_TABLE);
+  // One station that isn't finite: no chart of that curve, the others stay.
+  assert.strictEqual(t?.points?.[0], null);
+  assert.deepStrictEqual(t.points[1], [
+    [0, 0],
+    [-0.5, 0],
+    [-1, 0],
+  ]);
+  const whole = tablesOf(surface([at(0, 1), at(-0.5, -2), at(-1, 1)])).find((x) => x.title === SHEAR_TABLE);
+  assert.deepStrictEqual(whole?.rows[0], ["W: shear", "-2.0000000", "-0.5000"]);
+  assert.ok(!whole.caption?.includes("No chart"));
 });

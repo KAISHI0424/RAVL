@@ -125,6 +125,10 @@ pub struct RunOptions {
     /// the vortex counts: its estimate of CL's and CDind's mesh error. Of
     /// the run case itself, so not with a trim.
     pub convergence: bool,
+    /// T2671: also `volar shear --torsion --json`, the shear force and the
+    /// bending and torsional moments along each surface (AVL's VM listing).
+    /// Of the run case itself, so not with a trim.
+    pub shear: bool,
     /// T1639: the text of the companion `.run` file's open editor. When it
     /// differs from the file on disk, every command reads it from a
     /// temporary copy beside the files (`--run`, removed after the run) and
@@ -239,9 +243,12 @@ pub fn run_case_opts(
     if opts.conditions {
         modes_args.push("--conditions".to_string());
     }
+    let mut shear_args = run_args.clone();
+    shear_args.push("--torsion".to_string());
     for (asked, command, key, extra) in [
         (opts.derivatives, "derivs", "derivatives", &at_state[..]),
         (opts.modes, "modes", "modes", &modes_args[..]),
+        (opts.shear, "shear", "shear", &shear_args[..]),
     ] {
         if !asked {
             continue;

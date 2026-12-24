@@ -10,7 +10,7 @@ import * as vscode from "vscode";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { VolarApi } from "../extension";
-import { CONVERGENCE_TABLE, MODES_TABLE, resultTables } from "../panels/results-tables";
+import { CONVERGENCE_TABLE, MODES_TABLE, SHEAR_TABLE, resultTables } from "../panels/results-tables";
 import { solved } from "./bundled";
 
 suite("commands", () => {
@@ -64,6 +64,22 @@ suite("commands", () => {
         table?.rows.map((r) => r[0]),
         ["CLtot", "CDind"],
       );
+    }
+    // T2671: Show Shear and Bending, the same way.
+    const sheared: RunEvent[] = [];
+    const shearSub = a.runner?.onDidRun((e) => sheared.push(e));
+    const shear = (await vscode.commands.executeCommand(COMMANDS.showShear, vanilla, 1)) as RunAnswer | null;
+    shearSub?.dispose();
+    assert.ok(shear !== null && shear !== undefined && shear.schema === 1, JSON.stringify(shear));
+    assert.deepStrictEqual(sheared, [
+      { uri: vanilla.toString(), case: 1, apart: "beta 0", answer: shear, shear: true },
+    ]);
+    if (solved(shear)) {
+      assert.strictEqual(shear.error, null);
+      assert.deepStrictEqual(shear.result, modes.result);
+      const table = resultTables(shear, 1).tables.find((t) => t.title === SHEAR_TABLE);
+      assert.strictEqual(table?.rows.length, 15);
+      assert.strictEqual(table.rows[0][0], "Wing: shear");
     }
     // T1630: Trim with a CL target (given, so no input box) answers as
     // volar/run does and fires one run that remembers the target.

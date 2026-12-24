@@ -6,6 +6,7 @@ export const COMMANDS = {
   trim: "volar.trim",
   trimToCl: "volar.trimToCl",
   showModes: "volar.showModes",
+  showShear: "volar.showShear",
   checkConvergence: "volar.checkConvergence",
   runAllCases: "volar.runAllCases",
   runFailedCases: "volar.runFailedCases",

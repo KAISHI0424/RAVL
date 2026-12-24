@@ -703,6 +703,46 @@ suite("results panel", () => {
     charted = next("chart");
     results.key("Escape");
     assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [] });
+    // T2671: the shear curves (bd-shear.json): a row charts its curve, only
+    // with curves of its kind, and a dot is a row of the stations' table.
+    const shearAnswer = {
+      ...answer,
+      ...JSON.parse(fs.readFileSync(fixture.replace("vanilla-strip-table.json", "bd-shear.json"), "utf8")),
+    } as RunEvent["answer"];
+    const shearDrawn = next("drawn");
+    results.show({ uri, case: 9, answer: shearAnswer, shear: true });
+    // The curves' table and 5 of stations, folded.
+    const sd = await shearDrawn;
+    assert.deepStrictEqual([sd.tables, sd.folded], [15, 10]);
+    const curve = async (row: number) => {
+      const c = next("chart");
+      results.clickRow("Shear and bending", row);
+      const { title, points, lines } = await c;
+      return [title, points, ...lines];
+    };
+    assert.deepStrictEqual(await curve(0), ["Shear and bending", 32, "WING"]);
+    assert.deepStrictEqual(await curve(3), ["Shear and bending", 32, "WING", "WING (YDUP)"]);
+    assert.deepStrictEqual(await curve(4), ["Shear and bending", 32, "WING (YDUP)"]);
+    const station = next("dot");
+    results.hoverDot(0, 5);
+    assert.deepStrictEqual(await station, {
+      type: "dot",
+      at: { title: "Shear and bending: WING (YDUP)", row: 5, column: 2 },
+    });
+    const stationAt = next("scrolled");
+    results.clickDot(0, 5);
+    assert.deepStrictEqual(await stationAt, {
+      type: "scrolled",
+      title: "Shear and bending: WING (YDUP)",
+      found: true,
+      unfolded: true,
+      row: 5,
+    });
+    const copiedCurve = next("chart-copied");
+    results.press("chart-copy");
+    assert.deepStrictEqual(await copiedCurve, { type: "chart-copied", lines: 1, rows: 32 });
+    const heads = (await vscode.env.clipboard.readText()).split("\n")[0];
+    assert.strictEqual(heads, "2y/Bref\tWING (YDUP): bending Mx/(q Bref Sref)");
     const again = next("drawn");
     results.show({ uri, case: 7, answer });
     assert.strictEqual((await again).tables, 9);

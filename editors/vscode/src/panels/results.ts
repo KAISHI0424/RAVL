@@ -48,6 +48,14 @@ async function fileText(uri: vscode.Uri): Promise<string | undefined> {
   }
 }
 
+/** T2671: what the chart shows, in its file's name. */
+const CHART_KINDS = ["delta-cp", "shear", "bending", "torsion"] as const;
+type ChartKind = (typeof CHART_KINDS)[number];
+
+function chartKind(kind: unknown): ChartKind {
+  return CHART_KINDS.find((k) => k === kind) ?? "delta-cp";
+}
+
 /** What the webview reports back (tests wait on it). */
 export type ResultsReport =
   /** T2874: the row outlined for the strip under the Trefftz plot's mouse (null: none). */
@@ -396,6 +404,7 @@ export class ResultsPanel implements vscode.Disposable {
         orders?: Record<string, unknown> | null;
         flip?: boolean;
         svg?: string;
+        kind?: string;
         down?: number;
         further?: number;
         lastTitle?: string | null;
@@ -527,7 +536,7 @@ export class ResultsPanel implements vscode.Disposable {
         } else if (m.type === "save-chart") {
           const target = this.chartTarget;
           this.chartTarget = undefined;
-          void this.writeChart(plotOf(m), target).then((uri) =>
+          void this.writeChart(plotOf(m), chartKind(m.kind), target).then((uri) =>
             this.reports.fire({ type: "exported", path: uri?.fsPath }),
           );
         } else if (m.type === "difference-mode") {
@@ -953,18 +962,22 @@ export class ResultsPanel implements vscode.Disposable {
   }
 
   /**
-   * T1736: write the Delta Cp chart to `target`, or to a file the
-   * user picks (offered beside the .avl file as NAME-case-N.delta-cp.svg);
-   * the file written, if any.
+   * T1736: write the chart to `target`, or to a file the user picks
+   * (offered beside the .avl file as NAME-case-N.delta-cp.svg, T2671: or
+   * .shear.svg, .bending.svg, .torsion.svg); the file written, if any.
    */
-  private async writeChart(plot: PlotFile, target: vscode.Uri | undefined): Promise<vscode.Uri | undefined> {
+  private async writeChart(
+    plot: PlotFile,
+    kind: ChartKind,
+    target: vscode.Uri | undefined,
+  ): Promise<vscode.Uri | undefined> {
     const last = this.last;
     if (last === undefined) {
       return undefined;
     }
     const avl = vscode.Uri.parse(last.uri);
-    const offered = vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, "delta-cp.svg"));
-    return writePlot(plot, target, offered, "Save the Delta Cp chart");
+    const offered = vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, `${kind}.svg`));
+    return writePlot(plot, target, offered, `Save the ${kind === "delta-cp" ? "Delta Cp" : kind} chart`);
   }
 
   /** T1729: the results shown, each sorted table in the order the panel shows it. */

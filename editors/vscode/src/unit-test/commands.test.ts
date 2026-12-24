@@ -54,6 +54,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.showTrefftz", title: "VOLAR: Show Trefftz Plane", icon: "$(graph-line)" },
     // T2845: AVL's root map of every run case.
     { command: "volar.showRootLocus", title: "VOLAR: Show Root Locus", icon: "$(graph-scatter)" },
+    // T2671: volar shear --torsion.
+    { command: "volar.showShear", title: "VOLAR: Show Shear and Bending", icon: "$(graph)" },
     // T2827: volar solve --convergence.
     { command: "volar.checkConvergence", title: "VOLAR: Check Mesh Convergence", icon: "$(symbol-numeric)" },
     { command: "volar.runAllCases", title: "VOLAR: Run All Cases", icon: "$(run-all)" },
@@ -77,6 +79,7 @@ test("the commands, their titles and codicons, exact", () => {
     "volar.trim",
     "volar.trimToCl",
     "volar.showModes",
+    "volar.showShear",
     "volar.checkConvergence",
     "volar.runAllCases",
     "volar.runFailedCases",
@@ -118,7 +121,8 @@ test("menus and when clauses, exact", () => {
     { command: "volar.trimToCl", when: runCase, group: "1_run@3" },
     { command: "volar.showModes", when: runCase, group: "1_run@4" },
     { command: "volar.showTrefftz", when: runCase, group: "1_run@5" },
-    { command: "volar.checkConvergence", when: runCase, group: "1_run@6" },
+    { command: "volar.showShear", when: runCase, group: "1_run@6" },
+    { command: "volar.checkConvergence", when: runCase, group: "1_run@7" },
     // T1721: the Run cases node runs them all.
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "inline" },
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "1_run@1" },
@@ -165,6 +169,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.showModes", when: run },
     { command: "volar.showTrefftz", when: `${run} || activeWebviewPanelId == volar.results` },
     { command: "volar.showRootLocus", when: `${run} || activeWebviewPanelId == volar.results` },
+    { command: "volar.showShear", when: run },
     { command: "volar.checkConvergence", when: run },
     { command: "volar.runAllCases", when: run },
     { command: "volar.runFailedCases", when: run },

@@ -4,7 +4,7 @@
 // that picks the strip.
 
 import { nearest } from "./plot-frame.js";
-import { follow, markPoints, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
+import { follow, markPoints, pngOf, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
 import { CURVES, headingNumbers, trefftzData, trefftzLimits, typedAxis } from "./trefftz.js";
 import { VIEWS, stripLines, trefftzFile, trefftzSvg } from "./trefftz-view.js";
 
@@ -43,7 +43,7 @@ button("options", "numbers", "Surface numbers", "Show or hide each curve's surfa
   numbers = !numbers;
   draw();
 });
-button("options", "svg", "Save SVG", "Save the plot with its numbers as an SVG file", () => {
+button("options", "svg", "Save plot", "Save the plot with its numbers as an SVG or PNG file", async () => {
   const svg = trefftzFile(
     data,
     view,
@@ -55,7 +55,7 @@ button("options", "svg", "Save SVG", "Save the plot with its numbers as an SVG f
     headingNumbers(message.run),
     themeColours(),
   );
-  vscode.postMessage({ type: "save", svg, view });
+  vscode.postMessage({ type: "save", svg, png: await pngOf(svg), view });
 });
 const boxes = { across: element("across"), load: element("load") };
 for (const [name, box] of Object.entries(boxes)) {

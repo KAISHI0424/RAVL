@@ -9,6 +9,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { assertPictureOf } from "./png";
 import { solved } from "./bundled";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
@@ -674,7 +675,7 @@ suite("results panel", () => {
     assert.strictEqual(clip[0], "x/c\tWing strip 1\tx/c\tH-stab strip 3");
     assert.strictEqual(clip.length, 10);
     assert.ok(clip[8].endsWith("\t\t"), clip[8]);
-    // T1736: Save SVG writes the chart, in the theme's colours.
+    // T1736: Save chart writes the chart, in the theme's colours.
     const svgFile = vscode.Uri.file(path.join(os.tmpdir(), `volar-chart-${process.pid}.svg`));
     const savedChart = next("exported");
     assert.strictEqual(results.saveChart(svgFile), true);
@@ -687,6 +688,13 @@ suite("results panel", () => {
     // T2872: under the run's heading.
     assert.ok(svg.includes(` font-weight="bold">${results.current?.heading}</text>`), svg);
     assert.ok(svg.includes(">H-stab strip 3</text>") && !svg.includes("var("), svg);
+    // T2883: and its picture.
+    const pngFile = vscode.Uri.file(path.join(os.tmpdir(), `volar-chart-${process.pid}.png`));
+    const savedPicture = next("exported");
+    assert.strictEqual(results.saveChart(pngFile), true);
+    assert.deepStrictEqual(await savedPicture, { type: "exported", path: pngFile.fsPath });
+    assertPictureOf(fs.readFileSync(pngFile.fsPath), svg);
+    fs.rmSync(pngFile.fsPath);
     // T2740: Copy SVG puts the same text on the clipboard.
     const copiedSvg = next("chart-svg-copied");
     results.press("chart-copy-svg");

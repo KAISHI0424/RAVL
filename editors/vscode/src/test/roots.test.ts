@@ -6,6 +6,7 @@ import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { assertPictureOf } from "./png";
 import type { RootsDrawn, RootsPanel } from "../panels/roots";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
@@ -101,11 +102,18 @@ suite("Root locus panel", () => {
 
     const target = file("bd.roots.svg");
     const saved = next(panel.onDidSave, "the SVG file");
-    panel.saveSvg(target);
+    panel.savePlot(target);
     assert.strictEqual((await saved).toString(), target.toString());
     const text = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
     await vscode.workspace.fs.delete(target);
     assert.ok(text.includes(">bd.avl, every run case</text>"));
+    // T2883: and its picture.
+    const picture = file("bd.roots.png");
+    const drawnTo = next(panel.onDidSave, "the PNG file");
+    panel.savePlot(picture);
+    await drawnTo;
+    assertPictureOf(Buffer.from(await vscode.workspace.fs.readFile(picture)), text);
+    await vscode.workspace.fs.delete(picture);
     assert.strictEqual((text.match(/<circle class="root /g) ?? []).length, plot.roots);
   });
 });

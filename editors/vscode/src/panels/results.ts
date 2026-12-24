@@ -34,6 +34,7 @@ import {
 } from "./results-tables";
 
 import { numberedPath } from "./file-names";
+import { plotOf, writePlot, type PlotFile } from "./save-plot";
 import { RunHistory, comparedCases, withPinned } from "./history";
 
 export const RESULTS_VIEW_TYPE = "volar.results";
@@ -526,7 +527,7 @@ export class ResultsPanel implements vscode.Disposable {
         } else if (m.type === "save-chart") {
           const target = this.chartTarget;
           this.chartTarget = undefined;
-          void this.writeChart(String(m.svg ?? ""), target).then((uri) =>
+          void this.writeChart(plotOf(m), target).then((uri) =>
             this.reports.fire({ type: "exported", path: uri?.fsPath }),
           );
         } else if (m.type === "difference-mode") {
@@ -942,37 +943,28 @@ export class ResultsPanel implements vscode.Disposable {
     }
   }
 
-  /** T1736, for tests: where the next Save SVG writes, without asking. */
+  /** T1736, for tests: where the next Save chart writes, without asking. */
   private chartTarget: vscode.Uri | undefined;
 
-  /** T1736, for tests: press the chart's Save SVG button, with `target` for the file (its "exported" report follows). */
+  /** T1736, for tests: press the chart's Save chart button, with `target` for the file (its "exported" report follows). */
   saveChart(target: vscode.Uri): boolean {
     this.chartTarget = target;
     return this.press("chart-save");
   }
 
   /**
-   * T1736: write the Delta Cp chart `svg` to `target`, or to a file the
+   * T1736: write the Delta Cp chart to `target`, or to a file the
    * user picks (offered beside the .avl file as NAME-case-N.delta-cp.svg);
    * the file written, if any.
    */
-  private async writeChart(svg: string, target: vscode.Uri | undefined): Promise<vscode.Uri | undefined> {
+  private async writeChart(plot: PlotFile, target: vscode.Uri | undefined): Promise<vscode.Uri | undefined> {
     const last = this.last;
-    if (last === undefined || svg === "") {
+    if (last === undefined) {
       return undefined;
     }
     const avl = vscode.Uri.parse(last.uri);
-    const uri =
-      target ??
-      (await vscode.window.showSaveDialog({
-        defaultUri: vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, "delta-cp.svg")),
-        filters: { SVG: ["svg"] },
-        title: "Save the Delta Cp chart as SVG",
-      }));
-    if (uri !== undefined) {
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(svg, "utf8"));
-    }
-    return uri;
+    const offered = vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, "delta-cp.svg"));
+    return writePlot(plot, target, offered, "Save the Delta Cp chart");
   }
 
   /** T1729: the results shown, each sorted table in the order the panel shows it. */
@@ -1094,6 +1086,8 @@ export class ResultsPanel implements vscode.Disposable {
       "default-src 'none'",
       `style-src ${webview.cspSource} 'unsafe-inline'`,
       `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+      // T2883: a saved plot's picture is drawn from its SVG text.
+      "img-src data:",
     ].join("; ");
     return `<!DOCTYPE html>
 <html lang="en">

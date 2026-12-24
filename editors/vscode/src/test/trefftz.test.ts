@@ -6,6 +6,7 @@ import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { assertPictureOf } from "./png";
 import type { ResultsReport } from "../panels/results";
 import type { TrefftzDrawn, TrefftzPanel } from "../panels/trefftz";
 
@@ -202,14 +203,21 @@ suite("Trefftz plane panel", () => {
     panel.setLimits("across", "");
     assert.deepStrictEqual((await cleared).errors, []);
 
-    // Save SVG.
+    // Save plot.
     const target = vscode.Uri.joinPath(folder.uri, "vanilla-case-1.trefftz-y.svg");
     const saved = next(panel.onDidSave, "the SVG file");
-    panel.saveSvg(target);
+    panel.savePlot(target);
     assert.strictEqual((await saved).toString(), target.toString());
     const text = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
     await vscode.workspace.fs.delete(target);
     assert.ok(text.includes(">vanilla.avl, case 1: beta 0</text>"));
+    // T2883: a name ending in .png saves the picture instead.
+    const picture = vscode.Uri.joinPath(folder.uri, "vanilla-case-1.trefftz-y.PNG");
+    const drawnTo = next(panel.onDidSave, "the PNG file");
+    panel.savePlot(picture);
+    assert.strictEqual((await drawnTo).toString(), picture.toString());
+    assertPictureOf(Buffer.from(await vscode.workspace.fs.readFile(picture)), text);
+    await vscode.workspace.fs.delete(picture);
     assert.strictEqual((text.match(/class="curve /g) ?? []).length, 20);
 
     // T2863: a note once the file is no longer the one that ran, in the file too, until it is again.
@@ -225,7 +233,7 @@ suite("Trefftz plane panel", () => {
     const now = await noted;
     assert.deepStrictEqual([now.note, now.curves], ["The file has changed since this run.", 20]);
     const savedNote = next(panel.onDidSave, "the SVG file with the note");
-    panel.saveSvg(target);
+    panel.savePlot(target);
     await savedNote;
     const withNote = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
     await vscode.workspace.fs.delete(target);

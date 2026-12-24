@@ -4,6 +4,7 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
+import { plotOf, writePlot, type PlotFile } from "./save-plot";
 
 /** What a plot panel's page is made of. */
 export interface PlotPage {
@@ -53,9 +54,9 @@ export abstract class PlotPanel implements vscode.Disposable {
   /** For tests: the hover box's lines after a hover message (null: nothing there). */
   readonly onDidHover = this.hovered.event;
   private readonly saved = new vscode.EventEmitter<vscode.Uri>();
-  /** Fires with the file Save SVG wrote. */
+  /** Fires with the file Save plot wrote. */
   readonly onDidSave = this.saved.event;
-  /** For tests: where the next Save SVG writes, without asking. */
+  /** For tests: where the next Save plot writes, without asking. */
   private target: vscode.Uri | undefined;
 
   constructor(
@@ -79,8 +80,8 @@ export abstract class PlotPanel implements vscode.Disposable {
     this.post({ type: "press", button });
   }
 
-  /** For tests: press Save SVG, with `target` for the file ({@link onDidSave} follows). */
-  saveSvg(target: vscode.Uri): void {
+  /** For tests: press Save plot, with `target` for the file ({@link onDidSave} follows). */
+  savePlot(target: vscode.Uri): void {
     this.target = target;
     this.press("options/svg");
   }
@@ -94,7 +95,7 @@ export abstract class PlotPanel implements vscode.Disposable {
   /** A message of the page's own: its drawings and picks. */
   protected abstract receive(m: Message): void;
 
-  /** The file Save SVG offers for the plot shown (`view` names it), or undefined without one. */
+  /** The file Save plot offers for the plot shown (`view` names it), or undefined without one. */
   protected abstract svgFile(view: string): vscode.Uri | undefined;
 
   /** Opens the panel beside the editor, or brings it forward. */
@@ -145,7 +146,7 @@ export abstract class PlotPanel implements vscode.Disposable {
       } else if (m.type === "hovered") {
         this.hovered.fire(Array.isArray(m.lines) ? m.lines.map(String) : null);
       } else if (m.type === "save") {
-        void this.write(String(m.svg), String(m.view ?? ""));
+        void this.write(plotOf(m), String(m.view ?? ""));
       } else {
         this.receive(m);
       }
@@ -163,23 +164,16 @@ export abstract class PlotPanel implements vscode.Disposable {
     return;
   }
 
-  /** Writes the picture `svg` to the tests' target, or to a file the user picks. */
-  private async write(svg: string, view: string): Promise<void> {
+  /** Writes the plot to the tests' target, or to a file the user picks. */
+  private async write(plot: PlotFile, view: string): Promise<void> {
     const target = this.target;
     this.target = undefined;
     const offered = this.svgFile(view);
-    if (svg === "" || (target === undefined && offered === undefined)) {
+    if (target === undefined && offered === undefined) {
       return;
     }
-    const uri =
-      target ??
-      (await vscode.window.showSaveDialog({
-        defaultUri: offered,
-        filters: { SVG: ["svg"] },
-        title: "Save the plot as SVG",
-      }));
+    const uri = await writePlot(plot, target, offered, "Save the plot");
     if (uri !== undefined) {
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(svg, "utf8"));
       this.saved.fire(uri);
     }
   }
@@ -191,6 +185,8 @@ export abstract class PlotPanel implements vscode.Disposable {
       "default-src 'none'",
       `style-src ${webview.cspSource} 'unsafe-inline'`,
       `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+      // T2883: a saved plot's picture is drawn from its SVG text.
+      "img-src data:",
     ].join("; ");
     return `<!DOCTYPE html>
 <html lang="en">

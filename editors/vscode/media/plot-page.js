@@ -31,6 +31,21 @@ export function themeColours() {
   };
 }
 
+/** T2883: the SVG file `svg` as a PNG picture of twice its size, in base 64 ("" for no plot). */
+export async function pngOf(svg) {
+  if (svg === "") {
+    return "";
+  }
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = 2 * image.naturalWidth;
+  canvas.height = 2 * image.naturalHeight;
+  canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png").split(",")[1];
+}
+
 /** The size for a plot under what the page shows above it: its width, and the height left, at most `ratio` of the width. */
 export function roomFor(plot, ratio = 0.75) {
   const width = Math.max(200, Math.floor(plot.clientWidth));

@@ -37,7 +37,7 @@ import {
   notedLines,
 } from "./results-state.js";
 import { addedLine, chartFile, chartText, chartTitle, dotColumn, dotTarget, linesSvg } from "./chart.js";
-import { themeColours } from "./plot-page.js";
+import { pngOf, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -809,14 +809,17 @@ function renderChart(table, columns) {
     saveState();
     vscode.postMessage({ type: "chart-flipped", flip: chartFlip });
   });
-  // T1736: the chart as an .svg file, in the panel's colours.
-  const save = el("button", "Save SVG");
+  // T1736, T2883: the chart as an SVG or PNG file, in the panel's colours.
+  const save = el("button", "Save chart");
   save.className = "chart-save";
-  save.title = "Save the chart as an .svg file (NAME-case-N.delta-cp.svg)";
+  save.title = "Save the chart as an SVG or PNG file (NAME-case-N.delta-cp.svg)";
   // T2872: with the run's heading, as the plot panels' files have.
   const svg = () =>
     chartFile(lines, document.getElementById("heading").textContent, title, themeColours(), undefined, chartFlip);
-  save.addEventListener("click", () => vscode.postMessage({ type: "save-chart", svg: svg() }));
+  save.addEventListener("click", async () => {
+    const text = svg();
+    vscode.postMessage({ type: "save-chart", svg: text, png: await pngOf(text) });
+  });
   // T2740: the same text on the clipboard.
   const copySvg = el("button", "Copy SVG");
   copySvg.className = "chart-copy-svg";

@@ -4,7 +4,7 @@
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
-import { themeColours } from "./plot-page.js";
+import { pngOf, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -373,16 +373,13 @@ function showResults(reply) {
       columnPicker("against", "across", names(offered.across), table.header[x]), " ",
       el("button", {
         class: "save-plot",
-        title: "Save the plot as an SVG file",
-        onclick: () => {
+        title: "Save the plot as an SVG or PNG file",
+        onclick: async () => {
           const name = String(reply.csv).split(/[\\/]/).pop();
           const heading = `${name}: ${table.header[y]} against ${table.header[x]}`;
-          vscode.postMessage({
-            type: "save-plot",
-            csv: reply.csv,
-            column: table.header[y],
-            svg: plotFile(lines, table.header[x], table.header[y], heading, themeColours()),
-          });
+          const svg = plotFile(lines, table.header[x], table.header[y], heading, themeColours());
+          const png = await pngOf(svg);
+          vscode.postMessage({ type: "save-plot", csv: reply.csv, column: table.header[y], svg, png });
         },
       }, "Save plot")));
     const plot = el("div", {});

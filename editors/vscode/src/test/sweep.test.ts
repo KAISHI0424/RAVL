@@ -9,6 +9,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { assertPictureOf } from "./png";
 import type { SweepReport } from "../panels/sweep";
 
 const TEXT = `# a sweep (this comment stays)
@@ -279,6 +280,12 @@ suite("sweep editor", () => {
       assert.ok(plot.svg.includes(part), part);
     }
     assert.strictEqual((plot.svg.match(/<circle /g) ?? []).length, 6);
+    // T2883: and its picture.
+    const picture = vscode.Uri.file(path.join(dir, "out-CL.png"));
+    const drawnTo = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the saved picture");
+    assert.strictEqual(editor.savePlot(doc, picture), true);
+    await drawnTo;
+    assertPictureOf(fs.readFileSync(picture.fsPath), plot.svg);
   });
   test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
     const a = await api();

@@ -306,7 +306,8 @@ run.
 
 **Plot options:** **Surface numbers** names the curves, the limits boxes take
 `auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save
-SVG** saves the plot with its numbers.
+plot** saves the plot with its numbers, as an SVG file or, by the file type, as
+a PNG picture (the root locus plot too).
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with
@@ -379,8 +380,8 @@ or a file with x y z on each line (`volar survey` takes the same).
   scrolls to its row.
 - A row click also charts that strip's Delta Cp against x/c under the table
   (up to 4 strips, one colour each; **Copy data** copies the numbers,
-  **Flip** draws Delta Cp negative up, **Save SVG** writes the chart as an
-  `.svg` file in the panel's colours, **Copy SVG** puts the same text on the
+  **Flip** draws Delta Cp negative up, **Save chart** writes the chart as an
+  SVG or PNG file in the panel's colours, **Copy SVG** puts the SVG text on the
   clipboard, Escape clears the chart), and a click on a chart's dot opens
   its strip's row and outlines the strip. The mouse on a dot marks its cell in
   the table and outlines its panel in the 3D view.
@@ -564,7 +565,7 @@ its buttons:
   both above the plot) and a table that sorts by any column (click its
   name: up, down, the file's order). A dot or a row number opens that row of
   the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
-  file. **Run sweep** shows them too, and both redraw when a run writes the
+  or PNG file. **Run sweep** shows them too, and both redraw when a run writes the
   CSV.
 - **Show summary** reads the written CSV (`volar sweep --summary`): **Copy**
   copies the table, **Open CSV** opens the file, and when points failed,

@@ -14,6 +14,7 @@ import { FOLDER_FILES } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import { plotFileName } from "./file-names";
+import { plotOf, writePlot } from "./save-plot";
 import {
   PICKED_FILES,
   RERUN_CHOICES,
@@ -76,15 +77,6 @@ const MAX_RESULTS_BYTES = 20e6;
 export const LINE_COLOURS = ["blue", "orange", "green", "purple", "red", "yellow"].map(
   (c) => `var(--vscode-charts-${c})`,
 );
-
-/** T2832: where the plot of `column` of the CSV file `csv` goes, offered beside the CSV. */
-function askPlotFile(csv: string, column: string): Thenable<vscode.Uri | undefined> {
-  return vscode.window.showSaveDialog({
-    defaultUri: vscode.Uri.joinPath(vscode.Uri.file(csv), "..", plotFileName(path.basename(csv), column)),
-    filters: { SVG: ["svg"] },
-    title: "Save the plot as SVG",
-  });
-}
 
 /** T1772, T1617: calls `again` whenever the CSV a reply names is written, replaced or deleted. */
 class CsvFollower implements vscode.Disposable {
@@ -295,11 +287,14 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         } else if (m.type === "save-plot") {
           const target = plotTarget;
           plotTarget = undefined;
-          const svg = String(m.svg);
-          const file = target ?? (await askPlotFile(String(m.csv), String(m.column)));
+          // Offered beside the CSV.
+          const csv = String(m.csv);
+          const name = plotFileName(path.basename(csv), String(m.column));
+          const offered = vscode.Uri.joinPath(vscode.Uri.file(csv), "..", name);
+          const plot = plotOf(m);
+          const file = await writePlot(plot, target, offered, "Save the plot");
           if (file !== undefined) {
-            await vscode.workspace.fs.writeFile(file, Buffer.from(svg, "utf8"));
-            this.reports.fire({ type: "plot-saved", uri, file: file.toString(), svg });
+            this.reports.fire({ type: "plot-saved", uri, file: file.toString(), svg: plot.svg });
           }
         } else if (m.type === "previewed") {
           this.reports.fire({ type: "previewed", uri, rows: Number(m.rows) });
@@ -639,6 +634,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       "default-src 'none'",
       `style-src ${webview.cspSource} 'unsafe-inline'`,
       `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+      // T2883: a saved plot's picture is drawn from its SVG text.
+      "img-src data:",
     ].join("; ");
     return `<!DOCTYPE html>
 <html lang="en">

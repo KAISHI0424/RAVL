@@ -4,7 +4,7 @@
 // click that selects a root.
 
 import { nearest } from "./plot-frame.js";
-import { follow, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
+import { follow, pngOf, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
 import { PARAMETERS, caseColour, rootAxes, rootCases } from "./roots.js";
 import { parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
 import { typedAxis } from "./trefftz.js";
@@ -59,12 +59,10 @@ add(
 add("options", "again", "Run again", "Find every run case's roots again, after an edit", () =>
   vscode.postMessage({ type: "again" }),
 );
-add("options", "svg", "Save SVG", "Save the plot with its parameters as an SVG file", () =>
-  vscode.postMessage({
-    type: "save",
-    svg: rootsFile(cases, size, axes, { overlay: overlay?.roots, selected }, message.heading, themeColours()),
-  }),
-);
+add("options", "svg", "Save plot", "Save the plot with its parameters as an SVG or PNG file", async () => {
+  const svg = rootsFile(cases, size, axes, { overlay: overlay?.roots, selected }, message.heading, themeColours());
+  vscode.postMessage({ type: "save", svg, png: await pngOf(svg) });
+});
 const boxes = { x: element("x"), y: element("y") };
 for (const [name, box] of Object.entries(boxes)) {
   box.addEventListener("change", () => {

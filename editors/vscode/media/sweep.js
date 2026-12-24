@@ -3,6 +3,7 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotLines, plotNote, plotSvg, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -317,6 +318,105 @@ function showSummary(reply) {
   vscode.postMessage({ type: "summarised", rows: t.rows.length, caption: t.caption });
 }
 
+// T1617: the last results answer and the csv key it was taken for, the
+// table's order and the plotted columns' names, kept across redraws.
+let results = null;
+let sort = null;
+let plotted = { across: null, up: null };
+
+/** One of the plot's two column lists. */
+function columnPicker(label, key, names, chosen) {
+  const s = el("select", { class: `plot-${key}`, "aria-label": label, onchange: (e) => {
+    plotted = { ...plotted, [key]: e.target.value };
+    showResults(results.reply);
+    document.querySelector(`#results select.plot-${key}`)?.focus();
+  } });
+  for (const n of names) {
+    const o = el("option", { value: n }, n);
+    o.selected = n === chosen;
+    s.append(o);
+  }
+  return el("label", {}, `${label} `, s);
+}
+
+// T1617: the CSV the sweep wrote as a plot and a table.
+function showResults(reply) {
+  const box = document.getElementById("results");
+  if (box === null) {
+    return;
+  }
+  results = { csv: answer?.sweep?.csv ?? null, reply };
+  const table = typeof reply?.text === "string" ? readResults(reply.text) : {};
+  const caption = resultsCaption(reply, table);
+  const head = el("p", {}, caption);
+  box.replaceChildren(head);
+  if (!Array.isArray(table.rows) || table.rows.length === 0) {
+    vscode.postMessage({ type: "results-shown", rows: 0, lines: 0, caption });
+    return;
+  }
+  const openRow = (row) => vscode.postMessage({ type: "open-row", name: reply.csv, row });
+  const columns = inputColumns(table.header, answer);
+  const offered = columns === null ? null : plotColumns(table, columns);
+  let lines = null;
+  if (offered !== null && offered.across.length > 0 && offered.up.length > 0) {
+    const names = (ks) => ks.map((k) => table.header[k]);
+    const pick = (key) => offered[key].find((k) => table.header[k] === plotted[key]) ?? offered[key][0];
+    const [x, y] = [pick("across"), pick("up")];
+    lines = plotLines(table, columns, x, y);
+    box.append(el("p", { class: "plot-columns" },
+      columnPicker("Plot", "up", names(offered.up), table.header[y]), " ",
+      columnPicker("against", "across", names(offered.across), table.header[x])));
+    const plot = el("div", {});
+    plot.innerHTML = plotSvg(lines, table.header[x], table.header[y]);
+    plot.addEventListener("click", (e) => {
+      const row = Number(e.target.getAttribute?.("data-row"));
+      if (row > 0) {
+        openRow(row);
+      }
+    });
+    box.append(plot);
+    if (lines.some((l) => l.label !== "")) {
+      box.append(el("ul", { class: "plot-legend" },
+        ...lines.slice(0, MAX_LINES).map((l, k) => el("li", { class: `line-${k}` }, l.label))));
+    }
+  }
+  const note = plotNote(columns, lines);
+  if (note !== "") {
+    box.append(el("p", { class: "plot-note" }, note));
+  }
+  const rows = sortedRows(table.rows, sort);
+  head.append(" ", el("button", {
+    class: "copy-results",
+    title: "Copy every row as tab-separated text, in the table's order",
+    onclick: () => vscode.postMessage({ type: "copy-text", text: previewText({ header: table.header, rows: rows.map((r) => r.cells) }) }),
+  }, "Copy"));
+  const mark = (k) => (sort === null || sort.column !== k ? "" : sort.down ? " ▼" : " ▲");
+  const headCell = (k, text) => {
+    const order = sort === null || sort.column !== k ? "none" : sort.down ? "descending" : "ascending";
+    return el("th", { "aria-sort": order }, el("button", {
+      class: "sort",
+      title: `Sort by ${k < 0 ? "row" : text}`,
+      onclick: () => {
+        sort = nextSort(sort, k);
+        showResults(reply);
+        document.querySelectorAll("#results button.sort")[k + 1]?.focus();
+      },
+    }, `${text}${mark(k)}`));
+  };
+  const t = el("table", { class: "preview results" });
+  t.append(el("tr", {}, headCell(-1, "Row"), ...table.header.map((h, k) => headCell(k, h))));
+  for (const r of rows.slice(0, MAX_ROWS)) {
+    const link = el("a", { href: "#", title: `Open the CSV at row ${r.row}`, onclick: (e) => {
+      e.preventDefault();
+      openRow(r.row);
+    } }, String(r.row));
+    // A cell's title is the value in full.
+    t.append(el("tr", {}, el("td", {}, link), ...r.cells.map((c) => el("td", { title: c }, cellText(c)))));
+  }
+  box.append(el("div", { class: "wide" }, t));
+  vscode.postMessage({ type: "results-shown", rows: Math.min(rows.length, MAX_ROWS), lines: lines === null ? 0 : Math.min(lines.length, MAX_LINES), caption });
+}
+
 function draw() {
   root.replaceChildren();
   // T1761: what the file sweeps.
@@ -374,9 +474,21 @@ function draw() {
   const sum = summaryState(answer);
   const summaryButton = el("button", { class: "show-summary", title: sum.title, onclick: () => vscode.postMessage({ type: "summary" }) }, "Show summary");
   summaryButton.disabled = sum.disabled;
-  root.append(el("div", { class: "actions" }, run, previewButton, summaryButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
+  const resultsButton = el("button", {
+    class: "show-results",
+    title: sum.disabled ? sum.title.replace("summarise", "show") : `Show ${answer.sweep.csv} as a plot and a table`,
+    onclick: () => vscode.postMessage({ type: "results" }),
+  }, "Show results");
+  resultsButton.disabled = sum.disabled;
+  root.append(el("div", { class: "actions" }, run, previewButton, summaryButton, resultsButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
   root.append(el("div", { id: "preview" }));
   root.append(el("div", { id: "summary" }));
+  root.append(el("div", { id: "results" }));
+  if (results !== null && results.csv !== null && results.csv === (answer?.sweep?.csv ?? null)) {
+    showResults(results.reply);
+  } else {
+    results = null;
+  }
   if (summary !== null && summary.csv !== null && summary.csv === (answer?.sweep?.csv ?? null)) {
     showSummary(summary.reply);
   } else {
@@ -401,6 +513,8 @@ window.addEventListener("message", (e) => {
     vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length });
   } else if (m.type === "summary") {
     showSummary(m.reply);
+  } else if (m.type === "results") {
+    showResults(m.reply);
   } else if (m.type === "points") {
     showPreview(m.points);
   } else if (m.type === "error") {

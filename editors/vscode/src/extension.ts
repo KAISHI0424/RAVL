@@ -183,6 +183,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
           const program = volarProgram(cli, process.env, started?.serverPath, fs.existsSync, windows);
           return terminalEnv(program, process.env, windows);
         },
+        (uri) => sweepEditor?.sweepRan(uri),
       ),
     );
     // T136: runs add their results nodes to the tree; those nodes show their table.

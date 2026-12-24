@@ -266,6 +266,8 @@ export function registerCommands(
   stlFlatThickness: () => number = () => DEFAULTS.stlFlatThickness,
   /** T2566: the terminals' extra variables. */
   programEnv: () => Record<string, string> | undefined = () => undefined,
+  /** T1617: Run Sweep on this file has ended (where the terminal tells). */
+  sweepRan: (uri: vscode.Uri) => void = () => undefined,
 ): vscode.Disposable[] {
   /** T1813: the status bar's progress (named apart from withProgress's `progress`). */
   const showProgress = progress;
@@ -819,6 +821,7 @@ export function registerCommands(
         folderOf(uri),
         programEnv(),
         (code) => {
+          sweepRan(uri);
           void tellSweepDone(client, uri, code);
         },
       );

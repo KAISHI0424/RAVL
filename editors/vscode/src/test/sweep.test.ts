@@ -228,6 +228,47 @@ suite("sweep editor", () => {
     const s = await redrawn;
     assert.ok(s.type === "summarised" && s.caption.length > 0, JSON.stringify(s));
   });
+  test("T1617: the results appear after a run", async function () {
+    if (!vscode.workspace.isTrusted || process.env.VOLAR_EXPECT_BUNDLED !== "1") {
+      this.skip();
+    }
+    this.timeout(90_000);
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-results-")));
+    for (const f of ["vanilla.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    const mach = '[[parameter]]\npath = "Mach"\nvalues = [0, 0.3]\n';
+    fs.writeFileSync(file.fsPath, `${TEXT}\n${mach}\n[output]\ncolumns = ["CL", "CD"]\ncsv = "out.csv"\n`);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await editor.showResults(doc), false, "no editor open yet");
+    const shown = (what: string, ok: (caption: string) => boolean) =>
+      next(
+        editor.onDidReport,
+        (r) => r.type === "results-shown" && r.uri === file.toString() && ok(r.caption),
+        60_000,
+        what,
+      );
+    const drawn = next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === file.toString());
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    const first = shown("the first answer", () => true);
+    assert.strictEqual(await editor.showResults(doc), true);
+    const uri = file.toString();
+    const waiting = "No results: out.csv is not written yet: run the sweep";
+    assert.deepStrictEqual(await first, { type: "results-shown", uri, rows: 0, lines: 0, caption: waiting });
+    // The run writes the CSV: a row for each point, a line for each Mach number, no click.
+    const done = shown("the results of the run", (c) => c === "out.csv: 6 rows, 0 failed");
+    assert.strictEqual(await vscode.commands.executeCommand("volar.runSweep", file), true);
+    const caption = "out.csv: 6 rows, 0 failed";
+    assert.deepStrictEqual(await done, { type: "results-shown", uri, rows: 6, lines: 2, caption });
+    assert.strictEqual((await editor.sweepResults(doc)).text, fs.readFileSync(path.join(dir, "out.csv"), "utf8"));
+  });
   test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

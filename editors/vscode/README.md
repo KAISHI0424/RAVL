@@ -485,6 +485,12 @@ its buttons:
   disabled while a named file is missing).
 - **Preview points** lists the first points under the form; its **Copy**
   copies them as tab-separated text.
+- **Show results** shows the written CSV as a line plot of one output against
+  one parameter (a line for each set of the other parameters' values; pick
+  both above the plot) and a table that sorts by any column (click its
+  name: up, down, the file's order). A dot or a row number opens that row of
+  the CSV, **Copy** copies the table. **Run sweep** shows them too, and both
+  redraw when a run writes the CSV.
 - **Show summary** reads the written CSV (`volar sweep --summary`): **Copy**
   copies the table, **Open CSV** opens the file, and when points failed,
   **Rerun failed** writes a sweep file of the failed points (or reruns them

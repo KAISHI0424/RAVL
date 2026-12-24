@@ -174,6 +174,14 @@ Once asked, the editor watches that CSV file and asks again whenever it
 is written, replaced or deleted (T1772), so a finished run shows its
 summary without a click.
 
+The editor's "Show results" (T1617) needs no request of its own: the
+extension reads the CSV that `volar/sweep`'s `csv` key names (up to 20 MB)
+and `media/sweep-results.js` makes the plot and the table. Its columns are
+the parameters' (`target(CL)` for a trim target), the derived values', the
+outputs and `error`; when they are not the sweep file's (it was edited since
+the run) the table shows without the plot. "Run sweep" asks for the results
+as well, so they appear when the run writes the CSV.
+
 `volar/sweepRerun` (T1788) takes the same parameters and runs `volar sweep
 FILE --rerun-failed CSV --output CSV --force --json` for the file's `csv` key
 (the editor's "Rerun failed", "Complete the CSV"): `null` for a document

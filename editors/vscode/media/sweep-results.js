@@ -1,0 +1,271 @@
+// T1617: the results of a sweep in the sweep editor: the CSV that
+// `volar sweep` wrote, read into a table that sorts by any column, and a
+// line plot of one output against one parameter, with a line for each set of
+// the other parameters' values. Free of the DOM, so the unit tests check its
+// numbers.
+
+/** The table shows at most this many rows (Copy takes them all). */
+export const MAX_ROWS = 500;
+
+/** The plot draws at most this many lines, one colour each. */
+export const MAX_LINES = 6;
+
+/** The plot's size in pixels and the room around it. */
+export const PLOT = { width: 560, height: 320, left: 70, right: 16, top: 16, bottom: 44 };
+
+/**
+ * A sweep CSV's text as `{header, rows}`, each row `{row, cells}` with its
+ * number in the file (from 1, as `volar sweep` numbers failed rows) and a
+ * cell per column, the last one the row's `error` (which may hold commas);
+ * or `{error}` for a text that is no sweep CSV.
+ */
+export function readResults(text) {
+  const lines = text.split(/\r?\n/);
+  const header = lines[0].split(",");
+  if (header.length < 2 || header[header.length - 1] !== "error") {
+    return { error: "not a CSV that volar sweep wrote" };
+  }
+  const n = header.length;
+  const rows = [];
+  for (let k = 1; k < lines.length; k++) {
+    if (lines[k] === "" && k === lines.length - 1) {
+      break;
+    }
+    const cells = lines[k].split(",");
+    if (cells.length < n) {
+      return { error: `line ${k + 1} does not fit the header` };
+    }
+    rows.push({ row: k, cells: [...cells.slice(0, n - 1), cells.slice(n - 1).join(",")] });
+  }
+  return { header, rows };
+}
+
+/** A cell's value, or NaN for an empty one or a text. */
+function valueOf(cell) {
+  return cell === "" ? NaN : Number(cell);
+}
+
+/** A cell as the table shows it: numbers to 6 digits, texts as they are. */
+export function cellText(cell) {
+  const v = valueOf(cell);
+  return Number.isFinite(v) ? String(Number(v.toPrecision(6))) : cell;
+}
+
+/**
+ * The order after a click on column `column` (its index; -1 for the row
+ * numbers) while the table is sorted by `sort`: smallest first, then largest
+ * first, then the file's order (null).
+ */
+export function nextSort(sort, column) {
+  if (sort === null || sort.column !== column) {
+    return { column, down: false };
+  }
+  return sort.down ? null : { column, down: true };
+}
+
+/**
+ * `rows` in the order `sort` asks for: by value, texts by their letters;
+ * cells without a value come last either way, and equal ones keep the
+ * file's order.
+ */
+export function sortedRows(rows, sort) {
+  if (sort === null) {
+    return rows;
+  }
+  const { column, down } = sort;
+  if (column < 0) {
+    return down ? [...rows].reverse() : rows;
+  }
+  // The error column holds texts, every other one numbers.
+  const texts = rows.length > 0 && column === rows[0].cells.length - 1;
+  const key = (r) => (texts ? r.cells[column] : valueOf(r.cells[column]));
+  const none = (k) => (texts ? k === "" : Number.isNaN(k));
+  return [...rows].sort((a, b) => {
+    const [x, y] = [key(a), key(b)];
+    if (none(x) || none(y)) {
+      return Number(none(x)) - Number(none(y));
+    }
+    const order = x < y ? -1 : x > y ? 1 : 0;
+    return down ? -order : order;
+  });
+}
+
+/**
+ * How many of the CSV's first columns are the parameters and derived values
+ * of the sweep file in `answer` (a `volar/sweep` answer), as `{parameters,
+ * inputs}` (inputs counts both); null when the CSV's columns are not this
+ * file's (it was edited since the run). A trim target's column is
+ * `target(CL)`.
+ */
+export function inputColumns(header, answer) {
+  const sweep = answer?.sweep;
+  if (!sweep) {
+    return null;
+  }
+  const paths = sweep.parameters.map((p) => p.path);
+  const derived = (sweep.derived ?? []).map((d) => d.path);
+  const same =
+    paths.every((p, k) => header[k] === p || header[k] === `target(${p})`) &&
+    derived.every((d, k) => header[paths.length + k] === d);
+  const inputs = paths.length + derived.length;
+  return same && paths.length > 0 && inputs < header.length - 1 ? { parameters: paths.length, inputs } : null;
+}
+
+/**
+ * The columns the plot offers: `across`, the parameters and derived values
+ * with two values or more, and `up`, the outputs with a number in some row.
+ */
+export function plotColumns(table, columns) {
+  const values = (k) => new Set(table.rows.map((r) => valueOf(r.cells[k])).filter(Number.isFinite));
+  const range = (from, to) => Array.from({ length: to - from }, (_, k) => from + k);
+  return {
+    across: range(0, columns.inputs).filter((k) => values(k).size > 1),
+    up: range(columns.inputs, table.header.length - 1).filter((k) => values(k).size > 0),
+  };
+}
+
+/**
+ * The plot's lines of column `y` against column `x`, each `{label, points,
+ * joined}` with points `[x, y, row]` in x order: one line for each set of the
+ * other parameters' values, in the file's order, named after the ones that
+ * change ("Mach 0.3"). When no two rows share such a set (every parameter
+ * moves with each point) all rows are one line, joined only when x goes up
+ * or down all the way (else it is a cloud of points). Rows without both
+ * values are left out.
+ */
+export function plotLines(table, columns, x, y) {
+  const all = table.rows
+    .map((r) => ({ r, point: [valueOf(r.cells[x]), valueOf(r.cells[y]), r.row] }))
+    .filter(({ point }) => Number.isFinite(point[0]) && Number.isFinite(point[1]));
+  const varies = (k) => new Set(table.rows.map((r) => r.cells[k])).size > 1;
+  const others = Array.from({ length: columns.parameters }, (_, k) => k).filter((k) => k !== x && varies(k));
+  const groups = new Map();
+  for (const { r, point } of all) {
+    const label = others.map((k) => `${table.header[k]} ${cellText(r.cells[k])}`).join(", ");
+    const key = others.map((k) => r.cells[k]).join(",");
+    if (!groups.has(key)) {
+      groups.set(key, { label, points: [], joined: true });
+    }
+    groups.get(key).points.push(point);
+  }
+  const byX = (points) => [...points].sort((a, b) => a[0] - b[0]);
+  if (groups.size > 1 && [...groups.values()].every((g) => g.points.length === 1)) {
+    const points = all.map(({ point }) => point);
+    const steps = points.slice(1).map((p, k) => Math.sign(p[0] - points[k][0]));
+    return [{ label: "", points: byX(points), joined: steps.every((s) => s !== 0 && s === steps[0]) }];
+  }
+  return [...groups.values()].map((g) => ({ ...g, points: byX(g.points) }));
+}
+
+/** Round values (1, 2 or 5 times a power of ten apart) inside [`from`, `to`], five or so. */
+export function ticks(from, to) {
+  if (!(to > from)) {
+    return [from];
+  }
+  const rough = (to - from) / 5;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough * (1 - 1e-9));
+  const out = [];
+  for (let k = Math.ceil(from / step - 1e-9); k * step <= to + step * 1e-9; k++) {
+    out.push(Number((k * step).toPrecision(12)));
+  }
+  return out;
+}
+
+/** The least and greatest of `values`, a little apart when they are equal. */
+function ends(values) {
+  const lo = values.reduce((a, b) => Math.min(a, b), Infinity);
+  const hi = values.reduce((a, b) => Math.max(a, b), -Infinity);
+  const half = Math.abs(lo) * 0.05 || 1;
+  return lo === hi ? [lo - half, hi + half] : [lo, hi];
+}
+
+const escape = (s) =>
+  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * The plot of `lines` (the first MAX_LINES of them) as SVG markup: a frame,
+ * round values on both axes, a path and a dot for each point with its values
+ * and row on hover; "" when there is no point.
+ */
+export function plotSvg(lines, xName, yName, size = PLOT) {
+  const drawn = lines.slice(0, MAX_LINES);
+  const points = drawn.flatMap((l) => l.points);
+  if (points.length === 0) {
+    return "";
+  }
+  const [x0, x1] = ends(points.map((p) => p[0]));
+  const [y0, y1] = ends(points.map((p) => p[1]));
+  const right = size.width - size.right;
+  const bottom = size.height - size.bottom;
+  const px = (x) => Number((size.left + ((x - x0) / (x1 - x0)) * (right - size.left)).toFixed(2));
+  const py = (y) => Number((bottom - ((y - y0) / (y1 - y0)) * (bottom - size.top)).toFixed(2));
+  const title = escape(`${yName} against ${xName}`);
+  const across = ticks(x0, x1)
+    .map(
+      (v) =>
+        `<line class="grid" x1="${px(v)}" y1="${size.top}" x2="${px(v)}" y2="${bottom}"/>` +
+        `<text x="${px(v)}" y="${bottom + 14}" text-anchor="middle">${v}</text>`,
+    )
+    .join("");
+  const up = ticks(y0, y1)
+    .map(
+      (v) =>
+        `<line class="grid" x1="${size.left}" y1="${py(v)}" x2="${right}" y2="${py(v)}"/>` +
+        `<text x="${size.left - 6}" y="${py(v) + 4}" text-anchor="end">${v}</text>`,
+    )
+    .join("");
+  const paths = drawn
+    .map((l, k) => {
+      const d = l.points.map((p, i) => `${i === 0 ? "M" : "L"} ${px(p[0])} ${py(p[1])}`).join(" ");
+      const name = l.label === "" ? "" : `${l.label}: `;
+      const dots = l.points
+        .map((p) => {
+          const text = `${name}${xName} ${cellText(String(p[0]))}, ${yName} ${cellText(String(p[1]))} (row ${p[2]})`;
+          return `<circle cx="${px(p[0])}" cy="${py(p[1])}" r="3" data-row="${p[2]}"><title>${escape(text)}</title></circle>`;
+        })
+        .join("");
+      return `<g class="line-${k}">${l.joined ? `<path d="${d}"/>` : ""}${dots}</g>`;
+    })
+    .join("");
+  return (
+    `<svg class="plot" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}" role="img" aria-label="${title}">` +
+    `${across}${up}` +
+    `<rect class="frame" x="${size.left}" y="${size.top}" width="${right - size.left}" height="${bottom - size.top}"/>` +
+    paths +
+    `<text x="${(size.left + right) / 2}" y="${size.height - 8}" text-anchor="middle">${escape(xName)}</text>` +
+    `<text transform="translate(12 ${(size.top + bottom) / 2}) rotate(-90)" text-anchor="middle">${escape(yName)}</text>` +
+    `</svg>`
+  );
+}
+
+/**
+ * The line above the table for a results answer `{csv, text, error}`: the
+ * CSV's name and its rows, how many failed and how many are not shown; or
+ * why there are no results.
+ */
+export function resultsCaption(reply, table) {
+  if (typeof reply?.text !== "string") {
+    return `No results: ${reply?.error ?? "no answer"}`;
+  }
+  const name = String(reply.csv).split(/[\\/]/).pop();
+  if (table.error !== undefined) {
+    return `No results: ${name}: ${table.error}`;
+  }
+  const n = table.rows.length;
+  const failed = table.rows.filter((r) => r.cells[r.cells.length - 1] !== "").length;
+  const shown = n > MAX_ROWS ? `; the first ${MAX_ROWS} shown` : "";
+  return `${name}: ${n} row${n === 1 ? "" : "s"}, ${failed} failed${shown}`;
+}
+
+/** Why the plot leaves something out, "" when it does not. */
+export function plotNote(columns, lines) {
+  if (columns === null) {
+    return "No plot: the CSV's columns are not this sweep file's. Run the sweep again.";
+  }
+  if (lines === null) {
+    return "No plot: no parameter has two values with a result.";
+  }
+  const more = lines.length - MAX_LINES;
+  return more > 0 ? `${more} more line${more === 1 ? " is" : "s are"} not drawn.` : "";
+}

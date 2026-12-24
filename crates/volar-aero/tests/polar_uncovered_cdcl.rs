@@ -12,6 +12,8 @@
 //!   strip's is the same as without the fin's `CDCL`, and the total is
 //!   the two together (1e-12); at alpha 4 and 3 degrees of sideslip.
 //! - A strip with one covered section takes the tables alone.
+//! - `StripWeight::drag_source` (T2669) names where `polar_drag` takes each
+//!   strip's drag from, on five models and five coverages.
 //! - A `CDCL` whose CL values can't be ordered adds no drag, as AVL's CDCL
 //!   returns zeros for it.
 
@@ -20,7 +22,7 @@ mod common;
 use common::load_case;
 use volar_aero::exec::exec_with_options;
 use volar_aero::polar::{
-    PolarSetup, SpanPolars, StripWeight, polar_drag, solve_batch_with_polars,
+    DragSource, PolarSetup, SpanPolars, StripWeight, polar_drag, solve_batch_with_polars,
     solve_with_span_polars, strip_weights, trim_with_polar_setup,
 };
 use volar_aero::{AxisOptions, OperatingPoint, Prepared, TRIM_ITERATIONS, TrimOptions, cdcl};
@@ -295,4 +297,80 @@ fn a_cdcl_out_of_order_adds_nothing() {
             .to_string(),
         "* CDCL: input CL data out of order"
     );
+}
+
+/// T2669: with a strip's `CDCL` taken away only the strips of the `CDCL`
+/// source lose their drag, and only the strips of no source have none; the
+/// three counts over the fin model, with a `CDCL`, without and with one out
+/// of order, on hershey (no `CDCL`) and on the two samples with one.
+#[test]
+fn sources_match_the_drag() {
+    let (mut names, mut seen) = (Vec::new(), std::collections::BTreeMap::new());
+    let mut models = Vec::new();
+    for (tag, cdcl) in [
+        ("fin", Some("-1.0 0.02 0.0 0.009 1.0 0.03")),
+        ("bare", None),
+        ("bad", Some("0.5 0.02 0.5 0.01 0.5 0.02")),
+    ] {
+        models.push((tag, fin_model(cdcl).0));
+    }
+    for name in ["hershey", "testcdcl-section", "testcdcl_surface"] {
+        models.push((name, load_case(name).0.avl));
+    }
+    type Covered = fn(usize, usize) -> bool;
+    let coverages: [(&str, Covered); 5] = [
+        ("none", |_, _| false),
+        ("all", |_, _| true),
+        ("first surface", |s, _| s == 0),
+        ("first sections", |_, k| k == 0),
+        ("tail's last section", |s, k| s == 1 && k == 1),
+    ];
+    for (tag, file) in &models {
+        let w = strip_weights(file).unwrap();
+        let bare: Vec<StripWeight> = w.iter().map(|w| StripWeight { cdcl: None, ..*w }).collect();
+        let re = vec![1e6; w.len()];
+        for (coverage, covered) in &coverages {
+            let span = polars(file, covered);
+            let (own, tables) = (
+                polar_drag(&span, &w, &re, 0.0),
+                polar_drag(&span, &bare, &re, 0.0),
+            );
+            let mut counts = [0; 3];
+            for (j, w) in w.iter().enumerate() {
+                let at = format!("{tag}, {coverage}: strip {j}");
+                for cl in [-0.4, 0.0, 0.7] {
+                    let (got, table) = (own(j, cl), tables(j, cl));
+                    match w.drag_source(&span) {
+                        DragSource::Polar => {
+                            assert!(table.is_some(), "{at}");
+                            assert_eq!(got, table, "{at}");
+                        }
+                        DragSource::Cdcl => {
+                            assert!(got.unwrap().0 > 0.0 && table.is_none(), "{at}");
+                            assert_eq!(got, w.cdcl_drag(cl), "{at}");
+                        }
+                        DragSource::None => assert_eq!((got, table), (None, None), "{at}"),
+                    }
+                }
+                counts[w.drag_source(&span) as usize] += 1;
+            }
+            assert_eq!(counts.iter().sum::<usize>(), w.len());
+            seen.insert((*tag, *coverage), counts);
+        }
+        names.push(*tag);
+    }
+    // The side file of test.avl covers all but the fin's five strips.
+    assert_eq!(seen[&("bare", "none")], [0, 0, 41]);
+    assert_eq!(seen[&("fin", "none")], [0, 5, 36]);
+    assert_eq!(seen[&("bad", "none")], [0, 0, 41]);
+    let n = seen[&("hershey", "all")][0];
+    assert_eq!(seen[&("hershey", "none")], [0, 0, n]);
+    for name in SAMPLES {
+        let n = seen[&(name, "all")][0];
+        assert_eq!(seen[&(name, "none")], [0, n, 0], "{name}");
+    }
+    for name in names {
+        let [_, cdcl, none] = seen[&(name, "all")];
+        assert_eq!([cdcl, none], [0, 0], "{name}");
+    }
 }

@@ -143,7 +143,7 @@ H-stab  section 1: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 
 H-stab  section 2: table 1, Re 5.000e5 to 2.000e6, Mach 0.00 to 0.00, cl -0.300 to 0.900
 V-stab  section 1: none
 V-stab  section 2: none
-test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDCL or zero profile drag)
+test-swept.polars: note: no section polar covers strips 37-41 (profile drag: 36 strips from section polars, 0 from CDCL lines, 5 without)
 ```
 
 ## How a strip's cd and cm are found (`volar_aero::polar`)
@@ -163,6 +163,9 @@ test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDC
   section keeps the `.avl` file's own `CDCL` drag
   (`StripWeight::cdcl_drag`, T2657), or none without one; a `CDCL` whose
   CL values can't be ordered adds none there, as AVL's CDCL returns zeros.
+  `StripWeight::drag_source` names which of the three a strip takes
+  (`DragSource`, T2669), and `volar check` counts them when some strip has
+  no section polar.
 - Each strip's Reynolds number is `V c / nu`: `strip_reynolds` takes the
   speed, the length unit and an `Atmosphere` from the ISA (`isa`, with
   its constants `ISA_T0`, `ISA_P0`, `ISA_LAPSE`, `ISA_R`, `ISA_G0`, and
@@ -412,7 +415,7 @@ H-stab  section 1: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 
 H-stab  section 2: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
 V-stab  section 1: none
 V-stab  section 2: none
-xfoil.polars: note: no section polar covers strips 37-41 (they keep the CDCL or zero profile drag)
+xfoil.polars: note: no section polar covers strips 37-41 (profile drag: 36 strips from section polars, 0 from CDCL lines, 5 without)
 ```
 
 Every command of the section before then takes `--polars xfoil.polars`;

@@ -262,12 +262,36 @@
                   }
                 },
                 "uncovered_strips": {
-                  "description": "T1176: the strips (from 1, in the lattice's order) that no section polar covers, as the text's note names them; they keep the CDCL or zero profile drag.",
+                  "description": "T1176: the strips (from 1, in the lattice's order) that no section polar covers, as the text's note names them; they keep their CDCL profile drag, or have none (profile_drag_strips).",
                   "type": "array",
                   "items": {
                     "type": "integer",
                     "minimum": 1
                   }
+                },
+                "profile_drag_strips": {
+                  "description": "T2669: how many strips take their profile drag from the section polars, from their own CDCL lines, and from neither; together every strip.",
+                  "type": "object",
+                  "properties": {
+                    "polar": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "cdcl": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "none": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "polar",
+                    "cdcl",
+                    "none"
+                  ],
+                  "additionalProperties": false
                 },
                 "swept": {
                   "description": "T1437: whether the side file holds the swept line (simple sweep theory, as volar polars uses it for the case).",
@@ -337,6 +361,7 @@
                 "tables",
                 "summary",
                 "uncovered_strips",
+                "profile_drag_strips",
                 "swept",
                 "symmetry_plane_warnings"
               ],

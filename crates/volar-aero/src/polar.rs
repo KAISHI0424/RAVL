@@ -513,7 +513,36 @@ pub struct StripWeight {
     pub cdcl: Option<[f64; 6]>,
 }
 
+/// Where a strip's profile drag comes from when its case has section polars
+/// (T2669; [`StripWeight::drag_source`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragSource {
+    /// A section polar of one of its two sections, or of both.
+    Polar,
+    /// Its own `CDCL` line: neither section has a section polar.
+    Cdcl,
+    /// Nowhere: neither a section polar nor a `CDCL` (or one whose CL
+    /// values are out of order, for which AVL's CDCL returns zeros).
+    None,
+}
+
 impl StripWeight {
+    /// Where [`polar_drag`] takes the strip's profile drag from (T2669).
+    ///
+    /// # Panics
+    /// If the strip names a surface or section that `polars` lacks.
+    #[must_use]
+    pub fn drag_source(&self, polars: &SpanPolars) -> DragSource {
+        let secs = &polars.sections[self.surface];
+        if secs[self.section].is_some() || secs[self.section + 1].is_some() {
+            DragSource::Polar
+        } else if self.cdcl_drag(0.0).is_some() {
+            DragSource::Cdcl
+        } else {
+            DragSource::None
+        }
+    }
+
     /// The strip's `CDCL` drag `(cd, dcd/dcl)` at `cl`, for a strip no
     /// section polar covers; `None` without a `CDCL`, or with one whose
     /// CL values are out of order (AVL's CDCL then returns zeros).

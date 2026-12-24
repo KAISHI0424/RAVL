@@ -574,7 +574,11 @@ fn check_names_the_uncovered_strips() {
     let line = notes[0];
     let list = line
         .strip_prefix("test.polars: note: no section polar covers strips ")
-        .and_then(|r| r.strip_suffix(" (they keep the CDCL or zero profile drag)"))
+        .and_then(|r| {
+            r.strip_suffix(
+                " (profile drag: 36 strips from section polars, 0 from CDCL lines, 5 without)",
+            )
+        })
         .unwrap_or_else(|| panic!("{line}"));
     let mut named = Vec::new();
     for part in list.split(", ") {
@@ -589,6 +593,65 @@ fn check_names_the_uncovered_strips() {
     let report = text(&out.stdout);
     assert!(report.contains("testcdcl-section.polars: 2 of 2 sections have a polar"));
     assert!(!report.contains("note: no section polar"), "{report}");
+}
+
+/// T2669: the note's three counts, and `--json`'s, on test.avl as it is and
+/// with a `CDCL` on its fin's sections (whose five strips then keep it), on
+/// hershey with its root section alone covered and on testcdcl-section,
+/// which has a `CDCL` everywhere and polars over it; they always add up to
+/// the strips.
+#[test]
+fn check_counts_the_profile_drag_sources() {
+    let d = scratch("sources");
+    let counts = |model: &str, extra: &[&str]| -> (Vec<u64>, String) {
+        let out = volar(&d, &[&["check", model, "--json"], extra].concat());
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let of = &v["polars"]["profile_drag_strips"];
+        let got = ["polar", "cdcl", "none"].map(|k| of[k].as_u64().unwrap());
+        assert_eq!(v["summary"]["strips"], got.iter().sum::<u64>(), "{model}");
+        let uncovered = v["polars"]["uncovered_strips"].as_array().unwrap().len();
+        assert_eq!(uncovered as u64, got[1] + got[2], "{model}");
+        let out = volar(&d, &[&["check", model], extra].concat());
+        let report = text(&out.stdout);
+        let note = report.lines().find(|l| l.contains(": note: no section"));
+        let note = note.map_or(String::new(), |l| {
+            l.split_once(" (").unwrap().1.trim_end_matches(')').into()
+        });
+        (got.to_vec(), note)
+    };
+    assert_eq!(
+        counts("test.avl", &[]),
+        (
+            vec![36, 0, 5],
+            "profile drag: 36 strips from section polars, 0 from CDCL lines, 5 without".into()
+        )
+    );
+    let model = std::fs::read_to_string(d.join("test.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut fin = model.clone();
+    for line in [
+        "0.0     0.     0.0     0.7     0.    0          0\n",
+        "0.14    0.     1.0     0.42    0.    0          0\n",
+    ] {
+        assert_eq!(fin.matches(line).count(), 1, "{line}");
+        fin = fin.replace(line, &format!("{line}CDCL\n-1.0 0.02 0.0 0.009 1.0 0.03\n"));
+    }
+    std::fs::write(d.join("fin.avl"), fin).unwrap();
+    assert_eq!(
+        counts("fin.avl", &["--polars", "test.polars"]),
+        (
+            vec![36, 5, 0],
+            "profile drag: 36 strips from section polars, 5 from CDCL lines, 0 without".into()
+        )
+    );
+    assert_eq!(counts("testcdcl-section.avl", &[]).1, "");
+    // hershey: one surface and its image; only the root section covered.
+    std::fs::copy(runs_dir().join("hershey.avl"), d.join("hershey.avl")).unwrap();
+    std::fs::write(d.join("root.polars"), "Wing, 1, root.csv\n").unwrap();
+    assert_eq!(counts("hershey.avl", &["--polars", "root.polars"]).1, "");
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// T1177: `--strips LIST` keeps those strips' rows, in the order given,

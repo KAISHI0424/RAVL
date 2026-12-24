@@ -1991,8 +1991,9 @@ fn check_uncovered_strips_output() {
         .find_map(|l| l.strip_prefix("test.polars: note: no section polar covers strips "))
         .unwrap_or_else(|| panic!("{text}"));
     let note = note
-        .strip_suffix(" (they keep the CDCL or zero profile drag)")
-        .unwrap();
+        .split_once(" (profile drag: 36 strips from section polars, ")
+        .unwrap()
+        .0;
     let mut named = Vec::new();
     for part in note.split(", ") {
         match part.split_once('-') {
@@ -2010,6 +2011,12 @@ fn check_uncovered_strips_output() {
         .unwrap()
         .remove("uncovered_strips");
     assert!(check_against(&m, &s).is_some());
+    // T2669: the counts, whole and never negative.
+    for bad in [json!(-1), json!(0.5), json!(null)] {
+        let mut m = v.clone();
+        m["polars"]["profile_drag_strips"]["cdcl"] = bad;
+        assert!(check_against(&m, &s).is_some());
+    }
 
     let side = data.join("section.polars");
     let v = volar(

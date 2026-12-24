@@ -274,6 +274,7 @@ fn json_holds_the_side_file() {
             ],
             // T1176: every strip has a section polar.
             "uncovered_strips": [],
+            "profile_drag_strips": {"polar": 10, "cdcl": 0, "none": 0},
             // T1437: no `swept` line.
             "swept": false,
             // T1181: a planar wing off the plane of symmetry.

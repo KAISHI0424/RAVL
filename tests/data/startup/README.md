@@ -20,5 +20,10 @@ under `xvfb-run -a`; each log is the terminal text.
 - `plane-time.keys` / `plane-time.log`: the same keystrokes on
   `avl plane.avl`, in a copy of `reference/avl-3.52/runs`.
 
-`crates/volar-cli/tests/replay.rs` replays the last two with
+- `testdes-fresh.keys` / `testdes-fresh.log` (T1884): `avl testdes` there, a
+  sample with neither a `.mass` nor a `.run` file: OPER's `O`, `M`, `DE` and
+  `RE` menus, MODE's `T`, `MSET 0`, `MSHO`, then `X`, `FT` and `I`. The menus
+  show what AVL's `DEFINI`, `MASINI` and `VARINI` set.
+
+`crates/volar-cli/tests/replay.rs` replays the last three with
 `volar replay --start-up`, and every other recorded session with it too.

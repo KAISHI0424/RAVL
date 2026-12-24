@@ -64,6 +64,7 @@ pub struct OperSolver {
 
 impl OperSolver {
     /// A fresh session on `case` and its mesh.
+    // Ported from AVL 3.52 avl.f: VARINI (DELDES)
     #[must_use]
     pub fn new(case: Case, mesh: Mesh) -> Self {
         let deldes = vec![0.0; mesh.n_designs];

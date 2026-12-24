@@ -33,6 +33,7 @@ pub struct MassValues {
 
 impl Default for MassValues {
     /// `MASINI`'s values, used when there is no mass file.
+    // Ported from AVL 3.52 amass.f: MASINI
     fn default() -> Self {
         Self {
             mass: 1.0,

@@ -76,6 +76,7 @@ impl OperOptions {
     /// the axis at 0.25 and cores 0, 2, 1 (or the file's `CORE` line).
     /// Profile drag is on when a surface or section has a `CDCL` polar
     /// (`INPUT` sets `LVISC` then).
+    // Ported from AVL 3.52 avl.f: DEFINI
     #[must_use]
     pub fn new(file: &AvlFile) -> Self {
         let h = &file.header;

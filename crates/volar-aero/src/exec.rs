@@ -49,6 +49,7 @@ pub struct AxisOptions {
 
 impl Default for AxisOptions {
     /// AVL's start-up values (`DEFINI`): both on.
+    // Ported from AVL 3.52 avl.f: DEFINI (LNASA_SA, LSA_RATES)
     fn default() -> Self {
         Self {
             standard_axes: true,
@@ -571,6 +572,7 @@ pub const TRIM_EPS: f64 = 0.00002;
 #[allow(clippy::approx_constant)] // AVL's rounded value, not pi/2
 pub const TRIM_DMAX: f64 = 1.5708;
 /// `NITMAX`: the iterations `X` allows.
+// Ported from AVL 3.52 avl.f: DEFINI (NITMAX)
 pub const TRIM_ITERATIONS: usize = 20;
 
 /// One Newton iteration of [`exec`]: the state its system was built at
@@ -1496,6 +1498,22 @@ impl Session {
         self.alpha = alpha;
         self.beta = beta;
         self.wrot = wrot;
+    }
+
+    /// `ALFA`, `BETA` (radians) and `WROT` (per unit length) as the last
+    /// case left them, or [`Session::set_flight_state`]: zero in a new
+    /// session, as AVL's `VARINI` sets them.
+    // Ported from AVL 3.52 avl.f: VARINI
+    #[must_use]
+    pub fn flight_state(&self) -> (f64, f64, [f64; 3]) {
+        (self.alpha, self.beta, self.wrot)
+    }
+
+    /// `DELCON`: the deflections (the file's units) as the last case left
+    /// them; empty in a new session, where every one is zero.
+    #[must_use]
+    pub fn deflections(&self) -> &[f64] {
+        &self.delcon
     }
 
     /// OPER's `I` command: clear the operating state (alpha, beta, the body

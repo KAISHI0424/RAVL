@@ -60,6 +60,9 @@ fn mid(n: &[AftNode; 2], f: fn(&AftNode) -> f64) -> f64 {
     0.5 * (f(&n[0]) + f(&n[1]))
 }
 
+/// Half a thickness below this part of the chord is round-off.
+const FLAT: f64 = 1e-12;
+
 /// The pressure coefficient from the airfoil's thickness at each vortex
 /// element (`CPT`): the same on the upper and the lower surface, at zero
 /// incidence and without compressibility. A strip whose panels have no
@@ -67,6 +70,12 @@ fn mid(n: &[AftNode; 2], f: fn(&AftNode) -> f64) -> f64 {
 ///
 /// The thickness is that of the strip's middle, the mean of its two edges,
 /// taken in the x-z plane also on a surface with dihedral, as AVL keeps it.
+///
+/// Where that thickness is nothing but round-off (d81's fuselage, 1e-17 of
+/// the chord: half the difference of two equal heights), AVL's system is
+/// singular but for the same round-off, and its pressures are noise that
+/// changes with the machine: -652 on one strip, 1 on its mirror image. Here
+/// such a strip is flat, with no pressure from its thickness (T2801).
 // Ported from AVL 3.52 aoml.f: CPTHK
 #[must_use]
 pub fn thickness_pressures(mesh: &Mesh) -> Vec<f64> {
@@ -102,6 +111,10 @@ fn strip_thickness_pressures(strip: &Strip, nodes: &[&[AftNode; 2]]) -> Vec<f64>
         let up = mid(n, node_upper) - zle;
         [x, 0.5 * (up - lo)]
     }));
+    let half = ends.iter().fold(0.0f64, |a, e| a.max(e[1].abs()));
+    if half > 0.0 && half <= FLAT * strip.chord {
+        return vec![0.0; nvc];
+    }
     for ii in 0..nvc {
         let n = nodes[ii];
         // The control point (the panel's centre) and the panel's extent.

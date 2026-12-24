@@ -58,9 +58,23 @@ fn pressures(name: &str) -> Vec<[f64; 2]> {
     out
 }
 
+/// A strip that is flat but for round-off: no thickness anywhere, but not
+/// exactly none (T2801).
+fn round_off(m: &Mesh, j: usize) -> bool {
+    let st = &m.strips[j];
+    let v = m.vortices[st.first_vortex..].iter().take(st.n_vortices);
+    let half = v.map(|v| {
+        let [a, b] = &v.aft_nodes;
+        0.25 * ((a.z_upper + b.z_upper) - (a.z_lower + b.z_lower)).abs()
+    });
+    let half = half.fold(0.0f64, f64::max);
+    half > 0.0 && half < 1e-14 * st.chord
+}
+
 #[test]
 fn every_recorded_element_has_avls_thickness_pressure() {
     let (mut files, mut elements, mut nan, mut flat) = (0, 0, 0, 0);
+    let mut noise = Vec::new();
     let mut worst = (0.0f64, String::new());
     for e in std::fs::read_dir(workspace_root().join("tests/data/cpoml")).unwrap() {
         let file = e.unwrap().file_name().into_string().unwrap();
@@ -79,11 +93,26 @@ fn every_recorded_element_has_avls_thickness_pressure() {
         for s in &m.surfaces {
             for j in order(&m, s) {
                 let st = &m.strips[j];
+                // d81's fuselage is flat there; AVL's file has noise.
+                let flat_strip = name == "d81" && s.name.starts_with("Fuselage") && {
+                    let k = j - s.first_strip;
+                    k < 3
+                };
+                if flat_strip {
+                    noise.push((j - s.first_strip, round_off(&m, j)));
+                } else {
+                    assert!(!round_off(&m, j), "{name}, strip {j}");
+                }
                 let elements_of = got[st.first_vortex..].iter().take(st.n_vortices);
                 for (i, &g) in elements_of.enumerate() {
                     let [lo, up] = it.next().unwrap();
                     let w = 0.5 * (lo + up);
                     elements += 1;
+                    if flat_strip {
+                        assert_eq!(g.to_bits(), 0, "{name}, strip {j}, element {i}");
+                        assert!(w.abs() > 1e-6, "{name}, strip {j}: {w}");
+                        continue;
+                    }
                     assert_eq!(g.is_nan(), w.is_nan(), "{name}, strip {j}, element {i}");
                     if w.is_nan() {
                         nan += 1;
@@ -101,6 +130,11 @@ fn every_recorded_element_has_avls_thickness_pressure() {
     }
     println!("{files} files, {elements} elements, worst {worst:?}");
     assert_eq!((files, elements, nan), (29, 8117, 64));
+    noise.sort_unstable();
+    let strips: Vec<usize> = noise.iter().map(|n| n.0).collect();
+    assert_eq!(strips, [0, 0, 1, 1, 2, 2]);
+    // How the round-off falls depends on the math library.
+    assert!(!GLIBC_MATH || noise.iter().all(|n| n.1));
     // Flat plates and vertical plates: no thickness, so no pressure.
     assert!(flat < elements - 3000, "{flat} without thickness pressure");
     let tol = if GLIBC_MATH { 2e-15 } else { 1e-12 };

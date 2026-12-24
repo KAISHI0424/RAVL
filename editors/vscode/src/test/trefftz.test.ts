@@ -285,10 +285,16 @@ suite("Trefftz plane panel", () => {
     panel.note({ action: "key", key: "Escape" });
     panel.note({ action: "key", key: "Delete" });
     // The click takes the keys from the editor, where Delete would edit the file.
-    await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
-    const inEditor = next(panel.onDidAct, "the editor has the keys", (keys) => !keys);
-    panel.note({ action: "key", key: "Escape" });
-    await inEditor;
+    // (VS Code leaves them in the page at times, when asked right after the page took them.)
+    for (let k = 0, inEditor = false; !inEditor; k++) {
+      assert.ok(k < 50, "timed out waiting for the editor to have the keys");
+      await vscode.window.showTextDocument(vscode.window.visibleTextEditors[0].document, vscode.ViewColumn.One);
+      await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+      await new Promise((r) => setTimeout(r, 100));
+      const keys = next(panel.onDidAct, "the page's answer");
+      panel.note({ action: "key", key: "Escape" });
+      inEditor = !(await keys);
+    }
     const pressed = next(panel.onDidAct, "the plot has the keys", (keys) => keys);
     panel.note({ action: "click", note: 1 });
     await pressed;

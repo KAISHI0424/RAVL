@@ -26,14 +26,14 @@ use volar_io::avl::AvlFile;
 
 use crate::Vec3;
 use crate::input::{
-    NVMAX, body_layout, control_counts, control_slots, design_counts, design_slots,
+    BodyLayoutError, NVMAX, body_layout, control_counts, control_slots, design_counts, design_slots,
 };
 use crate::mesh::{AftNode, Mesh, Strip, StripHinge, Surface, VortexElement};
 use crate::normals::{
     SAXFR, StripAxes, design_derivatives, design_terms, normal_derivatives, strip_axes,
     vortex_normals,
 };
-use crate::section::section_shape;
+use crate::section::{section_shape, shape_refusal};
 use crate::strips::{
     self, PanelNodes, StripControl, StripControls, StripPolar, Vortex, avl_surfaces,
     image_controls, image_strips, image_thickness_nodes, image_vortices, outline_slots,
@@ -53,6 +53,21 @@ impl fmt::Display for AssembleError {
 }
 
 impl std::error::Error for AssembleError {}
+
+/// Why AVL stops on a body's `BFILE` points, in the loader's words
+/// ([`crate::input::check_shape`]).
+fn body_refusal(shape: &volar_io::avl::BodyShape) -> Option<String> {
+    let volar_io::avl::BodyShape::Shape(c) = shape else {
+        return None;
+    };
+    let shape = volar_io::avl::ShapePoints {
+        kind: volar_io::avl::ShapeKind::Body,
+        line: 0,
+        points: &c.points,
+        x_range: None,
+    };
+    crate::input::check_shape(&shape).err().map(|e| e.message)
+}
 
 /// One surface's strips, vortices and camber slopes, in AVL's order.
 struct SurfaceParts {
@@ -120,7 +135,17 @@ impl Mesh {
         for s in &file.surfaces {
             let mut shapes = Vec::with_capacity(s.sections.len());
             for sec in &s.sections {
-                shapes.push(section_shape(sec, dir).map_err(|e| {
+                let shape = section_shape(sec, dir);
+                // T1311: a stop in the loader's words, and one where AVL
+                // hangs, which comes out as numbers that aren't.
+                let bad = match &shape {
+                    Ok(s) => (s.slope.iter().chain(&s.thickness)).any(|v| v.is_nan()),
+                    Err(_) => true,
+                };
+                if bad && let Some(message) = shape_refusal(sec, dir) {
+                    return Err(AssembleError(message));
+                }
+                shapes.push(shape.map_err(|e| {
                     AssembleError(format!("surface {}, line {}: {e}", s.name, sec.line))
                 })?);
             }
@@ -333,7 +358,14 @@ impl Mesh {
             strip.reference_point = axes.sref;
         }
         let shapes = volar_io::avl::read_body_shapes(file, dir);
-        let layout = body_layout(file, &shapes).map_err(|e| AssembleError(e.to_string()))?;
+        let layout = body_layout(file, &shapes).map_err(|e| {
+            // T1311: the loader's words for a body shape AVL stops on.
+            let refused = match &e {
+                BodyLayoutError::Thread { body, .. } => body_refusal(&shapes[*body]),
+                BodyLayoutError::ShapeCount { .. } => None,
+            };
+            AssembleError(refused.unwrap_or_else(|| e.to_string()))
+        })?;
         mesh.bodies = layout.bodies;
         mesh.body_nodes = layout.nodes;
         Ok(mesh)

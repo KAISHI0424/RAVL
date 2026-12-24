@@ -1,0 +1,164 @@
+//! T1311: `Mesh::from_avl` on a file parsed without the loader's checks
+//! refuses an airfoil or body shape AVL stops or hangs on (`SEGSPL`: the
+//! first or last point repeated; `AKIMA` on a camber line that isn't a
+//! number) with the loader's message word for word, and builds the rest.
+
+use proptest::prelude::*;
+use volar_geom::input::load_avl_bytes;
+use volar_geom::mesh::Mesh;
+use volar_io::avl::parse_avl_in;
+use volar_testdata::workspace_root;
+
+/// Whether the loader refuses `text`; the mesh must agree, in its words.
+fn refused(name: &str, text: &str, dir: &std::path::Path) -> bool {
+    let loaded = load_avl_bytes(text.as_bytes(), dir);
+    let parsed = parse_avl_in(text, dir).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let mesh = Mesh::from_avl(&parsed, dir, false);
+    match loaded {
+        Err(l) => {
+            assert_eq!(mesh.expect_err(name).0, l.message, "{name}");
+            true
+        }
+        Ok(_) => {
+            mesh.unwrap_or_else(|e| panic!("{name}: {e}"));
+            false
+        }
+    }
+}
+
+/// Every recorded scenario of AVL's shape messages.
+#[test]
+fn the_recorded_shape_scenarios() {
+    let dir = workspace_root().join("tests/data/avl-quirks/shape-warn");
+    let mut paths: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "avl"))
+        .collect();
+    paths.sort();
+    let mut stops = Vec::new();
+    for p in &paths {
+        let name = p.file_name().unwrap().to_str().unwrap();
+        if refused(name, &std::fs::read_to_string(p).unwrap(), &dir) {
+            stops.push(name.to_string());
+        }
+    }
+    let want = [
+        "s09_vertical.avl",
+        "s10_first_dup.avl",
+        "s19_last_dup.avl",
+        "s20_afile_first_dup.avl",
+        "s21_afile_last_dup.avl",
+        "s22_body_first_dup.avl",
+        "s23_body_last_dup.avl",
+        "s24_two_same.avl",
+        "s25_clockwise_first_dup.avl",
+    ];
+    assert_eq!(stops, want);
+    assert_eq!(paths.len(), 25);
+}
+
+/// How the shape reaches the file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Way {
+    Airfoil,
+    Afile,
+    Bfile,
+}
+
+fn text(way: Way, points: &[[f64; 2]], dir: &std::path::Path) -> String {
+    let lines: String = points.iter().map(|[x, y]| format!("{x} {y}\n")).collect();
+    std::fs::write(dir.join("shape.dat"), format!("shape\n{lines}")).unwrap();
+    let foil = match way {
+        Way::Airfoil => format!("AIRFOIL\n{lines}"),
+        Way::Afile => "AFILE\nshape.dat\n".to_string(),
+        Way::Bfile => String::new(),
+    };
+    let body = if way == Way::Bfile {
+        "BODY\nPod\n8 1\nBFILE\nshape.dat\n"
+    } else {
+        ""
+    };
+    format!(
+        "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nWing\n4 1 6 1\n\
+         SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n{foil}{body}"
+    )
+}
+
+/// An outline from the trailing edge over the top and back, `n` points a
+/// side.
+fn outline(n: usize, t: f64, camber: f64) -> Vec<[f64; 2]> {
+    let side = |k: usize, sign: f64| {
+        let x = (k as f64 / n as f64).powi(2);
+        let y = sign * t * (x.sqrt() - x) + camber * x * (1.0 - x);
+        [x, y]
+    };
+    let top = (0..=n).rev().map(|k| side(k, 1.0));
+    let bottom = (1..=n).map(|k| side(k, -1.0));
+    top.chain(bottom).collect()
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn repeated_end_points(
+        n in 3usize..20,
+        t in 0.01f64..0.3,
+        camber in -0.1f64..0.1,
+        way in prop_oneof![Just(Way::Airfoil), Just(Way::Afile), Just(Way::Bfile)],
+    ) {
+        let dir = std::env::temp_dir().join(format!(
+            "volar-shape-stops-{}", volar_testdata::test_id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = outline(n, t, camber);
+        let what = format!("{way:?} n {n} t {t} camber {camber}");
+        prop_assert!(!refused(&what, &text(way, &good, &dir), &dir));
+        let mut first = good.clone();
+        first.insert(0, good[0]);
+        prop_assert!(refused(&what, &text(way, &first, &dir), &dir));
+        let mut last = good.clone();
+        last.push(good[good.len() - 1]);
+        prop_assert!(refused(&what, &text(way, &last, &dir), &dir));
+        // A point repeated inside the outline is a corner, not a stop.
+        let mut inside = good.clone();
+        inside.insert(n, good[n]);
+        prop_assert!(!refused(&what, &text(way, &inside, &dir), &dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// The exact words, and the shape AVL hangs on.
+#[test]
+fn the_words() {
+    let dir = std::env::temp_dir().join(format!("volar-shape-words-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let says = |way, points: &[[f64; 2]]| {
+        let text = text(way, points, &dir);
+        assert!(refused("words", &text, &dir));
+        let file = parse_avl_in(&text, &dir).unwrap();
+        Mesh::from_avl(&file, &dir, false).unwrap_err().to_string()
+    };
+    let first = [[1.0, 0.0], [1.0, 0.0], [0.0, 0.0], [1.0, 0.1]];
+    let last = [[1.0, 0.0], [0.0, 0.0], [1.0, 0.1], [1.0, 0.1]];
+    let upright = [[0.0, 0.0], [0.0, 1.0], [0.0, 2.0]];
+    assert_eq!(
+        says(Way::Bfile, &first),
+        "body shape: first input point duplicated; AVL 3.52 prints \"SEGSPL:  First input \
+         point duplicated\" and stops"
+    );
+    for way in [Way::Airfoil, Way::Afile] {
+        assert_eq!(
+            says(way, &last),
+            "airfoil: last input point duplicated; AVL 3.52 prints \"SEGSPL:  Last  input \
+             point duplicated\" and stops"
+        );
+        assert_eq!(
+            says(way, &upright),
+            "airfoil: its camber line is not a number where AVL interpolates it (no usable \
+             leading edge); AVL 3.52 hangs on it (AKIMA loops for ever)"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -79,6 +79,12 @@ export interface SelectedReport {
   readonly highlighted: number;
 }
 
+/** T1710: the 3D panel's answer to markVortex: the vortex and how many lines outline it. */
+export interface MarkedReport {
+  readonly at: { readonly surface: number; readonly strip: number; readonly vortex: number } | null;
+  readonly lines: number;
+}
+
 /** T1657: the 3D panel's answer to showStrip. */
 export interface StripShownReport {
   readonly surface: number;
@@ -213,6 +219,9 @@ export class GeometryPanel implements vscode.Disposable {
   /** T2866: where the frames on their way go, and those that came. */
   private frames: { readonly first: vscode.Uri; readonly data: string[] } | undefined;
   private framesTarget: vscode.Uri | null | undefined;
+  private readonly marked = new vscode.EventEmitter<MarkedReport>();
+  /** T1710: fires after markVortex. */
+  readonly onDidMark = this.marked.event;
   private readonly picture = new vscode.EventEmitter<PictureReport>();
   /** T2857: fires after the view's picture is written, with its file. */
   readonly onDidSavePicture = this.picture.event;
@@ -383,6 +392,14 @@ export class GeometryPanel implements vscode.Disposable {
    */
   hover(surface: number, panel: number): void {
     this.post({ type: "hover", surface, panel });
+  }
+
+  /** T1710: outline the panel of vortex `vortex` (from 0, front to back) of a strip, as the mouse on it does; null: none. */
+  markVortex(at: { readonly surface: number; readonly strip: number; readonly vortex: number } | null): void {
+    this.post({
+      type: "mark",
+      at: at === null ? null : { surface: at.surface, strip: at.strip, vortex: at.vortex },
+    });
   }
 
   /**
@@ -654,6 +671,8 @@ export class GeometryPanel implements vscode.Disposable {
         rangeError: (m.rangeError as string | null) ?? null,
         notes: Array.isArray(m.notes) ? m.notes.map(String) : [],
       });
+    } else if (m.type === "marked") {
+      this.marked.fire({ at: (m.at as MarkedReport["at"]) ?? null, lines: Number(m.lines) });
     } else if (m.type === "strip-shown") {
       this.shownStrip.fire({
         surface: Number(m.surface),
@@ -788,6 +807,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.coloured.dispose();
     this.items.dispose();
     this.picture.dispose();
+    this.marked.dispose();
     this.framesSaved.dispose();
     this.animated.dispose();
     this.hovered.dispose();

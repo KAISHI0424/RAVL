@@ -22,6 +22,7 @@ interface Scene {
   stripOfPanel(g: unknown, index: number, panel: number): { surface: number; strip: number } | null;
   stripOutline(g: unknown, index: number, strip: number): number[];
   stripCentre(g: unknown, index: number, strip: number): number[] | null;
+  vortexOutline(g: unknown, index: number, strip: number, vortex: number): number[];
   stripSize(g: unknown, index: number, strip: number): number;
   zoomedDistance(size: number, distance: number, fovDeg?: number): number;
   STRIP_SHARE: number;
@@ -292,6 +293,22 @@ test("the strip of a panel and its outline", async () => {
   assert.deepStrictEqual(s.stripOfPanel(g, 4, 0), { surface: 4, strip: 0 });
   assert.strictEqual(s.stripOfPanel(g, 0, 96), null);
   assert.strictEqual(s.stripOfPanel(g, 9, 0), null);
+  // T1710: a vortex's panel: the 6 of each H-stab strip lie one after the other.
+  const panels = (g.surfaces as { panels: number[][][] }[])[2].panels;
+  for (let vortex = 0; vortex < 6; vortex++) {
+    const lines = s.vortexOutline(g, 2, 2, vortex);
+    assert.strictEqual(lines.length, 24);
+    assert.deepStrictEqual(lines.slice(0, 3), panels[2 * 6 + vortex][0]);
+    assert.deepStrictEqual(s.stripOfPanel(g, 2, 2 * 6 + vortex), { surface: 2, strip: 2 });
+  }
+  for (const [surface, strip, vortex] of [
+    [2, 2, 6],
+    [2, 2, -1],
+    [2, 99, 0],
+    [9, 0, 0],
+  ]) {
+    assert.deepStrictEqual(s.vortexOutline(g, surface, strip, vortex), []);
+  }
   // H-stab strip 3's outline: its strip quad's four edges (8 points, 24
   // numbers), which enclose its 6 chordwise panels' corners.
   const outline = s.stripOutline(g, 2, 2);

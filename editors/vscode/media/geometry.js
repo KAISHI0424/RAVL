@@ -16,6 +16,7 @@
 //                       {type: "survey", uri, text, answer}   (T2855: `volar/survey`'s, for a "survey" asked)
 //                       {type: "animate", uri, run, mode, title, units}   (T1640: a run case of `volar modes --json`
 //                       and its mode from 0; units: {length, time, velocity})
+//                       {type: "mark", at}   (T1710: outline the panel of {surface, strip, vortex}, null: none)
 //                       {type: "player", button}   (T1640, for tests: press a button of the animation's bar)
 //                       {type: "save-frames"}   (T2866: send the animation's frames)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
@@ -26,6 +27,7 @@
 //                       T1696: the quantity coloured by)
 //                       {type: "coloured", quantity, min, max, map, panels, range, rangeError}
 //                       {type: "hovered", label}   (T1644, after a "hover" message)
+//                       {type: "marked", at, lines}   (T1710, after a "mark" message: how many lines are drawn)
 //                       {type: "strip-shown", surface, strip, found, moved, target, distance}   (T1657, after a
 //                       "strip" message; T1659: once the eased turn ends, with the camera's target; T1670: and distance)
 //                       {type: "viewed", target}   (T1659, after a "view" message)
@@ -79,6 +81,7 @@ import {
   triadAxes,
   VIEWS,
   viewStateOf,
+  vortexOutline,
   zoomedDistance,
   overlaySvg,
   keptSelection,
@@ -1041,6 +1044,9 @@ window.addEventListener("message", (e) => {
     vscode.postMessage({ type: "viewed", target: [...view.target] });
   } else if (msg.type === "strip") {
     showStrip(Number(msg.surface), Number(msg.strip));
+  } else if (msg.type === "mark") {
+    outlineHover(msg.at);
+    vscode.postMessage({ type: "marked", at: msg.at, lines: (hoverLines?.geometry.attributes.position.count ?? 0) / 2 });
   } else if (msg.type === "hover") {
     // T1644: the extension's tests hover a panel the way the mouse does.
     const label = showTip(Number(msg.surface), Number(msg.panel), window.innerWidth / 2, window.innerHeight / 2);
@@ -1232,8 +1238,9 @@ target.addEventListener("pointerdown", () => {
 let hoverLines = null;
 let hovering = null;
 
+/** T1651: outlines `{surface, strip}`, or (T1710) with a `vortex` only that one's panel; null: nothing. */
 function outlineHover(strip) {
-  if (strip?.surface === hovering?.surface && strip?.strip === hovering?.strip) {
+  if (["surface", "strip", "vortex"].every((k) => strip?.[k] === hovering?.[k])) {
     return;
   }
   hovering = strip;
@@ -1243,7 +1250,12 @@ function outlineHover(strip) {
     hoverLines.material.dispose();
     hoverLines = null;
   }
-  const flat = strip === null ? [] : stripOutline(geometryAnswer, strip.surface, strip.strip);
+  const flat =
+    strip === null
+      ? []
+      : strip.vortex === undefined
+        ? stripOutline(geometryAnswer, strip.surface, strip.strip)
+        : vortexOutline(geometryAnswer, strip.surface, strip.strip, strip.vortex);
   if (flat.length > 0) {
     hoverLines = new THREE.LineSegments(
       geometryOf(flat),

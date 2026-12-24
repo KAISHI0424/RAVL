@@ -653,6 +653,16 @@ suite("results panel", () => {
       unfolded: true,
       row: 0,
     });
+    // T1710: the mouse on a dot marks its vortex's cell; off the dots, none.
+    for (const [line, dot, at] of [
+      [0, 3, { title: "Delta Cp: Wing", row: 0, column: 4 }],
+      [1, 5, { title: "Delta Cp: H-stab", row: 2, column: 6 }],
+      [-1, 0, null],
+    ] as const) {
+      const hovered = next("dot");
+      results.hoverDot(line, dot);
+      assert.deepStrictEqual(await hovered, { type: "dot", at });
+    }
     // T1701: Copy data puts both strips' numbers on the clipboard.
     const copiedChart = next("chart-copied");
     results.press("chart-copy");

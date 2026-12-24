@@ -36,7 +36,7 @@ import {
   stateOf,
   notedLines,
 } from "./results-state.js";
-import { addedLine, chartText, chartTitle, dotTarget, linesSvg, standaloneSvg } from "./chart.js";
+import { addedLine, chartText, chartTitle, dotColumn, dotTarget, linesSvg, standaloneSvg } from "./chart.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -723,6 +723,7 @@ let chartFlip = false;
 
 /** T1699, T1700: the chart rows of every table, removed. */
 function removeCharts() {
+  hoverDot(null);
   for (const tr of document.querySelectorAll("tr.chart")) {
     tr.remove();
   }
@@ -773,9 +774,13 @@ function renderChart(table, columns) {
         vscode.postMessage({ type: "row", title: to.table, row: to.row });
       }
     });
+    // T1710: the dot under the mouse marks its vortex's cell, and its panel in the 3D view.
+    td.addEventListener("mouseover", (e) => hoverDot(e.target.closest?.("circle") ?? null));
+    td.addEventListener("mouseleave", () => hoverDot(null));
     tr.append(td);
     table.append(tr);
   }
+  hoverDot(null);
   const title = chartTitle(chartLines, chartFlip);
   tr.firstChild.innerHTML = linesSvg(chartLines, title, undefined, chartFlip);
   // T1701: the charted numbers to the clipboard.
@@ -912,6 +917,34 @@ function scrollTo(title, row) {
   vscode.postMessage({ type: "scrolled", title, found, unfolded, ...(typeof row === "number" ? { row } : {}) });
 }
 
+/** T1710: the cell of the chart's dot under the mouse, marked; `{title, row, column}`, or null for no dot. */
+let hoveredDot = null;
+function hoverDot(circle) {
+  const g = circle?.closest("g[class^='line-']");
+  const line = g ? Number(g.getAttribute("class").slice(5)) : -1;
+  const to = dotTarget(chartLines, line);
+  let cell = null;
+  if (to !== null) {
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === to.table);
+    const tr = h?.nextElementSibling?.querySelector(`tr[data-row="${to.row}"]`);
+    const cells = [...(tr?.children ?? [])];
+    // A cell's own text, without a comparison's difference after it.
+    const texts = cells.map((td) => td.firstChild?.textContent ?? "");
+    const column = dotColumn(texts, [...g.querySelectorAll("circle")].indexOf(circle));
+    if (column >= 0) {
+      cell = { title: to.table, row: to.row, column, td: cells[column] };
+    }
+  }
+  if (hoveredDot?.td === cell?.td) {
+    return;
+  }
+  hoveredDot?.td.classList.remove("under-dot");
+  cell?.td.classList.add("under-dot");
+  hoveredDot = cell;
+  const at = cell === null ? null : { title: cell.title, row: cell.row, column: cell.column };
+  vscode.postMessage({ type: "dot", at });
+}
+
 /** T1637: open or fold every folded table under heading `h`'s table; report how many are folded. */
 function setAll(h, open) {
   for (const [fh, ft] of h.foldGroup ?? []) {
@@ -1032,6 +1065,10 @@ window.addEventListener("message", (e) => {
     // T1704: the extension's tests click dot `dot` of chart line `line`.
     const dot = document.querySelectorAll(`tr.chart g.line-${Number(e.data.line)} circle`)[Number(e.data.dot)];
     dot?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  } else if (e.data?.type === "hover-dot") {
+    // T1710: the extension's tests put the mouse on a dot, or (line -1) take it away.
+    const dot = document.querySelectorAll(`tr.chart g.line-${Number(e.data.line)} circle`)[Number(e.data.dot)];
+    (dot ?? document.querySelector("tr.chart td"))?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
   } else if (e.data?.type === "pick-recent") {
     // T1682: the extension's tests pick an item of the Recent dropdown.
     recentBox.value = String(e.data.value);

@@ -90,6 +90,11 @@ export type ResultsReport =
   | { readonly type: "exported"; readonly path: string | undefined }
   /** T1682: the Recent dropdown's filters, newest first, after they changed. */
   | { readonly type: "recent"; readonly items: readonly string[]; readonly pinned: readonly string[] }
+  /** T1710: the cell of the chart's dot under the mouse (its table, row and column, from 0), or null for none. */
+  | {
+      readonly type: "dot";
+      readonly at: { readonly title: string; readonly row: number; readonly column: number } | null;
+    }
   /** T1701: the chart's data was copied: how many strips and rows. */
   | { readonly type: "chart-copied"; readonly lines: number; readonly rows: number }
   /** T2740: the chart was copied as SVG text this long. */
@@ -188,6 +193,14 @@ export class ResultsPanel implements vscode.Disposable {
   }>();
   /** T1657: fires when a click on a strip table's row picks a strip of the run shown. */
   readonly onDidPickStrip = this.pickedStrip.event;
+  private readonly hoveredVortex = new vscode.EventEmitter<{
+    readonly uri: string;
+    readonly surface: number;
+    readonly strip: number;
+    readonly vortex: number;
+  } | null>();
+  /** T1710: fires with the vortex (from 0, front to back) of the Delta Cp chart's dot under the mouse, null when it leaves. */
+  readonly onDidHoverVortex = this.hoveredVortex.event;
   private readonly pickedCase = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
   private readonly askedAnimation = new vscode.EventEmitter<AnimationWanted>();
   /** T1640: fires when a mode's Animate button is pressed. */
@@ -364,6 +377,7 @@ export class ResultsPanel implements vscode.Disposable {
         further?: number;
         lastTitle?: string | null;
         lastTop?: number | null;
+        at?: { title: string; row: number; column: number } | null;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -418,6 +432,15 @@ export class ResultsPanel implements vscode.Disposable {
           if (picked !== undefined) {
             this.pickedCase.fire(picked);
           }
+        } else if (m.type === "dot") {
+          const at = m.at ?? null;
+          const strip = at === null ? null : this.stripOfRow(at.title, at.row);
+          this.reports.fire({ type: "dot", at });
+          this.hoveredVortex.fire(
+            at === null || strip === null || this.last === undefined
+              ? null
+              : { uri: this.last.uri, ...strip, vortex: at.column - 1 },
+          );
         } else if (m.type === "chart") {
           this.reports.fire({
             type: "chart",
@@ -647,6 +670,11 @@ export class ResultsPanel implements vscode.Disposable {
   /** T1704, for tests: click dot `dot` of line `line` of the Delta Cp chart. */
   clickDot(line: number, dot: number): void {
     void this.panel?.webview.postMessage({ type: "click-dot", line, dot });
+  }
+
+  /** T1710, for tests: the mouse on dot `dot` of line `line` of the Delta Cp chart, or (line -1) off the dots. */
+  hoverDot(line: number, dot = 0): void {
+    void this.panel?.webview.postMessage({ type: "hover-dot", line, dot });
   }
 
   /**
@@ -1019,6 +1047,7 @@ export class ResultsPanel implements vscode.Disposable {
   details.noted-list ul { margin: 2px 0 0; padding-left: 18px; }
   td a { color: var(--vscode-textLink-foreground); text-decoration: none; }
   td a:hover { text-decoration: underline; }
+  td.under-dot { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
   tr.picked td { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #filter { margin-left: auto; min-width: 10em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 1px 6px; font-family: inherit; font-size: 0.85em; }
@@ -1078,6 +1107,7 @@ export class ResultsPanel implements vscode.Disposable {
     this.reports.dispose();
     this.needComparison.dispose();
     this.pickedStrip.dispose();
+    this.hoveredVortex.dispose();
     this.pickedCase.dispose();
     this.askedColumns.dispose();
     this.askedAnimation.dispose();

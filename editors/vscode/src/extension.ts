@@ -251,6 +251,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
           panel.showStrip(p.surface, p.strip);
         }
       }),
+      // T1710: the Delta Cp chart's dot under the mouse outlines its panel in the 3D view.
+      rp.onDidHoverVortex((v) => {
+        if (v === null || v.uri === tree?.document?.toString()) {
+          panel.markVortex(v);
+        }
+      }),
     );
     context.subscriptions.push(
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (p) => panel.restore(p) }),

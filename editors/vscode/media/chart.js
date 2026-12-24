@@ -92,6 +92,17 @@ export function dotTarget(lines, k) {
   return typeof l?.table === "string" && Number.isInteger(l.row) && l.row >= 0 ? { table: l.table, row: l.row } : null;
 }
 
+/**
+ * T1710: the column of the cell that dot `dot` (from 0) of a line shows in
+ * its row `cells` (texts, the strip's number first): the chart leaves out
+ * the vortices without a number, so the dots count the cells with one; -1
+ * when there is no such cell.
+ */
+export function dotColumn(cells, dot) {
+  let k = -1;
+  return cells.findIndex((c, j) => j > 0 && c.trim() !== "" && Number.isFinite(Number(c)) && ++k === dot);
+}
+
 const escape = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 

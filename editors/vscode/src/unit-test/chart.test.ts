@@ -178,6 +178,7 @@ test("each dot names its strip, x/c and Delta Cp", async () => {
 // T1704: a dot click goes to the row its line came from.
 test("a dot's line names its table and row", async () => {
   const c = (await chart()) as Chart & {
+    dotColumn(cells: string[], dot: number): number;
     dotTarget(lines: unknown, k: number): { table: string; row: number } | null;
     linesSvg(lines: unknown, title: string): string;
   };
@@ -187,6 +188,11 @@ test("a dot's line names its table and row", async () => {
   ];
   assert.deepStrictEqual(c.dotTarget(lines, 0), { table: "Delta Cp: Wing", row: 0 });
   assert.deepStrictEqual(c.dotTarget(lines, 1), { table: "Delta Cp: H-stab", row: 2 });
+  // T1710: dots count the cells with a number, after the strip's own.
+  const cells = ["7", "1.00000", "0.50000", "-0.25000"];
+  assert.deepStrictEqual([0, 1, 2, 3, -1].map((d) => c.dotColumn(cells, d)), [1, 2, 3, -1, -1]); // prettier-ignore
+  assert.deepStrictEqual([0, 1, 2].map((d) => c.dotColumn(["7", "NaN", "0.5", "", "2", "?"], d)), [2, 4, -1]); // prettier-ignore
+  assert.strictEqual(c.dotColumn([], 0), -1);
   // The dots sit in their line's group, line-0 and line-1, which the click reads.
   const svg = c.linesSvg(lines, "t");
   assert.match(svg, /<g class="line-0">.*?<circle [^>]*><title>Wing strip 1: [^<]*<\/title><\/circle>/);

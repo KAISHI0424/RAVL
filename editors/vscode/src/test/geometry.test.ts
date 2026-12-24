@@ -550,8 +550,12 @@ suite("3D geometry panel", () => {
     });
     // T1695: with each strip's Delta Cp too (vanilla-dcp.json), for its tables.
     const tableAnswer = JSON.parse(fs.readFileSync(tableFixture, "utf8"));
-    tableAnswer.result.cases[0].surfaces.forEach((f: { strips: { dcp?: number[] }[] }, i: number) =>
-      f.strips.forEach((t, j) => (t.dcp = dcp.cases[0].surfaces[i].strips[j].dcp)),
+    // T1710: and its x/c, for the chart.
+    tableAnswer.result.cases[0].surfaces.forEach((f: { strips: { dcp?: number[]; x_c?: number[] }[] }, i: number) =>
+      f.strips.forEach((t, j) => {
+        t.dcp = dcp.cases[0].surfaces[i].strips[j].dcp;
+        t.x_c = t.dcp?.map((_, k, all) => (k + 0.25) / all.length);
+      }),
     );
     results.show({ uri: uri.toString(), case: 1, answer: tableAnswer });
     await drawnResults;
@@ -669,6 +673,13 @@ suite("3D geometry panel", () => {
     });
     const ds = await dcpShown;
     assert.deepStrictEqual([ds.surface, ds.strip, ds.found], [2, 4, true]);
+    // T1710: the mouse on the third dot of its chart outlines the third panel of that strip.
+    const markedDot = next(geometry.onDidMark, "the vortex marked");
+    results.hoverDot(0, 2);
+    assert.deepStrictEqual(await markedDot, { at: { surface: 2, strip: 4, vortex: 2 }, lines: 4 });
+    const unmarked = next(geometry.onDidMark, "no vortex marked");
+    results.hoverDot(-1);
+    assert.deepStrictEqual(await unmarked, { at: null, lines: 0 });
     // T1712: ? shows the key list; Escape then hides it and keeps the selection.
     let keyHelp = next(geometry.onDidShowKeys, "the key list from ?");
     geometry.key("?");

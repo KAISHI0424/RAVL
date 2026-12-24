@@ -380,7 +380,8 @@ or a file with x y z on each line (`volar survey` takes the same).
   **Flip** draws Delta Cp negative up, **Save SVG** writes the chart as an
   `.svg` file in the panel's colours, **Copy SVG** puts the same text on the
   clipboard, Escape clears the chart), and a click on a chart's dot opens
-  its strip's row and outlines the strip.
+  its strip's row and outlines the strip. The mouse on a dot marks its cell in
+  the table and outlines its panel in the 3D view.
 
 **Commands:**
 

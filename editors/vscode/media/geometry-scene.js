@@ -611,6 +611,13 @@ export function stripOutline(geometry, index, strip) {
   return Array.isArray(q) ? quadEdges([q]) : [];
 }
 
+/** T1710: the outline of the panel of vortex `vortex` (from 0, front to back) of a strip, or [] when there is none. */
+export function vortexOutline(geometry, index, strip, vortex) {
+  const s = geometry?.surfaces?.[index];
+  const q = vortex >= 0 && vortex < s?.chordwise ? s.panels[strip * s.chordwise + vortex] : undefined;
+  return Array.isArray(q) ? quadEdges([q]) : [];
+}
+
 /**
  * T1644: the panel (index into `panels`) that triangle `face` of the mesh
  * `quadTriangles(panels)` built belongs to: two triangles per quad, none

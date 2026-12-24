@@ -410,7 +410,7 @@ fn vanilla_strip_fixture() {
 }
 
 /// T1629: `volar/run` with `"modes": true` adds `volar modes FILE --case N
-/// --json --quiet` under `"modes"`, and bd's modes table (each mode's name,
+/// --cg-margin --json --quiet` (T2821) under `"modes"`, and bd's modes table (each mode's name,
 /// eigenvalue and the derived columns, without the eigenvectors) is the
 /// results panel's fixture crates/volar-lsp/tests/run/bd-modes.json (bit for
 /// bit with glibc's math, 1e-12 of the peak off it), and (T1634) its
@@ -434,6 +434,7 @@ fn modes_are_volar_modes_json_and_the_panel_fixture() {
                 .arg("modes")
                 .arg(served_path(name))
                 .args(["--case", &case.to_string(), "--json", "--quiet"])
+                .arg("--cg-margin")
                 .output()
                 .unwrap();
             let (ok, _, _) = solve_json(name, case);
@@ -806,6 +807,7 @@ fn an_unsaved_run_editor_runs() {
             .arg(&path)
             .args(["--case", &case.to_string(), "--json", "--quiet", "--run"])
             .arg(&saved_copy)
+            .args((command == "modes").then_some("--cg-margin"))
             .output()
             .unwrap();
         assert!(
@@ -918,6 +920,7 @@ fn an_unsaved_mass_editor_runs() {
             .arg(command)
             .arg(&path)
             .args(["--case", "1", "--json", "--quiet"])
+            .args((command == "modes").then_some("--cg-margin"))
             .args(extra);
         if let Some(m) = mass {
             c.arg("--mass").arg(m);
@@ -993,7 +996,15 @@ fn trim_targets_go_with_modes() {
         assert_eq!(got["error"], Value::Null, "{params}");
         let out = Command::new(env!("CARGO_BIN_EXE_volar"))
             .current_dir(runs_dir())
-            .args(["modes", &file, "--case", "2", "--json", "--quiet"])
+            .args([
+                "modes",
+                &file,
+                "--case",
+                "2",
+                "--json",
+                "--quiet",
+                "--cg-margin",
+            ])
             .args(&extra)
             .output()
             .unwrap();
@@ -1003,7 +1014,15 @@ fn trim_targets_go_with_modes() {
         // The targets change the modes.
         let plain = Command::new(env!("CARGO_BIN_EXE_volar"))
             .current_dir(runs_dir())
-            .args(["modes", &file, "--case", "2", "--json", "--quiet"])
+            .args([
+                "modes",
+                &file,
+                "--case",
+                "2",
+                "--json",
+                "--quiet",
+                "--cg-margin",
+            ])
             .output()
             .unwrap();
         let plain: Value = serde_json::from_slice(&plain.stdout).unwrap();
@@ -1049,7 +1068,15 @@ fn levels_go_to_volar_modes() {
         assert_eq!(got["error"], Value::Null, "{params}");
         let out = Command::new(env!("CARGO_BIN_EXE_volar"))
             .current_dir(runs_dir())
-            .args(["modes", &file, "--case", "2", "--json", "--quiet"])
+            .args([
+                "modes",
+                &file,
+                "--case",
+                "2",
+                "--json",
+                "--quiet",
+                "--cg-margin",
+            ])
             .args(&extra)
             .output()
             .unwrap();
@@ -1116,6 +1143,7 @@ fn conditions_go_to_volar_modes() {
             "--json",
             "--quiet",
             "--conditions",
+            "--cg-margin",
         ])
         .output()
         .unwrap();

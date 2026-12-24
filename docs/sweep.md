@@ -43,7 +43,7 @@ CSV header: `alpha,beta,Wing.section2.chord,CL,CD,Cm,iterations,trim(elevator),e
 `--output FILE`, else to the file's `csv` key (beside the sweep file),
 else to standard output; an existing file needs `--force`. `--fast` or
 `--exact` override the file's `fast` key, `--progress` prints `volar
-sweep: N of M points` on stderr as it runs, and a summary follows on
+sweep: N of M points` on stderr as it runs, at most once per percent (T2808), and a summary follows on
 stderr (points solved and failed, the failed rows when any failed (the
 first ten, T1784), then each output column's least and greatest value with
 its row, and for a level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) how many rows are at each level,

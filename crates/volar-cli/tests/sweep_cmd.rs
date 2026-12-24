@@ -199,6 +199,44 @@ fn progress_lines() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T2808: at most a line for every whole percent, and always the last.
+#[test]
+fn progress_lines_of_a_long_sweep() {
+    let dir = folder(&sweep_text());
+    for (points, threads, lines) in [(1000, "2", 100), (1000, "8", 100), (250, "1", 100)] {
+        let values: Vec<String> = (0..points)
+            .map(|k| format!("{}", f64::from(k) / 500.0))
+            .collect();
+        let text = format!(
+            "[sweep]\nmodel = \"sub.avl\"\ncase = 1\n\n[[parameter]]\npath = \"alpha\"\nvalues = [{}]\n",
+            values.join(", ")
+        );
+        std::fs::write(dir.join("long.toml"), text).unwrap();
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .args(["sweep", "long.toml", "--progress", "--no-summary"])
+            .current_dir(&dir)
+            .env("RAYON_NUM_THREADS", threads)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let err = String::from_utf8(out.stderr).unwrap();
+        let done: Vec<i32> = err
+            .lines()
+            .map(|l| {
+                let l = l.strip_prefix("volar sweep: ").unwrap();
+                let n = l.strip_suffix(&format!(" of {points} points")).unwrap();
+                n.parse().unwrap()
+            })
+            .collect();
+        assert_eq!(done.len(), lines, "{points} points, {threads} threads");
+        let percent: Vec<i32> = done.iter().map(|n| n * 100 / points).collect();
+        assert_eq!(percent, (1..=100).collect::<Vec<_>>());
+        assert_eq!(done.last(), Some(&points));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Failed rows are in the CSV and the counts; the exit code stays 0.
 #[test]
 fn failed_rows_are_counted() {

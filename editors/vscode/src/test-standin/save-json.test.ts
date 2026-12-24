@@ -17,10 +17,10 @@ function fixture(name: string): { result: unknown; derivatives: unknown } {
   return JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), "utf8"));
 }
 
-async function until<T>(what: string, get: () => T | undefined, ms = 20000): Promise<T> {
+async function until<T>(what: string, get: () => T | undefined | Promise<T | undefined>, ms = 20000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
-    const v = get();
+    const v = await get();
     if (v !== undefined) {
       return v;
     }
@@ -117,6 +117,77 @@ suite("stand-in volar", () => {
       });
       assert.strictEqual(await vscode.commands.executeCommand(command.command, ...(command.arguments ?? [])), true);
       assert.deepStrictEqual(await scrolled, { type: "scrolled", title: node.results, found: true, unfolded: false });
+    }
+  });
+
+  test("T1820: Open JSON shows the answer in an unsaved editor, or in the file it was saved to", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const rp = a.results;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    const named = (name: string) => path.join(folder.uri.fsPath, name);
+    /** Press Open JSON: the editor it shows, once it is there. */
+    const open = async () => {
+      const opened = new Promise<string | undefined>((resolve) => {
+        const d = rp.onDidReport((r) => {
+          if (r.type === "opened") {
+            d.dispose();
+            resolve(r.path);
+          }
+        });
+      });
+      assert.ok(rp.press("open-json"));
+      const file = await opened;
+      const doc = vscode.window.activeTextEditor?.document;
+      assert.ok(doc);
+      assert.strictEqual(doc.uri.fsPath, file);
+      assert.strictEqual(doc.languageId, "json");
+      return doc;
+    };
+    const want = (stem: string) => JSON.parse(JSON.stringify(fixture(stem).result)) as unknown;
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    const first = await open();
+    assert.ok(first.isUntitled);
+    assert.strictEqual(first.uri.fsPath, named("bd-case-1.volar-solve.json"));
+    assert.deepStrictEqual(JSON.parse(first.getText()), want("bd"));
+    // The solve schema explains its fields there.
+    const at = first.positionAt(first.getText().indexOf('"warnings"') + 2);
+    const text = await until("the schema's hover", async () => {
+      const hovers = await vscode.commands.executeCommand<vscode.Hover[]>("vscode.executeHoverProvider", first.uri, at);
+      const all = hovers.flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : c.value))).join("\n");
+      return all === "" ? undefined : all;
+    });
+    assert.match(text, /own solver warnings for this case/);
+    // Again: the same editor, its text once.
+    assert.strictEqual(await open(), first);
+    assert.deepStrictEqual(JSON.parse(first.getText()), want("bd"));
+    // An edited one is left alone.
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(first.uri, new vscode.Position(0, 0), "\n");
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    const second = await open();
+    assert.strictEqual(second.uri.fsPath, named("bd-case-1-2.volar-solve.json"));
+    assert.ok(second.isUntitled && first.getText().startsWith("\n"));
+    // Another case, saved: its file, and an unsaved editor once the file is gone.
+    await vscode.commands.executeCommand("volar.runCase", uri, 2);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-standin-"));
+    const saved = vscode.Uri.file(path.join(dir, "mine.volar-solve.json"));
+    assert.ok(await rp.saveJson(saved));
+    const third = await open();
+    assert.strictEqual(third.uri.toString(), saved.toString());
+    assert.strictEqual(third.getText(), fs.readFileSync(saved.fsPath, "utf8"));
+    fs.rmSync(dir, { recursive: true, force: true });
+    const fourth = await open();
+    assert.ok(fourth.isUntitled);
+    assert.strictEqual(fourth.uri.fsPath, named("bd-case-2.volar-solve.json"));
+    assert.deepStrictEqual(JSON.parse(fourth.getText()), want("bd-2"));
+    for (const doc of [first, second, third, fourth]) {
+      await vscode.window.showTextDocument(doc);
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     }
   });
 

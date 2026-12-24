@@ -126,6 +126,7 @@ function draw(r) {
   document.getElementById("save-report").hidden = r.tables.length === 0;
   // T1818: a single run's JSON answer.
   document.getElementById("save-json").hidden = r.json !== true;
+  document.getElementById("open-json").hidden = r.json !== true;
   // T1646: the toolbar's separator, between the export and comparison buttons.
   document.getElementById("sep").hidden = r.tables.length === 0;
   // T2842: one run's plot, not the All cases table's.
@@ -962,6 +963,7 @@ document.getElementById("back").addEventListener("click", () => vscode.postMessa
 document.getElementById("report").addEventListener("click", () => vscode.postMessage({ type: "report" }));
 document.getElementById("save-report").addEventListener("click", () => vscode.postMessage({ type: "save-report" }));
 document.getElementById("save-json").addEventListener("click", () => vscode.postMessage({ type: "save-json" }));
+document.getElementById("open-json").addEventListener("click", () => vscode.postMessage({ type: "open-json" }));
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
 document.getElementById("trefftz").addEventListener("click", () => vscode.postMessage({ type: "trefftz" }));
 document
@@ -992,6 +994,7 @@ window.addEventListener("message", (e) => {
       "report",
       "save-report",
       "save-json",
+      "open-json",
       "clear",
       "trefftz",
       "pin",

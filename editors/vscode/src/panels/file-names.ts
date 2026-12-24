@@ -1,5 +1,5 @@
 // T2866, T2832: the names of the files the panels save: the frames of a mode's
-// animation and a sweep's plot.
+// animation and a sweep's plot; T1820: and the next free name of a file.
 
 /** The name offered for the first frame of mode `mode` (from 0) of run case `n` of the model file `model`. */
 export function firstFrameName(model: string, n: number, mode: number): string {
@@ -19,4 +19,9 @@ export function frameNames(first: string, count: number): string[] {
 export function plotFileName(csv: string, column: string): string {
   const safe = column.replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "");
   return `${csv.replace(/\.csv$/i, "")}-${safe === "" ? "plot" : safe}.svg`;
+}
+
+/** T1820: `path` with `-k` before its extension ("bd-case-1.volar-solve.json" gives "bd-case-1-2.volar-solve.json"). */
+export function numberedPath(path: string, k: number): string {
+  return path.replace(/((\.volar-[a-z-]+)?\.[^./]*)?$/, (ext: string) => `-${k}${ext}`);
 }

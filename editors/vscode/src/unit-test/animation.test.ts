@@ -8,7 +8,7 @@ import { pathToFileURL } from "url";
 import { test } from "node:test";
 import { avlPlot, distanceTo } from "./avl-plot";
 import { COLOURS, length, pieces, PLOTS, STROKES, TOL, viewed, type Flat, type Piece, type Point } from "./avl-paper";
-import { firstFrameName, frameNames } from "../panels/file-names";
+import { firstFrameName, frameNames, numberedPath } from "../panels/file-names";
 
 type Triple = number[];
 type Complex = [number, number];
@@ -407,4 +407,12 @@ test("the frames' file names", () => {
   assert.deepStrictEqual(frameNames("roll-1.PNG", 1), ["roll-1-001.png"]);
   assert.strictEqual(frameNames("roll", 200)[199], "roll-200.png");
   assert.deepStrictEqual(frameNames("roll.png", 0), []);
+});
+
+// T1820: the next free name for Open JSON's editor.
+test("a file's numbered names", () => {
+  assert.strictEqual(numberedPath("/x/bd-case-1.volar-solve.json", 2), "/x/bd-case-1-2.volar-solve.json");
+  assert.strictEqual(numberedPath("/x.y/bd.v2-case-1.volar-solve.json", 13), "/x.y/bd.v2-case-1-13.volar-solve.json");
+  assert.strictEqual(numberedPath("/x/mine.v2.json", 2), "/x/mine.v2-2.json");
+  assert.strictEqual(numberedPath("/x.y/run", 3), "/x.y/run-3");
 });

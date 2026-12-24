@@ -33,9 +33,19 @@ import {
   type Results,
 } from "./results-tables";
 
+import { numberedPath } from "./file-names";
 import { RunHistory, comparedCases, withPinned } from "./history";
 
 export const RESULTS_VIEW_TYPE = "volar.results";
+
+/** The text of the file `uri`, if it can be read. */
+async function fileText(uri: vscode.Uri): Promise<string | undefined> {
+  try {
+    return Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
+  } catch {
+    return undefined;
+  }
+}
 
 /** What the webview reports back (tests wait on it). */
 export type ResultsReport =
@@ -88,6 +98,8 @@ export type ResultsReport =
       readonly as: "text" | "markdown" | "errors";
     }
   | { readonly type: "exported"; readonly path: string | undefined }
+  /** T1820: Open JSON shows an editor (its file's path, also of an unsaved one). */
+  | { readonly type: "opened"; readonly path: string | undefined }
   /** T1682: the Recent dropdown's filters, newest first, after they changed. */
   | { readonly type: "recent"; readonly items: readonly string[]; readonly pinned: readonly string[] }
   /** T1710: the cell of the chart's dot under the mouse (its table, row and column, from 0), or null for none. */
@@ -526,6 +538,8 @@ export class ResultsPanel implements vscode.Disposable {
           void this.copyReport().then((t) => this.reports.fire({ type: "reported", copied: t !== undefined }));
         } else if (m.type === "save-json") {
           void this.saveJson().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
+        } else if (m.type === "open-json") {
+          void this.openJson().then((e) => this.reports.fire({ type: "opened", path: e?.document.uri.fsPath }));
         } else if (m.type === "save-report") {
           void this.saveReport().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         } else if (m.type === "export") {
@@ -805,42 +819,90 @@ export class ResultsPanel implements vscode.Disposable {
    * derivatives and modes beside it; the solve file written, if any.
    */
   async saveJson(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
-    const last = this.last;
-    // T1832: the All cases table: one document of all its runs.
-    const all = this.allCases;
-    if (last === undefined && all?.runs !== undefined && this.shown?.allCasesOf === all.uri) {
-      const doc = allCasesSolveJson(all.runs);
-      if (doc === undefined) {
-        return undefined;
-      }
-      const avl = vscode.Uri.parse(all.uri);
-      return this.writeJson(
-        target,
-        vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, null, "volar-solve.json")),
-        doc,
-      );
-    }
-    const text = solveJsonText(last?.answer);
-    if (last === undefined || text === undefined) {
+    const answer = this.last?.answer;
+    const json = this.shownJson();
+    if (json === undefined) {
       return undefined;
     }
-    const avl = vscode.Uri.parse(last.uri);
     const uri =
       target ??
       (await vscode.window.showSaveDialog({
-        defaultUri: vscode.Uri.joinPath(avl, "..", solveJsonFileName(avl.path, last.case)),
+        defaultUri: json.offered,
         filters: { JSON: ["json"] },
-        title: "Save the VOLAR run as JSON",
+        title: json.single ? "Save the VOLAR run as JSON" : "Save the VOLAR runs as JSON",
       }));
     if (uri === undefined) {
       return undefined;
     }
-    await vscode.workspace.fs.writeFile(uri, Buffer.from(text, "utf8"));
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(json.text, "utf8"));
+    this.savedJson = uri;
     // T1819: and the run's derivatives and modes beside it, each for its own schema.
-    for (const f of extraJsonFiles(last.answer, uri.path)) {
+    for (const f of json.single ? extraJsonFiles(answer, uri.path) : []) {
       await vscode.workspace.fs.writeFile(uri.with({ path: f.path }), Buffer.from(f.text, "utf8"));
     }
     return uri;
+  }
+
+  /** What Save JSON writes for the results shown, and the file it offers, if there is any. */
+  private shownJson(): { text: string; offered: vscode.Uri; single: boolean } | undefined {
+    const last = this.last;
+    // T1832: the All cases table: one document of all its runs.
+    const all = this.allCases;
+    const table = last === undefined && this.shown?.allCasesOf === all?.uri ? all : undefined;
+    const text = table?.runs !== undefined ? allCasesSolveJson(table.runs) : solveJsonText(last?.answer);
+    const file = last?.uri ?? table?.uri;
+    if (text === undefined || file === undefined) {
+      return undefined;
+    }
+    const avl = vscode.Uri.parse(file);
+    const name =
+      last === undefined ? csvFileName(avl.path, null, "volar-solve.json") : solveJsonFileName(avl.path, last.case);
+    return { text, offered: vscode.Uri.joinPath(avl, "..", name), single: last !== undefined };
+  }
+
+  /** T1820: the file Save JSON wrote last. */
+  private savedJson: vscode.Uri | undefined;
+
+  /**
+   * T1820: show the JSON answer of the results shown in an editor (Open
+   * JSON): the file it was saved to, or else an unsaved editor with the
+   * name Save JSON offers. By that name VS Code checks it against the solve
+   * schema and explains its fields. A file or editor of that name with
+   * another answer is left alone: the next free name is taken
+   * (NAME-case-N-2.volar-solve.json).
+   */
+  async openJson(): Promise<vscode.TextEditor | undefined> {
+    const json = this.shownJson();
+    if (json === undefined) {
+      return undefined;
+    }
+    const { text, offered } = json;
+    const show = (d: vscode.TextDocument) => vscode.window.showTextDocument(d, { preview: false });
+    if (this.savedJson !== undefined && (await fileText(this.savedJson)) === text) {
+      return show(await vscode.workspace.openTextDocument(this.savedJson));
+    }
+    for (let k = 1; ; k++) {
+      const file = k === 1 ? offered : offered.with({ path: numberedPath(offered.path, k) });
+      const there = await fileText(file);
+      if (there === text) {
+        return show(await vscode.workspace.openTextDocument(file));
+      }
+      if (there !== undefined) {
+        continue;
+      }
+      const uri = file.with({ scheme: "untitled" });
+      const open = vscode.workspace.textDocuments.find((d) => !d.isClosed && d.uri.toString() === uri.toString());
+      if (open !== undefined && open.getText() !== "" && open.getText() !== text) {
+        continue;
+      }
+      const doc = await vscode.workspace.openTextDocument(uri);
+      if (doc.getText() !== text) {
+        const edit = new vscode.WorkspaceEdit();
+        edit.insert(uri, new vscode.Position(0, 0), text);
+        await vscode.workspace.applyEdit(edit);
+      }
+      return show(doc);
+    }
   }
 
   /** T1736, for tests: where the next Save SVG writes, without asking. */
@@ -872,21 +934,6 @@ export class ResultsPanel implements vscode.Disposable {
       }));
     if (uri !== undefined) {
       await vscode.workspace.fs.writeFile(uri, Buffer.from(svg, "utf8"));
-    }
-    return uri;
-  }
-
-  /** T1832: write `text` to `target`, or to a JSON file the user picks (offered as `offered`). */
-  private async writeJson(target: vscode.Uri | undefined, offered: vscode.Uri, text: string) {
-    const uri =
-      target ??
-      (await vscode.window.showSaveDialog({
-        defaultUri: offered,
-        filters: { JSON: ["json"] },
-        title: "Save the VOLAR runs as JSON",
-      }));
-    if (uri !== undefined) {
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(text, "utf8"));
     }
     return uri;
   }
@@ -933,6 +980,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "report"
       | "save-report"
       | "save-json"
+      | "open-json"
       | "clear"
       | "trefftz"
       | "pin"
@@ -1080,6 +1128,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="report" hidden title="Copy all tables as one Markdown report">Copy report</button>
 <button id="save-report" hidden title="Save all tables as one Markdown file">Save report</button>
 <button id="save-json" hidden title="Save the answer as JSON (NAME-case-N.volar-solve.json, or NAME-all-cases.volar-solve.json for the All cases table; checked against the solve schema)">Save JSON</button>
+<button id="open-json" hidden title="Show the answer's JSON in an editor (the saved file, or an unsaved one), checked against the solve schema">Open JSON</button>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="trefftz" hidden title="Show AVL's Trefftz plane plot of this run">Trefftz plane</button>

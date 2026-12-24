@@ -126,6 +126,25 @@ pub struct Strip {
     pub hinges: Vec<StripHinge>,
 }
 
+impl Strip {
+    /// The left and right ends of the bound leg of the strip's first vortex
+    /// element in `mesh`, the strip's own mesh. A strip without vortex
+    /// elements (`Nchordwise` 0) has none: its leading edge's ends stand in.
+    /// AVL reads its vortex tables there at the entry after the strips
+    /// before, a later surface's vortex or an entry no vortex set (T1312).
+    ///
+    /// # Panics
+    /// If the strip has vortex elements that `mesh` doesn't hold.
+    #[must_use]
+    pub fn first_leg(&self, mesh: &Mesh) -> (Vec3, Vec3) {
+        if self.n_vortices == 0 {
+            return (self.le_left, self.le_right);
+        }
+        let v = &mesh.vortices[self.first_vortex];
+        (v.left, v.right)
+    }
+}
+
 /// Aft node of one edge of a vortex element, with the airfoil's real
 /// thickness there (`VRTX_S` common block, used for `CPOML` output and kept
 /// for STL export).

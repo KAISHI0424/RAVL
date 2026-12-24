@@ -9,6 +9,7 @@
 //! surface before any vortex takes the first vortex after it.
 
 use volar_aero::exec::{OperatingPoint, Solution, solve};
+use volar_aero::outsurf::spanload_rows;
 use volar_geom::input::load_avl_bytes;
 use volar_geom::mesh::Mesh;
 use volar_geom::vec::Vec3;
@@ -100,5 +101,14 @@ fn an_empty_surface_first_changes_nothing() {
         assert_eq!(text, format!("{:?}", w.totals));
         assert_eq!(format!("{:?}", s.far_field), format!("{:?}", w.far_field));
         assert_eq!(format!("{:?}", &s.strips[4..]), format!("{:?}", w.strips));
+        // The `CN` spanloading (T1312): the empty strips' lines carry no load
+        // at the middle of their leading edges, the others are unchanged.
+        let rows = spanload_rows(&mesh, &s, p.xyz_ref);
+        for (row, strip) in rows[..4].iter().zip(&mesh.strips) {
+            let y = 0.5 * (strip.le_left.y + strip.le_right.y);
+            assert_eq!(row.mid, [3.0, y, 0.0]);
+            assert_eq!((row.cnc, row.cl, row.chord), (0.0, 0.0, 1.0));
+        }
+        assert_eq!(rows[4..], spanload_rows(&wmesh, &w, wp.xyz_ref));
     }
 }

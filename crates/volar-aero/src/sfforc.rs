@@ -749,10 +749,29 @@ pub fn strip_derivs(
     xyzref: [f64; 3],
     alpha: f64,
 ) -> Derivs<StripDeriv> {
+    strip_derivs_of(strip, vortices, forces, variables(forces), xyzref, alpha)
+}
+
+/// The number of control and design variables `forces` has sensitivities to.
+fn variables(forces: &[VortexForce]) -> (usize, usize) {
+    forces
+        .first()
+        .map_or((0, 0), |f| (f.force_d.len(), f.force_g.len()))
+}
+
+/// [`strip_derivs`] for `nd` control and `ng` design variables, which a
+/// strip without vortices (`Nchordwise` 0) can't tell: its sensitivities are
+/// zero, one for each variable, as AVL's are.
+fn strip_derivs_of(
+    strip: &volar_geom::mesh::Strip,
+    vortices: &[VortexElement],
+    forces: &[VortexForce],
+    (nd, ng): (usize, usize),
+    xyzref: [f64; 3],
+    alpha: f64,
+) -> Derivs<StripDeriv> {
     assert_eq!(vortices.len(), forces.len(), "one force per vortex");
     let sc = (alpha.sin(), alpha.cos());
-    let nd = forces.first().map_or(0, |f| f.force_d.len());
-    let ng = forces.first().map_or(0, |f| f.force_g.len());
     Derivs {
         u: std::array::from_fn(|n| {
             strip_deriv(strip, vortices, forces, |f| f.force_u[n], xyzref, sc)
@@ -778,11 +797,13 @@ pub fn strips_derivs(
     alpha: f64,
 ) -> Vec<Derivs<StripDeriv>> {
     assert_eq!(forces.len(), mesh.vortices.len(), "one force per vortex");
+    let counts = variables(forces);
     mesh.strips
         .iter()
         .map(|s| {
             let k = s.first_vortex..s.first_vortex + s.n_vortices;
-            strip_derivs(s, &mesh.vortices[k.clone()], &forces[k], xyzref, alpha)
+            let (vortices, forces) = (&mesh.vortices[k.clone()], &forces[k]);
+            strip_derivs_of(s, vortices, forces, counts, xyzref, alpha)
         })
         .collect()
 }

@@ -23,7 +23,8 @@ pub struct ShearStation {
 /// One surface's shear and bending moment.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SurfaceShear {
-    /// `2Ymin/Bref`: the smallest y of the surface's leading bound legs.
+    /// `2Ymin/Bref`: the smallest y of the surface's leading bound legs
+    /// (of the strips' edges where a surface has no vortices, T1312).
     pub y_min: f64,
     /// `2Ymax/Bref`.
     pub y_max: f64,
@@ -63,9 +64,9 @@ pub fn shear_bending(mesh: &Mesh, cnc: &[f64], refs: References) -> Vec<SurfaceS
 
             let (mut y_min, mut y_max) = (1.0e10f64, -1.0e10f64);
             for strip in strips {
-                let v = &mesh.vortices[strip.first_vortex];
-                y_min = y_min.min(v.left.y).min(v.right.y);
-                y_max = y_max.max(v.left.y).max(v.right.y);
+                let (left, right) = strip.first_leg(mesh);
+                y_min = y_min.min(left.y).min(right.y);
+                y_max = y_max.max(left.y).max(right.y);
             }
 
             let (mut cnc_last, mut bm_last, mut w_last, mut v_last) = (0.0, 0.0, 0.0, 0.0);

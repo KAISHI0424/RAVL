@@ -1,0 +1,73 @@
+ ---------------------------------------------------------------
+ Surface and Strip Forces by surface
+
+  Sref =  4.0000       Cref =  1.0000       Bref =  4.0000    
+  Xref =  0.0000       Yref =  0.0000       Zref =  0.0000    
+
+  Surface # 1     Wing                                    
+     # Chordwise =  4   # Spanwise =  6     First strip =  1
+     Surface area Ssurf =    1.600000     Ave. chord Cave =    0.800000
+
+ Forces referred to Sref, Cref, Bref about Xref, Yref, Zref
+ Standard axis orientation,  X fwd, Z down         
+     CLsurf  =   0.11259     Clsurf  =  -0.02393
+     CYsurf  =   0.00020     Cmsurf  =  -0.02690
+     CDsurf  =   0.00204     Cnsurf  =  -0.00123
+     CDisurf =   0.00204     CDvsurf =   0.00000
+
+ Forces referred to Ssurf, Cave 
+     CLsurf  =   0.28147     CDsurf  =   0.00507
+
+ Strip Forces referred to Strip Area, Chord
+    j     Xle      Yle      Zle      Chord    Area     c_cl     ai     cl_norm    cl       cd       cdv    cm_c/4     cm_LE   C.P.x/c
+     1   0.0017   0.0341   0.0000   0.9932   0.1331   0.2867   0.0386   0.2897   0.2890   0.0061   0.0000   0.0028  -0.0693    0.240
+     2   0.0146   0.2929   0.0000   0.9414   0.3446   0.2821   0.0357   0.3008   0.3000   0.0054   0.0000   0.0030  -0.0719    0.240
+     3   0.0371   0.7412   0.0000   0.8518   0.4259   0.2627   0.0335   0.3096   0.3088   0.0051   0.0000   0.0030  -0.0740    0.240
+     4   0.0629   1.2588   0.0000   0.7482   0.3741   0.2226   0.0346   0.2987   0.2979   0.0050   0.0000   0.0038  -0.0705    0.237
+     5   0.0854   1.7071   0.0000   0.6586   0.2411   0.1574   0.0415   0.2398   0.2392   0.0049   0.0000   0.0066  -0.0531    0.222
+     6   0.0983   1.9659   0.0000   0.6068   0.0813   0.0590   0.0503   0.0975   0.0972   0.0027   0.0000   0.0066  -0.0177    0.182
+
+  Surface # 2     Wing (YDUP)                             
+     # Chordwise =  4   # Spanwise =  6     First strip =  7
+     Surface area Ssurf =    1.600000     Ave. chord Cave =    0.800000
+
+ Forces referred to Sref, Cref, Bref about Xref, Yref, Zref
+ Standard axis orientation,  X fwd, Z down         
+     CLsurf  =   0.11256     Clsurf  =   0.02392
+     CYsurf  =  -0.00020     Cmsurf  =  -0.02701
+     CDsurf  =   0.00204     Cnsurf  =   0.00123
+     CDisurf =   0.00204     CDvsurf =   0.00000
+
+ Forces referred to Ssurf, Cave 
+     CLsurf  =   0.28139     CDsurf  =   0.00512
+
+ Strip Forces referred to Strip Area, Chord
+    j     Xle      Yle      Zle      Chord    Area     c_cl     ai     cl_norm    cl       cd       cdv    cm_c/4     cm_LE   C.P.x/c
+     7   0.0017  -0.0341   0.0000   0.9932   0.1331   0.2867   0.0386   0.2897   0.2889   0.0061   0.0000   0.0024   0.0697    0.242
+     8   0.0146  -0.2929   0.0000   0.9414   0.3446   0.2820   0.0357   0.3008   0.2999   0.0054   0.0000   0.0026   0.0722    0.241
+     9   0.0371  -0.7412   0.0000   0.8518   0.4259   0.2627   0.0335   0.3096   0.3088   0.0051   0.0000   0.0026   0.0744    0.242
+    10   0.0629  -1.2588   0.0000   0.7482   0.3741   0.2226   0.0346   0.2987   0.2978   0.0051   0.0000   0.0034   0.0708    0.238
+    11   0.0854  -1.7071   0.0000   0.6586   0.2411   0.1573   0.0415   0.2397   0.2390   0.0050   0.0000   0.0063   0.0533    0.224
+    12   0.0983  -1.9659   0.0000   0.6068   0.0813   0.0589   0.0503   0.0974   0.0971   0.0028   0.0000   0.0065   0.0178    0.183
+
+  Surface # 3     Tail                                    
+     # Chordwise =  0   # Spanwise =  4     First strip = 13
+     Surface area Ssurf =    1.000000     Ave. chord Cave =    1.000000
+
+ Forces referred to Sref, Cref, Bref about Xref, Yref, Zref
+ Standard axis orientation,  X fwd, Z down         
+     CLsurf  =   0.00000     Clsurf  =  -0.00000
+     CYsurf  =   0.00000     Cmsurf  =   0.00000
+     CDsurf  =   0.00000     Cnsurf  =  -0.00000
+     CDisurf =   0.00000     CDvsurf =   0.00000
+
+ Forces referred to Ssurf, Cave 
+     CLsurf  =   0.00000     CDsurf  =   0.00000
+
+ Strip Forces referred to Strip Area, Chord
+    j     Xle      Yle      Zle      Chord    Area     c_cl     ai     cl_norm    cl       cd       cdv    cm_c/4     cm_LE   C.P.x/c
+    13   3.0000   0.0381   0.0000   1.0000   0.1464   0.0000   0.0106   0.0000   0.0000   0.0000   0.0000   0.0000   0.0000  999.000
+    14   3.0000   0.3087   0.0000   1.0000   0.3536   0.0000   0.0106   0.0000   0.0000   0.0000   0.0000   0.0000   0.0000  999.000
+    15   3.0000   0.6913   0.0000   1.0000   0.3536   0.0000   0.0106   0.0000   0.0000   0.0000   0.0000   0.0000   0.0000  999.000
+    16   3.0000   0.9619   0.0000   1.0000   0.1464   0.0000   0.0106   0.0000   0.0000   0.0000   0.0000   0.0000   0.0000  999.000
+ ---------------------------------------------------------------

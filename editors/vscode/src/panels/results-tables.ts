@@ -288,10 +288,24 @@ export function levelNote(name: unknown, level: unknown, requirement?: unknown, 
  */
 export function missingModesNote(modes: readonly { name?: unknown }[]): string | null {
   const missing = ["phugoid", "spiral"].filter((n) => modes.every((k) => k.name !== n));
-  return missing.length === 0 ? null : `no mode named ${missing.join(" or ")} (see docs/dynamics.md, "Names in a banked turn")`;
+  return missing.length === 0
+    ? null
+    : `no mode named ${missing.join(" or ")} (see docs/dynamics.md, "Names in a banked turn")`;
 }
 
 /** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
+/**
+ * T2732: what a Dutch roll's `damping_frequency_rise` (the modes JSON's) adds
+ * to its line under the modes table; "" when it raised nothing.
+ */
+function raisedLimits(rise: unknown, text: (x: unknown) => string): string {
+  if (!Array.isArray(rise) || rise.length !== 3 || !(Number(rise[0]) > 0)) {
+    return "";
+  }
+  const [a, b, c] = rise.map(text);
+  return ` (over 20 (rad/s)^2 with the frequency squared, it raises the damping times frequency limits of Levels 1, 2 and 3 by ${a}, ${b} and ${c} rad/s)`;
+}
+
 export const MODES_TABLE = "Modes (eigenvalues)";
 
 /** `volar modes --json` mode names as `volar modes --table` prints them. */
@@ -575,6 +589,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const conditions = (m.modes as Json[]).some((k) => typeof k.condition === "number");
     // T1910: with levels, the short period's n/alpha and pair level under the table.
     const sp = (m.modes as Json[]).find((k) => k.name === "short_period" && typeof k.pair_level === "string");
+    // T2732: with levels, the Dutch roll's |phi/beta| and the limits it raised.
+    const dr = (m.modes as Json[]).find((k) => k.name === "dutch_roll" && typeof k.roll_sideslip === "number");
     // T1914: the category and class the levels are for, as `volar modes --table` heads its levels block.
     const lv = obj(obj((a as unknown as Json).modes).levels);
     const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
@@ -586,6 +602,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       sp === undefined
         ? null
         : `short period: n/alpha ${v(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)`,
+      // T2732: the Dutch roll's |phi/beta|, and the limits it raised.
+      dr === undefined
+        ? null
+        : `Dutch roll: |phi/beta| ${v(dr.roll_sideslip, 4)}${raisedLimits(dr.damping_frequency_rise, (x) => v(x, 4))}`,
     ].filter((n): n is string => n !== null);
     const caption = notes.length === 0 ? null : notes.join("\n");
     tables.push({
@@ -722,10 +742,14 @@ export function errorsText(t: Table): string {
 function captionLines(t: Table): string[] {
   const caption = typeof t.caption === "string" && t.caption !== "" ? t.caption.split("\n") : [];
   // T1995: the rows' notes under their heading.
-  const noted = (t.notes ?? []).flatMap((n, i) => (typeof n === "string" && n !== "" ? [`${t.rows[i]?.[0]}: ${n}`] : []));
+  const noted = (t.notes ?? []).flatMap((n, i) =>
+    typeof n === "string" && n !== "" ? [`${t.rows[i]?.[0]}: ${n}`] : [],
+  );
   // A conjugate pair's two rows give one line.
   const lines = [...new Set(noted)];
-  return typeof t.notesHeading === "string" && lines.length > 0 ? [...caption, `${t.notesHeading}:`, ...lines] : caption;
+  return typeof t.notesHeading === "string" && lines.length > 0
+    ? [...caption, `${t.notesHeading}:`, ...lines]
+    : caption;
 }
 
 /** Table `t` as tab-separated text: its title, headings and rows, then (T1911) its caption's lines. */

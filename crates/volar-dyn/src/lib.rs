@@ -97,9 +97,9 @@ pub use eigen::{
     eigenvalue_change, eigenvalues, left_modes, pair_with_data, read_eig_file, sensitivity_table,
 };
 pub use hq::{
-    AircraftClass, Category, Level, dutch_roll_level, dutch_roll_ratio_level, mode_level,
-    phugoid_level, roll_level, short_period_frequency_level, short_period_level,
-    short_period_pair_level, spiral_level,
+    AircraftClass, Category, Level, dutch_roll_level, dutch_roll_product_rise,
+    dutch_roll_ratio_level, mode_level, phugoid_level, roll_level, short_period_frequency_level,
+    short_period_level, short_period_pair_level, spiral_level,
 };
 pub use listing::{mode_list, mode_summary, run_list, sys_text};
 pub use locus::{

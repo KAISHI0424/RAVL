@@ -156,8 +156,9 @@ impl Hq {
         )
     }
 
-    /// Adds `level` to a mode's JSON, and for the short period `cap`,
-    /// `n_alpha` and `pair_level`.
+    /// Adds `level` to a mode's JSON, for the short period `cap`,
+    /// `n_alpha` and `pair_level`, and for the Dutch roll `roll_sideslip`
+    /// and `damping_frequency_rise`.
     pub fn add_json(&self, m: &mut serde_json::Value, info: &volar_dyn::names::ModeInfo) {
         let level = |l| serde_json::to_value(l).expect("a level serializes");
         m["level"] = level(self.level(info));
@@ -170,6 +171,12 @@ impl Hq {
             m["cap"] = number(cap);
             m["n_alpha"] = number(self.n_alpha);
             m["pair_level"] = level(pair);
+        }
+        // T2732: what Table VI's last footnote takes.
+        if let Some(ratio) = info.roll_sideslip {
+            let rise = volar_dyn::hq::dutch_roll_product_rise(info.natural_frequency, ratio);
+            m["roll_sideslip"] = number(ratio);
+            m["damping_frequency_rise"] = rise.iter().map(|&x| number(x)).collect();
         }
     }
 }

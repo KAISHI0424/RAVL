@@ -565,7 +565,10 @@ it (T2238: `"satisfactory"`, `"acceptable"`, `"controllable"` or
 `"worse than Level 3"`), and `requirement`, the MIL-F-8785C requirement
 it was judged by (T1993, `volar_dyn::hq::requirement`), and on the short
 period `cap`, `n_alpha` and
-`pair_level`; with `--mass-sensitivities` (T1906) also
+`pair_level`, and on the Dutch roll (T2732) `roll_sideslip`, its
+`|phi/beta|`, and `damping_frequency_rise`, how much that raises the least
+damping times frequency of Levels 1, 2 and 3 (rad/s; zeros while
+`omega^2 |phi/beta|` is at most 20); with `--mass-sensitivities` (T1906) also
 `mass_sensitivities`, the eigenvalue's change per unit of `mass`, `ixx`,
 `iyy`, `izz`, `ixy`, `iyz` and `izx`, each `{"re", "im"}`)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's

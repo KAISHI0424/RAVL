@@ -178,6 +178,15 @@ fn levels_equal_the_library() {
                 } else {
                     assert!(m.get("cap").is_none() && m.get("pair_level").is_none());
                 }
+                // T2732: the Dutch roll's ratio; nothing raised here.
+                if info.name == ModeName::DutchRoll {
+                    assert_eq!(m["roll_sideslip"], serde_json::json!(info.roll_sideslip));
+                    let none = serde_json::json!([0.0, 0.0, 0.0]);
+                    assert_eq!(m["damping_frequency_rise"], none);
+                } else {
+                    let keys = ["roll_sideslip", "damping_frequency_rise"];
+                    assert!(keys.iter().all(|k| m.get(k).is_none()));
+                }
             }
             assert_eq!(short, 2, "{name}");
             // The table: one line per named mode, a pair once.
@@ -222,6 +231,11 @@ fn levels_equal_the_library() {
                 let req = volar_dyn::hq::requirement(info.0.name);
                 let tail = if info.0.name == ModeName::ShortPeriod {
                     format!(" (level by {req})")
+                } else if info.0.name == ModeName::DutchRoll {
+                    // T2732: the ratio before it; both samples are under 20.
+                    let ratio = info.0.roll_sideslip.unwrap();
+                    assert!(ratio * info.0.natural_frequency.powi(2) < 20.0);
+                    format!("; |phi/beta| {ratio:.4e} (level by {req})")
                 } else {
                     format!(" (by {req})")
                 };
@@ -229,6 +243,42 @@ fn levels_equal_the_library() {
             }
         }
     }
+}
+
+/// T2732: suprad's run case 5 has the one Dutch roll of the samples past
+/// Table VI's 20 (rad/s)^2: its line and its JSON give the raised limits.
+#[test]
+fn a_ratio_past_twenty_names_the_raised_limits() {
+    let p = sample("suprad.avl");
+    let p = p.to_str().unwrap();
+    let args = ["modes", p, "--levels", "B,II-L", "--case", "5", "-q"];
+    let out = volar(&[&args[..], &["--json"]].concat());
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let modes = v["cases"][0]["modes"].as_array().unwrap();
+    let roll = modes.iter().find(|m| m["name"] == "dutch_roll").unwrap();
+    let num = |v: &serde_json::Value| v.as_f64().unwrap();
+    let ratio = num(&roll["roll_sideslip"]);
+    let product = num(&roll["natural_frequency"]).powi(2) * ratio;
+    assert!((product - 28.611).abs() < 0.001, "{product}");
+    for (k, per) in [0.014, 0.009, 0.004].into_iter().enumerate() {
+        let rise = num(&roll["damping_frequency_rise"][k]);
+        assert!((rise - per * (product - 20.0)).abs() <= 1e-15, "{rise}");
+    }
+    let out = volar(&[&args[..], &["--table"]].concat());
+    let text = String::from_utf8(out.stdout).unwrap();
+    let line = text.lines().find(|l| l.contains("Dutch roll      level"));
+    let rise = |k: usize| num(&roll["damping_frequency_rise"][k]);
+    let want = format!(
+        "   Dutch roll      level 1 (satisfactory); |phi/beta| {ratio:.4e}, omega^2 |phi/beta| \
+         {product:.4e} (rad/s)^2 over 20 raises the damping times frequency limits of Levels 1, 2 \
+         and 3 by {:.4e}, {:.4e} and {:.4e} rad/s (level by {})",
+        rise(0),
+        rise(1),
+        rise(2),
+        volar_dyn::hq::requirement(ModeName::DutchRoll)
+    );
+    assert_eq!(line, Some(want.as_str()));
 }
 
 #[test]

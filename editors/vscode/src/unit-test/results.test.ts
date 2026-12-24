@@ -123,7 +123,10 @@ test("bd modes table, exact", () => {
 // times (before T1907's level columns); bd-modes.json has none.
 test("modes table with condition numbers", () => {
   const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
-  const conds = [1.0832299549056827, 1.1034185972716541, 1.1034185972716541, 2.1731561081865123, 2.1731561081865123, 168.75947056695864, 6.667517987476048, 6.667517987476048];
+  const conds = [
+    1.0832299549056827, 1.1034185972716541, 1.1034185972716541, 2.1731561081865123, 2.1731561081865123,
+    168.75947056695864, 6.667517987476048, 6.667517987476048,
+  ];
   const with_ = (extra: (i: number) => object) => {
     const modes = plain.modes.cases[0].modes.map((m, i) => ({ ...m, ...extra(i) }));
     const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes }] } } as unknown as RunAnswer;
@@ -229,11 +232,7 @@ test("modes table with levels", () => {
   assert.deepStrictEqual(t.columns.slice(8), ["level", "CAP (rad/s)^2/g"]);
   assert.deepStrictEqual(
     t.rows.map((r) => [r[0], ...r.slice(8)]),
-    modes.map((m, i) => [
-      t.rows[i][0],
-      ["1", "2", "3", "worse"][i % 4],
-      m.name === "short_period" ? "16.8671" : "-",
-    ]),
+    modes.map((m, i) => [t.rows[i][0], ["1", "2", "3", "worse"][i % 4], m.name === "short_period" ? "16.8671" : "-"]),
   );
   assert.ok(modes.some((m) => m.name === "short_period"));
   const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
@@ -262,6 +261,24 @@ test("modes table with levels", () => {
     t.caption,
     "short period: n/alpha 8.1000 g/rad, pair level 3 (the worse of its damping level and its CAP frequency level)",
   );
+  // T2732: the Dutch roll's |phi/beta| under it, and the limits it raised.
+  for (const [rise, tail] of [
+    [[0, 0, 0], ""],
+    [
+      [0.1204, 0.0774, 0.0344],
+      " (over 20 (rad/s)^2 with the frequency squared, it raises the damping times frequency limits of Levels 1, 2 and 3 by 0.1204, 0.0774 and 0.0344 rad/s)",
+    ],
+  ] as const) {
+    const rolls = modes.map((m) =>
+      m.name === "dutch_roll" ? { ...m, roll_sideslip: 1.25, damping_frequency_rise: rise } : m,
+    );
+    const table = resultTables(
+      { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: rolls }] } } as unknown as RunAnswer,
+      1,
+    ).tables.find((x) => x.title === MODES_TABLE);
+    assert.strictEqual(table?.caption?.split("\n").pop(), `Dutch roll: |phi/beta| 1.2500${tail}`);
+    assert.strictEqual(table?.caption?.split("\n").length, 2);
+  }
   // With a missing spiral too, both notes, the missing name first.
   const noSpiral = modes.filter((m) => m.name !== "spiral");
   const both = resultTables(
@@ -1279,7 +1296,9 @@ test("modes table rows name their level's requirement on hover", () => {
   assert.ok(t?.notes);
   assert.deepStrictEqual(
     t.notes,
-    modes.map((m) => (MODE_REQUIREMENTS[m.name] === undefined ? null : `level 2 (acceptable) by ${MODE_REQUIREMENTS[m.name]}`)),
+    modes.map((m) =>
+      MODE_REQUIREMENTS[m.name] === undefined ? null : `level 2 (acceptable) by ${MODE_REQUIREMENTS[m.name]}`,
+    ),
   );
   assert.ok(t.notes.some((n) => n?.includes("Table VI: Dutch roll")));
   assert.strictEqual(
@@ -1307,7 +1326,10 @@ test("modes table rows name their level's requirement on hover", () => {
   const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
   assert.strictEqual(before.tables.find((x) => x.title === MODES_TABLE)?.notes, undefined);
   // The same words as the Rust function (crates/volar-dyn/src/hq.rs, pinned by handling_levels.rs).
-  const rust = fs.readFileSync(path.join(__dirname, "..", "..", "..", "..", "crates", "volar-dyn", "src", "hq.rs"), "utf8");
+  const rust = fs.readFileSync(
+    path.join(__dirname, "..", "..", "..", "..", "crates", "volar-dyn", "src", "hq.rs"),
+    "utf8",
+  );
   for (const req of Object.values(MODE_REQUIREMENTS)) {
     assert.ok(rust.replace(/"\s*\n\s*"/g, "").includes(`"${req}"`), req);
   }
@@ -1324,7 +1346,10 @@ test("copies and the report list the levels' requirements", () => {
   assert.ok(t);
   const named = [...new Set(modes.map((m) => m.name))].filter((n) => MODE_REQUIREMENTS[n] !== undefined);
   const label = (n: string) => t.rows[modes.findIndex((m) => m.name === n)][0];
-  const want = ["Levels judged by:", ...named.map((n) => `${label(n)}: level 1 (satisfactory) by ${MODE_REQUIREMENTS[n]}`)];
+  const want = [
+    "Levels judged by:",
+    ...named.map((n) => `${label(n)}: level 1 (satisfactory) by ${MODE_REQUIREMENTS[n]}`),
+  ];
   const text = tableText(t).trimEnd().split("\n");
   assert.deepStrictEqual(text.slice(text.length - want.length), want);
   // Each pair once: one line per name.

@@ -178,10 +178,19 @@ pub fn dutch_roll_level(zeta: f64, wn: f64, cat: Category, class: AircraftClass)
     dutch_roll_ratio_level(zeta, wn, 0.0, cat, class)
 }
 
-/// [`dutch_roll_level`] with Table VI's last footnote (T1612): when
-/// `omega^2 |phi/beta|` passes 20 (rad/s)^2, the least damping times
-/// frequency rises by 0.014, 0.009 and 0.004 times what it is over 20 for
-/// Levels 1, 2 and 3. `phi_beta` is the Dutch roll's roll-to-sideslip ratio
+/// How much Table VI's last footnote (p. 22; T1612) raises the least damping
+/// times frequency (rad/s) of Levels 1, 2 and 3 at frequency `wn` (rad/s) and
+/// roll-to-sideslip ratio `phi_beta`: 0.014, 0.009 and 0.004 times what
+/// `omega^2 |phi/beta|` is over 20 (rad/s)^2, zeros up to 20.
+#[must_use]
+pub fn dutch_roll_product_rise(wn: f64, phi_beta: f64) -> [f64; 3] {
+    let over = (wn * wn * phi_beta - 20.0).max(0.0);
+    [0.014 * over, 0.009 * over, 0.004 * over]
+}
+
+/// [`dutch_roll_level`] with Table VI's last footnote (T1612): the least
+/// damping times frequency is the table's plus
+/// [`dutch_roll_product_rise`]. `phi_beta` is the Dutch roll's roll-to-sideslip ratio
 /// ([`crate::names::roll_sideslip_ratio`]). (The retyped copy lost the
 /// parentheses about `omega^2 |phi/beta| - 20`; without them the limit
 /// would jump at 20.)
@@ -204,14 +213,12 @@ pub fn dutch_roll_ratio_level(
         (Category::B | Category::C, _) => (0.08, 0.15),
     };
     let capped = class == K::III && zeta >= 0.7;
-    let over = (wn * wn * phi_beta - 20.0).max(0.0);
-    let meets = |z: f64, zw: f64, per: f64, w: f64| {
-        wn >= w && ((zeta >= z && zeta * wn >= zw + per * over) || capped)
-    };
+    let rise = dutch_roll_product_rise(wn, phi_beta);
+    let meets = |z: f64, zw: f64, w: f64| wn >= w && ((zeta >= z && zeta * wn >= zw) || capped);
     first([
-        meets(z1, zw1, 0.014, w1),
-        meets(0.02, 0.05, 0.009, 0.4),
-        meets(0.0, 0.0, 0.004, 0.4),
+        meets(z1, zw1 + rise[0], w1),
+        meets(0.02, 0.05 + rise[1], 0.4),
+        meets(0.0, rise[2], 0.4),
     ])
 }
 

@@ -624,7 +624,8 @@ fn locus_csv(runs: &[(usize, Vec<Eigenvalue>)]) -> String {
 /// The level text `--table --levels` adds under a case's table (T1613):
 /// the category and class, then one line per named mode (a conjugate pair
 /// once, in the table's order) with its level, the short period's also
-/// with its CAP, n/alpha and pair level.
+/// with its CAP, n/alpha and pair level, the Dutch roll's with its
+/// `|phi/beta|` and the limits it raised (T2732).
 fn levels_text(
     modes: &[Mode],
     infos: &[volar_dyn::names::ModeInfo],
@@ -653,6 +654,24 @@ fn levels_text(
                 "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {} (level by {req})\n",
                 hq.n_alpha,
                 level_words(pair)
+            ));
+        } else if let Some(ratio) = info.roll_sideslip {
+            // T2732: the footnote's ratio, and what it raised.
+            let w = info.natural_frequency;
+            let rise = volar_dyn::hq::dutch_roll_product_rise(w, ratio);
+            let raised = if rise[0] > 0.0 {
+                format!(
+                    ", omega^2 |phi/beta| {:.4e} (rad/s)^2 over 20 raises the damping times frequency limits of Levels 1, 2 and 3 by {:.4e}, {:.4e} and {:.4e} rad/s",
+                    w * w * ratio,
+                    rise[0],
+                    rise[1],
+                    rise[2]
+                )
+            } else {
+                String::new()
+            };
+            out.push_str(&format!(
+                "   {name:<14}  level {level}; |phi/beta| {ratio:.4e}{raised} (level by {req})\n"
             ));
         } else {
             out.push_str(&format!("   {name:<14}  level {level} (by {req})\n"));

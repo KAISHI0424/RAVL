@@ -1368,6 +1368,77 @@ pub fn mass_margin(
     margin_by(scaled, inp.parval[k], scales, true).map(|(m, stop)| (m, stop.map(|i| scales[i])))
 }
 
+/// How far the CG can move before the stability changes: the CG moved aft
+/// by each of `offsets` in turn (along x, the length unit of the `.avl`
+/// file; [`crate::sysmat::SysInputs::with_cg_moved`]), trimmed back by a
+/// couple ([`crate::sysmat::SysInputs::with_moments_held`]), until the
+/// number of unstable modes changes, that offset refined to `1e-6` of
+/// `CREF` (a real root so close to zero is in the round-off of the
+/// position and heading, whose four roots are zero); `None` when it never does. `scale` in the answer is the offset,
+/// `value` the CG's x there, `frequency` that of the mode on the imaginary
+/// axis (0 for a real root, the static limit, next to the neutral point)
+/// and `destabilizing` whether there are more unstable modes past it. A
+/// VOLAR addition (T1242).
+///
+/// It counts modes instead of following them as [`mass_margin`] does: near
+/// the neutral point the phugoid splits into two real roots.
+///
+/// # Errors
+/// A state SYSMAT or the eigensolver refuses ([`MarginError::State`], the
+/// index of its offset, or of the one after it while refining).
+pub fn cg_margin(
+    inp: &crate::sysmat::SysInputs,
+    offsets: &[f64],
+) -> Result<Option<StabilityMargin>, MarginError> {
+    use crate::sysmat::ip;
+    let modes = |index: usize, x: f64| -> Result<Vec<Eigenvalue>, MarginError> {
+        let p = inp
+            .with_cg_moved([x, 0.0, 0.0])
+            .with_moments_held(inp.cmtot);
+        let a = crate::sysmat::sysmat(&p)
+            .map_err(|missing| SensitivitySweepError::Refused { index, missing })
+            .map_err(MarginError::State)?
+            .a;
+        eigenmodes(&a, p.parval[ip::VEE], p.bref, p.unitl)
+            .map(|m| m.iter().map(|m| m.value).collect())
+            .map_err(|error| MarginError::State(SensitivitySweepError::Eigen { index, error }))
+    };
+    let unstable = |m: &[Eigenvalue]| m.iter().filter(|e| e.re > 0.0).count();
+    let Some(&first) = offsets.first() else {
+        return Ok(None);
+    };
+    let mut lo = first;
+    let start = unstable(&modes(0, lo)?);
+    for (index, &x) in offsets.iter().enumerate().skip(1) {
+        let mut at_hi = modes(index, x)?;
+        if unstable(&at_hi) == start {
+            lo = x;
+            continue;
+        }
+        let mut hi = x;
+        while (hi - lo).abs() > 1e-6 * inp.cref {
+            let mid = 0.5 * (lo + hi);
+            let m = modes(index, mid)?;
+            if unstable(&m) == start {
+                lo = mid;
+            } else {
+                (hi, at_hi) = (mid, m);
+            }
+        }
+        let on_axis = at_hi
+            .iter()
+            .min_by(|a, b| a.re.abs().total_cmp(&b.re.abs()))
+            .map_or(f64::NAN, |e| e.im.abs());
+        return Ok(Some(StabilityMargin {
+            scale: hi,
+            value: inp.parval[ip::XCG] + hi,
+            frequency: on_axis,
+            destabilizing: unstable(&at_hi) > start,
+        }));
+    }
+    Ok(None)
+}
+
 fn margin_by(
     scaled: impl Fn(f64) -> crate::sysmat::SysInputs,
     base: f64,

@@ -50,6 +50,51 @@ export function axesSvg(box, { xs, ys, right = [], xName, yName, rightName = "" 
   ];
 }
 
+/** T2912: the size in pixels of a digit beside a point, and how much of a point's circle no text may cover. */
+const DIGIT = 7;
+const HEIGHT = 10;
+const CIRCLE = 4;
+
+/**
+ * T2912, T2913: where short texts beside points go, for none to cover another:
+ * `marks` are `{text, at}`, `at` the points ([x, y]) a text may stand beside,
+ * the wanted one first. It goes `gap` pixels above and right of a point, as AVL
+ * has it, or to another corner of it, inside `area` ({left, right, top,
+ * bottom}) and off the `circles` ({x, y}). Gives each text's left end and
+ * baseline, null for one without room anywhere.
+ */
+export function placeTexts(marks, { area, gap, circles = [] }) {
+  const taken = circles.map(({ x, y }) => ({
+    left: x - CIRCLE,
+    right: x + CIRCLE,
+    top: y - CIRCLE,
+    bottom: y + CIRCLE,
+  }));
+  const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+  return marks.map(({ text, at }) => {
+    const w = DIGIT * text.length;
+    const corners = at.flatMap(([x, y]) => [
+      [x + gap, y - gap],
+      [x - gap - w, y - gap],
+      [x + gap, y + gap + HEIGHT],
+      [x - gap - w, y + gap + HEIGHT],
+    ]);
+    const boxOf = ([x, y]) => ({ left: x, right: x + w, top: y - HEIGHT, bottom: y });
+    const free = (b) =>
+      b.left >= area.left &&
+      b.right <= area.right &&
+      b.top >= area.top &&
+      b.bottom <= area.bottom &&
+      taken.every((t) => apart(b, t));
+    const corner = corners.find((c) => free(boxOf(c)));
+    if (corner === undefined) {
+      return null;
+    }
+    taken.push(boxOf(corner));
+    return corner;
+  });
+}
+
 /** The index in `points` ({x, y} pixels) nearest `x`, `y` and within `reach` pixels, or -1. */
 export function nearest(points, x, y, reach = 40) {
   let [best, index] = [reach * reach, -1];

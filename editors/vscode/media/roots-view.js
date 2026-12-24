@@ -2,53 +2,12 @@
 // colours, for the size of the panel, with the places of its roots for the
 // mouse. Free of the DOM, for the unit tests.
 
-import { axesSvg, pictureFile, tickLabel } from "./plot-frame.js";
+import { axesSvg, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
 import { PARAMETERS, caseColour, hertzAxis, numbered, rootAxes } from "./roots.js";
 import { ticksOf } from "./trefftz.js";
 
 const TPI = 6.2831853071795864769;
 const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
-
-/** T2912: a number's size in pixels (12 pixel digits), and how much of a root's circle it may not cover. */
-const DIGIT = 7;
-const NUMBER = 10;
-const CIRCLE = 4;
-
-/**
- * T2912: where the numbers `texts` of the roots at `places` ([x, y]) go:
- * above and right of the root, as AVL has them, or at another of its corners
- * where that would cover a number placed before it or another root, or leave
- * the plot's `area` ({left, right, top, bottom}); null for one without room
- * at any. Each is the text's left end and baseline.
- */
-export function numberPlaces(places, texts, area) {
-  const taken = [];
-  const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
-  const boxAt = (x, y, w) => ({ left: x, right: x + w, top: y - NUMBER, bottom: y });
-  const inside = (b) => b.left >= area.left && b.right <= area.right && b.top >= area.top && b.bottom <= area.bottom;
-  const free = (box, own) =>
-    inside(box) &&
-    taken.every((t) => apart(box, t)) &&
-    places.every(
-      ([x, y], k) =>
-        k === own || apart(box, { left: x - CIRCLE, right: x + CIRCLE, top: y - CIRCLE, bottom: y + CIRCLE }),
-    );
-  return places.map(([x, y], k) => {
-    const w = DIGIT * texts[k].length;
-    const corners = [
-      [x + 6, y - 6],
-      [x - 6 - w, y - 6],
-      [x + 6, y + 6 + NUMBER],
-      [x - 6 - w, y + 6 + NUMBER],
-    ];
-    const corner = corners.find(([cx, cy]) => free(boxAt(cx, cy, w), k));
-    if (corner === undefined) {
-      return null;
-    }
-    taken.push(boxAt(...corner, w));
-    return corner;
-  });
-}
 
 /**
  * The plot of `cases` (rootCases), `size` pixels large: its SVG and
@@ -113,11 +72,10 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
     }),
   );
   const numbers = numbered(cases)
-    ? numberPlaces(
-        points.map((p) => [p.x, p.y]),
-        points.map((p) => String(cases[p.case].case)),
+    ? placeTexts(
+        points.map((p) => ({ text: String(cases[p.case].case), at: [[p.x, p.y]] })),
         // Over the plot's top edge there is room.
-        { ...box, top: 0 },
+        { area: { ...box, top: 0 }, gap: 6, circles: points },
       )
     : [];
   const marks = points.flatMap(({ x: px, y: py, case: k, root }, j) => {

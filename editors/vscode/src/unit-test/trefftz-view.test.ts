@@ -292,3 +292,47 @@ test("T2844: the saved SVG stands alone, with the heading and the theme's colour
   const open = (svg.match(/<(svg|g|text|style|clipPath)\b/g) ?? []).length;
   assert.strictEqual((svg.match(/<\/(svg|g|text|style|clipPath)>/g) ?? []).length, open);
 });
+
+test("T2913: no surface number lies on another, and none is lost", async () => {
+  let moved = 0;
+  for (const sample of ["plane", "vanilla", "bd"]) {
+    const { view, plot, data } = await drawing(sample);
+    const own = (key: string) => plot.numberPlaces(data, key) as { surface: number; strip: number }[];
+    for (const across of ["y", "z", "trace"]) {
+      for (const size of [SIZE, { width: 420, height: 320 }]) {
+        const { svg, points } = view.trefftzSvg(data, across, ALL, size, { numbers: true }) as {
+          svg: string;
+          points: Placed[];
+        };
+        const numbers = [...svg.matchAll(/<text class="number" x="([^"]+)" y="([^"]+)">(\d+)</g)].map((m) => {
+          const [x, y, n] = m.slice(1).map(Number);
+          return { x, y, n, right: x + 7 * m[3].length };
+        });
+        const curves = across === "trace" ? 1 : ALL.length;
+        const count = data.surfaces.map((_, k) => numbers.filter(({ n }) => n === k + 1).length);
+        assert.ok(
+          count.every((c) => c >= 1 && c <= curves),
+          `${sample} ${across}: ${count}`,
+        );
+        numbers.forEach((a, k) => {
+          for (const b of numbers.slice(k + 1)) {
+            const [over, under] = [Math.min(a.right, b.right) - Math.max(a.x, b.x), 10 - Math.abs(a.y - b.y)];
+            assert.ok(over < 0.02 || under < 0.02, `${sample} ${across}: ${JSON.stringify([a, b])}`);
+          }
+          // At a corner of a point of its surface.
+          const beside = points.filter(
+            (p) =>
+              p.surface === a.n - 1 &&
+              [a.x - 5, a.right + 5].some((x) => Math.abs(p.x - x) < 0.02) &&
+              [a.y + 5, a.y - 15].some((y) => Math.abs(p.y - y) < 0.02),
+          );
+          assert.ok(beside.length > 0, JSON.stringify(a));
+          const strips = (across === "trace" ? ["trace"] : ALL).map((c) => own(c)[a.n - 1].strip);
+          const wanted = beside.some((p) => strips.includes(p.strip) && Math.abs(p.x + 5 - a.x) < 0.02);
+          moved += wanted ? 0 : 1;
+        });
+      }
+    }
+  }
+  assert.ok(moved > 0, "some had to move");
+});

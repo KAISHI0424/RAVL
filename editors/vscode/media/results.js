@@ -946,6 +946,17 @@ function hoverDot(circle) {
   vscode.postMessage({ type: "dot", at });
 }
 
+/** T2874: outline row `at` ({title, row}) while the mouse is on its strip in the Trefftz plot, or none (null). */
+function markUnder(at) {
+  for (const r of document.querySelectorAll("tr.under-dot")) {
+    r.classList.remove("under-dot");
+  }
+  const h = at && [...document.querySelectorAll("h2")].find((x) => x.dataset.title === at.title);
+  const tr = h?.nextElementSibling?.querySelector(`tr[data-row="${at.row}"]`);
+  tr?.classList.add("under-dot");
+  vscode.postMessage({ type: "under", at: tr ? at : null });
+}
+
 /** T1637: open or fold every folded table under heading `h`'s table; report how many are folded. */
 function setAll(h, open) {
   for (const [fh, ft] of h.foldGroup ?? []) {
@@ -1072,6 +1083,8 @@ window.addEventListener("message", (e) => {
     // T1710: the extension's tests put the mouse on a dot, or (line -1) take it away.
     const dot = document.querySelectorAll(`tr.chart g.line-${Number(e.data.line)} circle`)[Number(e.data.dot)];
     (dot ?? document.querySelector("tr.chart td"))?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  } else if (e.data?.type === "under") {
+    markUnder(e.data.at);
   } else if (e.data?.type === "pick-recent") {
     // T1682: the extension's tests pick an item of the Recent dropdown.
     recentBox.value = String(e.data.value);

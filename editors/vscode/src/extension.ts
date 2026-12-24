@@ -254,7 +254,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       // T1710: the Delta Cp chart's dot under the mouse outlines its panel in the 3D view.
       rp.onDidHoverVortex((v) => {
         if (v === null || v.uri === tree?.document?.toString()) {
-          panel.markVortex(v);
+          panel.mark(v);
         }
       }),
     );
@@ -280,6 +280,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         if (panel.visible && p.uri === tree?.document?.toString()) {
           panel.showStrip(p.surface, p.strip);
         }
+      }),
+      // T2874: the strip under the mouse is marked in both while it is there.
+      plane.onDidHoverStrip((p) => {
+        const run = p !== null && rp.last?.uri === p.uri && rp.last.case === p.case;
+        rp.markStrip(run ? p : null);
+        panel.mark(p !== null && p.uri === tree?.document?.toString() ? p : null);
       }),
       vscode.window.registerWebviewPanelSerializer(TREFFTZ_VIEW_TYPE, {
         deserializeWebviewPanel: async (p) => plane.restore(p),

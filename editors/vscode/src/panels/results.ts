@@ -49,6 +49,8 @@ async function fileText(uri: vscode.Uri): Promise<string | undefined> {
 
 /** What the webview reports back (tests wait on it). */
 export type ResultsReport =
+  /** T2874: the row outlined for the strip under the Trefftz plot's mouse (null: none). */
+  | { readonly type: "under"; readonly at: { readonly title: string; readonly row: number } | null }
   /** T1809: the All cases table's Run failed button, for its file. */
   | { readonly type: "runFailed"; readonly uri: string }
   | {
@@ -418,6 +420,8 @@ export class ResultsPanel implements vscode.Disposable {
             lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
             lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
           });
+        } else if (m.type === "under") {
+          this.reports.fire({ type: "under", at: m.at ?? null });
         } else if (m.type === "scrolled") {
           this.reports.fire({
             type: "scrolled",
@@ -644,13 +648,27 @@ export class ResultsPanel implements vscode.Disposable {
     // No reveal: the 3D view may share the panel's group, and the strip's
     // outline there is what the click is for (the panel keeps its context
     // while hidden, so it is scrolled when next shown).
-    const titles = this.shown?.tables.map((t) => t.title) ?? [];
-    void this.panel.webview.postMessage({
-      type: "scroll",
-      title: pickedTableTitle(String(name), quantity, titles),
-      row: strip,
-    });
+    void this.panel.webview.postMessage({ type: "scroll", title: this.stripTable(String(name), quantity), row: strip });
     return true;
+  }
+
+  /** The title of the table that lists the strips of the surface named `name`. */
+  private stripTable(name: string, quantity?: string): string {
+    return pickedTableTitle(name, quantity, this.shown?.tables.map((t) => t.title) ?? []);
+  }
+
+  /**
+   * T2874: outline the row of a strip (surface and strip from 0) of the run
+   * shown, without scrolling or opening its table; null: none. The page
+   * answers with an "under" report.
+   */
+  markStrip(at: { readonly surface: number; readonly strip: number } | null): void {
+    const c = (this.last?.answer?.result as { cases?: { surfaces?: { name?: unknown }[] }[] } | null)?.cases?.[0];
+    const name = at === null ? undefined : c?.surfaces?.[at.surface]?.name;
+    void this.panel?.webview.postMessage({
+      type: "under",
+      at: at === null || name === undefined ? null : { title: this.stripTable(String(name)), row: at.strip },
+    });
   }
 
   /**
@@ -1095,7 +1113,7 @@ export class ResultsPanel implements vscode.Disposable {
   details.noted-list ul { margin: 2px 0 0; padding-left: 18px; }
   td a { color: var(--vscode-textLink-foreground); text-decoration: none; }
   td a:hover { text-decoration: underline; }
-  td.under-dot { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+  td.under-dot, tr.under-dot { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
   tr.picked td { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #filter { margin-left: auto; min-width: 10em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 1px 6px; font-family: inherit; font-size: 0.85em; }

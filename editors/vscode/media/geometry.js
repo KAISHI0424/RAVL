@@ -16,7 +16,7 @@
 //                       {type: "survey", uri, text, answer}   (T2855: `volar/survey`'s, for a "survey" asked)
 //                       {type: "animate", uri, run, mode, title, units}   (T1640: a run case of `volar modes --json`
 //                       and its mode from 0; units: {length, time, velocity})
-//                       {type: "mark", at}   (T1710: outline the panel of {surface, strip, vortex}, null: none)
+//                       {type: "mark", at}   (T1710: outline the panel of {surface, strip, vortex}, without vortex the strip, null: none)
 //                       {type: "player", button}   (T1640, for tests: press a button of the animation's bar)
 //                       {type: "save-frames"}   (T2866: send the animation's frames)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)

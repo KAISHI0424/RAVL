@@ -79,7 +79,7 @@ export interface SelectedReport {
   readonly highlighted: number;
 }
 
-/** T1710: the 3D panel's answer to markVortex: the vortex and how many lines outline it. */
+/** T1710: the 3D panel's answer to mark: the vortex or strip and how many lines outline it. */
 export interface MarkedReport {
   readonly at: { readonly surface: number; readonly strip: number; readonly vortex: number } | null;
   readonly lines: number;
@@ -220,7 +220,7 @@ export class GeometryPanel implements vscode.Disposable {
   private frames: { readonly first: vscode.Uri; readonly data: string[] } | undefined;
   private framesTarget: vscode.Uri | null | undefined;
   private readonly marked = new vscode.EventEmitter<MarkedReport>();
-  /** T1710: fires after markVortex. */
+  /** T1710: fires after mark. */
   readonly onDidMark = this.marked.event;
   private readonly picture = new vscode.EventEmitter<PictureReport>();
   /** T2857: fires after the view's picture is written, with its file. */
@@ -394,11 +394,18 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "hover", surface, panel });
   }
 
-  /** T1710: outline the panel of vortex `vortex` (from 0, front to back) of a strip, as the mouse on it does; null: none. */
-  markVortex(at: { readonly surface: number; readonly strip: number; readonly vortex: number } | null): void {
+  /**
+   * T1710: outline the panel of vortex `vortex` (from 0, front to back) of a
+   * strip, or (T2874) without one the whole strip, as the mouse on it does;
+   * null: none.
+   */
+  mark(at: { readonly surface: number; readonly strip: number; readonly vortex?: number } | null): void {
     this.post({
       type: "mark",
-      at: at === null ? null : { surface: at.surface, strip: at.strip, vortex: at.vortex },
+      at:
+        at === null
+          ? null
+          : { surface: at.surface, strip: at.strip, ...(at.vortex === undefined ? {} : { vortex: at.vortex }) },
     });
   }
 

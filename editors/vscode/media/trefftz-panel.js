@@ -89,6 +89,7 @@ function toggle(key) {
 
 function draw() {
   tip.hidden = true;
+  tellUnder(null);
   data = message === null ? null : trefftzData(message.geometry, message.run);
   heading.textContent = message?.heading ?? "Run a case from the VOLAR Model tree.";
   note.textContent =
@@ -157,10 +158,20 @@ function drawLimits() {
   });
 }
 
+/** T2874: the strip under the mouse, as last told to the extension (null: none). */
+let under = null;
+function tellUnder(at) {
+  if (at?.surface !== under?.surface || at?.strip !== under?.strip) {
+    under = at;
+    vscode.postMessage({ type: "under", at });
+  }
+}
+
 /** Shows the strip at point `k` beside it, or hides the box (k < 0). */
 function show(k) {
   const p = points[k];
   const lines = p === undefined ? null : stripLines(data, p.surface, p.strip);
+  tellUnder(p === undefined ? null : { surface: p.surface, strip: p.strip });
   // Marks every curve's point of the strip.
   return showTip(plot, p, lines, p && points.filter((q) => q.surface === p.surface && q.strip === p.strip));
 }

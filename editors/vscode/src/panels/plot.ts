@@ -154,7 +154,13 @@ export abstract class PlotPanel implements vscode.Disposable {
       this.panel = undefined;
       this.ready = false;
       this.queue = [];
+      this.closed();
     });
+  }
+
+  /** Called once the panel is closed. */
+  protected closed(): void {
+    return;
   }
 
   /** Writes the picture `svg` to the tests' target, or to a file the user picks. */

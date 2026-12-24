@@ -73,6 +73,14 @@ export class TrefftzPanel extends PlotPanel {
   private readonly picked = new vscode.EventEmitter<{ uri: string; case: number; surface: number; strip: number }>();
   /** Fires when a click picks a strip (surface and strip from 0). */
   readonly onDidPickStrip = this.picked.event;
+  private readonly under = new vscode.EventEmitter<{
+    uri: string;
+    case: number;
+    surface: number;
+    strip: number;
+  } | null>();
+  /** T2874: fires when the mouse comes on another strip's point (surface and strip from 0), or leaves it (null). */
+  readonly onDidHoverStrip = this.under.event;
   /** Each file's last solved run with its geometry, by URI. */
   private readonly plots = new Map<string, { case: number; message: Record<string, unknown> }>();
   /** The runs whose geometry is still on its way, by URI: the newest of each file. */
@@ -167,6 +175,11 @@ export class TrefftzPanel extends PlotPanel {
     super.dispose();
     this.drawn.dispose();
     this.picked.dispose();
+    this.under.dispose();
+  }
+
+  protected closed(): void {
+    this.under.fire(null);
   }
 
   private draw(uri: string): void {
@@ -205,6 +218,13 @@ export class TrefftzPanel extends PlotPanel {
       });
     } else if (m.type === "pick" && this.shown !== undefined) {
       this.picked.fire({ ...this.shown, surface: Number(m.surface), strip: Number(m.strip) });
+    } else if (m.type === "under") {
+      const at = m.at as { surface: number; strip: number } | null;
+      this.under.fire(
+        at === null || this.shown === undefined
+          ? null
+          : { ...this.shown, surface: Number(at.surface), strip: Number(at.strip) },
+      );
     }
   }
 }

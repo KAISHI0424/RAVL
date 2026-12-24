@@ -6,6 +6,7 @@ import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import type { ResultsReport } from "../panels/results";
 import type { TrefftzDrawn, TrefftzPanel } from "../panels/trefftz";
 
 async function api(): Promise<VolarApi> {
@@ -40,8 +41,8 @@ suite("Trefftz plane panel", () => {
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
-    const { trefftz, results, tree } = await api();
-    assert.ok(trefftz && results && tree);
+    const { trefftz, results, tree, geometry } = await api();
+    assert.ok(trefftz && results && tree && geometry);
     await tree.refresh();
     const panel: TrefftzPanel = trefftz;
     const drawn = (what: string, ok: (d: TrefftzDrawn) => boolean) => next(panel.onDidDraw, what, ok);
@@ -107,9 +108,26 @@ suite("Trefftz plane panel", () => {
       "c cl / Cref",
       "ai",
     ]);
+    // T2874: the strip's row and its place in the 3D view are outlined meanwhile.
+    const under = (what: string, row: number | null) =>
+      next(
+        results.onDidReport as vscode.Event<ResultsReport>,
+        what,
+        (r) => r.type === "under" && (r.at?.row ?? null) === row,
+      );
+    await vscode.commands.executeCommand("volar.showGeometry", uri);
+    const row4 = under("the row of strip 4", 3);
+    const in3d = next(geometry.onDidMark, "strip 4 in the 3D view", (m) => m.at !== null);
+    panel.hover(1, 3);
+    assert.deepStrictEqual(await row4, { type: "under", at: { title: "Strips: Wing (YDUP)", row: 3 } });
+    assert.deepStrictEqual(await in3d, { at: { surface: 1, strip: 3 }, lines: 4 });
+    const none = under("no row", null);
+    const none3d = next(geometry.onDidMark, "nothing in the 3D view", (m) => m.at === null);
     const nothing = next(panel.onDidHover, "no box");
     panel.hover(9, 0);
     assert.strictEqual(await nothing, null);
+    assert.deepStrictEqual(await none, { type: "under", at: null });
+    assert.deepStrictEqual(await none3d, { at: null, lines: 0 });
 
     const picked = next(panel.onDidPickStrip, "the pick");
     panel.hover(1, 3, true);
@@ -188,6 +206,18 @@ suite("Trefftz plane panel", () => {
     const again = drawn("the plot from the results panel", (d) => d.surfaces === 5);
     results.press("trefftz");
     await again;
+
+    // T2874: closing the plot under the mouse takes the marks away.
+    const marked = under("the row of strip 3", 2);
+    panel.hover(0, 2);
+    await marked;
+    const gone = under("no row once the plot is closed", null);
+    const tab = vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .find((t) => t.input instanceof vscode.TabInputWebview && t.label.startsWith("VOLAR Trefftz Plane"));
+    assert.ok(tab);
+    assert.ok(await vscode.window.tabGroups.close(tab));
+    await gone;
 
     // T2867: the root locus names the five cases by their sideslip.
     const { roots } = await api();

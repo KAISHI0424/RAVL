@@ -292,6 +292,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         plane.markStrip(v);
         outline(v);
       }),
+      // T2882: a strip chosen by a click there stays marked in the plot.
+      rp.onDidPickStrip((p) => plane.choose(p)),
+      panel.onDidPickStrip((p) => {
+        const uri = tree?.document?.toString();
+        if (uri !== undefined) {
+          plane.choose({ uri, surface: p.surface, strip: p.strip });
+        }
+      }),
       panel.onDidHoverStrip((p) => {
         const uri = tree?.document?.toString();
         rp.markStrip(p !== null && rp.last?.uri === uri ? p : null);

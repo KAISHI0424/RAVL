@@ -53,12 +53,12 @@ export function roomFor(plot, ratio = 0.75) {
   return { width, height: Math.max(180, Math.min(room, Math.round(ratio * width))) };
 }
 
-/** Marks `marks` ({x, y}) on the plot, and nothing else. */
-export function markPoints(plot, marks) {
-  plot.querySelectorAll(".mark").forEach((m) => m.remove());
+/** Marks `marks` ({x, y}) on the plot, and nothing else, with dots of class `kind`: "mark" under the mouse, "chosen" by a click. */
+export function markPoints(plot, marks, kind = "mark") {
+  plot.querySelectorAll(`.${kind}`).forEach((m) => m.remove());
   for (const q of marks) {
     const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    dot.setAttribute("class", "mark");
+    dot.setAttribute("class", kind);
     dot.setAttribute("cx", q.x);
     dot.setAttribute("cy", q.y);
     dot.setAttribute("r", "4");

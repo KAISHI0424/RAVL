@@ -43,6 +43,8 @@ export interface TrefftzDrawn {
   readonly curves: number;
   /** The places a hover finds a strip at. */
   readonly points: number;
+  /** T2882: the points marked of the strip chosen by a click. */
+  readonly chosen: number;
   /** Why nothing is drawn, or a caution; "" without one. */
   readonly note: string;
   /** T2844: the surface numbers drawn. */
@@ -88,6 +90,9 @@ export class TrefftzPanel extends PlotPanel {
   /** T2874: fires when the mouse comes on another strip's point (surface and strip from 0), or leaves it (null). */
   readonly onDidHoverStrip = this.under.event;
   private readonly marked = new vscode.EventEmitter<TrefftzMarked>();
+  private readonly chosen = new vscode.EventEmitter<TrefftzMarked>();
+  /** T2882: fires when another strip is chosen: by a click, {@link choose} or Escape (null). */
+  readonly onDidChoose = this.chosen.event;
   /** T2880: fires after {@link markStrip}. */
   readonly onDidMark = this.marked.event;
   /** Each file's last solved run with its geometry, by URI. */
@@ -185,6 +190,18 @@ export class TrefftzPanel extends PlotPanel {
     this.post({ type: "mark", at: here ? { surface: at.surface, strip: at.strip } : null });
   }
 
+  /** T2882: keep the points of a strip of file `uri` marked, as a click on it does, if that file is on show. */
+  choose(at: { uri: string; surface: number; strip: number }): void {
+    if (at.uri === this.shown?.uri) {
+      this.post({ type: "choose", at: { surface: at.surface, strip: at.strip } });
+    }
+  }
+
+  /** T2882, for tests: press key `key` in the panel. */
+  key(key: string): void {
+    this.post({ type: "key", key });
+  }
+
   /** For tests: the mouse on a strip, with a click when `click`. */
   hover(surface: number, strip: number, click = false): void {
     this.post({ type: "hover", surface, strip, click });
@@ -196,6 +213,7 @@ export class TrefftzPanel extends PlotPanel {
     this.picked.dispose();
     this.under.dispose();
     this.marked.dispose();
+    this.chosen.dispose();
   }
 
   protected closed(): void {
@@ -230,6 +248,7 @@ export class TrefftzPanel extends PlotPanel {
         surfaces: Number(m.surfaces),
         curves: Number(m.curves),
         points: Number(m.points),
+        chosen: Number(m.chosen),
         note: String(m.note ?? ""),
         numbers: Number(m.numbers),
         heading: Array.isArray(m.heading) ? (m.heading as string[][]) : [],
@@ -238,6 +257,8 @@ export class TrefftzPanel extends PlotPanel {
       });
     } else if (m.type === "pick" && this.shown !== undefined) {
       this.picked.fire({ ...this.shown, surface: Number(m.surface), strip: Number(m.strip) });
+    } else if (m.type === "chosen") {
+      this.chosen.fire({ at: (m.at as TrefftzMarked["at"]) ?? null, points: Number(m.points) });
     } else if (m.type === "marked") {
       this.marked.fire({ at: (m.at as TrefftzMarked["at"]) ?? null, points: Number(m.points) });
     } else if (m.type === "under") {

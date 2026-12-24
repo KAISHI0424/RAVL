@@ -68,6 +68,7 @@ suite("Trefftz plane panel", () => {
         surfaces: 5,
         curves: 20,
         points: 0,
+        chosen: 0,
         note: "",
         numbers: 0,
         heading: [],
@@ -154,6 +155,25 @@ suite("Trefftz plane panel", () => {
     results.hoverRow("Strips: Wing", 2);
     assert.deepStrictEqual(await points, { at: { surface: 0, strip: 2 }, points: 4 });
     assert.deepStrictEqual(await row3d, { at: { surface: 0, strip: 2 }, lines: 4 });
+    // T2882: a click chooses the strip: its points stay marked, in another view too, until Escape.
+    let chosen = next(panel.onDidChoose, "the row's strip chosen");
+    results.clickRow("Strips: Wing", 2);
+    assert.deepStrictEqual(await chosen, { at: { surface: 0, strip: 2 }, points: 4 });
+    chosen = next(panel.onDidChoose, "the 3D view's strip chosen");
+    geometry.click(1, 3 * 8 + 2);
+    assert.deepStrictEqual(await chosen, { at: { surface: 1, strip: 3 }, points: 4 });
+    chosen = next(panel.onDidChoose, "the plot's own strip chosen");
+    panel.hover(0, 1, true);
+    assert.deepStrictEqual(await chosen, { at: { surface: 0, strip: 1 }, points: 4 });
+    const overZ = drawn("the chosen strip over z", (d) => d.view === "z");
+    panel.press("views/z");
+    assert.strictEqual((await overZ).chosen, 4);
+    const overY = drawn("and over y", (d) => d.view === "y");
+    panel.press("views/y");
+    assert.strictEqual((await overY).chosen, 4);
+    chosen = next(panel.onDidChoose, "no strip chosen");
+    panel.key("Escape");
+    assert.deepStrictEqual(await chosen, { at: null, points: 0 });
     // A row that is no strip's, and no row.
     points = next(panel.onDidMark, "no strip's points");
     results.hoverRow("Strips", 1);

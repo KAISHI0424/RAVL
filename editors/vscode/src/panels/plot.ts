@@ -40,6 +40,7 @@ const STYLE = `
   svg .name { font-size: 12px; }
   .grid { stroke: currentColor; stroke-opacity: 0.14; fill: none; }
   .axis { stroke: currentColor; stroke-opacity: 0.6; fill: none; }
+  .chosen { fill: none; stroke: var(--vscode-focusBorder); stroke-width: 2; }
   .mark { fill: var(--vscode-foreground); stroke: var(--vscode-editor-background); stroke-width: 2; }
   #tip { position: fixed; pointer-events: none; padding: 4px 8px; font-size: 12px; white-space: nowrap; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); }
   #tip div:first-child { font-weight: 600; }`;

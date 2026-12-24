@@ -121,6 +121,7 @@ function draw() {
     const drawn = trefftzSvg(data, view, shown, size, { numbers, limits });
     plot.innerHTML = drawn.svg;
     points = drawn.points;
+    markPoints(plot, pointsOf(chosen), "chosen");
   }
   vscode.setState({ message, view, shown, numbers, limits });
   vscode.postMessage({
@@ -133,6 +134,7 @@ function draw() {
     surfaces: data?.surfaces.length ?? 0,
     curves: plot.querySelectorAll(".curve").length,
     points: points.length,
+    chosen: plot.querySelectorAll(".chosen").length,
     note: note.textContent,
     numbers: plot.querySelectorAll(".number").length,
     heading: ["numbers", "controls"].flatMap((id) =>
@@ -161,6 +163,14 @@ function drawLimits() {
 /** Every curve's point of the strip `at` ({surface, strip}; null: none). */
 const pointsOf = (at) => points.filter((q) => q.surface === at?.surface && q.strip === at?.strip);
 
+/** T2882: the strip chosen by a click here or in another panel ({surface, strip}), marked until the next or Escape. */
+let chosen = null;
+function choose(at) {
+  chosen = at;
+  markPoints(plot, pointsOf(chosen), "chosen");
+  vscode.postMessage({ type: "chosen", at: chosen, points: plot.querySelectorAll(".chosen").length });
+}
+
 /** T2874: the strip under the mouse, as last told to the extension (null: none). */
 let under = null;
 function tellUnder(at) {
@@ -180,6 +190,7 @@ function show(k) {
 
 const pick = (k) => {
   if (points[k] !== undefined) {
+    choose({ surface: points[k].surface, strip: points[k].strip });
     vscode.postMessage({ type: "pick", surface: points[k].surface, strip: points[k].strip });
   }
 };
@@ -191,8 +202,15 @@ window.addEventListener("message", ({ data: m }) => {
     if (message !== null && message.uri !== m.uri) {
       limits = { y: "auto", z: "auto", load: "auto" };
     }
+    // T2882: and its strips.
+    chosen = message?.uri === m.uri ? chosen : null;
     message = m;
     draw();
+  } else if (m.type === "choose") {
+    choose(m.at);
+  } else if (m.type === "key") {
+    // For tests.
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: String(m.key) }));
   } else if (m.type === "changed") {
     // T2863: the file was edited, or is back as it ran.
     if (message !== null && message.uri === m.uri && (message.changed === true) !== m.changed) {
@@ -221,5 +239,10 @@ window.addEventListener("message", ({ data: m }) => {
   }
 });
 window.addEventListener("resize", draw);
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && chosen !== null) {
+    choose(null);
+  }
+});
 draw();
 vscode.postMessage({ type: "ready" });

@@ -772,6 +772,75 @@ suite("results panel", () => {
     assert.strictEqual(results.key("Enter", "Strips", 2), true);
     assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: H-stab", found: true, unfolded: true });
   });
+  // T2836: another file's results start at the page's start, the same
+  // file's stay where they were; the last table can reach the top of the
+  // view, and the page ends there.
+  test("another model's results open at the top; the page ends with its last table at the top", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const results = a.results;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    const view = () => {
+      const v = next("view");
+      results.view();
+      return v;
+    };
+    const show = (file: string, answer: RunEvent["answer"]) => {
+      const drawn = next("drawn");
+      results.show({ uri: vscode.Uri.file(path.join(folder.uri.fsPath, file)).toString(), case: 1, answer });
+      return drawn;
+    };
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
+    const answer = JSON.parse(fs.readFileSync(fixture, "utf8")) as RunEvent["answer"];
+    await show("bd.avl", answer);
+    const titles = results.current?.tables.map((t) => t.title) ?? [];
+    const last = titles[titles.length - 1];
+    const toLast = async () => {
+      const scrolled = next("scrolled");
+      assert.ok(results.reveal(last));
+      assert.strictEqual((await scrolled).found, true);
+      return view();
+    };
+    const v = await toLast();
+    assert.strictEqual(v.lastTitle, last);
+    assert.ok(Math.abs(v.lastTop ?? NaN) <= 1, `the last table's top is at ${v.lastTop}`);
+    assert.ok(v.further >= 0 && v.further <= 1, `${v.further} more pixels to scroll`);
+    assert.ok(v.down > 100, `${v.down}`);
+    // The same file again: the table stays.
+    const same = await show("bd.avl", answer);
+    assert.strictEqual(same.keptTop, last);
+    assert.strictEqual(same.topTitle, last);
+    assert.ok(Math.abs((await view()).down - v.down) <= 1);
+    // Another file, with the same tables: the start.
+    const other = await show("vanilla.avl", answer);
+    assert.strictEqual(other.keptTop, null);
+    assert.strictEqual(other.topTitle, null);
+    assert.strictEqual((await view()).down, 0);
+    // Fewer tables under the filter: the page ends with the last one left.
+    const filtered = next("filtered");
+    assert.ok(results.filter(titles[0]));
+    await filtered;
+    const few = await view();
+    assert.strictEqual(few.lastTitle, titles[0]);
+    assert.ok((few.lastTop ?? NaN) > 1);
+    // (The page's own start is above the first table, so that much scrolls.)
+    assert.ok(Math.abs(few.further - (few.lastTop ?? NaN)) <= 1, `${few.further} against ${few.lastTop}`);
+    const cleared = next("filtered");
+    results.filter("");
+    await cleared;
+  });
   test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

@@ -113,8 +113,11 @@ function draw(r) {
   const root = document.getElementById("tables");
   // T1664: the table heading with the focus keeps it across the redraw.
   const focusedTitle = document.activeElement?.closest?.("#tables h2")?.dataset.title ?? null;
-  // T1669: and the table at the top of the view stays there.
-  const top = topOfView(root);
+  // T1669: and the table at the top of the view stays there; T2836: but
+  // another file's results start at the page's start.
+  const another = shown?.file !== undefined && r.file !== undefined && shown.file !== r.file;
+  const top = another ? null : topOfView(root);
+  displaced = another ? null : displaced;
   root.replaceChildren();
   let differences = 0;
   let folded = 0;
@@ -389,7 +392,10 @@ function draw(r) {
   displaced = kept.displaced;
   const keep = kept.keep;
   const again = heads.find((h) => keep !== null && h.dataset.title === keep);
-  if (again !== undefined) {
+  fitRoom();
+  if (another) {
+    window.scrollTo(0, 0);
+  } else if (again !== undefined) {
     window.scrollBy(0, again.getBoundingClientRect().top - top.offset);
   }
   // T1646: the toolbar buttons shown, in order.
@@ -474,6 +480,7 @@ function applyFilter(report) {
     rows += keep.size;
     tables += any ? 1 : 0;
   });
+  fitRoom();
   filterBox.hidden = shown.tables.length === 0;
   // T1707: the Pin item follows the box's text.
   showRecent();
@@ -670,6 +677,29 @@ filterBox.addEventListener("keydown", (e) => {
     applyFilter(true);
   }
 });
+
+// T2836: the blank room under the last table, in pixels.
+let room = 0;
+
+/**
+ * T2836: leave as much blank room after the last table as it takes to
+ * scroll that table to the top of the view, and no more.
+ */
+function fitRoom() {
+  const root = document.getElementById("tables");
+  const view = document.documentElement.clientHeight;
+  if (view === 0) {
+    return;
+  }
+  const last = [...root.querySelectorAll("h2")].filter((h) => !h.classList.contains("filtered")).pop();
+  if (last === undefined) {
+    room = 0;
+  } else {
+    const end = root.getBoundingClientRect().bottom - room + parseFloat(getComputedStyle(document.body).paddingBottom);
+    room = Math.max(0, Math.ceil(view - (end - last.getBoundingClientRect().top)));
+  }
+  root.style.setProperty("--room", `${room}px`);
+}
 
 /** T1669: the heading at the top of the view in `root` (its title and top edge), or null. */
 function topOfView(root) {
@@ -869,6 +899,7 @@ function scrollTo(title, row) {
   const unfolded = h !== undefined && table?.hidden === true;
   if (unfolded) {
     setOpen(h, table, true);
+    fitRoom();
   }
   const tr = typeof row === "number" ? (table?.querySelector(`tr[data-row="${row}"]`) ?? undefined) : undefined;
   if (tr !== undefined) {
@@ -1016,8 +1047,23 @@ window.addEventListener("message", (e) => {
     }
   } else if (e.data?.type === "scroll") {
     scrollTo(e.data.title, e.data.row);
+  } else if (e.data?.type === "view") {
+    // T2836: where the extension's tests see the page: how far down it is,
+    // how much further it goes, and the last table's top edge.
+    const last = [...document.querySelectorAll("#tables h2")].filter((h) => !h.classList.contains("filtered")).pop();
+    const page = document.scrollingElement;
+    vscode.postMessage({
+      type: "view",
+      down: page.scrollTop,
+      further: page.scrollHeight - page.clientHeight - page.scrollTop,
+      lastTitle: last?.dataset.title ?? null,
+      lastTop: last?.getBoundingClientRect().top ?? null,
+    });
   }
 });
+// T2836: folding, filtering, sorting, a chart or another panel size changes the room.
+new ResizeObserver(fitRoom).observe(document.getElementById("tables"));
+window.addEventListener("resize", fitRoom);
 // T131: after a reload, draw the tables this panel last showed.
 const saved = restoredResults(vscode.getState());
 filterBox.value = restoredFilter(vscode.getState());

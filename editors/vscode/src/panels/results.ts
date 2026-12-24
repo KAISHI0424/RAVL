@@ -65,6 +65,14 @@ export type ResultsReport =
       /** T1669: the table at the top of the view after it. */
       readonly topTitle: string | null;
     }
+  /** T2836: how far down the page is and how much further it goes (pixels), and the last table's title and top edge. */
+  | {
+      readonly type: "view";
+      readonly down: number;
+      readonly further: number;
+      readonly lastTitle: string | null;
+      readonly lastTop: number | null;
+    }
   | {
       readonly type: "scrolled";
       readonly title: string;
@@ -352,6 +360,10 @@ export class ResultsPanel implements vscode.Disposable {
         orders?: Record<string, unknown> | null;
         flip?: boolean;
         svg?: string;
+        down?: number;
+        further?: number;
+        lastTitle?: string | null;
+        lastTop?: number | null;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -371,6 +383,14 @@ export class ResultsPanel implements vscode.Disposable {
             filterFocused: m.filterFocused === true,
             keptTop: typeof m.keptTop === "string" ? m.keptTop : null,
             topTitle: typeof m.topTitle === "string" ? m.topTitle : null,
+          });
+        } else if (m.type === "view") {
+          this.reports.fire({
+            type: "view",
+            down: Number(m.down),
+            further: Number(m.further),
+            lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
+            lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
           });
         } else if (m.type === "scrolled") {
           this.reports.fire({
@@ -936,11 +956,17 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
+  /** T2836: ask the page for its scroll position (tests). */
+  view(): void {
+    void this.panel?.webview.postMessage({ type: "view" });
+  }
+
   private post(): void {
     if (this.panel !== undefined && this.ready && this.shown !== undefined) {
       void this.panel.webview.postMessage({
         type: "results",
-        results: this.shown,
+        // T2836: with the file, so that another file's results start at the top.
+        results: { ...this.shown, file: this.last?.uri ?? this.shown.allCasesOf },
         differences: this.shownMode,
         // T1724: the run shown came from a click on its file's All cases table.
         back: canGoBack(this.allCases?.uri, this.last?.uri),
@@ -997,8 +1023,8 @@ export class ResultsPanel implements vscode.Disposable {
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #filter { margin-left: auto; min-width: 10em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 1px 6px; font-family: inherit; font-size: 0.85em; }
   #tables .filtered { display: none; }
-  /* Room after the last table, so that any table can scroll to the top of the view (reveal, a kept top table). */
-  #tables::after { content: ""; display: block; height: calc(100vh - 3em); }
+  /* Room after the last table, so that any table can scroll to the top of the view (reveal, a kept top table); T2836: media/results.js sets how much. */
+  #tables::after { content: ""; display: block; height: var(--room, 0); }
   #recent { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; font-size: 0.85em; max-width: 12em; }
   #filter-note { color: var(--vscode-editorWarning-foreground); margin-left: 8px; }
   #keys-help { color: var(--vscode-descriptionForeground); font-size: 0.9em; margin: 0 0 8px; }

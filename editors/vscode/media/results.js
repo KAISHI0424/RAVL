@@ -39,7 +39,7 @@ import {
   stateOf,
   notedLines,
 } from "./results-state.js";
-import { addedLine, chartAxes, chartFile, chartText, chartTitle, dotColumn, dotTarget, linesSvg } from "./chart.js";
+import { addedLine, chartAxes, chartFile, chartText, chartTitle, dotColumn, dotTarget, linesSvg, redrawnLines, rowLine } from "./chart.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
@@ -105,7 +105,8 @@ function setOpen(h, table, open) {
 function draw(r) {
   // T1729: the row orders of the tables sorted in this drawing.
   orders.clear();
-  // T1700: a new drawing starts without a chart.
+  // T2907: the rows charted, charted again below when the new tables have them.
+  const charted = { lines: chartLines, tables: shown?.tables ?? [], table: chartTable };
   chartLines = [];
   chartTable = null;
   document.getElementById("heading").textContent = r.heading;
@@ -397,6 +398,14 @@ function draw(r) {
     }
   }
   shown = r;
+  chartLines = another ? [] : redrawnLines(charted.lines, charted.tables, r.tables, comparedRun());
+  if (chartLines.length > 0) {
+    // Under the table it was under, or the last line's when that one is gone.
+    const under = r.tables.find((t) => t.title === charted.table) ?? r.tables.find((t) => t.title === chartLines.at(-1).table);
+    const h = [...root.querySelectorAll("h2")].find((x) => x.dataset.title === under.title);
+    renderChart(h.nextElementSibling, under.columns.length);
+    chartTable = under.title;
+  }
   const rows = applyFilter(false);
   const refocus =
     focusedTitle === null ? undefined : [...root.querySelectorAll("h2")].find((h) => h.dataset.title === focusedTitle);
@@ -439,6 +448,9 @@ function draw(r) {
     // T1664: where the focus is after the redraw.
     focusedTitle: refocus?.dataset.title ?? null,
     filterFocused: document.activeElement === filterBox,
+    // T2907: the chart kept from the drawing before: its lines, and each one's compared run.
+    charted: chartLines.map((l) => l.label),
+    behind: chartLines.map((l) => l.was?.name ?? null),
   });
 }
 
@@ -768,19 +780,7 @@ function removeCharts() {
  * strips charted before (up to 4, from any Delta Cp table), one line each.
  */
 function showChart(table, t, row) {
-  const surface = t.title.replace(/^Delta Cp: /, "");
-  const strip = t.rows[row]?.[0] ?? String(row + 1);
-  chartLines = addedLine(chartLines, {
-    label: `${surface} strip ${strip}`,
-    points: t.points[row],
-    // T1704: where a click on its dots goes.
-    table: t.title,
-    row,
-    // T2671: a shear curve's own name, axes and stations.
-    ...t.charts?.[row],
-    // T2906: the compared run's curve, thin behind it.
-    ...(t.was?.[row] ? { was: { name: comparedRun(), points: t.was[row] } } : {}),
-  });
+  chartLines = addedLine(chartLines, rowLine(t, row, comparedRun()));
   renderChart(table, t.columns.length);
   chartTable = t.title;
   saveState();

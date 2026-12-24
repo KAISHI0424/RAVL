@@ -845,7 +845,9 @@ suite("results panel", () => {
     };
     let comparedNow = next("drawn");
     assert.strictEqual(results.compareWith(2, shearAnswer), true);
-    await comparedNow;
+    // T2907: the chart stays, with the other case's curve.
+    let kept = await comparedNow;
+    assert.deepStrictEqual([kept.charted, kept.behind], [["WING (YDUP)"], ["run case 2"]]);
     assert.deepStrictEqual(await behind(), ["run case 2"]);
     const copiedBoth = next("chart-copied");
     results.press("chart-copy");
@@ -856,8 +858,28 @@ suite("results panel", () => {
     );
     comparedNow = next("drawn");
     assert.strictEqual(results.clearDifferences(), true);
-    await comparedNow;
+    kept = await comparedNow;
+    assert.deepStrictEqual([kept.charted, kept.behind], [["WING (YDUP)"], [null]]);
     assert.deepStrictEqual(await behind(), [null]);
+    // A new run of the case is charted with its own numbers, copied to the last digit.
+    const changed = structuredClone(shearAnswer) as unknown as {
+      shear: { cases: { surfaces: { stations: { y: number; moment: number }[] }[] }[] };
+    };
+    const { stations } = changed.shear.cases[0].surfaces[1];
+    stations.forEach((p) => (p.moment *= 3));
+    comparedNow = next("drawn");
+    results.show({ uri, case: 9, answer: changed as unknown as RunEvent["answer"], shear: true });
+    kept = await comparedNow;
+    assert.deepStrictEqual([kept.charted, kept.behind], [["WING (YDUP)"], ["the previous run"]]);
+    const copiedNew = next("chart-copied");
+    results.press("chart-copy");
+    await copiedNew;
+    const numbers = (await vscode.env.clipboard.readText()).split("\n")[3].split("\t");
+    assert.deepStrictEqual(numbers.slice(0, 2), [String(stations[2].y), String(stations[2].moment)]);
+    // Another file's run starts without a chart.
+    comparedNow = next("drawn");
+    results.show({ uri: `${uri}x`, case: 9, answer: shearAnswer, shear: true });
+    assert.deepStrictEqual((await comparedNow).charted, []);
     const again = next("drawn");
     results.show({ uri, case: 7, answer });
     assert.strictEqual((await again).tables, 9);

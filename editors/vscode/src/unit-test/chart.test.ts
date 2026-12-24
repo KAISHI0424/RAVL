@@ -171,6 +171,55 @@ test("T2906: the compared run's curve is thin behind the strip's own", async () 
   assert.ok(!c.chartFile([{ label: "a", points: one }], "h", "t").includes("was"));
 });
 
+test("T2907: the charted rows in the tables drawn next", async () => {
+  type Row = [string, string];
+  interface Drawn {
+    title: string;
+    rows: Row[];
+    points: (number[][] | null)[];
+    was?: (number[][] | null)[];
+    charts?: object[];
+  }
+  const c = (await chart()) as Chart & {
+    rowLine(t: Drawn, row: number, other?: string): { label: string; points: number[][]; row: number };
+    redrawnLines(lines: unknown[], before: Drawn[], now: Drawn[], other?: string): unknown[];
+  };
+  const table = (title: string, names: string[], y: number): Drawn => ({
+    title,
+    rows: names.map((n) => [n, "0"]),
+    points: names.map((_, k) => [[0, y + k]]),
+  });
+  const before = [table("Delta Cp: Wing", ["1", "2"], 1), table("Delta Cp: Tail", ["3"], 5)];
+  const lines = [c.rowLine(before[0], 1), c.rowLine(before[1], 0)];
+  assert.deepStrictEqual(lines[0], { label: "Wing strip 2", points: [[0, 2]], table: "Delta Cp: Wing", row: 1 });
+  // The same tables again: the same lines; no line, none.
+  assert.deepStrictEqual(c.redrawnLines(lines, before, before), lines);
+  assert.deepStrictEqual(c.redrawnLines([], before, before), []);
+  // Found by its strip's number, with the new points and the compared run's.
+  const now = [table("Delta Cp: Tail", ["3"], 7), table("Delta Cp: Wing", ["0", "1", "2"], 10)];
+  now[1].was = [null, null, [[0, 2]]];
+  assert.deepStrictEqual(c.redrawnLines(lines, before, now, "run case 2"), [
+    {
+      label: "Wing strip 2",
+      points: [[0, 12]],
+      table: "Delta Cp: Wing",
+      row: 2,
+      was: { name: "run case 2", points: [[0, 2]] },
+    },
+    { label: "Tail strip 3", points: [[0, 7]], table: "Delta Cp: Tail", row: 0 },
+  ]);
+  // Compared no longer: the thin curve goes.
+  const compared = c.redrawnLines(lines, before, now, "run case 2");
+  delete now[1].was;
+  assert.ok(!JSON.stringify(c.redrawnLines(compared, now, now)).includes("was"));
+  // A table, a row or points that are gone, a line of no known table.
+  assert.deepStrictEqual(c.redrawnLines(lines, before, [now[0]]), [c.rowLine(now[0], 0)]);
+  assert.deepStrictEqual(c.redrawnLines(lines, before, [table("Delta Cp: Wing", ["1"], 0)]), []);
+  assert.deepStrictEqual(c.redrawnLines([lines[0]], before, [{ ...before[0], points: [null, null] }]), []);
+  assert.deepStrictEqual(c.redrawnLines([{ label: "old", points: [[0, 1]] }], before, before), []);
+  assert.deepStrictEqual(c.redrawnLines(lines, [], before), []);
+});
+
 // T1701: the chart's data as text.
 test("the charted strips as tab-separated columns", async () => {
   const c = (await chart()) as Chart & { chartText(lines: unknown): string };

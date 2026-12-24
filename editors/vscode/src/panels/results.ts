@@ -84,6 +84,9 @@ export type ResultsReport =
       readonly focusedTitle: string | null;
       /** T1664: the filter box has the focus. */
       readonly filterFocused: boolean;
+      /** T2907: the lines of the chart kept from the drawing before, and the compared run behind each, or null. */
+      readonly charted: readonly string[];
+      readonly behind: readonly (string | null)[];
       /** T1669: the table at the top of the view before the redraw (null at the page's start). */
       readonly keptTop: string | null;
       /** T1669: the table at the top of the view after it. */
@@ -418,6 +421,7 @@ export class ResultsPanel implements vscode.Disposable {
         note?: string;
         focusedTitle?: string | null;
         filterFocused?: boolean;
+        charted?: unknown[];
         keptTop?: string | null;
         topTitle?: string | null;
         points?: number;
@@ -460,6 +464,8 @@ export class ResultsPanel implements vscode.Disposable {
             comparedText: typeof m.comparedText === "string" ? m.comparedText : "",
             focusedTitle: typeof m.focusedTitle === "string" ? m.focusedTitle : null,
             filterFocused: m.filterFocused === true,
+            charted: Array.isArray(m.charted) ? m.charted.map(String) : [],
+            behind: Array.isArray(m.behind) ? m.behind.map((b) => (b === null ? null : String(b))) : [],
             keptTop: typeof m.keptTop === "string" ? m.keptTop : null,
             topTitle: typeof m.topTitle === "string" ? m.topTitle : null,
           });

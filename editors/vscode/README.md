@@ -403,7 +403,8 @@ or a file with x y z on each line (`volar survey` takes the same).
   (up to 4 strips, one colour each; **Copy data** copies the numbers,
   **Flip** draws Delta Cp negative up, **Save chart** writes the chart as an
   SVG or PNG file in the panel's colours, **Copy picture** and **Copy SVG** put
-  it on the clipboard, Escape clears the chart), and a click on a chart's dot opens
+  it on the clipboard, Escape clears the chart, which otherwise stays when the
+  case runs again or is compared), and a click on a chart's dot opens
   its strip's row and outlines the strip. The mouse on a dot marks its cell in
   the table and outlines its panel in the 3D view.
 

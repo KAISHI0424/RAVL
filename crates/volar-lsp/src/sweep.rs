@@ -3085,7 +3085,7 @@ pub fn sweep_summary(cli: Option<&std::path::Path>, text: &str, path: &std::path
         return answer(
             None,
             Value::Null,
-            Some("the sweep file has no csv key".into()),
+            Some("the sweep file has no csv key: name a CSV file under Output".into()),
         );
     };
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
@@ -3192,7 +3192,10 @@ pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::
         return answer(None, Some("the sweep file does not parse".into()));
     };
     let Some(name) = s.csv else {
-        return answer(None, Some("the sweep file has no csv key".into()));
+        return answer(
+            None,
+            Some("the sweep file has no csv key: name a CSV file under Output".into()),
+        );
     };
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let csv = dir.join(&name);

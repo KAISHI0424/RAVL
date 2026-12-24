@@ -29,6 +29,7 @@ import {
   polarCase,
   polarSweep,
   starterSweep,
+  sweepCsvName,
   sweepKinds,
 } from "./panels/sweep-files";
 import { Debouncer, affects } from "./commands/autorun";
@@ -306,8 +307,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       if (id === undefined) {
         return undefined;
       }
-      const text = id === "polar" && n !== undefined ? polarSweep(base, n) : starterSweep(base);
-      const name = freeSweepName(base.replace(/\.avl$/i, ""), (n) => fs.existsSync(path.join(dir, n)));
+      // T2834: a name whose CSV is free too, so that the sweep's run writes over nothing.
+      const name = freeSweepName(base.replace(/\.avl$/i, ""), (n) =>
+        [n, sweepCsvName(n)].some((f) => fs.existsSync(path.join(dir, f))),
+      );
+      const csv = sweepCsvName(name);
+      const text = id === "polar" && n !== undefined ? polarSweep(base, n, csv) : starterSweep(base, csv);
       const file = vscode.Uri.file(path.join(dir, name));
       await fs.promises.writeFile(file.fsPath, text, { flag: "wx" });
       // T1763: the tree's Sweeps node lists it.

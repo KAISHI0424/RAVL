@@ -328,7 +328,7 @@
       "volar": [
         {
           "id": "volar.model",
-          "name": "VOLAR Model",
+          "name": "Model",
           "icon": "$(symbol-structure)"
         }
       ]

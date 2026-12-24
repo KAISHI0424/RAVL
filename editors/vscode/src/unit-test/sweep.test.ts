@@ -23,6 +23,7 @@ import {
   relativeName,
   rerunSweepText,
   starterSweep,
+  sweepCsvName,
   sweepKinds,
   summaryWatch,
 } from "../panels/sweep-files";
@@ -36,6 +37,7 @@ interface Field {
   line: number;
   choices?: string[];
   note?: string;
+  info?: string;
   hint?: string;
   placeholder?: string;
 }
@@ -1236,17 +1238,18 @@ test("T2209: a refused Mach value is the parameter's values note", async () => {
   assert.strictEqual(f.fieldsOf(full).fields.find((g) => g.id === "parameter.1.kind")?.note, undefined);
 });
 
-test("T2365: a dropped trim is the parameter path's note", async () => {
+test("T2365: a dropped trim is the parameter path's information, not (T2834) an error note", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: { parameters: { path: string }[] } };
   assert.deepStrictEqual((full as unknown as { dropped_trims: unknown }).dropped_trims, []);
   const name = full.sweep.parameters[0].path;
   const msg = `Run case 2 trims ${name}; at each point the sweep sets ${name} directly instead, so that trim is dropped.`;
   const fields = f.fieldsOf({ ...full, dropped_trims: [{ path: name, message: msg }] }).fields;
-  assert.strictEqual(fields.find((g) => g.id === "parameter.0.path")?.note, msg);
-  assert.strictEqual(fields.find((g) => g.id === "parameter.1.path")?.note, undefined);
-  assert.strictEqual(fields.find((g) => g.id === "parameter.0.kind")?.note, undefined, "not on the values");
-  assert.strictEqual(f.fieldsOf(full).fields.find((g) => g.id === "parameter.0.path")?.note, undefined);
+  assert.strictEqual(fields.find((g) => g.id === "parameter.0.path")?.info, msg);
+  assert.ok(fields.every((g) => g.note === undefined));
+  assert.strictEqual(fields.find((g) => g.id === "parameter.1.path")?.info, undefined);
+  assert.strictEqual(fields.find((g) => g.id === "parameter.0.kind")?.info, undefined, "not on the values");
+  assert.strictEqual(f.fieldsOf(full).fields.find((g) => g.id === "parameter.0.path")?.info, undefined);
 });
 
 // T1913: the Levels for field sets hq_category and hq_class together; with
@@ -1502,10 +1505,10 @@ test("T1761: the form's title line", async () => {
 
 test("T1762: the starter sweep file and its free name", () => {
   assert.strictEqual(
-    starterSweep("vanilla.avl"),
+    starterSweep("vanilla.avl", "vanilla.csv"),
     fs.readFileSync(path.join(SNAPS, "starter.sweep.toml"), "utf8").replace(/\r\n/g, "\n"),
   );
-  assert.ok(starterSweep('my "plane".avl').includes('model = "my \\"plane\\".avl"'));
+  assert.ok(starterSweep('my "plane".avl', "a.csv").includes('model = "my \\"plane\\".avl"'));
   const taken = new Set(["vanilla.sweep.toml", "vanilla-2.sweep.toml"]);
   assert.strictEqual(
     freeSweepName("vanilla", (n) => taken.has(n)),
@@ -1623,7 +1626,10 @@ test("T1772: the summary watches the csv file the answer names", () => {
     file: "out.csv",
   });
   assert.strictEqual(
-    summaryWatch({ csv: null, summary: null, error: "the sweep file has no csv key" }, false),
+    summaryWatch(
+      { csv: null, summary: null, error: "the sweep file has no csv key: name a CSV file under Output" },
+      false,
+    ),
     undefined,
   );
   // A "/" path joined with "\\" (the server on Windows): one separator.
@@ -1665,7 +1671,10 @@ test("T1774: Open CSV opens the written file", async () => {
     f.summaryCsv({ csv: "/w/out.csv", summary: null, error: "out.csv is not written yet: run the sweep" }),
     null,
   );
-  assert.strictEqual(f.summaryCsv({ csv: null, summary: null, error: "the sweep file has no csv key" }), null);
+  assert.strictEqual(
+    f.summaryCsv({ csv: null, summary: null, error: "the sweep file has no csv key: name a CSV file under Output" }),
+    null,
+  );
   assert.strictEqual(f.summaryCsv(null), null);
 });
 
@@ -1891,20 +1900,32 @@ test("T1801: pasted [[parameter]] tables", () => {
   assert.strictEqual(parseParameterBlocks("[[parameter]]\nwhat"), 'parameter 1: "what" is not a key = value line');
 });
 
+test("T2834: a new sweep file's CSV has its name", () => {
+  assert.strictEqual(sweepCsvName("vanilla.sweep.toml"), "vanilla.csv");
+  assert.strictEqual(sweepCsvName("b737-2.sweep.toml"), "b737-2.csv");
+  assert.strictEqual(sweepCsvName("a.b.sweep.toml"), "a.b.csv");
+  assert.strictEqual(sweepCsvName("plain.toml"), "plain.csv");
+});
+
 test("T2592: New Sweep File's trimmed drag polar", () => {
   assert.strictEqual(
-    polarSweep("plane.avl", 1),
+    polarSweep("plane.avl", 1, "plane.csv"),
     fs.readFileSync(path.join(SNAPS, "polar.sweep.toml"), "utf8").replace(/\r\n/g, "\n"),
   );
-  const named = polarSweep('my "plane".avl', 3);
+  const named = polarSweep('my "plane".avl', 3, 'my "plane".csv');
   assert.ok(named.includes('model = "my \\"plane\\".avl"\ncase = 3\n'), named);
+  assert.ok(named.endsWith('\ncsv = "my \\"plane\\".csv"\n'), named);
   // Below its comment, the recipe's own table (docs/cli-recipes.md).
   const body = (t: string) => t.slice(t.indexOf("[sweep]"));
   const recipe = fs.readFileSync(
     path.join(SNAPS, "..", "..", "..", "..", "tests", "data", "recipes", "trimmed-polar.toml"),
     "utf8",
   );
-  assert.strictEqual(body(polarSweep("plane.avl", 1)), body(recipe.replace(/\r\n/g, "\n")));
+  // T2834: and the CSV the editor's results come from (the recipe names it on the command line).
+  assert.strictEqual(
+    body(polarSweep("plane.avl", 1, "plane.csv")),
+    `${body(recipe.replace(/\r\n/g, "\n"))}csv = "plane.csv"\n`,
+  );
   // Offered for the first case that trims alpha to CL, and only then.
   const c = (number: number, ...constraints: { variable: string; constraint: string }[]) => ({ number, constraints });
   const cl = { variable: "alpha", constraint: "CL" };

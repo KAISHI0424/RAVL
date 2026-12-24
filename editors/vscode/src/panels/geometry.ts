@@ -406,7 +406,7 @@ export class GeometryPanel implements vscode.Disposable {
   #head { display: flex; flex-wrap: wrap-reverse; align-items: center; padding: 4px 8px; gap: 2px 8px; }
   #status { flex: 1 1 auto; font-size: 12px; opacity: 0.8; }
   #toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
-  #toolbar button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; margin-left: 4px; cursor: pointer; font-family: inherit; }
+  #toolbar button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); padding: 1px 7px; margin-left: 4px; cursor: pointer; font-family: inherit; }
   #legend { position: absolute; top: calc(var(--head, 28px) + 8px); right: 8px; pointer-events: none; }
   #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
   #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }

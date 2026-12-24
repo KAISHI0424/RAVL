@@ -130,10 +130,24 @@ function placeCamera() {
   light.position.copy(camera.position);
 }
 
+/** T2834: the distance that framed the drawn model at the panel's last size, or null without one. */
+let framedAt = null;
+
+/** T2834: the drawing area's size below the heading. */
+function area() {
+  return { w: window.innerWidth, h: Math.max(window.innerHeight - head.offsetHeight, 1) };
+}
+
+/** The whole model of `bounds` framed in the panel as it is now (T2834: also a narrow one). */
+function framed(bounds) {
+  const { w, h } = area();
+  return frame(bounds, camera.fov, w / h);
+}
+
 function render() {
   // T1714: keys, the wheel and a restored state zoom only so far from the framed model.
   if (current !== null && current.scene !== null) {
-    view.distance = clampedDistance(view.distance, frame(current.scene.bounds, camera.fov).distance);
+    view.distance = clampedDistance(view.distance, framed(current.scene.bounds).distance);
     // T1715: and a pan moves the target only so far from it.
     view.target = clampedTarget(view.target, current.scene.bounds);
   }
@@ -144,8 +158,7 @@ function render() {
     drawTriad();
     return;
   }
-  const w = window.innerWidth;
-  const h = Math.max(window.innerHeight - head.offsetHeight, 1);
+  const { w, h } = area();
   document.body.style.setProperty("--head", `${head.offsetHeight}px`);
   renderer.setSize(w, h);
   drawTriad();
@@ -217,12 +230,13 @@ function draw(geometry, keepView) {
       objects.push({ kind: "body", item: b, mesh: null, lines });
     }
     if (!keepView) {
-      const f = frame(scene.bounds, camera.fov);
+      const f = framed(scene.bounds);
       view.target = f.target;
       view.distance = f.distance;
     }
   }
   current = { scene, objects };
+  framedAt = scene === null ? null : framed(scene.bounds).distance;
   colourSurfaces(false);
   // T1687: a strip the new geometry lacks is no longer selected, and the
   // hover outline (drawn on the old geometry) goes.
@@ -653,7 +667,7 @@ target.addEventListener(
 /** T1659, T1689: frame the whole model. */
 function frameAll() {
   if (current !== null && current.scene !== null) {
-    const f = frame(current.scene.bounds, camera.fov);
+    const f = framed(current.scene.bounds);
     view.target = f.target;
     view.distance = f.distance;
     render();
@@ -664,7 +678,17 @@ target.addEventListener("dblclick", () => {
   clearTimeout(turning);
   frameAll();
 });
-window.addEventListener("resize", render);
+// T2834: a panel made narrower or wider keeps the model as large against it as it was.
+window.addEventListener("resize", () => {
+  if (current !== null && current.scene !== null) {
+    const now = framed(current.scene.bounds).distance;
+    if (framedAt !== null) {
+      view.distance *= now / framedAt;
+    }
+    framedAt = now;
+  }
+  render();
+});
 // T1688: Escape clears the selection (not while typing in the range box).
 // T1689: 1 to 4 turn to the toolbar's views, 0 frames the whole model (not
 // in the range box or the quantity picker, nor with a modifier).

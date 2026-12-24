@@ -139,7 +139,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
 **Sweep editor:**
 
 - **VOLAR: New Sweep File** (on an `.avl` file) writes a starter
-  `NAME.sweep.toml` beside it (an alpha sweep; never over an existing file)
+  `NAME.sweep.toml` beside it (an alpha sweep whose results go to
+  `NAME.csv`; never over an existing file)
   and opens it here. When a run case trims alpha to a lift coefficient, it
   asks first: that alpha sweep, or the trimmed drag polar of that case. The VOLAR Model tree's **Sweeps** node lists the sweep
   files beside the `.avl` file that sweep it.

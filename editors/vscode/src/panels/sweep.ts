@@ -38,6 +38,9 @@ export const RERUN_FAILED_SWEEP_COMMAND = "volar.rerunFailedSweep";
 /** T1805: the failed points of a sweep file's CSV as [[parameter]] tables on the clipboard. */
 export const COPY_FAILED_PARAMETERS_COMMAND = "volar.copyFailedParameters";
 
+/** T2834: why a sweep has no results to show, and where to name them. */
+const NO_CSV = "the sweep file has no csv key: name a CSV file under Output";
+
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =
   | { readonly type: "drawn"; readonly uri: string; readonly fields: number }
@@ -458,7 +461,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
     const sweep = answer.sweep;
     if (sweep.csv === null) {
-      return "the sweep file has no csv key";
+      return NO_CSV;
     }
     const dir = path.dirname(document.uri.fsPath);
     let text: string;
@@ -548,7 +551,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       return { csv: null, text: null, error: "the sweep file does not parse" };
     }
     if (typeof name !== "string" || name === "") {
-      return { csv: null, text: null, error: "the sweep file has no csv key" };
+      return { csv: null, text: null, error: NO_CSV };
     }
     const csv = path.resolve(path.dirname(document.uri.fsPath), name);
     try {
@@ -613,11 +616,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   .pick input { flex: 1; }
   .pick button { margin: 0; padding: 2px 8px; }
   .row .hint { grid-column: 2; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+  .row .info { grid-column: 2; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+  section > .hint { color: var(--vscode-descriptionForeground); font-size: 0.9em; }
   .row .note { grid-column: 2; color: var(--vscode-errorForeground); font-size: 0.9em; }
   .group { border-left: 2px solid var(--vscode-textLink-foreground); padding-left: 8px; margin: 8px 0; }
   .tools { float: right; }
   input, select { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 3px 4px; font-family: inherit; }
-  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 4px 10px; margin: 4px 4px 4px 0; cursor: pointer; }
+  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); padding: 3px 9px; margin: 4px 4px 4px 0; cursor: pointer; }
   button.primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
   button:disabled { opacity: 0.5; cursor: default; }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; }
@@ -627,7 +632,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   .wide { overflow-x: auto; }
   table.results td { white-space: nowrap; }
   table.results td:last-child, table.results th:last-child { text-align: left; }
-  button.sort { background: none; color: inherit; font-weight: 600; margin: 0; padding: 0; }
+  button.sort { background: none; border: none; color: inherit; font-weight: 600; margin: 0; padding: 0; }
   a { color: var(--vscode-textLink-foreground); }
   .plot { max-width: 100%; height: auto; font-size: 11px; fill: var(--vscode-foreground); }
   .plot .frame { fill: none; stroke: var(--vscode-panel-border); }

@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotLines, plotNote, plotSvg, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
 
 const vscode = acquireVsCodeApi();
@@ -194,10 +194,14 @@ function row(f) {
   for (const [k, v] of Object.entries(inputAttributes(f))) {
     i?.setAttribute(k, v);
   }
+  // T2834: what the sweep does with the field, which is nothing to fix.
+  if (typeof f.info === "string") {
+    r.append(el("div", { class: "info", role: "status" }, f.info));
+  }
   // T1740: why volar sweep would stop at this file.
   if (typeof f.note === "string") {
     r.append(el("div", { class: "note", role: "status" }, f.note));
-  } else if (typeof f.hint === "string") {
+  } else if (typeof f.hint === "string" && typeof f.info !== "string") {
     // T1743: a name that leaves the sweep file's folder.
     r.append(el("div", { class: "hint" }, f.hint));
   }
@@ -436,6 +440,10 @@ function draw() {
   const files = section("Model");
   const params = section("Parameters");
   const derived = section("Derived values");
+  // T2834: an empty section says what it is for.
+  if (!fields.some((f) => f.id.startsWith("derived."))) {
+    derived.append(el("div", { class: "hint" }, DERIVED_HINT));
+  }
   const output = section("Output");
   for (const f of fields) {
     const [head, k, key] = f.id.split(".");

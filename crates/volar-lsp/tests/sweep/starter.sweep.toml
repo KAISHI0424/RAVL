@@ -11,3 +11,4 @@ step = 2
 
 [output]
 columns = ["CL", "CD", "Cm"]
+csv = "vanilla.csv"

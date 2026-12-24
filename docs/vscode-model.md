@@ -168,7 +168,7 @@ is the full path of the file's `csv` key (beside the sweep file, where
 `volar sweep --summary CSV --json` prints (`docs/cli-json.md`), run by the
 server with the program `volar/run` uses. Without a summary, `summary` is
 `null` and `error` says why: `the sweep file does not parse`, `the sweep
-file has no csv key`, `NAME is not written yet: run the sweep`, the
+file has no csv key: name a CSV file under Output`, `NAME is not written yet: run the sweep`, the
 missing-program message of `volar/run`, or the program's own message.
 Once asked, the editor watches that CSV file and asks again whenever it
 is written, replaced or deleted (T1772), so a finished run shows its

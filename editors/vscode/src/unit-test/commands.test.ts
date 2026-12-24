@@ -416,7 +416,7 @@ test("Run Sweep's last message, exact", () => {
     failed: false,
   });
   // No csv key, or no answer.
-  for (const none of [{ csv: null, summary: null, error: "the sweep file has no csv key" }, null, undefined]) {
+  for (const none of [{ csv: null, summary: null, error: "the sweep file has no csv key: name a CSV file under Output" }, null, undefined]) {
     assert.deepStrictEqual(sweepDone(0, none), {
       text: "VOLAR: the sweep is done; its CSV is in the terminal.",
       failed: false,

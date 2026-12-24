@@ -385,6 +385,12 @@ suite("sweep editor", () => {
     assert.ok(second);
     assert.strictEqual(path.basename(second.fsPath), "vanilla-2.sweep.toml");
     assert.strictEqual(fs.readFileSync(first.fsPath, "utf8"), "# mine\n");
+    // T2834: a run's results go to the CSV of the same name; one that is there already is not written over.
+    assert.ok(text.endsWith('\ncsv = "vanilla.csv"\n'), text);
+    assert.ok(fs.readFileSync(second.fsPath, "utf8").endsWith('\ncsv = "vanilla-2.csv"\n'));
+    fs.writeFileSync(path.join(dir, "vanilla-3.csv"), "mine\n");
+    const fourth = await vscode.commands.executeCommand<vscode.Uri>("volar.newSweepFile", avl);
+    assert.strictEqual(path.basename(fourth.fsPath), "vanilla-4.sweep.toml");
   });
 
   // T2592: plane's case 1 trims alpha to CL.

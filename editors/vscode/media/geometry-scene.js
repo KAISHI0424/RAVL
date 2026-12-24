@@ -159,17 +159,19 @@ export function highlighted(scene, selection) {
 
 /**
  * The camera's orbit for `bounds`: its target (the middle of the box) and a
- * distance that fits the box's diagonal in a field of view of `fovDeg`.
- * Without bounds, a unit box at the origin.
+ * distance that fits the box's diagonal in a vertical field of view of
+ * `fovDeg`, or (T2834) in the horizontal one of a view of width-to-height
+ * `aspect` when that is narrower. Without bounds, a unit box at the origin.
  */
-export function frame(bounds, fovDeg = 40) {
+export function frame(bounds, fovDeg = 40, aspect = 1) {
   const min = bounds?.min ?? [-1, -1, -1];
   const max = bounds?.max ?? [1, 1, 1];
   const target = [0, 1, 2].map((k) => (min[k] + max[k]) / 2);
   const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
   const radius = Math.max(diag / 2, 1e-6);
-  const distance = radius / Math.sin(((fovDeg / 2) * Math.PI) / 180);
-  return { target, radius, distance };
+  const half = ((fovDeg / 2) * Math.PI) / 180;
+  const across = aspect > 0 && aspect < 1 ? Math.atan(Math.tan(half) * aspect) : half;
+  return { target, radius, distance: radius / Math.sin(across) };
 }
 
 /**

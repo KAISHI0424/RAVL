@@ -221,6 +221,8 @@ export class Notes {
    * it, or "key" `m.key`.
    */
   act(m) {
+    // A small panel can hold the plot below what it shows, where no mouse gets.
+    this.plot.firstElementChild.scrollIntoView({ block: "nearest", inline: "nearest" });
     const box = this.plot.firstElementChild.getBoundingClientRect();
     const mouse = (type, [clientX, clientY]) =>
       (document.elementFromPoint(clientX, clientY) ?? this.plot).dispatchEvent(

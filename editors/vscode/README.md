@@ -365,7 +365,9 @@ off as in AVL's plot. The last part hides single surfaces and bodies (AVL's
 with its image.
 
 **Save PNG** in the 3D view's toolbar saves the view with its numbers and
-colour scale as a picture, twice the size it has on the screen. Under the
+colour scale as a picture, twice the size it has on the screen; **Copy
+picture** beside it puts the same picture on the clipboard, to paste into a
+slide or a message (the plots have it too). Under the
 colour scale stands the run case the colours are from, and a note when the
 file has changed since that run.
 
@@ -392,8 +394,8 @@ or a file with x y z on each line (`volar survey` takes the same).
 - A row click also charts that strip's Delta Cp against x/c under the table
   (up to 4 strips, one colour each; **Copy data** copies the numbers,
   **Flip** draws Delta Cp negative up, **Save chart** writes the chart as an
-  SVG or PNG file in the panel's colours, **Copy SVG** puts the SVG text on the
-  clipboard, Escape clears the chart), and a click on a chart's dot opens
+  SVG or PNG file in the panel's colours, **Copy picture** and **Copy SVG** put
+  it on the clipboard, Escape clears the chart), and a click on a chart's dot opens
   its strip's row and outlines the strip. The mouse on a dot marks its cell in
   the table and outlines its panel in the 3D view.
 
@@ -578,7 +580,7 @@ its buttons:
   both above the plot) and a table that sorts by any column (click its
   name: up, down, the file's order). A dot or a row number opens that row of
   the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
-  or PNG file, and **Note** puts a note on it (as on the plots above). **Run sweep** shows them too, and both redraw when a run writes the
+  or PNG file, **Copy picture** puts it on the clipboard, and **Note** puts a note on it (as on the plots above). **Run sweep** shows them too, and both redraw when a run writes the
   CSV.
 - **Show summary** reads the written CSV (`volar sweep --summary`): **Copy**
   copies the table, **Open CSV** opens the file, and when points failed,

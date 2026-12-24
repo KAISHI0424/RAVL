@@ -15,7 +15,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import { plotFileName } from "./file-names";
 import { NOTE_STYLE, type NoteAct, type PlotNote } from "./plot";
-import { plotOf, writePlot } from "./save-plot";
+import { pictureCopied, plotOf, writePlot, type CopiedPicture } from "./save-plot";
 import {
   PICKED_FILES,
   RERUN_CHOICES,
@@ -58,6 +58,7 @@ export type SweepReport =
       readonly caption: string;
     }
   | { readonly type: "plot-saved"; readonly uri: string; readonly file: string; readonly svg: string }
+  | ({ readonly type: "picture-copied"; readonly uri: string } & CopiedPicture)
   | { readonly type: "notes"; readonly uri: string; readonly notes: readonly PlotNote[] }
   | { readonly type: "copied"; readonly uri: string; readonly text: string }
   | { readonly type: "row-shown"; readonly uri: string; readonly file: string; readonly row: number };
@@ -299,6 +300,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           if (file !== undefined) {
             this.reports.fire({ type: "plot-saved", uri, file: file.toString(), svg: plot.svg });
           }
+        } else if (m.type === "picture-copied") {
+          this.reports.fire({ type: "picture-copied", uri, ...pictureCopied(m) });
         } else if (m.type === "notes") {
           this.reports.fire({ type: "notes", uri, notes: m.notes as PlotNote[] });
         } else if (m.type === "previewed") {
@@ -610,6 +613,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
     await show.send();
     return true;
+  }
+
+  /** T2884, for tests: press "Copy picture" in the open sweep editor of `document`. */
+  copyPicture(document: vscode.TextDocument): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "press-copy-picture" });
   }
 
   /** T2832, for tests: press "Save plot" in the open sweep editor of `document`, saving at `target` without asking. */

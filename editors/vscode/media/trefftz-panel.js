@@ -5,7 +5,17 @@
 
 import { nearest } from "./plot-frame.js";
 import { Notes } from "./plot-notes.js";
-import { follow, markPoints, pngOf, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
+import {
+  copyPicture,
+  COPY_TITLE,
+  follow,
+  markPoints,
+  pngOf,
+  roomFor,
+  showTip,
+  themeColours,
+  toolbar,
+} from "./plot-page.js";
 import { CURVES, headingNumbers, trefftzData, trefftzLimits, typedAxis } from "./trefftz.js";
 import { VIEWS, stripLines, trefftzFile, trefftzSvg } from "./trefftz-view.js";
 
@@ -44,8 +54,9 @@ button("options", "numbers", "Surface numbers", "Show or hide each curve's surfa
   numbers = !numbers;
   draw();
 });
-button("options", "svg", "Save plot", "Save the plot with its numbers as an SVG or PNG file", async () => {
-  const svg = trefftzFile(
+/** The plot with its numbers as an SVG file. */
+const svgNow = () =>
+  trefftzFile(
     data,
     view,
     shown,
@@ -56,7 +67,12 @@ button("options", "svg", "Save plot", "Save the plot with its numbers as an SVG 
     headingNumbers(message.run),
     themeColours(),
   );
+button("options", "svg", "Save plot", "Save the plot with its numbers as an SVG or PNG file", async () => {
+  const svg = svgNow();
   vscode.postMessage({ type: "save", svg, png: await pngOf(svg), view });
+});
+const copyButton = button("options", "copy", "Copy picture", COPY_TITLE, async () => {
+  vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
 });
 /** T2887: the notes on each file's views. */
 const notes = new Notes(plot, button, saved.notes, () => {

@@ -35,7 +35,7 @@ import {
 } from "./results-tables";
 
 import { numberedPath } from "./file-names";
-import { plotOf, writePlot, type PlotFile } from "./save-plot";
+import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
 import { RunHistory, comparedCases, withPinned } from "./history";
 
 export const RESULTS_VIEW_TYPE = "volar.results";
@@ -121,6 +121,8 @@ export type ResultsReport =
     }
   /** T1701: the chart's data was copied: how many strips and rows. */
   | { readonly type: "chart-copied"; readonly lines: number; readonly rows: number }
+  /** T2884: after the chart's Copy picture. */
+  | ({ readonly type: "picture-copied" } & CopiedPicture)
   /** T2740: the chart was copied as SVG text this long. */
   | { readonly type: "chart-svg-copied"; readonly characters: number }
   /** T1641: the report was copied (false without tables). */
@@ -551,6 +553,8 @@ export class ResultsPanel implements vscode.Disposable {
           void vscode.env.clipboard
             .writeText(svg)
             .then(() => this.reports.fire({ type: "chart-svg-copied", characters: svg.length }));
+        } else if (m.type === "picture-copied") {
+          this.reports.fire({ type: "picture-copied", ...pictureCopied(m) });
         } else if (m.type === "save-chart") {
           const target = this.chartTarget;
           this.chartTarget = undefined;
@@ -1101,6 +1105,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "chart-flip"
       | "chart-save"
       | "chart-copy-svg"
+      | "chart-copy-picture"
       | "diff-mode"
       | "back"
       | "sort"

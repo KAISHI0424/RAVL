@@ -27,7 +27,7 @@ colours, and a plot as large as its panel.
 | `N umber surfaces toggle` | **Surface numbers** |
 | `C olor hardcopy toggle` | None needed: a saved plot has the colours on the screen |
 | `A nnotate plot` | **Note**, then a click where it goes |
-| `H ardcopy current plot` | **Save plot**, as SVG or PNG |
+| `H ardcopy current plot` | **Save plot**, as SVG or PNG, or **Copy picture** |
 | `ZM zoom` | The limits boxes |
 | `U nzoom` | `auto` in the limits boxes |
 | `S ize change` | The plot is as large as its panel |
@@ -42,7 +42,7 @@ The 3D view, **VOLAR: Show 3D Geometry**.
 | `V iewpoint` | **Azimuth, elevation** in the **Show** menu; **Front**, **Top**, **Side** and **Iso** |
 | `A nnotate plot` | **Note**, then a click where it goes |
 | `O ptions` | The table below |
-| `H ardcopy plot` | **Save PNG** |
+| `H ardcopy plot` | **Save PNG**, or **Copy picture** |
 | `S elect surfaces` | The list at the end of the **Show** menu, or the eye button in the model tree |
 | `Z oom` | The mouse wheel, or + |
 | `U nzoom` | Key 0, or a double-click |
@@ -78,7 +78,7 @@ AVL's keys in the graphics window:
 | `E xpand on cursor` | The mouse wheel |
 | `O utgress` | The mouse wheel with **Perspective** on |
 | `N ormal size` | Key 0, or a double-click |
-| `H ardcopy` | **Save PNG** |
+| `H ardcopy` | **Save PNG**, or **Copy picture** |
 | `A nnotate plot` | **Note**, then a click where it goes |
 
 Its options (`O`):
@@ -122,7 +122,7 @@ And what `S` selects:
 | `R eset to normal size` | `auto` in the limits boxes |
 | `eX amine selected eigenmode` | A click on a root, then **Animate** |
 | `A nnotate current plot` | **Note**, then a click where it goes |
-| `H ardcopy current plot` | **Save plot**, as SVG or PNG |
+| `H ardcopy current plot` | **Save plot**, as SVG or PNG, or **Copy picture** |
 | `T ime-integration parameters` | The table below |
 | `G enerate hardcopy movie toggle` | **Save frames** (AVL 3.52 has the setting, but writes no movie) |
 | `S ystem matrix output` | `volar modes --system FILE` |

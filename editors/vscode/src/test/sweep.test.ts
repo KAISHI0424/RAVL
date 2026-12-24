@@ -9,7 +9,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
-import { assertPictureOf } from "./png";
+import { assertCopied, assertPictureOf } from "./png";
 import type { SweepReport } from "../panels/sweep";
 
 const TEXT = `# a sweep (this comment stays)
@@ -286,6 +286,12 @@ suite("sweep editor", () => {
     assert.strictEqual(editor.savePlot(doc, picture), true);
     await drawnTo;
     assertPictureOf(fs.readFileSync(picture.fsPath), plot.svg);
+    // T2884: the same picture for the clipboard.
+    const copiedTo = next(editor.onDidReport, (r) => r.type === "picture-copied", 30_000, "the picture copied");
+    editor.copyPicture(doc);
+    const copied = await copiedTo;
+    assert.ok(copied.type === "picture-copied" && copied.uri === uri);
+    assertCopied(copied, fs.readFileSync(picture.fsPath));
 
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {

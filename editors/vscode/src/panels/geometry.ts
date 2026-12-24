@@ -14,6 +14,7 @@ import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
 import { firstFrameName, frameNames } from "./file-names";
 import { NOTE_STYLE, fileName, type NoteAct, type PlotNote } from "./plot";
+import { pictureCopied, type CopiedPicture } from "./save-plot";
 import { RanFiles } from "./ran-files";
 import { runNotes } from "./run-notes";
 import { selectionOf, type Selection } from "./selection";
@@ -221,6 +222,9 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly items = new vscode.EventEmitter<ItemsReport>();
   /** T2847: fires after the Show menu's items are drawn. */
   readonly onDidShowItems = this.items.event;
+  private readonly copied = new vscode.EventEmitter<CopiedPicture>();
+  /** T2884: fires after Copy picture. */
+  readonly onDidCopyPicture = this.copied.event;
   private readonly noted = new vscode.EventEmitter<readonly PlotNote[]>();
   /** T2889: fires with the view's notes when they change. */
   readonly onDidChangeNotes = this.noted.event;
@@ -538,6 +542,11 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "press", button: "save" });
   }
 
+  /** T2884, for tests: press Copy picture; {@link onDidCopyPicture} follows. */
+  copyPicture(): void {
+    this.post({ type: "press", button: "copy-picture" });
+  }
+
   /** Writes the picture (a PNG file in base 64) to the tests' target, or to a file the user picks. */
   private async writePicture(data: string, width: number, height: number): Promise<void> {
     const target = this.pictureTarget;
@@ -674,6 +683,8 @@ export class GeometryPanel implements vscode.Disposable {
       });
     } else if (m.type === "notes") {
       this.noted.fire(m.notes as PlotNote[]);
+    } else if (m.type === "picture-copied") {
+      this.copied.fire(pictureCopied(m));
     } else if (m.type === "picture") {
       void this.writePicture(String(m.data), Number(m.width), Number(m.height));
     } else if (m.type === "save-frames") {
@@ -834,7 +845,7 @@ ${NOTE_STYLE}
 </head>
 <body>
 <div id="head"><div id="status">Loading…</div>
-<div id="toolbar"><button id="show" title="Show the other items of AVL's geometry plot" aria-expanded="false" aria-controls="show-menu">Show</button><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="save" title="Save the view as a PNG picture, twice the size it has here">Save PNG</button><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
+<div id="toolbar"><button id="show" title="Show the other items of AVL's geometry plot" aria-expanded="false" aria-controls="show-menu">Show</button><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="save" title="Save the view as a PNG picture, twice the size it has here">Save PNG</button><button id="copy-picture">Copy picture</button><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
 <div id="keys-help" hidden></div>
 <div id="show-menu" role="group" aria-label="Show" hidden></div>
 <svg id="labels" text-anchor="middle" dominant-baseline="central"></svg>
@@ -855,6 +866,7 @@ ${NOTE_STYLE}
     this.coloured.dispose();
     this.items.dispose();
     this.noted.dispose();
+    this.copied.dispose();
     this.picture.dispose();
     this.marked.dispose();
     this.under.dispose();

@@ -15,6 +15,24 @@ export const plotOf = (m: Record<string, unknown>): PlotFile => ({
   png: String(m.png ?? ""),
 });
 
+/** T2884: the PNG picture a page put on the clipboard, or `error`: why VS Code refused it. */
+export interface CopiedPicture {
+  readonly width: number;
+  readonly height: number;
+  readonly error: string | null;
+}
+
+/** T2884: what the page's Copy picture did, by its message `m`; a refusal is shown, with what to do instead. */
+export function pictureCopied(m: Record<string, unknown>): CopiedPicture {
+  const error = typeof m.error === "string" ? m.error : null;
+  if (error !== null) {
+    void vscode.window.showWarningMessage(
+      `VOLAR: VS Code didn't put the picture on the clipboard (${error}). Save it as a PNG file instead.`,
+    );
+  }
+  return { width: Number(m.width), height: Number(m.height), error };
+}
+
 /**
  * Writes `plot` to `target`, or to a file the user picks (`offered` first,
  * under `title`): as a picture when its name ends in `.png`, else as SVG.

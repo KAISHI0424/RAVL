@@ -9,7 +9,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
-import { assertPictureOf } from "./png";
+import { assertCopied, assertPictureOf } from "./png";
 import { solved } from "./bundled";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
@@ -740,6 +740,10 @@ suite("results panel", () => {
     assert.strictEqual(results.saveChart(pngFile), true);
     assert.deepStrictEqual(await savedPicture, { type: "exported", path: pngFile.fsPath });
     assertPictureOf(fs.readFileSync(pngFile.fsPath), svg);
+    // T2884: the same picture for the clipboard.
+    const copiedPicture = next("picture-copied");
+    results.press("chart-copy-picture");
+    assertCopied(await copiedPicture, fs.readFileSync(pngFile.fsPath));
     fs.rmSync(pngFile.fsPath);
     // T2740: Copy SVG puts the same text on the clipboard.
     const copiedSvg = next("chart-svg-copied");

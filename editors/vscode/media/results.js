@@ -40,7 +40,7 @@ import {
   notedLines,
 } from "./results-state.js";
 import { addedLine, chartAxes, chartFile, chartText, chartTitle, dotColumn, dotTarget, linesSvg } from "./chart.js";
-import { pngOf, themeColours } from "./plot-page.js";
+import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -852,12 +852,19 @@ function renderChart(table, columns) {
     const text = svg();
     vscode.postMessage({ type: "save-chart", kind, svg: text, png: await pngOf(text) });
   });
+  // T2884: the picture on the clipboard.
+  const copyPng = el("button", "Copy picture");
+  copyPng.className = "chart-copy-picture";
+  copyPng.title = COPY_TITLE;
+  copyPng.addEventListener("click", async () =>
+    vscode.postMessage(await copyPicture(await pngOf(svg()), copyPng)),
+  );
   // T2740: the same text on the clipboard.
   const copySvg = el("button", "Copy SVG");
   copySvg.className = "chart-copy-svg";
   copySvg.title = "Copy the chart as SVG text, for pasting into Inkscape or a document";
   copySvg.addEventListener("click", () => vscode.postMessage({ type: "copy-chart-svg", svg: svg() }));
-  tr.firstChild.prepend(copy, flip, save, copySvg, el("br"));
+  tr.firstChild.prepend(copy, flip, save, copyPng, copySvg, el("br"));
 }
 
 /** T1729: tell the extension the sorted tables' row orders. */
@@ -1060,7 +1067,7 @@ window.addEventListener("message", (e) => {
       "back",
     ].includes(e.data.button)
       ? document.getElementById(e.data.button)
-      : ["chart-copy", "chart-flip", "chart-save", "chart-copy-svg"].includes(e.data.button)
+      : ["chart-copy", "chart-flip", "chart-save", "chart-copy-picture", "chart-copy-svg"].includes(e.data.button)
         ? document.querySelector(`button.${e.data.button}`)
         : e.data.button === "sort"
           ? // T1729: a sortable table's column heading (row: the column, from 0).

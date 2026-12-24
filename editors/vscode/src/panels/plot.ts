@@ -4,7 +4,7 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
-import { plotOf, writePlot, type PlotFile } from "./save-plot";
+import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
 
 /** What a plot panel's page is made of. */
 export interface PlotPage {
@@ -80,6 +80,9 @@ export abstract class PlotPanel implements vscode.Disposable {
   private readonly saved = new vscode.EventEmitter<vscode.Uri>();
   /** Fires with the file Save plot wrote. */
   readonly onDidSave = this.saved.event;
+  private readonly copied = new vscode.EventEmitter<CopiedPicture>();
+  /** T2884: fires after Copy picture. */
+  readonly onDidCopyPicture = this.copied.event;
   private readonly noted = new vscode.EventEmitter<readonly PlotNote[]>();
   /** T2887: fires with the plot's notes when they change. */
   readonly onDidChangeNotes = this.noted.event;
@@ -121,6 +124,7 @@ export abstract class PlotPanel implements vscode.Disposable {
   dispose(): void {
     this.panel?.dispose();
     this.noted.dispose();
+    this.copied.dispose();
     this.hovered.dispose();
     this.saved.dispose();
   }
@@ -180,6 +184,8 @@ export abstract class PlotPanel implements vscode.Disposable {
         this.hovered.fire(Array.isArray(m.lines) ? m.lines.map(String) : null);
       } else if (m.type === "notes") {
         this.noted.fire(m.notes as PlotNote[]);
+      } else if (m.type === "picture-copied") {
+        this.copied.fire(pictureCopied(m));
       } else if (m.type === "save") {
         void this.write(plotOf(m), String(m.view ?? ""));
       } else {

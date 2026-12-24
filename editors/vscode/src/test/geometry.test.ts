@@ -16,7 +16,7 @@ import type {
   SelectedReport,
 } from "../panels/geometry";
 import * as fs from "fs";
-import { png, type Picture } from "./png";
+import { assertCopied, png, type Picture } from "./png";
 import { STRIPS_TABLE } from "../panels/results-tables";
 
 function sample(name: string): vscode.Uri {
@@ -283,6 +283,10 @@ suite("3D geometry panel", () => {
     const { width, height, pixels } = png(file);
     assert.deepStrictEqual([width, height], [2 * report.width, 2 * report.height]);
     assert.ok(width > 200 && height > 200, `${width} by ${height}`);
+    // T2884: the same picture for the clipboard.
+    const copied = next(geometry.onDidCopyPicture, "the picture copied");
+    geometry.copyPicture();
+    assertCopied(await copied, file);
     // The model fills the middle: its colours, and the background around it.
     const colours = new Set<number>();
     for (let y = Math.floor(height / 4); y < (3 * height) / 4; y++) {

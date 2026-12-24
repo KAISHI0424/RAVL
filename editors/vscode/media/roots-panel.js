@@ -5,7 +5,7 @@
 
 import { nearest } from "./plot-frame.js";
 import { Notes } from "./plot-notes.js";
-import { follow, pngOf, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
+import { copyPicture, COPY_TITLE, follow, pngOf, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
 import { PARAMETERS, caseColour, rootAxes, rootCases } from "./roots.js";
 import { parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
 import { typedAxis } from "./trefftz.js";
@@ -60,8 +60,9 @@ add(
 add("options", "again", "Run again", "Find every run case's roots again, after an edit", () =>
   vscode.postMessage({ type: "again" }),
 );
-add("options", "svg", "Save plot", "Save the plot with its parameters as an SVG or PNG file", async () => {
-  const svg = rootsFile(
+/** The plot with its parameters as an SVG file. */
+const svgNow = () =>
+  rootsFile(
     cases,
     size,
     axes,
@@ -69,7 +70,12 @@ add("options", "svg", "Save plot", "Save the plot with its parameters as an SVG 
     message.heading,
     themeColours(),
   );
+add("options", "svg", "Save plot", "Save the plot with its parameters as an SVG or PNG file", async () => {
+  const svg = svgNow();
   vscode.postMessage({ type: "save", svg, png: await pngOf(svg) });
+});
+const copyButton = add("options", "copy", "Copy picture", COPY_TITLE, async () => {
+  vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
 });
 /** T2887: the notes on each file's plot. */
 const notes = new Notes(plot, add, saved.notes, () => {

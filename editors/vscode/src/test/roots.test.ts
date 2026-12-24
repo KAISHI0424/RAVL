@@ -6,7 +6,7 @@ import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
-import { assertPictureOf } from "./png";
+import { assertCopied, assertPictureOf } from "./png";
 import type { RootsDrawn, RootsPanel } from "../panels/roots";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
@@ -120,6 +120,10 @@ suite("Root locus panel", () => {
     panel.savePlot(picture);
     await drawnTo;
     assertPictureOf(Buffer.from(await vscode.workspace.fs.readFile(picture)), text);
+    // T2884: the same picture for the clipboard.
+    const copied = next(panel.onDidCopyPicture, "the picture copied");
+    panel.press("options/copy");
+    assertCopied(await copied, Buffer.from(await vscode.workspace.fs.readFile(picture)));
     await vscode.workspace.fs.delete(picture);
     assert.strictEqual((text.match(/<circle class="root /g) ?? []).length, plot.roots);
     assert.match(text, /<text class="note" [^>]*>Dutch roll<\/text><\/svg>\n<\/svg>\n$/);

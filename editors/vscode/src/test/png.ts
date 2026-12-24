@@ -56,6 +56,17 @@ function paeth(a: number, b: number, c: number): number {
 }
 
 /** T2883: checks that the PNG file `file` is the picture of the SVG file's text `svg`: twice its size, its background and its lines. */
+/**
+ * T2884: Copy picture gave the clipboard a PNG of the size of `file`, the
+ * one Save plot writes. VS Code takes it only while its window has the
+ * focus, which a test's window needn't have: the page then says so.
+ */
+export function assertCopied(copied: { width: number; height: number; error: string | null }, file: Buffer): void {
+  const { width, height } = png(file);
+  assert.deepStrictEqual([copied.width, copied.height], [width, height]);
+  assert.ok(copied.error === null || /not focused/.test(copied.error), String(copied.error));
+}
+
 export function assertPictureOf(file: Buffer, svg: string): void {
   const size = /<svg xmlns="[^"]*" width="(\d+)" height="(\d+)"/.exec(svg);
   assert.ok(size, svg.slice(0, 300));

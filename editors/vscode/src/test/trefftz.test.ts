@@ -6,7 +6,7 @@ import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
-import { assertPictureOf } from "./png";
+import { assertCopied, assertPictureOf } from "./png";
 import type { ResultsReport } from "../panels/results";
 import type { PlotNote } from "../panels/plot";
 import type { TrefftzDrawn, TrefftzPanel } from "../panels/trefftz";
@@ -272,6 +272,10 @@ suite("Trefftz plane panel", () => {
     panel.savePlot(picture);
     assert.strictEqual((await drawnTo).toString(), picture.toString());
     assertPictureOf(Buffer.from(await vscode.workspace.fs.readFile(picture)), text);
+    // T2884: the same picture for the clipboard.
+    const copied = next(panel.onDidCopyPicture, "the picture copied");
+    panel.press("options/copy");
+    assertCopied(await copied, Buffer.from(await vscode.workspace.fs.readFile(picture)));
     await vscode.workspace.fs.delete(picture);
     assert.strictEqual((text.match(/class="curve /g) ?? []).length, 20);
     // T2887: with the note, at its place in the plot.

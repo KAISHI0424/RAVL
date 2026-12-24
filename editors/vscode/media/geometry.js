@@ -104,6 +104,7 @@ import {
 } from "./geometry-items.js";
 import { airplaneLines, endPoints } from "./animation.js";
 import { Player, PLAYER_KEYS } from "./player.js";
+import { copyPicture, COPY_TITLE } from "./plot-page.js";
 import { Notes } from "./plot-notes.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
@@ -877,6 +878,14 @@ const saveButton = document.getElementById("save");
 saveButton.hidden = renderer === null;
 saveButton.addEventListener("click", () => void savePicture());
 
+// T2884: and the Copy picture button: the same picture on the clipboard.
+const copyButton = document.getElementById("copy-picture");
+copyButton.hidden = renderer === null;
+copyButton.title = COPY_TITLE;
+copyButton.addEventListener("click", async () => {
+  vscode.postMessage(await copyPicture((await pictureNow()).data, copyButton));
+});
+
 async function savePicture() {
   vscode.postMessage({ type: "picture", ...(await pictureNow()) });
 }
@@ -1027,8 +1036,8 @@ window.addEventListener("message", (e) => {
     player.press(String(msg.button));
   } else if (msg.type === "save-frames") {
     void saveFrames();
-  } else if (msg.type === "press" && ["keys", "save"].includes(msg.button)) {
-    // T1711, T2857: the extension's tests press the ? or Save PNG button.
+  } else if (msg.type === "press" && ["keys", "save", "copy-picture"].includes(msg.button)) {
+    // T1711, T2857: the extension's tests press the ?, Save PNG or Copy picture button.
     document.getElementById(msg.button).click();
   } else if (msg.type === "run") {
     run = { uri: msg.uri, result: msg.result, map: msg.map, notes: msg.notes ?? [] };

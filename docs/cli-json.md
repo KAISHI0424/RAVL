@@ -567,7 +567,10 @@ it (T2238: `"satisfactory"`, `"acceptable"`, `"controllable"` or
 `"worse than Level 3"`), and `requirement`, the MIL-F-8785C requirement
 it was judged by (T1993, `volar_dyn::hq::requirement`), and on the short
 period `cap`, `n_alpha` and
-`pair_level`, and on the Dutch roll (T2732) `roll_sideslip`, its
+`pair_level` (T2754: two real roots `a` and `b` are judged as one motion of
+frequency `sqrt(a b)` and damping ratio `-(a + b) / (2 sqrt(a b))`, so both
+modes have the same three; `cap` is `"NaN"` and the pair level `"worse"` when
+one of them grows), and on the Dutch roll (T2732) `roll_sideslip`, its
 `|phi/beta|`, `omega2_phi_beta` (T2741), `omega^2 |phi/beta|` in
 (rad/s)^2, and `damping_frequency_rise`, how much that raises the least
 damping times frequency of Levels 1, 2 and 3 (rad/s; zeros while it is at

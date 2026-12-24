@@ -664,7 +664,7 @@ fn levels_text(
         // T1990: the requirement the level was judged by, at the end.
         let req = volar_dyn::hq::requirement(info.name);
         if info.name == volar_dyn::ModeName::ShortPeriod {
-            let (cap, pair) = hq.short_period(info);
+            let (cap, pair) = hq.short_period(infos);
             out.push_str(&format!(
                 "   {name:<14}  level {level}; CAP {cap:.4e} (rad/s)^2/g, n/alpha {:.4e} g/rad, pair level {} (level by {req})\n",
                 hq.n_alpha,

@@ -669,6 +669,110 @@ fn dutch_roll_columns() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// T2754: with the rate terms the short period of supergee and of suprad's
+/// cases 3 to 5 is two real roots, judged as one motion: `volar modes`'
+/// `cap` and `pair_level` (the same on both) are of the frequency
+/// `sqrt(a b)` and damping `-(a + b) / (2 sqrt(a b))`, and the sweep's
+/// `cap` and `sp_level` are those. Without the terms the pair oscillates
+/// and its CAP is within 11 % (either root's own frequency would be up to
+/// twice off). Moving plane's reference point aft across the point where the pair
+/// splits, the CAP goes on falling evenly.
+#[test]
+fn overdamped_short_period_is_one_motion() {
+    use volar_dyn::hq::{AircraftClass, Category, Level, short_period_pair_level};
+    let dir = folder("overdamped", "suprad", &[], &[]);
+    let copy = |f: &str| std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    for f in std::fs::read_dir(runs_dir()).unwrap() {
+        let f = f.unwrap().file_name().into_string().unwrap();
+        if f.ends_with(".dat") || f.starts_with("supergee.") || f.starts_with("plane.") {
+            copy(&f);
+        }
+    }
+    // The short period's roots, CAP, n/alpha and pair level (both modes').
+    let modes = |name: &str, case: usize, flags: &[&str]| -> (Vec<[f64; 2]>, f64, f64, String) {
+        let (n, model) = (case.to_string(), format!("{name}.avl"));
+        let args = ["modes", &model, "--case", &n, "--json", "-q"];
+        let out = volar(&dir, &[&args[..], &["--levels", "A,IIL"], flags].concat());
+        assert_eq!(out.status.code(), Some(0), "{name} {case}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let modes = v["cases"][0]["modes"].as_array().unwrap();
+        let sp: Vec<&Value> = (modes.iter())
+            .filter(|m| m["name"] == "short_period")
+            .collect();
+        assert_eq!(sp.len(), 2, "{name} {case}");
+        for key in ["cap", "n_alpha", "pair_level"] {
+            assert_eq!(sp[0][key], sp[1][key], "{name} {case} {key}");
+        }
+        let f = |m: &Value, k: &str| m[k].as_f64().unwrap();
+        (
+            sp.iter().map(|m| [f(m, "re"), f(m, "im")]).collect(),
+            f(sp[0], "cap"),
+            f(sp[0], "n_alpha"),
+            sp[0]["pair_level"].as_str().unwrap().to_string(),
+        )
+    };
+    let word = |l: Level| match l {
+        Level::One => ("one", "1"),
+        Level::Two => ("two", "2"),
+        Level::Three => ("three", "3"),
+        Level::Worse => ("worse", "4"),
+    };
+    for (name, case) in [("supergee", 1), ("suprad", 3), ("suprad", 4), ("suprad", 5)] {
+        let at = format!("{name} case {case}");
+        let (roots, cap, n_alpha, level) = modes(name, case, &["--rate-terms"]);
+        let ([a, 0.0], [b, 0.0]) = (roots[0], roots[1]) else {
+            panic!("{at}: {roots:?}");
+        };
+        let w = (a * b).sqrt();
+        assert!(close(cap, a * b / n_alpha), "{at}: {cap}");
+        let zeta = -(a + b) / (2.0 * w);
+        let want = short_period_pair_level(zeta, w, n_alpha, Category::A, AircraftClass::IIL);
+        assert_eq!(level, word(want).0, "{at}");
+        let (plain, without, ..) = modes(name, case, &[]);
+        assert!(plain[0][1] != 0.0, "{at}: {plain:?}");
+        assert!((cap / without - 1.0).abs() < 0.11, "{at}: {cap} {without}");
+        let text = format!(
+            "[sweep]\nmodel = \"{name}.avl\"\ncase = {case}\n\n[[parameter]]\npath = \"Mach\"\n\
+             values = [0]\n\n[output]\ncolumns = [\"cap\", \"sp_level\"]\nrate_terms = true\n\
+             hq_category = \"A\"\nhq_class = \"IIL\"\n"
+        );
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+        let out = volar(&dir, &["sweep", "s.toml", "-q", "--no-summary"]);
+        assert_eq!(out.status.code(), Some(0), "{at}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        let cells: Vec<&str> = text.lines().last().unwrap().split(',').collect();
+        let n = cells.len();
+        assert!(close(cells[n - 3].parse().unwrap(), cap), "{at}: {text}");
+        assert_eq!(cells[n - 2], word(want).1, "{at}");
+    }
+    // Even steps of plane's reference point: the CAP falls by nearly even steps.
+    let run = std::fs::read_to_string(dir.join("plane.run")).unwrap();
+    let mass = std::fs::read_to_string(dir.join("plane.mass")).unwrap();
+    let mut real = Vec::new();
+    let caps: Vec<f64> = [0.40, 0.42, 0.44, 0.46, 0.48, 0.50]
+        .iter()
+        .map(|x| {
+            for (end, text, from) in [("run", &run, "0.246300E-01"), ("mass", &mass, "0.02463")] {
+                assert_eq!(text.matches(from).count(), 1);
+                let text = text.replace(from, &format!("{x:.2}"));
+                std::fs::write(dir.join(format!("plane.{end}")), text).unwrap();
+            }
+            let (roots, cap, ..) = modes("plane", 1, &[]);
+            real.push(roots[0][1] == 0.0);
+            cap
+        })
+        .collect();
+    assert_eq!(real, [false, false, false, true, true, true]);
+    let steps: Vec<f64> = caps.windows(2).map(|c| c[0] - c[1]).collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    let mean = steps.iter().sum::<f64>() / 5.0;
+    assert!(mean > 0.1, "{steps:?}");
+    assert!(
+        steps.iter().all(|s| (s / mean - 1.0).abs() < 0.03),
+        "{steps:?}"
+    );
+}
+
 /// T2750: `phugoid_level`, `roll_level` and `spiral_level` are the levels
 /// `volar modes --json --levels` gives the modes of those names, the worst
 /// where two have one (bd2's phugoid as two real roots, one growing) and

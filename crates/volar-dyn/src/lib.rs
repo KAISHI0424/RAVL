@@ -99,7 +99,7 @@ pub use eigen::{
 pub use hq::{
     AircraftClass, Category, Level, dutch_roll_level, dutch_roll_product_rise,
     dutch_roll_ratio_level, mode_level, phugoid_level, roll_level, short_period_frequency_level,
-    short_period_level, short_period_pair_level, spiral_level,
+    short_period_level, short_period_pair, short_period_pair_level, spiral_level,
 };
 pub use listing::{mode_list, mode_summary, run_list, sys_text};
 pub use locus::{

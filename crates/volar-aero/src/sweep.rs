@@ -1335,7 +1335,8 @@ pub const LEVEL_WORDS: [&str; 4] = [
 /// of [`volar_dyn::hq::lift_and_slope`] at the point's system) and `cap`
 /// (the control anticipation parameter,
 /// [`volar_dyn::hq::control_anticipation`] of the short period's natural
-/// frequency; `NaN` without a short period), built from the same system;
+/// frequency; `NaN` without a short period; T2754: two real roots are one
+/// motion, [`volar_dyn::hq::short_period_pair`]), built from the same system;
 /// and (T1905) `sp_level`, the short period's MIL-F-8785C level
 /// ([`volar_dyn::hq::short_period_pair_level`] of its damping ratio and
 /// natural frequency and `n_alpha`) for `[output]`'s `hq_category` and
@@ -1515,7 +1516,8 @@ fn mode_cells(
         both.find(|(m, i)| i.name == name && m.value.im >= 0.0)
             .map(|(_, i)| i)
     };
-    let short_period = named(volar_dyn::ModeName::ShortPeriod);
+    // T2754: two real roots as one motion.
+    let short_period = volar_dyn::hq::short_period_pair(&infos);
     let dutch_roll = named(volar_dyn::ModeName::DutchRoll);
     let level = |level| match level {
         volar_dyn::hq::Level::One => 1.0,
@@ -1523,7 +1525,6 @@ fn mode_cells(
         volar_dyn::hq::Level::Three => 3.0,
         volar_dyn::hq::Level::Worse => 4.0,
     };
-    let omega_sp = short_period.map(|i| i.natural_frequency);
     Ok(wanted
         .iter()
         .map(|&c| {
@@ -1531,8 +1532,8 @@ fn mode_cells(
                 return n_alpha.to_string();
             }
             if c == HQ_FIRST + 1 {
-                return omega_sp
-                    .map_or(f64::NAN, |w| {
+                return short_period
+                    .map_or(f64::NAN, |(w, _)| {
                         volar_dyn::hq::control_anticipation(w, n_alpha)
                     })
                     .to_string();
@@ -1541,13 +1542,9 @@ fn mode_cells(
                 // T1905: checked before the sweep runs.
                 let (cat, class) = hq.expect("sp_level needs hq_category and hq_class");
                 return short_period
-                    .map_or(f64::NAN, |i| {
+                    .map_or(f64::NAN, |(w, zeta)| {
                         level(volar_dyn::hq::short_period_pair_level(
-                            i.damping_ratio,
-                            i.natural_frequency,
-                            n_alpha,
-                            cat,
-                            class,
+                            zeta, w, n_alpha, cat, class,
                         ))
                     })
                     .to_string();

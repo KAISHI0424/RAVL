@@ -150,6 +150,37 @@ pub fn short_period_pair_level(
     short_period_level(zeta, cat).max(short_period_frequency_level(omega_sp, n_alpha, cat, class))
 }
 
+/// The natural frequency (rad/s) and damping ratio of a run case's short
+/// period (T2754), from its named modes ([`crate::names::mode_infos`]):
+/// what [`control_anticipation`] and [`short_period_pair_level`] take.
+/// `None` without a short period.
+///
+/// An oscillating pair's are the mode's own. An overdamped short period is
+/// two real roots `a` and `b`, which are one second-order motion
+/// `(s - a)(s - b) = s^2 + 2 zeta omega s + omega^2`: `omega = sqrt(a b)`
+/// and `zeta = -(a + b) / (2 omega)`, over 1. (Either root's own `|a|`
+/// would make the frequency jump where the pair meets the real axis.)
+/// When one of the two grows, `a b < 0` has no such frequency: both are
+/// `NaN`, which is below Level 3.
+#[must_use]
+pub fn short_period_pair(infos: &[ModeInfo]) -> Option<(f64, f64)> {
+    let named = || infos.iter().filter(|i| i.name == ModeName::ShortPeriod);
+    let own = |i: &ModeInfo| (i.natural_frequency, i.damping_ratio);
+    if let Some(i) = named().find(|i| i.period.is_some()) {
+        return Some(own(i));
+    }
+    let mut real = named();
+    let first = real.next()?;
+    let Some(second) = real.next() else {
+        return Some(own(first));
+    };
+    // A real mode's damping ratio is 1 or -1: the root's sign.
+    let root = |i: &ModeInfo| -i.damping_ratio * i.natural_frequency;
+    let (a, b) = (root(first), root(second));
+    let omega = (a * b).sqrt();
+    Some((omega, -(a + b) / (2.0 * omega)))
+}
+
 /// Phugoid (3.2.1.2, p. 12): damping ratio at least 0.04 for Level 1 and
 /// 0 for Level 2; Level 3 allows an unstable phugoid whose time to double
 /// is at least 55 s.

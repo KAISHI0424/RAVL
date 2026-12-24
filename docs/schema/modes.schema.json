@@ -387,7 +387,7 @@
           "type": "string"
         },
         "cap": {
-          "description": "Only with --levels, on the short period (T1613): the control anticipation parameter, (rad/s)^2 per g",
+          "description": "Only with --levels, on the short period (T1613): the control anticipation parameter, (rad/s)^2 per g; of two real roots, their product over n_alpha (T2754)",
           "$ref": "#/$defs/float"
         },
         "n_alpha": {

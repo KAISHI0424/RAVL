@@ -141,13 +141,18 @@ impl Hq {
         volar_dyn::hq::mode_level(info, self.levels.0, self.levels.1)
     }
 
-    /// The short period's control anticipation parameter and pair level.
-    pub fn short_period(&self, info: &volar_dyn::names::ModeInfo) -> (f64, volar_dyn::hq::Level) {
-        let w = info.natural_frequency;
+    /// The short period's control anticipation parameter and pair level,
+    /// of a case's modes `infos` (T2754: two real roots as one motion,
+    /// [`volar_dyn::hq::short_period_pair`]).
+    pub fn short_period(
+        &self,
+        infos: &[volar_dyn::names::ModeInfo],
+    ) -> (f64, volar_dyn::hq::Level) {
+        let (w, zeta) = volar_dyn::hq::short_period_pair(infos).unwrap_or((f64::NAN, f64::NAN));
         (
             volar_dyn::hq::control_anticipation(w, self.n_alpha),
             volar_dyn::hq::short_period_pair_level(
-                info.damping_ratio,
+                zeta,
                 w,
                 self.n_alpha,
                 self.levels.0,
@@ -156,10 +161,15 @@ impl Hq {
         )
     }
 
-    /// Adds `level` to a mode's JSON, for the short period `cap`,
+    /// Adds `level` to the JSON of `info`, a mode of `infos`, for the short period `cap`,
     /// `n_alpha` and `pair_level`, and for the Dutch roll `roll_sideslip`,
     /// `omega2_phi_beta` and `damping_frequency_rise`, and for the roll mode `time_constant`.
-    pub fn add_json(&self, m: &mut serde_json::Value, info: &volar_dyn::names::ModeInfo) {
+    pub fn add_json(
+        &self,
+        m: &mut serde_json::Value,
+        info: &volar_dyn::names::ModeInfo,
+        infos: &[volar_dyn::names::ModeInfo],
+    ) {
         let level = |l| serde_json::to_value(l).expect("a level serializes");
         m["level"] = level(self.level(info));
         // T2238: the level's meaning, as the table prints it (T2236).
@@ -167,7 +177,7 @@ impl Hq {
         // T1993: the requirement the level was judged by.
         m["requirement"] = serde_json::Value::String(volar_dyn::hq::requirement(info.name).into());
         if info.name == volar_dyn::ModeName::ShortPeriod {
-            let (cap, pair) = self.short_period(info);
+            let (cap, pair) = self.short_period(infos);
             m["cap"] = number(cap);
             m["n_alpha"] = number(self.n_alpha);
             m["pair_level"] = level(pair);
@@ -267,7 +277,7 @@ pub fn modes_value(
         let infos = mode_infos(modes, cs.parval[ip::VEE]);
         let hq = Hq::of(&cs.inputs, l);
         for (m, info) in list.iter_mut().zip(&infos) {
-            hq.add_json(m, info);
+            hq.add_json(m, info, &infos);
         }
     }
     Ok(v)

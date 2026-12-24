@@ -12,9 +12,9 @@ use volar_dyn::eigen::eigenmodes;
 use volar_dyn::hq::{
     AircraftClass as K, Category as C, Level as L, control_anticipation, lift_and_slope,
     load_factor_per_alpha, short_period_frequency_level as freq, short_period_level,
-    short_period_pair_level,
+    short_period_pair, short_period_pair_level,
 };
-use volar_dyn::names::{ModeName, mode_infos};
+use volar_dyn::names::{ModeInfo, ModeName, mode_infos};
 use volar_dyn::sysmat::{ip, sysmat};
 use volar_testdata::sys_dump;
 
@@ -196,4 +196,79 @@ fn plane_is_rated() {
     assert!((zeta - 0.723_308_709_3).abs() < 1e-9, "{zeta}");
     assert_eq!(damp, [L::One; 3]);
     assert_eq!(got.iter().map(|g| g.1).collect::<Vec<_>>(), [L::Two; 3]);
+}
+
+/// A mode called `name` with eigenvalue `re + i im`, as `mode_infos`
+/// fills it.
+fn named(name: ModeName, re: f64, im: f64) -> ModeInfo {
+    let size = re.hypot(im);
+    let ln2 = std::f64::consts::LN_2;
+    ModeInfo {
+        name,
+        natural_frequency: size,
+        damping_ratio: -re / size,
+        period: (im != 0.0).then(|| 2.0 * std::f64::consts::PI / im.abs()),
+        time_to_half: (re < 0.0).then(|| ln2 / -re),
+        time_to_double: (re > 0.0).then(|| ln2 / re),
+        roll_sideslip: None,
+    }
+}
+
+/// T2754: the short period's frequency and damping ratio: a pair's own
+/// numbers; two real roots as the one motion with the same product and
+/// sum, which meets the pair's where both are on the real axis; `NaN`
+/// (below Level 3 everywhere) when one of the two grows.
+#[test]
+fn two_real_roots_are_one_short_period() {
+    use ModeName::{DutchRoll, Phugoid, ShortPeriod};
+    let sp = |re, im| named(ShortPeriod, re, im);
+    let others = [named(Phugoid, -0.1, 0.4), named(DutchRoll, -0.5, 3.0)];
+    assert_eq!(short_period_pair(&[]), None);
+    assert_eq!(short_period_pair(&others), None);
+    // An oscillation: the mode's own numbers, bit for bit.
+    let i = sp(-3.0, 4.0);
+    let pair = [others[0], i, sp(-3.0, -4.0), others[1]];
+    assert_eq!(short_period_pair(&pair), Some((5.0, 0.6)));
+    // One real root alone: its own.
+    assert_eq!(
+        short_period_pair(&[others[0], sp(-3.0, 0.0)]),
+        Some((3.0, 1.0))
+    );
+    // Two: (s + 2)(s + 8) = s^2 + 2 (1.25) 4 s + 4^2, in either order.
+    for (a, b) in [(-2.0, -8.0), (-8.0, -2.0)] {
+        let got = short_period_pair(&[sp(a, 0.0), others[1], sp(b, 0.0)]);
+        assert_eq!(got, Some((4.0, 1.25)));
+    }
+    // Both growing: the same frequency, negative damping.
+    let (w, zeta) = short_period_pair(&[sp(2.0, 0.0), sp(8.0, 0.0)]).unwrap();
+    assert_eq!((w, zeta), (4.0, -1.25));
+    // Where the pair meets the real axis the numbers meet too.
+    for d in [1e-3, 1e-5, 1e-7] {
+        let (w0, z0) = short_period_pair(&[sp(-5.0, d), sp(-5.0, -d)]).unwrap();
+        let (w1, z1) = short_period_pair(&[sp(-5.0 - d, 0.0), sp(-5.0 + d, 0.0)]).unwrap();
+        assert!((w0 - w1).abs() <= d * d && (z0 - z1).abs() <= d * d, "{d}");
+        assert!(z0 <= 1.0 && z1 >= 1.0, "{z0} {z1}");
+    }
+    // One growing root: no frequency, below Level 3 for every category and class.
+    let (w, zeta) = short_period_pair(&[sp(-8.0, 0.0), sp(0.01, 0.0)]).unwrap();
+    assert!(w.is_nan() && zeta.is_nan());
+    for c in [C::A, C::B, C::C] {
+        for k in [K::I, K::IIL, K::IIC, K::III, K::IV] {
+            assert_eq!(short_period_pair_level(zeta, w, 10.0, c, k), L::Worse);
+            assert_eq!(short_period_pair_level(-1.25, 4.0, 10.0, c, k), L::Worse);
+        }
+    }
+}
+
+proptest::proptest! {
+    /// T2754: the frequency and damping ratio have the two roots' product
+    /// and sum.
+    #[test]
+    fn a_real_pair_keeps_its_product_and_sum(a in -50.0_f64..-0.01, b in -50.0_f64..-0.01) {
+        let roots = [named(ModeName::ShortPeriod, a, 0.0), named(ModeName::ShortPeriod, b, 0.0)];
+        let (w, zeta) = short_period_pair(&roots).unwrap();
+        proptest::prop_assert!((w * w - a * b).abs() <= 1e-14 * (a * b));
+        proptest::prop_assert!((2.0 * zeta * w + a + b).abs() <= 1e-14 * -(a + b));
+        proptest::prop_assert!(zeta >= 1.0 - 1e-15);
+    }
 }

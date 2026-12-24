@@ -136,7 +136,8 @@ function draw(r) {
   document.getElementById("sep").hidden = r.tables.length === 0;
   // T2842: one run's plot, not the All cases table's.
   document.getElementById("trefftz").hidden = r.tables.length === 0 || r.allCasesOf !== undefined;
-  document.getElementById("clear").hidden = r.compared !== true;
+  // T2893: a comparison still being solved is one to clear too.
+  document.getElementById("clear").hidden = r.compared !== true && typeof r.comparing !== "string";
   // T1684: switch the differences between plain changes and percentages.
   const diffMode = document.getElementById("diff-mode");
   diffMode.hidden = r.compared !== true;
@@ -147,10 +148,14 @@ function draw(r) {
   document.getElementById("keys").hidden = r.tables.length === 0;
   const compared = document.getElementById("compared");
   const other = typeof r.comparedWith === "number" ? r.comparedWith : null;
-  compared.hidden = other === null;
   // T1675: and the trim targets that case was run with.
   const as = typeof r.comparedAs === "string" ? `, ${r.comparedAs}` : "";
-  compared.textContent = other === null ? "" : `Differences from run case ${other}${as}`;
+  // T2893: and that another case is still being solved for one, or why it gave none.
+  compared.textContent = [
+    ...(other === null ? [] : [`Differences from run case ${other}${as}`]),
+    ...(typeof r.comparing === "string" ? [r.comparing] : []),
+  ].join(". ");
+  compared.hidden = compared.textContent === "";
   // T1636: pin this run as the baseline, or unpin it.
   const pin = document.getElementById("pin");
   pin.hidden = r.tables.length === 0;
@@ -1201,7 +1206,8 @@ for (const x of restoredSorts(vscode.getState())) {
 // T1706: the Percent/Absolute button reads as before the reload.
 differenceMode = restoredDifferences(vscode.getState());
 if (saved !== null) {
-  draw(saved);
+  // T2893: nothing is being solved after a reload.
+  draw({ ...saved, comparing: undefined });
   // T1702: the chart, back in its table.
   const chartHead = [...document.querySelectorAll("#tables h2")].find((x) => x.dataset.title === chart?.table);
   const chartOf = saved.tables.find((x) => x.title === chart?.table);

@@ -559,20 +559,21 @@ suite("results panel", () => {
     let solvedLate: (a: RunEvent["answer"]) => void = () => undefined;
     const late = () => new Promise<RunEvent["answer"]>((resolve) => (solvedLate = resolve));
     assert.strictEqual(results.compareWith(2, two), true);
-    let again = results.compareAgain(2, late());
+    let again = results.compareWhen(2, late());
     assert.strictEqual(results.clearDifferences(), true);
     solvedLate(two);
-    assert.strictEqual(await again, false);
+    assert.strictEqual(await again, "stopped");
     assert.strictEqual(results.current?.comparedWith, undefined);
     assert.strictEqual(results.compareWith(2, two), true);
-    again = results.compareAgain(2, late());
+    again = results.compareWhen(2, late());
     results.show({ uri, case: 4, answer: answer(), trimCl: 0.7 });
     const newer = results.current;
     solvedLate(two);
-    assert.strictEqual(await again, false);
-    assert.strictEqual(results.current, newer);
+    assert.strictEqual(await again, "stopped");
+    assert.strictEqual(results.current?.comparedWith, undefined);
+    assert.strictEqual(results.current?.heading, newer?.heading);
     // Nothing happened meanwhile: compared.
-    assert.strictEqual(await results.compareAgain(2, Promise.resolve(two)), true);
+    assert.strictEqual(await results.compareWhen(2, Promise.resolve(two)), "compared");
     assert.strictEqual(results.current?.comparedWith, 2);
     assert.strictEqual(results.clearDifferences(), true);
     // Every redraw above is over once this run's is.
@@ -586,6 +587,46 @@ suite("results panel", () => {
     });
     results.show({ uri, case: 4, answer: answer(), trimCl: 0.9 });
     await settled;
+    // T2893: the line under the heading says that case 2 is being solved; Clear takes it and the comparison away.
+    const said = (text: string) =>
+      new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn" && r.comparedText === text) {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const waiting = said("Comparing with run case 2...");
+    again = results.compareWhen(2, late());
+    const shownWaiting = await waiting;
+    assert.strictEqual(shownWaiting.comparedWith, null);
+    assert.ok(shownWaiting.buttons.includes("clear"));
+    const over = said("");
+    assert.strictEqual(results.press("clear"), true);
+    assert.ok(!(await over).buttons.includes("clear"));
+    solvedLate(two);
+    assert.strictEqual(await again, "stopped");
+    assert.strictEqual(results.current?.comparing, undefined);
+    // A failed answer says why; a comparison shown before it stays.
+    assert.strictEqual(results.compareWith(2, two), true);
+    const both = "Differences from run case 2, trimmed to CL 0.9. Not compared with run case 1: trim failed";
+    const failed = said(both);
+    const answerless = { schema: 1, ok: false, result: null, error: "trim failed", stale: false };
+    assert.strictEqual(await results.compareWhen(1, Promise.resolve(answerless)), "failed");
+    assert.strictEqual((await failed).comparedWith, 2);
+    // Percentages keep the line, a run ends it.
+    const percent = said(both);
+    assert.strictEqual(results.showDifferencesAs("relative"), true);
+    await percent;
+    assert.strictEqual(results.showDifferencesAs("absolute"), true);
+    const plain = said("");
+    assert.strictEqual(results.clearDifferences(), true);
+    await plain;
+    assert.strictEqual(results.current?.comparing, undefined);
+    // Not with the case itself.
+    assert.strictEqual(await results.compareWhen(4, Promise.resolve(two)), "failed");
+    assert.strictEqual(results.current?.comparing, undefined);
     // T1675: a trimmed run's comparison names its targets (the other case
     // is run trimmed alike; its answer is given here).
     next = drawn();

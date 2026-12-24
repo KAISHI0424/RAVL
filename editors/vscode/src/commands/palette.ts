@@ -867,14 +867,20 @@ export function registerCommands(
         other = pick.n;
       }
       // T1675: a trimmed run compares with the other case trimmed alike.
-      const answer = given !== undefined ? given : await runner.answer(uri, other, trimOptions(last));
-      const done = results.compareWith(other, answer);
-      if (!done) {
+      const answered = given !== undefined ? Promise.resolve(given) : runner.answer(uri, other, trimOptions(last));
+      const done =
+        given === undefined
+          ? await results.compareWhen(other, answered)
+          : results.compareWith(other, given)
+            ? "compared"
+            : "failed";
+      if (done === "failed") {
+        const answer = await answered;
         void vscode.window.showErrorMessage(
           `VOLAR: case ${other} gave no tables to compare with: ${answer?.error ?? "no answer"}`,
         );
       }
-      return done;
+      return done === "compared";
     }),
     vscode.commands.registerCommand(COMMANDS.runSweep, async (arg?: unknown) => {
       // T1764: a Sweeps tree item names its file.

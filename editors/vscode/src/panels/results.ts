@@ -14,6 +14,8 @@ import {
   csvFileName,
   orderedResults,
   canGoBack,
+  comparingLine,
+  notComparedLine,
   caseOfRow,
   rowOfCase,
   copiedTable,
@@ -208,6 +210,8 @@ export class ResultsPanel implements vscode.Disposable {
   private readonly reports = new vscode.EventEmitter<ResultsReport>();
   /** Fires each time the webview has drawn the tables. */
   readonly onDidReport = this.reports.event;
+  /** T2893: the comparison whose case is still being solved (undefined: none). */
+  private waiting: object | undefined;
   private readonly needComparison = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
   /** T1653: fires when a new run of a compared case needs the other case's answer again. */
   readonly onDidNeedComparison = this.needComparison.event;
@@ -308,10 +312,12 @@ export class ResultsPanel implements vscode.Disposable {
     // T1684: a comparison with the run before (or the pin) redraws from the history.
     this.redo = this.shown.compared === true ? (m) => this.history.again(m) : undefined;
     this.shownMode = this.differences();
+    this.waiting = undefined;
     // T1653: a case compared with another stays compared: that case is run
-    // again (onDidNeedComparison) and compareWith shows the new differences.
+    // again (onDidNeedComparison) and compareWhen shows the new differences.
     const other = this.history.comparing;
     if (other !== undefined && fresh.tables.length > 0) {
+      this.shown = { ...this.shown, comparing: comparingLine(other) };
       this.needComparison.fire({ uri: e.uri, case: other });
     }
     if (this.panel === undefined) {
@@ -334,6 +340,7 @@ export class ResultsPanel implements vscode.Disposable {
     runs?: readonly { n: number; answer: RunAnswer | null }[],
   ): void {
     this.last = undefined;
+    this.waiting = undefined;
     this.shown = build(this.format());
     // T1832: an All cases table whose runs gave JSON can be saved as one document.
     if (runs !== undefined && this.shown.allCasesOf !== undefined && allCasesSolveJson(runs) !== undefined) {
@@ -812,6 +819,7 @@ export class ResultsPanel implements vscode.Disposable {
     if (other === undefined || other.tables.length === 0) {
       return false;
     }
+    this.waiting = undefined;
     // T1675: the other case was trimmed to this run's targets.
     const as = trimmedAs(this.last);
     this.shown = comparedCases(plain, other, n, as, this.differences());
@@ -827,20 +835,41 @@ export class ResultsPanel implements vscode.Disposable {
   }
 
   /**
-   * T1653: compare the run shown with case `n` again once its `answer`
-   * comes. T2892: false, and nothing changes, when the panel moved on
-   * meanwhile: another run is shown, or Clear ended the comparison.
+   * T1653: compare the run shown with case `n` once its `answer` comes.
+   * T2892: "stopped", and nothing changes, when the panel moved on
+   * meanwhile: another run or comparison is shown, or Clear ended this one.
+   * T2893: the panel says that it waits, and why the comparison failed.
    */
-  async compareAgain(n: number, answer: Promise<RunEvent["answer"]>): Promise<boolean> {
-    const run = this.last;
+  async compareWhen(n: number, answer: Promise<RunEvent["answer"]>): Promise<"compared" | "failed" | "stopped"> {
+    if (this.last === undefined || n === this.last.case) {
+      return "failed";
+    }
+    const mine = (this.waiting = {});
+    this.sayComparing(comparingLine(n));
     const other = await answer;
-    return this.last === run && this.history.comparing === n && this.compareWith(n, other);
+    if (this.waiting !== mine) {
+      return "stopped";
+    }
+    this.waiting = undefined;
+    if (this.compareWith(n, other)) {
+      return "compared";
+    }
+    this.sayComparing(notComparedLine(n, other?.error));
+    return "failed";
+  }
+
+  private sayComparing(line: string): void {
+    if (this.shown !== undefined && this.shown.comparing !== line) {
+      this.shown = { ...this.shown, comparing: line };
+      this.post();
+    }
   }
 
   /** T1621: show the tables without the differences (the Clear button); false when none are shown. */
   clearDifferences(): boolean {
+    this.waiting = undefined;
     const plain = this.history.cleared();
-    if (this.shown?.compared !== true || plain === undefined) {
+    if ((this.shown?.compared !== true && this.shown?.comparing === undefined) || plain === undefined) {
       return false;
     }
     this.shown = plain;
@@ -860,7 +889,8 @@ export class ResultsPanel implements vscode.Disposable {
       return false;
     }
     this.shownMode = mode;
-    this.shown = again;
+    const comparing = this.shown?.comparing;
+    this.shown = comparing === undefined ? again : { ...again, comparing };
     this.post();
     return true;
   }

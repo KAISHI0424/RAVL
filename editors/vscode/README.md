@@ -443,7 +443,9 @@ or a file with x y z on each line (`volar survey` takes the same).
 - **VOLAR: Compare with Case...** (also the results panel's Compare...
   button) runs another case of the same file in the background (trimmed to
   the same targets when the shown run is trimmed) and shows each number's
-  difference from it; Clear differences removes them.
+  difference from it. A line under the heading says while the other case is
+  being solved, or why it gave nothing to compare with; Clear differences
+  removes both.
 
 **Run All Cases:**
 

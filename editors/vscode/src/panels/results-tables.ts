@@ -102,6 +102,8 @@ export interface Results {
   readonly comparedWith?: number;
   /** T1675: that case was trimmed to the shown run's targets ("trimmed to CL 0.5"). */
   readonly comparedAs?: string;
+  /** T2893: that a comparison is still being solved, or why there is none ({@link comparingLine}, {@link notComparedLine}). */
+  readonly comparing?: string;
   /** T1621: the tables carry differences from the previous run. */
   readonly compared?: boolean;
   /** T1636: the differences are from a pinned baseline run. */
@@ -1106,6 +1108,15 @@ export function comparisonLine(r: Results): string | null {
     return null;
   }
   return r.pinned === true ? "Differences from the pinned run" : "Differences from the previous run";
+}
+
+/** T2893: the line shown while run case `n` is solved for a comparison. */
+export const comparingLine = (n: number): string => `Comparing with run case ${n}...`;
+
+/** T2893: the line shown when run case `n` gave no tables to compare with, by its run's `error` (its first line). */
+export function notComparedLine(n: number, error: string | null | undefined): string {
+  const why = (error ?? "").trim().split("\n")[0].trim();
+  return `Not compared with run case ${n}: ${why === "" ? "no answer" : why}`;
 }
 
 /**

@@ -43,7 +43,9 @@ import {
   modeLabel,
   modeShapeRows,
   modeShapeTitle,
+  comparingLine,
   comparisonLine,
+  notComparedLine,
   copiedTable,
   resultsCsv,
   resultsMarkdown,
@@ -905,6 +907,14 @@ test("bd case 1 compared with case 2: report and CSV", () => {
   const before = withDifferences(one, resultTables(load("bd-2"), 2));
   assert.strictEqual(comparisonLine(before), "Differences from the previous run");
   assert.strictEqual(comparisonLine(withPinned(before, true)), "Differences from the pinned run");
+  // T2893: while a case is solved for a comparison, and when it gave none; the exports leave it out.
+  assert.strictEqual(comparingLine(2), "Comparing with run case 2...");
+  assert.strictEqual(notComparedLine(2, " trim failed \nmore"), "Not compared with run case 2: trim failed");
+  for (const none of [null, undefined, "", " \n"]) {
+    assert.strictEqual(notComparedLine(3, none), "Not compared with run case 3: no answer");
+  }
+  assert.strictEqual(resultsMarkdown({ ...one, comparing: comparingLine(2) }), resultsMarkdown(one));
+  assert.strictEqual(resultsCsv({ ...one, comparing: comparingLine(2) }), resultsCsv(one));
   // A compared table with no difference keeps its columns.
   const same = withDifferences(one, one);
   assert.strictEqual(

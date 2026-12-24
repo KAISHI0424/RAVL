@@ -212,7 +212,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       // T1653: a re-run of a case compared with another runs that one too.
       rp.onDidNeedComparison((c) =>
         // T1675: trimmed to the shown run's targets.
-        rp.compareAgain(c.case, r.answer(vscode.Uri.parse(c.uri), c.case, trimOptions(rp.last ?? {}))),
+        rp.compareWhen(c.case, r.answer(vscode.Uri.parse(c.uri), c.case, trimOptions(rp.last ?? {}))),
       ),
       vscode.commands.registerCommand(SHOW_RESULTS_COMMAND, (title: string) => rp.reveal(title)),
       // T1626: a strip node also scrolls the results panel to its row.

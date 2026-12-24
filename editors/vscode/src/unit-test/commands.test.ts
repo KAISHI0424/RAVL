@@ -292,7 +292,18 @@ test("T2588: a terminal's report of a command longer than its width", () => {
   for (let width = 20; width < command.length; width++) {
     const last = command.slice(command.length - (command.length % width));
     assert.ok(isLineOf(last + command.slice(last.length, width), command), String(width));
+    // T2738: the last row over the first's middle, both ends of it left.
+    for (const start of [1, 6, 11]) {
+      const end = start + last.length;
+      const row = command.slice(0, start) + last + command.slice(end, Math.max(end, width));
+      assert.ok(isLineOf(row, command), `${start}, ${width}`);
+    }
   }
+  // T2738: as VS Code reported it.
+  const other = stlCommand("/tmp/volar-odd-psI7XA/it's b\u00fcndled \u7ffc $HOME `x` & 50%/vanilla.avl", "posix");
+  const seen = "volar /tmp/volar-odd-psI7XA/it'\\''s b\u00fcndled \u7ffc $HOME `x` & 50%/vanilla.stl'.avl' -o '/";
+  assert.ok(isLineOf(seen, other));
+  assert.ok(!isLineOf(seen, command));
   // Not another program's line, nor a short one.
   for (const other of [
     "source /tmp/volar-odd-42F9Fv/.venv/bin/activate",

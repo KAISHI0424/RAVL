@@ -76,8 +76,9 @@ export function quoted(path: string, shell: Shell): string {
 /**
  * T2588: whether `reported`, the line a terminal says it ran, is `command`:
  * the same, or what is left of it on the screen when it was longer than the
- * terminal is wide and the shell wrote its end over its start, which is two
- * pieces of the command one after the other.
+ * terminal is wide and the shell wrote its end over its start: two pieces of
+ * the command one after the other, or three when the end covers only the
+ * middle of what was there (T2738).
  */
 export function isLineOf(reported: string, command: string): boolean {
   const line = reported.trim();
@@ -87,12 +88,16 @@ export function isLineOf(reported: string, command: string): boolean {
   if (line.length < 20) {
     return false;
   }
-  for (let k = 1; k <= line.length; k++) {
-    if (!command.includes(line.slice(0, k))) {
-      return command.includes(line.slice(k - 1));
+  // Each piece as long as it can be, which takes the fewest.
+  let rest = line;
+  for (let piece = 0; piece < 3 && rest !== ""; piece++) {
+    let k = rest.length;
+    while (k > 0 && !command.includes(rest.slice(0, k))) {
+      k--;
     }
+    rest = rest.slice(k);
   }
-  return true;
+  return rest === "";
 }
 
 /** The STL file Export STL writes for `avl` (the `.avl` path): beside it, with its name. */

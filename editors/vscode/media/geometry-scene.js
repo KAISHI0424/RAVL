@@ -386,12 +386,16 @@ export function clampedTarget(target, bounds) {
 
 /**
  * T1705: camera `view` ({azimuth, elevation, distance}) after `step`
- * (from `keyStep`): the elevation kept within MAX_ELEVATION either way.
+ * (from `keyStep`): the elevation kept within MAX_ELEVATION either way, or
+ * as it is (such as the top view's) by a step that doesn't change it.
  */
 export function steppedView(view, step) {
   return {
     azimuth: view.azimuth + step.azimuth,
-    elevation: Math.max(-MAX_ELEVATION, Math.min(MAX_ELEVATION, view.elevation + step.elevation)),
+    elevation:
+      step.elevation === 0
+        ? view.elevation
+        : Math.max(-MAX_ELEVATION, Math.min(MAX_ELEVATION, view.elevation + step.elevation)),
     distance: view.distance * step.zoom,
   };
 }

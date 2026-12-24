@@ -434,6 +434,9 @@ test("the arrow keys orbit by 15 degrees (5 with Shift), + and - zoom by 1.25", 
   }
   assert.strictEqual(down.elevation, -1.55);
   assert.deepStrictEqual(v, { azimuth: 0.3, elevation: 0.2, distance: 10 }, "the view given is left alone");
+  // T2859: a zoom from the top view stays straight above.
+  const top = { ...s.VIEWS.top, distance: 10 };
+  assert.deepStrictEqual(s.steppedView(top, step("-")), { ...top, distance: 12.5 });
 });
 
 // T1711: the ? button's list of the view's keys.

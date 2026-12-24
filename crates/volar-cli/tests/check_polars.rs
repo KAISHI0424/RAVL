@@ -49,7 +49,10 @@ fn text(b: &[u8]) -> String {
 /// A folder with testcdcl-section.avl, tests/data/polars' run file
 /// (as testcdcl-section.run), side file and CSVs.
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-check-polars-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-check-polars-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     std::fs::copy(
@@ -442,7 +445,7 @@ fn swept_line_gets_no_note() {
 fn b737_side_files(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "volar-check-polars-b737-{tag}-{}",
-        std::process::id()
+        volar_testdata::test_id()
     ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();

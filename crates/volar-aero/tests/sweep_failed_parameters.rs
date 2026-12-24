@@ -12,7 +12,7 @@ fn folder() -> PathBuf {
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile");
     let d = std::env::temp_dir().join(format!(
         "volar-sweep-failed-parameters-{}",
-        std::process::id()
+        volar_testdata::test_id()
     ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();

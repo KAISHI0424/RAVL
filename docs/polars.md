@@ -106,9 +106,11 @@ names it in its summary line (`NAME.avl: solved 1 run case, with simple
 sweep theory, 0 failed, 0 warnings`, T1458). A text listing solved with
 it (solve, trim, run, derivs, hinge, shear) opens with the line `Section
 polars: swept.polars (simple sweep theory)`; with plain polars the
-listings stay AVL's (T1461). `volar modes` prints the same line first, and
-`volar locus` as a `#` comment before its table; `volar response` stays a
-bare CSV (T1481). On b737 with one table on every section
+listings stay AVL's (T1461). `volar modes --table` prints the same line first, and
+`volar locus` as a `#` comment before its table; the eigenvalue text of
+`volar modes` and its `--eig` file hold it in their second line, which AVL
+leaves blank, so AVL's MODE menu still reads them (T1483, T2631);
+`volar response` stays a bare CSV (T1481). On b737 with one table on every section
 (cd 0.0062 at cl 0.25 for Re 1e6, 0.004 for Re 1e8; the volar-cli test
 polars_swept_cli.rs writes it), `volar solve b737.avl --polars swept.polars`
 trims run case 1 to CDvis 0.01523, against 0.02144 with the same file
@@ -142,7 +144,10 @@ test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDC
   AVL's own `CDCL` weights: `strip_weights` gives each strip's
   `StripWeight` (its surface, left section and fraction), and
   `strip_lookup` blends. A section without a polar counts as zero, as a
-  section without `CDCL` does in AVL.
+  section without `CDCL` does in AVL. A strip with a polar at neither
+  section keeps the `.avl` file's own `CDCL` drag
+  (`StripWeight::cdcl_drag`, T2657), or none without one; a `CDCL` whose
+  CL values can't be ordered adds none there, as AVL's CDCL returns zeros.
 - Each strip's Reynolds number is `V c / nu`: `strip_reynolds` takes the
   speed, the length unit and an `Atmosphere` from the ISA (`isa`, with
   its constants `ISA_T0`, `ISA_P0`, `ISA_LAPSE`, `ISA_R`, `ISA_G0`, and
@@ -177,9 +182,9 @@ test-swept.polars: note: no section polar covers strips 37-41 (they keep the CDC
 
 - `polar_drag` and `polar_moment` build the per-strip functions that
   `Prepared::solve_with_polars` and `Prepared::solve_with_polar_moments`
-  take. The drag replaces `CDCL`'s; the section moment adds `cm` times the
-  strip's chord, its area and its local dynamic pressure to the strip's
-  moment about its spanwise axis.
+  take. The drag replaces `CDCL`'s on the strips the polars cover; the
+  section moment adds `cm` times the strip's chord, its area and its local
+  dynamic pressure to the strip's moment about its spanwise axis.
   Their slopes enter the derivatives, so the stability derivatives and the
   trim Jacobian include them.
 - `solve_with_span_polars` does both in one call at given Reynolds
@@ -287,7 +292,9 @@ NAME.polars beside the .avl file unless `--polars` names another:
   Mach number and reference point.
 - `volar polars`: every strip's polar over an alpha sweep about a run
   case's state (its Reynolds and Mach number, cl, cd and cm, and its
-  table's cd and cm at that cl), as CSV or JSON.
+  table's cd and cm at that cl), as CSV or JSON, and with `--parquet FILE`
+  as a Parquet file too (`strip` an integer, the rest doubles, null where
+  the CSV's cell is empty).
 - `volar check`: the side file's sections and tables, the strips no section
   covers, and its errors with their line.
 
@@ -311,6 +318,37 @@ $ volar locus test.avl --polars test.polars --speed 20:40:3
 $ volar grid test.avl --polars test.polars --vary alpha=0:8:3
 $ volar polars test.avl --alpha 0,4,8 --json
 ```
+
+### When a case cannot be trimmed
+
+A run case no trim reaches stops with AVL's own message, after the
+command's name and the run case's, on stderr, with exit code 1. Every
+command above that trims shares it. For a copy of test.avl's files named
+`untrim` whose run case asks for a CL of 50 (`alpha -> CL = 50.0000`), with
+`--polars untrim.polars` and the options of the examples above:
+
+```text
+volar solve: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar trim: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar run: skipped run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar run: 1 of 1 run case failed to trim and was skipped
+volar derivs: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar hinge: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar shear: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar loads: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar modes: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar response: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar locus: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar grid: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar polars: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.15604223096796
+```
+
+`volar run` goes on with the file's other cases, so it also counts the
+skipped ones. `volar polars` trims without the polars (it looks its strips
+up at the trimmed state), so its last angle differs. With `--json`,
+`volar solve`, `trim`, `run` and `modes` put the message in the `skipped`
+list instead (see [docs/cli-json.md](cli-json.md)). A trim that runs out
+of steps says `Trim convergence failed` in the same place.
 
 ## From XFOIL to a side file
 
@@ -382,10 +420,14 @@ that range, over the strips that have a section polar, in four places
   `--polars --json` output: `volar polars`, each case of `volar solve`,
   `derivs`, `hinge`, `shear`, `trim` and `run`, `volar modes` per case,
   `volar response` and `volar locus`, and once in `volar grid` (no `--vary`
-  quantity moves it);
+  quantity moves it); `volar polars --json` also names the strip, surface
+  and sections at each end (`re_range_at`, T1574), so you know which
+  section's table to extend;
 - a note on stderr after a Reynolds number clamp warning, in the text
-  output of those commands (`volar polars` CSV included);
-- a note line per such run case in `volar check --polars FILE --solve`.
+  output of those commands (`volar polars` CSV included), which names the
+  strip, surface and sections at each end (T2658);
+- a note line per such run case in `volar check --polars FILE --solve`,
+  which names the strip, surface and sections at each end too (T2656).
 
 For test.avl with test.run and test.polars the strips with a polar run
 from Re 872386.4824748174 to Re 2050269.5977858643; the tables' 500000
@@ -593,7 +635,7 @@ The readers and writers: `xfoil_polar.rs`, `polar_csv.rs`,
 `polar_lookup.rs`, `polar_reynolds.rs`, `polar_mach.rs`, `polar_xfoil_csv.rs` (volar-io). The lookups and the
 side file: `polar_cl_lookup.rs`, `polar_lookup_props.rs`, `span_polars.rs`, `polar_side_file.rs`, `polar_side_file_props.rs`,
 `case_polars.rs`, `strip_reynolds.rs`. Solving and trimming:
-`polar_drag.rs`, `section_moment.rs`, `polar_solve.rs`,
+`polar_drag.rs`, `polar_uncovered_cdcl.rs`, `section_moment.rs`, `polar_solve.rs`,
 `case_polar_solve.rs`, `polar_trim.rs`, `case_polar_trim.rs`, `polar_clamps.rs`, `polar_batch.rs`, `polar_modes.rs`, `polar_swept.rs`, `polar_swept_side_file.rs`, `polar_span_swept.rs`, `polar_symmetry_warnings.rs`, `strip_polars.rs`, `polar_b737_example.rs`, `polar_loads.rs`, `korn_critical_mach.rs`, `karman_tsien.rs`, `polar_karman_tsien.rs`, and this page's own examples, `polar_doc_blocks.rs` (volar-aero).
 
 Swept side files through the command line (volar-cli test

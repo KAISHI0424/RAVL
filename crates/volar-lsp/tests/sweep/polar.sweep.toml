@@ -1,0 +1,15 @@
+# The trimmed drag polar of plane.avl (made by VOLAR: New Sweep File): run
+# case 1 trimmed at each CL below. Run it with VOLAR: Run Sweep or
+# `volar sweep FILE`; docs/sweep.md lists every key.
+[sweep]
+model = "plane.avl"
+case = 1
+
+[[parameter]]
+path = "CL"
+start = 0.1
+stop = 1
+count = 10
+
+[output]
+columns = ["CL", "CD", "CDff", "e"]

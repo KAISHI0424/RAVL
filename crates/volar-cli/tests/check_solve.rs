@@ -106,7 +106,7 @@ fn a_solver_warning_is_a_warning_line() {
          SECTION\n0.0 0.0 0.0 1.0 0.0\nSECTION\n0.0 2.0 0.0 1.0 0.0\n\
          SURFACE\nWing copy\n4 1.0 8 1.0\nCOMPONENT\n1\n\
          SECTION\n0.0 0.0 3e-7 1.0 0.0\nSECTION\n0.0 2.0 3e-7 1.0 0.0\n";
-    let dir = std::env::temp_dir().join(format!("volar-check-solve-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-check-solve-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("wings.avl");
     std::fs::write(&path, text_avl).unwrap();

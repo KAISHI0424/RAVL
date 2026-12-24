@@ -130,7 +130,7 @@ fn no_sample_gets_one() {
 
 #[test]
 fn commas_and_tabs_separate_values() {
-    let dir = std::env::temp_dir().join(format!("volar-check-refs-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-check-refs-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let plane = std::fs::read_to_string(runs_dir().join("plane.avl")).unwrap();

@@ -354,6 +354,10 @@ Each case holds:
   Reynolds number of the strips that have a section polar at the case's
   state, as `[lo, hi]` (null when none has one), as `volar polars --json`
   gives it and the stderr note after a Reynolds number clamp names it;
+- `re_range_at` (T2659), only with `--polars`: whose tables the ends of
+  `re_range` read, as `volar polars --json` names them (T1574): `low` and
+  `high`, each a `strip` (from 1), its `surface` and the `sections` beside
+  it that have a table; null when `re_range` is;
 - `critical_mach_strips` (T1347), only with `--karman-tsien`: the strips
   (from 1) whose Korn critical Mach number the case's Mach number passes,
   the strips the stderr warning names; empty when none does;
@@ -411,7 +415,7 @@ numbers at full precision with the geometry JSON's rules. The schema is
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`volar solve --json`, and so is each case's `clamped` and `re_range`
+`volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
 (with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), `listing` and the listing's numbers under AVL's
@@ -451,7 +455,7 @@ shortened (`...`):
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`volar solve --json`, and so is each case's `clamped` and `re_range`
+`volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
 (with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), `Sref` and `Cref` (the `.avl` file's), `density`
@@ -477,7 +481,7 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
-`volar solve --json`, and so is each case's `clamped` and `re_range`
+`volar solve --json`, and so is each case's `clamped`, `re_range` and `re_range_at`
 (with `--polars`, T1174, T1484) and its `critical_mach_strips` and `near_critical_strips` (with
 `--karman-tsien` too, T1386), and its `cdw` (with `--wave-drag`, T1415).
 Each case holds `case` (from 1), the listing's header: `title` (the `.avl` title),
@@ -543,8 +547,8 @@ and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
 `velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
 (T1274): the strips whose polar lookups went past a table's edge at the
 trimmed point, the same list as `volar trim --polars --json` gives for that case,
-and `re_range` (T1485), the strips' Reynolds number range as `volar solve
---json` gives it. With
+`re_range` (T1485), the strips' Reynolds number range, and `re_range_at`
+(T2660), whose tables its ends read, as `volar solve --json` gives them. With
 `--karman-tsien` too (T1385) each case holds `critical_mach_strips` and
 `near_critical_strips`, as `volar solve --json` gives them, and with
 `--wave-drag` (T1418) `cdw`, as `volar trim --json` gives it. In JSON
@@ -566,7 +570,7 @@ angles and rates carry `_deg`, as in the CSV), and `series` each column's
 values by name, the CSV's numbers bit for bit. With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
 went past a table's edge at the trimmed state, as `volar modes --json`
-names them (T1274), and `re_range` as there (T1485). `karman_tsien` (true) and `wave_drag` (the kappa) are
+names them (T1274), and `re_range` (T1485) and `re_range_at` (T2660) as there. `karman_tsien` (true) and `wave_drag` (the kappa) are
 there only with those options; with `--karman-tsien`, `critical_mach_strips`
 and `near_critical_strips` name the trimmed state's strips as `volar solve
 --json` does (T1391); with `--wave-drag`, `cdw` is the wave drag's share of
@@ -590,8 +594,8 @@ mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
 swept with `--speed 1:200:5` shows some, T1394). With
 `--polars FILE`, `polars` names the side file, `clamped` the strips
-clamped at the trimmed state and `re_range` their Reynolds number range
-(T1485); `karman_tsien` and `wave_drag` are there
+clamped at the trimmed state, `re_range` their Reynolds number range
+(T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and
 `near_critical_strips` name the trimmed state's strips as `volar solve
 --json` does (T1393); with `--wave-drag`, `cdw` is the wave drag's share of
@@ -619,6 +623,7 @@ schema is `docs/schema/grid.schema.json`. For `test.avl` with
 | `polars` | string | Only with `--polars FILE` (T1113): the side file as given; the outputs then hold the section polars' drag and moments |
 | `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
 | `re_range` | array or null | Only with `--polars FILE` (T1486): the smallest and largest Reynolds number of the strips that have a section polar (null when none has one), the same at every row (the run case's velocity and density set it; no `--vary` quantity moves it), as `volar solve --json`'s case `re_range` |
+| `re_range_at` | object or null | Only with `--polars FILE` (T2660): whose tables the ends of `re_range` read, as `volar solve --json`'s; null when `re_range` is |
 
 Each row holds `alpha` and `beta` (radians), `wrot` (the rotation rate in
 geometry axes, per unit speed and length, as the CSV's `wx`, `wy`, `wz`),
@@ -658,7 +663,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 `test.avl` with its side file, `--alpha 0,4`, shortened (`...`):
 
 ```text
-{"alphas":[{"alpha":0.0,"strips":[{"cd":0.022747652315728565,"cl":0.5782872703019577,"cm":-0.022363854292215136,"mach":0.0,"re":2050269.5977858643,"strip":1,"table_cd":0.010203599455420365,"table_cm":-0.02464048582898194},...]},...],"case":1,"designs":{},"file":"polar.avl","polars":"polar.polars","re_range":[872386.4824748174,2050269.5977858643],"run":"polar.run","swept":false}
+{"alphas":[{"alpha":0.0,"strips":[{"cd":0.022747652315728565,"cl":0.5782872703019577,"cm":-0.022363854292215136,"mach":0.0,"re":2050269.5977858643,"strip":1,"table_cd":0.010203599455420365,"table_cm":-0.02464048582898194},...]},...],"case":1,"designs":{},"file":"polar.avl","polars":"polar.polars","re_range":[872386.4824748174,2050269.5977858643],"re_range_at":{"high":{"sections":[1,2],"strip":1,"surface":"Wing"},"low":{"sections":[1,2],"strip":30,"surface":"H-stab"}},"run":"polar.run","swept":false}
 ```
 
 | Key | Type | Meaning |
@@ -673,7 +678,8 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' cd |
 | `kappa` | number | Only with `--critical-mach` (T1377): the technology factor the strips' `mcr` use, 0.87 (conventional) or `--wave-drag`'s (T1362) |
 | `re_range` | array or null | The smallest and largest Reynolds number of the strips with a section polar, over every alpha (null when none has one); run the tables over it so no lookup clamps (T1453) |
-| `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips`, and with `--wave-drag` (T1428) `cdw`, the wave drag's share of CD at that alpha (through the sweep's own polar session, so a swept side file's too; `volar solve --json`'s case `cdw` at the same state for an unswept one) |
+| `re_range_at` | object or null | Whose tables the ends of `re_range` read (T1574): `low` and `high`, each the first strip printed with that Reynolds number (`strip`, from 1), its `surface` and the `sections` beside it that have a table (from 1), the ones to extend when a lookup clamps there; null when `re_range` is |
+| `alphas` | array | One object per `--alpha` value, in the order given: `alpha` (degrees) and `strips`, and with `--wave-drag` (T1428) `cdw`, the wave drag's share of CD at that alpha (through the sweep's own polar session, so a swept side file's too; `volar solve --json`'s case `cdw` at the same state for an unswept one), always a number, never null: the share is worked out only at the states the sweep solved, so a case that can't be solved stops the command before it (T1430), with the solve's message, exit code 1 and nothing on stdout (with several cases, the files of the cases before it stay) |
 
 Each strip holds `strip` (its number, from 1), `re` (the Reynolds number),
 `mach`, `cl`, `cd` and `cm` (the strip's coefficients with the polars),
@@ -704,6 +710,8 @@ shortened (`...`):
 | `polars` | string | Only with `--polars FILE`: the side file as given; the viscous loads then hold the polars' drag |
 | `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
 | `clamped` | array | Only with `--polars FILE`: the strips whose polar lookups went past a table's edge at the case's state, one object each (`strip`, and `cl`, `reynolds`, `mach` true for what was outside), as in the listings' JSON |
+| `re_range` | array or null | Only with `--polars FILE` (T2662): the smallest and largest Reynolds number of the strips that have a section polar, as `volar solve --json`'s; null when none has one |
+| `re_range_at` | object or null | Only with `--polars FILE` (T2662): whose tables the ends of `re_range` read, as `volar solve --json`'s; null when `re_range` is |
 | `critical_mach_strips` | array | Only with `--karman-tsien` (T1387): the strips (from 1) past their Korn critical Mach number at the case's state, as `volar solve --json` gives them |
 | `near_critical_strips` | array | Only with `--karman-tsien` (T1387): the strips within 0.05 below their Korn critical Mach number, as `volar solve --json` gives them |
 | `cdw` | number | Only with `--polars` and `--wave-drag` (T1417): Lock's wave drag's share of CD at the case's state, as `volar solve --json` gives it (T1412) |
@@ -716,6 +724,12 @@ and `strip_or_segment` (from 0), `vortex` (from 0 for a surface element,
 null for the other kinds), `point` and `force` (x, y, z in geometry
 axes; for a `couple`, its moment, as in the CSV). With several run cases and `--output DIR`, each case's object goes
 into `DIR/NAME_caseK.json`.
+
+With `--per-strip` (T2664) `loads` has one object per strip instead:
+`kind` (`strip`, or `body` for a body segment), `surface_or_body`,
+`strip_or_segment`, `point` (the strip's quarter-chord point, or the
+`--at` fraction of its chord), `force`,
+and `moment` about that point (zero for a body segment).
 
 ## `volar replay --json <file.avl> <keys> --check <log>` (T1537)
 
@@ -776,6 +790,31 @@ sweep the checks refuse (since T1921 also an `sp_level` column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
 
+## `volar sweep FILE --sensitivities PATH,... --json` (T2604)
+
+With `--sensitivities`, `volar sweep` prints how the outputs of the sweep
+file's base run case change with model paths (docs/sweep.md,
+"Sensitivities"); `--json` prints the table as one JSON object (schema
+`docs/schema/sweep-sensitivities.schema.json`). For the
+`tests/data/sweepfile` sweep and `Sref`:
+
+```json
+{"case":1,"columns":["Alpha","CL",...],"paths":[{"bounds":{"Alpha":...},"derivatives":{"Alpha":...},"error":null,"path":"Sref","relative_error":...,"step":...,"value":...}]}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `case` | integer | The base run case, from 1 |
+| `columns` | array | The outputs' names in the CSV's order; a case that trims ends them with its trimmed variables |
+| `paths` | array | One object per path, in the order given, or with `--sort` the strongest first |
+
+Each path has `path`, its `value` in the model and the `step` used, then
+`derivatives` and `bounds` (objects by output name), `relative_error` (the
+largest bound as a fraction of its output, which `--tol` limits) and
+`error`. A path whose sides can't be solved has its message in `error` and
+`null` in the other three, and the exit code is 1 with nothing on standard
+error.
+
 ## `volar sweep FILE --rerun-failed <file.csv> --json` (T1792)
 
 With `--rerun-failed CSV` the CSV goes to `--output` or the sweep file's
@@ -790,6 +829,28 @@ sweep with rows 2 and 5 failed:
 ```json
 {"dropped_trims":[],"rerun":{"after":0,"before":2},"summary":{"columns":[...],"failed":0,"failed_rows":[],"solved":6}}
 ```
+
+## `volar sweep --json --summary <file.csv> --best COLUMN` (T2601)
+
+With `--best COLUMN`, `volar sweep --summary` prints the row of the CSV
+where that output is least (with `--greatest`, greatest), and with `--per
+PARAMETER` one such row for each value of a parameter; `--json` prints them
+as one JSON object (schema `docs/schema/sweep-best.schema.json`). For the
+`tests/data/sweepfile` sweep and `--best CL --greatest`:
+
+```json
+{"column":"CL","greatest":true,"per":null,"rows":[{"outputs":{"CL":0.15104171188076249,...},"parameters":{...},"row":5}]}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `column` | string | The output compared |
+| `greatest` | boolean | Whether the greatest value was asked for |
+| `per` | string or null | The parameter of `--per` |
+| `rows` | array | The rows found: `row` (from 1), `parameters` and `outputs` by column name |
+
+Rows that failed and values that are NaN take no part, so a parameter value
+with no others has no row. The first of equal rows is taken.
 
 ## `volar sweep --json --summary <file.csv>` (T1309)
 

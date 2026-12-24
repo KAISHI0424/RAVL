@@ -60,7 +60,10 @@ fn with_design(dir: &Path, from: &str, tip: &str, to: &str) {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-loads-design-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-loads-design-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     with_design(

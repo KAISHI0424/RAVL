@@ -7,7 +7,77 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use volar_aero::exec::AxisOptions;
-use volar_aero::sweep::{SweepSummary, run_sweep_file_with, sweep_summary};
+use volar_aero::sweep::{
+    SweepSummary, best_rows, read_sweep_file_csv, run_sweep_file_with, sweep_summary,
+};
+use volar_cli::sensitivities::{Options, Refused, table, table_json};
+
+/// `volar sweep FILE --sensitivities PATH,...` (T1558): the base case's
+/// sensitivities (`volar_cli::sensitivities::table`), only the
+/// columns `wanted` when there are any (T2609), the `top` strongest rows by
+/// the column `sort` when it is given (T2613), as CSV to
+/// `output` (an existing file refused unless `force`) or stdout; with
+/// `json` (T2604) as one JSON object, and nothing on stderr for a file and
+/// paths that are not refused. Exit
+/// code 1 when the file or a path is refused, and when a path's sides
+/// can't be solved (its row says why).
+pub fn sensitivities(
+    path: &Path,
+    (paths, wanted): (&[String], &[String]),
+    (sort, top): (Option<&str>, Option<usize>),
+    tol: Option<f64>,
+    (output, force): (Option<&Path>, bool),
+    (quiet, json): (bool, bool),
+) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("volar sweep: {msg}");
+        ExitCode::FAILURE
+    };
+    if !quiet && !json {
+        model_warnings(path);
+    }
+    if let Some(o) = output
+        && !force
+        && std::fs::symlink_metadata(o).is_ok()
+    {
+        return fail(format!("{} exists; add --force to replace it", o.display()));
+    }
+    let wanted = Options {
+        tol,
+        columns: wanted.to_vec(),
+        sort: sort.map(str::to_string),
+        top,
+    };
+    let table = match table(path, paths, &wanted) {
+        Ok(t) => t,
+        Err(Refused::Sweep(e)) => return fail(e),
+        Err(Refused::Paths(e)) => return fail(format!("--sensitivities: {e}")),
+        Err(Refused::Sort(e)) => return fail(format!("--sort: {e}")),
+        Err(Refused::Columns(e)) => return fail(format!("--columns: {e}")),
+    };
+    let text = if json {
+        format!("{}\n", table_json(path, &table))
+    } else {
+        volar_aero::sweep::base_sensitivities_csv(&table.columns, &table.rows)
+    };
+    let written = match output {
+        Some(o) => std::fs::write(o, text).map_err(|e| format!("can't write {}: {e}", o.display())),
+        None => std::io::stdout()
+            .lock()
+            .write_all(text.as_bytes())
+            .map_err(|e| format!("can't write the output: {e}")),
+    };
+    if let Err(e) = written {
+        return fail(e);
+    }
+    if table.failed > 0 && json {
+        return ExitCode::FAILURE;
+    }
+    if table.failed > 0 {
+        return fail(format!("{} of {} paths failed", table.failed, table.total));
+    }
+    ExitCode::SUCCESS
+}
 
 /// Runs `path`. `fast` forces the solve path (`None`: the file's `fast`
 /// key); `progress` prints `volar sweep: N of M points` on stderr after
@@ -539,6 +609,49 @@ pub fn failed_rows(csv: &Path) -> ExitCode {
     for &r in &s.failed_rows {
         out.push_str(lines.get(r).copied().unwrap_or(""));
     }
+    if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
+        return fail(format!("can't write the output: {e}"));
+    }
+    ExitCode::SUCCESS
+}
+
+/// `volar sweep --summary CSV --best COLUMN` (T2601): the CSV's header line
+/// and the rows [`best_rows`] picks, each as in the file, or with `json`
+/// one object with each row's number, parameters and outputs. Exit code 1
+/// as for [`summary`] and for a name that is no column.
+pub fn best(
+    csv: &Path,
+    (column, greatest, per): (&str, bool, Option<&str>),
+    json: bool,
+) -> ExitCode {
+    let fail = |msg: String| {
+        eprintln!("volar sweep: {msg}");
+        ExitCode::FAILURE
+    };
+    let text = match std::fs::read(csv) {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(e) => return fail(format!("can't read {}: {e}", csv.display())),
+    };
+    let table = match read_sweep_file_csv(&text) {
+        Ok(t) => t,
+        Err(e) => return fail(format!("{}: {e}", csv.display())),
+    };
+    let found = match best_rows(&table, column, greatest, per) {
+        Ok(r) => r,
+        Err(e) => return fail(format!("{}: {e}", csv.display())),
+    };
+    let out = if json {
+        let v = volar_cli::sweep_best::best_json(&table, column, greatest, &found);
+        format!("{v}\n")
+    } else {
+        // Line k of the file (from 0) is row k (from 1; the header is 0).
+        let lines: Vec<&str> = text.split_inclusive('\n').collect();
+        let picked = found.rows.iter().map(|k| k + 1);
+        std::iter::once(0)
+            .chain(picked)
+            .map(|k| lines.get(k).copied().unwrap_or(""))
+            .collect()
+    };
     if let Err(e) = std::io::stdout().lock().write_all(out.as_bytes()) {
         return fail(format!("can't write the output: {e}"));
     }

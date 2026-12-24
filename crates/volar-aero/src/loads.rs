@@ -283,6 +283,109 @@ pub enum Load {
     Couple(CoupleLoad),
 }
 
+/// Every load of one strip as one force and one moment (T2664), for a
+/// beam model with a node per strip: from [`strip_loads`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StripLoad {
+    /// The surface (as `Mesh::surfaces` counts them, images included).
+    pub surface: usize,
+    /// The strip, over the whole mesh.
+    pub strip: usize,
+    /// The point `at` of the strip's chord behind its leading edge (`x`
+    /// aft, at the leading edge's y and z).
+    pub point: Vec3,
+    /// The strip's loads' forces summed, geometry axes.
+    pub force: Vec3,
+    /// Their moment about `point`, a couple's own moment included.
+    pub moment: Vec3,
+}
+
+/// The surface, viscous and couple loads of `loads` summed strip by strip:
+/// one [`StripLoad`] per strip of `mesh` (surface by surface, with a zero
+/// force for a strip without loads). Body loads belong to no strip and are
+/// left out. The moments are about the point `at` of each strip's chord:
+/// 0.25 for the quarter-chord point, or where a beam model's elastic axis
+/// lies (0 the leading edge, 1 the trailing edge).
+///
+/// # Panics
+/// If a load names a strip `mesh` lacks.
+#[must_use]
+pub fn strip_loads(mesh: &Mesh, loads: &[Load], at: f64) -> Vec<StripLoad> {
+    let zero = Vec3::new(0.0, 0.0, 0.0);
+    let mut sums = vec![(zero, zero); mesh.strips.len()];
+    let node = |j: usize| {
+        let s = &mesh.strips[j];
+        Vec3::new(s.le.x + at * s.chord, s.le.y, s.le.z)
+    };
+    let add = |a: &mut Vec3, b: Vec3| *a = Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z);
+    for l in loads {
+        let (j, p, f) = match l {
+            Load::Surface(l) => (l.strip, l.point, l.force),
+            Load::Viscous(l) => (l.strip, l.point, l.force),
+            Load::Couple(l) => {
+                add(&mut sums[l.strip].1, l.moment);
+                continue;
+            }
+            Load::Body(_) => continue,
+        };
+        let n = node(j);
+        let r = Vec3::new(p.x - n.x, p.y - n.y, p.z - n.z);
+        add(&mut sums[j].0, f);
+        add(
+            &mut sums[j].1,
+            Vec3::new(
+                r.y * f.z - r.z * f.y,
+                r.z * f.x - r.x * f.z,
+                r.x * f.y - r.y * f.x,
+            ),
+        );
+    }
+    let mut out = Vec::with_capacity(sums.len());
+    for surface in 0..mesh.surfaces.len() {
+        for strip in mesh.surface_strips(surface) {
+            let (force, moment) = sums[strip];
+            out.push(StripLoad {
+                surface,
+                strip,
+                point: node(strip),
+                force,
+                moment,
+            });
+        }
+    }
+    out
+}
+
+/// The header line of [`write_strip_csv`].
+pub const STRIP_CSV_HEADER: &str = "kind,surface_or_body,strip_or_segment,x,y,z,fx,fy,fz,mx,my,mz";
+
+/// `strips` as CSV (T2664): [`STRIP_CSV_HEADER`], one `strip` line per
+/// strip, then one `body` line per body load of `loads` (its force at its
+/// own point, so no moment); indices and numbers as [`write_csv`] writes
+/// them.
+#[must_use]
+pub fn write_strip_csv(strips: &[StripLoad], loads: &[Load]) -> String {
+    use std::fmt::Write;
+    let mut out = format!("{STRIP_CSV_HEADER}\n");
+    let mut row = |kind: &str, a: usize, b: usize, v: [Vec3; 3]| {
+        let _ = write!(out, "{kind},{a},{b}");
+        for v in v {
+            let _ = write!(out, ",{:?},{:?},{:?}", v.x, v.y, v.z);
+        }
+        out.push('\n');
+    };
+    for s in strips {
+        row("strip", s.surface, s.strip, [s.point, s.force, s.moment]);
+    }
+    for l in loads {
+        if let Load::Body(l) = l {
+            let none = Vec3::new(0.0, 0.0, 0.0);
+            row("body", l.body, l.segment, [l.point, l.force, none]);
+        }
+    }
+    out
+}
+
 /// The header line of [`write_csv`].
 pub const CSV_HEADER: &str = "kind,surface_or_body,strip_or_segment,vortex,x,y,z,fx,fy,fz";
 

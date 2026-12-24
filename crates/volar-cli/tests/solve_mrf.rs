@@ -37,7 +37,10 @@ fn text(b: &[u8]) -> String {
 
 /// A fresh, empty scratch folder for this test.
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-solve-mrf-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-solve-mrf-{}-{tag}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

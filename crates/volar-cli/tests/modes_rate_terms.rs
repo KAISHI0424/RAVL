@@ -106,7 +106,8 @@ fn assert_same(what: &str, ours: &[(f64, f64)], listing: &[(String, String)]) {
 #[test]
 fn plane_equals_modes_n_and_c_with_rt_on() {
     let dir = runs_dir();
-    let keys = std::env::temp_dir().join(format!("volar-modes-rt-{}.keys", std::process::id()));
+    let keys =
+        std::env::temp_dir().join(format!("volar-modes-rt-{}.keys", volar_testdata::test_id()));
     std::fs::write(&keys, "oper\no\nrt\n\n\nmode\nn\nc\n\nquit\n").unwrap();
     let replay = stdout(&dir, &["replay", "plane.avl", keys.to_str().unwrap()]);
     std::fs::remove_file(keys).unwrap();

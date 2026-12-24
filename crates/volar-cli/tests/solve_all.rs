@@ -94,7 +94,10 @@ fn without_a_run_file_the_default_case() {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-solve-all-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-solve-all-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     std::fs::copy(runs_dir().join("circle.avl"), d.join("circle.avl")).unwrap();

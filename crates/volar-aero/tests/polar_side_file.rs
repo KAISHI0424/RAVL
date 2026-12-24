@@ -22,7 +22,7 @@ fn avl() -> AvlFile {
 /// A folder of its own per test (tests run in parallel and rewrite the
 /// files).
 fn dir(test: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-side-{}-{test}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-side-{}-{test}", volar_testdata::test_id()));
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("root.csv"), ROOT).unwrap();
     std::fs::write(d.join("tip.csv"), TIP).unwrap();

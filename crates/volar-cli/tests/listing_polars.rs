@@ -32,7 +32,10 @@ fn text(b: &[u8]) -> String {
 /// A folder with test.avl and its airfoil, tests/data/polars' test.run,
 /// test.polars and CSVs.
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-listing-polars-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-listing-polars-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -62,9 +65,11 @@ tables' edges (lift coefficient on strips 1-10, 13-22, 25, 31; Reynolds number o
 13-14)\n";
 
 /// T1480: the note after the Reynolds number clamps (strips 1-2, 13-14):
-/// the range of the strips with a polar, as `volar polars` notes it.
+/// the range of the strips with a polar, as `volar polars` notes it, and
+/// whose tables its ends read (T2658).
 const RE_RANGE: &str = "note: run case 1 of test.avl: re_range: Re 872386.4824748174 to \
-Re 2050269.5977858643 over the strips with a polar\n";
+Re 2050269.5977858643 over the strips with a polar (lowest: strip 30, H-stab sections 1 and 2; \
+highest: strip 1, Wing sections 1 and 2)\n";
 
 #[test]
 fn listings_equal_the_polar_solve() {
@@ -196,6 +201,7 @@ fn dynamics_json_holds_the_reynolds_range() {
     );
     let solve: serde_json::Value = serde_json::from_str(&solve).unwrap();
     assert_eq!(solve["cases"][0]["re_range"], want);
+    assert!(solve["cases"][0]["re_range_at"]["low"].is_object());
     for args in [
         &["modes", "test.avl", "--json"][..],
         &[
@@ -223,7 +229,19 @@ fn dynamics_json_holds_the_reynolds_range() {
             }
             at(&json(&a))
         };
-        assert_eq!(run(Some("test.polars"))["re_range"], want, "{args:?}");
+        let got = run(Some("test.polars"));
+        assert_eq!(got["re_range"], want, "{args:?}");
+        // T2660: and whose tables its ends read, as solve's (T2659).
+        assert_eq!(
+            got["re_range_at"], solve["cases"][0]["re_range_at"],
+            "{args:?}"
+        );
+        assert_eq!(
+            run(Some("none.polars")).get("re_range_at"),
+            Some(&serde_json::Value::Null),
+            "{args:?}"
+        );
+        assert!(run(None).get("re_range_at").is_none(), "{args:?}");
         assert_eq!(
             run(Some("none.polars"))["re_range"],
             serde_json::Value::Null,
@@ -259,6 +277,19 @@ fn grid_json_holds_the_reynolds_range() {
     };
     let v = grid(Some("test.polars"));
     assert_eq!(v["re_range"], want);
+    // T2660: whose tables its ends read.
+    assert_eq!(
+        v["re_range_at"],
+        serde_json::json!({
+            "low": {"strip": 30, "surface": "H-stab", "sections": [1, 2]},
+            "high": {"strip": 1, "surface": "Wing", "sections": [1, 2]},
+        })
+    );
+    assert_eq!(
+        grid(Some("none.polars")).get("re_range_at"),
+        Some(&serde_json::Value::Null)
+    );
+    assert!(grid(None).get("re_range_at").is_none());
     assert_eq!(v["rows"].as_array().unwrap().len(), 4);
     assert_eq!(
         grid(Some("none.polars"))["re_range"],
@@ -284,7 +315,8 @@ fn check_solve_notes_the_reynolds_range() {
         [
             "test.avl: solved 1 run case, 0 failed, 0 warnings",
             "test.avl: run case 1: note: re_range: Re 872386.4824748174 to Re \
-             2050269.5977858643 over the strips with a polar",
+             2050269.5977858643 over the strips with a polar (lowest: strip 30, H-stab \
+             sections 1 and 2; highest: strip 1, Wing sections 1 and 2)",
         ]
     );
     assert_eq!(out.matches("re_range").count(), 1);

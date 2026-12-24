@@ -208,7 +208,7 @@ fn q_multiplies_every_force() {
 #[test]
 fn output_file_and_force() {
     let dir = runs_dir();
-    let out = std::env::temp_dir().join(format!("volar-loads-{}.csv", std::process::id()));
+    let out = std::env::temp_dir().join(format!("volar-loads-{}.csv", volar_testdata::test_id()));
     let _ = std::fs::remove_file(&out);
     let o = out.to_str().unwrap();
     let expected = stdout(&dir, &["loads", "test.avl"]);

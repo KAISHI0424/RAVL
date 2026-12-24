@@ -21,7 +21,10 @@ const TABLE: &str = "re,mach,alpha,cl,cd,cm\n\
 /// b737 copied into a fresh folder with section.csv, plain.polars (every
 /// section on it) and swept.polars (the same with the `swept` line).
 fn b737(test: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-polars-swept-{}-{test}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-polars-swept-{}-{test}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let src = volar_testdata::sample_path("b737.avl");
@@ -912,9 +915,9 @@ fn swept_listings_name_the_sweep() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
-/// T1481: `volar modes` (eigenvalues and `--table`) and `volar locus`
-/// with the swept file open with T1461's line (locus as a `#` comment,
-/// like its table's own head); with plain polars the outputs carry no
+/// T1481: `volar modes --table` and `volar locus` with the swept file open
+/// with T1461's line (locus as a `#` comment, like its table's own head),
+/// and `volar modes`' eigenvalues hold it in their second line (T2631); with plain polars the outputs carry no
 /// such line, and the rest is the same shape. `volar response` stays a
 /// bare CSV.
 #[test]
@@ -938,8 +941,21 @@ fn modes_and_locus_name_the_sweep() {
             out(&a)
         };
         let (swept, plain) = (run("swept.polars"), run("plain.polars"));
-        let body = swept.strip_prefix(header).expect("the header line first");
+        // T2631: the eigenvalue text keeps AVL's three header lines.
+        let body = if extra.is_empty() {
+            assert_eq!(
+                swept.lines().nth(1),
+                Some(&*format!("# {}", header.trim_end()))
+            );
+            swept.replacen(&format!("# {header}"), "# \n", 1)
+        } else {
+            swept
+                .strip_prefix(header)
+                .expect("the header line first")
+                .to_string()
+        };
         assert!(!plain.contains("Section polars"), "{extra:?}");
+        assert_eq!(swept.matches("Section polars").count(), 1, "{extra:?}");
         assert_eq!(body.lines().count(), plain.lines().count(), "{extra:?}");
         assert_ne!(body, plain, "{extra:?}");
     }
@@ -971,6 +987,48 @@ fn modes_and_locus_name_the_sweep() {
         "1",
     ]);
     assert!(!response.contains("Section polars"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// T1483: `volar modes --eig` with the swept file names it in the second
+/// header line, the one AVL leaves blank, so AVL's reader (EIGINP, which
+/// skips three lines) still finds the same eigenvalues; a line more would
+/// be a read error. The file is the text output, byte for byte, with
+/// swept (T2631) and with plain polars.
+#[test]
+fn the_eigenvalue_file_names_the_sweep() {
+    let d = b737("modes-eig-header");
+    let run = |side: &str| {
+        let o = volar(
+            &d,
+            &[
+                "modes", "b737.avl", "--polars", side, "--eig", "b737.eig", "--force",
+            ],
+        );
+        assert_eq!(o.status.code(), Some(0), "{side}");
+        let eig = std::fs::read_to_string(d.join("b737.eig")).unwrap();
+        (String::from_utf8(o.stdout).unwrap(), eig)
+    };
+    let line = "Section polars: swept.polars (simple sweep theory)\n";
+    let (text, eig) = run("swept.polars");
+    assert_eq!(eig, text);
+    assert_eq!(
+        eig.lines().nth(1).unwrap(),
+        format!("# {}", line.trim_end())
+    );
+    let body = &eig.replacen(&format!("# {line}"), "# \n", 1);
+    assert_ne!(&eig, body);
+    // AVL's reader: the same numbers as without the words.
+    let read = |t: &str| volar_dyn::eigen::read_eig_file(t).unwrap();
+    let data = read(&eig);
+    assert!(!data.read_error);
+    assert!(data.runs[0].len() >= 8, "{data:?}");
+    assert_eq!(data, read(body));
+    // A fourth header line would stop it before the first number.
+    let four = read(&format!("# {line}{body}"));
+    assert!(four.read_error && four.runs.iter().all(Vec::is_empty));
+    let (text, eig) = run("plain.polars");
+    assert_eq!(eig, text);
     std::fs::remove_dir_all(d).unwrap();
 }
 

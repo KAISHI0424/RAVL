@@ -1,0 +1,507 @@
+//! T1558: `volar sweep FILE --sensitivities PATH,...` prints the base run
+//! case's sensitivities with their error bounds as CSV: bit for bit
+//! `geomsens::estimated_sensitivities` when the case sets every variable
+//! (the sweepfile sample), `geomsens::trimmed_sensitivities` when it trims
+//! (plane); refusals with their exact messages.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use volar_aero::AxisOptions;
+use volar_aero::exec::{case_constraints, case_values};
+use volar_aero::geomsens::{estimated_sensitivities, trimmed_columns, trimmed_sensitivities};
+use volar_aero::sweep::{DERIVATIVES, OUTPUTS};
+use volar_testdata::{runs_dir, workspace_root};
+
+fn volar(dir: &Path, args: &[&str]) -> Output {
+    Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// A folder with the sweepfile sample, and plane with a trimmed sweep.
+fn folder(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("volar-sens-{tag}-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for f in ["sub.avl", "sub.run", "sub.dat", "sweep.toml"] {
+        let from = workspace_root().join("tests/data/sweepfile").join(f);
+        std::fs::copy(from, d.join(f)).unwrap();
+    }
+    for f in ["plane.avl", "plane.run", "plane.mass"] {
+        std::fs::copy(runs_dir().join(f), d.join(f)).unwrap();
+    }
+    std::fs::write(
+        d.join("plane.toml"),
+        "[sweep]\nmodel = \"plane.avl\"\ncase = 1\n\n[[parameter]]\npath = \"CL\"\nvalues = [0.1]\n",
+    )
+    .unwrap();
+    d
+}
+
+/// The CSV's header names, and its rows' cells.
+fn table(out: &Output) -> (Vec<String>, Vec<Vec<String>>) {
+    let text = String::from_utf8(out.stdout.clone()).unwrap();
+    assert!(text.ends_with('\n') && !text.contains('\r'));
+    let split = |l: &str| -> Vec<String> { l.split(',').map(str::to_string).collect() };
+    let mut lines = text.lines();
+    let header = split(lines.next().unwrap());
+    let rows: Vec<_> = lines.map(split).collect();
+    assert!(rows.iter().all(|r| r.len() == header.len()));
+    (header, rows)
+}
+
+/// The header for `columns`.
+fn header(columns: &[String]) -> Vec<String> {
+    let mut h: Vec<String> = ["path", "value", "step"].map(str::to_string).to_vec();
+    for c in columns {
+        h.extend([format!("d({c})"), format!("bound({c})")]);
+    }
+    h.push("error".to_string());
+    h
+}
+
+/// A row's cells against the library's numbers, bit for bit.
+fn check(row: &[String], path: &str, value: f64, step: f64, d: &[f64], bounds: &[f64]) {
+    assert_eq!(row[0], path);
+    let x: Vec<f64> = row[1..row.len() - 1]
+        .iter()
+        .map(|c| c.parse().unwrap())
+        .collect();
+    let mut want = vec![value, step];
+    want.extend(d.iter().zip(bounds).flat_map(|(d, b)| [*d, *b]));
+    assert_eq!(d.len(), bounds.len());
+    let bits = |v: &[f64]| -> Vec<u64> { v.iter().map(|x| x.to_bits()).collect() };
+    assert_eq!(bits(&x), bits(&want), "{path}");
+    assert_eq!(row.last().unwrap(), "", "{path}");
+}
+
+#[test]
+fn a_direct_case_gives_the_estimated_sensitivities() {
+    let d = folder("direct");
+    let case = volar_io::case::load(&d.join("sub.avl")).unwrap();
+    let n = case.avl.control_names().len();
+    let sweep =
+        volar_io::sweep::parse_sweep(&std::fs::read_to_string(d.join("sweep.toml")).unwrap())
+            .unwrap();
+    let base = case_values(&case.run, &case.avl.header, n, sweep.case.unwrap_or(1) - 1).unwrap();
+    let surface = case.avl.surfaces[0].name.trim().to_string();
+    let paths = ["Sref".to_string(), format!("{surface}.section2.chord")];
+    let columns: Vec<String> = OUTPUTS
+        .iter()
+        .chain(&DERIVATIVES)
+        .map(|c| (*c).to_string())
+        .collect();
+    for (tol, extra) in [(1e-6, None), (1e-2, Some("--tol=0.01"))] {
+        let list = paths.join(",");
+        let mut args = vec!["sweep", "sweep.toml", "--sensitivities", &list];
+        args.extend(extra);
+        let out = volar(&d, &args);
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+        let (head, rows) = table(&out);
+        assert_eq!(head, header(&columns));
+        let want = estimated_sensitivities(
+            &case.avl,
+            &d,
+            false,
+            &base,
+            &[],
+            &paths.clone().map(|p| (p, None)),
+            tol,
+            AxisOptions::default(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        for (row, e) in rows.iter().zip(&want) {
+            let s = &e.sensitivity;
+            let v = s.derivatives.as_ref().unwrap();
+            check(row, &s.path, s.value, s.step, v, &e.error);
+        }
+    }
+    // Given twice, and into a file, which is not replaced without --force.
+    let once = volar(&d, &["sweep", "sweep.toml", "--sensitivities", "Sref,Cref"]);
+    let twice = [
+        "sweep",
+        "sweep.toml",
+        "--sensitivities=Sref",
+        "--sensitivities=Cref",
+        "-o",
+        "s.csv",
+    ];
+    assert_eq!(volar(&d, &twice).status.code(), Some(0));
+    assert_eq!(std::fs::read(d.join("s.csv")).unwrap(), once.stdout);
+    let again = volar(&d, &twice);
+    assert_eq!(again.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&again.stderr),
+        "volar sweep: s.csv exists; add --force to replace it\n"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_trimmed_case_is_trimmed_again_on_each_side() {
+    let d = folder("trimmed");
+    let case = volar_io::case::load(&d.join("plane.avl")).unwrap();
+    let controls = case.avl.control_names();
+    let c = case_constraints(&case.run, &case.avl.header, controls.len(), 0).unwrap();
+    let out = volar(
+        &d,
+        &["sweep", "plane.toml", "--sensitivities", "STAB.angle", "-q"],
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    let (head, rows) = table(&out);
+    let columns = trimmed_columns(&c, &controls);
+    assert_eq!(head, header(&columns));
+    assert!(head.contains(&"d(trim(elevator))".to_string()));
+    let want = trimmed_sensitivities(
+        &case.avl,
+        &d,
+        false,
+        &c,
+        &[],
+        &[("STAB.angle".to_string(), None)],
+        Some(1e-6),
+        AxisOptions::default(),
+    )
+    .unwrap();
+    assert_eq!((rows.len(), want.len()), (1, 1));
+    let v = want[0].derivatives.as_ref().unwrap();
+    check(
+        &rows[0],
+        "STAB.angle",
+        want[0].value,
+        want[0].step,
+        v,
+        &want[0].error,
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T2607: the file's `sensitivity_steps` and `sensitivity_tol` count for the
+/// paths it lists, in any order; `--tol` wins over the file's tolerance.
+#[test]
+fn the_files_steps_and_tolerance_count() {
+    let d = folder("control");
+    let text = std::fs::read_to_string(d.join("sweep.toml")).unwrap();
+    let text = text.replace("\r\n", "\n");
+    assert_eq!(text.matches("[output]\n").count(), 1);
+    let steps = text.replace(
+        "[output]\n",
+        "[output]\nsensitivities = [\"Cref\", \"Sref\"]\nsensitivity_steps = [0.25, 0.5]\n",
+    );
+    let both = steps.replace("[output]\n", "[output]\nsensitivity_tol = 0.05\n");
+    std::fs::write(d.join("steps.toml"), &steps).unwrap();
+    std::fs::write(d.join("both.toml"), &both).unwrap();
+    let case = volar_io::case::load(&d.join("sub.avl")).unwrap();
+    let n = case.avl.control_names().len();
+    let sweep = volar_io::sweep::parse_sweep(&both).unwrap();
+    let base = case_values(&case.run, &case.avl.header, n, sweep.case.unwrap_or(1) - 1).unwrap();
+    // Bref is not in the file: the default step.
+    let paths = [
+        ("Sref".to_string(), Some(0.5)),
+        ("Bref".to_string(), None),
+        ("Cref".to_string(), Some(0.25)),
+    ];
+    let mut texts = Vec::new();
+    for (file, flag, tol) in [
+        ("steps.toml", None, 1e-6),
+        ("both.toml", None, 0.05),
+        ("both.toml", Some("--tol=0.001"), 1e-3),
+    ] {
+        let mut args = vec!["sweep", file, "--sensitivities=Sref,Bref,Cref"];
+        args.extend(flag);
+        let out = volar(&d, &args);
+        assert_eq!(out.status.code(), Some(0), "{file} {flag:?}");
+        let (_, rows) = table(&out);
+        let axes = AxisOptions::default();
+        let want =
+            estimated_sensitivities(&case.avl, &d, false, &base, &[], &paths, tol, axes, false)
+                .unwrap();
+        assert_eq!(rows.len(), 3);
+        for (row, e) in rows.iter().zip(&want) {
+            let s = &e.sensitivity;
+            let v = s.derivatives.as_ref().unwrap();
+            check(row, &s.path, s.value, s.step, v, &e.error);
+        }
+        texts.push(out.stdout);
+    }
+    assert!(texts[0] != texts[1] && texts[1] != texts[2] && texts[0] != texts[2]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T2609: `all` is every path of the model, each row as when asked for by
+/// name; `--columns` keeps those columns' cells, in its order.
+#[test]
+fn every_path_and_chosen_columns() {
+    let d = folder("all");
+    let avl = volar_io::case::load(&d.join("sub.avl")).unwrap().avl;
+    let paths = volar_io::avl::model_paths(&avl);
+    assert!(paths.len() > 20);
+    let all = volar(
+        &d,
+        &["sweep", "sweep.toml", "--sensitivities=all", "--tol=1e-3"],
+    );
+    let (head, rows) = table(&all);
+    let names: Vec<&String> = rows.iter().map(|r| &r[0]).collect();
+    assert_eq!(names, paths.iter().collect::<Vec<_>>());
+    // T2642: `shape` is those of them that change the airplane's shape.
+    let shape = volar(
+        &d,
+        &["sweep", "sweep.toml", "--sensitivities=shape", "--tol=1e-3"],
+    );
+    let (h, few) = table(&shape);
+    assert_eq!(h, head);
+    let want = volar_io::avl::shape_paths(&avl);
+    assert!(want.len() > 10 && want.len() + 9 < paths.len());
+    let want: Vec<&Vec<String>> = rows.iter().filter(|r| want.contains(&r[0])).collect();
+    assert_eq!(few.iter().collect::<Vec<_>>(), want);
+    // Every third path by name.
+    let some: Vec<&str> = paths.iter().step_by(3).map(String::as_str).collect();
+    let list = format!("--sensitivities={}", some.join(","));
+    let (_, by_name) = table(&volar(&d, &["sweep", "sweep.toml", &list, "--tol=1e-3"]));
+    assert_eq!(by_name.len(), some.len());
+    for (r, k) in by_name.iter().zip((0..rows.len()).step_by(3)) {
+        assert_eq!(*r, rows[k]);
+    }
+    let picked = volar(
+        &d,
+        &[
+            "sweep",
+            "sweep.toml",
+            &list,
+            "--tol=1e-3",
+            "--columns",
+            "Cma,CL",
+        ],
+    );
+    let (h, few) = table(&picked);
+    assert_eq!(
+        h,
+        [
+            "path",
+            "value",
+            "step",
+            "d(Cma)",
+            "bound(Cma)",
+            "d(CL)",
+            "bound(CL)",
+            "error"
+        ]
+    );
+    let at: Vec<usize> = h
+        .iter()
+        .map(|c| head.iter().position(|x| x == c).unwrap())
+        .collect();
+    for (r, full) in few.iter().zip(&by_name) {
+        let want: Vec<&String> = at.iter().map(|&k| &full[k]).collect();
+        assert_eq!(r.iter().collect::<Vec<_>>(), want);
+    }
+    // The JSON keeps them too.
+    let json = volar(
+        &d,
+        &[
+            "sweep",
+            "sweep.toml",
+            "--sensitivities=Sref",
+            "--columns=CL",
+            "--json",
+        ],
+    );
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(v["columns"], serde_json::json!(["CL"]));
+    assert_eq!(v["paths"][0]["bounds"].as_object().unwrap().len(), 1);
+    let known: Vec<&str> = head[3..head.len() - 1]
+        .iter()
+        .step_by(2)
+        .map(|c| &c[2..c.len() - 1])
+        .collect();
+    for (args, code, want) in [
+        (
+            &["--sensitivities=Sref", "--columns=CL,Lift"][..],
+            1,
+            format!(
+                "volar sweep: --columns: `Lift` is not a column ({})\n",
+                known.join(", ")
+            ),
+        ),
+        (
+            &["--sensitivities=Sref", "--columns=CL,CL"],
+            1,
+            "volar sweep: --columns: column `CL` is given twice\n".to_string(),
+        ),
+        // `all` and `shape` stand alone.
+        (
+            &["--sensitivities=shape,Sref"],
+            1,
+            format!(
+                "volar sweep: --sensitivities: {}\n",
+                volar_io::avl::model_value(&avl, "shape").unwrap_err()
+            ),
+        ),
+        (
+            &["--sensitivities=Sref,all"],
+            1,
+            format!(
+                "volar sweep: --sensitivities: {}\n",
+                volar_io::avl::model_value(&avl, "all").unwrap_err()
+            ),
+        ),
+    ] {
+        let out = volar(&d, &[&["sweep", "sweep.toml"], args].concat());
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert!(out.stdout.is_empty());
+        assert_eq!(String::from_utf8_lossy(&out.stderr), want);
+    }
+    let out = volar(&d, &["sweep", "sweep.toml", "--columns=CL"]);
+    assert_eq!(out.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T2613: `--sort` orders the unsorted table's rows by the size of
+/// derivative times value, `--top` keeps the first of them, and the column
+/// sorted by need not be printed.
+#[test]
+fn the_strongest_paths_first() {
+    let d = folder("sort");
+    let base = ["sweep", "sweep.toml", "--sensitivities=all", "--tol=1e-3"];
+    let run = |args: &[&str]| volar(&d, &[&base, args].concat());
+    let (head, plain) = table(&run(&[]));
+    for column in ["CL", "Cma", "Cn"] {
+        let at = head
+            .iter()
+            .position(|h| *h == format!("d({column})"))
+            .unwrap();
+        let size = |r: &[String]| {
+            let x = |k: usize| r[k].parse::<f64>().unwrap();
+            (x(at) * x(1)).abs()
+        };
+        let mut want = plain.clone();
+        want.sort_by(|a, b| size(b).partial_cmp(&size(a)).unwrap());
+        assert_ne!(want, plain, "{column}");
+        let (h, sorted) = table(&run(&["--sort", column]));
+        assert_eq!(h, head);
+        assert_eq!(sorted, want, "{column}");
+        let (_, few) = table(&run(&["--sort", column, "--top=3"]));
+        assert_eq!(few, want[..3], "{column}");
+        // The rows of another column's table, in the same order.
+        let (h, cd) = table(&run(&["--sort", column, "--top=4", "--columns=CD"]));
+        assert_eq!(h, ["path", "value", "step", "d(CD)", "bound(CD)", "error"]);
+        let k = head.iter().position(|h| h == "d(CD)").unwrap();
+        for (r, w) in cd.iter().zip(&want) {
+            assert_eq!((&r[0], &r[3], &r[4]), (&w[0], &w[k], &w[k + 1]));
+        }
+        assert_eq!(cd.len(), 4);
+        let json = run(&["--sort", column, "--top=3", "--json"]);
+        let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+        let names: Vec<&str> = v["paths"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, want[..3].iter().map(|r| &r[0]).collect::<Vec<_>>());
+    }
+    // An unknown column, refused before any solve; `--top` needs `--sort`.
+    let known: Vec<&str> = OUTPUTS.iter().chain(&DERIVATIVES).copied().collect();
+    let out = run(&["--sort=Lift"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "volar sweep: --sort: `Lift` is not a column ({})\n",
+            known.join(", ")
+        )
+    );
+    for (args, says) in [
+        (&["--top=3"][..], "--sort <NAME>"),
+        (
+            &["--sort=CL", "--top=0"],
+            "invalid value '0' for '--top <N>'",
+        ),
+        (
+            &["--sort=CL", "--top=x"],
+            "invalid value 'x' for '--top <N>'",
+        ),
+    ] {
+        let out = run(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.contains(says), "{err}");
+    }
+    let out = volar(&d, &["sweep", "sweep.toml", "--sort=CL"]);
+    assert_eq!(out.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn refusals_and_failed_paths() {
+    let d = folder("refused");
+    let fails = |args: &[&str], code: i32| {
+        let out = volar(&d, args);
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        (out.stdout, String::from_utf8(out.stderr).unwrap())
+    };
+    let (out, err) = fails(&["sweep", "sweep.toml", "--sensitivities", "Sref,Lift"], 1);
+    assert!(out.is_empty());
+    let lift = volar_io::case::load(&d.join("sub.avl")).unwrap().avl;
+    let why = volar_io::avl::model_value(&lift, "Lift").unwrap_err();
+    assert_eq!(err, format!("volar sweep: --sensitivities: {why}\n"));
+    // T2605: the refusal names the key meant.
+    let wing_y = format!("{}.section2.y", lift.surfaces[0].name.trim());
+    let (_, err) = fails(&["sweep", "sweep.toml", "--sensitivities", &wing_y], 1);
+    assert!(err.ends_with("; did you mean `yle`?\n"), "{err}");
+    for tol in ["0", "-1", "nan", "x"] {
+        let t = format!("--tol={tol}");
+        let (_, err) = fails(&["sweep", "sweep.toml", "--sensitivities=Sref", &t], 2);
+        assert!(
+            err.starts_with(&format!(
+                "error: invalid value '{tol}' for '--tol <TOL>': must be a finite number above zero"
+            )),
+            "{err}"
+        );
+    }
+    let (_, err) = fails(&["sweep", "sweep.toml", "--tol=0.1"], 2);
+    assert!(err.contains("--sensitivities <PATH,...>"), "{err}");
+    let (_, err) = fails(
+        &["sweep", "sweep.toml", "--sensitivities=Sref", "--dry-run"],
+        2,
+    );
+    assert!(err.contains("cannot be used with"), "{err}");
+    // A base case past Mach 1 solves no side: the row says so.
+    let run = std::fs::read_to_string(d.join("sub.run")).unwrap();
+    let mach = run
+        .lines()
+        .find(|l| l.trim_start().starts_with("Mach"))
+        .unwrap()
+        .to_string();
+    std::fs::write(
+        d.join("sub.run"),
+        run.replacen(&mach, " Mach      =   1.2", 1),
+    )
+    .unwrap();
+    let (out, err) = fails(&["sweep", "sweep.toml", "--sensitivities=Sref", "-q"], 1);
+    assert_eq!(err, "volar sweep: 1 of 1 paths failed\n");
+    let text = String::from_utf8(out).unwrap();
+    let row = text.lines().nth(1).unwrap();
+    assert!(row.starts_with("Sref,"), "{row}");
+    assert!(row.contains(&format!(",{}", ",".repeat(2 * 16))), "{row}");
+    assert!(row.contains("Mach"), "{row}");
+    // T2613: `--top` leaves rows out, not the count of what failed.
+    let two = "--sensitivities=Sref,Cref";
+    let (out, err) = fails(
+        &["sweep", "sweep.toml", two, "--sort=CL", "--top=1", "-q"],
+        1,
+    );
+    assert_eq!(err, "volar sweep: 2 of 2 paths failed\n");
+    assert_eq!(String::from_utf8(out).unwrap().lines().count(), 2);
+    let _ = std::fs::remove_dir_all(&d);
+}

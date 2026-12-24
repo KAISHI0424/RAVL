@@ -2099,6 +2099,7 @@ version = "0.0.1"
 dependencies = [
  "proptest",
  "volar-aero",
+ "volar-dyn",
  "volar-geom",
  "volar-io",
  "volar-testdata",
@@ -2112,6 +2113,7 @@ dependencies = [
  "clap_complete",
  "clap_mangen",
  "volar-cli",
+ "volar-testdata",
 ]
 
 [[package]]

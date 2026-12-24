@@ -37,7 +37,7 @@ fn recipes(page: &str) -> Vec<(String, String)> {
 }
 
 fn sample_copy() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-cli-recipes-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-cli-recipes-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {
@@ -47,6 +47,62 @@ fn sample_copy() -> PathBuf {
         }
     }
     d
+}
+
+/// T2667: the beam recipes' files. One `strip` row per strip, the body rows
+/// after them with no moment, the nodes at 40 % of the chord, and the
+/// section moments in the strips' only with `--couples`.
+fn beam_loads(dir: &Path) {
+    let rows = |file: &str| -> Vec<(String, Vec<f64>)> {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        assert_eq!(
+            text.lines().next(),
+            Some(volar_aero::loads::STRIP_CSV_HEADER)
+        );
+        text.lines()
+            .skip(1)
+            .map(|l| {
+                let (kind, rest) = l.split_once(',').unwrap();
+                let rest = rest.split(',').map(|x| x.parse().unwrap()).collect();
+                (kind.to_string(), rest)
+            })
+            .collect()
+    };
+    let (one, three) = (rows("beam/bd_case1.csv"), rows("beam/bd_case3.csv"));
+    assert_ne!(one, three);
+    for r in [&one, &three] {
+        let n = r.iter().filter(|r| r.0 == "strip").count();
+        assert_eq!(n, 83);
+        assert!(r.len() > n);
+        assert!(r[..n].iter().all(|r| r.0 == "strip"));
+        assert!(r[n..].iter().all(|r| r.0 == "body" && r.1[8..] == [0.0; 3]));
+    }
+    // The recipe's own command without `--at` and without `--couples`.
+    let again = |more: &str| {
+        let line = format!(
+            "volar loads test-polars.avl --polars wing-stab.polars --q 551.25 --per-strip {more} -o beam-again.csv --force"
+        );
+        let out = run(dir, &line);
+        assert_eq!(out.status.code(), Some(0), "{line}");
+        rows("beam-again.csv")
+    };
+    let beam = rows("test-beam.csv");
+    assert_eq!(beam.len(), 41);
+    let quarter = again("--couples");
+    let plain = again("--at 0.4");
+    let edge = again("--couples --at 0");
+    let mut couples = 0;
+    for (((b, q), p), e) in beam.iter().zip(&quarter).zip(&plain).zip(&edge) {
+        // 0.4 of the chord from the 0 and 0.25 points.
+        let chord = 4.0 * (q.1[2] - e.1[2]);
+        assert!(chord > 0.0);
+        assert!((b.1[2] - (e.1[2] + 0.4 * chord)).abs() <= 1e-12 * chord.max(1.0));
+        assert_eq!(b.1[..8], p.1[..8]);
+        assert_eq!(b.1[5..8], q.1[5..8]);
+        couples += usize::from(b.1[9] != p.1[9]);
+    }
+    // The wing's and stabilizer's strips have a section moment.
+    assert!((20..41).contains(&couples), "{couples}");
 }
 
 fn run(dir: &Path, line: &str) -> std::process::Output {
@@ -67,7 +123,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 95);
+    assert_eq!(list.len(), 103);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -145,6 +201,26 @@ fn every_recipe_runs() {
             .unwrap();
     assert!(page.contains(&format!("```toml\n{sweep}```\n")));
     std::fs::write(dir.join("trimmed-polar.toml"), sweep).unwrap();
+    // T2600: the flap settings' polars.
+    let sweep =
+        std::fs::read_to_string(workspace_root().join("tests/data/recipes/flap-polars.toml"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    assert!(page.contains(&format!("```toml\n{sweep}```\n")));
+    std::fs::write(dir.join("flap-polars.toml"), sweep).unwrap();
+    // T2603: the dimensions that cut the trimmed drag.
+    let sweep =
+        std::fs::read_to_string(workspace_root().join("tests/data/recipes/drag-dimensions.toml"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    assert!(page.contains(&format!("```toml\n{sweep}```\n")));
+    std::fs::write(dir.join("drag-dimensions.toml"), sweep).unwrap();
+    // T2619: the strongest dimension's sweep.
+    let sweep = std::fs::read_to_string(workspace_root().join("tests/data/recipes/wing-span.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(page.contains(&format!("```toml\n{sweep}```\n")));
+    std::fs::write(dir.join("wing-span.toml"), sweep).unwrap();
     // The side files and keystrokes shown on the page are the ones used.
     // (Not test.polars: a side file beside test.avl would join its
     // `volar check` report, T1132.)
@@ -198,7 +274,7 @@ fn every_recipe_runs() {
             shown += 1;
         }
     }
-    assert_eq!(shown, 5);
+    assert_eq!(shown, 6);
     assert_eq!(quiet, 4);
     assert_eq!(checked, 1);
     // T2591: every point of the trimmed polar flies at its CL, with the
@@ -232,6 +308,10 @@ fn every_recipe_runs() {
     // Alpha rises and the elevator goes trailing edge up with lift, steadily.
     assert!(column(5).windows(2).all(|w| w[1] > w[0]));
     assert!(column(7).windows(2).all(|w| w[1] < w[0]));
+    flap_polars(&page, &dir);
+    drag_dimensions(&page, &dir);
+    strongest_dimension(&page, &dir);
+    beam_loads(&dir);
     // T1215: the twist changes the strips' polars of the same sweep.
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     let (plain, twisted) = (
@@ -289,6 +369,7 @@ fn every_recipe_runs() {
         "test-flap.csv",
         "test-polars.json",
         "vanilla-loads.json",
+        "test-beam.csv",
     ] {
         assert!(dir.join(file).is_file(), "{file}");
     }
@@ -458,7 +539,10 @@ fn every_polars_subcommand_has_a_recipe() {
 /// printed digits.
 #[test]
 fn json_plot_recipe_numbers() {
-    let dir = std::env::temp_dir().join(format!("volar-cli-recipes-json-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-cli-recipes-json-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test-polars.avl")).unwrap();
@@ -549,4 +633,177 @@ fn plot_script_usage_matches_the_recipe() {
         .collect();
     assert_eq!(usage, block);
     assert!(block.iter().any(|l| l.contains(" --save ")));
+}
+
+/// T2600: the flap polars' table on the page is the CSV's (for each CL the
+/// flap setting with the least CD, that CD and the one at no flap), and
+/// three points equal `volar trim --json` bit for bit.
+fn flap_polars(page: &str, dir: &Path) {
+    let csv = std::fs::read_to_string(dir.join("flap-polars.csv")).unwrap();
+    let t = volar_aero::sweep::read_sweep_file_csv(&csv).unwrap();
+    assert_eq!(t.parameters, ["flap", "target(CL)"]);
+    assert_eq!(t.outputs[..4], ["CL", "CD", "CDff", "e"]);
+    assert_eq!(t.rows.len(), 20);
+    let cd = |r: &volar_aero::sweep::SweepFileRow| r.result.as_ref().unwrap()[1];
+    let line = "volar sweep --summary flap-polars.csv --best CD --per CL";
+    assert!(page.contains(&format!("$ {line}\n")));
+    let out = run(dir, line);
+    let found = volar_aero::sweep::read_sweep_file_csv(&String::from_utf8(out.stdout).unwrap())
+        .unwrap()
+        .rows;
+    assert_eq!(found.len(), 5);
+    for cl in [0.2, 0.4, 0.6, 0.8, 1.0] {
+        let rows: Vec<_> = t.rows.iter().filter(|r| r.values[1] == cl).collect();
+        assert_eq!(rows.len(), 4);
+        let best = rows.iter().min_by(|a, b| cd(a).total_cmp(&cd(b))).unwrap();
+        let none = rows.iter().find(|r| r.values[0] == 0.0).unwrap();
+        let line = format!(
+            "| {cl} | {} | {:.6} | {:.6} |\n",
+            best.values[0],
+            cd(best),
+            cd(none)
+        );
+        assert!(page.contains(&line), "{line}");
+        // T2601: `--best` finds the same row.
+        assert!(found.contains(best), "{cl}");
+        // The rest of CD is the run case's CDo, the same at every point.
+        for r in rows {
+            let v = r.result.as_ref().unwrap();
+            assert!((v[1] - v[2] - 0.015).abs() < 1.5e-3, "{v:?}");
+        }
+    }
+    for k in [0, 11, 19] {
+        let (flap, cl) = (t.rows[k].values[0], t.rows[k].values[1]);
+        let out = run(
+            dir,
+            &format!("volar trim supra.avl --case 2 --cl {cl} --control=flap={flap} --json"),
+        );
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let totals = &v["cases"][0]["totals"];
+        let got = t.rows[k].result.as_ref().unwrap();
+        for (name, x) in [("CL", got[0]), ("CD", got[1])] {
+            let want = totals[name].as_f64().unwrap_or_else(|| panic!("{totals}"));
+            assert_eq!(x.to_bits(), want.to_bits(), "row {k} {name}: {x} {want}");
+        }
+    }
+}
+
+/// T2603: the page's table of drag sensitivities is the CSV's, so are the
+/// numbers in the text below it, and the tail arm's derivative at CL = 1 is
+/// the difference of two `volar trim` runs on edited files.
+fn drag_dimensions(page: &str, dir: &Path) {
+    let csv = std::fs::read_to_string(dir.join("drag-dimensions.csv")).unwrap();
+    let t = volar_aero::sweep::read_sweep_file_csv(&csv).unwrap();
+    assert_eq!(t.parameters, ["target(CL)"]);
+    let cell = |k: usize, name: &str| {
+        let at = t.outputs.iter().position(|o| o == name).unwrap();
+        t.rows[k].result.as_ref().unwrap()[at]
+    };
+    let cl = [0.4, 0.7, 1.0];
+    assert_eq!(t.rows.len(), cl.len());
+    for (k, cl) in cl.into_iter().enumerate() {
+        assert_eq!(t.rows[k].values, [cl]);
+        let d = |path: &str| 1e6 * cell(k, &format!("d(CD)/d({path})"));
+        let (chord, arm, angle) = (
+            d("Outer Wing.section5.chord"),
+            d("Stab.translate_x"),
+            d("Stab.angle"),
+        );
+        let line = format!("| {cl} | {chord:.3} | {arm:.3} | {angle:.3} |\n");
+        assert!(page.contains(&line), "{line}");
+        // The elevator gives back what the tail angle adds, and the lift
+        // stays the target.
+        let elevator = cell(k, "d(trim(elevator))/d(Stab.angle)");
+        assert!((elevator + 1.01).abs() < 0.005, "{elevator}");
+        assert!(cell(k, "d(CL)/d(Stab.translate_x)").abs() < 1e-9);
+    }
+    let arm = 1e6 * cell(2, "d(CD)/d(Stab.translate_x)");
+    let chord = 1e6 * cell(2, "d(CD)/d(Outer Wing.section5.chord)");
+    assert_eq!(
+        (format!("{:.0}", -10.0 * arm), format!("{:.0}", -chord)),
+        ("29".into(), "11".into())
+    );
+
+    let text = std::fs::read_to_string(dir.join("supra.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for ext in ["run", "mass"] {
+        std::fs::copy(
+            dir.join(format!("supra.{ext}")),
+            dir.join(format!("supra-edit.{ext}")),
+        )
+        .unwrap();
+    }
+    let trimmed_cd = |old: &str, new: &str| {
+        assert_eq!(text.matches(old).count(), 1, "{old}");
+        std::fs::write(dir.join("supra-edit.avl"), text.replace(old, new)).unwrap();
+        let out = run(dir, "volar trim supra-edit.avl --case 2 --cl 1 --json");
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        v["cases"][0]["totals"]["CD"].as_f64().unwrap()
+    };
+    let tail = "\n37.5 0.0  2.1";
+    let cd = |x: f64| trimmed_cd(tail, &format!("\n{x} 0.0  2.1"));
+    // The page's two large changes.
+    let base = cd(37.5);
+    assert_eq!(base.to_bits(), cell(2, "CD").to_bits());
+    let tip = trimmed_cd("35.50        2.3 ", "35.50        3.3 ");
+    let saved = |cd: f64| format!("{:.0}", 1e6 * (base - cd));
+    assert_eq!((saved(cd(47.5)), saved(tip)), ("18".into(), "13".into()));
+    // The same step as the sweep's, 1e-4 of the value.
+    let (up, down) = (37.5 + 37.5e-4, 37.5 - 37.5e-4);
+    let want = cd(up) - cd(down);
+    let got = cell(2, "d(CD)/d(Stab.translate_x)") * (up - down);
+    assert!(want.abs() > 1e-8, "{want}");
+    assert!((got - want).abs() < 1e-14, "{got} {want}");
+}
+
+/// T2619: the ranking's rows and the span sweep's changes are the page's,
+/// and the sweep's two rows beside the file's own span give the ranking's
+/// slope back within the curvature a 1 % step leaves.
+fn strongest_dimension(page: &str, dir: &Path) {
+    let csv = std::fs::read_to_string(dir.join("strongest.csv")).unwrap();
+    let mut lines = csv.lines();
+    assert_eq!(lines.next(), Some("path,value,step,d(CD),bound(CD),error"));
+    let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
+    assert_eq!(rows.len(), 5);
+    let number = |s: &str| s.parse::<f64>().unwrap();
+    let percents: Vec<f64> = rows
+        .iter()
+        .map(|r| 1e4 * number(r[3]) * number(r[1]))
+        .collect();
+    let table: String = rows
+        .iter()
+        .zip(&percents)
+        .map(|(r, p)| format!("| `{}` | {} | {p:.1} |\n", r[0], r[1]))
+        .collect();
+    assert!(page.contains(&table), "{table}");
+    assert!(
+        percents.windows(2).all(|p| p[0].abs() > p[1].abs()),
+        "{percents:?}"
+    );
+
+    let csv = std::fs::read_to_string(dir.join("wing-span.csv")).unwrap();
+    let t = volar_aero::sweep::read_sweep_file_csv(&csv).unwrap();
+    let at = t.outputs.iter().position(|o| o == "CD").unwrap();
+    let cd: Vec<f64> = t
+        .rows
+        .iter()
+        .map(|r| r.result.as_ref().unwrap()[at])
+        .collect();
+    let slope = number(rows[0][3]);
+    // "-0.0" reads as "0.0" on the page.
+    let millionths = |x: f64| format!("{:.1}", 1e6 * x + 0.0);
+    let mut table = String::new();
+    for (r, cd_at) in t.rows.iter().zip(&cd) {
+        let scale = r.values[0];
+        let (change, promise) = (millionths(cd_at - cd[1]), millionths(slope * (scale - 1.0)));
+        table += &format!("| {scale} | {cd_at:.6} | {change} | {promise} |\n");
+    }
+    assert!(page.contains(&table), "{table}");
+    let one = (cd[2] - cd[1]) / (0.01 * slope);
+    let ten = (cd[4] - cd[1]) / (0.1 * slope);
+    assert!((one - 1.0).abs() < 0.02, "{one}");
+    assert_eq!(format!("{:.0}", 100.0 * ten), "87");
+    let central = (cd[2] - cd[0]) / 0.02;
+    assert!((central / slope - 1.0).abs() < 3e-4, "{central} {slope}");
 }

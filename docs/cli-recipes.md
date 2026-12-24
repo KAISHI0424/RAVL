@@ -192,6 +192,18 @@ parser:
 $ volar loads vanilla.avl --case 5 --json -o vanilla-loads.json
 ```
 
+A beam model has one node per strip, so `--per-strip` sums the loads there:
+each `strip` row's `fx,fy,fz` and `mx,my,mz` go to the node at its `x,y,z`.
+`--at` puts the nodes on the beam's elastic axis, here 40 % of the chord
+behind the leading edge (0.25 without it). The `body` rows after the strips
+are forces on the fuselage at their own points, for its nodes or none:
+
+```console
+$ volar loads bd.avl --case 1,3 --q 6000 --per-strip --at 0.4 -o beam
+beam/bd_case1.csv
+beam/bd_case3.csv
+```
+
 ## Where the time goes
 
 `--timing` prints how long each stage of each run case took on stderr
@@ -435,6 +447,174 @@ $ volar sweep trimmed-polar.toml -o trimmed-polar.csv
 $ volar sweep --summary trimmed-polar.csv
 ```
 
+A second parameter gives one polar for each of its values. This sweep
+trims the Supra sailplane at every flap setting and every CL (20 points,
+the first parameter changing slowest):
+
+```toml
+# Trimmed drag polars of the Supra sailplane at four flap settings: run case
+# 2 trims alpha to CL and the controls to zero moments, at each CL below.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "flap"
+values = [-3, 0, 3, 6]
+
+[[parameter]]
+path = "CL"
+values = [0.2, 0.4, 0.6, 0.8, 1]
+
+[output]
+columns = ["CL", "CD", "CDff", "e"]
+```
+
+```console
+$ volar sweep flap-polars.toml -o flap-polars.csv
+```
+
+For each CL, the row with the least `CD` shows which setting to fly:
+
+```console
+$ volar sweep --summary flap-polars.csv --best CD --per CL
+```
+
+The flap goes down as the lift goes up:
+
+| CL | Best flap (degrees) | CD there | CD with the flap at 0 |
+|----|---------------------|----------|-----------------------|
+| 0.2 | -3 | 0.015733 | 0.015764 |
+| 0.4 | 0 | 0.017920 | 0.017920 |
+| 0.6 | 0 | 0.021572 | 0.021572 |
+| 0.8 | 3 | 0.026699 | 0.026724 |
+| 1 | 6 | 0.033307 | 0.033372 |
+
+These differences are induced drag only: supra.run's `CDo` is the same at
+every point, so the sections' own drag, which a flap also changes, is not
+in them. The next section shows how to add it to a solve.
+
+## Which dimensions cut the trimmed drag
+
+`sensitivities` in a sweep file asks how each output changes with a
+dimension of the model. When the run case trims, as here, the airplane is
+balanced again after each small change, so the numbers are those of an
+airplane that still flies level at the same `CL`. This sweep asks about
+the Supra's wing tip chord, how far aft the tail sits, and the tail's
+angle:
+
+```toml
+# Which dimensions of the Supra sailplane cut its trimmed drag: run case 2
+# trims alpha to CL and the controls to zero moments, at each CL below and
+# again for a small change of each dimension.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "CL"
+values = [0.4, 0.7, 1]
+
+[output]
+columns = ["CL", "CD"]
+sensitivities = ["Outer Wing.section5.chord", "Stab.translate_x", "Stab.angle"]
+```
+
+```console
+$ volar sweep drag-dimensions.toml -o drag-dimensions.csv
+```
+
+The column `d(CD)/d(Stab.translate_x)` is the change of `CD` for one unit
+more of the tail's x position, in the units of the `.avl` file (inches
+and degrees here). In millionths of `CD`:
+
+| CL | Tip chord, per inch | Tail further aft, per inch | Tail angle, per degree |
+|----|---------------------|----------------------------|------------------------|
+| 0.4 | -2.140 | -0.091 | 0.010 |
+| 0.7 | -5.252 | -0.547 | -0.025 |
+| 1 | -11.013 | -2.885 | -0.042 |
+
+A negative number means that more of the dimension cuts the drag. The tip
+chord does most, and more so at high lift. The tail angle does almost
+nothing: `d(trim(elevator))/d(Stab.angle)` is about -1.01, so the elevator
+gives back each degree that the tail gains.
+
+The numbers are slopes, so they rank small changes. Check a large change
+by editing the model and trimming it. At `CL` 1 the slope promises 29
+millionths for a tail 10 inches further aft, and the edited airplane saves
+18. For one inch more tip chord it promises 11, and the edited airplane
+saves 13.
+
+They also leave out two things. The
+sections' own drag is supra.run's fixed `CDo`, so the friction of the added
+wing area is not counted. `CL` and `CD` keep the reference area `Sref`
+of the file, so the lift force stays the same while the wing grows.
+
+To see how exact the numbers are, `--sensitivities` prints each one with an
+error bound. It uses the run case as supra.run has it, without the sweep:
+
+```console
+$ volar sweep drag-dimensions.toml --sensitivities Stab.translate_x,Stab.angle
+```
+
+## Find the dimensions that matter most
+
+When you don't know which dimension to ask about, `--sensitivities shape`
+takes every number of the model that changes the airplane's shape (`all`
+takes the reference area and the vortex spacings too), `--sort CD` puts first the one whose value,
+changed by the same fraction, changes `CD` most, and `--top 5` keeps five
+rows. This sweep file is about the wing's span, but only its model and run
+case count here:
+
+```toml
+# The Bubble Dancer's trimmed drag against the span of its wing: run case 1
+# trims alpha to CL 0.7 and the controls to zero moments at each point.
+[sweep]
+model = "bd.avl"
+case = 1
+
+[[parameter]]
+path = "WING.scale_y"
+values = [0.99, 1, 1.01, 1.05, 1.1]
+
+[output]
+columns = ["CL", "CD"]
+```
+
+```console
+$ volar sweep wing-span.toml --sensitivities shape --sort CD --top 5 --columns CD -o strongest.csv
+```
+
+With each row's `d(CD)` times one percent of its `value`, in millionths of
+`CD`:
+
+| Path | Value | One percent more changes CD by |
+|------|-------|--------------------------------|
+| `WING.scale_y` | 1 | -223.9 |
+| `WING.section6.yle` | 58.3 | -168.9 |
+| `WING.section5.yle` | 57.64 | -26.5 |
+| `WING.section4.yle` | 55.75 | -14.6 |
+| `WING.section3.yle` | 41.66 | -12.2 |
+
+They all say the same thing: a wider wing has less induced drag. The next
+step is a sweep over the strongest one, to see how far the slope holds:
+
+```console
+$ volar sweep wing-span.toml -o wing-span.csv
+```
+
+| Span scale | CD | Change, millionths | The slope's promise |
+|------------|----|--------------------|---------------------|
+| 0.99 | 0.028540 | 227.3 | 223.9 |
+| 1 | 0.028312 | 0.0 | 0.0 |
+| 1.01 | 0.028092 | -220.6 | -223.9 |
+| 1.05 | 0.027271 | -1040.9 | -1119.5 |
+| 1.1 | 0.026369 | -1943.1 | -2239.0 |
+
+One percent of span does what the slope says to within 2 percent. Ten percent
+gives 87 percent of it, because each further inch helps less. The two rows
+beside 1 give the slope back: half their difference is 223.9 too.
+
 ## Profile drag from section polars
 
 `volar solve --polars FILE` takes each strip's profile drag and section
@@ -520,6 +700,13 @@ section moments too:
 
 ```console
 $ volar loads test-polars.avl --polars wing-stab.polars --couples --resultant -o test-loads-couples.csv
+```
+
+With `--per-strip` the couples go into the strips' moments, which a beam's
+twist needs:
+
+```console
+$ volar loads test-polars.avl --polars wing-stab.polars --couples --q 551.25 --per-strip --at 0.4 -o test-beam.csv
 ```
 
 The trim, the shear and bending moments, a whole run file, the side

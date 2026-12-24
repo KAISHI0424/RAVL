@@ -15,7 +15,10 @@ use volar_testdata::runs_dir;
 
 #[test]
 fn a_chained_sweep_assembles_once() {
-    let dir = std::env::temp_dir().join(format!("volar-sweep-chain-count-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-sweep-chain-count-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("b737.avl"), dir.join("b737.avl")).unwrap();
     let case = volar_io::case::load(&dir.join("b737.avl")).unwrap();

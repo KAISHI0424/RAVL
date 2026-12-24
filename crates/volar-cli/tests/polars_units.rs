@@ -35,7 +35,7 @@ fn text(b: &[u8]) -> String {
 /// plane's files with `plane.polars` (the wing's first section on
 /// tests/data/polars/root.csv) beside them.
 fn scratch() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-polars-units-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-polars-units-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in ["plane.avl", "plane.mass", "plane.run"] {

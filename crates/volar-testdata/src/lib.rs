@@ -111,6 +111,20 @@ pub fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// A name part for a test's temporary files, such as `1234-7`: the process
+/// and the thread. The test runner gives each test a thread of its own, so
+/// two tests running at the same time never share a folder, even when
+/// their helper is given the same tag; within one test it stays the same,
+/// so a path can be built twice. Every temporary path of the tests holds
+/// it or a counter (tests/temporary_folders.rs).
+pub fn test_id() -> String {
+    let thread: String = format!("{:?}", std::thread::current().id())
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    format!("{}-{thread}", std::process::id())
+}
+
 /// The ```toml blocks of a page of the workspace (a path such as
 /// `docs/sweep.md`), in page order, with `\n` line ends, so tests compare
 /// against the page's own text instead of a copy of it.

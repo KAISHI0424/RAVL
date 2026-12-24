@@ -24,7 +24,7 @@ fn folder(sweep: &str) -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
     let d = std::env::temp_dir().join(format!(
         "volar-sweep-parquet-{}-{}",
-        std::process::id(),
+        volar_testdata::test_id(),
         N.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = std::fs::remove_dir_all(&d);
@@ -242,4 +242,124 @@ fn an_empty_table_and_odd_names_round_trip() {
     std::fs::write(&p, to_parquet(&table).unwrap()).unwrap();
     assert_eq!(read_back(&p), expected(&table));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2606: a sweep with a path whose side has no geometry still runs, and
+/// writes its summary and its Parquet file; those cells hold NaN.
+#[test]
+fn a_sensitivity_without_a_value_does_not_stop_the_run() {
+    let d = folder(
+        "[sweep]\nmodel = \"w.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = [2]\n\
+         [output]\ncolumns = [\"CL\"]\nsensitivities = [\"W.section2.yle\", \"Sref\"]\n\
+         sensitivity_steps = [0.99, 1e-4]\n",
+    );
+    let model = "Three sections\n0.0\n0 0 0\n4 1 4\n0 0 0\nSURFACE\nW\n2 1.0 4 0.0\n\
+                 SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nSECTION\n0 2 0 1 0\n";
+    std::fs::write(d.join("w.avl"), model).unwrap();
+    let out = volar(&d, &["s.toml", "--parquet", "s.parquet"]);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert!(err.contains("1 solved, 0 failed"), "{err}");
+    let line = err
+        .lines()
+        .find(|l| l.contains("d(CL)/d(W.section2.yle)"))
+        .unwrap();
+    assert!(line.contains("no values"), "{line}");
+    let (names, rows) = read_back(&d.join("s.parquet"));
+    let at = |n: &str| names.iter().position(|m| m == n).unwrap();
+    let number = |n: &str| {
+        let bits = rows[0][at(n)].clone().unwrap().unwrap();
+        f64::from_bits(bits)
+    };
+    assert!(number("d(CL)/d(W.section2.yle)").is_nan());
+    assert!(number("d(CL)/d(Sref)") < 0.0);
+    assert_eq!(rows[0][at("error")], None);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T1580: `volar grid --parquet FILE` writes the grid's table by the same
+/// rules: every column of the CSV bit for bit (with the derivatives, the
+/// printed moments and a Mach column), a failed state's outputs null with
+/// its message; the CSV on stdout is byte for byte the one without it.
+#[test]
+fn a_grid_reads_back_as_its_csv() {
+    let d = folder("");
+    for f in ["b737.avl", "b737.run", "b737.mass"] {
+        std::fs::copy(volar_testdata::runs_dir().join(f), d.join(f)).unwrap();
+    }
+    for e in std::fs::read_dir(volar_testdata::runs_dir()).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "dat") {
+            std::fs::copy(&p, d.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    let grid = |args: &[&str]| {
+        Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&d)
+            .args([
+                "grid",
+                "b737.avl",
+                "-q",
+                "--fast",
+                "--vary=alpha=0:4:3",
+                "--vary=mach=0:1.2:2",
+                "--derivatives",
+                "--printed-moments",
+            ])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let plain = grid(&[]);
+    let out = grid(&["--parquet", "g.parquet"]);
+    assert_eq!(out.status.code(), plain.status.code());
+    assert_eq!(out.stdout, plain.stdout);
+    assert_eq!(out.stderr, plain.stderr);
+    let csv = String::from_utf8(out.stdout).unwrap();
+    let header: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+    let (names, rows) = read_back(&d.join("g.parquet"));
+    assert_eq!(names, header);
+    assert_eq!(rows.len(), 6);
+    let first_output = names.iter().position(|n| n == "CL").unwrap();
+    let mut failed = 0;
+    for (row, line) in rows.iter().zip(csv.lines().skip(1)) {
+        let cells: Vec<&str> = line.split(',').collect();
+        assert_eq!(cells.len(), row.len());
+        let bad = !cells.last().unwrap().is_empty();
+        failed += usize::from(bad);
+        for (k, (cell, value)) in cells.iter().zip(row).enumerate() {
+            match value {
+                Some(Ok(bits)) => {
+                    assert_eq!(cell.parse::<f64>().unwrap().to_bits(), *bits);
+                    assert!(!bad || k < first_output, "{line}");
+                }
+                Some(Err(text)) => assert_eq!((text.as_str(), k), (*cell, cells.len() - 1)),
+                None => assert!(cell.is_empty() && k >= first_output, "{k}: {cell}"),
+            }
+        }
+    }
+    assert_eq!(failed, 3, "the states at Mach 1.2 fail");
+    // An existing file needs --force, before any solve; --force needs a file.
+    let again = grid(&["--parquet", "g.parquet"]);
+    assert_eq!(again.status.code(), Some(1));
+    assert!(again.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&again.stderr),
+        "volar grid: g.parquet exists; add --force to replace it\n"
+    );
+    // With --json too, and beside --output.
+    let json = grid(&[
+        "--parquet",
+        "g.parquet",
+        "--force",
+        "--json",
+        "-o",
+        "g.json",
+    ]);
+    assert_eq!(json.status.code(), plain.status.code());
+    assert_eq!(read_back(&d.join("g.parquet")).1, rows);
+    assert!(d.join("g.json").is_file());
+    assert_eq!(grid(&["--force"]).status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&d);
 }

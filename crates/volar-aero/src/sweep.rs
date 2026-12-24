@@ -820,15 +820,7 @@ pub fn sweep_file_csv_models_with(
         return sweep_file_csv_with(sweep, file, mesh, base, base_deldes, axes, fast, progress);
     }
     let (columns, pick) = output_columns(sweep)?;
-    for (path, &line) in sweep.sensitivities.iter().zip(&sweep.sensitivity_lines) {
-        volar_io::avl::model_value(file, path)
-            .map_err(|message| SweepFileError::Bind(BindError { line, message }))?;
-    }
-    let sens_paths: Vec<(String, Option<f64>)> = sweep
-        .sensitivities
-        .iter()
-        .map(|p| (p.clone(), None))
-        .collect();
+    let sens_paths = sensitivity_paths(sweep, file)?;
     for &k in &model {
         let p = &sweep.parameters[k];
         volar_io::avl::model_value(file, &p.path).map_err(|message| {
@@ -915,24 +907,47 @@ pub fn sweep_file_csv_models_with(
             .iter()
             .enumerate()
             .map(|(j, (v, d))| {
-                let n = sens_paths.len() * pick.len();
+                let n = sens_paths.len() * per_path(sweep, &pick);
                 if n == 0 || !matches!(&results, Ok(r) if r[j].is_ok()) {
                     return vec![String::new(); n];
                 }
-                let all = crate::geomsens::sensitivities(
-                    &edited,
-                    model_dir,
-                    latin1,
-                    v,
-                    d,
-                    &sens_paths,
-                    axes,
-                    fast,
-                )
-                .expect("checked above");
+                // T1559: with a tolerance, estimated steps and each
+                // path's largest relative error bound.
+                let all: Vec<_> = match sweep.sensitivity_control.tol {
+                    Some(tol) => crate::geomsens::estimated_sensitivities(
+                        &edited,
+                        model_dir,
+                        latin1,
+                        v,
+                        d,
+                        &sens_paths,
+                        tol,
+                        axes,
+                        fast,
+                    )
+                    .expect("checked above")
+                    .into_iter()
+                    .map(|e| (e.sensitivity.derivatives, Some(e.relative_error)))
+                    .collect(),
+                    None => crate::geomsens::sensitivities(
+                        &edited,
+                        model_dir,
+                        latin1,
+                        v,
+                        d,
+                        &sens_paths,
+                        axes,
+                        fast,
+                    )
+                    .expect("checked above")
+                    .into_iter()
+                    .map(|s| (s.derivatives, None))
+                    .collect(),
+                };
                 all.iter()
-                    .flat_map(|s| {
-                        pick.iter().map(|&p| match &s.derivatives {
+                    .flat_map(|(derivatives, error)| {
+                        let points = &points;
+                        let cells = pick.iter().map(move |&p| match derivatives {
                             Ok(d) => match p {
                                 Pick::Output(k) => d[k],
                                 Pick::Derivative(k) => d[OUTPUTS.len() + k],
@@ -952,7 +967,8 @@ pub fn sweep_file_csv_models_with(
                             }
                             .to_string(),
                             Err(_) => String::new(),
-                        })
+                        });
+                        cells.chain(error.map(|e| error_cell(derivatives.is_ok(), e)))
                     })
                     .collect()
             })
@@ -1123,6 +1139,48 @@ pub fn sweep_file_csv_models_with(
             (v.as_slice(), &points[j], r, *refs, sens[j].as_slice())
         }),
     ))
+}
+
+/// The `[output]` sensitivity paths with the default step, after checking
+/// that each names a value of `file`.
+fn sensitivity_paths(
+    sweep: &volar_io::sweep::SweepFile,
+    file: &volar_io::avl::AvlFile,
+) -> Result<Vec<(String, Option<f64>)>, SweepFileError> {
+    for (path, &line) in sweep.sensitivities.iter().zip(&sweep.sensitivity_lines) {
+        volar_io::avl::model_value(file, path)
+            .map_err(|message| SweepFileError::Bind(BindError { line, message }))?;
+    }
+    // T1559: the file's own steps.
+    let steps = &sweep.sensitivity_control.steps;
+    let step = |(k, p): (usize, &String)| (p.clone(), steps.get(k).copied());
+    Ok(sweep.sensitivities.iter().enumerate().map(step).collect())
+}
+
+/// The cells one sensitivity path adds to a row: the output columns and,
+/// with `sensitivity_tol` (T1559), [`sensitivity_error_column`].
+fn per_path(sweep: &volar_io::sweep::SweepFile, pick: &[Pick]) -> usize {
+    pick.len() + usize::from(sweep.sensitivity_control.tol.is_some())
+}
+
+/// The cell of a path's [`sensitivity_error_column`]: `error`, empty when
+/// the path has no derivatives.
+fn error_cell(solved: bool, error: f64) -> String {
+    if solved {
+        error.to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// The CSV name of the error column of the sensitivities to model path
+/// `path` (T1559, `sensitivity_tol`): `error(WING.section2.chord)`, the
+/// largest error bound of the path's derivatives as a fraction of its
+/// output ([`crate::geomsens::Estimated::relative_error`]), which is at
+/// most the tolerance where the step control reached it.
+#[must_use]
+pub fn sensitivity_error_column(path: &str) -> String {
+    format!("error({path})")
 }
 
 /// The derived values (T1551) of every row, after checking that each
@@ -1440,11 +1498,46 @@ fn mode_cells(
         .collect())
 }
 
+/// The constraint (from 1) that sets variable `v` (from 0) to its own
+/// value.
+fn own_constraint(v: usize) -> usize {
+    use volar_io::run::tables::{ICTOT, IVTOT, Variable};
+    if v < IVTOT {
+        Variable::ALL[v].default_constraint().index()
+    } else {
+        ICTOT + (v - IVTOT + 1)
+    }
+}
+
+/// The variables (from 0) `icon` drives by another constraint than their
+/// own value.
+pub(crate) fn trimmed_variables(icon: &[usize]) -> Vec<usize> {
+    (0..icon.len())
+        .filter(|&v| icon[v] != own_constraint(v))
+        .collect()
+}
+
+/// Variable `v`'s name (from 0) as a sweep file has it.
+pub(crate) fn variable_name<'a>(v: usize, controls: &[&'a str]) -> &'a str {
+    let ivtot = volar_io::run::tables::IVTOT;
+    if v < ivtot {
+        RUN_CASE_NAMES[v]
+    } else {
+        controls[v - ivtot]
+    }
+}
+
 /// A trimmed state's value of variable `v` (from 0: alpha, beta, the
 /// three rates, then the controls) in the run file's units: degrees,
 /// `pb/2V`, `qc/2V`, `rb/2V` (stability or body axes as `axes` say, the
 /// inverse of [`crate::exec::CaseValues::point`]) and the deflections.
-fn run_file_value(p: &OperatingPoint, v: usize, bref: f64, cref: f64, axes: AxisOptions) -> f64 {
+pub(crate) fn run_file_value(
+    p: &OperatingPoint,
+    v: usize,
+    bref: f64,
+    cref: f64,
+    axes: AxisOptions,
+) -> f64 {
     let rtd = 180.0 / std::f64::consts::PI;
     let dir = axes.dir();
     let (ca, sa) = if axes.stability_axis_rates {
@@ -1488,9 +1581,15 @@ fn run_file_value(p: &OperatingPoint, v: usize, bref: f64, cref: f64, axes: Axis
 /// ...`) in its `error` cell. `fast` has no effect here: each trim is
 /// exact.
 ///
+/// With `[output]` `sensitivities` (T2602) each path adds, after the
+/// outputs, [`sensitivity_column`] of every output column, and at the end
+/// (before `error`) one of every [`trim_column`]:
+/// [`crate::geomsens::trimmed_sensitivities`] of the row's edited file and
+/// constraints, so each side is trimmed again.
+///
 /// # Errors
-/// [`SweepFileError`]: an unknown parameter name or output column, a
-/// target no variable is trimmed to, and sensitivity paths (a trimmed sensitivity is T1557).
+/// [`SweepFileError`]: an unknown parameter name, output column or
+/// sensitivity path, and a target no variable is trimmed to.
 #[allow(clippy::too_many_arguments)]
 pub fn sweep_file_csv_trimmed(
     sweep: &volar_io::sweep::SweepFile,
@@ -1506,17 +1605,8 @@ pub fn sweep_file_csv_trimmed(
 ) -> Result<String, SweepFileError> {
     use crate::exec::{Session, TRIM_ITERATIONS, exec_with_setup};
     use rayon::prelude::*;
-    use volar_io::run::tables::{ICTOT, IVTOT, Variable};
-    if let (Some(path), Some(&line)) =
-        (sweep.sensitivities.first(), sweep.sensitivity_lines.first())
-    {
-        return Err(SweepFileError::Bind(BindError {
-            line,
-            message: format!(
-                "sensitivity path `{path}` needs a directly set base run case; a trimmed sweep has none yet"
-            ),
-        }));
-    }
+    use volar_io::run::tables::IVTOT;
+    let sens_paths = sensitivity_paths(sweep, file)?;
     // T1905: the category and class of `sp_level`.
     let hq = sweep.hq.as_ref().map(|(a, b)| hq_names(a, b));
     // T1554: the mode columns, apart from the other outputs.
@@ -1599,23 +1689,11 @@ pub fn sweep_file_csv_trimmed(
         Slot::Control(k) => Some(IVTOT + k),
         _ => None,
     };
-    let own = |v: usize| {
-        if v < IVTOT {
-            Variable::ALL[v].default_constraint().index()
-        } else {
-            ICTOT + (v - IVTOT + 1)
-        }
-    };
-    let trimmed: Vec<usize> = (0..base.icon.len())
-        .filter(|&v| base.icon[v] != own(v) && !slots.iter().any(|s| direct(s) == Some(v)))
+    let trimmed: Vec<usize> = trimmed_variables(&base.icon)
+        .into_iter()
+        .filter(|&v| !slots.iter().any(|s| direct(s) == Some(v)))
         .collect();
-    let variable = |v: usize| {
-        if v < IVTOT {
-            RUN_CASE_NAMES[v]
-        } else {
-            controls[v - IVTOT]
-        }
-    };
+    let variable = |v: usize| variable_name(v, &controls);
     // T1560: a target must still drive a variable.
     for (slot, p) in slots.iter().zip(&sweep.parameters) {
         if let Slot::Target(c) = *slot
@@ -1631,6 +1709,16 @@ pub fn sweep_file_csv_trimmed(
     let mut extra = vec![ITERATIONS_COLUMN.to_string()];
     extra.extend(trimmed.iter().map(|&v| trim_column(variable(v))));
     extra.extend(wanted_modes.iter().map(|&k| MODE_COLUMNS[k].to_string()));
+    // T2602: the trimmed variables' own sensitivities, path by path.
+    for (path, _) in &sens_paths {
+        extra.extend(
+            trimmed
+                .iter()
+                .map(|&v| sensitivity_column(&trim_column(variable(v)), path)),
+        );
+    }
+    let tol = sweep.sensitivity_control.tol;
+    let n_sens = sens_paths.len() * per_path(sweep, &pick);
     let model: Vec<usize> = (0..slots.len())
         .filter(|&k| matches!(slots[k], Slot::Model))
         .collect();
@@ -1657,7 +1745,7 @@ pub fn sweep_file_csv_trimmed(
         References,
         Vec<String>,
     );
-    let empty = vec![String::new(); extra.len()];
+    let empty = vec![String::new(); n_sens + extra.len()];
     let solve_group = |members: &Vec<usize>| -> Vec<(usize, Trimmed)> {
         let mut edited = file.clone();
         for &k in &model {
@@ -1693,8 +1781,8 @@ pub fn sweep_file_csv_trimmed(
                 let mut deldes = base_deldes.to_vec();
                 for (slot, &x) in slots.iter().zip(&rows[i]) {
                     if let Some(v) = direct(slot) {
-                        c.icon[v] = own(v);
-                        c.conval[own(v) - 1] = x;
+                        c.icon[v] = own_constraint(v);
+                        c.conval[own_constraint(v) - 1] = x;
                     }
                     match *slot {
                         Slot::Run(5) => c.mach = x,
@@ -1741,7 +1829,38 @@ pub fn sweep_file_csv_trimmed(
                 );
                 match r {
                     Ok(t) => {
-                        let mut cells = vec![t.steps.len().to_string()];
+                        // T2602: d(column)/d(path) of the state trimmed
+                        // again on each side (empty for a failed side).
+                        let sens = if sens_paths.is_empty() {
+                            Vec::new()
+                        } else {
+                            crate::geomsens::trimmed_sensitivities(
+                                &edited,
+                                model_dir,
+                                latin1,
+                                &c,
+                                &deldes,
+                                &sens_paths,
+                                tol,
+                                axes,
+                            )
+                            .expect("checked above")
+                        };
+                        let cell = |d: &Result<Vec<f64>, String>, k: usize| {
+                            d.as_ref()
+                                .map_or_else(|_| String::new(), |d| d[k].to_string())
+                        };
+                        let mut cells: Vec<String> = sens
+                            .iter()
+                            .flat_map(|s| {
+                                let error = tol
+                                    .map(|_| error_cell(s.derivatives.is_ok(), s.relative_error));
+                                pick.iter()
+                                    .map(|&p| cell(&s.derivatives, p.index()))
+                                    .chain(error)
+                            })
+                            .collect();
+                        cells.push(t.steps.len().to_string());
                         cells.extend(
                             trimmed.iter().map(|&v| {
                                 run_file_value(&t.point, v, bref, cref, axes).to_string()
@@ -1788,6 +1907,10 @@ pub fn sweep_file_csv_trimmed(
                                 Err(e) => return (i, (t.point, Err(e), refs, empty.clone())),
                             }
                         }
+                        let first = crate::geomsens::COLUMNS + PRINTED_MOMENTS.len();
+                        cells.extend(sens.iter().flat_map(|s| {
+                            (0..trimmed.len()).map(|k| cell(&s.derivatives, first + k))
+                        }));
                         (i, (t.point, Ok(Ok(t.solution)), refs, cells))
                     }
                     Err(e) => (i, (start, Err(e.to_string()), refs, empty.clone())),
@@ -1847,6 +1970,17 @@ enum Pick {
     Derivative(usize),
     /// [`PRINTED_MOMENTS`]`[k]`.
     Moment(usize),
+}
+
+impl Pick {
+    /// Its place in [`crate::geomsens::trimmed_columns`].
+    fn index(self) -> usize {
+        match self {
+            Self::Output(k) => k,
+            Self::Derivative(k) => OUTPUTS.len() + k,
+            Self::Moment(k) => OUTPUTS.len() + DERIVATIVES.len() + k,
+        }
+    }
 }
 
 /// The `[output]` columns ([`OUTPUTS`] when none are given) and where each
@@ -1951,6 +2085,9 @@ fn csv_text<'a>(
     out.extend(columns.iter().cloned());
     for path in &sweep.sensitivities {
         out.extend(columns.iter().map(|c| sensitivity_column(c, path)));
+        if sweep.sensitivity_control.tol.is_some() {
+            out.push(sensitivity_error_column(path));
+        }
     }
     out.extend(extra.iter().cloned());
     out.push("error".to_string());
@@ -2072,7 +2209,9 @@ impl std::error::Error for SweepCsvError {}
 /// columns are the longest run of [`OUTPUTS`], [`DERIVATIVES`],
 /// [`PRINTED_MOMENTS`] and later column names
 /// before `error` that leaves at least one parameter column. An error
-/// text keeps any commas it holds (it is the row's last field).
+/// text keeps any commas it holds (it is the row's last field). A
+/// sensitivity's empty cell in a solved row (T2606: a side of its path
+/// could not be built or solved) is NaN.
 ///
 /// # Errors
 /// [`SweepCsvError`]: a header that does not end in `error` or has no
@@ -2097,16 +2236,25 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
     let output =
         |c: &str| OUTPUTS.contains(&c) || DERIVATIVES.contains(&c) || PRINTED_MOMENTS.contains(&c);
     // T804: `d(CL)/d(PATH)` sensitivity columns count as outputs, and
-    // T1553's `iterations` and `trim(VARIABLE)` columns.
+    // T1553's `iterations` and `trim(VARIABLE)` columns (T2602: and
+    // theirs), and T1559's `error(PATH)`.
+    let named = |c: &str, prefix: &str| {
+        c.strip_prefix(prefix)
+            .is_some_and(|v| v.len() > 1 && v.ends_with(')'))
+    };
+    let trim = |c: &str| named(c, "trim(");
+    let sensitivity = |c: &str| {
+        named(c, "error(")
+            || c.strip_prefix("d(")
+                .and_then(|r| r.split_once(")/d("))
+                .is_some_and(|(o, p)| (output(o) || trim(o)) && p.ends_with(')') && p.len() > 1)
+    };
     let known = |c: &&&str| {
         output(c)
             || **c == ITERATIONS_COLUMN
             || MODE_COLUMNS.contains(*c)
-            || c.strip_prefix("trim(")
-                .is_some_and(|v| v.len() > 1 && v.ends_with(')'))
-            || c.strip_prefix("d(")
-                .and_then(|r| r.split_once(")/d("))
-                .is_some_and(|(o, p)| output(o) && p.ends_with(')') && p.len() > 1)
+            || trim(c)
+            || sensitivity(c)
     };
     let n_out = names
         .iter()
@@ -2144,9 +2292,18 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
             .collect::<Result<Vec<_>, _>>()?;
         let error = f[fixed];
         let result = if error.is_empty() {
+            // T2606: a sensitivity's empty cell (a side that can't be
+            // built or solved) in a solved row is no number.
             Ok(f[n_par..fixed]
                 .iter()
-                .map(|s| num(s))
+                .zip(&names[n_par..])
+                .map(|(s, name)| {
+                    if s.is_empty() && sensitivity(name) {
+                        Ok(f64::NAN)
+                    } else {
+                        num(s)
+                    }
+                })
                 .collect::<Result<Vec<_>, _>>()?)
         } else {
             if f[n_par..fixed].iter().any(|s| !s.is_empty()) {
@@ -2191,6 +2348,76 @@ pub struct ColumnRange {
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_zero(n: &usize) -> bool {
     *n == 0
+}
+
+/// What [`best_rows`] gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BestRows {
+    /// The parameter column's name, when one was asked for.
+    pub per: Option<String>,
+    /// The rows, from 0.
+    pub rows: Vec<usize>,
+}
+
+/// The rows of `table` with the least value of the output
+/// `column`, or with `greatest` the greatest (T2601): one row of the whole
+/// table, or with `per` one for each value of that parameter, in the order
+/// the values first appear. `per` is the column's name, or for a target a
+/// trim is driven to, `target(CL)`, also the sweep file's path `CL`. The
+/// first row wins a tie. Failed rows and
+/// values that are NaN take no part, so a parameter value with nothing else
+/// has no row.
+///
+/// # Errors
+/// The message when `column` is no output or `per` no parameter.
+pub fn best_rows(
+    table: &SweepFileTable,
+    column: &str,
+    greatest: bool,
+    per: Option<&str>,
+) -> Result<BestRows, String> {
+    let find = |names: &[String], name: &str, kind: &str| {
+        names.iter().position(|n| n == name).ok_or_else(|| {
+            let known = if names.is_empty() {
+                "none".to_string()
+            } else {
+                names.join(", ")
+            };
+            format!("`{name}` is not {kind} ({known})")
+        })
+    };
+    let k = find(&table.outputs, column, "an output column")?;
+    let per = per
+        .map(|p| {
+            let target = volar_io::sweep::parameter_column(p);
+            match table.parameters.iter().position(|n| *n == target) {
+                Some(at) if !table.parameters.iter().any(|n| n == p) => Ok(at),
+                _ => find(&table.parameters, p, "a parameter column"),
+            }
+        })
+        .transpose()?;
+    // Per parameter value, its best row so far and the value there.
+    let mut best: Vec<(f64, Option<(usize, f64)>)> = Vec::new();
+    for (at, row) in table.rows.iter().enumerate() {
+        let group = per.map_or(0.0, |p| row.values[p]);
+        let slot = match best.iter().position(|(g, _)| *g == group) {
+            Some(i) => i,
+            None => {
+                best.push((group, None));
+                best.len() - 1
+            }
+        };
+        let Ok(values) = &row.result else { continue };
+        let v = values[k];
+        let better = |old: f64| if greatest { v > old } else { v < old };
+        if !v.is_nan() && best[slot].1.is_none_or(|(_, old)| better(old)) {
+            best[slot].1 = Some((at, v));
+        }
+    }
+    Ok(BestRows {
+        per: per.map(|p| table.parameters[p].clone()),
+        rows: best.into_iter().filter_map(|(_, b)| Some(b?.0)).collect(),
+    })
 }
 
 /// What [`sweep_summary`] gives.
@@ -2315,6 +2542,9 @@ pub enum RunSweepError {
         /// The line of `max_points`, from 1.
         line: usize,
     },
+    /// A sensitivity path or tolerance is refused
+    /// ([`base_sensitivities`]): the message.
+    Sensitivity(String),
     /// The `csv` file could not be written ([`run_sweep_file_to`]): its
     /// resolved path and the system's message.
     Write {
@@ -2356,6 +2586,7 @@ impl std::fmt::Display for RunSweepError {
                     usize::MAX
                 ),
             },
+            Self::Sensitivity(message) => f.write_str(message),
             Self::Write { path, message } => {
                 write!(f, "csv file {}: {message}", path.display())
             }
@@ -2728,6 +2959,235 @@ pub fn checked_sweep_file(
 /// T1905: why `sp_level` is refused without `hq_category` and `hq_class`.
 const SP_LEVEL_NEEDS_HQ: &str = "mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as \"A\" and \"IIL\")";
 
+/// A sweep's model with its mass and run files, and whether the `.avl`
+/// file's text is Latin-1.
+fn load_model(
+    model: &std::path::Path,
+    mass: &std::path::Path,
+    run: &std::path::Path,
+) -> Result<(volar_io::case::Case, bool), RunSweepError> {
+    let case = volar_io::case::load_with(model, mass, run).map_err(RunSweepError::Load)?;
+    let bytes = std::fs::read(model).map_err(|e| RunSweepError::Read {
+        what: "model",
+        line: 0,
+        path: model.to_path_buf(),
+        message: e.to_string(),
+    })?;
+    Ok((case, volar_io::text::decode(&bytes).latin1))
+}
+
+/// The tolerance [`base_sensitivities`] takes when neither its caller nor
+/// the sweep file (`sensitivity_tol`) gives one.
+pub const DEFAULT_SENSITIVITY_TOL: f64 = 1e-6;
+
+/// The word for every model path in [`base_sensitivities`]' paths.
+pub const ALL_PATHS: &str = "all";
+
+/// The word for every model path that changes the airplane's shape
+/// ([`volar_io::avl::shape_paths`]) in [`base_sensitivities`]' paths.
+pub const SHAPE_PATHS: &str = "shape";
+
+/// The sensitivities of the sweep file at `path`'s base run case, as the
+/// run file has it (its parameters and `[[derived]]` values left out), to
+/// the model paths `paths` (T1558): the column names, then per path
+/// [`crate::geomsens::estimated_sensitivities`] to the tolerance `tol`, or
+/// [`crate::geomsens::trimmed_sensitivities`] when the case trims. Without
+/// `tol` the file's `sensitivity_tol` counts, else
+/// [`DEFAULT_SENSITIVITY_TOL`]; a path the file lists with a step
+/// (`sensitivity_steps`) starts from it (T2607). The single path
+/// [`ALL_PATHS`] stands for every model path of the model, in
+/// [`volar_io::avl::model_paths`]' order (T2609), and [`SHAPE_PATHS`] for
+/// those that change the airplane's shape (T2642).
+///
+/// # Errors
+/// As [`run_sweep_file`]; [`RunSweepError::Sensitivity`] for a path the
+/// model has no value for and a tolerance that is not positive.
+pub fn base_sensitivities(
+    path: &std::path::Path,
+    paths: &[String],
+    tol: Option<f64>,
+    axes: AxisOptions,
+) -> Result<(Vec<String>, Vec<crate::geomsens::TrimmedSensitivity>), RunSweepError> {
+    use crate::geomsens::{
+        TrimmedSensitivity, estimated_sensitivities, trimmed_columns, trimmed_sensitivities,
+    };
+    let (sweep, model, mass, run) = checked_sweep_file(path)?;
+    let (case, latin1) = load_model(&model, &mass, &run)?;
+    let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
+    let controls = case.avl.control_names();
+    let deldes = vec![0.0; case.avl.design_names().len()];
+    let ir = sweep.case.unwrap_or(1);
+    let base_err = |e: crate::exec::DirectError| RunSweepError::Base {
+        case: ir,
+        message: base_message(&e),
+    };
+    // T2607: the file's own steps and tolerance.
+    let control = &sweep.sensitivity_control;
+    let tol = tol.or(control.tol).unwrap_or(DEFAULT_SENSITIVITY_TOL);
+    let step = |p: &String| {
+        let at = sweep.sensitivities.iter().position(|s| s == p)?;
+        control.steps.get(at).copied()
+    };
+    let every;
+    let paths = if paths == [ALL_PATHS] {
+        every = volar_io::avl::model_paths(&case.avl);
+        &every
+    } else if paths == [SHAPE_PATHS] {
+        every = volar_io::avl::shape_paths(&case.avl);
+        &every
+    } else {
+        paths
+    };
+    let paths: Vec<(String, Option<f64>)> = paths.iter().map(|p| (p.clone(), step(p))).collect();
+    match crate::exec::case_values(&case.run, &case.avl.header, controls.len(), ir - 1) {
+        Ok(base) => {
+            let all = estimated_sensitivities(
+                &case.avl, model_dir, latin1, &base, &deldes, &paths, tol, axes, false,
+            )
+            .map_err(RunSweepError::Sensitivity)?;
+            let columns = OUTPUTS.iter().chain(&DERIVATIVES);
+            let rows = all.into_iter().map(|e| TrimmedSensitivity {
+                relative_error: e.relative_error,
+                error: e
+                    .sensitivity
+                    .derivatives
+                    .as_ref()
+                    .map_or(Vec::new(), |_| e.error.to_vec()),
+                path: e.sensitivity.path,
+                value: e.sensitivity.value,
+                step: e.sensitivity.step,
+                derivatives: e.sensitivity.derivatives.map(|d| d.to_vec()),
+                halvings: e.halvings,
+            });
+            Ok((columns.map(|c| (*c).to_string()).collect(), rows.collect()))
+        }
+        Err(crate::exec::DirectError::Trimmed { .. }) => {
+            let c =
+                crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
+                    .map_err(base_err)?;
+            let rows = trimmed_sensitivities(
+                &case.avl,
+                model_dir,
+                latin1,
+                &c,
+                &deldes,
+                &paths,
+                Some(tol),
+                axes,
+            )
+            .map_err(RunSweepError::Sensitivity)?;
+            Ok((trimmed_columns(&c, &controls), rows))
+        }
+        Err(e) => Err(base_err(e)),
+    }
+}
+
+/// [`base_sensitivities`]' result with only the columns `wanted`, in that
+/// order (T2609). The relative errors stay those of every column.
+///
+/// # Errors
+/// [`RunSweepError::Sensitivity`]: a name that is no column, or is given
+/// twice.
+pub fn pick_sensitivity_columns(
+    columns: &[String],
+    rows: Vec<crate::geomsens::TrimmedSensitivity>,
+    wanted: &[String],
+) -> Result<(Vec<String>, Vec<crate::geomsens::TrimmedSensitivity>), RunSweepError> {
+    let mut at: Vec<usize> = Vec::with_capacity(wanted.len());
+    for w in wanted {
+        let refuse = |m: String| Err(RunSweepError::Sensitivity(m));
+        match columns.iter().position(|c| c == w) {
+            Some(k) if at.contains(&k) => return refuse(format!("column `{w}` is given twice")),
+            Some(k) => at.push(k),
+            None => {
+                let known = columns.join(", ");
+                return refuse(format!("`{w}` is not a column ({known})"));
+            }
+        }
+    }
+    let pick = |v: &[f64]| -> Vec<f64> { at.iter().map(|&k| v[k]).collect() };
+    let rows = rows
+        .into_iter()
+        .map(|mut r| {
+            if let Ok(d) = &r.derivatives {
+                r.error = pick(&r.error);
+                r.derivatives = Ok(pick(d));
+            }
+            r
+        })
+        .collect();
+    Ok((wanted.to_vec(), rows))
+}
+
+/// [`base_sensitivities`]' rows with the strongest first (T2613): by the
+/// size of the change of `column` for the same relative change of each
+/// path's value, `|derivative * value|`, the largest first. Equal rows
+/// keep their order; a value of zero has no such change and comes after
+/// the others, then a derivative that is not a number, then the paths that
+/// failed. `top` keeps that many rows.
+///
+/// # Errors
+/// [`RunSweepError::Sensitivity`]: `column` is no column.
+pub fn sort_sensitivities(
+    columns: &[String],
+    mut rows: Vec<crate::geomsens::TrimmedSensitivity>,
+    column: &str,
+    top: Option<usize>,
+) -> Result<Vec<crate::geomsens::TrimmedSensitivity>, RunSweepError> {
+    let Some(k) = columns.iter().position(|c| c == column) else {
+        let known = columns.join(", ");
+        return Err(RunSweepError::Sensitivity(format!(
+            "`{column}` is not a column ({known})"
+        )));
+    };
+    // Below every size: not a number, then failed.
+    let size = |r: &crate::geomsens::TrimmedSensitivity| match &r.derivatives {
+        Ok(d) => {
+            let size = (d[k] * r.value).abs();
+            if size.is_nan() { -1.0 } else { size }
+        }
+        Err(_) => -2.0,
+    };
+    rows.sort_by(|a, b| size(b).total_cmp(&size(a)));
+    rows.truncate(top.unwrap_or(usize::MAX));
+    Ok(rows)
+}
+
+/// [`base_sensitivities`]' result as CSV: `path,value,step`, then
+/// `d(COLUMN)` and `bound(COLUMN)` for each column, then `error` (a path
+/// whose sides can't be built or solved: its message, the numbers empty).
+#[must_use]
+pub fn base_sensitivities_csv(
+    columns: &[String],
+    rows: &[crate::geomsens::TrimmedSensitivity],
+) -> String {
+    let mut head = vec!["path".to_string(), "value".to_string(), "step".to_string()];
+    head.extend(
+        columns
+            .iter()
+            .flat_map(|c| [format!("d({c})"), format!("bound({c})")]),
+    );
+    head.push("error".to_string());
+    let mut out = head.join(",") + "\n";
+    for r in rows {
+        let mut cells = vec![r.path.clone(), r.value.to_string(), r.step.to_string()];
+        match &r.derivatives {
+            Ok(d) => {
+                let pairs = d.iter().zip(&r.error);
+                cells.extend(pairs.flat_map(|(d, e)| [d.to_string(), e.to_string()]));
+                cells.push(String::new());
+            }
+            Err(e) => {
+                cells.extend(std::iter::repeat_n(String::new(), 2 * columns.len()));
+                cells.push(e.replace(',', ";").replace(['\n', '\r'], " "));
+            }
+        }
+        out.push_str(&cells.join(","));
+        out.push('\n');
+    }
+    out
+}
+
 /// [`run_sweep_file`] keeping the parsed sweep file.
 fn run_parsed(
     path: &std::path::Path,
@@ -2736,12 +3196,6 @@ fn run_parsed(
     points: Option<&[Vec<f64>]>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(volar_io::sweep::SweepFile, String), RunSweepError> {
-    let read_err = |what, p: &std::path::Path, e: std::io::Error| RunSweepError::Read {
-        what,
-        line: 0,
-        path: p.to_path_buf(),
-        message: e.to_string(),
-    };
     let (mut sweep, model, mass, run) = checked_sweep_file(path)?;
     // T1787: the given points as a zip sweep over lists.
     if let Some(points) = points {
@@ -2758,11 +3212,8 @@ fn run_parsed(
             message: e.message,
         })));
     }
-    let case = volar_io::case::load_with(&model, &mass, &run).map_err(RunSweepError::Load)?;
+    let (case, latin1) = load_model(&model, &mass, &run)?;
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
-    let latin1 =
-        volar_io::text::decode(&std::fs::read(&model).map_err(|e| read_err("model", &model, e))?)
-            .latin1;
     let mesh = volar_geom::mesh::Mesh::from_avl(&case.avl, model_dir, latin1).map_err(|e| {
         RunSweepError::Mesh {
             path: model.clone(),

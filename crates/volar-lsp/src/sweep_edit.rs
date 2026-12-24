@@ -187,6 +187,9 @@ pub fn apply(text: &str, change: &Change) -> Result<String, String> {
                     }
                 }
             }
+            if table == "output" && key == "sensitivities" {
+                follow_paths(&mut doc, text, value);
+            }
         }
         Change::SetLevels { levels } => match levels {
             None => {
@@ -343,6 +346,43 @@ fn toml_value(v: &Value) -> Result<toml_edit::Value, String> {
         }
         _ => return Err("a value must be a string, number, boolean or array".to_string()),
     })
+}
+
+/// The step an added sensitivity path gets beside paths with steps of their
+/// own: the default step of a value within 1 (`geomsens::default_step`).
+pub const ADDED_STEP: f64 = 1e-4;
+
+/// T2608: after `[output]` `sensitivities` of `text` became `paths` in
+/// `doc`: `sensitivity_steps`, if there, keeps each path's own step
+/// ([`ADDED_STEP`] for a new path), and without paths it goes with
+/// `sensitivity_tol`, since the parser takes neither alone.
+fn follow_paths(doc: &mut DocumentMut, text: &str, paths: &Value) {
+    let Some(t) = doc.get_mut("output").and_then(Item::as_table_mut) else {
+        return;
+    };
+    let new: Vec<&str> = paths
+        .as_array()
+        .map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_str).collect());
+    if new.is_empty() {
+        t.remove("sensitivity_steps");
+        t.remove("sensitivity_tol");
+        return;
+    }
+    let Ok(old) = parse_sweep(text) else { return };
+    let steps = &old.sensitivity_control.steps;
+    if steps.is_empty() || old.sensitivities == new {
+        return;
+    }
+    let step = |p: &&str| {
+        let at = old.sensitivities.iter().position(|o| o == p);
+        number(at.map_or(ADDED_STEP, |k| steps[k]))
+    };
+    let list: toml_edit::Array = new.iter().map(step).collect();
+    if let Some(v) = t.get_mut("sensitivity_steps").and_then(Item::as_value_mut) {
+        let decor = v.decor().clone();
+        *v = toml_edit::Value::Array(list);
+        *v.decor_mut() = decor;
+    }
 }
 
 /// A number as a hand edit writes it: an integer when it is one.

@@ -162,7 +162,7 @@ fn table_with_case_and_conflicts() {
             .contains("the argument '--table' cannot be used with '--json'")
     );
     // --eig still writes AVL's eigenvalue file.
-    let dir = std::env::temp_dir().join(format!("volar-modes-table-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-modes-table-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     let eig = dir.join("eig.txt");
     let out = volar(&["modes", p, "--table", "--eig", eig.to_str().unwrap()]);

@@ -10,19 +10,18 @@ use std::process::ExitCode;
 
 use volar_aero::tpforc::FarFieldValues;
 use volar_aero::{
-    AxisOptions, BodyForceHeader, HingeRow, OperatingPoint, Solution, TotalForceHeader,
-    TotalForceValues, VariableColumn, VariableDerivative, body_axis_derivatives,
-    body_axis_derivatives_text, body_force_row, body_forces_text, element_blocks,
-    element_forces_text, force_derivatives, hinge_moment_dimensional, hinge_table,
-    moment_derivatives, operating_point, references, solve, stability_derivatives_text,
-    stability_rates, stability_summary, strip_force_blocks, strip_forces_text, surface_force_rows,
-    surface_forces_text, total_force_values, total_forces_text, variable_derivatives, vinfab,
+    AxisOptions, BodyForceHeader, OperatingPoint, Solution, TotalForceHeader, TotalForceValues,
+    VariableColumn, VariableDerivative, body_axis_derivatives, body_axis_derivatives_text,
+    body_force_row, body_forces_text, element_blocks, element_forces_text, force_derivatives,
+    hinge_table, moment_derivatives, operating_point, references, solve,
+    stability_derivatives_text, stability_rates, stability_summary, strip_force_blocks,
+    strip_forces_text, surface_force_rows, surface_forces_text, total_force_values,
+    total_forces_text, variable_derivatives, vinfab,
 };
-use volar_aero::{BodyMomentDerivatives, Listing, SolvedState, body_moment_derivatives_text};
+use volar_aero::{Listing, SolvedState, body_moment_derivatives_text};
 use volar_aero::{
     Session, TRIM_ITERATIONS, TrimStep, Trimmed, case_constraints, exec, trim_listing,
 };
-use volar_aero::{ShearStation, shear_bending};
 use volar_aero::{
     body_axis_derivatives_mrf, body_moment_derivatives, body_moment_derivatives_mrf, image_planes,
     stability_derivatives_mrf, strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
@@ -31,10 +30,19 @@ use volar_geom::mesh::Mesh;
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::names::RunNames;
 use volar_io::run::read::{RunGetError, RunTables, read_run_bytes};
-use volar_io::run::tables::{Constraint, ICTOT, Parameter, UNNAMED, Variable};
+use volar_io::run::tables::Constraint;
 
 use serde_json::{Value, json};
 use volar_cli::cli::CaseArg;
+use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
+use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
+use volar_cli::shear_json::shear_json;
+use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
+use volar_cli::strip_polars::StripTables;
+pub(crate) use volar_cli::strip_polars::{
+    Polars, clamp_note, clamped_json, polar_loads, read_polars, strip_runs,
+};
+use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_io::avl::AvlFile;
 
 use crate::check::{error_text, warning_lines};
@@ -124,6 +132,11 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             out.display()
         ));
     }
+    // T1580: and the grid's Parquet file.
+    let parquet = listings.grid.as_ref().and_then(|g| g.parquet.as_deref());
+    if let Some(msg) = refuse_existing(parquet.map(|p| (p, listings.force))) {
+        return fail(msg);
+    }
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => return fail(format!("can't read {name}: {e}")),
@@ -169,18 +182,9 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     let control_names = file.control_names();
     let mut controls = Vec::new();
     for (wanted, deg) in &overrides.controls {
-        match control_names.iter().position(|c| c == wanted) {
-            Some(i) => controls.push((i, *deg)),
-            None => {
-                let list = if control_names.is_empty() {
-                    "it has none".to_string()
-                } else {
-                    format!("its controls: {}", control_names.join(", "))
-                };
-                return fail(format!(
-                    "--control {wanted}={deg}: {name} has no control named {wanted:?} ({list})"
-                ));
-            }
+        match control_index(&control_names, wanted, &name) {
+            Ok(i) => controls.push((i, *deg)),
+            Err(why) => return fail(format!("--control {wanted}={deg}: {why}")),
         }
     }
     // T1631: controls trimmed to zero moment.
@@ -581,6 +585,10 @@ pub struct Listings {
     /// `volar loads --couples` (T1118, with `--polars`): a `couple` line
     /// per strip with its section moment after the other loads.
     pub loads_couples: bool,
+    /// `volar loads --per-strip` (T2664): one force and moment per strip
+    /// instead of one force per vortex, the moment about this fraction of
+    /// the strip's chord (`--at`, T2666).
+    pub loads_per_strip: Option<f64>,
     /// `volar solve --timing` (T355): each case's stage times on stderr.
     pub timing: bool,
     /// `volar check --solve` (T941): solve every run case and print what
@@ -620,30 +628,6 @@ pub struct Listings {
     pub lag_pairs: Vec<(String, String)>,
 }
 
-/// `--polars` (T1032): the section polars and the units of the run
-/// case's velocity and density and of the geometry (T1125:
-/// `volar_aero::polar::unit_scales` of the `.mass` file, SI without one)
-/// for the strips' Reynolds numbers.
-pub(crate) struct Polars {
-    pub(crate) span: volar_aero::polar::SpanPolars,
-    pub(crate) scales: volar_aero::polar::UnitScales,
-    /// The side file's `swept` line (T1456): simple sweep theory on, set
-    /// on `span` by [`Polars::with_mesh`] once the mesh is built.
-    pub(crate) swept: bool,
-}
-
-impl Polars {
-    /// These polars on `mesh`: swept (`SpanPolars::swept`) when the side
-    /// file has the `swept` line (T1456, Kaishi's choice of 2026-12-20:
-    /// every `--polars` read honours it), unchanged otherwise.
-    pub(crate) fn with_mesh(mut self, mesh: &Mesh) -> Self {
-        if self.swept && self.span.sweep_cos.is_none() {
-            self.span = self.span.swept(mesh);
-        }
-        self
-    }
-}
-
 /// `re_range` in JSON (T1484, T1485): `[lo, hi]`, or null for `None`.
 pub(crate) fn re_range_value(range: Option<(f64, f64)>) -> Value {
     range.map_or(Value::Null, |(lo, hi)| json!([number(lo), number(hi)]))
@@ -653,30 +637,6 @@ pub(crate) fn re_range_value(range: Option<(f64, f64)>) -> Value {
 /// from `side`.
 pub(crate) fn swept_header(side: &Path) -> String {
     format!("Section polars: {} (simple sweep theory)\n", side.display())
-}
-
-/// Reads `--polars FILE` (T1032) for the configuration `file` at
-/// `avl_path`: the side file (its CSVs relative to it) and the `.mass`
-/// file's units (a unit name VOLAR doesn't know is refused). `Err` holds
-/// the message.
-pub(crate) fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
-    let shown = side.display();
-    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
-    let dir = side.parent().unwrap_or(Path::new(""));
-    let span =
-        volar_aero::polar::read_side_file(&text, file, dir).map_err(|e| format!("{shown}: {e}"))?;
-    // T1456: the `swept` line switches on simple sweep theory
-    // (`Polars::with_mesh` applies it).
-    let swept = volar_aero::polar::side_file_swept(&text);
-    let mass_path = volar_cli::mass_file::path_for(avl_path);
-    let mass = volar_io::mass::read_mass_file(&mass_path).ok();
-    let scales = volar_aero::polar::unit_scales(mass.as_ref())
-        .map_err(|e| format!("{}: {e}", mass_path.display()))?;
-    Ok(Polars {
-        span,
-        scales,
-        swept,
-    })
 }
 
 /// T1509: `command`'s stderr lines for the section polars `span` (read
@@ -815,9 +775,6 @@ pub(crate) fn with_wave_drag(
     Ok(polars)
 }
 
-/// What a clamp note names, and whether a strip's lookup clamped it.
-type ClampKind = (&'static str, fn(&volar_aero::polar::Clamped) -> bool);
-
 /// One resultant of `volar loads --resultant` (T1164): the kind
 /// (`surface`, `viscous`, `body`, `couple` or `total`), the summed force
 /// and its moment.
@@ -932,37 +889,6 @@ fn resultant_json(res: &[Resultant]) -> Value {
     )
 }
 
-/// `volar loads --polars` (T1112): `Prepared::loads` with each strip's
-/// viscous load from the section polars' drag instead of its `CDCL`
-/// (`volar_aero::sfforc::strip_viscous_with` with `polar_drag`, every
-/// strip asked, as `solve_with_span_polars` adds the drag), in the same
-/// order: the element loads, the strips' viscous loads (as
-/// `volar_aero::loads::viscous_loads` places them), the body loads. The
-/// section moments are couples, not forces: with `couples` (T1118) each
-/// strip with a section moment adds a `couple` load at the end.
-fn polar_loads(
-    prep: &volar_aero::Prepared,
-    file: &AvlFile,
-    mesh: &volar_geom::mesh::Mesh,
-    point: &OperatingPoint,
-    deldes: &[f64],
-    span: &volar_aero::polar::SpanPolars,
-    reynolds: &[f64],
-    couples: bool,
-) -> Result<Vec<volar_aero::loads::Load>, volar_aero::polar::PolarSolveError> {
-    use volar_aero::polar::{PolarSolveError, polar_drag, polar_moment, strip_weights};
-    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
-    let drag = polar_drag(span, &weights, reynolds, point.mach);
-    // T1300: the library's loops (T1118's couples after every other load).
-    if couples {
-        let moment = polar_moment(span, &weights, reynolds, point.mach);
-        prep.loads_with_polar_moments(mesh, point, deldes, &drag, &moment)
-    } else {
-        prep.loads_with_polars(mesh, point, deldes, &drag)
-    }
-    .map_err(PolarSolveError::Solve)
-}
-
 /// `volar grid --polars` (T1104): each state solved with the section
 /// polars' drag and moments (`solve_with_span_polars_clamps`, as `volar
 /// solve --polars` solves one), one `Prepared` per Mach number and
@@ -1075,22 +1001,6 @@ fn polar_grid(
     Ok((results, groups.len(), clamped, each, shares))
 }
 
-/// `--polars --json` (T1171, T1172): one object per clamped strip (from
-/// 1) with what was outside its table.
-pub(crate) fn clamped_json(clamps: &volar_aero::polar::StripClamps) -> Value {
-    clamps
-        .iter()
-        .map(|&(j, c)| {
-            json!({
-                "strip": j + 1,
-                "cl": c.cl,
-                "reynolds": c.reynolds,
-                "mach": c.mach,
-            })
-        })
-        .collect()
-}
-
 /// `volar grid --polars`'s extras for the JSON rows: each state's clamped
 /// strips (T1172) and its strips past Korn's critical Mach (T1370) and in
 /// the band below it (T1375), and with `--wave-drag` its wave drag's
@@ -1124,54 +1034,6 @@ type PolarState = Result<
     ),
     volar_aero::polar::PolarSolveError,
 >;
-
-/// `--polars` (T1100): the strips (numbered from 1, runs as `a-b`) whose
-/// polar lookups went past a table's edge, by what was outside: the lift
-/// coefficient, the Reynolds number, the Mach number.
-pub(crate) fn clamp_note(clamps: &volar_aero::polar::StripClamps) -> String {
-    let kinds: [ClampKind; 3] = [
-        ("lift coefficient", |c| c.cl),
-        ("Reynolds number", |c| c.reynolds),
-        ("Mach number", |c| c.mach),
-    ];
-    let mut parts = Vec::new();
-    for (name, on) in kinds {
-        let strips: Vec<usize> = clamps
-            .iter()
-            .filter(|(_, c)| on(c))
-            .map(|(j, _)| j + 1)
-            .collect();
-        if strips.is_empty() {
-            continue;
-        }
-        parts.push(format!("{name} on {}", strip_runs(&strips)));
-    }
-    format!(
-        "section polars read past their tables' edges ({})",
-        parts.join("; ")
-    )
-}
-
-/// `strip 3` or `strips 1-4, 9`: strip numbers (from 1, increasing) with
-/// their runs joined as `a-b`.
-pub(crate) fn strip_runs(strips: &[usize]) -> String {
-    let mut runs: Vec<String> = Vec::new();
-    let mut k = 0;
-    while k < strips.len() {
-        let mut e = k;
-        while e + 1 < strips.len() && strips[e + 1] == strips[e] + 1 {
-            e += 1;
-        }
-        runs.push(if e == k {
-            strips[k].to_string()
-        } else {
-            format!("{}-{}", strips[k], strips[e])
-        });
-        k = e + 1;
-    }
-    let s = if strips.len() == 1 { "" } else { "s" };
-    format!("strip{s} {}", runs.join(", "))
-}
 
 /// `--karman-tsien` (T1344, T1045): the warning naming the strips whose
 /// critical Mach number (`critical`, one per strip) `mach` passes, and the
@@ -1302,6 +1164,8 @@ pub struct Grid {
     /// `--states TABLE.csv` (T957): the states of a sweep table instead of
     /// `axes`.
     pub states: Option<PathBuf>,
+    /// `--parquet FILE` (T1580): the table also as a Parquet file.
+    pub parquet: Option<PathBuf>,
 }
 
 /// ST's columns of the controls or design variables.
@@ -1322,51 +1186,11 @@ fn columns<'a>(
         .collect()
 }
 
-/// The derivative listing `volar derivs` prints after the total forces.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Derivs {
-    /// AVL's ST: the stability-axis derivatives, neutral point and
-    /// spiral parameter.
-    Stability,
-    /// AVL's SB: the geometry-axis (body-axis) derivatives.
-    Body,
-    /// AVL's SM (T703): stability-axis forces with body-axis moments.
-    Mixed,
-}
-
 /// A number in the geometry JSON's rules: a JSON number when finite (the
 /// shortest form that reads back to the same bits), else `"NaN"`,
 /// `"Infinity"` or `"-Infinity"`.
 pub(crate) fn number(v: f64) -> Value {
     volar_cli::modes_json::number(v)
-}
-
-/// `(name, value)` pairs as a JSON object of numbers, in order.
-fn numbers(pairs: &[(&str, f64)]) -> Value {
-    Value::Object(
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), number(*v)))
-            .collect(),
-    )
-}
-
-/// One HM line per control: its name, hinge moment and deflection.
-fn hinge_rows<'a>(
-    names: &[&'a str],
-    solution: &Solution,
-    point: &OperatingPoint,
-) -> Vec<HingeRow<'a>> {
-    names
-        .iter()
-        .zip(&solution.hinges)
-        .zip(&point.delcon)
-        .map(|((n, h), d)| HingeRow {
-            name: n,
-            chinge: h.value,
-            deflection: *d,
-        })
-        .collect()
 }
 
 impl Model<'_> {
@@ -1533,6 +1357,29 @@ impl Model<'_> {
             })
     }
 
+    /// `--polars` (T2656, T2658): the end of a `re_range` note, whose
+    /// tables to extend (each end's first strip, its surface and sections).
+    fn range_ends_text(&self, reynolds: &[f64]) -> String {
+        StripTables::ends_text(self.range_ends(reynolds))
+    }
+
+    /// The first strip at each end of [`Model::strip_re_range`].
+    fn range_ends(&self, reynolds: &[f64]) -> Option<[StripTables; 2]> {
+        let polars = self.polars.as_ref()?;
+        let w = volar_aero::polar::strip_weights(self.file).ok()?;
+        StripTables::at_range_ends(self.file, &polars.span, &w, reynolds)
+    }
+
+    /// `--polars --json` (T2659): run case `case`'s `re_range_at`, as
+    /// `volar polars --json` has it; null when `re_range` is.
+    fn re_range_at_json(&self, case: usize) -> Result<Value, Stop> {
+        let Some(polars) = &self.polars else {
+            return Ok(Value::Null);
+        };
+        let reynolds = self.strip_reynolds(case, polars.scales)?;
+        Ok(StripTables::ends_json(self.range_ends(&reynolds)))
+    }
+
     /// `--polars --json` (T1484): run case `case`'s `re_range`, the
     /// [`Model::strip_re_range`] of its strips' Reynolds numbers as
     /// `[lo, hi]`, or null when no strip has a polar.
@@ -1566,9 +1413,10 @@ impl Model<'_> {
         let Some((lo, hi)) = self.strip_re_range(reynolds) else {
             return;
         };
+        let at = self.range_ends_text(reynolds);
         eprintln!(
             "{}: note: run case {case} of {}: re_range: Re {lo} to Re {hi} over the strips \
-             with a polar",
+             with a polar{at}",
             self.command(),
             self.name
         );
@@ -1718,43 +1566,21 @@ impl Model<'_> {
         case: usize,
         scales: volar_aero::polar::UnitScales,
     ) -> Result<Vec<f64>, Stop> {
-        let stop = |why: String| {
+        let edited = self.edited_run(case);
+        let run = edited.as_ref().unwrap_or(self.run);
+        volar_cli::strip_polars::case_reynolds(self.mesh, run, case, scales).map_err(|why| {
             Stop::Error(format!(
                 "run case {case} of {}: --polars needs {why}",
                 self.name
             ))
-        };
-        // Without a run file, RUNINI's velocity 0.
-        let edited = self.edited_run(case);
-        let parval = match edited.as_ref().unwrap_or(self.run) {
-            RunFile::Read { tables, .. } => Some(tables.parval[case - 1]),
-            _ => None,
-        };
-        let velocity = parval.map_or(0.0, |p| p[Parameter::Velocity as usize]);
-        let parval = match parval {
-            Some(p) if velocity.is_finite() && velocity > 0.0 => p,
-            _ => {
-                return Err(stop(format!(
-                    "a positive velocity for the strips' Reynolds numbers (it is {velocity})"
-                )));
-            }
-        };
-        volar_aero::polar::strip_conditions_in_units(self.mesh, &parval, scales)
-            .map(|c| c.reynolds)
-            .map_err(|e| stop(format!("an ISA density: {e}")))
+        })
     }
 
     /// The run case's density and velocity, which scale the HM table's
-    /// moments (RUNINI's 1 and 0 without a run file).
+    /// moments.
     fn density_velocity(&self, case: usize) -> (f64, f64) {
         let edited = self.edited_run(case);
-        match edited.as_ref().unwrap_or(self.run) {
-            RunFile::Read { tables, .. } => (
-                tables.parval[case - 1][Parameter::Density as usize],
-                tables.parval[case - 1][Parameter::Velocity as usize],
-            ),
-            _ => (1.0, 0.0),
-        }
+        density_velocity(edited.as_ref().unwrap_or(self.run), case)
     }
 
     /// The case a `SolvedState` of run case `case` needs: the files as
@@ -1784,195 +1610,6 @@ impl Model<'_> {
         Ok(())
     }
 
-    /// `volar shear --json` (T737): one case's shear and bending-moment
-    /// curves at full precision, each surface's stations from its root to
-    /// its tip, with the VM listing's header numbers.
-    fn shear_json(&self, s: &Solved) -> Value {
-        let (file, mesh) = (self.file, self.mesh);
-        let axes = AxisOptions::default();
-        let refs = references(&file.header);
-        let p = &s.point;
-        let cnc: Vec<f64> = s.solution.strips.iter().map(|x| x.cnc).collect();
-        let station = |x: &ShearStation| json!({"y": number(x.y), "shear": number(x.shear), "moment": number(x.moment)});
-        let surfaces: Vec<Value> = mesh
-            .surfaces
-            .iter()
-            .zip(shear_bending(mesh, &cnc, refs))
-            .map(|(surface, c)| {
-                let stations: Vec<Value> = std::iter::once(&c.root)
-                    .chain(&c.strips)
-                    .chain(std::iter::once(&c.tip))
-                    .map(station)
-                    .collect();
-                json!({
-                    "name": surface.name,
-                    "y_min": number(c.y_min),
-                    "y_max": number(c.y_max),
-                    "stations": stations,
-                })
-            })
-            .collect();
-        json!({
-            "case": s.case,
-            "title": file.header.title,
-            "Mach": number(p.mach),
-            "alpha": number(p.alpha.to_degrees()),
-            "beta": number(p.beta.to_degrees()),
-            "CL": number(total_force_values(p, &s.solution, refs, axes).cl),
-            "Sref": number(refs.sref),
-            "Bref": number(refs.bref),
-            "surfaces": surfaces,
-        })
-    }
-
-    /// `volar hinge --json` (T736): one case's HM table at full
-    /// precision; `moment` is null where AVL prints no moment column
-    /// (density and velocity both 1).
-    fn hinge_json(&self, s: &Solved) -> Value {
-        let refs = references(&self.file.header);
-        let (density, velocity) = self.density_velocity(s.case);
-        let names = self.file.control_names();
-        let hinges: Vec<Value> = hinge_rows(&names, &s.solution, &s.point)
-            .iter()
-            .map(|r| {
-                json!({
-                    "name": r.name,
-                    "chinge": number(r.chinge),
-                    "deflection": number(r.deflection),
-                    "moment": hinge_moment_dimensional(r.chinge, refs, density, velocity)
-                        .map_or(Value::Null, number),
-                })
-            })
-            .collect();
-        json!({
-            "case": s.case,
-            "Sref": number(refs.sref),
-            "Cref": number(refs.cref),
-            "density": number(density),
-            "velocity": number(velocity),
-            "hinges": hinges,
-        })
-    }
-
-    /// The ST (or, for `Derivs::Mixed`, SM) derivatives of a solved case.
-    fn stability_parts(
-        &self,
-        kind: Derivs,
-        point: &OperatingPoint,
-        solution: &Solution,
-    ) -> BodyMomentDerivatives {
-        let refs = references(&self.file.header);
-        let dir = AxisOptions::default().dir();
-        let t = &solution.totals;
-        let fs = vinfab(point.alpha, point.beta);
-        let rates = stability_rates(point.wrot, point.alpha, dir);
-        let xref = point.xyz_ref[0];
-        if kind == Derivs::Mixed {
-            return body_moment_derivatives(t, &fs, &rates, dir, xref, refs);
-        }
-        let (controls, designs) = variable_derivatives(t, point.alpha, dir);
-        BodyMomentDerivatives {
-            forces: force_derivatives(t, &fs, &rates, refs),
-            moments: moment_derivatives(t, &fs, &rates, point.alpha, dir, refs),
-            controls,
-            designs,
-            summary: stability_summary(t, &fs, &rates, point.alpha, xref, refs),
-        }
-    }
-
-    /// `volar derivs --json` (T735): one case's ST, SM or SB derivatives at
-    /// full precision, keyed by AVL's names.
-    fn derivs_json(&self, kind: Derivs, s: &Solved) -> Value {
-        let file = self.file;
-        let refs = references(&file.header);
-        let dir = AxisOptions::default().dir();
-        let named = |names: &[&str], rows: Vec<Vec<(String, f64)>>| -> Value {
-            names
-                .iter()
-                .zip(rows)
-                .map(|(n, row)| {
-                    let mut o = serde_json::Map::new();
-                    o.insert("name".into(), json!(n));
-                    for (k, v) in row {
-                        o.insert(k, number(v));
-                    }
-                    Value::Object(o)
-                })
-                .collect()
-        };
-        let (controls, designs) = (file.control_names(), file.design_names());
-        if kind == Derivs::Body {
-            let m = body_axis_derivatives(&s.solution.totals, dir, refs);
-            let six = |c: &volar_aero::BodyAxisDeriv| {
-                ["CX", "CY", "CZ", "Cl", "Cm", "Cn"]
-                    .iter()
-                    .map(|q| (*q).to_string())
-                    .zip(c.rows())
-                    .collect::<Vec<_>>()
-            };
-            let mut d = serde_json::Map::new();
-            for (vars, cols) in [(["u", "v", "w"], &m.velocity), (["p", "q", "r"], &m.rate)] {
-                for (var, c) in vars.iter().zip(cols) {
-                    for (q, v) in six(c) {
-                        d.insert(format!("{q}{var}"), number(v));
-                    }
-                }
-            }
-            return json!({
-                "case": s.case,
-                "listing": "SB",
-                "derivatives": d,
-                "controls": named(&controls, m.controls.iter().map(six).collect()),
-                "designs": named(&designs, m.designs.iter().map(six).collect()),
-            });
-        }
-        let p = self.stability_parts(kind, &s.point, &s.solution);
-        let mut d = serde_json::Map::new();
-        for (q, x) in [
-            ("CL", &p.forces.cl),
-            ("CY", &p.forces.cy),
-            ("CD", &p.forces.cd),
-            ("Cl", &p.moments.cl),
-            ("Cm", &p.moments.cm),
-            ("Cn", &p.moments.cn),
-        ] {
-            for (var, v) in [
-                ("a", x.alpha),
-                ("b", x.beta),
-                ("p", x.p),
-                ("q", x.q),
-                ("r", x.r),
-            ] {
-                d.insert(format!("{q}{var}"), number(v));
-            }
-        }
-        let eight = |c: &VariableDerivative, f: &FarFieldValues| {
-            [
-                ("CL", c.cl),
-                ("CY", c.cy),
-                ("CD", c.cd),
-                ("Cl", c.roll),
-                ("Cm", c.pitch),
-                ("Cn", c.yaw),
-                ("CDff", f.cd),
-                ("e", f.spanef),
-            ]
-            .map(|(k, v)| (k.to_string(), v))
-            .to_vec()
-        };
-        let ff = &s.solution.far_field;
-        let opt = |v: Option<f64>| v.map_or(Value::Null, number);
-        json!({
-            "case": s.case,
-            "listing": if kind == Derivs::Mixed { "SM" } else { "ST" },
-            "derivatives": d,
-            "controls": named(&controls, p.controls.iter().zip(&ff.d).map(|(c, f)| eight(c, f)).collect()),
-            "designs": named(&designs, p.designs.iter().zip(&ff.g).map(|(c, f)| eight(c, f)).collect()),
-            "neutral_point": opt(p.summary.neutral_point),
-            "spiral": opt(p.summary.spiral),
-        })
-    }
-
     /// EXEC on run case `case` (from 1) with the overrides, from a fresh
     /// session's state (zero angles, rates and deflections), the bodies set
     /// up about the case's own reference point (T759, T396).
@@ -1986,23 +1623,7 @@ impl Model<'_> {
         if edited.is_none() {
             // AVL's default case (no run file): the overrides set the
             // values of the variables' own constraints.
-            let o = self.overrides;
-            if let Some(a) = o.alpha {
-                c.conval[Constraint::Alpha.index() - 1] = a;
-            }
-            if let Some(cl) = o.cl {
-                c.icon[Variable::Alpha as usize] = Constraint::Cl.index();
-                c.conval[Constraint::Cl.index() - 1] = cl;
-            }
-            if let Some(b) = o.beta {
-                c.conval[Constraint::Beta.index() - 1] = b;
-            }
-            if let Some(m) = o.mach {
-                c.mach = m;
-            }
-            for &(i, deg) in &self.controls {
-                c.conval[ICTOT + i] = deg;
-            }
+            edit_default_constraints(&mut c, &self.targets());
         }
         let start = Session::new().start(&c, n);
         let niter = self.listings.max_iterations.unwrap_or(TRIM_ITERATIONS);
@@ -2010,32 +1631,29 @@ impl Model<'_> {
             // T1101: EXEC with the section polars' drag and moments
             // (a direct case's one step for the JSON's `trim`).
             Some(polars) => {
-                use volar_aero::polar::{polar_drag, polar_moment, strip_weights};
+                use volar_cli::strip_polars::{PolarTrimError, exec_with_side_polars};
                 let reynolds = self.strip_reynolds(case, polars.scales)?;
-                // The lattice was built from the same strips, so its stop
-                // came first.
-                let weights = strip_weights(file)
-                    .map_err(|e| Stop::Error(format!("{}: spanwise spacing: {e:?}", self.name)))?;
-                let drag = polar_drag(&polars.span, &weights, &reynolds, start.mach);
-                let moment = polar_moment(&polars.span, &weights, &reynolds, start.mach);
                 let prep = volar_aero::Prepared::new(file, mesh, start.mach, c.xyz_ref, c.xyz_ref)
                     .map_err(|e| {
                         Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
                     })?;
-                volar_aero::exec::exec_with_polars(
+                let trimmed = exec_with_side_polars(
                     &prep,
                     file,
                     mesh,
-                    &c.icon,
-                    &c.conval,
+                    &c,
                     &start,
                     &self.deldes,
                     niter,
-                    AxisOptions::default(),
-                    volar_aero::TrimOptions::default(),
-                    &drag,
-                    &moment,
-                )
+                    (&polars.span, &reynolds),
+                );
+                match trimmed {
+                    Err(PolarTrimError::Spacing(e)) => {
+                        return Err(Stop::Error(format!("{}: {e}", self.name)));
+                    }
+                    Err(PolarTrimError::Trim(e)) => Err(e),
+                    Ok(t) => Ok(t),
+                }
             }
             None => exec(
                 file,
@@ -2096,6 +1714,7 @@ impl Model<'_> {
                         v["clamped"] = clamped_json(&s.clamps);
                         // T1484: the strips' Reynolds number range.
                         v["re_range"] = self.re_range_json(s.case)?;
+                        v["re_range_at"] = self.re_range_at_json(s.case)?;
                     }
                     self.add_critical_json(s, &mut v)?;
                     // T1415: and the wave drag's share of CD (T1412).
@@ -2105,11 +1724,23 @@ impl Model<'_> {
                     Ok(v)
                 };
                 if self.listings.hinge {
-                    with_clamps(self.hinge_json(s))
+                    with_clamps(hinge_json(
+                        self.file,
+                        self.density_velocity(s.case),
+                        s.case,
+                        &s.point,
+                        &s.solution,
+                    ))
                 } else if self.listings.shear {
-                    with_clamps(self.shear_json(s))
+                    with_clamps(shear_json(
+                        self.file,
+                        self.mesh,
+                        s.case,
+                        &s.point,
+                        &s.solution,
+                    ))
                 } else if let Some(kind) = self.listings.derivs {
-                    let mut v = self.derivs_json(kind, s);
+                    let mut v = derivs_json(self.file, kind, s.case, &s.point, &s.solution);
                     // T1115: the alpha-dot block's numbers.
                     if self.listings.alpha_dot {
                         v["alpha_dot"] = self.alpha_dot_json(s)?;
@@ -2176,93 +1807,9 @@ impl Model<'_> {
         }
     }
 
-    /// One solved case as JSON: the raw numbers the FT and FS listings
-    /// print (and the C.P. as the MRF file writes it).
+    /// One solved case as JSON ([`volar_cli::solve_json`]), with what the
+    /// section polars add.
     fn json(&self, s: &Solved) -> Result<Value, Stop> {
-        let (file, mesh) = (self.file, self.mesh);
-        let axes = AxisOptions::default();
-        let refs = references(&file.header);
-        let p = &s.point;
-        let v = &s.values;
-        let controls: Vec<Value> = file
-            .control_names()
-            .iter()
-            .zip(&p.delcon)
-            .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
-            .collect();
-        let designs: Vec<Value> = file
-            .design_names()
-            .iter()
-            .zip(&self.deldes)
-            .map(|(n, d)| json!({"name": n, "deflection": number(*d)}))
-            .collect();
-        let surfaces: Vec<Value> = strip_force_blocks(mesh, &s.solution, p.xyz_ref, axes.dir())
-            .iter()
-            .map(|b| {
-                let r = &b.surface;
-                let strips: Vec<Value> = b
-                    .strips
-                    .iter()
-                    .enumerate()
-                    .map(|(jj, t)| {
-                        let mut o = numbers(&[
-                            ("Xle", t.le[0]),
-                            ("Yle", t.le[1]),
-                            ("Zle", t.le[2]),
-                            ("chord", t.chord),
-                            ("area", t.area),
-                            ("c_cl", t.cnc),
-                            ("ai", t.dwwake),
-                            ("cl_norm", t.cl_perp),
-                            ("cl", t.cl),
-                            ("cd", t.cd),
-                            ("cdv", t.cdv),
-                            ("cm_c4", t.cm_c4),
-                            ("cm_LE", t.cm_le),
-                            ("xcp", t.xcp_raw()),
-                        ]);
-                        o["number"] = json!(b.first_strip + jj);
-                        // T1690: each vortex's Delta Cp (FE's dCp), front
-                        // to back, with --elements.
-                        if self.listings.elements {
-                            let st = &mesh.strips[b.first_strip - 1 + jj];
-                            let range = st.first_vortex..st.first_vortex + st.n_vortices;
-                            let dcp = &s.solution.dcp[range.clone()];
-                            o["dcp"] = dcp.iter().map(|x| number(*x)).collect::<Vec<_>>().into();
-                            // T1698: each vortex's chordwise place, the
-                            // bound leg's midpoint (FE's X) from the leading
-                            // edge over the chord.
-                            o["x_c"] = mesh.vortices[range]
-                                .iter()
-                                .map(|v| {
-                                    number((0.5 * (v.left.x + v.right.x) - st.le.x) / st.chord)
-                                })
-                                .collect::<Vec<_>>()
-                                .into();
-                        }
-                        o
-                    })
-                    .collect();
-                let mut o = numbers(&[
-                    ("area", r.area),
-                    ("mean_chord", r.mean_chord),
-                    ("CL", r.cl),
-                    ("CD", r.cd),
-                    ("Cm", r.cm),
-                    ("CY", r.cy),
-                    ("CY_stability", r.cy_stability),
-                    ("Cn", r.cn),
-                    ("Cl", r.cl_roll),
-                    ("CDv", r.cdv),
-                    ("CL_surface", r.cl_local),
-                    ("CD_surface", r.cd_local),
-                ]);
-                o["name"] = json!(r.name);
-                o["chordwise"] = json!(b.n_chord);
-                o["strips"] = Value::Array(strips);
-                o
-            })
-            .collect();
         // T770: EXEC's steps (a direct case's one step from running EXEC
         // on it, as AVL does).
         let steps = if s.steps.is_empty() {
@@ -2270,77 +1817,19 @@ impl Model<'_> {
         } else {
             s.steps.clone()
         };
-        let trim: Vec<Value> = steps
-            .iter()
-            .map(|t| {
-                let list = |v: &[f64]| v.iter().map(|x| number(*x)).collect::<Vec<_>>();
-                json!({
-                    "alpha": number(t.alpha),
-                    "beta": number(t.beta),
-                    "wrot": list(&[t.wrot.x, t.wrot.y, t.wrot.z]),
-                    "deflections": list(&t.delcon),
-                    "step": list(&t.step),
-                    "residuals": list(&t.residuals),
-                    "largest_residual": number(t.largest_residual),
-                })
-            })
-            .collect();
-        let mut case = json!({
-            "case": s.case,
-            "title": s.run_title.trim(),
-            "configuration": file.header.title,
-            "axes": if axes.standard_axes { "standard" } else { "geometry" },
-            "reference": {
-                "Sref": number(refs.sref),
-                "Cref": number(refs.cref),
-                "Bref": number(refs.bref),
-                "xyz": p.xyz_ref.iter().map(|x| number(*x)).collect::<Vec<_>>(),
+        let mut case = solve_json(
+            self.file,
+            self.mesh,
+            &SolvedCase {
+                case: s.case,
+                title: &s.run_title,
+                point: &s.point,
+                solution: &s.solution,
+                steps: &steps,
+                deldes: &self.deldes,
+                elements: self.listings.elements,
             },
-            "counts": {
-                "surfaces": mesh.surfaces.len(),
-                "strips": mesh.strips.len(),
-                "vortices": mesh.vortices.len(),
-            },
-            "state": numbers(&[
-                ("alpha", v.alpha),
-                ("beta", v.beta),
-                ("Mach", v.mach),
-                ("pb/2V", v.pb2v),
-                ("qc/2V", v.qc2v),
-                ("rb/2V", v.rb2v),
-                ("p'b/2V", v.pb2v_s),
-                ("r'b/2V", v.rb2v_s),
-            ]),
-            "controls": controls,
-            "designs": designs,
-            "totals": numbers(&[
-                ("CX", v.cx),
-                ("CY", v.cy),
-                ("CZ", v.cz),
-                ("Cl", v.cl_roll),
-                ("Cm", v.cm),
-                ("Cn", v.cn),
-                ("Cl'", v.cl_roll_s),
-                ("Cn'", v.cn_s),
-                ("CL", v.cl),
-                ("CD", v.cd),
-                ("CDvis", v.cdv),
-                ("CDind", v.cdi),
-                ("CLff", v.clff),
-                ("CDff", v.cdff),
-                ("CYff", v.cyff),
-                ("e", v.e),
-            ]),
-            "surfaces": surfaces,
-            "trim": trim,
-            // T940: VOLAR's own solver warnings (T995), as text.
-            "warnings": s
-                .solution
-                .warnings
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>(),
-        });
+        );
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).
         if self.polars.is_some() {
@@ -2348,6 +1837,7 @@ impl Model<'_> {
             // T1484: the strips' Reynolds number range (as `volar polars
             // --json` has it, T1453).
             case["re_range"] = self.re_range_json(s.case)?;
+            case["re_range_at"] = self.re_range_at_json(s.case)?;
         }
         self.add_critical_json(s, &mut case)?;
         // T1412: with --wave-drag, Lock's wave drag's share of CD (as T1371
@@ -2449,20 +1939,7 @@ impl Model<'_> {
     /// AVL's default case (no run file read) with the overrides: its
     /// rates are zero, so the angles set directly are all that changes.
     fn edited_default_point(&self, mut p: OperatingPoint) -> OperatingPoint {
-        let o = self.overrides;
-        let dtr = std::f64::consts::PI / 180.0;
-        if let Some(a) = o.alpha {
-            p.alpha = a * dtr;
-        }
-        if let Some(b) = o.beta {
-            p.beta = b * dtr;
-        }
-        if let Some(m) = o.mach {
-            p.mach = m;
-        }
-        for &(i, deg) in &self.controls {
-            p.delcon[i] = deg;
-        }
+        edit_default_point(&mut p, &self.targets());
         p
     }
 
@@ -2571,12 +2048,7 @@ impl Model<'_> {
         }
         let refs = references(&file.header);
         let values = total_force_values(&point, &solution, refs, axes);
-        let run_title = match run {
-            RunFile::Read { tables, .. } => tables.titles[case - 1]
-                .clone()
-                .unwrap_or_else(|| UNNAMED.trim_start().to_string()),
-            _ => UNNAMED.to_string(),
-        };
+        let run_title = run_title(run, case);
         Ok(Solved {
             case,
             point,
@@ -2680,7 +2152,12 @@ impl Model<'_> {
                 .filter(|l| !matches!(l, Load::Couple(_)))
                 .collect()
         };
-        let csv = write_csv(&loads);
+        let csv = if let Some(at) = self.listings.loads_per_strip {
+            use volar_aero::loads::{strip_loads, write_strip_csv};
+            write_strip_csv(&strip_loads(mesh, &loads, at), &loads)
+        } else {
+            write_csv(&loads)
+        };
         Ok(if self.listings.loads_json {
             // T1387: with --karman-tsien, the critical-Mach strips.
             let critical = if self.karman_tsien() {
@@ -2692,7 +2169,7 @@ impl Model<'_> {
             // T1417: with --wave-drag, its share of CD.
             let cdw = self.wave_drag_share(case, point)?;
             let res = res.as_deref().zip(coefficients);
-            self.loads_json(case, q, &csv, clamps, res, (critical, cdw))
+            self.loads_json(case, q, &csv, clamps, res, (critical, cdw))?
         } else {
             csv
         })
@@ -2712,7 +2189,7 @@ impl Model<'_> {
         clamps: &volar_aero::polar::StripClamps,
         res: Option<(&[Resultant], [f64; 6])>,
         (critical, cdw): (Option<CriticalLists>, Option<f64>),
-    ) -> String {
+    ) -> Result<String, Stop> {
         let loads: Vec<Value> = csv
             .lines()
             .skip(1)
@@ -2726,6 +2203,17 @@ impl Model<'_> {
                     }
                 };
                 let num = |i: usize| number(f[i].parse::<f64>().expect("the CSV's own number"));
+                // T2664: `--per-strip`'s rows, with a moment and no vortex.
+                if self.listings.loads_per_strip.is_some() {
+                    return json!({
+                        "kind": f[0],
+                        "surface_or_body": int(1),
+                        "strip_or_segment": int(2),
+                        "point": [num(3), num(4), num(5)],
+                        "force": [num(6), num(7), num(8)],
+                        "moment": [num(9), num(10), num(11)],
+                    });
+                }
                 json!({
                     "kind": f[0],
                     "surface_or_body": int(1),
@@ -2772,6 +2260,10 @@ impl Model<'_> {
             // T1214: the strips whose polar lookups went past a table's
             // edges, as the listings' JSON names them (T1174).
             v["clamped"] = clamped_json(clamps);
+            // T2662: the strips' Reynolds number range and whose tables
+            // its ends read, as `volar solve --json` has them.
+            v["re_range"] = self.re_range_json(case)?;
+            v["re_range_at"] = self.re_range_at_json(case)?;
         }
         if let Some((r, c)) = res {
             v["resultant"] = resultant_json(r);
@@ -2790,7 +2282,7 @@ impl Model<'_> {
             v["critical_mach_strips"] = json!(past);
             v["near_critical_strips"] = json!(near);
         }
-        format!("{v}\n")
+        Ok(format!("{v}\n"))
     }
 
     /// `volar grid` (T950): every combination of `g`'s values set on run
@@ -2925,12 +2417,21 @@ impl Model<'_> {
                 row
             })
             .collect();
+        let csv = table_csv(&rows)
+            .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))?;
+        // T1580: the CSV's columns and numbers, as `volar sweep --parquet`.
+        if let Some(p) = &g.parquet {
+            volar_aero::sweep::read_sweep_file_csv(&csv)
+                .map_err(|e| e.to_string())
+                .and_then(|table| volar_cli::sweep_parquet::to_parquet(&table))
+                .and_then(|bytes| std::fs::write(p, bytes).map_err(|e| e.to_string()))
+                .map_err(|e| Stop::Error(format!("can't write {}: {e}", p.display())))?;
+        }
         if g.json {
-            let re_range = self.re_range_json(case)?;
+            let re_range = (self.re_range_json(case)?, self.re_range_at_json(case)?);
             return Ok(self.grid_json(case, &rows, g, each.as_ref(), re_range));
         }
-        table_csv(&rows)
-            .map_err(|e| Stop::Error(format!("can't write the table of run case {case}: {e}")))
+        Ok(csv)
     }
 
     /// `volar grid --states TABLE` (T957): the states a sweep table lists
@@ -2985,7 +2486,7 @@ impl Model<'_> {
         rows: &[volar_aero::sweep::SweepRow],
         g: &Grid,
         clamps: Option<&GridPolarExtras>,
-        re_range: Value,
+        (re_range, re_range_at): (Value, Value),
     ) -> String {
         use volar_aero::sweep::{DERIVATIVES, OUTPUTS, PRINTED_MOMENTS};
         let named = |names: &[&str], values: &[f64]| -> Value {
@@ -3057,6 +2558,7 @@ impl Model<'_> {
             // row (the run case's velocity and density set it; no --vary
             // quantity moves it).
             v["re_range"] = re_range;
+            v["re_range_at"] = re_range_at;
         }
         // T1350: the tables read with the Karman-Tsien rule.
         if self.karman_tsien() {
@@ -3186,9 +2688,10 @@ impl Model<'_> {
                             }
                         };
                         if let Some((lo, hi)) = self.strip_re_range(&reynolds) {
+                            let at = self.range_ends_text(&reynolds);
                             text.push_str(&format!(
                                 "{}: run case {k}: note: re_range: Re {lo} to Re {hi} over the \
-                                 strips with a polar\n",
+                                 strips with a polar{at}\n",
                                 self.name
                             ));
                         }
@@ -3460,7 +2963,7 @@ impl Model<'_> {
                 );
             }
             Some(kind) => {
-                let d = self.stability_parts(kind, &point, &solution);
+                let d = stability_parts(&self.file.header, kind, &point, &solution);
                 let design_names = file.design_names();
                 let text = if kind == Derivs::Mixed {
                     body_moment_derivatives_text

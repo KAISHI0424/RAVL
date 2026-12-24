@@ -42,7 +42,7 @@ fn the_page_commands_run() {
     let page = std::fs::read_to_string(workspace_root().join("docs/designs.md"))
         .unwrap()
         .replace("\r\n", "\n");
-    let d = std::env::temp_dir().join(format!("volar-designs-doc-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-designs-doc-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {

@@ -7,14 +7,27 @@
 //! `volar sweep --parquet` ([`sweep_parquet`]), and how `volar trim` and
 //! `volar modes` edit a run case for their targets ([`trim_edit`]), and
 //! which `.mass` file a command reads ([`mass_file`]), and the per-case
-//! JSON of `volar modes --json` ([`modes_json`]).
+//! JSON of `volar modes --json` ([`modes_json`]), and the table of
+//! `volar sweep --sensitivities` ([`sensitivities`]), and the JSON of
+//! `volar sweep --summary --best` ([`sweep_best`]), and the per-case JSON
+//! of `volar derivs --json` ([`derivs_json`]), and the strip polars
+//! behind `volar polars` ([`strip_polars`]), and the per-case JSON of
+//! `volar hinge --json` ([`hinge_json`]), `volar shear --json`
+//! ([`shear_json`]) and `volar solve --json` ([`solve_json`]).
 
 pub mod cli;
+pub mod derivs_json;
 pub mod dynamics;
+pub mod hinge_json;
 pub mod logcheck;
 pub mod mass_file;
 pub mod modes_json;
 pub mod mrf_diff;
+pub mod sensitivities;
+pub mod shear_json;
+pub mod solve_json;
+pub mod strip_polars;
+pub mod sweep_best;
 #[cfg(feature = "parquet")]
 pub mod sweep_parquet;
 pub mod sweep_trims;

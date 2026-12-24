@@ -22,7 +22,7 @@ fn temp_dir() -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
     let d = std::env::temp_dir().join(format!(
         "volar-t649-{}-{}",
-        std::process::id(),
+        volar_testdata::test_id(),
         N.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&d).unwrap();

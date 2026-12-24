@@ -71,7 +71,10 @@ fn plane_block_equals_opers() {
     assert!(block.starts_with(HEAD), "{block}");
     assert_eq!(block.lines().count(), 11, "{block}");
     // OPER: O, AD on, X, ST to the screen, leave; then quit.
-    let keys = std::env::temp_dir().join(format!("volar-derivs-ad-{}.keys", std::process::id()));
+    let keys = std::env::temp_dir().join(format!(
+        "volar-derivs-ad-{}.keys",
+        volar_testdata::test_id()
+    ));
     std::fs::write(&keys, "oper\no\nad\n\nx\nst\n\n\nquit\n").unwrap();
     let replay = stdout(&dir, &["replay", "plane.avl", keys.to_str().unwrap()]);
     let start = replay.find(HEAD).expect("OPER's block");

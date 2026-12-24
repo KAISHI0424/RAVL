@@ -34,7 +34,10 @@ fn scratch(tag: &str) -> PathBuf {
     // A counter keeps parallel tests that use the same tag apart.
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let d = std::env::temp_dir().join(format!("volar-trim-mrf-{}-{n}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-trim-mrf-{}-{n}-{tag}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

@@ -74,6 +74,46 @@
         "additionalProperties": false
       }
     },
+    "re_range": {
+      "description": "Only with --polars (T2662): the smallest and largest Reynolds number of the strips that have a section polar (null when none has one), as volar solve --json's re_range",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "re_range_at": {
+      "description": "Only with --polars (T2662): whose tables the ends of re_range read, the ones to extend when a lookup clamps there (null when re_range is), as volar solve --json's re_range_at",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "low": {
+              "$ref": "#/$defs/range_end"
+            },
+            "high": {
+              "$ref": "#/$defs/range_end"
+            }
+          },
+          "required": [
+            "low",
+            "high"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "cdw": {
       "description": "Only with --polars and --wave-drag (T1417): Lock's wave drag's share of CD at the case's state, as volar solve --json gives it (T1412)",
       "type": "number"
@@ -97,7 +137,14 @@
     "loads": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/load"
+        "oneOf": [
+          {
+            "$ref": "#/$defs/load"
+          },
+          {
+            "$ref": "#/$defs/strip_load"
+          }
+        ]
       }
     },
     "resultant": {
@@ -234,6 +281,44 @@
       ],
       "additionalProperties": false
     },
+    "strip_load": {
+      "description": "With --per-strip (T2664): a strip's summed force and its moment about the strip's quarter-chord point, or a body segment's force at its own point (moment 0)",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "strip",
+            "body"
+          ]
+        },
+        "surface_or_body": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "strip_or_segment": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "point": {
+          "$ref": "#/$defs/vector"
+        },
+        "force": {
+          "$ref": "#/$defs/vector"
+        },
+        "moment": {
+          "$ref": "#/$defs/vector"
+        }
+      },
+      "required": [
+        "kind",
+        "surface_or_body",
+        "strip_or_segment",
+        "point",
+        "force",
+        "moment"
+      ],
+      "additionalProperties": false
+    },
     "resultant": {
       "type": "object",
       "properties": {
@@ -247,6 +332,34 @@
       "required": [
         "force",
         "moment"
+      ],
+      "additionalProperties": false
+    },
+    "range_end": {
+      "description": "The first strip printed with that Reynolds number: its number (from 1), its surface's name in the .avl file, and the sections beside it that have a table (from 1)",
+      "type": "object",
+      "properties": {
+        "strip": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "surface": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "strip",
+        "surface",
+        "sections"
       ],
       "additionalProperties": false
     }

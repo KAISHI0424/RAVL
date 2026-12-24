@@ -32,7 +32,10 @@ fn text() -> String {
 
 #[test]
 fn a_folded_outline_names_its_surface() {
-    let dir = std::env::temp_dir().join(format!("volar-stl-mesh-error-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-stl-mesh-error-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("t.avl"), text()).unwrap();
     let line = 1 + text().lines().position(|l| l.starts_with("5 0 0")).unwrap();

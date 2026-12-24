@@ -244,6 +244,30 @@
             }
           ]
         },
+        "re_range_at": {
+          "description": "Only with --polars (T2659): whose tables the ends of re_range read, the ones to extend when a lookup clamps there (null when re_range is), as volar polars --json's re_range_at",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "low": {
+                  "$ref": "#/$defs/range_end"
+                },
+                "high": {
+                  "$ref": "#/$defs/range_end"
+                }
+              },
+              "required": [
+                "low",
+                "high"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "cdw": {
           "description": "Only with --polars and --wave-drag (T1415): Lock's wave drag's share of CD at the case's state, as volar solve --json gives it (T1412)",
           "type": "number"
@@ -340,6 +364,30 @@
               },
               "minItems": 2,
               "maxItems": 2
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "re_range_at": {
+          "description": "Only with --polars (T2659): whose tables the ends of re_range read, the ones to extend when a lookup clamps there (null when re_range is), as volar polars --json's re_range_at",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "low": {
+                  "$ref": "#/$defs/range_end"
+                },
+                "high": {
+                  "$ref": "#/$defs/range_end"
+                }
+              },
+              "required": [
+                "low",
+                "high"
+              ],
+              "additionalProperties": false
             },
             {
               "type": "null"
@@ -750,6 +798,34 @@
       "required": [
         "case",
         "message"
+      ],
+      "additionalProperties": false
+    },
+    "range_end": {
+      "description": "The first strip printed with that Reynolds number: its number (from 1), its surface's name in the .avl file, and the sections beside it that have a table (from 1)",
+      "type": "object",
+      "properties": {
+        "strip": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "surface": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "strip",
+        "surface",
+        "sections"
       ],
       "additionalProperties": false
     }

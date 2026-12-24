@@ -21,7 +21,7 @@ fn volar(dir: &Path, args: &[&str]) -> Output {
 
 #[test]
 fn short_and_long_output_write_the_same_file() {
-    let d = std::env::temp_dir().join(format!("volar-output-short-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-output-short-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in ["vanilla.avl", "vanilla.run"] {

@@ -31,7 +31,10 @@ fn text(b: &[u8]) -> String {
 
 /// A fresh, empty scratch folder for this test.
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-run-option-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-run-option-{}-{tag}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -101,7 +104,7 @@ fn a_missing_file() {
     let dir = runs_dir();
     let missing = std::env::temp_dir().join(format!(
         "volar-run-option-{}-no-such.run",
-        std::process::id()
+        volar_testdata::test_id()
     ));
     let run = format!("--run={}", missing.display());
     for cmd in COMMANDS {

@@ -25,7 +25,10 @@ const CSV: &str = "re,mach,alpha,cl,cd,cm\n1e6,0,-4,-0.3,0.009,-0.01\n1e6,0,8,0.
 const TIP: &str = "re,mach,alpha,cl,cd,cm\n5e5,0,-4,-0.28,0.011,-0.01\n5e5,0,8,0.85,0.015,-0.03\n";
 
 fn temp(test: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-swept-side-{}-{test}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-swept-side-{}-{test}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&d).unwrap();
     d
 }

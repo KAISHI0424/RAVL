@@ -66,7 +66,10 @@ fn split_modes(text: &str) -> (String, Vec<String>) {
 }
 
 fn plane_without_run(tag: &str) -> (volar_io::case::Case, Mesh) {
-    let d = std::env::temp_dir().join(format!("volar-mode-norun-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-mode-norun-{}-{tag}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&d).unwrap();
     for ext in ["avl", "mass"] {
         std::fs::copy(

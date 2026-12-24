@@ -1267,7 +1267,7 @@ fn modes_rate_terms_output() {
 #[test]
 fn polars_output() {
     let s = schema("polars.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-polars-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-json-polars-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("polar.avl")).unwrap();
@@ -1383,7 +1383,8 @@ fn polars_output() {
 fn solve_polars_clamped() {
     use volar_aero::polar::{PolarSession, solve_with_span_polars_clamps};
     let s = schema("solve.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-clamped-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-json-clamped-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
@@ -1487,7 +1488,10 @@ fn solve_polars_clamped() {
 fn grid_polars_clamped() {
     use volar_aero::polar::{PolarSession, solve_with_span_polars_clamps};
     let s = schema("grid.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-grid-clamped-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-grid-clamped-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
@@ -1594,8 +1598,10 @@ fn grid_polars_clamped() {
 /// refuse a strip number 0.
 #[test]
 fn listing_polars_clamped() {
-    let dir =
-        std::env::temp_dir().join(format!("volar-json-listing-clamped-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-listing-clamped-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
@@ -1638,7 +1644,10 @@ fn listing_polars_clamped() {
 #[test]
 fn check_uncovered_strips_output() {
     let s = schema("check.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-uncovered-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-uncovered-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
@@ -1784,7 +1793,7 @@ fn loads_output() {
     );
     assert_eq!(v2["q"], 2.0);
 
-    let dir = std::env::temp_dir().join(format!("volar-json-loads-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-json-loads-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
@@ -1806,6 +1815,26 @@ fn loads_output() {
     let csv = csv_of(&dir, &args);
     assert!(csv.lines().any(|l| l.starts_with("viscous,")));
     compare(&v, &csv);
+
+    // T2664: `--per-strip`'s rows have a moment and no vortex; the schema
+    // takes them with couples too and refuses a mix of the two shapes.
+    for more in [&[][..], &["--couples"]] {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args([&args[..], &["--json", "--per-strip"], more].concat())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let mut v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None);
+        assert_eq!(v["loads"][0]["kind"], "strip");
+        v["loads"][0]["vortex"] = Value::from(0);
+        assert!(check_against(&v, &s).is_some());
+        v["loads"][0].as_object_mut().unwrap().remove("vortex");
+        v["loads"][0].as_object_mut().unwrap().remove("moment");
+        assert!(check_against(&v, &s).is_some());
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1814,8 +1843,10 @@ fn loads_output() {
 #[test]
 fn polars_designs_output() {
     let s = schema("polars.schema.json");
-    let dir =
-        std::env::temp_dir().join(format!("volar-json-polars-designs-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-polars-designs-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // Windows checks text files out with CRLF line ends.
@@ -1885,7 +1916,10 @@ fn polars_designs_output() {
 #[test]
 fn loads_designs_output() {
     let s = schema("loads.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-loads-designs-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-loads-designs-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // Windows checks text files out with CRLF line ends.
@@ -1931,7 +1965,10 @@ fn loads_designs_output() {
 #[test]
 fn loads_polars_clamped() {
     let s = schema("loads.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-loads-clamped-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-loads-clamped-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
@@ -2057,7 +2094,10 @@ fn check_airfoils_output() {
 #[test]
 fn modes_polars_clamped() {
     let s = schema("modes.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-modes-clamped-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-modes-clamped-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -2176,7 +2216,7 @@ fn lag_keys() {
 #[test]
 fn solve_critical_mach_strips_output() {
     let s = schema("solve.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-mcr-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-json-mcr-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -2234,7 +2274,10 @@ fn solve_critical_mach_strips_output() {
 #[test]
 fn polars_critical_mach_output() {
     let s = schema("polars.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-polars-mcr-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-polars-mcr-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -2305,7 +2348,7 @@ fn polars_critical_mach_output() {
 /// T1347), and both pass the command's schema; `false` fails it.
 #[test]
 fn karman_tsien_key() {
-    let dir = std::env::temp_dir().join(format!("volar-json-kt-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-json-kt-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -2428,7 +2471,7 @@ fn karman_tsien_key() {
 /// command's schema; a string fails it.
 #[test]
 fn wave_drag_key() {
-    let dir = std::env::temp_dir().join(format!("volar-json-wave-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-json-wave-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -2558,7 +2601,8 @@ fn wave_drag_key() {
 /// equals `volar trim --polars --json`'s for the same case.
 #[test]
 fn response_outputs() {
-    let dir = std::env::temp_dir().join(format!("volar-json-response-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-json-response-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -2651,7 +2695,7 @@ fn response_outputs() {
 /// `volar trim --polars --json`'s for the same case.
 #[test]
 fn locus_outputs() {
-    let dir = std::env::temp_dir().join(format!("volar-json-locus-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-json-locus-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -2740,7 +2784,10 @@ fn locus_outputs() {
 /// and some.
 #[test]
 fn locus_nulls_are_the_dashes() {
-    let dir = std::env::temp_dir().join(format!("volar-json-locus-null-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-locus-null-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
@@ -2805,7 +2852,7 @@ fn response_help_names_the_json() {
 /// check passes.
 #[test]
 fn response_gust_outputs() {
-    let dir = std::env::temp_dir().join(format!("volar-json-gust-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-json-gust-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
@@ -2860,7 +2907,8 @@ fn response_gust_outputs() {
 /// column's peak.
 #[test]
 fn response_doublet_outputs() {
-    let dir = std::env::temp_dir().join(format!("volar-json-doublet-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-json-doublet-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
@@ -2937,7 +2985,10 @@ fn response_doublet_outputs() {
 /// sweep's JSON (the options reach the JSON path).
 #[test]
 fn locus_options_reach_the_json() {
-    let dir = std::env::temp_dir().join(format!("volar-json-locus-opt-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-locus-opt-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
@@ -2993,7 +3044,8 @@ fn locus_options_reach_the_json() {
 /// the plain run's (the options reach the JSON path).
 #[test]
 fn response_options_reach_the_json() {
-    let dir = std::env::temp_dir().join(format!("volar-json-resp-opt-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-json-resp-opt-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
@@ -3052,7 +3104,7 @@ fn response_options_reach_the_json() {
 /// side file give exit code 1, empty stdout and the same stderr.
 #[test]
 fn response_and_locus_json_errors() {
-    let dir = std::env::temp_dir().join(format!("volar-json-errors-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-json-errors-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs_dir().join("test.avl"), dir.join("test.avl")).unwrap();
@@ -3419,7 +3471,7 @@ fn plot_script_uses_schema_keys() {
 #[test]
 fn replay_check_outputs() {
     let s = schema("replay.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-replay-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-json-replay-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let modew = workspace_root().join("tests/data/modew");
@@ -3509,7 +3561,7 @@ fn replay_check_outputs() {
 #[test]
 fn sweep_summary_outputs() {
     let s = schema("sweep-summary.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-sweep-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-json-sweep-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let csv = "alpha,CL,CD,error\n0,0.1,0.01,\n2,0.3,0.02,\n4,,,singular\n";
@@ -3572,7 +3624,8 @@ fn sweep_dry_run_output() {
     bad.as_object_mut().unwrap().remove("mach_warnings");
     assert!(check_against(&bad, &s).is_some(), "a missing key refused");
     // T2207: a Mach parameter past 1 fills `mach_warnings`.
-    let dir = std::env::temp_dir().join(format!("volar-json-dry-mach-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-json-dry-mach-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["sub.avl", "sub.dat", "sub.run"] {
@@ -3688,7 +3741,7 @@ fn sweep_dry_run_output() {
 #[test]
 fn sweep_rerun_output() {
     let s = schema("sweep-rerun.schema.json");
-    let dir = std::env::temp_dir().join(format!("volar-json-rerun-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-json-rerun-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let data = workspace_root().join("tests/data/sweepfile");
@@ -3775,7 +3828,10 @@ fn sweep_rerun_output() {
 fn check_sweep_output() {
     let s = schema("check-sweep.schema.json");
     let data = workspace_root().join("tests/data/sweepfile");
-    let dir = std::env::temp_dir().join(format!("volar-json-check-sweep-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-check-sweep-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["sub.avl", "sub.dat", "sub.run", "sweep.toml"] {
@@ -3877,4 +3933,182 @@ fn cli_json_modes_section_names_python() {
         text.contains("Python module's `volar.modes(path, case)` returns the same case objects"),
         "{text}"
     );
+}
+
+/// T2604: `volar sweep FILE --sensitivities PATH,... --json` against its
+/// schema: a direct base case, one that trims and a path that fails; its
+/// numbers are the CSV's bit for bit.
+#[test]
+fn sweep_sensitivities_output() {
+    let s = schema("sweep-sensitivities.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-sens-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/sweepfile");
+    for f in ["sub.avl", "sub.dat", "sub.run", "sweep.toml"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    for f in ["plane.avl", "plane.run", "plane.mass"] {
+        std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let sweep = |model: &str| {
+        format!(
+            "[sweep]\nmodel = \"{model}\"\ncase = 1\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n"
+        )
+    };
+    std::fs::write(dir.join("plane.toml"), sweep("plane.avl")).unwrap();
+    std::fs::write(
+        dir.join("w.avl"),
+        "Three sections\n0.0\n0 0 0\n4 1 4\n0 0 0\nSURFACE\nW\n2 1.0 4 0.0\n\
+         SECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\nSECTION\n0 2 0 1 0\n",
+    )
+    .unwrap();
+    // The first path's step moves its section onto the next one.
+    std::fs::write(
+        dir.join("w.toml"),
+        sweep("w.avl")
+            + "[output]\nsensitivities = [\"W.section2.yle\"]\nsensitivity_steps = [0.99]\n",
+    )
+    .unwrap();
+    let volar = |args: &[&str]| {
+        Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["sweep"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for (file, paths, code) in [
+        ("sweep.toml", "Sref,Cref", 0),
+        ("plane.toml", "STAB.angle", 0),
+        ("w.toml", "W.section2.yle,Sref", 1),
+    ] {
+        let out = volar(&[file, "--sensitivities", paths, "--json"]);
+        assert_eq!(out.status.code(), Some(code), "{file}");
+        assert!(out.stderr.is_empty(), "{file}");
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{file}");
+        assert_mutations_fail(&v, &s, file);
+        let item = &s["properties"]["paths"]["items"];
+        assert_eq!(v["case"], 1);
+        let csv = String::from_utf8(volar(&[file, "-q", "--sensitivities", paths]).stdout).unwrap();
+        let mut lines = csv.lines();
+        let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let columns: Vec<&str> = v["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_str().unwrap())
+            .collect();
+        assert_eq!(header.len(), 4 + 2 * columns.len());
+        let trims = columns.iter().filter(|c| c.starts_with("trim(")).count();
+        assert_eq!(trims > 0, file == "plane.toml");
+        let rows = v["paths"].as_array().unwrap();
+        assert_eq!(rows.len(), paths.split(',').count());
+        for (r, line) in rows.iter().zip(lines.by_ref()) {
+            assert_mutations_fail(r, item, file);
+            let cells: Vec<&str> = line.split(',').collect();
+            let same = |j: &Value, cell: &str| {
+                let x: f64 = cell.parse().unwrap();
+                match j.as_f64() {
+                    Some(y) => assert_eq!(x.to_bits(), y.to_bits(), "{cell}"),
+                    None => assert!(x.is_nan() && j.is_null(), "{cell} {j}"),
+                }
+            };
+            assert_eq!(r["path"], cells[0]);
+            same(&r["value"], cells[1]);
+            same(&r["step"], cells[2]);
+            let failed = r["path"] == "W.section2.yle";
+            assert_eq!(r["error"].is_string(), failed);
+            if failed {
+                let e = r["error"].as_str().unwrap();
+                assert!(e.starts_with("geometry: surface 'W'"), "{e}");
+                assert!(r["derivatives"].is_null() && r["bounds"].is_null());
+                assert!(r["relative_error"].is_null());
+                continue;
+            }
+            for (k, c) in columns.iter().enumerate() {
+                assert_eq!(header[3 + 2 * k], format!("d({c})"));
+                same(&r["derivatives"][c], cells[3 + 2 * k]);
+                same(&r["bounds"][c], cells[4 + 2 * k]);
+            }
+            for key in ["derivatives", "bounds"] {
+                assert_eq!(r[key].as_object().unwrap().len(), columns.len());
+            }
+            let e = r["relative_error"].as_f64().unwrap();
+            assert!(e > 0.0 && e < 1e-3, "{e}");
+        }
+        assert_eq!(lines.next(), None);
+    }
+    // Refusals print on stderr, nothing on stdout.
+    let out = volar(&["sweep.toml", "--sensitivities", "Lift", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty() && !out.stderr.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T2601: `volar sweep --summary CSV --best COLUMN --json` against its
+/// schema, its numbers the CSV's bit for bit; the page's example.
+#[test]
+fn sweep_best_output() {
+    let s = schema("sweep-best.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-best-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/sweepfile");
+    for f in ["sub.avl", "sub.dat", "sub.run", "sweep.toml"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let volar = |args: &[&str]| {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("sweep")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        out.stdout
+    };
+    volar(&["sweep.toml", "-o", "s.csv", "-q", "--no-summary"]);
+    std::fs::write(
+        dir.join("nan.csv"),
+        "a,CL,e,error\n1,0.5,NaN,\n2,,,singular\n1,0.25,-0,\n",
+    )
+    .unwrap();
+    for (file, args, rows) in [
+        ("s.csv", &["--best=CL", "--greatest"][..], &[5][..]),
+        ("s.csv", &["--best=Cn"], &[4]),
+        ("nan.csv", &["--best=CL", "--greatest", "--per=a"], &[1]),
+        ("nan.csv", &["--best=e"], &[3]),
+    ] {
+        let out = volar(&[&["--summary", file, "--json"], args].concat());
+        let v: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{file}");
+        assert_mutations_fail(&v, &s, file);
+        assert_eq!(v["greatest"], args.contains(&"--greatest"));
+        assert_eq!(v["per"], args.get(2).map_or(Value::Null, |_| "a".into()));
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        let table = volar_aero::sweep::read_sweep_file_csv(&text).unwrap();
+        let got = v["rows"].as_array().unwrap();
+        let numbers: Vec<u64> = got.iter().map(|r| r["row"].as_u64().unwrap()).collect();
+        assert_eq!(numbers, rows, "{file} {args:?}");
+        for r in got {
+            assert_mutations_fail(r, &s["properties"]["rows"]["items"], file);
+            let row = &table.rows[usize::try_from(r["row"].as_u64().unwrap()).unwrap() - 1];
+            let same = |j: &Value, names: &[String], values: &[f64]| {
+                assert_eq!(j.as_object().unwrap().len(), names.len());
+                for (n, x) in names.iter().zip(values) {
+                    match j[n].as_f64() {
+                        Some(y) => assert_eq!(x.to_bits(), y.to_bits(), "{n}"),
+                        None => assert!(x.is_nan() && j[n].is_null(), "{n}"),
+                    }
+                }
+            };
+            same(&r["parameters"], &table.parameters, &row.values);
+            same(&r["outputs"], &table.outputs, row.result.as_ref().unwrap());
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

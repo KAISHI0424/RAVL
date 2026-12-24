@@ -52,7 +52,10 @@ fn scratch() -> PathBuf {
 /// [`scratch`] in a folder of its own per `tag`, for tests running at
 /// the same time.
 fn scratch_named(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-polars-doc-cli-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-polars-doc-cli-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -90,6 +93,115 @@ fn every_command_line_runs() {
         assert!(!out.stdout.is_empty() || line.contains(" -o "), "{line}");
     }
     assert!(dir.join("test-loads.csv").is_file());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T1508: the lines of docs/polars.md's `### When a case cannot be
+/// trimmed` are the commands' stderr, one block over all of them, on
+/// test.avl's files with a CL of 50 asked for; each leaves with exit code
+/// 1 and no result. The angle AVL's message ends with is compared to
+/// `exact_match_tol` off glibc, where its last digits can differ.
+#[test]
+fn the_failing_trim_block_is_every_commands_stderr() {
+    let sec = section();
+    let start = sec
+        .find("\n### When a case cannot be trimmed\n")
+        .expect("the section");
+    let sec = &sec[start..];
+    let block = sec.split("```text\n").nth(1).unwrap();
+    let want: Vec<&str> = block.split("```").next().unwrap().lines().collect();
+    let dir = scratch_named("untrim");
+    let run = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let alpha = " alpha        ->  alpha       =   4.00000";
+    assert_eq!(run.matches(alpha).count(), 1);
+    std::fs::write(
+        dir.join("untrim.run"),
+        run.replace(alpha, " alpha        ->  CL          =   50.0000"),
+    )
+    .unwrap();
+    for ext in ["avl", "polars"] {
+        std::fs::copy(
+            dir.join(format!("test.{ext}")),
+            dir.join(format!("untrim.{ext}")),
+        )
+        .unwrap();
+    }
+    let volar = |args: &[&str]| {
+        Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .args(["--polars", "untrim.polars"])
+            .output()
+            .unwrap()
+    };
+    let commands: [&[&str]; 12] = [
+        &["solve", "untrim.avl"],
+        &["trim", "untrim.avl"],
+        &["run", "untrim.run"],
+        &["derivs", "untrim.avl"],
+        &["hinge", "untrim.avl"],
+        &["shear", "untrim.avl"],
+        &["loads", "untrim.avl"],
+        &["modes", "untrim.avl"],
+        &[
+            "response",
+            "untrim.avl",
+            "--control",
+            "elevator",
+            "--step",
+            "1",
+        ],
+        &["locus", "untrim.avl", "--speed", "20:40:3"],
+        &["grid", "untrim.avl", "--vary", "alpha=0:8:3"],
+        &["polars", "untrim.avl", "--alpha", "0,4,8"],
+    ];
+    let mut got = String::new();
+    for args in commands {
+        let out = volar(args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        got.push_str(&String::from_utf8(out.stderr).unwrap());
+        // `volar modes` still prints the file's heading.
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(text.is_empty() || args[0] == "modes", "{args:?}: {text}");
+    }
+    let got: Vec<&str> = got.lines().collect();
+    assert_eq!(got.len(), want.len(), "{got:#?}");
+    for (g, w) in got.iter().zip(&want) {
+        let tol = match volar_testdata::exact_match_tol() {
+            Some(tol) if w.contains("  a =") => tol,
+            _ => {
+                assert_eq!(g, w);
+                continue;
+            }
+        };
+        let ((g, a), (w, b)) = (
+            g.split_once("  a =").unwrap(),
+            w.split_once("  a =").unwrap(),
+        );
+        assert_eq!(g, w);
+        let (a, b): (f64, f64) = (a.trim().parse().unwrap(), b.trim().parse().unwrap());
+        assert!((a - b).abs() <= tol * b, "{g}: {a} {b}");
+    }
+    // The sentence on --json: the same message in `skipped`.
+    let message = want[0].split_once("untrim.run: ").unwrap().1;
+    let message = message.split("  a =").next().unwrap();
+    for args in [
+        &["solve", "untrim.avl", "--json"][..],
+        &["trim", "untrim.avl", "--json"],
+        &["run", "untrim.run", "--json"],
+        &["modes", "untrim.avl", "--json"],
+    ] {
+        let out = volar(args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(out.stderr.is_empty(), "{args:?}");
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let text = v.to_string();
+        assert!(
+            text.contains("\"skipped\":[{") && text.contains(message),
+            "{args:?}: {text}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -240,7 +352,10 @@ fn swept_check_example_is_the_output() {
         + "```text\n".len();
     let want = &page[start..start + page[start..].find("```").unwrap()];
     // Its own folder: `scratch()`'s is shared with the other tests.
-    let dir = std::env::temp_dir().join(format!("volar-polars-doc-swept-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-polars-doc-swept-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -290,7 +405,10 @@ fn xfoil_walk_through_check_is_the_output() {
         .unwrap()
         .split_once('\n')
         .unwrap();
-    let dir = std::env::temp_dir().join(format!("volar-polars-xfoil-doc-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-polars-xfoil-doc-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {

@@ -164,7 +164,7 @@ fn refusals_and_failed_sides() {
     };
     assert_eq!(
         run(&[("WING.chord", None)]).unwrap_err(),
-        "`WING.chord`: `chord` is not a SURFACE key (angle, cspace, ydup, scale_x, scale_y, scale_z, translate_x, translate_y, translate_z, or sectionK.key)"
+        "`WING.chord`: `chord` is not a SURFACE key (angle, cspace, ydup, scale_x, scale_y, scale_z, translate_x, translate_y, translate_z, or sectionK.key); did you mean `sectionK.chord`?"
     );
     for h in [0.0, -1.0, f64::NAN] {
         assert_eq!(
@@ -322,4 +322,127 @@ fn step_control_halves_until_the_tolerance() {
     )
     .unwrap_err();
     assert_eq!(e, "the tolerance must be positive, not 0");
+}
+
+/// T1557: plane.run's case 1 (alpha to CL, the controls to zero moments):
+/// each path's sensitivity holds the balance (CL and the moments do not
+/// move) and obeys the chain rule: a column's trimmed derivative is its
+/// derivative at the fixed trimmed state plus its slopes along alpha and
+/// the elevator times theirs.
+#[test]
+fn trimmed_sensitivities_hold_the_balance_and_the_chain_rule() {
+    use volar_aero::exec::{TRIM_ITERATIONS, case_constraints};
+    use volar_aero::geomsens::{trimmed_columns, trimmed_outputs, trimmed_sensitivities};
+    use volar_aero::sweep::solve_grid;
+    let case = volar_io::case::load(&runs().join("plane.avl")).unwrap();
+    let avl = &case.avl;
+    let controls = avl.control_names();
+    let base = case_constraints(&case.run, &avl.header, controls.len(), 0).unwrap();
+    let axes = AxisOptions::default();
+    let names = trimmed_columns(&base, &controls);
+    assert_eq!(
+        names[COLUMNS..],
+        [
+            "Cl_std",
+            "Cl_stab",
+            "Cn_std",
+            "Cn_stab",
+            "trim(alpha)",
+            "trim(aileron)",
+            "trim(elevator)",
+            "trim(rudder)"
+        ]
+    );
+    let at = |n: &str| names.iter().position(|c| c == n).unwrap();
+    let paths = ["WING.section2.chord", "STAB.translate_x", "Sref"];
+    let p: Vec<(String, Option<f64>)> = paths.iter().map(|s| ((*s).to_string(), None)).collect();
+    let got = trimmed_sensitivities(avl, &runs(), false, &base, &[], &p, None, axes).unwrap();
+    // The trimmed state, and the outputs' slopes along alpha and elevator
+    // there (per degree) on the unchanged geometry.
+    let mesh = volar_geom::mesh::Mesh::from_avl(avl, &runs(), false).unwrap();
+    let start = volar_aero::Session::new().start(&base, controls.len());
+    let t = volar_aero::exec(
+        avl,
+        &mesh,
+        &base.icon,
+        &base.conval,
+        &start,
+        &[],
+        TRIM_ITERATIONS,
+        axes,
+        base.xyz_ref,
+    )
+    .unwrap();
+    let state = |file: &AvlFile, point: &volar_aero::OperatingPoint| -> [f64; 10] {
+        let mesh = volar_geom::mesh::Mesh::from_avl(file, &runs(), false).unwrap();
+        let (r, _) = solve_grid(file, &mesh, std::slice::from_ref(point), &[], false);
+        volar_aero::sweep::row(point, &r[0]).result.unwrap()
+    };
+    let slope = |alpha: f64, elevator: f64| -> [f64; 10] {
+        let moved = |s: f64| {
+            let mut q = t.point.clone();
+            q.alpha += s * alpha.to_radians();
+            q.delcon[1] += s * elevator;
+            state(avl, &q)
+        };
+        let (a, b) = (moved(1.0), moved(-1.0));
+        std::array::from_fn(|k| (a[k] - b[k]) / (2.0 * (alpha + elevator)))
+    };
+    let (by_alpha, by_elevator) = (slope(1e-3, 0.0), slope(0.0, 1e-3));
+    for (path, s) in paths.iter().zip(&got) {
+        assert_eq!((s.path.as_str(), s.step), (*path, default_step(s.value)));
+        assert!(s.error.is_empty() && s.halvings == 0);
+        let d = s.derivatives.as_ref().unwrap();
+        assert_eq!(d.len(), names.len());
+        for zero in ["CL", "Cl", "Cm", "Cn"] {
+            assert!(d[at(zero)].abs() < 1e-6, "{path} {zero}: {}", d[at(zero)]);
+        }
+        let (da, de) = (d[at("trim(alpha)")], d[at("trim(elevator)")]);
+        assert!(da.abs() > 1e-3, "{path}: alpha does not move, {da}");
+        let h = s.step;
+        let fixed = |v: f64| {
+            let mut f = avl.clone();
+            set_model_value(&mut f, path, v).unwrap();
+            state(&f, &t.point)
+        };
+        let (up, down) = (fixed(s.value + h), fixed(s.value - h));
+        for k in 0..10 {
+            let partial = (up[k] - down[k]) / (2.0 * h);
+            let want = partial + by_alpha[k] * da + by_elevator[k] * de;
+            assert!(
+                (d[k] - want).abs() < 2e-6 * d[k].abs().max(1.0),
+                "{path} {}: {} {want}",
+                names[k],
+                d[k]
+            );
+        }
+    }
+    // The drag at a fixed lift does change: the check is not all zeros.
+    let cd = |k: usize| got[k].derivatives.as_ref().unwrap()[at("CDff")];
+    assert!(cd(0).abs() > 1e-5, "{}", cd(0));
+    // With a tolerance: the same derivatives within the two's bounds.
+    let est =
+        trimmed_sensitivities(avl, &runs(), false, &base, &[], &p[..1], Some(1e-4), axes).unwrap();
+    let (e, g) = (&est[0], got[0].derivatives.as_ref().unwrap());
+    assert_eq!(e.error.len(), names.len());
+    for (k, d) in e.derivatives.as_ref().unwrap().iter().enumerate() {
+        assert!(
+            (d - g[k]).abs() <= 2.0 * e.error[k] + 1e-6 * d.abs().max(1.0),
+            "{}: {d} {} (bound {})",
+            names[k],
+            g[k],
+            e.error[k]
+        );
+    }
+    // A side that can't trim gives its path AVL's message, the others stay.
+    let mut far = base.clone();
+    far.conval[5] = 50.0;
+    let bad = trimmed_outputs(avl, &runs(), false, &far, &[], axes).unwrap_err();
+    assert!(bad.contains("Cannot trim.  Alpha too large"), "{bad}");
+    let s = trimmed_sensitivities(avl, &runs(), false, &far, &[], &p[..1], None, axes).unwrap();
+    let mut up = avl.clone();
+    set_model_value(&mut up, paths[0], s[0].value + s[0].step).unwrap();
+    let side = trimmed_outputs(&up, &runs(), false, &far, &[], axes).unwrap_err();
+    assert_ne!(side, bad);
+    assert_eq!(s[0].derivatives, Err(side));
 }

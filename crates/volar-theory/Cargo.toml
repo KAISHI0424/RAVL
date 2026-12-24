@@ -15,6 +15,7 @@ volar-io = { path = "../volar-io" }
 volar-testdata = { path = "../volar-testdata" }
 
 [dev-dependencies]
+volar-dyn = { path = "../volar-dyn" }
 proptest = { workspace = true }
 
 [features]

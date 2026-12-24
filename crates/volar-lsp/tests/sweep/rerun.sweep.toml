@@ -23,6 +23,8 @@ expr = "2 * WING.section2.chord"
 [output]
 columns = ["CL", "Cm"]
 sensitivities = ["Sref"]
+sensitivity_steps = [2.5e-7]
+sensitivity_tol = 0.00001
 hq_category = "A"
 hq_class = "IIL"
 approximate = false

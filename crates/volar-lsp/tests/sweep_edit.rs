@@ -445,3 +445,88 @@ fn set_levels_writes_both_keys() {
     );
     assert_eq!(sweep_form(BASE)["sweep"]["hq"], serde_json::Value::Null);
 }
+
+/// T2608: changing the sensitivities keeps each path's own step, gives a new
+/// path the default one, and drops both step keys with the last path; the
+/// steps and the tolerance are plain `set` edits, refused as the parser
+/// refuses them.
+#[test]
+fn sensitivity_steps_follow_their_paths() {
+    let file = |output: &str| {
+        format!(
+            "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [1]\n\n\
+             [output]\n{output}csv = \"o.csv\"\n"
+        )
+    };
+    let set = |key: &str, value: serde_json::Value| {
+        ch(json!({"op": "set", "table": "output", "key": key, "value": value}))
+    };
+    let text = file(
+        "sensitivities = [\"Sref\", \"Cref\"]\nsensitivity_steps = [0.5, 2] # mine\nsensitivity_tol = 1e-5\n",
+    );
+    for (paths, want) in [
+        // Removed, reordered, added, the same.
+        (json!(["Cref"]), Some("[2]")),
+        (json!(["Cref", "Sref"]), Some("[2, 0.5]")),
+        (json!(["Sref", "Bref", "Cref"]), Some("[0.5, 0.0001, 2]")),
+        (json!(["Sref", "Cref"]), Some("[0.5, 2]")),
+        (json!(null), None),
+    ] {
+        let got = apply(&text, &set("sensitivities", paths.clone())).unwrap();
+        let hand = match want {
+            Some(steps) => {
+                let list: Vec<&str> = paths
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|p| p.as_str().unwrap())
+                    .collect();
+                file(&format!(
+                    "sensitivities = {list:?}\nsensitivity_steps = {steps} # mine\nsensitivity_tol = 1e-5\n"
+                ))
+            }
+            None => file(""),
+        };
+        assert_eq!(got, hand, "{paths}");
+    }
+    // Without steps nothing else changes, and the tolerance stays.
+    let tol = file("sensitivities = [\"Sref\"]\nsensitivity_tol = 1e-5\n");
+    assert_eq!(
+        apply(&tol, &set("sensitivities", json!(["Sref", "Bref"]))).unwrap(),
+        file("sensitivities = [\"Sref\", \"Bref\"]\nsensitivity_tol = 1e-5\n")
+    );
+    // The two keys themselves.
+    let steps = apply(&text, &set("sensitivity_steps", json!([0.25, 1e-7]))).unwrap();
+    let c = volar_io::sweep::parse_sweep(&steps)
+        .unwrap()
+        .sensitivity_control;
+    assert_eq!((c.steps, c.tol), (vec![0.25, 1e-7], Some(1e-5)));
+    let none = apply(&text, &set("sensitivity_steps", json!(null))).unwrap();
+    assert_eq!(
+        none,
+        file("sensitivities = [\"Sref\", \"Cref\"]\nsensitivity_tol = 1e-5\n")
+    );
+    for (key, value, want) in [
+        (
+            "sensitivity_steps",
+            json!([0.25]),
+            "line 10: `sensitivity_steps` has 1 step for 2 sensitivity paths",
+        ),
+        (
+            "sensitivity_steps",
+            json!([0.25, 0]),
+            "line 10: `sensitivity_steps` must be positive, not 0",
+        ),
+        (
+            "sensitivity_tol",
+            json!(-1),
+            "line 11: `sensitivity_tol` must be positive, not -1",
+        ),
+    ] {
+        assert_eq!(apply(&text, &set(key, value)).unwrap_err(), want);
+    }
+    assert_eq!(
+        apply(&file(""), &set("sensitivity_tol", json!(1e-5))).unwrap_err(),
+        "line 10: `sensitivity_tol` needs `sensitivities`"
+    );
+}

@@ -4,7 +4,7 @@
 .SH NAME
 volar\-loads \- Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 .SH SYNOPSIS
-\fBvolar loads\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-q\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-\-resultant\fR] [\fB\-\-couples\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar loads\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-q\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-\-resultant\fR] [\fB\-\-couples\fR] [\fB\-\-per\-strip\fR] [\fB\-\-at\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case\*(Aqs solved (or trimmed) state as CSV, for a structural model (see docs/loads.md)
 .SH OPTIONS
@@ -17,6 +17,18 @@ Read the run cases from this .run file instead of the one beside the .avl file
 .TP
 \fB\-\-mass\fR \fI<FILE>\fR
 Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file
+.TP
+\fB\-\-alpha\fR \fI<DEG>\fR
+Set alpha directly to this angle (degrees)
+.TP
+\fB\-\-beta\fR \fI<DEG>\fR
+Set beta directly to this angle (degrees)
+.TP
+\fB\-\-mach\fR \fI<M>\fR
+Use this Mach number instead of the run case\*(Aqs
+.TP
+\fB\-\-control\fR \fI<NAME=DEG>\fR
+Set a control\*(Aqs deflection directly (degrees); may be given once per control
 .TP
 \fB\-\-q\fR \fI<PA>\fR
 The dynamic pressure that multiplies each force [default: 1, the forces per unit dynamic pressure]; in pascals with the geometry in metres the forces are in newtons
@@ -44,6 +56,12 @@ Also print on stderr the summed force of each kind of load (surface, viscous, bo
 .TP
 \fB\-\-couples\fR
 With \-\-polars, also write one couple line per strip: its section pitching moment (at the quarter\-chord point, the moment vector in the force columns; see docs/loads.md)
+.TP
+\fB\-\-per\-strip\fR
+Sum the loads strip by strip, for a beam model: one row per strip with its force and its moment about the strip\*(Aqs quarter\-chord point (with \-\-couples its section moment too), then the body loads
+.TP
+\fB\-\-at\fR \fI<X/C>\fR
+With \-\-per\-strip: take the moments about this fraction of each strip\*(Aqs chord behind its leading edge, such as a beam model\*(Aqs elastic axis [default: 0.25]
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE|DIR>\fR
 Write the CSV into this file instead of standard output; with several run cases, the folder for their files (made if missing)

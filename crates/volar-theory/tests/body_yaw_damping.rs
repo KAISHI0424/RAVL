@@ -44,7 +44,10 @@ fn radius(x: f64) -> f64 {
 }
 
 fn work_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar_body_yaw_damping_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar_body_yaw_damping_{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let n = 400;
     let outline: Vec<(f64, f64)> = (0..=n)

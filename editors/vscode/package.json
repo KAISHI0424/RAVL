@@ -102,12 +102,20 @@
         "url": "./out/schemas/solve.schema.json"
       },
       {
+        "fileMatch": "*.volar-sweep-best.json",
+        "url": "./out/schemas/sweep-best.schema.json"
+      },
+      {
         "fileMatch": "*.volar-sweep-dry-run.json",
         "url": "./out/schemas/sweep-dry-run.schema.json"
       },
       {
         "fileMatch": "*.volar-sweep-rerun.json",
         "url": "./out/schemas/sweep-rerun.schema.json"
+      },
+      {
+        "fileMatch": "*.volar-sweep-sensitivities.json",
+        "url": "./out/schemas/sweep-sensitivities.schema.json"
       },
       {
         "fileMatch": "*.volar-sweep-summary.json",

@@ -344,6 +344,31 @@ mod run {
             full * 1e3
         );
         ratios.insert(format!("{name}.aic_update_vs_full"), updated / full);
+        // T1561: every unit, control and design right-hand side solved with
+        // the stored factors (T1292) against building the factors. A
+        // second factorization in there would show as a ratio past 1.
+        if name == "b737" {
+            let aic = prep.aic();
+            let mut lu = None;
+            let factor = best(5, || {
+                lu = Some(volar_aero::Lu::from_rows(aic.n, &aic.matrix).unwrap());
+            });
+            let lu = lu.unwrap();
+            let units = best(5, || {
+                drop(
+                    volar_aero::all_unit_solutions_from_lu(&mesh, aic, &lu, h.xyz_ref, None)
+                        .unwrap(),
+                );
+                std::thread::sleep(slowdown);
+            });
+            println!(
+                "{name}: {} unit solutions {:.1} ms with the factors, LU {:.1} ms",
+                6 + mesh.n_controls + mesh.n_designs,
+                units * 1e3,
+                factor * 1e3
+            );
+            ratios.insert(format!("{name}.unit_solutions_vs_lu"), units / factor);
+        }
         // T1609 (plan B8b): a 20-point sweep of the fin's x on the fast
         // path, its setups chained through the first one's bordered
         // factors, over 20 fresh one-point fast sweeps (b737 only: plane's
@@ -459,9 +484,10 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 16);
+        assert_eq!(b.len(), 17);
         assert!(b.contains_key("bd.grid_vs_fresh"));
         assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
+        assert!(b.contains_key("b737.unit_solutions_vs_lu"));
         for s in ["b737", "plane"] {
             for r in [
                 "fast_vs_exact",

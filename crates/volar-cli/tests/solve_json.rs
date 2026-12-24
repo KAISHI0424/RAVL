@@ -523,7 +523,8 @@ fn trimmed_cases_at_avls_state_match_their_listings() {
 fn one_case_and_refused_flags() {
     let dir = runs_dir();
     // A case whose trim fails goes under `skipped`, with the text's message.
-    let scratch = std::env::temp_dir().join(format!("volar-solve-json-{}", std::process::id()));
+    let scratch =
+        std::env::temp_dir().join(format!("volar-solve-json-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).unwrap();
     for f in ["vanilla.avl", "sd7037.dat"] {

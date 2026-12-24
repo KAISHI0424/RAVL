@@ -267,9 +267,9 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
-| `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file |
+| `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file; with swept --polars its blank second line names them, which AVL still reads |
 | `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a VOLAR addition, for plotting elsewhere) |
-| `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a VOLAR addition); with --polars a footer names the side file and the strips clamped at the trimmed state |
+| `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a VOLAR addition); with --polars a footer names the side file and the strips clamped at the trimmed state, and with --karman-tsien also counts those past Korn's critical Mach |
 | `--conditions` |  |  | With --table or --json: each mode's eigenvalue condition number (how far the eigenvalue can move per unit change of the system matrix; a VOLAR addition), as a table column or a JSON field |
 | `--levels` | `<CAT,CLASS>` |  | With --table or --json: each named mode's MIL-F-8785C level for a flight-phase category and aircraft class (CAT,CLASS such as A,IIL: CAT A, B or C; CLASS I, IIL, IIC, III or IV), and the short period's control anticipation parameter, n/alpha and pair level (a VOLAR addition) |
 | `--mass-sensitivities` |  |  | With --json: each mode's eigenvalue change per unit of the mass, the principal inertias and the products of inertia (a VOLAR addition, volar_dyn::eigen::mass_sensitivities), in the mass file's units |
@@ -399,6 +399,10 @@ Usage: `volar loads [OPTIONS] <FILE>`
 | `--case` | `<N\|all>` | `1` | The run case, from 1; or all, or a list of cases and ranges such as 1,3 or 2-4, each written as NAME_caseK.csv (K the case) into the folder --output names (cases whose trim fails are named on stderr) |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
+| `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
+| `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
+| `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
+| `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force [default: 1, the forces per unit dynamic pressure]; in pascals with the geometry in metres the forces are in newtons |
 | `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as volar solve --polars reads them): the viscous loads then hold each strip's polar drag |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
@@ -408,6 +412,8 @@ Usage: `volar loads [OPTIONS] <FILE>`
 | `--json` |  |  | Print the loads as one JSON object instead of the CSV (see docs/cli-json.md); with several run cases, NAME_caseK.json files |
 | `--resultant` |  |  | Also print on stderr the summed force of each kind of load (surface, viscous, body; with --polars the section couples too) and in all, with its moment about the run case's reference point, then the total as coefficients (`CX CY CZ Cl Cm Cn`, AVL's body axes, with the run case's `CDo`) |
 | `--couples` |  |  | With --polars, also write one couple line per strip: its section pitching moment (at the quarter-chord point, the moment vector in the force columns; see docs/loads.md) |
+| `--per-strip` |  |  | Sum the loads strip by strip, for a beam model: one row per strip with its force and its moment about the strip's quarter-chord point (with --couples its section moment too), then the body loads |
+| `--at` | `<X/C>` |  | With --per-strip: take the moments about this fraction of each strip's chord behind its leading edge, such as a beam model's elastic axis [default: 0.25] |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
 | `--force` |  |  | Replace an existing --output file (or case files in the folder) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
@@ -440,7 +446,8 @@ Usage: `volar grid [OPTIONS] <FILE>`
 | `--json` |  |  | Print the table as one JSON object instead (see docs/cli-json.md) |
 | `--timing` |  |  | Print on stderr how many states and factorized setups the grid took, and how long each stage took |
 | `-o`, `--output` | `<FILE>` |  | Write the table into this file instead of standard output |
-| `--force` |  |  | Replace an existing --output file |
+| `--parquet` | `<FILE>` |  | Also write the table as a Parquet file (one column per CSV column, null outputs in failed rows, an error column) |
+| `--force` |  |  | Replace an existing --output or --parquet file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar response`
@@ -537,7 +544,8 @@ Usage: `volar polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) on every point and in the trim; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--timing` |  |  | Print on stderr how long each case's trim (when it needs one), setup and sweep took |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV (or the JSON) into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
-| `--force` |  |  | Replace an existing --output file (or case files in the folder) |
+| `--parquet` | `<FILE>` |  | Also write one run case's CSV as a Parquet file (one column per CSV column, null where its cell is empty) |
+| `--force` |  |  | Replace an existing --output or --parquet file (or case files in the folder) |
 | `--json` |  |  | Write the sweep as JSON instead of CSV: one object per alpha with its strips (docs/schema/polars.schema.json) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
@@ -556,8 +564,11 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it wrote (points solved and failed, each column's range) on standard output, without solving again |
-| `--json` |  |  | With --summary, --dry-run or --rerun-failed (whose CSV then goes to a file): print it as one JSON object (see docs/cli-json.md) |
+| `--json` |  |  | With --summary, --dry-run, --sensitivities or --rerun-failed (whose CSV then goes to a file): print it as one JSON object (see docs/cli-json.md) |
 | `--failed` |  |  | With --summary: print only the CSV's failed rows (its header line and those lines, as in the file) instead of the summary |
+| `--best` | `<COLUMN>` |  | With --summary: print only the row with this output's least value (the CSV's header line and that line, as in the file) instead of the summary; the first of equal rows |
+| `--greatest` |  |  | With --best: the greatest value instead of the least |
+| `--per` | `<PARAMETER>` |  | With --best: one row for each value of this parameter column |
 | `--fast` |  |  | Solve each geometry's states in batches with a shared setup (equal to round-off) instead of each alone; overrides the file's fast key |
 | `--exact` |  |  | Solve each state alone (bit for bit volar solve's); overrides the file's fast key |
 | `--progress` |  |  | Print the points solved so far on stderr as the sweep runs |
@@ -569,6 +580,11 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 | `--dry-run` |  |  | Check the sweep file and print its points (a CSV of the parameters) and the files it reads, without solving |
 | `--rerun-failed` | `<CSV>` |  | Solve again only the failed rows of a CSV this sweep file wrote and write the whole table with those rows replaced (to --output, the csv key with --force, or standard output) |
 | `--failed-parameters` | `<CSV>` |  | Print the failed points of a CSV this sweep file wrote as `[[parameter]]` tables (zip value lists) to paste into a sweep file, without solving |
+| `--sensitivities` | `<PATH,...>` |  | Instead of running the sweep, print how the base run case's outputs change with these model paths (WING.section2.chord), as CSV: each path's value and step, then every output's derivative and its error bound. A case that trims is trimmed again on each side, and its trimmed variables follow. The word all takes every path of the model, and shape those that change the airplane's shape (not the references, spacings or gains) |
+| `--tol` | `<TOL>` |  | With --sensitivities: halve each path's step until every error bound is within this fraction of its output (at most 8 times); without it the file's sensitivity_tol, or 1e-6 |
+| `--columns` | `<NAME,...>` |  | With --sensitivities: print only these outputs' derivatives and bounds, in this order |
+| `--sort` | `<NAME>` |  | With --sensitivities: the paths by how much this output changes for the same relative change of each path's value, the strongest first; a path at zero and one that failed come last |
+| `--top` | `<N>` |  | With --sort: print only the N strongest paths |
 
 ## `volar replay`
 

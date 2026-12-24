@@ -13,7 +13,7 @@ use volar_xtask::{
     completion_of, man_page_names_of, man_pages, man_pages_of, subcommands_of, write_assets,
 };
 
-/// (subcommand, its long options) for every subcommand users run, read
+/// (subcommand, its options) for every subcommand users run, read
 /// from clap (T382).
 fn subcommands() -> Vec<(String, Vec<String>)> {
     subcommands_of(&command())
@@ -72,13 +72,13 @@ fn a_new_flag_and_subcommand_are_found_without_editing_the_tests() {
     let cmd = fixture();
     let subs = subcommands_of(&cmd);
     let solve = &subs.iter().find(|(n, _)| n == "solve").unwrap().1;
-    assert_eq!(solve.last().map(String::as_str), Some("fixture-flag"));
+    assert_eq!(solve.last().map(String::as_str), Some("--fixture-flag"));
     assert_eq!(
         subs.last(),
-        Some(&("fixture-sub".to_string(), vec!["depth".to_string()]))
+        Some(&("fixture-sub".to_string(), vec!["--depth".to_string()]))
     );
     let text = command_line_of(&cmd);
-    assert!(text.contains(" --quiet --fixture-flag\n"), "{text}");
+    assert!(text.contains(" -q --quiet --fixture-flag\n"), "{text}");
     assert!(text.ends_with("fixture-sub --depth\n"), "{text}");
     for shell in SHELLS {
         let script = String::from_utf8(completion_of(cmd.clone(), shell)).unwrap();
@@ -120,15 +120,16 @@ fn every_completion_offers_every_subcommand_and_option() {
             _ => unreachable!(),
         };
         assert!(text.contains(marker), "{shell}: no {marker:?}");
-        for (name, longs) in &subs {
+        for (name, options) in &subs {
             assert!(
                 text.contains(name.as_str()),
                 "{shell}: no subcommand {name}"
             );
-            for long in longs {
-                let option = match shell {
-                    Shell::Fish => format!("-l {long}"),
-                    _ => format!("--{long}"),
+            for option in options {
+                let option = match (shell, option.strip_prefix("--")) {
+                    (Shell::Fish, Some(long)) => format!("-l {long}"),
+                    (Shell::Fish, None) => format!("-s {}", &option[1..]),
+                    _ => option.clone(),
                 };
                 assert!(text.contains(&option), "{shell}: no {option} for {name}");
             }
@@ -192,7 +193,7 @@ fn xtask() -> Command {
 
 #[test]
 fn xtask_writes_every_asset() {
-    let dir = std::env::temp_dir().join(format!("volar-xtask-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-xtask-test-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     let out = xtask().arg("assets").arg(&dir).output().unwrap();
     assert!(out.status.success());
@@ -249,7 +250,7 @@ fn xtask_usage_errors() {
 #[test]
 fn xtask_reports_write_errors() {
     // A file where the folder should be.
-    let file = std::env::temp_dir().join(format!("volar-xtask-file-{}", std::process::id()));
+    let file = std::env::temp_dir().join(format!("volar-xtask-file-{}", volar_testdata::test_id()));
     std::fs::write(&file, "x").unwrap();
     for task in ["assets", "man"] {
         let out = xtask().arg(task).arg(&file).output().unwrap();
@@ -297,6 +298,166 @@ fn completions_offer_each_subcommands_options() {
         assert_eq!(
             completion_differences(&script, shell, &more),
             [format!("{shell}: volar mass: --fixture-flag not offered")]
+        );
+        // T1571: a short form added to an option, on its own beside a long
+        // one, and on one that repeats and takes a value.
+        let more = cmd
+            .clone()
+            .mut_subcommand("mass", |s| s.mut_arg("json", |a| a.short('j')))
+            .mut_subcommand("solve", |s| s.mut_arg("controls", |a| a.short('c')))
+            .mut_subcommand("fmt", |s| s.arg(short_only()));
+        let fixture = String::from_utf8(completion_of(more.clone(), shell)).unwrap();
+        // (Changing a subcommand moves it in clap's order: compare sorted.)
+        let sorted = |mut lines: Vec<String>| {
+            lines.sort();
+            lines
+        };
+        let named = ["fmt: -x", "mass: -j", "solve: -c"];
+        assert_eq!(
+            sorted(completion_differences(&fixture, shell, &cmd)),
+            named.map(|n| format!("{shell}: volar {n} offered but not an option"))
+        );
+        assert_eq!(
+            sorted(completion_differences(&script, shell, &more)),
+            named.map(|n| format!("{shell}: volar {n} not offered"))
+        );
+        assert_eq!(
+            completion_differences(&fixture, shell, &more),
+            Vec::<String>::new()
+        );
+    }
+}
+
+/// An option with a short form only.
+fn short_only() -> clap::Arg {
+    clap::Arg::new("short-only")
+        .short('x')
+        .action(clap::ArgAction::SetTrue)
+        .help("A fixture flag -y of --z")
+}
+
+/// T1571: the option lists hold the short forms, before their long ones,
+/// and names in help texts and values are no options.
+#[test]
+fn short_options_are_listed() {
+    use volar_xtask::man_page_options;
+    let line = |cmd: &clap::Command, name: &str| -> String {
+        let text = command_line_of(cmd);
+        let head = format!("{name} ");
+        text.lines()
+            .find(|l| l.starts_with(&head))
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(line(&command(), "fmt"), "fmt --check --write -q --quiet");
+    assert!(line(&command(), "stl").starts_with("stl -o --output --format "));
+    let more = command().mut_subcommand("fmt", |s| s.arg(short_only()));
+    assert_eq!(line(&more, "fmt"), "fmt --check --write -q --quiet -x");
+    let pages = man_pages_of(more).unwrap();
+    let (_, page) = pages.iter().find(|(n, _)| n == "volar-fmt.1").unwrap();
+    assert_eq!(
+        man_page_options(&String::from_utf8_lossy(page)),
+        ["--check", "--write", "-q", "--quiet", "-x"]
+    );
+    // A default or a value that looks like an option is none.
+    assert_eq!(
+        man_page_options(
+            "\\fBvolar x\\fR [\\fB\\-\\-u\\fR]\n\\fB\\-a\\fR, \\fB\\-\\-al\\-pha\\fR \\fI<DEG>\\fR [default: \\-\\-1]\n\
+             \\fB\\-\\-b\\fR=\\fI\\-c\\fR\ntext \\-\\-d\n"
+        ),
+        ["-a", "--al-pha", "--b"]
+    );
+}
+
+/// T1572: after an option with a list of values each shell's script offers
+/// exactly those, and none after one that takes any text; a value added or
+/// dropped on one side is named.
+#[test]
+fn completions_offer_each_options_values() {
+    use volar_xtask::{completion_value_differences, completion_values};
+    let cmd = command();
+    // The options with a list, from clap.
+    let lists = |cmd: &clap::Command| -> Vec<(String, String, Vec<String>)> {
+        let mut out = Vec::new();
+        for s in cmd.get_subcommands() {
+            for a in s.get_arguments().filter(|a| a.get_action().takes_values()) {
+                let values: Vec<String> = a
+                    .get_possible_values()
+                    .iter()
+                    .map(|v| v.get_name().to_string())
+                    .collect();
+                if let (Some(l), false) = (a.get_long(), values.is_empty()) {
+                    out.push((s.get_name().to_string(), format!("--{l}"), values));
+                }
+            }
+        }
+        out
+    };
+    let known = lists(&cmd);
+    assert!(known.len() >= 6, "{known:?}");
+    for (sub, option, values) in [
+        ("stl", "--format", &["stl", "obj", "vtk"][..]),
+        ("modes", "--order", &["real", "eispack"]),
+    ] {
+        assert!(
+            known
+                .iter()
+                .any(|(s, o, v)| s == sub && o == option && v == values),
+            "{known:?}"
+        );
+    }
+    let more = cmd
+        .clone()
+        .mut_subcommand("stl", |s| {
+            s.mut_arg("format", |a| a.value_parser(["stl", "obj", "ply"]))
+        })
+        .mut_subcommand("mass", |s| {
+            s.arg(clap::Arg::new("kind").long("kind").value_parser(["one"]))
+        });
+    for shell in SHELLS {
+        let script = String::from_utf8(completion(shell)).unwrap();
+        let fixture = String::from_utf8(completion_of(more.clone(), shell)).unwrap();
+        if shell == Shell::PowerShell {
+            // Its generator writes no values: a list there would show here.
+            assert_eq!(completion_values(&script, shell, "stl", "--format"), None);
+            assert!(!script.contains("::new('eispack'"));
+            continue;
+        }
+        for (sub, option, values) in &known {
+            assert_eq!(
+                completion_values(&script, shell, sub, option).as_ref(),
+                Some(values),
+                "{shell}: {sub} {option}"
+            );
+        }
+        // A file, and an option or a subcommand that is not there.
+        assert_eq!(
+            completion_values(&script, shell, "stl", "--output"),
+            Some(vec![])
+        );
+        assert_eq!(completion_values(&script, shell, "stl", "--order"), None);
+        assert_eq!(completion_values(&script, shell, "nosuch", "--order"), None);
+        let none = Vec::<String>::new();
+        assert_eq!(completion_value_differences(&script, shell, &cmd), none);
+        assert_eq!(completion_value_differences(&fixture, shell, &more), none);
+        let sorted = |mut lines: Vec<String>| {
+            lines.sort();
+            lines
+        };
+        assert_eq!(
+            sorted(completion_value_differences(&script, shell, &more)),
+            [
+                format!("{shell}: volar mass: --kind: no entry"),
+                format!("{shell}: volar stl: --format: ply not offered"),
+                format!("{shell}: volar stl: --format: vtk offered but not allowed"),
+            ]
+        );
+        assert_eq!(
+            sorted(completion_value_differences(&fixture, shell, &cmd)),
+            [
+                format!("{shell}: volar stl: --format: ply offered but not allowed"),
+                format!("{shell}: volar stl: --format: vtk not offered"),
+            ]
         );
     }
 }

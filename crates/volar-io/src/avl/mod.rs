@@ -14,7 +14,9 @@ mod write;
 
 /// The shared reader warning, also available as [`crate::Warning`].
 pub use crate::Warning;
-pub use bind::{is_model_path, key_meaning, model_paths, model_value, set_model_value};
+pub use bind::{
+    is_model_path, key_meaning, model_paths, model_value, set_model_value, shape_paths,
+};
 pub use bodies::{BodyShape, body_shapes, read_body_shapes};
 pub use header::{Header, Symmetry, VortexCore};
 pub use model::{

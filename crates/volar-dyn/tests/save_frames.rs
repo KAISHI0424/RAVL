@@ -14,7 +14,10 @@ use volar_dyn::sysmat::{ip, sysmat};
 use volar_testdata::sys_dump;
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-save-frames-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-save-frames-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

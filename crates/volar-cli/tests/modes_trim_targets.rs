@@ -43,7 +43,10 @@ fn ok(out: &Output, what: &str) {
 /// cases asked for, and the session's earlier cases start the later ones'
 /// Newton loops, so only those cases may change.
 fn edited_copy(name: &str, cases: &[usize], edits: &[(&str, &str, usize)], tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-modes-targets-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-modes-targets-{}-{tag}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {

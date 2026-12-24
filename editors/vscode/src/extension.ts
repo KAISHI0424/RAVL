@@ -22,17 +22,26 @@ import {
   SWEEP_EDITOR_VIEW_TYPE,
   SweepEditorProvider,
 } from "./panels/sweep";
-import { RERUN_CHOICES, freeSweepName, starterSweep } from "./panels/sweep-files";
+import {
+  RERUN_CHOICES,
+  type SweepKind,
+  freeSweepName,
+  polarCase,
+  polarSweep,
+  starterSweep,
+  sweepKinds,
+} from "./panels/sweep-files";
 import { Debouncer, affects } from "./commands/autorun";
 import { COMMANDS, SETTINGS_QUERY } from "./commands/messages";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
 import { registerCommands } from "./commands/palette";
 import { terminalEnv, volarProgram } from "./program";
 import { readSettings } from "./settings";
-import { CaseRunner } from "./commands/run";
+import { CaseRunner, openForServer } from "./commands/run";
 import { trimOptions } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine } from "./tree/provider";
+import type { RunCases } from "./tree/model";
 import { runFileOf, sameFile } from "./tree/nodes";
 import { sweepItemFile } from "./tree/sweeps";
 
@@ -277,7 +286,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     }),
   );
   context.subscriptions.push(
-    vscode.commands.registerCommand(NEW_SWEEP_FILE_COMMAND, async (uri?: vscode.Uri) => {
+    vscode.commands.registerCommand(NEW_SWEEP_FILE_COMMAND, async (uri?: vscode.Uri, kind?: unknown) => {
       // T1762: a starter sweep file beside the .avl file, never over one.
       const avl = uri ?? vscode.window.activeTextEditor?.document.uri;
       if (avl === undefined || avl.scheme !== "file" || !/\.avl$/i.test(avl.fsPath)) {
@@ -286,9 +295,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       }
       const dir = path.dirname(avl.fsPath);
       const base = path.basename(avl.fsPath);
+      // T2592: the trimmed drag polar too when a run case trims alpha to CL (`kind` skips the QuickPick).
+      const n = client === undefined ? undefined : await polarCaseOf(client, avl);
+      let id: SweepKind | undefined = "alpha";
+      if (n !== undefined) {
+        const pick = { title: "New sweep file", placeHolder: "Sweep what?" };
+        id = kind === "alpha" || kind === "polar" ? kind : (await vscode.window.showQuickPick(sweepKinds(n), pick))?.id;
+      }
+      if (id === undefined) {
+        return undefined;
+      }
+      const text = id === "polar" && n !== undefined ? polarSweep(base, n) : starterSweep(base);
       const name = freeSweepName(base.replace(/\.avl$/i, ""), (n) => fs.existsSync(path.join(dir, n)));
       const file = vscode.Uri.file(path.join(dir, name));
-      await fs.promises.writeFile(file.fsPath, starterSweep(base), { flag: "wx" });
+      await fs.promises.writeFile(file.fsPath, text, { flag: "wx" });
       // T1763: the tree's Sweeps node lists it.
       void tree?.refresh();
       await vscode.commands.executeCommand("vscode.openWith", file, SWEEP_EDITOR_VIEW_TYPE);
@@ -341,6 +361,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     }),
   );
   return { version, client, tree, serverPath: started?.serverPath, status, geometry, sweepEditor, runner, results };
+}
+
+/** T2592: the run case of `avl` New Sweep File offers the trimmed drag polar of, if any. */
+async function polarCaseOf(client: LanguageClient, avl: vscode.Uri): Promise<number | undefined> {
+  try {
+    await openForServer(avl);
+    const rc = await client.sendRequest<RunCases | null>("volar/runCases", { textDocument: { uri: avl.toString() } });
+    return polarCase(rc?.cases ?? []);
+  } catch {
+    // An unreadable file: the angle-of-attack sweep, as before.
+    return undefined;
+  }
 }
 
 /**

@@ -5,7 +5,7 @@
 
 from os import PathLike
 from pathlib import Path
-from typing import Literal, Optional, Sequence, TypedDict, Union, overload
+from typing import Any, Literal, Optional, Sequence, TypedDict, Union, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -30,6 +30,158 @@ class _Component(TypedDict):
     state: Literal["u", "w", "q", "the", "v", "p", "r", "phi", "x", "y", "z", "psi"]
     re: float
     im: float
+
+class _State(TypedDict):
+    alpha: float
+    beta: float
+    wrot: list[float]
+    delcon: list[float]
+
+class _Trimmed(TypedDict):
+    state: _State
+    outputs: dict[str, float]
+    iterations: int
+
+# A strip that read its section polar past the table's edge (T2630), and
+# which: `volar trim --polars --json`'s `clamped`.
+class _ClampedStrip(TypedDict):
+    strip: int
+    cl: bool
+    reynolds: bool
+    mach: bool
+
+# Whose tables the ends of `re_range` read (T2660): the first strip there,
+# its surface's name and the sections beside it that have a table.
+class _RangeEnd(TypedDict):
+    strip: int
+    surface: str
+    sections: list[int]
+
+class _RangeEnds(TypedDict):
+    low: _RangeEnd
+    high: _RangeEnd
+
+# What a side file's section polars add to a case's dict (T2651; only with
+# `polars=`).
+class _PolarKeys(TypedDict, total=False):
+    clamped: list[_ClampedStrip]
+    re_range: Optional[list[float]]
+    re_range_at: Optional[_RangeEnds]
+
+class _PolarTrimmed(_Trimmed):
+    clamped: list[_ClampedStrip]
+    re_range: Optional[list[float]]
+    re_range_at: Optional[_RangeEnds]
+
+# `volar.derivatives`'s dicts (T2624): `volar derivs --json`'s case objects,
+# as docs/schema/derivs.schema.json describes them. A control's or design
+# variable's dict holds its `name` and its derivatives by AVL's names.
+class _StabilityDerivatives(_PolarKeys):
+    case: int
+    listing: Literal["ST", "SM"]
+    derivatives: dict[str, float]
+    controls: list[dict[str, Union[str, float]]]
+    designs: list[dict[str, Union[str, float]]]
+    neutral_point: Optional[float]
+    spiral: Optional[float]
+
+class _BodyDerivatives(_PolarKeys):
+    case: int
+    listing: Literal["SB"]
+    derivatives: dict[str, float]
+    controls: list[dict[str, Union[str, float]]]
+    designs: list[dict[str, Union[str, float]]]
+
+# `volar.solve`'s dict (T2639): `volar solve --json`'s case object
+# (docs/schema/solve.schema.json). `state` and `totals` are dicts by the
+# schema's names (`alpha`, `pb/2V`, `CL`, `Cl'`, ...).
+class _Deflection(TypedDict):
+    name: str
+    deflection: float
+
+class _StripElements(TypedDict, total=False):
+    dcp: list[float]
+    x_c: list[float]
+
+class _SolvedStrip(_StripElements):
+    number: int
+    Xle: float
+    Yle: float
+    Zle: float
+    chord: float
+    area: float
+    c_cl: float
+    ai: float
+    cl_norm: float
+    cl: float
+    cd: float
+    cdv: float
+    cm_c4: float
+    cm_LE: float
+    xcp: float
+
+class _SolvedSurface(TypedDict):
+    name: str
+    chordwise: int
+    area: float
+    mean_chord: float
+    CL: float
+    CD: float
+    Cm: float
+    CY: float
+    CY_stability: float
+    Cn: float
+    Cl: float
+    CDv: float
+    CL_surface: float
+    CD_surface: float
+    strips: list[_SolvedStrip]
+
+class _SolvedReference(TypedDict):
+    Sref: float
+    Cref: float
+    Bref: float
+    xyz: list[float]
+
+class _TrimStep(TypedDict):
+    alpha: float
+    beta: float
+    wrot: list[float]
+    deflections: list[float]
+    step: list[float]
+    residuals: list[float]
+    largest_residual: float
+
+class _Solved(_PolarKeys):
+    case: int
+    title: str
+    configuration: str
+    axes: Literal["standard", "geometry"]
+    reference: _SolvedReference
+    counts: dict[str, int]
+    state: dict[str, float]
+    controls: list[_Deflection]
+    designs: list[_Deflection]
+    totals: dict[str, float]
+    surfaces: list[_SolvedSurface]
+    trim: list[_TrimStep]
+    warnings: list[str]
+
+# `volar.hinge_moments`'s dict (T2635): `volar hinge --json`'s case object
+# (docs/schema/hinge.schema.json).
+class _Hinge(TypedDict):
+    name: str
+    chinge: float
+    deflection: float
+    moment: Optional[float]
+
+class _HingeMoments(_PolarKeys):
+    case: int
+    Sref: float
+    Cref: float
+    density: float
+    velocity: float
+    hinges: list[_Hinge]
 
 class _MassSensitivities(TypedDict):
     mass: _Complex
@@ -145,6 +297,100 @@ class _CheckSweep(TypedDict):
     mach_warnings: list[_MachWarning]
     dropped_trims: list[_DroppedTrim]
 
+class _PathSensitivity(TypedDict):
+    path: str
+    value: float
+    step: float
+    derivatives: Optional[dict[str, Optional[float]]]
+    bounds: Optional[dict[str, Optional[float]]]
+    relative_error: Optional[float]
+    error: Optional[str]
+
+class _Sensitivities(TypedDict):
+    case: int
+    columns: list[str]
+    paths: list[_PathSensitivity]
+
+class _BestRow(TypedDict):
+    row: int
+    parameters: dict[str, float]
+    outputs: dict[str, Optional[float]]
+
+class _SweepBest(TypedDict):
+    column: str
+    greatest: bool
+    per: Optional[str]
+    rows: list[_BestRow]
+
+# `volar.strip_polars`'s columns (T2617), one entry per strip and alpha.
+class _StripPolars(TypedDict):
+    strip: npt.NDArray[np.int64]
+    re: _Floats
+    mach: _Floats
+    alpha: _Floats
+    cl: _Floats
+    cd: _Floats
+    cm: _Floats
+    table_cd: _Floats
+    table_cm: _Floats
+
+# `volar.shear`'s dict (T2636): `volar shear --json`'s case object
+# (docs/schema/shear.schema.json), the stations as columns.
+class _Stations(TypedDict):
+    y: _Floats
+    shear: _Floats
+    moment: _Floats
+
+class _ShearSurface(TypedDict):
+    name: str
+    y_min: float
+    y_max: float
+    stations: _Stations
+
+class _Shear(_PolarKeys):
+    case: int
+    title: str
+    Mach: float
+    alpha: float
+    beta: float
+    CL: float
+    Sref: float
+    Bref: float
+    surfaces: list[_ShearSurface]
+
+# `volar.loads`'s columns (T2638), one entry per load.
+class _Loads(TypedDict):
+    case: int
+    q: float
+    kind: npt.NDArray[np.str_]
+    surface_or_body: npt.NDArray[np.int64]
+    strip_or_segment: npt.NDArray[np.int64]
+    vortex: npt.NDArray[np.int64]
+    point: _Floats
+    force: _Floats
+
+# With `polars=` (T2641).
+class _PolarLoads(_Loads):
+    clamped: list[_ClampedStrip]
+    re_range: Optional[list[float]]
+    re_range_at: Optional[_RangeEnds]
+
+# With `per_strip=True` (T2665): one entry per strip or body segment.
+class _StripLoads(TypedDict):
+    case: int
+    q: float
+    kind: npt.NDArray[np.str_]
+    surface_or_body: npt.NDArray[np.int64]
+    strip_or_segment: npt.NDArray[np.int64]
+    point: _Floats
+    force: _Floats
+    moment: _Floats
+
+class _PolarStripLoads(_StripLoads):
+    clamped: list[_ClampedStrip]
+    re_range: Optional[list[float]]
+    re_range_at: Optional[_RangeEnds]
+
 class _Arrays(TypedDict):
     le: _Floats
     chord: _Floats
@@ -160,6 +406,9 @@ class _Arrays(TypedDict):
     xcp: _Floats
     surface: npt.NDArray[np.int64]
     dcp: _Floats
+    gamma: _Floats
+    vortex_point: _Floats
+    vortex_force: _Floats
     outputs: dict[str, float]
 
 class Model:
@@ -207,9 +456,49 @@ class Prepared:
         *,
         fast: bool = False,
     ) -> _Arrays: ...
+    @overload
+    def derivatives(
+        self,
+        alpha: float = 0.0,
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        axes: Literal["stability", "mixed"] = "stability",
+        fast: bool = False,
+    ) -> _StabilityDerivatives: ...
+    @overload
+    def derivatives(
+        self,
+        alpha: float = 0.0,
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        axes: Literal["body"],
+        fast: bool = False,
+    ) -> _BodyDerivatives: ...
     def evaluate_batch(
         self, states: Sequence[dict[str, object]], *, fast: bool = False
     ) -> list[dict[str, float]]: ...
+    @overload
+    def trim(
+        self,
+        case: Optional[int] = None,
+        *,
+        cl: Optional[float] = None,
+        alpha: Optional[float] = None,
+        polars: None = None,
+    ) -> _Trimmed: ...
+    @overload
+    def trim(
+        self,
+        case: Optional[int] = None,
+        *,
+        cl: Optional[float] = None,
+        alpha: Optional[float] = None,
+        polars: _Path,
+    ) -> _PolarTrimmed: ...
 
 def load(path: _Path) -> Model: ...
 def sweep_csv(
@@ -227,6 +516,265 @@ def sweep(
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...
+@overload
+def derivatives(
+    path: _Path,
+    case: int = 1,
+    *,
+    axes: Literal["stability", "mixed"] = "stability",
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+) -> _StabilityDerivatives: ...
+@overload
+def derivatives(
+    path: _Path,
+    case: int = 1,
+    *,
+    axes: Literal["body"],
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+) -> _BodyDerivatives: ...
+@overload
+def derivatives(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    axes: Literal["stability", "mixed"] = "stability",
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+) -> list[_StabilityDerivatives]: ...
+@overload
+def derivatives(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    axes: Literal["body"],
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+) -> list[_BodyDerivatives]: ...
+@overload
+def solve(
+    path: _Path,
+    case: int = 1,
+    *,
+    elements: bool = False,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+) -> _Solved: ...
+@overload
+def solve(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    elements: bool = False,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+) -> list[_Solved]: ...
+def solve_table(
+    path: _Path,
+    case: Union[int,
+    Sequence[int], None] = None,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+) -> dict[str, npt.NDArray[Any]]: ...
+@overload
+def hinge_moments(
+    path: _Path,
+    case: int = 1,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+) -> _HingeMoments: ...
+@overload
+def hinge_moments(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+) -> list[_HingeMoments]: ...
+@overload
+def shear(
+    path: _Path,
+    case: int = 1,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+) -> _Shear: ...
+@overload
+def shear(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+) -> list[_Shear]: ...
+@overload
+def loads(
+    path: _Path,
+    case: int = 1,
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: None = None,
+    couples: Literal[False] = False,
+    per_strip: Literal[False] = False,
+) -> _Loads: ...
+@overload
+def loads(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: None = None,
+    couples: Literal[False] = False,
+    per_strip: Literal[False] = False,
+) -> list[_Loads]: ...
+@overload
+def loads(
+    path: _Path,
+    case: int = 1,
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: _Path,
+    couples: bool = False,
+    per_strip: Literal[False] = False,
+) -> _PolarLoads: ...
+@overload
+def loads(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: _Path,
+    couples: bool = False,
+    per_strip: Literal[False] = False,
+) -> list[_PolarLoads]: ...
+@overload
+def loads(
+    path: _Path,
+    case: int = 1,
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: None = None,
+    couples: Literal[False] = False,
+    per_strip: Literal[True],
+    at: Optional[float] = None,
+) -> _StripLoads: ...
+@overload
+def loads(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: None = None,
+    couples: Literal[False] = False,
+    per_strip: Literal[True],
+    at: Optional[float] = None,
+) -> list[_StripLoads]: ...
+@overload
+def loads(
+    path: _Path,
+    case: int = 1,
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: _Path,
+    couples: bool = False,
+    per_strip: Literal[True],
+    at: Optional[float] = None,
+) -> _PolarStripLoads: ...
+@overload
+def loads(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    q: float = 1.0,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: _Path,
+    couples: bool = False,
+    per_strip: Literal[True],
+    at: Optional[float] = None,
+) -> list[_PolarStripLoads]: ...
+def sensitivities(
+    path: _Path,
+    paths: Union[str, Sequence[str]],
+    *,
+    tol: Optional[float] = None,
+    columns: Optional[Sequence[str]] = None,
+    sort: Optional[str] = None,
+    top: Optional[int] = None,
+) -> _Sensitivities: ...
+def strip_polars(
+    path: _Path,
+    alpha: Union[float, Sequence[float]],
+    case: int = 1,
+    *,
+    polars: Optional[_Path] = None,
+) -> _StripPolars: ...
 @overload
 def modes(
     path: _Path,
@@ -251,3 +799,11 @@ def modes(
 def sweep_summary(path: _Path) -> _SweepSummary: ...
 @overload
 def sweep_summary(*, text: str) -> _SweepSummary: ...
+@overload
+def sweep_best(
+    path: _Path, column: str, *, greatest: bool = False, per: Optional[str] = None
+) -> _SweepBest: ...
+@overload
+def sweep_best(
+    *, column: str, text: str, greatest: bool = False, per: Optional[str] = None
+) -> _SweepBest: ...

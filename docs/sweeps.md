@@ -145,9 +145,17 @@ the geometries and design sets the points make (`PointGroups` from
 1 and 1 for a sweep of run-case names only), for the dry run, the
 Python `sweep_points` and the editor's preview. With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns
-(`sensitivity_column` names them), each cell `geomsens::sensitivities`
+(`sensitivity_column` names them, and `sensitivity_error_column` the
+error column that `sensitivity_tol` adds per path), each cell `geomsens::sensitivities`
 of the row's edited file at the row's state
-(`sweep_sensitivity_columns.rs`). A base case that needs trim
+(`sweep_sensitivity_columns.rs`). `base_sensitivities` gives the base
+run case's own sensitivities with error bounds, and
+`base_sensitivities_csv` their text (`volar sweep --sensitivities`,
+T1558; the tolerance is `DEFAULT_SENSITIVITY_TOL` when nobody gives
+one, the path `ALL_PATHS` means every one and `SHAPE_PATHS` those that
+change the airplane's shape, and
+`pick_sensitivity_columns` keeps some columns and `sort_sensitivities`
+puts the strongest paths first, `sensitivity_sort.rs`). A base case that needs trim
 (`alpha -> CL`) gives `sweep_file_csv_trimmed`'s text instead (T1553):
 each point sets its parameters as `volar trim` sets its options (a
 run-case variable or control parameter becomes direct at the value) and
@@ -183,7 +191,9 @@ text back into a `SweepFileTable` (parameter paths, output columns, a
 the sweep editor; a ragged row or a bad header is a `SweepCsvError` with
 its line. `sweep_summary` reads the same text and gives a `SweepSummary`: the
 solved and failed row counts and, per output column, a `ColumnRange` with
-the least and greatest value and its row (from 1; NaN takes no part, the first row wins a tie). With the `serde`
+the least and greatest value and its row (from 1; NaN takes no part, the first row wins a tie). `best_rows` finds the rows of a table with an
+output's least or greatest value, in all or per parameter value
+(`BestRows`, `sweep_best.rs`). With the `serde`
 feature (on by default) both serialize, a range as `[value, row]` and a
 column without one as `null`, for the sweep editor.
 
@@ -204,31 +214,31 @@ column without one as `null`, for the sweep editor.
 | btest | 1e-16 | 2.5e-18 | 1e-16 | 2.5e-18 | 1e-15 | 1.8e-17 | 1e-15 | 1.8e-17 | 1e-16 | 5.6e-18 | 1e-15 | 6.9e-17 | none | none |
 | btest2 | 1e-15 | 4.0e-17 | 1e-15 | 4.0e-17 | 1e-14 | 2.7e-16 | 1e-14 | 2.7e-16 | 1e-15 | 8.1e-17 | 1e-15 | 9.0e-17 | none | none |
 | circle | 1e-15 | 1.5e-17 | 1e-15 | 1.5e-17 | 1e-15 | 1.7e-17 | 1e-15 | 1.7e-17 | 1e-15 | 1.5e-17 | 1e-14 | 2.8e-16 | none | none |
-| ellip | 1e-16 | 5.8e-18 | 1e-15 | 3.3e-17 | 1e-15 | 1.9e-17 | 1e-15 | 3.8e-17 | 1e-16 | 5.8e-18 | 1e-15 | 1.3e-17 | 1e-16 | 0 |
-| ellip2 | 1e-17 | 3.1e-19 | 1e-16 | 6.1e-19 | 1e-16 | 5.3e-19 | 1e-16 | 1.1e-18 | 1e-16 | 3.1e-19 | 1e-15 | 2.7e-17 | 1e-16 | 0 |
+| ellip | 1e-16 | 5.8e-18 | 1e-15 | 3.3e-17 | 1e-15 | 1.9e-17 | 1e-15 | 3.8e-17 | 1e-16 | 5.8e-18 | 1e-15 | 1.3e-17 | 1e-16 | 0.0e0 |
+| ellip2 | 1e-17 | 3.1e-19 | 1e-16 | 6.1e-19 | 1e-16 | 5.3e-19 | 1e-16 | 1.1e-18 | 1e-16 | 3.1e-19 | 1e-15 | 2.7e-17 | 1e-16 | 0.0e0 |
 | h0 | 1e-16 | 5.8e-18 | 1e-16 | 3.8e-18 | 1e-16 | 9.8e-18 | 1e-15 | 3.9e-17 | 1e-15 | 2.2e-17 | 1e-15 | 5.4e-17 | 1e-16 | 2.6e-18 |
-| h05 | 1e-16 | 8.5e-18 | 1e-15 | 1.5e-17 | 1e-15 | 5.6e-17 | 1e-15 | 1.4e-17 | 1e-15 | 1.6e-17 | 1e-14 | 1.3e-16 | 1e-16 | 0 |
-| h10 | 1e-15 | 1.4e-17 | 1e-16 | 6.0e-18 | 1e-15 | 1.1e-17 | 1e-16 | 5.7e-18 | 1e-15 | 1.3e-17 | 1e-15 | 6.8e-17 | 1e-16 | 0 |
-| h20 | 1e-16 | 3.1e-18 | 1e-15 | 1.1e-17 | 1e-15 | 2.0e-17 | 1e-15 | 2.0e-17 | 1e-16 | 5.3e-18 | 1e-15 | 6.7e-17 | 1e-16 | 0 |
+| h05 | 1e-16 | 8.5e-18 | 1e-15 | 1.5e-17 | 1e-15 | 5.6e-17 | 1e-15 | 1.4e-17 | 1e-15 | 1.6e-17 | 1e-14 | 1.3e-16 | 1e-16 | 0.0e0 |
+| h10 | 1e-15 | 1.4e-17 | 1e-16 | 6.0e-18 | 1e-15 | 1.1e-17 | 1e-16 | 5.7e-18 | 1e-15 | 1.3e-17 | 1e-15 | 6.8e-17 | 1e-16 | 0.0e0 |
+| h20 | 1e-16 | 3.1e-18 | 1e-15 | 1.1e-17 | 1e-15 | 2.0e-17 | 1e-15 | 2.0e-17 | 1e-16 | 5.3e-18 | 1e-15 | 6.7e-17 | 1e-16 | 0.0e0 |
 | har | 1e-17 | 6.5e-19 | 1e-16 | 6.5e-19 | 1e-15 | 3.6e-17 | 1e-15 | 3.6e-17 | 1e-15 | 6.2e-17 | 1e-14 | 1.8e-16 | none | none |
-| hers | 1e-15 | 1.7e-17 | 1e-15 | 1.3e-17 | 1e-15 | 4.2e-17 | 1e-14 | 1.7e-16 | 1e-15 | 1.9e-17 | 1e-14 | 2.0e-16 | 1e-16 | 0 |
+| hers | 1e-15 | 1.7e-17 | 1e-15 | 1.3e-17 | 1e-15 | 4.2e-17 | 1e-14 | 1.7e-16 | 1e-15 | 1.9e-17 | 1e-14 | 2.0e-16 | 1e-16 | 0.0e0 |
 | hers-zimg05 | 1e-15 | 5.5e-17 | 1e-15 | 5.5e-17 | 1e-15 | 4.3e-17 | 1e-15 | 4.3e-17 | 1e-15 | 5.3e-17 | 1e-14 | 1.1e-16 | none | none |
 | hers-zsym05 | 1e-15 | 1.8e-17 | 1e-15 | 1.2e-17 | 1e-15 | 4.1e-17 | 1e-15 | 8.1e-17 | 1e-15 | 2.8e-17 | 1e-14 | 2.3e-16 | 1e-14 | 2.2e-16 |
-| hershey | 1e-16 | 9.5e-18 | 1e-16 | 4.9e-18 | 1e-15 | 4.2e-17 | 1e-15 | 2.1e-17 | 1e-15 | 1.2e-17 | 1e-15 | 7.4e-17 | 1e-16 | 0 |
+| hershey | 1e-16 | 9.5e-18 | 1e-16 | 4.9e-18 | 1e-15 | 4.2e-17 | 1e-15 | 2.1e-17 | 1e-15 | 1.2e-17 | 1e-15 | 7.4e-17 | 1e-16 | 0.0e0 |
 | sample | 1e-15 | 2.2e-17 | 1e-15 | 2.2e-17 | 1e-14 | 1.5e-16 | 1e-14 | 1.5e-16 | 1e-15 | 1.8e-17 | 1e-15 | 7.4e-17 | none | none |
 | square | 1e-15 | 3.0e-17 | 1e-15 | 3.0e-17 | 1e-15 | 2.7e-17 | 1e-15 | 2.7e-17 | 1e-15 | 3.0e-17 | 1e-15 | 5.6e-17 | none | none |
-| sub | 1e-17 | 1.8e-19 | 1e-16 | 0.0e+00 | 1e-14 | 1.7e-16 | 1e-15 | 4.4e-17 | 1e-15 | 2.8e-17 | 1e-16 | 8.0e-18 | 1e-14 | 1.6e-16 |
+| sub | 1e-17 | 1.8e-19 | 1e-16 | 0.0e0 | 1e-14 | 1.7e-16 | 1e-15 | 4.4e-17 | 1e-15 | 2.8e-17 | 1e-16 | 8.0e-18 | 1e-14 | 1.6e-16 |
 | sweeptest | 1e-16 | 7.2e-18 | 1e-16 | 7.2e-18 | 1e-15 | 2.9e-17 | 1e-15 | 2.9e-17 | 1e-16 | 7.2e-18 | 1e-15 | 9.3e-17 | none | none |
 | test | 1e-14 | 2.0e-16 | 1e-15 | 4.4e-17 | 1e-15 | 6.8e-17 | 1e-15 | 9.1e-17 | 1e-14 | 2.0e-16 | 1e-14 | 1.5e-16 | 1e-15 | 5.0e-17 |
 | vanilla2 | 1e-14 | 1.2e-16 | 1e-15 | 1.4e-17 | 1e-15 | 9.1e-17 | 1e-15 | 3.5e-17 | 1e-14 | 1.2e-16 | 1e-14 | 1.5e-16 | 1e-16 | 4.5e-18 |
-| wing | 1e-15 | 2.1e-17 | 1e-15 | 1.8e-17 | 1e-15 | 4.2e-17 | 1e-15 | 8.6e-17 | 1e-15 | 3.0e-17 | 1e-14 | 1.2e-16 | 1e-16 | 0 |
+| wing | 1e-15 | 2.1e-17 | 1e-15 | 1.8e-17 | 1e-15 | 4.2e-17 | 1e-15 | 8.6e-17 | 1e-15 | 3.0e-17 | 1e-14 | 1.2e-16 | 1e-16 | 0.0e0 |
 | asond | 1e-15 | 2.4e-17 | 1e-15 | 4.6e-17 | 1e-15 | 2.8e-17 | 1e-15 | 7.5e-17 | 1e-15 | 4.5e-17 | 1e-14 | 1.1e-16 | 1e-15 | 6.9e-17 |
 | asondnaca | 1e-15 | 6.1e-17 | 1e-15 | 9.0e-17 | 1e-15 | 3.7e-17 | 1e-15 | 7.5e-17 | 1e-15 | 4.5e-17 | 1e-14 | 1.5e-16 | 1e-15 | 6.9e-17 |
 | al | 1e-14 | 1.5e-16 | 1e-15 | 7.3e-17 | 1e-14 | 1.2e-16 | 1e-14 | 1.2e-16 | 1e-14 | 1.9e-16 | 1e-14 | 4.2e-16 | 1e-15 | 1.3e-17 |
 | allegro | 1e-14 | 1.5e-16 | 1e-15 | 7.3e-17 | 1e-14 | 1.2e-16 | 1e-14 | 1.2e-16 | 1e-14 | 1.9e-16 | 1e-14 | 4.2e-16 | 1e-15 | 1.3e-17 |
-| h03 | 1e-16 | 5.3e-18 | 1e-14 | 3.1e-16 | 1e-15 | 1.2e-17 | 1e-15 | 3.5e-17 | 1e-15 | 1.9e-17 | 1e-14 | 2.0e-16 | 1e-16 | 0 |
+| h03 | 1e-16 | 5.3e-18 | 1e-14 | 3.1e-16 | 1e-15 | 1.2e-17 | 1e-15 | 3.5e-17 | 1e-15 | 1.9e-17 | 1e-14 | 2.0e-16 | 1e-16 | 0.0e0 |
 | suprabad | 1e-14 | 5.6e-16 | 1e-14 | 3.3e-16 | 1e-14 | 1.5e-16 | 1e-14 | 2.9e-16 | 1e-14 | 3.4e-16 | 1e-14 | 6.0e-16 | 1e-15 | 1.8e-17 |
-| longwing | 1e-14 | 1.6e-16 | 1e-14 | 1.5e-16 | 1e-15 | 6.6e-17 | 1e-14 | 2.6e-16 | 1e-14 | 1.4e-16 | 1e-14 | 9.6e-16 | 1e-16 | 0 |
+| longwing | 1e-14 | 1.6e-16 | 1e-14 | 1.5e-16 | 1e-15 | 6.6e-17 | 1e-14 | 2.6e-16 | 1e-14 | 1.4e-16 | 1e-14 | 9.6e-16 | 1e-16 | 0.0e0 |
 | ow | 1e-14 | 2.3e-16 | 1e-14 | 2.3e-16 | 1e-14 | 2.7e-16 | 1e-14 | 2.7e-16 | 1e-14 | 2.0e-16 | 1e-14 | 4.7e-16 | none | none |
 | h6 | 1e-15 | 1.7e-17 | 1e-15 | 1.7e-17 | 1e-15 | 5.2e-17 | 1e-15 | 5.2e-17 | 1e-15 | 3.0e-17 | 1e-14 | 2.0e-16 | none | none |
 | ttest | 1e-15 | 4.8e-17 | 1e-15 | 6.9e-17 | 1e-14 | 1.8e-16 | 1e-15 | 9.0e-17 | 1e-14 | 1.4e-16 | 1e-14 | 2.6e-16 | 1e-15 | 1.0e-16 |
@@ -238,7 +248,7 @@ column without one as `null`, for the sweep editor.
 | supra-big | 1e-14 | 3.7e-16 | 1e-14 | 2.7e-16 | 1e-14 | 3.0e-16 | 1e-14 | 1.5e-16 | 1e-14 | 2.3e-16 | 1e-13 | 1.4e-15 | 1e-14 | 1.4e-16 |
 | hers-gp10 | 1e-16 | 7.0e-18 | 1e-15 | 3.4e-17 | 1e-14 | 1.7e-16 | 1e-15 | 2.2e-17 | 1e-15 | 4.1e-17 | 1e-14 | 2.1e-16 | 1e-14 | 1.1e-16 |
 | d81t | 1e-14 | 1.2e-16 | 1e-14 | 3.1e-16 | 1e-14 | 2.9e-16 | 1e-14 | 1.9e-16 | 1e-14 | 3.1e-16 | 1e-13 | 1.8e-15 | 1e-15 | 3.2e-17 |
-| h | 1e-15 | 1.8e-17 | 1e-15 | 1.7e-17 | 1e-15 | 3.5e-17 | 1e-15 | 7.1e-17 | 1e-15 | 2.9e-17 | 1e-14 | 1.9e-16 | 1e-16 | 0 |
+| h | 1e-15 | 1.8e-17 | 1e-15 | 1.7e-17 | 1e-15 | 3.5e-17 | 1e-15 | 7.1e-17 | 1e-15 | 2.9e-17 | 1e-14 | 1.9e-16 | 1e-16 | 0.0e0 |
 | gap | 1e-15 | 4.4e-17 | 1e-15 | 4.4e-17 | 1e-15 | 8.3e-17 | 1e-15 | 8.3e-17 | 1e-15 | 4.4e-17 | 1e-14 | 2.3e-16 | none | none |
 | vanilla-m03 | 1e-15 | 2.3e-17 | 1e-15 | 2.5e-17 | 1e-15 | 9.0e-17 | 1e-15 | 9.0e-17 | 1e-15 | 3.0e-17 | 1e-14 | 1.1e-16 | 1e-14 | 2.3e-16 |
 | vanilla-m06 | 1e-15 | 3.5e-17 | 1e-15 | 3.2e-17 | 1e-15 | 8.2e-17 | 1e-15 | 8.2e-17 | 1e-15 | 8.1e-17 | 1e-15 | 8.2e-17 | 1e-14 | 1.8e-16 |
@@ -305,6 +315,18 @@ T1330's off-glibc bounds (ten times each bound above, at least 1e-15);
 | vanilla-m08 | 1.8e-16 | 2.8e-16 | 3.6e-17 | 7.2e-17 | 1.7e-16 | 1.5e-16 | 3.8e-17 |
 
 Under musl 8 of the 334 gaps are above their Linux bound (the furthest, har's totals: 2.1e-16 against 1e-17), and all are within T1330's off-glibc bounds.
+
+To refresh the two tables after a change that moves the last digits, print
+their rows and paste them (with glibc's libm the first command gives the
+bounds table's, with musl's the second gives the gaps table's):
+
+```console
+$ VOLAR_PRINT_TABLES=1 cargo test --release -p volar-aero --test fast_path_bound measured_rows -- --nocapture
+$ VOLAR_PRINT_TABLES=1 cargo test --release --target x86_64-unknown-linux-musl -p volar-aero --test fast_path_bound measured_rows -- --nocapture
+```
+
+The first table's rows are also compared with the page in every test run
+with glibc's libm, the second's with musl's.
 
 ## From the command line
 

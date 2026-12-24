@@ -20,7 +20,7 @@ use volar_io::run::tables::{RunCase, UNNAMED, UnitNames};
 use volar_testdata::{sample_path, workspace_root};
 
 fn plane_without_run(tag: &str) -> (volar_io::case::Case, Mesh) {
-    let d = std::env::temp_dir().join(format!("volar-norun-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-norun-{}-{tag}", volar_testdata::test_id()));
     std::fs::create_dir_all(&d).unwrap();
     for ext in ["avl", "mass"] {
         std::fs::copy(
@@ -201,7 +201,7 @@ fn mset_without_a_run_file_is_avls() {
 #[test]
 fn startup_after_a_run_file_read_error_is_avls() {
     let data = workspace_root().join("tests/data/norunparams");
-    let d = std::env::temp_dir().join(format!("volar-badrun-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-badrun-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&d).unwrap();
     for ext in ["avl", "mass"] {
         std::fs::copy(

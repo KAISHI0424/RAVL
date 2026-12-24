@@ -24,13 +24,13 @@ Tasks in [`TASKS.md`](TASKS.md) by roadmap phase. Generated: run
 | Phase 6: CLI release v0.1 | 168 | 0 | 0 | 0 | 168 |
 | Phase 7: GUI to v1.0 | 9 | 0 | 0 | 0 | 9 |
 | Phase 7a: VS Code extension | 19 | 1 | 0 | 0 | 20 |
-| Phase 8b: Theory cross-check | 228 | 3 | 1 | 0 | 232 |
+| Phase 8b: Theory cross-check | 229 | 3 | 0 | 0 | 232 |
 | Phase 9: Bridge to CFD and FEM (STL export) | 41 | 0 | 0 | 2 | 43 |
 | Phase 10: Fast iteration (improvement plan, Wave B) | 25 | 1 | 0 | 4 | 30 |
-| Phase 11: Accuracy (improvement plan, Wave A) | 845 | 30 | 2 | 6 | 883 |
-| Phase 12: Follow-ups | 340 | 60 | 0 | 2 | 402 |
+| Phase 11: Accuracy (improvement plan, Wave A) | 849 | 26 | 2 | 6 | 883 |
+| Phase 12: Follow-ups | 405 | 65 | 0 | 2 | 472 |
 | Things only Kaishi can provide | 6 | 0 | 0 | 0 | 6 |
-| **All** | **2257** | **97** | **3** | **40** | **2397** |
+| **All** | **2327** | **98** | **2** | **40** | **2467** |
 <!-- status:end -->
 
 ## License

@@ -22,13 +22,13 @@ Read the mass, inertia, gravity, density and units from this .mass file instead 
 Print each case\*(Aqs eigenvalues and state as one JSON object instead (see docs/cli\-json.md)
 .TP
 \fB\-\-eig\fR \fI<FILE>\fR
-Also write AVL\*(Aqs eigenvalue file (what the MODE menu\*(Aqs W command writes; the text output) into this file
+Also write AVL\*(Aqs eigenvalue file (what the MODE menu\*(Aqs W command writes; the text output) into this file; with swept \-\-polars its blank second line names them, which AVL still reads
 .TP
 \fB\-\-locus\fR \fI<FILE>\fR
 Also write the root\-locus points the MODE menu\*(Aqs plot draws after N into this file, as CSV (case, sigma, omega): each case\*(Aqs eigenvalues with omega >= \-1e\-4, in the listing\*(Aqs order (a VOLAR addition, for plotting elsewhere)
 .TP
 \fB\-\-table\fR
-Print each case\*(Aqs modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a VOLAR addition); with \-\-polars a footer names the side file and the strips clamped at the trimmed state
+Print each case\*(Aqs modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a VOLAR addition); with \-\-polars a footer names the side file and the strips clamped at the trimmed state, and with \-\-karman\-tsien also counts those past Korn\*(Aqs critical Mach
 .TP
 \fB\-\-conditions\fR
 With \-\-table or \-\-json: each mode\*(Aqs eigenvalue condition number (how far the eigenvalue can move per unit change of the system matrix; a VOLAR addition), as a table column or a JSON field

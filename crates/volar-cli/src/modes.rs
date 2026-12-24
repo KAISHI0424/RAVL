@@ -163,13 +163,22 @@ pub(crate) use volar_cli::modes_json::wanted_cases;
 ///
 /// `volar modes --polars --table` (T1299): the line under a case's table
 /// naming the side file and how many strips' polar lookups were clamped
-/// at the case's trimmed state (the JSON's `clamped`, T1274).
-fn polars_footer(side: &Path, clamped: Option<&volar_aero::polar::StripClamps>) -> String {
-    let n = clamped.map_or(0, |c| c.len());
-    let strips = if n == 1 { "strip" } else { "strips" };
+/// at the case's trimmed state (the JSON's `clamped`, T1274). With
+/// --karman-tsien (T1506) also how many strips are `past` Korn's critical
+/// Mach there (the JSON's `critical_mach_strips`, T1385).
+fn polars_footer(
+    side: &Path,
+    clamped: Option<&volar_aero::polar::StripClamps>,
+    past: Option<usize>,
+) -> String {
+    let strips = |n: usize| format!("{n} strip{}", if n == 1 { "" } else { "s" });
+    let past = past.map_or(String::new(), |n| {
+        format!(", {} past Korn's critical Mach", strips(n))
+    });
     format!(
-        "   polars: {}, {n} {strips} clamped at the trimmed state\n",
-        side.display()
+        "   polars: {}, {} clamped at the trimmed state{past}\n",
+        side.display(),
+        strips(clamped.map_or(0, |c| c.len()))
     )
 }
 
@@ -307,9 +316,9 @@ pub fn run(
     // Each case's modes with their unit-norm eigenvectors (T857), for
     // `--json`.
     let mut vectors: Vec<serde_json::Value> = Vec::new();
-    // With --polars (T1274), each case's clamped strips (and, T1485, its re_range) at its trimmed
+    // With --polars (T1274), each case's clamped strips (and, T1485, its re_range, T2660, whose ends) at its trimmed
     // state, for `--json`.
-    let mut clamps: Vec<Option<(serde_json::Value, serde_json::Value)>> = Vec::new();
+    let mut clamps: Vec<Option<[serde_json::Value; 3]>> = Vec::new();
     // With --polars --karman-tsien (T1385), each case's strips past Korn's
     // critical Mach and near it, for `--json`.
     let mut critical: Vec<Option<(Vec<usize>, Vec<usize>)>> = Vec::new();
@@ -337,6 +346,18 @@ pub fn run(
                 } else {
                     values.sort_by(order);
                 }
+                let past_near = if karman_tsien {
+                    match crate::solve::case_critical_lists(
+                        (&loaded.file, &loaded.mesh, path),
+                        &cs,
+                        kappa_used,
+                    ) {
+                        Ok(c) => c,
+                        Err(msg) => return fail(msg),
+                    }
+                } else {
+                    None
+                };
                 if json || table {
                     match eigenmodes(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
                         Ok(mut modes) => {
@@ -391,9 +412,11 @@ pub fn run(
                                     t.push_str(&levels_text(&modes, &infos, &cs.inputs, l));
                                 }
                                 // T1299: with --polars, a footer naming the side
-                                // file and the strips clamped at the trimmed state.
+                                // file and the strips clamped at the trimmed state
+                                // (and, T1506, those past the critical Mach).
                                 if let Some(side) = polars {
-                                    t.push_str(&polars_footer(side, cs.clamped.as_ref()));
+                                    let past = past_near.as_ref().map(|(past, _)| past.len());
+                                    t.push_str(&polars_footer(side, cs.clamped.as_ref(), past));
                                 }
                                 tables.push(t);
                             } else {
@@ -430,24 +453,14 @@ pub fn run(
                 runs.push((k, values));
                 // T1485: with the trimmed case's Reynolds number range.
                 clamps.push(cs.clamped.as_ref().map(|c| {
-                    (
+                    [
                         crate::solve::clamped_json(c),
                         crate::solve::re_range_value(cs.re_range),
-                    )
+                        volar_cli::strip_polars::StripTables::ends_json(cs.re_range_at.clone()),
+                    ]
                 }));
                 cdws.push(cs.cdw);
-                critical.push(if karman_tsien {
-                    match crate::solve::case_critical_lists(
-                        (&loaded.file, &loaded.mesh, path),
-                        &cs,
-                        kappa_used,
-                    ) {
-                        Ok(c) => c,
-                        Err(msg) => return fail(msg),
-                    }
-                } else {
-                    None
-                });
+                critical.push(past_near);
                 states.push(serde_json::json!({
                     "alpha": number(cs.alpha),
                     "beta": number(cs.beta),
@@ -461,7 +474,8 @@ pub fn run(
         }
     }
     let failed = !skipped.is_empty();
-    let eig_text = eig_file(&loaded.file.header.title, &runs);
+    let swept = polars.filter(|p| crate::solve::swept_json(p) == serde_json::Value::Bool(true));
+    let eig_text = swept_eig_text(&eig_file(&loaded.file.header.title, &runs), swept);
     if let Some(eig) = eig
         && let Err(e) = std::fs::write(eig, &eig_text)
     {
@@ -489,9 +503,10 @@ pub fn run(
                     let mut c = serde_json::json!(
                         {"case": k, "state": state, "eigenvalues": eig, "modes": modes}
                     );
-                    if let Some((clamped, re_range)) = clamped {
+                    if let Some([clamped, re_range, at]) = clamped {
                         c["clamped"] = clamped;
                         c["re_range"] = re_range;
+                        c["re_range_at"] = at;
                     }
                     // T1385: with --karman-tsien, the strips past Korn's
                     // critical Mach and near it.
@@ -574,12 +589,11 @@ pub fn run(
         }
         eig_text
     };
-    // T1481: text solved with swept polars names the sweep first, as the
-    // listings of T1461 do.
-    let out = match polars {
-        Some(p) if !json && crate::solve::swept_json(p) == serde_json::Value::Bool(true) => {
-            crate::solve::swept_header(p) + &out
-        }
+    // T1481: a table solved with swept polars names the sweep first, as
+    // the listings of T1461 do (T2631: the eigenvalue text names it in the
+    // header line AVL leaves blank).
+    let out = match swept {
+        Some(p) if table => crate::solve::swept_header(p) + &out,
         _ => out,
     };
     // T1522: or into the --output file.
@@ -588,6 +602,21 @@ pub fn run(
         Ok(()) => ExitCode::FAILURE,
         Err(msg) if msg.is_empty() => ExitCode::FAILURE,
         Err(msg) => fail(msg),
+    }
+}
+
+/// The eigenvalue text and `--eig`'s file (T1483, T2631): AVL's, naming the side file in its second
+/// line when the system was trimmed with swept polars. AVL's reader
+/// (EIGINP) skips exactly three header lines whatever they hold and then
+/// reads numbers, so the sweep can stand in the one AVL leaves blank
+/// (`# `), but not in a line of its own.
+fn swept_eig_text(text: &str, swept: Option<&Path>) -> String {
+    match swept {
+        Some(p) => {
+            let header = crate::solve::swept_header(p);
+            text.replacen("\n# \n", &format!("\n# {header}"), 1)
+        }
+        None => text.to_string(),
     }
 }
 

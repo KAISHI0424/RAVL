@@ -179,6 +179,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads_json: false,
                 loads_resultant: false,
                 loads_couples: false,
+                loads_per_strip: None,
                 timing,
                 check_solve: false,
                 grid: None,
@@ -245,11 +246,11 @@ fn run(cli: Cli) -> ExitCode {
                     output,
                     force,
                     derivs: Some(if body {
-                        solve::Derivs::Body
+                        volar_cli::derivs_json::Derivs::Body
                     } else if mixed {
-                        solve::Derivs::Mixed
+                        volar_cli::derivs_json::Derivs::Mixed
                     } else {
-                        solve::Derivs::Stability
+                        volar_cli::derivs_json::Derivs::Stability
                     }),
                     json,
                     mrf_file: mrf,
@@ -364,6 +365,7 @@ fn run(cli: Cli) -> ExitCode {
             critical_mach,
             kappa,
             output,
+            parquet,
             force,
             json,
             quiet,
@@ -383,7 +385,7 @@ fn run(cli: Cli) -> ExitCode {
                 kappa,
                 critical_mach,
             },
-            (output.as_deref(), force),
+            (output.as_deref(), parquet.as_deref(), force),
             (json, quiet),
         ),
         Command::Run {
@@ -428,6 +430,10 @@ fn run(cli: Cli) -> ExitCode {
             file,
             case,
             run,
+            alpha,
+            beta,
+            mach,
+            controls,
             q,
             polars,
             karman_tsien,
@@ -437,6 +443,8 @@ fn run(cli: Cli) -> ExitCode {
             json,
             resultant,
             couples,
+            per_strip,
+            at,
             output,
             force,
             quiet,
@@ -444,6 +452,10 @@ fn run(cli: Cli) -> ExitCode {
             &file,
             case,
             &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
                 designs,
                 ..solve::Overrides::default()
             },
@@ -454,6 +466,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads_json: json,
                 loads_resultant: resultant,
                 loads_couples: couples,
+                loads_per_strip: per_strip.then(|| at.unwrap_or(0.25)),
                 polars,
                 karman_tsien,
                 wave_drag,
@@ -482,6 +495,7 @@ fn run(cli: Cli) -> ExitCode {
             json,
             timing,
             output,
+            parquet,
             force,
             quiet,
         } => solve::run(
@@ -508,6 +522,7 @@ fn run(cli: Cli) -> ExitCode {
                     printed_moments,
                     json,
                     states,
+                    parquet,
                 }),
                 ..solve::Listings::default()
             },
@@ -740,6 +755,14 @@ fn run(cli: Cli) -> ExitCode {
         } => sweep::failed_rows(&csv),
         Command::Sweep {
             summary: Some(csv),
+            best: Some(column),
+            greatest,
+            per,
+            json,
+            ..
+        } => sweep::best(&csv, (&column, greatest, per.as_deref()), json),
+        Command::Sweep {
+            summary: Some(csv),
             json,
             ..
         } => sweep::summary(&csv, json),
@@ -754,6 +777,26 @@ fn run(cli: Cli) -> ExitCode {
             failed_parameters: Some(csv),
             ..
         } => sweep::failed_parameters(&file, &csv),
+        Command::Sweep {
+            file: Some(file),
+            sensitivities,
+            tol,
+            columns,
+            sort,
+            top,
+            output,
+            force,
+            quiet,
+            json,
+            ..
+        } if !sensitivities.is_empty() => sweep::sensitivities(
+            &file,
+            (&sensitivities, &columns),
+            (sort.as_deref(), top.map(std::num::NonZeroUsize::get)),
+            tol,
+            (output.as_deref(), force),
+            (quiet, json),
+        ),
         Command::Sweep {
             file,
             fast,

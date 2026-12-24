@@ -205,7 +205,7 @@ type Mark = (u32, String, Vec<(u32, String)>);
 /// T2451: a parameter set again points at the line whose value it replaces.
 #[test]
 fn a_parameter_set_again_points_at_the_earlier_line() {
-    let dir = std::env::temp_dir().join(format!("volar-t2451-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-t2451-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("twice.mass");
     let text = "Lunit = 0.3048 m\ng = 9.81\n 1 0 0 0\nLunit = 1 m\ng = 1\nLunit = 2 ft\n";

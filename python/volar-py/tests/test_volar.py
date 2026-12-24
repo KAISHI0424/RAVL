@@ -16,6 +16,7 @@ import math
 import os
 import pathlib
 import subprocess
+import warnings
 
 import pytest
 
@@ -119,6 +120,387 @@ def test_errors_name_the_problem():
     assert setup.evaluate_batch([]) == []
 
 
+# T1581: trimming a run case.
+
+
+def solved(avl, case, *args, code=0, command="solve"):
+    """`volar solve --json`'s record of one run case, or its message."""
+    out = subprocess.run(
+        [VOLAR, command, "--json", str(avl), "--case", str(case), "-q", *args],
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == code, out.stderr
+    found = json.loads(out.stdout)
+    return found["cases"][0] if code == 0 else found["skipped"][0]
+
+
+def assert_trimmed_as(trimmed, setup, record):
+    """The trim equals the program's record of the same run case."""
+    state, outputs, totals = trimmed["state"], trimmed["outputs"], record["totals"]
+    assert list(trimmed) == ["state", "outputs", "iterations"]
+    # The program prints degrees, one rounding from the radians here.
+    for angle in ["alpha", "beta"]:
+        assert math.degrees(state[angle]) == pytest.approx(
+            record["state"][angle], rel=1e-15, abs=1e-300
+        )
+    assert state["delcon"] == [c["deflection"] for c in record["controls"]]
+    for name in ["CL", "CD", "CY", "Cm", "CLff", "CDff", "CYff", "e"]:
+        assert outputs[name] == totals[name], name
+    for name in ["Cl", "Cn"]:  # geometry axes here, AVL's signs there
+        assert outputs[name] == -totals[name], name
+    # The rates per span and chord, in AVL's signs: about the body's axes,
+    # then the stability axes' (primed), as the program names them.
+    half_b, half_c = record["reference"]["Bref"] / 2.0, record["reference"]["Cref"] / 2.0
+    ca, sa = math.cos(state["alpha"]), math.sin(state["alpha"])
+    wx, wy, wz = state["wrot"]
+    rates = {
+        "pb/2V": -wx * half_b,
+        "qc/2V": wy * half_c,
+        "rb/2V": -wz * half_b,
+        "p'b/2V": -(wx * ca + wz * sa) * half_b,
+        "r'b/2V": -(wz * ca - wx * sa) * half_b,
+    }
+    for name, rate in rates.items():
+        assert rate == pytest.approx(record["state"][name], rel=1e-14, abs=1e-17), name
+    # `trim` is the program's list of Newton steps.
+    assert trimmed["iterations"] == len(record["trim"])
+    # And the state solves again to the same numbers.
+    assert setup.evaluate(**state) == outputs
+
+
+@pytest.mark.parametrize("sample", SAMPLES)
+@pytest.mark.parametrize("case", [1, 2])
+def test_trim_equals_volar_solve_bit_for_bit(sample, case):
+    avl = RUNS / f"{sample}.avl"
+    model = volar.load(avl)
+    if case > model.n_cases:
+        with pytest.raises(IndexError):
+            model.prepare(1).trim(case)
+        return
+    setup = model.prepare(case)
+    trimmed = setup.trim()
+    assert_trimmed_as(trimmed, setup, solved(avl, case))
+    assert trimmed["iterations"] >= 1
+    # A fresh start each time: nothing is kept between trims.
+    assert setup.trim(case) == trimmed
+
+
+def run_with(folder, *edits):
+    """plane.avl in `folder` with run case 1's lines replaced."""
+    for name in ["plane.avl", "plane.run", "plane.mass"]:
+        (folder / name).write_bytes((RUNS / name).read_bytes())
+    run = folder / "plane.run"
+    lines = run.read_text().splitlines()
+    for variable, value in edits:
+        at = next(k for k, line in enumerate(lines) if line.startswith(f" {variable:<12} -> "))
+        lines[at] = f" {variable:<12} ->  {value}"
+    run.write_text("\n".join(lines) + "\n")
+    return folder / "plane.avl"
+
+
+def test_trim_with_rates_and_sideslip(tmp_path):
+    """Rolling, pitching, yawing and slipping, each at its asked value."""
+    avl = run_with(
+        tmp_path,
+        ("beta", "beta        =   3.00000"),
+        ("pb/2V", "pb/2V       =   0.03000"),
+        ("qc/2V", "qc/2V       =   0.00500"),
+        ("rb/2V", "rb/2V       =   0.02000"),
+    )
+    setup = volar.load(avl).prepare()
+    trimmed = setup.trim()
+    record = solved(avl, 1)
+    assert_trimmed_as(trimmed, setup, record)
+    assert math.degrees(trimmed["state"]["beta"]) == pytest.approx(3.0, abs=1e-12)
+    for name, value in [("p'b/2V", 0.03), ("qc/2V", 0.005), ("r'b/2V", 0.02)]:
+        assert record["state"][name] == pytest.approx(value, abs=1e-6)
+    # The constraints hold: the run case's CL and no moments.
+    out = trimmed["outputs"]
+    assert out["CL"] == pytest.approx(0.39051, abs=1e-6)
+    for name in ["Cl", "Cm", "Cn"]:
+        assert abs(out[name]) < 1e-6, name
+
+
+def test_trim_uses_the_setups_mach_reference_and_drag(tmp_path):
+    """`prepare`'s mach, xyz_ref and cdref hold in the trim, whichever run
+    case's constraints it takes."""
+    model = volar.load(RUNS / "b737.avl")
+    plain = model.prepare(1).trim()
+    changed = model.prepare(1, cdref=0.5).trim()
+    # CDo adds to CD and turns nothing else.
+    assert changed["outputs"]["CD"] - plain["outputs"]["CD"] == pytest.approx(
+        0.5 - model.prepare(1).cdref, rel=1e-12
+    )
+    assert changed["outputs"]["CL"] == pytest.approx(plain["outputs"]["CL"], abs=1e-6)
+    aft = model.prepare(1)
+    x, y, z = aft.xyz_ref
+    moved = model.prepare(1, xyz_ref=[x + 1.0, y, z])
+    trimmed = moved.trim()
+    assert trimmed["state"]["delcon"] != plain["state"]["delcon"]
+    assert abs(trimmed["outputs"]["Cm"]) < 1e-6
+    assert moved.evaluate(**trimmed["state"]) == trimmed["outputs"]
+    fast = model.prepare(1, mach=0.5)
+    assert fast.mach == 0.5
+    assert fast.trim()["state"]["alpha"] != plain["state"]["alpha"]
+
+
+# T2615: trimming to a target.
+
+
+@pytest.mark.parametrize("sample", ["plane", "b737"])
+def test_trim_to_a_target_equals_volar_trim(sample):
+    avl = RUNS / f"{sample}.avl"
+    setup = volar.load(avl).prepare()
+    seen = []
+    for cl in [0.2, 0.55, -0.1]:
+        trimmed = setup.trim(cl=cl)
+        assert_trimmed_as(trimmed, setup, solved(avl, 1, f"--cl={cl}", command="trim"))
+        assert trimmed["outputs"]["CL"] == pytest.approx(cl, abs=1e-6)
+        seen.append(trimmed["state"]["alpha"])
+    assert len(set(seen)) == 3
+    for alpha in [0.0, 0.07, -0.031]:
+        trimmed = setup.trim(alpha=alpha)
+        degrees = repr(math.degrees(alpha))
+        assert_trimmed_as(trimmed, setup, solved(avl, 1, f"--alpha={degrees}", command="trim"))
+        assert trimmed["state"]["alpha"] == pytest.approx(alpha, abs=1e-15)
+        # The run case's moment constraints still hold.
+        assert abs(trimmed["outputs"]["Cm"]) < 1e-6
+    # A target is one call's: the run case itself is unchanged.
+    assert_trimmed_as(setup.trim(), setup, solved(avl, 1))
+
+
+def test_trim_to_a_target_without_run_cases(tmp_path):
+    (tmp_path / "plane.avl").write_bytes((RUNS / "plane.avl").read_bytes())
+    model = volar.load(tmp_path / "plane.avl")
+    assert model.n_cases == 0
+    setup = model.prepare()
+    trimmed = setup.trim(cl=0.4)
+    assert_trimmed_as(trimmed, setup, solved(tmp_path / "plane.avl", 1, "--cl=0.4", command="trim"))
+    assert trimmed["state"]["delcon"] == [0.0, 0.0, 0.0]
+
+
+def test_trim_targets_that_are_refused():
+    setup = volar.load(RUNS / "plane.avl").prepare()
+    with pytest.raises(ValueError, match="^trim takes cl or alpha, not both$"):
+        setup.trim(cl=0.4, alpha=0.1)
+    for value in [math.nan, math.inf, -math.inf]:
+        with pytest.raises(ValueError, match="^cl must be finite$"):
+            setup.trim(cl=value)
+        with pytest.raises(ValueError, match="^alpha must be finite$"):
+            setup.trim(alpha=value)
+    with pytest.raises(ValueError, match="^run case 1: Cannot trim.  Alpha too large."):
+        setup.trim(cl=30.0)
+    with pytest.raises(TypeError):
+        setup.trim(1, 0.4)
+
+
+def test_a_refused_trim_names_the_case_and_the_reason(tmp_path):
+    model = volar.load(RUNS / "plane.avl")
+    setup = model.prepare()
+    with pytest.raises(IndexError, match="count from 1"):
+        setup.trim(0)
+    with pytest.raises(IndexError):
+        setup.trim(model.n_cases + 1)
+    # A lift no wing gives: AVL's own words, as `volar solve` reports them.
+    avl = run_with(tmp_path, ("alpha", "CL          =   30.0000"))
+    reason = solved(avl, 1, code=1)["message"]
+    with pytest.raises(ValueError) as refused:
+        volar.load(avl).prepare().trim()
+    message = str(refused.value)
+    assert message.startswith("run case 1: Cannot trim.  Alpha too large.  a =")
+    assert reason.endswith(message.removeprefix("run case 1: "))
+    # A rudder that turns nothing (gain 0) can't trim the yawing moment. Its
+    # column is zeros, so the matrix is singular on every math library; two
+    # variables on one constraint are so only up to round-off.
+    avl = run_with(tmp_path)
+    text = avl.read_text(encoding="latin-1")
+    assert text.count("rudder  1.0 ") == 2
+    avl.write_text(text.replace("rudder  1.0 ", "rudder  0.0 "), encoding="latin-1")
+    reason = solved(avl, 1, code=1)["message"]
+    with pytest.raises(ValueError, match="^run case 1: matrix is singular: zero pivot") as refused:
+        volar.load(avl).prepare().trim()
+    assert reason.endswith(str(refused.value).removeprefix("run case 1: "))
+
+
+# T2651: the one-case functions with section polars.
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_polars_in_every_listing_equal_the_programs(tmp_path, direct):
+    """test.avl trimmed as its run file says, and with every variable set
+    directly (testcdcl-section's run case, which sets them)."""
+    sample = "testcdcl-section" if direct else "test"
+    polar_folder(tmp_path, sample)
+    avl, side = tmp_path / f"{sample}.avl", tmp_path / f"{sample}.polars"
+    # The Reynolds numbers go past the tables at a low speed.
+    run = tmp_path / f"{sample}.run"
+    slow = tmp_path / "slow"
+    slow.mkdir()
+    polar_folder(slow, sample)
+    lines = run.read_text().splitlines()
+    at = next(k for k, x in enumerate(lines) if x.strip().startswith("velocity"))
+    lines[at] = " velocity  =   1.50000     m/s"
+    (slow / f"{sample}.run").write_text("\n".join(lines) + "\n")
+    clamped = []
+    for where in [avl, slow / avl.name]:
+        polars = where.with_suffix(".polars")
+        for name, command, kwargs, options in [
+            ("solve", "solve", {}, []),
+            ("solve", "solve", {"alpha": 3.0, "elements": True}, ["--alpha=3", "--elements"]),
+            ("derivatives", "derivs", {}, []),
+            ("derivatives", "derivs", {"axes": "body"}, ["--body"]),
+            ("derivatives", "derivs", {"axes": "mixed"}, ["--mixed"]),
+            ("hinge_moments", "hinge", {}, []),
+            ("shear", "shear", {}, []),
+        ]:
+            out = subprocess.run(
+                [VOLAR, command, str(where), "--json", "-q", f"--polars={polars}", *options],
+                capture_output=True,
+                text=True,
+            )
+            assert out.returncode == 0, out.stderr
+            want = json.loads(out.stdout)["cases"][0]
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                got = getattr(volar, name)(where, polars=polars, **kwargs)
+            head = f"volar {command}: warning: "
+            printed = [x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)]
+            assert [str(w.message) for w in caught] == printed, (name, kwargs)
+            assert all(w.category is UserWarning for w in caught)
+            for surface in got["surfaces"] if name == "shear" else []:
+                columns = {k: v.tolist() for k, v in surface["stations"].items()}
+                rows = zip(*columns.values())
+                surface["stations"] = [dict(zip(columns, row)) for row in rows]
+            assert got == want, (name, kwargs)
+            assert {"clamped", "re_range", "re_range_at"} <= set(got)
+            assert got["re_range"][0] <= got["re_range"][1]
+            for end in ("low", "high"):
+                assert set(got["re_range_at"][end]) == {"strip", "surface", "sections"}
+            clamped.append(len(got["clamped"]))
+        # The polars took part, and without them neither key is there.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            table = volar.solve_table(where, None, polars=polars)
+            solved = volar.solve(where, polars=polars)
+        plain = volar.solve(where)
+        assert not {"clamped", "re_range", "re_range_at"} & set(plain)
+        assert plain["totals"]["CD"] != solved["totals"]["CD"]
+        assert table["CD"].tolist()[0] == solved["totals"]["CD"]
+        assert table["alpha"].tolist()[0] == solved["state"]["alpha"]
+    assert any(clamped)
+
+
+def test_polars_the_listings_refuse(tmp_path):
+    polar_folder(tmp_path, "test")
+    avl, bad = tmp_path / "test.avl", tmp_path / "bad.polars"
+    bad.write_text("Wing 1\n")
+    names = [("solve", "solve"), ("derivatives", "derivs"), ("hinge_moments", "hinge"), ("shear", "shear")]
+    for name, command in names:
+        for side, kind in [(tmp_path / "missing.polars", OSError), (bad, ValueError)]:
+            with pytest.raises(kind) as e:
+                getattr(volar, name)(avl, polars=side)
+            printed = derivs_json(avl, f"--polars={side}", code=1, command=command)
+            assert printed == f"volar {command}: {e.value}\n"
+
+
+# T2630: trimming with section polars.
+
+
+def polar_trim(setup, **kwargs):
+    """The trim's dict without `clamped`, `clamped` and the warnings (T2661:
+    `re_range` and `re_range_at` stay in the dict)."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        trimmed = setup.trim(**kwargs)
+    assert all(w.category is UserWarning for w in caught)
+    return trimmed, trimmed.pop("clamped"), [str(w.message) for w in caught]
+
+
+def test_trim_with_polars_equals_volar_trim(tmp_path):
+    polar_folder(tmp_path, "test")
+    avl, side = tmp_path / "test.avl", tmp_path / "test.polars"
+    setup = volar.load(avl).prepare()
+    seen = []
+    for kwargs, args, command in [
+        ({}, [], "solve"),
+        ({"cl": 0.5}, ["--cl=0.5"], "trim"),
+        ({"cl": 1.4}, ["--cl=1.4"], "trim"),
+        ({"alpha": 0.03}, [f"--alpha={math.degrees(0.03)!r}"], "trim"),
+    ]:
+        record = solved(avl, 1, *args, f"--polars={side}", command=command)
+        trimmed, clamped, said = polar_trim(setup, polars=side, **kwargs)
+        assert clamped == record["clamped"], kwargs
+        # T2661: the strips' Reynolds number range and whose tables its ends
+        # read.
+        assert trimmed["re_range"] == record["re_range"]
+        assert trimmed["re_range_at"] == record["re_range_at"]
+        assert trimmed["re_range_at"]["high"]["surface"] == "Wing"
+        state, outputs = trimmed["state"], trimmed["outputs"]
+        assert math.degrees(state["alpha"]) == pytest.approx(record["state"]["alpha"], rel=1e-15)
+        assert state["delcon"] == [c["deflection"] for c in record["controls"]]
+        for name in ["CL", "CD", "CY", "Cm", "CLff", "CDff", "CYff", "e"]:
+            assert outputs[name] == record["totals"][name], (kwargs, name)
+        assert trimmed["iterations"] == len(record["trim"])
+        # The polars took part: another drag, and moments that move the
+        # controls (the section moment) from the trim without them.
+        plain = setup.trim(**kwargs)
+        assert not {"clamped", "re_range", "re_range_at"} & set(plain)
+        assert outputs["CD"] != plain["outputs"]["CD"]
+        # The warning is the program's (without `-q`, which only leaves out
+        # the files' warnings, it is the same line).
+        out = subprocess.run(
+            [VOLAR, command, str(avl), *args, f"--polars={side}", "-q"],
+            capture_output=True,
+            text=True,
+        )
+        head = f"volar {command}: warning: "
+        printed = [x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)]
+        assert said == printed
+        assert (said == []) == (clamped == [])
+        seen.append(len(clamped))
+    # Some state reads a table past its edge.
+    assert any(seen)
+    # A side file that covers no strip has no range (T2661).
+    side.write_text("# no table\n")
+    trimmed, clamped, said = polar_trim(setup, polars=side)
+    assert (clamped, said) == ([], [])
+    assert trimmed["re_range"] is None and trimmed["re_range_at"] is None
+
+
+def test_polars_a_trim_refuses(tmp_path):
+    polar_folder(tmp_path, "test")
+    avl = tmp_path / "test.avl"
+    setup = volar.load(avl).prepare()
+
+    def printed(side):
+        out = subprocess.run(
+            [VOLAR, "trim", str(avl), "--cl=0.5", f"--polars={side}", "-q"],
+            capture_output=True,
+            text=True,
+        )
+        assert out.returncode == 1
+        return out.stderr.removeprefix("volar trim: ").removesuffix("\n")
+
+    missing, bad = tmp_path / "missing.polars", tmp_path / "bad.polars"
+    bad.write_text("Wing 1\n")
+    with pytest.raises(OSError) as e:
+        setup.trim(cl=0.5, polars=missing)
+    assert str(e.value) == printed(missing)
+    with pytest.raises(ValueError) as e:
+        setup.trim(cl=0.5, polars=bad)
+    assert str(e.value) == printed(bad)
+    # No run file: no velocity for the Reynolds numbers.
+    (tmp_path / "test.run").unlink()
+    side = tmp_path / "test.polars"
+    with pytest.raises(ValueError) as e:
+        volar.load(avl).prepare().trim(polars=side)
+    assert str(e.value) == printed(side).replace("--polars needs", "polars needs")
+    # A trim that stops says so as without polars.
+    with pytest.raises(ValueError, match="^run case 1: Cannot trim.  Alpha too large."):
+        setup.trim(cl=30.0, polars=side)
+
+
 # T806: numpy arrays of a solved state.
 
 STRIP_KEYS = ["chord", "area", "c_cl", "ai", "cl_norm", "cl", "cd", "cdv", "cm_c4", "cm_LE", "xcp"]
@@ -182,6 +564,55 @@ def test_arrays_equal_volar_solve_json_bit_for_bit(sample, tmp_path):
                 assert same(float(a[key][j]), strip[key]), (sample, j, key, a[key][j], strip[key])
             seen += 1
     assert seen == n
+
+
+# T1582: each vortex's circulation, force and position.
+
+
+@pytest.mark.parametrize("sample, case, fast", [("plane", 1, False), ("bd", 1, False), ("bd", 3, False), ("vanilla", 2, True)])
+def test_vortex_arrays_equal_volar_loads(sample, case, fast):
+    import numpy as np
+
+    avl = RUNS / f"{sample}.avl"
+    setup = volar.load(avl).prepare(case=case)
+    state = setup.trim()["state"]
+    a = setup.evaluate_arrays(**state, fast=fast)
+    n = len(a["dcp"])
+    assert a["gamma"].shape == (n,)
+    assert a["vortex_point"].shape == a["vortex_force"].shape == (n, 3)
+    # `volar loads`' surface loads, in vortex order, at a dynamic pressure.
+    q = 612.5
+    out = subprocess.run(
+        [VOLAR, "loads", str(avl), f"--case={case}", f"--q={q}", "-q"], capture_output=True, text=True
+    )
+    assert out.returncode == 0, out.stderr
+    rows = [r for r in csv.DictReader(io.StringIO(out.stdout)) if r["kind"] == "surface"]
+    assert len(rows) == n
+    names = list(rows[0])
+    for r in rows:
+        k = int(r["vortex"])
+        point, force = ([float(r[x]) for x in names[i : i + 3]] for i in (4, 7))
+        assert a["vortex_point"][k].tolist() == point
+        got = (q * a["vortex_force"][k]).tolist()
+        if fast:
+            assert got == pytest.approx(force, rel=1e-9, abs=1e-9 * q)
+        else:
+            assert got == force
+    # The vanilla's Trefftz-plane lift: 2 GAM dy over every vortex, dy its
+    # strip's width (area over chord) times the cosine of the surface's
+    # dihedral: the wing rises 1 over 5, the tail is flat, the fin upright.
+    if sample == "vanilla":
+        solved = volar.solve(avl, case, elements=True)
+        width = []
+        for surface in solved["surfaces"]:
+            rise = {"Wing": 5 / math.sqrt(26), "V-stab": 0.0}
+            cosine = next((c for name, c in rise.items() if surface["name"].startswith(name)), 1.0)
+            for strip in surface["strips"]:
+                dy = cosine * strip["area"] / strip["chord"]
+                width += [dy] * len(strip["dcp"])
+        assert 0.0 in width and len(width) == n
+        lift = 2 * (a["gamma"] * np.array(width)).sum() / solved["reference"]["Sref"]
+        assert lift == pytest.approx(a["outputs"]["CLff"], rel=1e-12)
 
 
 # T807: sweep files from Python.
@@ -668,7 +1099,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 21  # check_sweep, modes added
+    assert seen == 32  # check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table added
 
 
 def test_arrays_stub_keys():
@@ -1567,3 +1998,1012 @@ def test_readme_names_the_typed_modes_dicts():
     assert "(`tests/typing/wrong.py`)" in text
     assert (ROOT / "python" / "volar-py" / "tests" / "typing" / "wrong.py").is_file()
     assert (ROOT / "docs" / "schema" / "modes.schema.json").is_file()
+
+
+# T2616: a base case's sensitivities.
+
+
+def cli_sensitivities(path, paths, *args, code=0):
+    """`volar sweep FILE --sensitivities PATHS --json`'s object."""
+    out = subprocess.run(
+        [VOLAR, "sweep", str(path), f"--sensitivities={paths}", "--json", *args],
+        capture_output=True,
+        text=True,
+    )
+    assert (out.returncode, out.stderr) == (code, "")
+    return json.loads(out.stdout)
+
+
+def plane_sweep(folder):
+    """A sweep file whose base case, plane's first, needs trim."""
+    model = (RUNS / "plane.avl").as_posix()
+    path = folder / "plane.toml"
+    path.write_text(
+        f'[sweep]\nmodel = "{model}"\ncase = 1\n\n[[parameter]]\npath = "CL"\nvalues = [0.1]\n',
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_sensitivities_equal_the_programs_json(tmp_path):
+    direct = ROOT / "tests" / "data" / "sweepfile" / "sweep.toml"
+    trimmed = plane_sweep(tmp_path)
+    # Every path of the direct case, and sorted by an output not kept.
+    every = volar.sensitivities(direct, "all", tol=1e-3)
+    assert every == cli_sensitivities(direct, "all", "--tol=1e-3")
+    shape = volar.sensitivities(direct, "shape", tol=1e-3)
+    assert shape == cli_sensitivities(direct, "shape", "--tol=1e-3")
+    assert 0 < len(shape["paths"]) < len(every["paths"])
+    assert len(every["paths"]) > 20
+    strongest = volar.sensitivities(direct, "all", tol=1e-3, columns=["CL", "Cma"], sort="CD", top=3)
+    assert strongest == cli_sensitivities(
+        direct, "all", "--tol=1e-3", "--columns=CL,Cma", "--sort=CD", "--top=3"
+    )
+    assert strongest["columns"] == ["CL", "Cma"]
+    size = {p["path"]: abs(p["derivatives"]["CD"] * p["value"]) for p in every["paths"]}
+    best = sorted(size, key=size.get, reverse=True)[:3]
+    assert [p["path"] for p in strongest["paths"]] == best
+    # A case that trims: its trimmed variables follow the outputs.
+    got = volar.sensitivities(trimmed, ["Sref", "Cref"])
+    assert got == cli_sensitivities(trimmed, "Sref,Cref")
+    assert got["case"] == 1
+    assert "trim(alpha)" in got["columns"]
+    # One path as a string is the list of it.
+    assert volar.sensitivities(direct, "Sref") == volar.sensitivities(direct, ["Sref"])
+
+
+def test_sensitivities_of_a_path_that_fails(tmp_path):
+    for name in ["sub.avl", "sub.run", "sub.dat", "sweep.toml"]:
+        (tmp_path / name).write_bytes((ROOT / "tests" / "data" / "sweepfile" / name).read_bytes())
+    run = tmp_path / "sub.run"
+    lines = run.read_text().splitlines()
+    at = next(k for k, line in enumerate(lines) if line.lstrip().startswith("Mach"))
+    lines[at] = " Mach      =   1.2"
+    run.write_text("\n".join(lines) + "\n")
+    got = volar.sensitivities(tmp_path / "sweep.toml", "Sref")
+    assert got == cli_sensitivities(tmp_path / "sweep.toml", "Sref", code=1)
+    (row,) = got["paths"]
+    assert row["derivatives"] is None and row["bounds"] is None and row["relative_error"] is None
+    assert "Mach" in row["error"]
+
+
+def test_sensitivities_refusals(tmp_path):
+    direct = ROOT / "tests" / "data" / "sweepfile" / "sweep.toml"
+
+    def says(*args, **kwargs):
+        with pytest.raises(ValueError) as refused:
+            volar.sensitivities(*args, **kwargs)
+        return str(refused.value)
+
+    # The program's own messages, its "did you mean" included.
+    for path in ["Lift", "Sref,all", "sref"]:
+        out = subprocess.run(
+            [VOLAR, "sweep", str(direct), f"--sensitivities={path}"], capture_output=True, text=True
+        )
+        assert out.stderr == f"volar sweep: --sensitivities: {says(direct, path.split(','))}\n"
+    surface = volar.sensitivities(direct, "all", tol=1.0, columns=["CL"])["paths"]
+    wing = next(p["path"] for p in surface if p["path"].endswith(".section2.yle"))
+    assert says(direct, wing.removesuffix("le")).endswith("; did you mean `yle`?")
+    assert says(direct, "Sref", sort="Lift").startswith("sort: `Lift` is not a column (CL, CD,")
+    assert says(direct, "Sref", columns=["CL", "CL"]) == "columns: column `CL` is given twice"
+    assert says(direct, []) == "the list of paths is empty"
+    for tol in [0.0, -1.0, math.nan, math.inf]:
+        assert says(direct, "Sref", tol=tol) == "tol must be a finite number above zero"
+    assert says(direct, "Sref", top=2) == "top needs sort"
+    assert says(direct, "Sref", sort="CL", top=0) == "top must be at least 1"
+    assert "missing.toml" in says(tmp_path / "missing.toml", "Sref")
+    with pytest.raises(TypeError, match="expected a model path .a str. or a list of them, not int"):
+        volar.sensitivities(direct, 3)
+
+
+def test_sensitivities_stubs_follow_the_schema(tmp_path):
+    schema = json.loads(
+        (ROOT / "docs" / "schema" / "sweep-sensitivities.schema.json").read_text(encoding="utf-8")
+    )
+    dicts = _stub_dicts()
+    row = schema["properties"]["paths"]["items"]
+    for part, name in [(schema, "_Sensitivities"), (row, "_PathSensitivity")]:
+        req, opt, _ = dicts[name]
+        assert req == set(part["required"]) == set(part["properties"]) and not opt, name
+    got = volar.sensitivities(plane_sweep(tmp_path), "Sref")
+    assert set(got) == dicts["_Sensitivities"][0]
+    assert set(got["paths"][0]) == dicts["_PathSensitivity"][0]
+
+
+# T2620: the best rows of a sweep.
+
+
+def cli_best(csv_file, *args, code=0):
+    out = subprocess.run(
+        [VOLAR, "sweep", "--summary", str(csv_file), "--json", *args], capture_output=True, text=True
+    )
+    assert out.returncode == code, out.stderr
+    return json.loads(out.stdout) if code == 0 else out.stderr.strip().removeprefix("volar sweep: ")
+
+
+def test_sweep_best_equals_the_cli(tmp_path):
+    path = sweep_folder(tmp_path)
+    text = volar.sweep_csv(path)
+    out = tmp_path / "out.csv"
+    out.write_text(text)
+    table = volar.sweep(path)
+    parameter = text.split(",")[0]
+    for column in ["CL", "Cn"]:
+        for greatest in [False, True]:
+            got = volar.sweep_best(out, column, greatest=greatest)
+            flag = ["--greatest"] * greatest
+            assert got == cli_best(out, f"--best={column}", *flag)
+            assert volar.sweep_best(text=text, column=column, greatest=greatest) == got
+            (row,) = got["rows"]
+            want = max(table[column]) if greatest else min(table[column])
+            assert row["outputs"][column] == want == table[column][row["row"] - 1]
+            per = volar.sweep_best(out, column, greatest=greatest, per=parameter)
+            assert per == cli_best(out, f"--best={column}", f"--per={parameter}", *flag)
+            assert len(per["rows"]) == len(set(table[parameter])) > 1
+            assert row in per["rows"]
+    # Failed and NaN rows take no part.
+    bad = tmp_path / "bad.csv"
+    bad.write_text("target(CL),CL,CD,error\n1,0.1,NaN,\n1,0.2,0.5,\n2,,,singular\n")
+    got = volar.sweep_best(bad, "CD", per="CL")
+    assert got == cli_best(bad, "--best=CD", "--per=CL")
+    assert got == {
+        "column": "CD",
+        "greatest": False,
+        "per": "target(CL)",
+        "rows": [{"row": 2, "parameters": {"target(CL)": 1.0}, "outputs": {"CL": 0.2, "CD": 0.5}}],
+    }
+    assert volar.sweep_best(bad, "CL")["rows"][0]["outputs"]["CD"] is None
+
+
+def test_sweep_best_refusals(tmp_path):
+    csv_file = tmp_path / "x.csv"
+    csv_file.write_text("a,CL,error\n0,0.1,\n")
+    not_a_sweep = tmp_path / "y.csv"
+    not_a_sweep.write_text("not a sweep\n")
+    for name, column, per in [(csv_file, "CD", None), (csv_file, "CL", "b"), (not_a_sweep, "CL", None)]:
+        flags = [f"--best={column}"] + ([f"--per={per}"] if per else [])
+        with pytest.raises(ValueError) as e:
+            volar.sweep_best(name, column, per=per)
+        assert str(e.value) == cli_best(name, *flags, code=1)
+        # From the text there is no path in front.
+        with pytest.raises(ValueError) as of_text:
+            volar.sweep_best(text=name.read_text(), column=column, per=per)
+        assert str(e.value) == f"{name}: {of_text.value}"
+    with pytest.raises(OSError, match=r"^can't read .*missing\.csv: "):
+        volar.sweep_best(tmp_path / "missing.csv", "CL")
+    for args, kwargs, want in [
+        ((csv_file, "CL"), {"text": "a"}, "give a CSV path or text=, not both"),
+        ((), {"column": "CL"}, "give a CSV path or text="),
+        ((csv_file,), {}, "give the output column to compare"),
+    ]:
+        with pytest.raises(TypeError) as e:
+            volar.sweep_best(*args, **kwargs)
+        assert str(e.value) == want
+
+
+def test_sweep_best_stubs_follow_the_schema():
+    schema = json.loads(
+        (ROOT / "docs" / "schema" / "sweep-best.schema.json").read_text(encoding="utf-8")
+    )
+    dicts = _stub_dicts()
+    row = schema["properties"]["rows"]["items"]
+    for part, name in [(schema, "_SweepBest"), (row, "_BestRow")]:
+        req, opt, _ = dicts[name]
+        assert req == set(part["required"]) == set(part["properties"]) and not opt, name
+
+
+# T2624: a run case's derivatives.
+
+
+def derivs_json(avl, *args, code=0, command="derivs"):
+    out = subprocess.run(
+        [VOLAR, command, str(avl), "--json", "-q", *args], capture_output=True, text=True
+    )
+    assert out.returncode == code, out.stderr
+    return json.loads(out.stdout) if out.stdout else out.stderr
+
+
+@pytest.mark.parametrize("axes, args", [("stability", []), ("mixed", ["--mixed"]), ("body", ["--body"])])
+@pytest.mark.parametrize("sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5)])
+def test_derivatives_equal_volar_derivs_json(sample, cases, axes, args):
+    avl = RUNS / f"{sample}.avl"
+    want = derivs_json(avl, "--case", "all", *args)["cases"]
+    assert len(want) == cases
+    listing = {"stability": "ST", "mixed": "SM", "body": "SB"}[axes]
+    for record in want:
+        got = volar.derivatives(avl, record["case"], axes=axes)
+        # Every number bit for bit, and the keys in the program's order.
+        assert json.dumps(got) == json.dumps(record)
+        assert got["listing"] == listing
+        assert len(got["derivatives"]) == (36 if axes == "body" else 30)
+        assert ("neutral_point" in got) == (axes != "body")
+        assert [c["name"] for c in got["controls"]] == volar.load(avl).controls
+    if axes == "stability":
+        assert volar.derivatives(str(avl)) == want[0]
+
+
+def test_derivatives_that_are_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ["plane.avl", "plane.run"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+
+    def message(*args, **kw):
+        with pytest.raises(ValueError) as e:
+            volar.derivatives("plane.avl", *args, **kw)
+        return str(e.value)
+
+    printed = derivs_json("plane.avl", "--case", "9", code=1)
+    assert printed == f"volar derivs: {message(9)}\n"
+    assert message(0) == "run cases count from 1"
+    assert message(axes="wind") == 'axes must be "stability", "mixed" or "body", not "wind"'
+    # A case AVL can't trim: the program's `skipped` message.
+    run = (tmp_path / "plane.run").read_text().splitlines()
+    at = next(k for k, line in enumerate(run) if line.startswith(" alpha        -> "))
+    run[at] = " alpha        ->  CL          =   50.0000"
+    (tmp_path / "plane.run").write_text("\n".join(run) + "\n")
+    skipped = derivs_json("plane.avl", code=1)["skipped"]
+    assert [(s["case"], s["message"]) for s in skipped] == [(1, message(1))]
+    # No run file: AVL's default case, and only that one.
+    (tmp_path / "plane.run").unlink()
+    assert volar.derivatives("plane.avl") == derivs_json("plane.avl")["cases"][0]
+    assert derivs_json("plane.avl", "--case", "2", code=1) == f"volar derivs: {message(2)}\n"
+    with pytest.raises(OSError):
+        volar.derivatives("missing.avl")
+
+
+# T2634: the derivatives at a state of one's own.
+
+
+@pytest.mark.parametrize("sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5)])
+def test_prepared_derivatives_at_the_trimmed_state(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    model = volar.load(avl)
+    for case in range(1, cases + 1):
+        setup = model.prepare(case)
+        state = setup.trim()["state"]
+        for axes in ["stability", "mixed", "body"]:
+            got = setup.derivatives(**state, axes=axes)
+            want = volar.derivatives(avl, case, axes=axes)
+            assert got == want and list(got) == list(want), (case, axes)
+
+
+# Another state than the run case's: the program's options for each number.
+def test_prepared_derivatives_at_another_state():
+    avl = RUNS / "bd.avl"
+    setup = volar.load(avl).prepare(2)
+    fixed = ["--case=2", "--alpha=3.5", "--beta=-2", "--control=elevator=4", "--control=rudder=-1.5"]
+    # No roll, pitch or yaw rate: bd's case 2 is a banked turn.
+    fixed += ["--roll-rate=0", "--pitch-rate=0", "--yaw-rate=0"]
+    state = {"alpha": math.radians(3.5), "beta": math.radians(-2), "delcon": [4, -1.5]}
+    for axes, args in [("stability", []), ("mixed", ["--mixed"]), ("body", ["--body"])]:
+        want = derivs_json(avl, *fixed, *args)["cases"][0]
+        got = setup.derivatives(**state, axes=axes)
+        assert got["listing"] == want["listing"] and got["case"] == want["case"] == 2
+        size = max(abs(v) for v in want["derivatives"].values())
+        for key, value in want["derivatives"].items():
+            assert got["derivatives"][key] == pytest.approx(value, rel=1e-12, abs=1e-14 * size), key
+        for g, w in zip(got["controls"], want["controls"]):
+            assert g.pop("name") == w.pop("name")
+            assert g == pytest.approx(w, rel=1e-12, abs=1e-14 * size)
+        for key in {"neutral_point", "spiral"} & set(want):
+            assert got[key] == pytest.approx(want[key], rel=1e-10)
+        # `fast` is equal to round-off.
+        near = setup.derivatives(**state, axes=axes, fast=True)
+        assert near["derivatives"] == pytest.approx(got["derivatives"], rel=1e-9, abs=1e-11 * size)
+    # The derivatives are those of `evaluate`'s forces: CL's slope by a
+    # central difference (bd's lift is not linear in alpha).
+    h = 1e-5
+    lift = [setup.evaluate(**{**state, "alpha": state["alpha"] + s * h})["CL"] for s in (1, -1)]
+    slope = setup.derivatives(**state)["derivatives"]["CLa"]
+    assert slope == pytest.approx((lift[0] - lift[1]) / (2 * h), rel=1e-3)
+
+
+def test_prepared_derivatives_that_are_refused():
+    setup = volar.load(RUNS / "plane.avl").prepare()
+    with pytest.raises(ValueError) as e:
+        setup.derivatives(axes="wind")
+    assert str(e.value) == 'axes must be "stability", "mixed" or "body", not "wind"'
+    with pytest.raises(ValueError) as mine:
+        setup.derivatives(delcon=[1.0])
+    with pytest.raises(ValueError) as theirs:
+        setup.evaluate(delcon=[1.0])
+    assert str(mine.value) == str(theirs.value)
+
+
+# T2639: a run case solved in one call.
+
+
+# test's case sets every variable itself (no trim); the others are trimmed.
+@pytest.mark.parametrize(
+    "sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5), ("vanilla", 5), ("test", 1)]
+)
+def test_solve_equals_volar_solve_json(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    want = derivs_json(avl, "--case", "all", command="solve")["cases"]
+    assert len(want) == cases
+    for record in want:
+        got = volar.solve(avl, record["case"])
+        # Every number bit for bit, and the keys in the program's order.
+        assert json.dumps(got) == json.dumps(record)
+        assert len(got["surfaces"]) == got["counts"]["surfaces"]
+        assert sum(len(s["strips"]) for s in got["surfaces"]) == got["counts"]["strips"]
+    elements = volar.solve(str(avl), elements=True)
+    assert elements == derivs_json(avl, "--elements", command="solve")["cases"][0]
+    strips = [s for surface in elements["surfaces"] for s in surface["strips"]]
+    assert sum(len(s["dcp"]) for s in strips) == elements["counts"]["vortices"]
+
+
+def test_solve_that_is_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ["plane.avl", "plane.run"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+
+    def message(*args):
+        with pytest.raises(ValueError) as e:
+            volar.solve("plane.avl", *args)
+        return str(e.value)
+
+    printed = derivs_json("plane.avl", "--case", "9", code=1, command="solve")
+    assert printed == f"volar solve: {message(9)}\n"
+    assert message(0) == "run cases count from 1"
+    run = (tmp_path / "plane.run").read_text().splitlines()
+    at = next(k for k, line in enumerate(run) if line.startswith(" alpha        -> "))
+    run[at] = " alpha        ->  CL          =   50.0000"
+    (tmp_path / "plane.run").write_text("\n".join(run) + "\n")
+    skipped = derivs_json("plane.avl", code=1, command="solve")["skipped"]
+    assert [(s["case"], s["message"]) for s in skipped] == [(1, message(1))]
+    # No run file: AVL's default case, solved without a trim.
+    (tmp_path / "plane.run").unlink()
+    got = volar.solve("plane.avl")
+    assert got == derivs_json("plane.avl", command="solve")["cases"][0]
+    assert (got["title"], len(got["trim"])) == ("-unnamed-", 1)
+    with pytest.raises(OSError):
+        volar.solve("missing.avl")
+
+
+# T2646: the options --alpha, --beta, --mach and --control.
+@pytest.mark.parametrize("sample, control, case", [("plane", "elevator", 1), ("bd", "rudder", 3), ("supra", "flap", 2)])
+@pytest.mark.parametrize("run_file", [True, False])
+def test_solve_overrides_equal_the_programs(sample, control, case, run_file, tmp_path):
+    avl = RUNS / f"{sample}.avl"
+    if not run_file:
+        # AVL's default case, changed directly.
+        for f in [*RUNS.glob("*.dat"), avl]:
+            (tmp_path / f.name).write_bytes(f.read_bytes())
+        avl, case = tmp_path / avl.name, 1
+    plain_case = volar.solve(avl, case)
+    seen = [plain_case]
+    for kwargs, args in [
+        ({"alpha": 3.25}, ["--alpha=3.25"]),
+        ({"beta": -2}, ["--beta=-2"]),
+        ({"mach": 0.3}, ["--mach=0.3"]),
+        ({"controls": {control: 1.5}}, [f"--control={control}=1.5"]),
+        (
+            {"alpha": 0, "beta": 1.1, "mach": 0.25, "controls": {control: -4}},
+            ["--alpha=0", "--beta=1.1", "--mach=0.25", f"--control={control}=-4"],
+        ),
+    ]:
+        got = volar.solve(avl, case, **kwargs)
+        want = derivs_json(avl, f"--case={case}", *args, command="solve")["cases"][0]
+        assert json.dumps(got) == json.dumps(want), kwargs
+        assert got not in seen
+        seen.append(got)
+        for name in {"alpha", "beta"} & set(kwargs):
+            assert got["state"][name] == pytest.approx(kwargs[name], abs=1e-12)
+        for name, value in kwargs.get("controls", {}).items():
+            assert next(c["deflection"] for c in got["controls"] if c["name"] == name) == value
+    assert volar.solve(avl, case, controls={}) == plain_case
+
+
+def test_solve_overrides_of_several_cases_and_refusals():
+    avl = RUNS / "bd.avl"
+    got = volar.solve(avl, None, alpha=1, mach=0.2)
+    assert got == derivs_json(avl, "--case=all", "--alpha=1", "--mach=0.2", command="solve")["cases"]
+    # The file's cases again: nothing of the edit is kept.
+    assert volar.solve(avl, 2) == derivs_json(avl, "--case=2", command="solve")["cases"][0]
+    with pytest.raises(ValueError) as e:
+        volar.solve(avl, controls={"aileron": 2})
+    printed = derivs_json(avl, "--control=aileron=2", code=1, command="solve")
+    assert printed == f"volar solve: --control aileron=2: {e.value}\n"
+    assert str(e.value).endswith('has no control named "aileron" (its controls: elevator, rudder)')
+    for kwargs, name in [
+        ({"alpha": math.nan}, "alpha"),
+        ({"beta": math.inf}, "beta"),
+        ({"mach": -math.inf}, "mach"),
+        ({"controls": {"rudder": math.nan}}, "rudder"),
+    ]:
+        with pytest.raises(ValueError, match=f"^{name} must be finite$"):
+            volar.solve(avl, **kwargs)
+    with pytest.raises(ValueError, match="^run cases count from 1$"):
+        volar.solve(avl, 0, alpha=1)
+
+
+# T2647: the same overrides on the other functions.
+@pytest.mark.parametrize("sample, control", [("plane", "elevator"), ("bd", "rudder")])
+def test_overrides_of_the_other_functions(sample, control):
+    avl = RUNS / f"{sample}.avl"
+    overrides = {"alpha": 2.5, "beta": -1, "mach": 0.2, "controls": {control: 1.5}}
+    options = ["--alpha=2.5", "--beta=-1", "--mach=0.2", f"--control={control}=1.5"]
+    for kwargs, args in [
+        (overrides, options),
+        ({"alpha": 2.5}, options[:1]),
+        ({"controls": {control: 1.5}}, options[3:]),
+    ]:
+        for name, command in [("derivatives", "derivs"), ("hinge_moments", "hinge")]:
+            got = getattr(volar, name)(avl, **kwargs)
+            want = derivs_json(avl, *args, command=command)["cases"][0]
+            assert got == want != getattr(volar, name)(avl), (name, kwargs)
+        curves = volar.shear(avl, **kwargs)
+        want = derivs_json(avl, *args, command="shear")["cases"][0]
+        assert curves["CL"] == want["CL"]
+        for g, w in zip(curves["surfaces"], want["surfaces"]):
+            assert g["stations"]["moment"].tolist() == [x["moment"] for x in w["stations"]]
+        solved = volar.solve(avl, **kwargs)
+        table = volar.solve_table(avl, 1, **kwargs)
+        assert table["CL"].tolist() == [solved["totals"]["CL"]]
+        assert table[f"deflection({control})"].tolist() == [
+            next(c["deflection"] for c in solved["controls"] if c["name"] == control)
+        ]
+        # T2648: `volar loads` takes the same options; the forces add up to CL.
+        loads = volar.loads(avl, **kwargs)
+        want = derivs_json(avl, *args, command="loads")["loads"]
+        assert loads["force"].tolist() == [x["force"] for x in want]
+        assert loads["point"].tolist() == [x["point"] for x in want]
+        fx, _, fz = loads["force"].sum(axis=0) / solved["reference"]["Sref"]
+        alpha = math.radians(solved["state"]["alpha"])
+        lift = fz * math.cos(alpha) - fx * math.sin(alpha)
+        assert lift == pytest.approx(solved["totals"]["CL"], rel=1e-9)
+    for name in ["derivatives", "hinge_moments", "shear", "loads", "solve_table"]:
+        with pytest.raises(ValueError, match="has no control named \"flop\""):
+            getattr(volar, name)(avl, controls={"flop": 1})
+        with pytest.raises(ValueError, match="^mach must be finite$"):
+            getattr(volar, name)(avl, mach=math.nan)
+
+
+# The stub's dicts hold the schema's keys, case object and strips alike.
+def test_solve_stub_matches_the_schema():
+    dicts = _stub_dicts()
+    schema = json.loads((ROOT / "docs/schema/solve.schema.json").read_text())["$defs"]
+    for part, name in [("surface", "_SolvedSurface"), ("step", "_TrimStep"), ("named", "_Deflection")]:
+        req, opt, _ = dicts[name]
+        assert req == set(schema[part]["required"]) == set(schema[part]["properties"]) and not opt, name
+    assert dicts["_Solved"][0] == set(schema["case"]["required"])
+    req, opt, _ = dicts["_SolvedStrip"]
+    assert req == set(schema["strip"]["required"])
+    assert req | opt == set(schema["strip"]["properties"])
+
+
+# T2635: a run case's hinge moments.
+
+
+@pytest.mark.parametrize("sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5)])
+def test_hinge_moments_equal_volar_hinge_json(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    want = derivs_json(avl, "--case", "all", command="hinge")["cases"]
+    assert len(want) == cases
+    for record in want:
+        got = volar.hinge_moments(avl, record["case"])
+        # Every number bit for bit, and the keys in the program's order.
+        assert json.dumps(got) == json.dumps(record)
+        assert [h["name"] for h in got["hinges"]] == volar.load(avl).controls
+        # The moment is the coefficient times q Sref Cref (OUTHINGE), in the
+        # mass file's units: a common factor on every control.
+        q = got["density"] * got["velocity"] ** 2 / 2
+        scale = {round(h["moment"] / (h["chinge"] * q), 6) for h in got["hinges"] if h["chinge"]}
+        assert len(scale) == 1, scale
+    assert volar.hinge_moments(str(avl)) == want[0]
+
+
+def test_hinge_moments_without_units_and_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ["plane.avl", "plane.run"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+
+    def message(*args):
+        with pytest.raises(ValueError) as e:
+            volar.hinge_moments("plane.avl", *args)
+        return str(e.value)
+
+    printed = derivs_json("plane.avl", "--case", "9", code=1, command="hinge")
+    assert printed == f"volar hinge: {message(9)}\n"
+    assert message(0) == "run cases count from 1"
+    lines = (tmp_path / "plane.run").read_text().splitlines()
+
+    def edited(changes):
+        run = list(lines)
+        for start, new in changes.items():
+            run[next(k for k, line in enumerate(run) if line.startswith(start))] = new
+        (tmp_path / "plane.run").write_text("\n".join(run) + "\n")
+
+    # AVL prints no moments when the density and velocity are both 1.
+    edited({" velocity  =": " velocity  =   1.0", " density   =": " density   =   1.0"})
+    got = volar.hinge_moments("plane.avl")
+    assert (got["density"], got["velocity"]) == (1, 1)
+    assert [h["moment"] for h in got["hinges"]] == [None] * 3
+    assert got == derivs_json("plane.avl", command="hinge")["cases"][0]
+    edited({" velocity  =": " velocity  =   2.0", " density   =": " density   =   1.0"})
+    got = volar.hinge_moments("plane.avl")
+    assert None not in [h["moment"] for h in got["hinges"]]
+    # A case AVL can't trim: the program's `skipped` message.
+    edited({" alpha        -> ": " alpha        ->  CL          =   50.0000"})
+    skipped = derivs_json("plane.avl", code=1, command="hinge")["skipped"]
+    assert [(s["case"], s["message"]) for s in skipped] == [(1, message(1))]
+    with pytest.raises(OSError):
+        volar.hinge_moments("missing.avl")
+
+
+# T2636: a run case's shear and bending curves.
+
+
+@pytest.mark.parametrize("sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5)])
+def test_shear_equals_volar_shear_json(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    want = derivs_json(avl, "--case", "all", command="shear")["cases"]
+    assert len(want) == cases
+    stations = 0
+    for record in want:
+        got = volar.shear(avl, record["case"])
+        assert list(got) == list(record)
+        assert len(got["surfaces"]) == len(record["surfaces"]) > 1
+        for g, w in zip(got["surfaces"], record["surfaces"]):
+            columns = g["stations"]
+            assert list(columns) == ["y", "shear", "moment"]
+            for name, column in columns.items():
+                assert column.dtype == "float64"
+                # Every number bit for bit, in the program's order.
+                assert column.tolist() == [s[name] for s in w["stations"]], name
+            stations += len(columns["y"])
+            # The program's rows again: the rest of the dict is equal too.
+            keys = zip(*columns.values())
+            g["stations"] = [dict(zip(columns, map(float, row))) for row in keys]
+        assert got == record
+    assert stations > 20 * cases
+    first = volar.shear(str(avl))
+    assert first["case"] == 1 and first["CL"] == want[0]["CL"]
+
+
+def test_shear_that_is_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ["plane.avl", "plane.run"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    with pytest.raises(ValueError) as e:
+        volar.shear("plane.avl", 9)
+    printed = derivs_json("plane.avl", "--case", "9", code=1, command="shear")
+    assert printed == f"volar shear: {e.value}\n"
+    with pytest.raises(ValueError, match="^run cases count from 1$"):
+        volar.shear("plane.avl", 0)
+    with pytest.raises(OSError):
+        volar.shear("missing.avl")
+
+
+# T2638: a run case's loads.
+
+
+@pytest.mark.parametrize("sample, cases", [("plane", 1), ("b737", 1), ("bd", 7), ("supra", 5), ("vanilla", 5)])
+def test_loads_equal_volar_loads_json(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    kinds = set()
+    for case in range(1, cases + 1):
+        q = [1.0, 612.5][case % 2]
+        want = derivs_json(avl, f"--case={case}", f"--q={q}", command="loads")
+        got = volar.loads(avl, case, q=q)
+        assert (got["case"], got["q"]) == (want["case"], want["q"]) == (case, q)
+        n = len(want["loads"])
+        assert got["point"].shape == got["force"].shape == (n, 3) and n > 50
+        # Every number bit for bit, in the program's order.
+        for name in ["kind", "surface_or_body", "strip_or_segment", "vortex", "point", "force"]:
+            column = [-1 if load[name] is None else load[name] for load in want["loads"]]
+            assert got[name].tolist() == column, name
+        kinds |= set(got["kind"].tolist())
+        # The forces add up to the case's CL.
+        solved = volar.solve(avl, case)
+        alpha = math.radians(solved["state"]["alpha"])
+        fx, _, fz = got["force"].sum(axis=0) / (q * solved["reference"]["Sref"])
+        assert fz * math.cos(alpha) - fx * math.sin(alpha) == pytest.approx(solved["totals"]["CL"], rel=1e-9)
+    # bd and supra have a fuselage body.
+    assert "surface" in kinds and ("body" in kinds) == (sample in ["bd", "supra"])
+    assert volar.loads(str(avl))["q"] == 1
+
+
+def test_loads_with_polars_equal_volar_loads(tmp_path):
+    """T2641: `polars=` and `couples=` as `volar loads --polars [--couples]`."""
+    polar_folder(tmp_path, "test")
+    # bd and b737 with the airfoil and body files they read.
+    names = ["bd.avl", "bd.run", "b737.avl", "b737.run", "b737.mass"]
+    for source in [RUNS / name for name in names] + sorted(RUNS.glob("*.dat")):
+        (tmp_path / source.name).write_bytes(source.read_bytes())
+    side = ROOT / "tests/data/polars-b737/b737.polars"
+    (tmp_path / "b737.polars").write_bytes(side.read_bytes())
+    (tmp_path / "bd.polars").write_text("Horizontal tail, 1, root.csv\nHorizontal tail, 2, tip.csv\n")
+    clamped = 0
+    for sample, case in [("test", 1), ("bd", 1), ("bd", 3), ("b737", 1)]:
+        avl, polars = tmp_path / f"{sample}.avl", tmp_path / f"{sample}.polars"
+        kinds = []
+        for couples in [False, True]:
+            args = [f"--case={case}", "--q=612.5", f"--polars={polars}"] + ["--couples"] * couples
+            out = subprocess.run(
+                [VOLAR, "loads", str(avl), "--json", "-q", *args], capture_output=True, text=True
+            )
+            assert out.returncode == 0, out.stderr
+            want = json.loads(out.stdout)
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                got = volar.loads(avl, case, q=612.5, polars=polars, couples=couples)
+            head = "volar loads: warning: "
+            printed = [x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)]
+            assert [str(w.message) for w in caught] == printed
+            for name in ["kind", "surface_or_body", "strip_or_segment", "vortex", "point", "force"]:
+                column = [-1 if load[name] is None else load[name] for load in want["loads"]]
+                assert got[name].tolist() == column, (sample, name)
+            for key in ["clamped", "re_range", "re_range_at"]:
+                assert got[key] == want[key]
+            assert got["re_range_at"]["low"]["sections"]
+            clamped += len(got["clamped"])
+            kinds.append(got["kind"].tolist())
+        # The couples follow the other loads.
+        assert kinds[1][: len(kinds[0])] == kinds[0]
+        assert set(kinds[1][len(kinds[0]) :]) == {"couple"}
+        plain = volar.loads(avl, case, q=612.5)
+        assert not {"clamped", "re_range", "re_range_at"} & set(plain)
+        assert ("body" in plain["kind"].tolist()) == (sample == "bd")
+    assert clamped > 0
+    # With an override, and as one of several cases.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        polars = tmp_path / "bd.polars"
+        some = volar.loads(tmp_path / "bd.avl", [3, 1], alpha=2, polars=polars)
+        one = volar.loads(tmp_path / "bd.avl", 3, alpha=2, polars=polars)
+    assert [x["case"] for x in some] == [1, 3]
+    want = derivs_json(
+        tmp_path / "bd.avl", "--case=3", "--alpha=2", f"--polars={polars}", command="loads"
+    )
+    for got in [some[1], one]:
+        assert got["force"].tolist() == [x["force"] for x in want["loads"]]
+        assert got["clamped"] == want["clamped"]
+
+
+@pytest.mark.parametrize(
+    "sample, case, more",
+    [("test", 1, []), ("test", 1, ["--couples"]), ("bd", 3, None), ("plane", 1, None)],
+)
+def test_loads_per_strip_equal_volar_loads(tmp_path, sample, case, more):
+    """T2665: `per_strip=True` gives `volar loads --per-strip`'s CSV bit for
+    bit, with a `moment` column and no `vortex`."""
+    polar_folder(tmp_path, "test")
+    for source in sorted(RUNS.glob("bd.*")) + sorted(RUNS.glob("plane.*")) + sorted(RUNS.glob("*.dat")):
+        (tmp_path / source.name).write_bytes(source.read_bytes())
+    avl, polars = tmp_path / f"{sample}.avl", tmp_path / "test.polars"
+    options, args = {}, []
+    if more is not None:
+        options = {"polars": polars, "couples": bool(more)}
+        args = [f"--polars={polars}", *more]
+    command = [VOLAR, "loads", str(avl), f"--case={case}", "--q=612.5", "-q", "--per-strip", *args]
+    out = subprocess.run(command, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    head, *lines = out.stdout.splitlines()
+    assert head == "kind,surface_or_body,strip_or_segment,x,y,z,fx,fy,fz,mx,my,mz"
+    rows = [line.split(",") for line in lines]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # strips read past the tables' edges
+        got = volar.loads(avl, case, q=612.5, per_strip=True, **options)
+        several = volar.loads(avl, [case], q=612.5, per_strip=True, **options)
+        each = volar.loads(avl, case, q=612.5, **options)
+    assert got["kind"].tolist() == [r[0] for r in rows]
+    for k, name in [(1, "surface_or_body"), (2, "strip_or_segment")]:
+        assert got[name].tolist() == [int(r[k]) for r in rows]
+    for k, name in [(3, "point"), (6, "force"), (9, "moment")]:
+        assert got[name].shape == (len(rows), 3)
+        assert got[name].tolist() == [[float(x) for x in r[k : k + 3]] for r in rows], name
+        assert several[0][name].tolist() == got[name].tolist()
+    assert set(each) - set(got) == {"vortex"} and set(got) - set(each) == {"moment"}
+    assert set(got["kind"].tolist()) == ({"strip", "body"} if sample == "bd" else {"strip"})
+    n = len(set(each["strip_or_segment"][each["kind"] == "surface"].tolist()))
+    assert got["kind"].tolist().count("strip") == n > 20
+    # No force is lost.
+    total = each["force"][each["kind"] != "couple"].sum(axis=0)
+    assert got["force"].sum(axis=0) == pytest.approx(total, rel=1e-9, abs=1e-9 * abs(total).max())
+
+
+def test_loads_per_strip_about_another_point():
+    """T2666: `at=` as `volar loads --per-strip --at`, bit for bit."""
+    avl = RUNS / "bd.avl"
+    points = set()
+    for at in [0.25, 0, 0.4, 1.0, -0.5]:
+        want = derivs_json(avl, "--case=3", "--per-strip", f"--at={at}", command="loads")["loads"]
+        got = volar.loads(avl, 3, per_strip=True, at=at)
+        for name in ["kind", "strip_or_segment", "point", "force", "moment"]:
+            assert got[name].tolist() == [row[name] for row in want], (at, name)
+        points.add(got["point"][0, 0])
+    assert len(points) == 5
+    default = volar.loads(avl, 3, per_strip=True)
+    assert default["moment"].tolist() == volar.loads(avl, 3, per_strip=True, at=0.25)["moment"].tolist()
+    with pytest.raises(ValueError, match="^at needs per_strip$"):
+        volar.loads(avl, 3, at=0.4)
+    for bad in [math.nan, math.inf]:
+        with pytest.raises(ValueError, match="^at must be a finite number$"):
+            volar.loads(avl, 3, per_strip=True, at=bad)
+
+
+def test_loads_polars_that_are_refused(tmp_path):
+    polar_folder(tmp_path, "test")
+    avl, bad = tmp_path / "test.avl", tmp_path / "bad.polars"
+    bad.write_text("Wing 1\n")
+    for side, kind in [(tmp_path / "missing.polars", OSError), (bad, ValueError)]:
+        with pytest.raises(kind) as e:
+            volar.loads(avl, polars=side)
+        printed = derivs_json(avl, f"--polars={side}", code=1, command="loads")
+        assert printed == f"volar loads: {e.value}\n"
+    with pytest.raises(ValueError, match="^couples needs polars$"):
+        volar.loads(avl, couples=True)
+
+
+def test_loads_that_are_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ["plane.avl", "plane.run"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    with pytest.raises(ValueError) as e:
+        volar.loads("plane.avl", 9)
+    printed = derivs_json("plane.avl", "--case", "9", code=1, command="loads")
+    assert printed == f"volar loads: {e.value}\n"
+    for q in [math.nan, math.inf, -1]:
+        with pytest.raises(ValueError, match="^q must be a finite number of zero or more$"):
+            volar.loads("plane.avl", q=q)
+    with pytest.raises(OSError):
+        volar.loads("missing.avl")
+
+
+# T2640: several run cases in one call.
+
+
+def plain(value):
+    """`value` with its numpy arrays as lists, to compare bit for bit."""
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    return value.tolist() if hasattr(value, "tolist") else value
+
+
+@pytest.mark.parametrize("sample, cases", [("bd", 7), ("supra", 5)])
+@pytest.mark.parametrize("name", ["solve", "derivatives", "hinge_moments", "shear", "loads"])
+def test_several_run_cases_equal_one_case_calls(name, sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    function = getattr(volar, name)
+    ones = [plain(function(avl, case)) for case in range(1, cases + 1)]
+    every = function(avl, None)
+    assert isinstance(every, list)
+    assert plain(every) == ones
+    # Each once, in run-file order; a tuple and a range too.
+    assert plain(function(avl, [3, 1, 3])) == [ones[0], ones[2]]
+    assert plain(function(avl, (2,))) == [ones[1]]
+    assert plain(function(avl, case=range(1, 3))) == ones[:2]
+
+
+# T2644: the run cases as one table.
+@pytest.mark.parametrize("sample, cases", [("bd", 7), ("supra", 5), ("plane", 1)])
+def test_solve_table_equals_solve(sample, cases):
+    avl = RUNS / f"{sample}.avl"
+    solved = volar.solve(avl, None)
+    table = volar.solve_table(avl)
+    first = solved[0]
+    names = [*first["state"], *first["totals"]]
+    controls = [f"deflection({c['name']})" for c in first["controls"]]
+    assert list(table) == ["case", *names, *controls] and len(controls) > 1
+    assert table["case"].dtype == "int64" and table["case"].tolist() == list(range(1, cases + 1))
+    for part in ["state", "totals"]:
+        for name in first[part]:
+            assert table[name].dtype == "float64"
+            assert table[name].tolist() == [c[part][name] for c in solved], name
+    for k, name in enumerate(controls):
+        assert table[name].tolist() == [c["controls"][k]["deflection"] for c in solved]
+    one = volar.solve_table(avl, 1)
+    assert {k: v.tolist() for k, v in one.items()} == {k: v.tolist()[:1] for k, v in table.items()}
+    if cases > 2:
+        two = volar.solve_table(avl, [3, 1])
+        assert two["case"].tolist() == [1, 3]
+        assert two["CD"].tolist() == [table["CD"][0], table["CD"][2]]
+    with pytest.raises(ValueError, match="^the list of run cases is empty$"):
+        volar.solve_table(avl, [])
+    with pytest.raises(ValueError) as table_error:
+        volar.solve_table(avl, 9)
+    with pytest.raises(ValueError) as solve_error:
+        volar.solve(avl, 9)
+    assert str(table_error.value) == str(solve_error.value)
+
+
+def test_solve_table_fits_pandas():
+    pandas = pytest.importorskip("pandas")
+    frame = pandas.DataFrame(volar.solve_table(RUNS / "supra.avl")).set_index("case")
+    assert frame.shape[0] == 5
+    assert frame["CL"].idxmax() == frame["alpha"].idxmax()
+
+
+# Cases of other Mach numbers and reference points don't share a setup.
+def test_run_cases_with_their_own_setups(tmp_path):
+    for name in ["bd.avl", "fuseBD.dat"]:
+        (tmp_path / name).write_bytes((RUNS / name).read_bytes())
+    blocks = (RUNS / "bd.run").read_text().split(" ---------------------------------------------\n")
+    assert len(blocks) == 8
+    for case, (key, value) in {2: ("Mach", 0.3), 4: ("X_cg", 3.9), 5: ("CDo", 0.05)}.items():
+        lines = blocks[case].split("\n")
+        at = next(k for k, line in enumerate(lines) if line.startswith(f" {key} "))
+        lines[at] = f" {key:<9} = {value}"
+        blocks[case] = "\n".join(lines)
+    (tmp_path / "bd.run").write_text(" ---------------------------------------------\n".join(blocks))
+    avl = tmp_path / "bd.avl"
+    got = volar.solve(avl, None)
+    assert got == [volar.solve(avl, case) for case in range(1, 8)]
+    assert got == derivs_json(avl, "--case", "all", command="solve")["cases"]
+    assert [c["state"]["Mach"] for c in got] == [0, 0.3, 0, 0, 0, 0, 0]
+    assert got[3]["reference"]["xyz"][0] == 3.9 != got[2]["reference"]["xyz"][0]
+    assert got[4]["totals"]["CDvis"] == pytest.approx(got[5]["totals"]["CDvis"] + 0.05 - 0.017, rel=1e-12)
+
+
+@pytest.mark.parametrize("name", ["solve", "derivatives", "hinge_moments", "shear", "loads"])
+def test_several_run_cases_that_are_refused(name, tmp_path):
+    function = getattr(volar, name)
+    avl = RUNS / "supra.avl"
+    with pytest.raises(ValueError, match="^the list of run cases is empty$"):
+        function(avl, [])
+    with pytest.raises(ValueError, match="^run cases count from 1$"):
+        function(avl, [1, 0])
+    with pytest.raises(ValueError) as one:
+        function(avl, 9)
+    with pytest.raises(ValueError) as several:
+        function(avl, [1, 9])
+    assert str(several.value) == str(one.value)
+    for wrong in ["1", 1.5, ["1"]]:
+        with pytest.raises(TypeError, match="^argument 'case': expected a run case number"):
+            function(avl, wrong)
+    # Without a run file there is AVL's one default case.
+    (tmp_path / "plane.avl").write_bytes((RUNS / "plane.avl").read_bytes())
+    assert plain(function(tmp_path / "plane.avl", None)) == [plain(function(tmp_path / "plane.avl"))]
+
+
+# T2617: the strips' section polars.
+
+
+def polar_folder(folder, sample):
+    data = ROOT / "tests" / "data" / "polars"
+    source = {"test": "test", "testcdcl-section": "section"}[sample]
+    files = [(RUNS / f"{sample}.avl", f"{sample}.avl"), (RUNS / "sd7037.dat", "sd7037.dat")]
+    files += [(data / f"{source}.{e}", f"{sample}.{e}") for e in ["run", "polars"]]
+    files += [(data / f, f) for f in ["root.csv", "tip.csv"]]
+    for source, name in files:
+        (folder / name).write_bytes(source.read_bytes())
+
+
+def polars_csv(*args, code=0):
+    out = subprocess.run([VOLAR, "polars", *args], capture_output=True, text=True)
+    assert out.returncode == code, out.stderr
+    warned = [
+        line.removeprefix("volar polars: warning: ")
+        for line in out.stderr.splitlines()
+        if line.startswith("volar polars: warning: run case ")
+    ]
+    return list(csv.DictReader(io.StringIO(out.stdout))), warned, out.stderr
+
+
+@pytest.mark.parametrize("sample, empty", [("test", 5), ("testcdcl-section", 0)])
+def test_strip_polars_equal_volar_polars(tmp_path, monkeypatch, sample, empty):
+    import numpy as np
+
+    polar_folder(tmp_path, sample)
+    monkeypatch.chdir(tmp_path)
+    name = f"{sample}.avl"
+    alphas = [-3.0, 0.0, 4.25, 12.5]
+    args = "--alpha=" + ",".join(map(str, alphas))
+    rows, warned, _ = polars_csv(name, args, "-q")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        got = volar.strip_polars(name, alphas)
+    assert [str(w.message) for w in caught] == warned
+    assert all(w.category is UserWarning for w in caught)
+    assert list(got) == list(rows[0])
+    for column, values in got.items():
+        assert values.shape == (len(rows),)
+        if column == "strip":
+            assert values.dtype == np.int64
+            assert values.tolist() == [int(r[column]) for r in rows]
+            continue
+        assert values.dtype == np.float64
+        want = [float(r[column] or "nan") for r in rows]
+        assert all(same(a, b) for a, b in zip(values.tolist(), want)), column
+        missing = sum(r[column] == "" for r in rows)
+        assert np.isnan(values).sum() == missing
+        # `empty` strips have no section polar.
+        assert missing == (empty * len(alphas) if column.startswith("table_") else 0), column
+    # One angle, and a side file of another name.
+    (tmp_path / "other.polars").write_bytes((tmp_path / f"{sample}.polars").read_bytes())
+    (tmp_path / f"{sample}.polars").unlink()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        one = volar.strip_polars(name, 4.25, polars="other.polars")
+    third = got["alpha"] == 4.25
+    for column in got:
+        assert np.array_equal(one[column], got[column][third], equal_nan=column != "strip"), column
+
+
+def test_strip_polars_that_are_refused(tmp_path, monkeypatch):
+    polar_folder(tmp_path, "test")
+    monkeypatch.chdir(tmp_path)
+
+    def message(kind, *args, **kw):
+        with pytest.raises(kind) as e:
+            volar.strip_polars(*args, **kw)
+        return str(e.value)
+
+    def printed(*args):
+        return polars_csv(*args, "--alpha=0", "-q", code=1)[2].removesuffix("\n")
+
+    assert printed("test.avl", "--case=9") == f"volar polars: {message(ValueError, 'test.avl', 0, 9)}"
+    want = printed("test.avl", "--polars=missing.polars")
+    assert want == f"volar polars: {message(OSError, 'test.avl', 0, polars='missing.polars')}"
+    (tmp_path / "bad.polars").write_text("Wing 1\n")
+    want = printed("test.avl", "--polars=bad.polars")
+    assert want == f"volar polars: {message(ValueError, 'test.avl', 0, polars='bad.polars')}"
+    assert "is not a run case number" in message(ValueError, "test.avl", 0, 0)
+    assert message(ValueError, "test.avl", []) == "the list of alphas is empty"
+    for bad in [math.nan, [0.0, math.inf]]:
+        assert message(ValueError, "test.avl", bad) == "alpha must be finite"
+    (tmp_path / "test.polars").unlink()
+    want = printed("test.avl")
+    assert want == f"volar polars: {message(OSError, 'test.avl', 0)}"
+    (tmp_path / "test.run").unlink()
+    (tmp_path / "test.polars").write_text("")
+    want = printed("test.avl")
+    assert want == f"volar polars: {message(ValueError, 'test.avl', 0)}"
+
+
+def test_loads_page_makes_nodal_loads(tmp_path, monkeypatch):
+    """T2652: docs/loads.md's Python block runs as written in a folder with
+    test.avl, its run file and section polars, and its nodal forces and
+    moments add to the solve's totals (1e-9); strip by strip they are the
+    loads' own sums."""
+    import numpy as np
+
+    page = (ROOT / "docs" / "loads.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    blocks = page.split("```python\n")[1:]
+    assert len(blocks) == 1
+    polar_folder(tmp_path, "test")
+    monkeypatch.chdir(tmp_path)
+    scope = {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # strips read past the tables' edges
+        exec(compile(blocks[0].split("```")[0], "loads.md", "exec"), scope)
+        solved = volar.solve("test.avl", 1, polars="test.polars")
+    node, force, moment = scope["node"], scope["nodal_force"], scope["nodal_moment"]
+    assert node.shape == force.shape == moment.shape == (41, 3)
+    ref, totals = solved["reference"], solved["totals"]
+    total = force.sum(axis=0)
+    about = (np.cross(node - np.array(ref["xyz"]), force) + moment).sum(axis=0)
+    scale = 551.25 * ref["Sref"]
+    # AVL's body axes point forward and down: x and z change sign.
+    for got, name in [(-total[0], "CX"), (total[1], "CY"), (-total[2], "CZ")]:
+        assert got / scale == pytest.approx(totals[name], abs=1e-9), name
+    for got, name, length in [
+        (-about[0], "Cl", ref["Bref"]),
+        (about[1], "Cm", ref["Cref"]),
+        (-about[2], "Cn", ref["Bref"]),
+    ]:
+        assert got / (scale * length) == pytest.approx(totals[name], abs=1e-9), name
+    assert abs(totals["CZ"]) > 1.0
+    # The couples take part: without them the pitching moment is another.
+    loads = scope["loads"]
+    couple = loads["force"][loads["kind"] == "couple"].sum(axis=0)[1]
+    assert abs(couple / (scale * ref["Cref"])) > 1e-3
+    for j in range(41):
+        own = (loads["strip_or_segment"] == j) & (loads["kind"] != "couple")
+        assert force[j] == pytest.approx(loads["force"][own].sum(axis=0), rel=1e-12, abs=1e-12)
+        kind = (loads["strip_or_segment"] == j) & (loads["kind"] == "surface")
+        assert node[j] == pytest.approx(loads["point"][kind].mean(axis=0), rel=1e-12, abs=1e-12)
+    # `per_strip=True` gives the same sums about the quarter-chord points.
+    strips = scope["strips"]
+    assert strips["strip_or_segment"].tolist() == list(range(41))
+    f_max, m_max = abs(force).max(), abs(moment).max()
+    assert strips["force"] == pytest.approx(force, rel=0, abs=1e-12 * f_max)
+    there = moment + np.cross(node - scope["quarter_chord"], force)
+    assert scope["moment_there"] == pytest.approx(there, rel=0, abs=1e-12 * max(m_max, f_max))
+    assert abs(there - moment).max() > 1e-3 * m_max
+    # Every node lies within the wing's span and aft of its nose.
+    assert (np.abs(node[:, 1]) < 5.0).all() and (node[:, 0] > 0.0).all()

@@ -18,7 +18,10 @@ fn read(path: &Path) -> String {
 
 /// A fresh empty folder for one test.
 fn scratch(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-lsp-links-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-lsp-links-{}-{name}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -228,7 +231,7 @@ fn windows_paths_get_a_leading_slash() {
 #[test]
 fn misspelt_afile_gets_a_quick_fix() {
     let runs = volar_testdata::runs_dir();
-    let dir = std::env::temp_dir().join(format!("volar-afile-fix-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-afile-fix-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs.join("sd7037.dat"), dir.join("sd7037.dat")).unwrap();

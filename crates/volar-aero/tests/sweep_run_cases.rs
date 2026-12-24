@@ -65,7 +65,10 @@ fn sweep_text_with(name: &str, ir: usize, ft: &MrfFile, columns: &str) -> String
 
 #[test]
 fn every_run_case_at_its_printed_state() {
-    let dir = std::env::temp_dir().join(format!("volar-sweep-run-cases-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-sweep-run-cases-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let (mut rows, mut cases, mut worst) = (0, 0, 0.0f64);
@@ -130,7 +133,10 @@ fn every_run_case_at_its_printed_state() {
 /// so both are held to 1e-11.
 #[test]
 fn every_trimmed_run_case_trims_to_avls_state() {
-    let dir = std::env::temp_dir().join(format!("volar-sweep-trim-cases-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-sweep-trim-cases-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let (mut trimmed, mut worst) = (0, 0.0f64);
@@ -212,7 +218,10 @@ fn every_trimmed_run_case_trims_to_avls_state() {
 fn derivative_columns_equal_avls_st() {
     use common::{load_case, printed_point, solved};
     use volar_aero::sweep::{DERIVATIVES, derivative_values};
-    let dir = std::env::temp_dir().join(format!("volar-sweep-st-cases-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-sweep-st-cases-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let columns = DERIVATIVES.map(|d| format!("{d:?}")).join(", ");

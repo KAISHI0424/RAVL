@@ -1,0 +1,16 @@
+# Trimmed drag polars of the Supra sailplane at four flap settings: run case
+# 2 trims alpha to CL and the controls to zero moments, at each CL below.
+[sweep]
+model = "supra.avl"
+case = 2
+
+[[parameter]]
+path = "flap"
+values = [-3, 0, 3, 6]
+
+[[parameter]]
+path = "CL"
+values = [0.2, 0.4, 0.6, 0.8, 1]
+
+[output]
+columns = ["CL", "CD", "CDff", "e"]

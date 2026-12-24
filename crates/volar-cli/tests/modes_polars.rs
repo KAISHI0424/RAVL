@@ -53,7 +53,10 @@ fn scratch() -> PathBuf {
     // One folder per call: the tests run in parallel in one process.
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let k = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let d = std::env::temp_dir().join(format!("volar-modes-polars-{}-{k}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-modes-polars-{}-{k}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for f in ["test.avl", "sd7037.dat"] {
@@ -186,6 +189,9 @@ fn refusals() {
     );
 }
 
+/// The Mach numbers of [`table_footer_counts_the_critical_strips`].
+const MACHS: [&str; 2] = ["0.52000", "0.54000"];
+
 #[test]
 fn table_footer_counts_the_clamped_strips() {
     let d = scratch();
@@ -241,5 +247,104 @@ fn table_footer_counts_the_clamped_strips() {
     let plain = volar(&d, &["modes", "test.avl", "--case", "all", "--table"]);
     assert_eq!(plain.status.code(), Some(0));
     assert!(!String::from_utf8(plain.stdout).unwrap().contains("polars"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T1506: with --karman-tsien each footer also counts the strips past
+/// Korn's critical Mach at the case's trimmed state, the JSON's
+/// `critical_mach_strips`; without it the table is the plain one's, byte
+/// for byte. Three cases: Mach 0 (none past), and two whose counts
+/// differ.
+#[test]
+fn table_footer_counts_the_critical_strips() {
+    let d = scratch();
+    let one = std::fs::read_to_string(d.join("test.run")).unwrap();
+    let mach = " Mach      =   0.00000";
+    assert_eq!(one.matches(mach).count(), 1);
+    let case = |n: usize, m: &str| {
+        one.replace("Run case  1:", &format!("Run case  {n}:"))
+            .replace(mach, &format!(" Mach      =   {m}"))
+    };
+    std::fs::write(
+        d.join("test.run"),
+        case(1, "0.00000") + &case(2, MACHS[0]) + &case(3, MACHS[1]),
+    )
+    .unwrap();
+    let args = [
+        "modes",
+        "test.avl",
+        "--polars",
+        "test.polars",
+        "--case",
+        "all",
+    ];
+    let kt = [&args[..], &["--karman-tsien"]].concat();
+    let v = json(&d, &[&kt[..], &["--json"]].concat());
+    let counts = |key: &str| -> Vec<usize> {
+        v["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c[key].as_array().unwrap().len())
+            .collect()
+    };
+    let (clamped, past) = (counts("clamped"), counts("critical_mach_strips"));
+    assert_eq!(past.len(), 3);
+    assert!(past[0] == 0 && 0 < past[1] && past[1] < past[2], "{past:?}");
+    let text = |args: &[&str]| {
+        let out = volar(&d, args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let footers = |table: &str| -> Vec<String> {
+        table
+            .lines()
+            .filter(|l| l.starts_with("   polars: "))
+            .map(str::to_string)
+            .collect()
+    };
+    let strips = |n: usize| format!("{n} strip{}", if n == 1 { "" } else { "s" });
+    let plain_ending = |n: usize| {
+        format!(
+            "   polars: test.polars, {} clamped at the trimmed state",
+            strips(n)
+        )
+    };
+    let table = text(&[&kt[..], &["--table"]].concat());
+    let want: Vec<String> = clamped
+        .iter()
+        .zip(&past)
+        .map(|(&c, &p)| {
+            format!(
+                "{}, {} past Korn's critical Mach",
+                plain_ending(c),
+                strips(p)
+            )
+        })
+        .collect();
+    assert_eq!(footers(&table), want);
+    // Without the rule: no such words.
+    let plain = text(&[&args[..], &["--table"]].concat());
+    assert!(!plain.contains("critical"), "{plain}");
+    assert!(
+        footers(&plain)
+            .iter()
+            .all(|l| l.ends_with(" clamped at the trimmed state")),
+        "{plain}"
+    );
+    // Another kappa moves the counts, in both outputs.
+    let v = json(&d, &[&kt[..], &["--kappa", "0.95", "--json"]].concat());
+    let table = text(&[&kt[..], &["--kappa", "0.95", "--table"]].concat());
+    for (k, l) in footers(&table).iter().enumerate() {
+        let n = v["cases"][k]["critical_mach_strips"]
+            .as_array()
+            .unwrap()
+            .len();
+        assert!(
+            l.ends_with(&format!(", {} past Korn's critical Mach", strips(n))),
+            "{l}"
+        );
+        assert!(n < past[k] || past[k] == 0, "{k}: {n} {past:?}");
+    }
     let _ = std::fs::remove_dir_all(&d);
 }

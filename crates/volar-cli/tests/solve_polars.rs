@@ -92,7 +92,7 @@ fn run_file(velocity: &str, density: &str) -> String {
 /// A folder holding hb.avl (testcdcl-section), hb.run, the side file
 /// hb.polars and its CSVs under polars/.
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-polars-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-polars-{tag}-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(d.join("polars")).unwrap();
     std::fs::copy(runs_dir().join("testcdcl-section.avl"), d.join("hb.avl")).unwrap();
@@ -196,15 +196,15 @@ fn listings_equal_the_librarys_polar_solve() {
 }
 
 #[test]
-fn without_polars_for_any_section_there_is_no_profile_drag() {
+fn without_polars_for_any_section_the_cdcl_drag_stays() {
     let d = scratch("none");
     std::fs::write(d.join("empty.polars"), "# nothing\n\n").unwrap();
     let got = stdout(&d, &["solve", "hb.avl", "--polars", "empty.polars"]);
-    let cdvis: Vec<&str> = got.lines().filter(|l| l.contains("CDvis")).collect();
-    assert_eq!(cdvis.len(), 1, "{got}");
-    assert!(cdvis[0].starts_with("  CDvis =   0.00000 "), "{}", cdvis[0]);
-    // The plain solve has AVL's CDCL drag there.
+    // T2657 (Kaishi's choice of 2026-12-23): strips no polar covers keep
+    // AVL's CDCL drag, so the listing is the plain solve's to the letter.
     let plain = stdout(&d, &["solve", "hb.avl"]);
+    assert_eq!(got, plain);
+    assert_eq!(plain.matches("CDvis").count(), 1, "{plain}");
     assert!(!plain.contains("CDvis =   0.00000 "), "{plain}");
 }
 
@@ -282,12 +282,25 @@ fn lookups_past_the_tables_are_named_on_stderr() {
     );
     assert_eq!(out.status.code(), Some(0));
     // T1480: then the strips' Reynolds number range (every strip has a
-    // polar; equal chords give one number, to its last bits).
+    // polar; equal chords give one number, to its last bits, so which strip
+    // is first at each end is read from the library's numbers, T2658).
+    let case = volar_io::case::load(&d.join("hb.avl")).unwrap();
+    let mesh = Mesh::from_avl(&case.avl, &d, false).unwrap();
+    let RunFile::Read { tables, .. } = &case.run else {
+        panic!("hb.run not read")
+    };
+    let re = strip_reynolds_for_case(&mesh, &tables.parval[0], 1.0).unwrap();
+    let first = |end: f64| 1 + re.iter().position(|&r| r == end).unwrap();
+    let low = first(re.iter().copied().fold(f64::INFINITY, f64::min));
+    let high = first(re.iter().copied().fold(0.0, f64::max));
     assert_eq!(
         text(&out.stderr),
         note("Reynolds number on strips 1-10")
-            + "volar solve: note: run case 1 of hb.avl: re_range: Re 242346.47407496424 to \
-               Re 242346.47407496427 over the strips with a polar\n"
+            + &format!(
+                "volar solve: note: run case 1 of hb.avl: re_range: Re 242346.47407496424 to \
+                 Re 242346.47407496427 over the strips with a polar (lowest: strip {low}, WING \
+                 sections 1 and 2; highest: strip {high}, WING sections 1 and 2)\n"
+            )
     );
     // --json: the clamp warning alone.
     let json = volar(&d, &["solve", "hb.avl", "--polars", "hb.polars", "--json"]);
@@ -438,10 +451,11 @@ fn trimmed_cases_trim_with_the_polars() {
     // Without the flag, the CDCL trim: another state.
     let plain = stdout(&d, &["solve", "hb.avl"]);
     assert_ne!(plain, want);
-    // An empty side file (beside the .avl file, as the library reads
-    // it): no profile drag in the trim.
+    // T2657: an empty side file (beside the .avl file, as the library
+    // reads it) leaves the CDCL drag in the trim: the plain one's text.
     std::fs::write(d.join("hb.polars"), "").unwrap();
     let empty = stdout(&d, &["solve", "hb.avl", "--polars", "hb.polars"]);
     assert_eq!(empty, trimmed_ft(&d));
-    assert!(empty.contains("  CDvis =   0.00000 "), "{empty}");
+    assert_eq!(empty, plain);
+    assert!(!empty.contains("  CDvis =   0.00000 "), "{empty}");
 }

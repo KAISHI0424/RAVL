@@ -10,7 +10,10 @@ use assert_cmd::Command;
 use volar_testdata::{runs_dir, workspace_root};
 
 fn scratch() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-design-refusals-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-design-refusals-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     // Windows checks text files out with CRLF line ends.

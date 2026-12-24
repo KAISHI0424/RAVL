@@ -84,6 +84,8 @@ hq_class = "IIL"
 approximate = false
 rate_terms = true
 lag = "along"
+sensitivity_steps = [2.5e-7]
+sensitivity_tol = 1e-5
 csv = "out.csv"
 "#;
 
@@ -132,6 +134,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "derived": [{"path": "Sref", "expr": "2 * WING.section2.chord", "line": 23}],
             "columns": [{"name": "CL", "line": 28}, {"name": "Cm", "line": 28}],
             "sensitivities": [{"name": "Sref", "line": 29}],
+            "sensitivity_steps": [2.5e-7],
+            "sensitivity_tol": 1e-5,
             "csv": "out.csv",
             "max_points": 100,
             "fast": true,
@@ -382,7 +386,10 @@ fn keys_naming_missing_files_get_their_line() {
         json!({"model": null, "mass": null, "run": null})
     );
     // A folder is no mass file either; without a path nothing is checked.
-    let dir = std::env::temp_dir().join(format!("volar-lsp-sweep-keys-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-sweep-keys-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(dir.join("m.mass")).unwrap();
     for f in ["sub.avl", "sub.dat", "sub.run"] {
         std::fs::copy(data.join(f), dir.join(f)).unwrap();
@@ -404,7 +411,8 @@ fn keys_naming_missing_files_get_their_line() {
 /// without the column, without a mass file or without a path.
 #[test]
 fn sp_level_without_levels_gets_its_line() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-sp-level-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-sp-level-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["plane.avl", "plane.mass", "plane.run"] {
         std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
@@ -489,7 +497,7 @@ fn an_unknown_column_gets_volar_sweeps_message() {
 /// name that is none of the run-case, control and design names.
 #[test]
 fn an_unknown_parameter_gets_volar_sweeps_message() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-bind-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-lsp-bind-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
         volar_testdata::runs_dir().join("plane.avl"),
@@ -555,7 +563,7 @@ fn an_unknown_parameter_gets_volar_sweeps_message() {
 /// beside a parameter's error, not instead of it).
 #[test]
 fn an_unknown_sensitivity_gets_its_line() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-sens-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-lsp-sens-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
         volar_testdata::runs_dir().join("plane.avl"),
@@ -603,7 +611,7 @@ fn an_unknown_sensitivity_gets_its_line() {
 /// paths and before their other names, as `volar sweep` checks them.
 #[test]
 fn an_unknown_derived_path_gets_its_line() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-derived-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-lsp-derived-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
         volar_testdata::runs_dir().join("plane.avl"),
@@ -656,7 +664,7 @@ fn an_unknown_derived_path_gets_its_line() {
 /// refuses it.
 #[test]
 fn a_derived_division_by_zero_gets_its_line() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-zero-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-lsp-zero-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
         volar_testdata::runs_dir().join("plane.avl"),
@@ -728,7 +736,10 @@ fn too_many_points_get_the_max_points_line() {
 /// the model (or a path).
 #[test]
 fn a_derived_division_by_zero_comes_first() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-zero-first-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-zero-first-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
         volar_testdata::runs_dir().join("plane.avl"),
@@ -835,7 +846,7 @@ fn an_unknown_column_offers_the_nearest_names() {
 /// nearest paths as quick fixes on its `path = ` line; a known path none.
 #[test]
 fn an_unknown_parameter_offers_the_nearest_paths() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-fix-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-lsp-fix-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
         volar_testdata::runs_dir().join("plane.avl"),
@@ -882,7 +893,8 @@ fn an_unknown_parameter_offers_the_nearest_paths() {
 /// the nearest model paths as quick fixes.
 #[test]
 fn unknown_sensitivity_and_derived_paths_offer_the_nearest() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-fix-paths-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-fix-paths-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
         volar_testdata::runs_dir().join("plane.avl"),
@@ -923,7 +935,8 @@ fn unknown_sensitivity_and_derived_paths_offer_the_nearest() {
 /// preferred only when it is the one candidate.
 #[test]
 fn quick_fixes_name_their_diagnostics() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-fix-diag-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-fix-diag-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
         volar_testdata::runs_dir().join("plane.avl"),
@@ -974,7 +987,8 @@ fn quick_fixes_name_their_diagnostics() {
 /// each `.mass` file beside the sweep file, after the `model` line.
 #[test]
 fn a_missing_mass_file_offers_the_mass_files_beside() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-fix-mass-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-fix-mass-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
@@ -1038,7 +1052,10 @@ fn a_missing_mass_file_offers_the_mass_files_beside() {
 /// each adding both keys after `[output]`; the fixed file is clean.
 #[test]
 fn sp_level_without_levels_offers_three_pairs() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-fix-levels-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-fix-levels-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["plane.avl", "plane.mass", "plane.run"] {
         std::fs::copy(volar_testdata::runs_dir().join(f), dir.join(f)).unwrap();
@@ -1359,6 +1376,21 @@ fn the_extensions_starter_sweep_parses() {
     assert_eq!(s.columns, ["CL", "CD", "Cm"]);
 }
 
+/// T2592: the trimmed drag polar New Sweep File writes for plane: ten
+/// points over CL, without an error or warning beside plane's files.
+#[test]
+fn the_extensions_polar_sweep_parses() {
+    let text = include_str!("sweep/polar.sweep.toml").replace("\r\n", "\n");
+    let s = volar_io::sweep::parse_sweep(&text).unwrap();
+    assert_eq!((s.model.as_str(), s.case), ("plane.avl", Some(1)));
+    assert_eq!(s.parameters[0].path, "CL");
+    assert_eq!(s.point_count(), Some(10));
+    assert_eq!(s.columns, ["CL", "CD", "CDff", "e"]);
+    let beside = volar_testdata::runs_dir().join("polar.sweep.toml");
+    let d = volar_lsp::sweep::sweep_diagnostics_at(&text, Some(&beside));
+    assert!(d.is_empty(), "{d:?}");
+}
+
 /// T1786: the rerun file the extension writes for the full form's two
 /// failed points parses, with exactly those points (zip sampling) and the
 /// form's other keys.
@@ -1390,6 +1422,8 @@ fn the_extensions_rerun_sweep_parses() {
     assert!(s.hq.is_some());
     // T1603: and how the mode columns' system is built.
     assert_eq!(s.mode_system, full.mode_system);
+    assert_eq!(s.sensitivity_control, full.sensitivity_control);
+    assert_eq!(s.sensitivity_control.tol, Some(1e-5));
     assert_eq!(s.mode_system.lag.as_deref(), Some("along"));
     assert_eq!(s.derived.len(), 1);
     assert_eq!(s.csv.as_deref(), Some("out-failed.csv"));
@@ -1403,7 +1437,10 @@ fn the_summary_request_says_why_there_is_none() {
     use volar_lsp::diagnostics::path_to_uri;
     use volar_lsp::run::NO_CLI;
     use volar_lsp::sweep::{SUMMARY_METHOD, sweep_summary};
-    let dir = std::env::temp_dir().join(format!("volar-lsp-sweep-summary-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-sweep-summary-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("s.sweep.toml");
@@ -1490,7 +1527,10 @@ fn the_summary_request_says_why_there_is_none() {
 #[test]
 fn mass_and_run_file_hover() {
     use lsp_types::{HoverContents, Position};
-    let dir = std::env::temp_dir().join(format!("volar-lsp-mass-run-hover-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-mass-run-hover-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let runs =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
@@ -1578,7 +1618,10 @@ fn mass_and_run_file_hover() {
 fn the_rerun_request_refuses_before_running() {
     use volar_lsp::run::NO_CLI;
     use volar_lsp::sweep::sweep_rerun;
-    let dir = std::env::temp_dir().join(format!("volar-lsp-sweep-rerun-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-sweep-rerun-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("s.sweep.toml");
@@ -1686,7 +1729,7 @@ fn rerun_json_rows_read_the_summary() {
 /// model does not parse; the request answers with the document's path.
 #[test]
 fn the_points_answer_counts_geometries_and_design_sets() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-groups-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-lsp-groups-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let data = volar_testdata::workspace_root().join("tests/data/sweepfile");
@@ -2101,7 +2144,10 @@ fn negative_cdo_hover() {
 #[test]
 fn control_values_hover() {
     use lsp_types::{HoverContents, Position};
-    let dir = std::env::temp_dir().join(format!("volar-lsp-control-hover-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-control-hover-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
         volar_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl"),
@@ -2134,7 +2180,10 @@ fn control_values_hover() {
 #[test]
 fn design_values_hover() {
     use lsp_types::{HoverContents, Position};
-    let dir = std::env::temp_dir().join(format!("volar-lsp-design-hover-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-design-hover-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(
         volar_testdata::workspace_root().join("reference/avl-3.52/runs/testdes.avl"),
@@ -2162,7 +2211,10 @@ fn design_values_hover() {
 #[test]
 fn model_path_values_hover() {
     use lsp_types::{HoverContents, Position};
-    let dir = std::env::temp_dir().join(format!("volar-lsp-path-hover-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-path-hover-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let avl = volar_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
     std::fs::copy(&avl, dir.join("plane.avl")).unwrap();
@@ -2265,8 +2317,10 @@ fn target_completion_and_hover() {
 #[test]
 fn path_completion() {
     use lsp_types::Position;
-    let dir =
-        std::env::temp_dir().join(format!("volar-lsp-path-completion-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-path-completion-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let avl_path = volar_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
     std::fs::copy(&avl_path, dir.join("plane.avl")).unwrap();
@@ -2331,7 +2385,7 @@ fn derived_path_completion() {
     use lsp_types::Position;
     let dir = std::env::temp_dir().join(format!(
         "volar-lsp-derived-completion-{}",
-        std::process::id()
+        volar_testdata::test_id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let avl_path = volar_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
@@ -2356,8 +2410,10 @@ fn derived_path_completion() {
 #[test]
 fn sensitivity_completion() {
     use lsp_types::Position;
-    let dir =
-        std::env::temp_dir().join(format!("volar-lsp-sens-completion-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-sens-completion-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let avl_path = volar_testdata::workspace_root().join("reference/avl-3.52/runs/plane.avl");
     std::fs::copy(&avl_path, dir.join("plane.avl")).unwrap();
@@ -2827,7 +2883,10 @@ fn sweep_folding() {
 /// they exist beside the sweep file.
 #[test]
 fn sweep_links() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-sweep-links-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-sweep-links-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     for f in ["plane.avl", "sub/plane.mass", "o.csv"] {
         std::fs::write(dir.join(f), "x").unwrap();
@@ -2865,7 +2924,8 @@ fn sweep_links() {
 #[test]
 fn sweep_link_tooltips() {
     use lsp_types::{HoverContents, Position};
-    let dir = std::env::temp_dir().join(format!("volar-lsp-link-tips-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-link-tips-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     let runs =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
@@ -2908,8 +2968,10 @@ fn sweep_link_tooltips() {
 #[test]
 fn file_name_completion() {
     use lsp_types::Position;
-    let dir =
-        std::env::temp_dir().join(format!("volar-lsp-file-completion-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-file-completion-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(dir.join("folder.avl")).unwrap();
     std::fs::create_dir_all(dir.join("z").join("deeper")).unwrap();
     for f in [
@@ -2947,7 +3009,10 @@ fn file_name_completion() {
 #[test]
 fn model_file_hover() {
     use lsp_types::{HoverContents, Position};
-    let dir = std::env::temp_dir().join(format!("volar-lsp-model-hover-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-model-hover-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let vanilla = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../reference/avl-3.52/runs/vanilla.avl");
@@ -2989,7 +3054,8 @@ fn model_file_hover() {
 #[test]
 fn csv_file_hover() {
     use lsp_types::{HoverContents, Position};
-    let dir = std::env::temp_dir().join(format!("volar-lsp-csv-hover-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-csv-hover-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("out.csv"), "alpha,CL\n0,0.1\n2,0.3\n\n").unwrap();
     std::fs::write(dir.join("one.csv"), "alpha,CL\n0,0.1\n").unwrap();
@@ -3026,7 +3092,10 @@ fn csv_file_hover() {
 #[test]
 fn csv_name_completion() {
     use lsp_types::Position;
-    let dir = std::env::temp_dir().join(format!("volar-lsp-csv-completion-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-csv-completion-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["old.csv", "wing.csv", "wing.avl"] {
         std::fs::write(dir.join(f), "x").unwrap();
@@ -3062,7 +3131,10 @@ fn csv_name_completion() {
 /// files of that kind beside the sweep file, as quick fixes.
 #[test]
 fn file_name_fixes() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-file-fixes-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-file-fixes-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     let runs =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
@@ -3117,7 +3189,8 @@ fn file_name_fixes() {
 #[test]
 fn companion_files_first() {
     use lsp_types::Position;
-    let dir = std::env::temp_dir().join(format!("volar-lsp-companion-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-companion-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     for f in [
         "a.mass",
@@ -3604,7 +3677,10 @@ fn case_value_hover() {
         "Run case 2: trimmed; trims alpha, elevator (from sub.run)."
     );
     // No run file reads.
-    let dir = std::env::temp_dir().join(format!("volar-lsp-case-hover-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-case-hover-{}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     assert_eq!(
         value(&text(3, ""), Some(&dir.join("s.sweep.toml"))).unwrap(),
@@ -3666,7 +3742,8 @@ fn case_completion() {
 fn case_diagnostic() {
     let runs =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/avl-3.52/runs");
-    let dir = std::env::temp_dir().join(format!("volar-lsp-case-diag-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-case-diag-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     let model = runs.join("bd.avl").display().to_string().replace('\\', "/");
     let text = |case: usize| {
@@ -4066,7 +4143,7 @@ fn case_line_shows_the_run_case_title() {
 #[test]
 fn model_line_shows_the_model_title() {
     let runs = volar_testdata::runs_dir();
-    let dir = std::env::temp_dir().join(format!("volar-model-hint-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-model-hint-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(runs.join("vanilla.avl"), dir.join("vanilla.avl")).unwrap();
@@ -4125,7 +4202,7 @@ fn model_line_shows_the_model_title() {
 #[test]
 fn mass_and_run_lines_show_their_counts() {
     let runs = volar_testdata::runs_dir();
-    let dir = std::env::temp_dir().join(format!("volar-file-hints-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-file-hints-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["b737.avl", "b737.mass", "b737.run"] {
@@ -4211,7 +4288,10 @@ fn mass_and_run_lines_show_their_counts() {
 /// the companion itself, when there is no companion, or no path.
 #[test]
 fn named_files_beside_a_companion_get_a_note() {
-    let dir = std::env::temp_dir().join(format!("volar-lsp-companion-note-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-companion-note-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     let runs =

@@ -35,7 +35,10 @@ fn text(b: &[u8]) -> String {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("volar-modes-eig-{}-{tag}.txt", std::process::id()));
+    let p = std::env::temp_dir().join(format!(
+        "volar-modes-eig-{}-{tag}.txt",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_file(&p);
     p
 }
@@ -125,7 +128,7 @@ fn text_mode_and_refusals() {
     let missing = std::env::temp_dir()
         .join(format!(
             "volar-modes-eig-{}-no-such-folder",
-            std::process::id()
+            volar_testdata::test_id()
         ))
         .join("eig.txt");
     let arg = format!("--eig={}", missing.display());
@@ -142,7 +145,10 @@ fn text_mode_and_refusals() {
 
 #[test]
 fn existing_eig_file_needs_force() {
-    let dir = std::env::temp_dir().join(format!("volar-modes-eig-force-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-modes-eig-force-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["plane.avl", "plane.run", "plane.mass"] {

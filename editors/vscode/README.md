@@ -129,7 +129,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
 
 - **VOLAR: New Sweep File** (on an `.avl` file) writes a starter
   `NAME.sweep.toml` beside it (an alpha sweep; never over an existing file)
-  and opens it here; the VOLAR Model tree's **Sweeps** node lists the sweep
+  and opens it here. When a run case trims alpha to a lift coefficient, it
+  asks first: that alpha sweep, or the trimmed drag polar of that case. The VOLAR Model tree's **Sweeps** node lists the sweep
   files beside the `.avl` file that sweep it.
 - Name a `volar sweep` file `*.sweep.toml` and click the tree button at the
   top right (or run **VOLAR: Open Sweep Editor**, or use **Open With...**) to
@@ -491,6 +492,8 @@ The line under each field while it has no note (T1981):
 | Expression | numbers, the sweep's parameter paths, + - * /, unary minus and parentheses |
 | Columns | a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia) |
 | Sensitivities | model paths: adds a d(COLUMN)/d(PATH) column per path and output column |
+| Steps | one step per path, in the paths' order and units; empty: 0.0001 times the value, at least 0.0001 |
+| Tolerance | halve the steps until every error bound is within this fraction of its output, such as 1e-5; adds an error(PATH) column per path; empty: one step, no bounds |
 | Levels for | MIL-F-8785C category and class for the sp_level column, such as A,IIL; the column holds the short period's level 1, 2 or 3, and 4 for worse than Level 3 |
 | CSV file | where volar sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one |
 

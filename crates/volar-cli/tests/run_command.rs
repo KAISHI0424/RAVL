@@ -88,7 +88,7 @@ fn plane_totals_are_avls() {
 fn avl_option_and_errors() {
     let dir = runs_dir();
     // vanilla's run cases on a copy of vanilla.avl under another name.
-    let scratch = std::env::temp_dir().join(format!("volar-run-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("volar-run-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).unwrap();
     for f in ["vanilla.avl", "vanilla.run", "sd7037.dat"] {

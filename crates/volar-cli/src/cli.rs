@@ -569,7 +569,8 @@ pub enum Command {
         #[arg(long)]
         json: bool,
         /// Also write AVL's eigenvalue file (what the MODE menu's W
-        /// command writes; the text output) into this file
+        /// command writes; the text output) into this file; with swept
+        /// --polars its blank second line names them, which AVL still reads
         #[arg(long, value_name = "FILE")]
         eig: Option<PathBuf>,
         /// Also write the root-locus points the MODE menu's plot draws
@@ -581,7 +582,8 @@ pub enum Command {
         /// Print each case's modes as a table instead: name, eigenvalue,
         /// natural frequency, damping ratio, period and time to half or
         /// double amplitude (a VOLAR addition); with --polars a footer names
-        /// the side file and the strips clamped at the trimmed state
+        /// the side file and the strips clamped at the trimmed state, and
+        /// with --karman-tsien also counts those past Korn's critical Mach
         #[arg(long, conflicts_with = "json")]
         table: bool,
         /// With --table or --json: each mode's eigenvalue condition number
@@ -940,6 +942,19 @@ pub enum Command {
         /// .mass file instead of the one beside the .avl file
         #[arg(long, value_name = "FILE")]
         mass: Option<PathBuf>,
+        /// Set alpha directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
         /// The dynamic pressure that multiplies each force [default: 1,
         /// the forces per unit dynamic pressure]; in pascals with the
         /// geometry in metres the forces are in newtons
@@ -984,6 +999,23 @@ pub enum Command {
         /// in the force columns; see docs/loads.md)
         #[arg(long, requires = "polars")]
         couples: bool,
+        /// Sum the loads strip by strip, for a beam model: one row per strip
+        /// with its force and its moment about the strip's quarter-chord
+        /// point (with --couples its section moment too), then the body
+        /// loads
+        #[arg(long = "per-strip")]
+        per_strip: bool,
+        /// With --per-strip: take the moments about this fraction of each
+        /// strip's chord behind its leading edge, such as a beam model's
+        /// elastic axis [default: 0.25]
+        #[arg(
+            long,
+            value_name = "X/C",
+            requires = "per_strip",
+            value_parser = finite,
+            allow_negative_numbers = true
+        )]
+        at: Option<f64>,
         /// Write the CSV into this file instead of standard output; with
         /// several run cases, the folder for their files (made if missing)
         #[arg(short, long, value_name = "FILE|DIR")]
@@ -1000,6 +1032,7 @@ pub enum Command {
     /// VOLAR addition): every combination of the --vary values, as a CSV
     /// table of the inputs (angles in radians), forces, moments and
     /// Trefftz-plane values
+    #[command(group(clap::ArgGroup::new("grid_files").args(["output", "parquet"]).multiple(true)))]
     Grid {
         /// The .avl file (with the .run file beside it)
         file: PathBuf,
@@ -1075,8 +1108,12 @@ pub enum Command {
         /// Write the table into this file instead of standard output
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Also write the table as a Parquet file (one column per CSV
+        /// column, null outputs in failed rows, an error column)
+        #[arg(long, value_name = "FILE")]
+        parquet: Option<PathBuf>,
+        /// Replace an existing --output or --parquet file
+        #[arg(long, requires = "grid_files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
@@ -1271,6 +1308,7 @@ pub enum Command {
     /// file (NAME.polars) at each alpha, every strip's Reynolds and Mach
     /// number, alpha, cl, cd and cm with its table's cd and cm at that cl,
     /// as CSV
+    #[command(group(clap::ArgGroup::new("polars_files").args(["output", "parquet"]).multiple(true)))]
     Polars {
         /// The .avl file (with NAME.polars, the .run file, and the .mass
         /// file for the units, beside it)
@@ -1358,8 +1396,13 @@ pub enum Command {
         /// (made if missing)
         #[arg(short, long, value_name = "FILE|DIR")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file (or case files in the folder)
-        #[arg(long, requires = "output")]
+        /// Also write one run case's CSV as a Parquet file (one column per
+        /// CSV column, null where its cell is empty)
+        #[arg(long, value_name = "FILE")]
+        parquet: Option<PathBuf>,
+        /// Replace an existing --output or --parquet file (or case files in
+        /// the folder)
+        #[arg(long, requires = "polars_files")]
         force: bool,
         /// Write the sweep as JSON instead of CSV: one object per alpha
         /// with its strips (docs/schema/polars.schema.json)
@@ -1380,7 +1423,7 @@ pub enum Command {
     /// the sweep file), else to standard output. A summary (points solved
     /// and failed, each column's range) follows on stderr. The sweep
     /// file's mass key names the mass file (there is no --mass here).
-    #[command(group(clap::ArgGroup::new("json_of").args(["summary", "dry_run", "rerun_failed"])))]
+    #[command(group(clap::ArgGroup::new("json_of").args(["summary", "dry_run", "rerun_failed", "sensitivities"])))]
     #[command(group(clap::ArgGroup::new("failed_of").args(["summary"])))]
     Sweep {
         /// The sweep file (TOML); its model, mass and run files are read
@@ -1392,15 +1435,31 @@ pub enum Command {
         /// output, without solving again
         #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         summary: Option<PathBuf>,
-        /// With --summary, --dry-run or --rerun-failed (whose CSV then
-        /// goes to a file): print it as one JSON object (see
-        /// docs/cli-json.md)
+        /// With --summary, --dry-run, --sensitivities or --rerun-failed
+        /// (whose CSV then goes to a file): print it as one JSON object
+        /// (see docs/cli-json.md)
         #[arg(long, requires = "json_of")]
         json: bool,
         /// With --summary: print only the CSV's failed rows (its header
         /// line and those lines, as in the file) instead of the summary
         #[arg(long, requires = "failed_of", conflicts_with = "json")]
         failed: bool,
+        /// With --summary: print only the row with this output's least
+        /// value (the CSV's header line and that line, as in the file)
+        /// instead of the summary; the first of equal rows
+        #[arg(
+            long,
+            value_name = "COLUMN",
+            requires = "failed_of",
+            conflicts_with = "failed"
+        )]
+        best: Option<String>,
+        /// With --best: the greatest value instead of the least
+        #[arg(long, requires = "best")]
+        greatest: bool,
+        /// With --best: one row for each value of this parameter column
+        #[arg(long, value_name = "PARAMETER", requires = "best")]
+        per: Option<String>,
         /// Solve each geometry's states in batches with a shared setup
         /// (equal to round-off) instead of each alone; overrides the
         /// file's fast key
@@ -1445,6 +1504,37 @@ pub enum Command {
         /// file, without solving
         #[arg(long, value_name = "CSV", conflicts_with_all = ["summary", "dry_run", "rerun_failed", "fast", "exact", "progress", "output", "parquet", "force", "no_summary", "json"])]
         failed_parameters: Option<PathBuf>,
+        /// Instead of running the sweep, print how the base run case's
+        /// outputs change with these model paths (WING.section2.chord),
+        /// as CSV: each path's value and step, then every output's
+        /// derivative and its error bound. A case that trims is trimmed
+        /// again on each side, and its trimmed variables follow. The word
+        /// all takes every path of the model, and shape those that change
+        /// the airplane's shape (not the references, spacings or gains)
+        #[arg(long, value_name = "PATH,...", value_delimiter = ',', conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "fast", "exact", "progress", "parquet", "no_summary"])]
+        sensitivities: Vec<String>,
+        /// With --sensitivities: halve each path's step until every error
+        /// bound is within this fraction of its output (at most 8 times);
+        /// without it the file's sensitivity_tol, or 1e-6
+        #[arg(long, value_name = "TOL", value_parser = positive, requires = "sensitivities")]
+        tol: Option<f64>,
+        /// With --sensitivities: print only these outputs' derivatives and
+        /// bounds, in this order
+        #[arg(
+            long,
+            value_name = "NAME,...",
+            value_delimiter = ',',
+            requires = "sensitivities"
+        )]
+        columns: Vec<String>,
+        /// With --sensitivities: the paths by how much this output changes
+        /// for the same relative change of each path's value, the
+        /// strongest first; a path at zero and one that failed come last
+        #[arg(long, value_name = "NAME", requires = "sensitivities")]
+        sort: Option<String>,
+        /// With --sort: print only the N strongest paths
+        #[arg(long, value_name = "N", requires = "sort")]
+        top: Option<std::num::NonZeroUsize>,
     },
     /// Feed an AVL keystroke file (what one types after starting avl
     /// FILE) through VOLAR's replays of AVL's OPER and MODE menus and print

@@ -1,0 +1,587 @@
+//! The strip polars behind `volar polars` (T1138; T2617 moved these parts
+//! from the binary): a `--polars` side file read for a configuration, the
+//! polar session and the state of a run case, and the CSV of an alpha
+//! sweep about it, so the Python module's `strip_polars` gives the same
+//! numbers.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use volar_aero::exec::exec_with_polars;
+use volar_aero::polar::{
+    PolarSession, PolarSolveError, SpanPolars, StripClamps, StripWeight, UnitScales, polar_drag,
+    polar_moment, strip_weights,
+};
+use volar_aero::{
+    AxisOptions, DirectError, OperatingPoint, Prepared, RunConstraints, Session, TRIM_ITERATIONS,
+    TrimError, TrimOptions, Trimmed, case_constraints, operating_point,
+};
+use volar_geom::mesh::Mesh;
+use volar_io::avl::AvlFile;
+use volar_io::case::{Case, RunFile, companion_path};
+use volar_io::run::tables::Parameter;
+
+/// `--polars` (T1032): the section polars and the units of the run
+/// case's velocity and density and of the geometry (T1125:
+/// `volar_aero::polar::unit_scales` of the `.mass` file, SI without one)
+/// for the strips' Reynolds numbers.
+#[derive(Debug, Clone)]
+pub struct Polars {
+    /// The tables and which section reads which.
+    pub span: volar_aero::polar::SpanPolars,
+    /// The units of the run case's velocity and density and of the
+    /// geometry.
+    pub scales: UnitScales,
+    /// The side file's `swept` line (T1456): simple sweep theory on, set
+    /// on `span` by [`Polars::with_mesh`] once the mesh is built.
+    pub swept: bool,
+}
+
+impl Polars {
+    /// These polars on `mesh`: swept (`SpanPolars::swept`) when the side
+    /// file has the `swept` line (T1456, Kaishi's choice of 2026-12-20:
+    /// every `--polars` read honours it), unchanged otherwise.
+    pub fn with_mesh(mut self, mesh: &Mesh) -> Self {
+        if self.swept && self.span.sweep_cos.is_none() {
+            self.span = self.span.swept(mesh);
+        }
+        self
+    }
+}
+
+/// Reads `--polars FILE` (T1032) for the configuration `file` at
+/// `avl_path`: the side file (its CSVs relative to it) and the `.mass`
+/// file's units (a unit name VOLAR doesn't know is refused). `Err` holds
+/// the message.
+pub fn read_polars(side: &Path, file: &AvlFile, avl_path: &Path) -> Result<Polars, String> {
+    let shown = side.display();
+    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
+    let dir = side.parent().unwrap_or(Path::new(""));
+    let span =
+        volar_aero::polar::read_side_file(&text, file, dir).map_err(|e| format!("{shown}: {e}"))?;
+    // T1456: the `swept` line switches on simple sweep theory
+    // (`Polars::with_mesh` applies it).
+    let swept = volar_aero::polar::side_file_swept(&text);
+    let mass_path = crate::mass_file::path_for(avl_path);
+    let mass = volar_io::mass::read_mass_file(&mass_path).ok();
+    let scales = volar_aero::polar::unit_scales(mass.as_ref())
+        .map_err(|e| format!("{}: {e}", mass_path.display()))?;
+    Ok(Polars {
+        span,
+        scales,
+        swept,
+    })
+}
+
+/// Each strip's Reynolds number at run case `case`'s (from 1) velocity,
+/// the viscosity at its density's ISA altitude, the velocity, density and
+/// chords turned into SI with `scales` first (T1032, T1125;
+/// `volar_aero::polar::strip_conditions_in_units`). T2630 moved it from
+/// the binary.
+///
+/// # Errors
+/// What the section polars need that the run case doesn't give, to follow
+/// `run case N of FILE: --polars needs `.
+///
+/// # Panics
+/// When the file read holds fewer than `case` run cases.
+pub fn case_reynolds(
+    mesh: &Mesh,
+    run: &RunFile,
+    case: usize,
+    scales: UnitScales,
+) -> Result<Vec<f64>, String> {
+    // Without a run file, RUNINI's velocity 0.
+    let parval = match run {
+        RunFile::Read { tables, .. } => Some(tables.parval[case - 1]),
+        _ => None,
+    };
+    let velocity = parval.map_or(0.0, |p| p[Parameter::Velocity as usize]);
+    let parval = match parval {
+        Some(p) if velocity.is_finite() && velocity > 0.0 => p,
+        _ => {
+            return Err(format!(
+                "a positive velocity for the strips' Reynolds numbers (it is {velocity})"
+            ));
+        }
+    };
+    volar_aero::polar::strip_conditions_in_units(mesh, &parval, scales)
+        .map(|c| c.reynolds)
+        .map_err(|e| format!("an ISA density: {e}"))
+}
+
+/// T1485: the smallest and largest of `reynolds` (each strip's) over the
+/// strips one of whose two sections has a polar in `span` (`weights`
+/// name them); `None` when none has one.
+pub fn covered_re_range(
+    span: &SpanPolars,
+    weights: &[StripWeight],
+    reynolds: &[f64],
+) -> Option<(f64, f64)> {
+    weights
+        .iter()
+        .zip(reynolds)
+        .filter(|(w, _)| {
+            let secs = &span.sections[w.surface];
+            secs[w.section].is_some() || secs[w.section + 1].is_some()
+        })
+        .map(|(_, &re)| re)
+        .fold(None, |r: Option<(f64, f64)>, x| {
+            Some(r.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))))
+        })
+}
+
+/// Whose tables a strip reads (T1574): its surface's name in the `.avl`
+/// file and the sections (from 1) beside it that have one, the ones to
+/// extend when its lookup clamps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StripTables {
+    /// The strip, from 1.
+    pub strip: usize,
+    /// Its surface's name.
+    pub surface: String,
+    /// The one or two sections with a table, from 1.
+    pub sections: Vec<usize>,
+}
+
+impl StripTables {
+    /// Strip `strip`'s (from 1), `None` when there is no such strip.
+    pub fn of(
+        file: &AvlFile,
+        span: &SpanPolars,
+        weights: &[StripWeight],
+        strip: usize,
+    ) -> Option<Self> {
+        let w = weights.get(strip.checked_sub(1)?)?;
+        let sections = [w.section, w.section + 1]
+            .into_iter()
+            .filter(|&i| span.sections[w.surface][i].is_some())
+            .map(|i| i + 1)
+            .collect();
+        Some(Self {
+            strip,
+            surface: file.surfaces[w.surface].name.clone(),
+            sections,
+        })
+    }
+
+    /// The first strip at each end of [`covered_re_range`]; `None` when no
+    /// strip has a polar (T2656).
+    pub fn at_range_ends(
+        file: &AvlFile,
+        span: &SpanPolars,
+        weights: &[StripWeight],
+        reynolds: &[f64],
+    ) -> Option<[Self; 2]> {
+        let (lo, hi) = covered_re_range(span, weights, reynolds)?;
+        let end = |re: f64| {
+            (1..=weights.len())
+                .filter(|&j| reynolds[j - 1] == re)
+                .filter_map(|j| Self::of(file, span, weights, j))
+                .find(|t| !t.sections.is_empty())
+        };
+        Some([end(lo)?, end(hi)?])
+    }
+
+    /// `re_range_at` (T1574, T2659): `low` and `high`, each its `strip`,
+    /// `surface` and `sections`, or null without them.
+    pub fn ends_json(ends: Option<[Self; 2]>) -> Value {
+        let end = |t: Self| json!({"strip": t.strip, "surface": t.surface, "sections": t.sections});
+        ends.map_or(Value::Null, |[l, h]| json!({"low": end(l), "high": end(h)}))
+    }
+
+    /// The end of a `re_range` note naming both ends:
+    /// ` (lowest: ...; highest: ...)`, or nothing without them.
+    pub fn ends_text(ends: Option<[Self; 2]>) -> String {
+        ends.map(|[l, h]| format!(" (lowest: {l}; highest: {h})"))
+            .unwrap_or_default()
+    }
+}
+
+impl std::fmt::Display for StripTables {
+    /// `strip 30, V-stab section 2`, or `sections 1 and 2`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "strip {}, {} section", self.strip, self.surface)?;
+        match self.sections[..] {
+            [a, b] => write!(f, "s {a} and {b}"),
+            [a] => write!(f, " {a}"),
+            _ => write!(f, "s without a table"),
+        }
+    }
+}
+
+/// Why [`exec_with_side_polars`] gives no trim.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PolarTrimError {
+    /// The strips' spacing (a lattice built from the same file stops on it
+    /// first).
+    Spacing(String),
+    /// EXEC's own stop.
+    Trim(TrimError),
+}
+
+/// EXEC with a side file's section polars (T1101; T2630 moved it from the
+/// binary): `volar_aero::exec::exec_with_polars` of the constraints `run`
+/// from `start`, with the drag and moment of the polars at each strip's
+/// Reynolds number and `start`'s Mach number.
+///
+/// # Errors
+/// [`PolarTrimError`].
+///
+/// # Panics
+/// When `prep` is for another Mach number or reference point.
+#[allow(clippy::too_many_arguments)]
+pub fn exec_with_side_polars(
+    prep: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    run: &RunConstraints,
+    start: &OperatingPoint,
+    deldes: &[f64],
+    niter: usize,
+    (span, reynolds): (&SpanPolars, &[f64]),
+) -> Result<Trimmed, PolarTrimError> {
+    let weights = strip_weights(file)
+        .map_err(|e| PolarTrimError::Spacing(format!("spanwise spacing: {e:?}")))?;
+    let drag = polar_drag(span, &weights, reynolds, start.mach);
+    let moment = polar_moment(span, &weights, reynolds, start.mach);
+    exec_with_polars(
+        prep,
+        file,
+        mesh,
+        &run.icon,
+        &run.conval,
+        start,
+        deldes,
+        niter,
+        AxisOptions::default(),
+        TrimOptions::default(),
+        &drag,
+        &moment,
+    )
+    .map_err(PolarTrimError::Trim)
+}
+
+/// `volar loads --polars` (T1112): `Prepared::loads` with each strip's
+/// viscous load from the section polars' drag instead of its `CDCL`
+/// (`volar_aero::sfforc::strip_viscous_with` with `polar_drag`, every
+/// strip asked, as `solve_with_span_polars` adds the drag), in the same
+/// order: the element loads, the strips' viscous loads (as
+/// `volar_aero::loads::viscous_loads` places them), the body loads. The
+/// section moments are couples, not forces: with `couples` (T1118) each
+/// strip with a section moment adds a `couple` load at the end. T2641
+/// moved it from the binary.
+///
+/// # Errors
+/// The strips' spacing, or a state the solve refuses.
+#[allow(clippy::too_many_arguments)]
+pub fn polar_loads(
+    prep: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    point: &OperatingPoint,
+    deldes: &[f64],
+    span: &SpanPolars,
+    reynolds: &[f64],
+    couples: bool,
+) -> Result<Vec<volar_aero::loads::Load>, PolarSolveError> {
+    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
+    let drag = polar_drag(span, &weights, reynolds, point.mach);
+    // T1300: the library's loops (T1118's couples after every other load).
+    if couples {
+        let moment = polar_moment(span, &weights, reynolds, point.mach);
+        prep.loads_with_polar_moments(mesh, point, deldes, &drag, &moment)
+    } else {
+        prep.loads_with_polars(mesh, point, deldes, &drag)
+    }
+    .map_err(PolarSolveError::Solve)
+}
+
+/// `--polars --json` (T1171, T1172): one object per clamped strip (from
+/// 1) with what was outside its table.
+pub fn clamped_json(clamps: &StripClamps) -> Value {
+    clamps
+        .iter()
+        .map(|&(j, c)| {
+            json!({
+                "strip": j + 1,
+                "cl": c.cl,
+                "reynolds": c.reynolds,
+                "mach": c.mach,
+            })
+        })
+        .collect()
+}
+
+/// The polar session of run case `k` (from 1) of `case`: with the side
+/// file `explicit` (`--polars FILE`), or NAME.polars beside the .avl file.
+///
+/// # Errors
+/// The message: the side file, no run file or none beside the .avl file,
+/// the run case or its density.
+pub fn session(
+    case: &Case,
+    mesh: &Mesh,
+    k: usize,
+    run_name: &str,
+    explicit: Option<&Polars>,
+) -> Result<PolarSession, String> {
+    let path = case.avl_path.display();
+    let Some(p) = explicit else {
+        return match PolarSession::for_case(case, mesh, k - 1) {
+            Ok(Some(s)) => Ok(s),
+            Ok(None) => Err(no_side_file(&case.avl_path)),
+            Err(e) => Err(format!("run case {k} of {path}: {e}")),
+        };
+    };
+    // The given side file with the run case's strip conditions, as
+    // `PolarSession::for_case` builds them for NAME.polars.
+    let RunFile::Read { tables, .. } = &case.run else {
+        return Err(format!("{run_name} holds no run cases"));
+    };
+    let conditions =
+        volar_aero::polar::strip_conditions_in_units(mesh, &tables.parval[k - 1], p.scales)
+            .map_err(|e| format!("run case {k} of {run_name}: {e}"))?;
+    let session = PolarSession::new(p.span.clone(), &case.avl, mesh, conditions)
+        .map_err(|e| format!("run case {k} of {path}: {e}"))?;
+    // T1457: the given file's `swept` line, as for NAME.polars.
+    Ok(if p.swept {
+        session.swept(mesh)
+    } else {
+        session
+    })
+}
+
+/// What `volar polars` says of a configuration without a side file.
+pub fn no_side_file(avl: &Path) -> String {
+    format!(
+        "{} has no side file {} beside it",
+        avl.display(),
+        companion_path(avl, "polars").display()
+    )
+}
+
+/// Run case `k`'s (from 1) state: as given, or trimmed from a fresh
+/// session (without the polars), with how long the trim took.
+///
+/// # Errors
+/// The message of a case that is not there or can't be trimmed.
+pub fn base_state(
+    case: &Case,
+    mesh: &Mesh,
+    k: usize,
+    run_name: &str,
+    deldes: &[f64],
+) -> Result<(OperatingPoint, Option<Duration>), String> {
+    let (file, run) = (&case.avl, &case.run);
+    let axes = AxisOptions::default();
+    match operating_point(run, &file.header, mesh.n_controls, k - 1, axes) {
+        Ok(p) => Ok((p, None)),
+        Err(DirectError::Trimmed { .. }) => {
+            let c = case_constraints(run, &file.header, mesh.n_controls, k - 1)
+                .map_err(|e| format!("{run_name}: {e}"))?;
+            let start = Instant::now();
+            let trimmed = Session::new().exec(file, mesh, &c, deldes, TRIM_ITERATIONS, axes);
+            let took = start.elapsed();
+            let trimmed = trimmed
+                .map_err(|e| format!("run case {k} of {run_name}: {}", e.to_string().trim_end()))?;
+            Ok((trimmed.point, Some(took)))
+        }
+        Err(e) => Err(format!("{run_name}: {e}")),
+    }
+}
+
+/// What a clamp note names, and whether a strip's lookup clamped it.
+type ClampKind = (&'static str, fn(&volar_aero::polar::Clamped) -> bool);
+
+/// `--polars` (T1100): the strips (numbered from 1, runs as `a-b`) whose
+/// polar lookups went past a table's edge, by what was outside: the lift
+/// coefficient, the Reynolds number, the Mach number.
+pub fn clamp_note(clamps: &StripClamps) -> String {
+    let kinds: [ClampKind; 3] = [
+        ("lift coefficient", |c| c.cl),
+        ("Reynolds number", |c| c.reynolds),
+        ("Mach number", |c| c.mach),
+    ];
+    let mut parts = Vec::new();
+    for (name, on) in kinds {
+        let strips: Vec<usize> = clamps
+            .iter()
+            .filter(|(_, c)| on(c))
+            .map(|(j, _)| j + 1)
+            .collect();
+        if strips.is_empty() {
+            continue;
+        }
+        parts.push(format!("{name} on {}", strip_runs(&strips)));
+    }
+    format!(
+        "section polars read past their tables' edges ({})",
+        parts.join("; ")
+    )
+}
+
+/// `strip 3` or `strips 1-4, 9`: strip numbers (from 1, increasing) with
+/// their runs joined as `a-b`.
+pub fn strip_runs(strips: &[usize]) -> String {
+    let mut runs: Vec<String> = Vec::new();
+    let mut k = 0;
+    while k < strips.len() {
+        let mut e = k;
+        while e + 1 < strips.len() && strips[e + 1] == strips[e] + 1 {
+            e += 1;
+        }
+        runs.push(if e == k {
+            strips[k].to_string()
+        } else {
+            format!("{}-{}", strips[k], strips[e])
+        });
+        k = e + 1;
+    }
+    let s = if strips.len() == 1 { "" } else { "s" };
+    format!("strip{s} {}", runs.join(", "))
+}
+
+/// Each point's strips whose lookups went past a table's edge (T1169), as
+/// `volar solve --polars` notes them: the same solves as the sweep's, a
+/// swept session's lookups through the polars swept the same way
+/// (T1457, `SpanPolars::swept`), bit for bit. A state that fails has none.
+pub fn clamps(
+    session: &PolarSession,
+    prep: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    points: &[OperatingPoint],
+    deldes: &[f64],
+) -> Vec<StripClamps> {
+    let polars = match &session.sweep_cos {
+        Some(_) => session.polars.clone().swept(mesh),
+        None => session.polars.clone(),
+    };
+    volar_aero::polar::solve_batch_with_polars_clamps(
+        prep,
+        file,
+        mesh,
+        points,
+        deldes,
+        Some(&polars),
+        &session.conditions.reynolds,
+    )
+    .into_iter()
+    .map(|r| r.map(|(_, c)| c).unwrap_or_default())
+    .collect()
+}
+
+/// `volar polars`' warning lines (after `volar polars: warning: `) for the
+/// `clamps` of run case `k` at each of the `alphas` (degrees).
+pub fn clamp_warnings(
+    path: &Path,
+    k: usize,
+    alphas: &[f64],
+    clamps: &[StripClamps],
+) -> Vec<String> {
+    alphas
+        .iter()
+        .zip(clamps)
+        .filter(|(_, c)| !c.is_empty())
+        .map(|(a, c)| {
+            format!(
+                "run case {k} of {} at alpha {a}: {}",
+                path.display(),
+                clamp_note(c)
+            )
+        })
+        .collect()
+}
+
+/// Why [`file_case_csv`] gives no table: the message `volar polars`
+/// prints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// A file that is missing or can't be read.
+    File(String),
+    /// Anything else: a file's contents, the run case, a trim, a state.
+    Case(String),
+}
+
+/// `volar polars FILE --alpha ... --case K [--polars SIDE]`'s CSV
+/// (`volar_aero::polar::STRIP_POLARS_HEADER`'s columns) for the
+/// configuration at `path`, its run case `k` (from 1) and the `alphas`
+/// (degrees), and the warnings it prints for strips read past a table's
+/// edge ([`clamp_warnings`]).
+///
+/// # Errors
+/// [`Refused`], with the message `volar polars` prints.
+///
+/// # Example
+/// ```
+/// use volar_cli::strip_polars::{Refused, file_case_csv};
+/// let root = volar_testdata::workspace_root();
+/// let plane = root.join("reference/avl-3.52/runs/plane.avl");
+/// let e = file_case_csv(&plane, &[0.0], 1, None).unwrap_err();
+/// assert!(matches!(e, Refused::File(m) if m.contains(" has no side file ")));
+/// ```
+pub fn file_case_csv(
+    path: &Path,
+    alphas: &[f64],
+    k: usize,
+    side: Option<&Path>,
+) -> Result<(String, Vec<String>), Refused> {
+    if side.is_none() && !companion_path(path, "polars").is_file() {
+        return Err(Refused::File(no_side_file(path)));
+    }
+    let cant_read = |p: &Path| {
+        std::fs::File::open(p)
+            .err()
+            .map(|e| Refused::File(format!("can't read {}: {e}", p.display())))
+    };
+    if let Some(e) = [Some(path), side].into_iter().flatten().find_map(cant_read) {
+        return Err(e);
+    }
+    let loaded = crate::modes_json::load_quiet(path).map_err(Refused::Case)?;
+    let RunFile::Read { tables, .. } = &loaded.run else {
+        return Err(Refused::Case(format!(
+            "{} holds no run cases",
+            loaded.run_name
+        )));
+    };
+    if k == 0 {
+        return Err(Refused::Case(
+            "\"0\" is not a run case number: must be a whole number from 1 up".to_string(),
+        ));
+    }
+    let one = crate::cli::CaseArg::One(k);
+    crate::modes_json::wanted_cases(one, tables.nrun, &loaded.run_name).map_err(Refused::Case)?;
+    let mass_path = crate::mass_file::path_for(path);
+    let case = Case {
+        avl_path: path.to_path_buf(),
+        avl: loaded.file,
+        mass: volar_io::mass::read_mass_file(&mass_path).ok(),
+        mass_path,
+        run_path: companion_path(path, "run"),
+        run: loaded.run,
+    };
+    let (mesh, run_name) = (&loaded.mesh, &loaded.run_name);
+    let explicit = side
+        .map(|s| read_polars(s, &case.avl, path))
+        .transpose()
+        .map_err(Refused::Case)?;
+    let session = session(&case, mesh, k, run_name, explicit.as_ref()).map_err(Refused::Case)?;
+    let deldes = vec![0.0; mesh.n_designs];
+    let (base, _) = base_state(&case, mesh, k, run_name, &deldes).map_err(Refused::Case)?;
+    let points: Vec<OperatingPoint> = alphas
+        .iter()
+        .map(|a| OperatingPoint {
+            alpha: a.to_radians(),
+            ..base.clone()
+        })
+        .collect();
+    let prep = Prepared::new(&case.avl, mesh, base.mach, base.xyz_ref, base.xyz_ref)
+        .map_err(|e| Refused::Case(format!("can't solve run case {k}: {e}")))?;
+    let csv = session
+        .strip_polars_csv_for_with(&prep, &case.avl, mesh, &points, &deldes)
+        .map_err(|e| Refused::Case(format!("run case {k} of {}: {e}", path.display())))?;
+    let clamps = clamps(&session, &prep, &case.avl, mesh, &points, &deldes);
+    Ok((csv, clamp_warnings(path, k, alphas, &clamps)))
+}

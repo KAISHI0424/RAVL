@@ -19,7 +19,10 @@ fn plane() -> PathBuf {
 /// A fresh folder holding `sweep` as sweep.toml (the model named by its
 /// absolute path).
 fn folder(name: &str, sweep: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-sweep-trimmed-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-sweep-trimmed-{name}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("sweep.toml"), sweep).unwrap();
@@ -195,17 +198,202 @@ fn a_parameter_makes_its_variable_direct() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// T2602: sensitivity columns of a trimmed sweep are, bit for bit,
+/// `trimmed_sensitivities` of each row's edited file and constraints, the
+/// trimmed variables' own ones last; without the key the table is the same
+/// with those columns gone. A point that can't trim leaves them empty.
 #[test]
-fn sensitivities_of_a_trimmed_sweep_are_refused() {
-    let sweep = head("[[parameter]]\npath = \"beta\"\nvalues = [0]\n", "\"CL\"")
-        .replace("columns = [", "sensitivities = [\"Sref\"]\ncolumns = [");
-    let d = folder("sens", &sweep);
-    let e = run_sweep_file(&d.join("sweep.toml"), AxisOptions::default(), None).unwrap_err();
-    assert!(
-        e.to_string().ends_with(
-            "sensitivity path `Sref` needs a directly set base run case; a trimmed sweep has none yet"
-        ),
-        "{e}"
+fn sensitivities_of_a_trimmed_sweep() {
+    use volar_aero::geomsens::{trimmed_columns, trimmed_sensitivities};
+    let plain = head(
+        "[[parameter]]\npath = \"CL\"\nvalues = [0.4, 50]\n\n\
+         [[parameter]]\npath = \"Bref\"\nvalues = [15, 14]\n\n\
+         [[parameter]]\npath = \"rudder\"\nvalues = [3]\n",
+        "\"CL\", \"CDff\", \"Cma\", \"Cl_stab\", \"Cn\"",
     );
+    let sweep = plain.replace(
+        "columns = [",
+        "sensitivities = [\"WING.section2.chord\", \"STAB.angle\"]\ncolumns = [",
+    );
+    let run = |tag: &str, text: &str| {
+        let d = folder(tag, text);
+        let csv = run_sweep_file(&d.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+        csv
+    };
+    let csv = run("sens", &sweep);
+    let header = csv.lines().next().unwrap();
+    let of = |columns: &str, path: &str| -> String {
+        let all = columns.split(',').map(|c| format!("d({c})/d({path})"));
+        all.collect::<Vec<_>>().join(",")
+    };
+    let (outputs, trims) = (
+        "CL,CDff,Cma,Cl_stab,Cn",
+        "trim(alpha),trim(aileron),trim(elevator)",
+    );
+    let (w, s) = ("WING.section2.chord", "STAB.angle");
+    assert_eq!(
+        header,
+        format!(
+            "target(CL),Bref,rudder,{outputs},{},{},iterations,{trims},{},{},error",
+            of(outputs, w),
+            of(outputs, s),
+            of(trims, w),
+            of(trims, s)
+        )
+    );
+    let table = read_sweep_file_csv(&csv).unwrap();
+    assert_eq!(table.parameters, ["target(CL)", "Bref", "rudder"]);
+    assert_eq!(table.rows.len(), 4);
+    let (case, c0) = base();
+    let dir = plane().parent().unwrap().to_path_buf();
+    let mut moved = 0.0f64;
+    for (n, row) in table.rows.iter().enumerate() {
+        if n >= 2 {
+            let e = row.result.as_ref().unwrap_err();
+            assert!(e.contains("Alpha too large"), "{e}");
+            let line = csv.lines().nth(n + 1).unwrap();
+            let blank = ",".repeat(table.outputs.len() + 1);
+            assert!(line.contains(&blank), "{line}");
+            continue;
+        }
+        let v = row.result.as_ref().unwrap();
+        let mut c = c0.clone();
+        c.conval[5] = row.values[0]; // CL
+        c.icon[5 + 2] = 10 + 3; // rudder -> rudder
+        c.conval[10 + 2] = row.values[2];
+        let mut file = case.avl.clone();
+        volar_io::avl::set_model_value(&mut file, "Bref", row.values[1]).unwrap();
+        let names = trimmed_columns(&c, &file.control_names());
+        let want = trimmed_sensitivities(
+            &file,
+            &dir,
+            false,
+            &c,
+            &[],
+            &[(w.to_string(), None), (s.to_string(), None)],
+            None,
+            AxisOptions::default(),
+        )
+        .unwrap();
+        let mut checked = 0;
+        for (column, x) in table.outputs.iter().zip(v) {
+            for (path, sens) in [w, s].iter().zip(&want) {
+                let Some(name) = column
+                    .strip_prefix("d(")
+                    .and_then(|c| c.strip_suffix(&format!(")/d({path})")))
+                else {
+                    continue;
+                };
+                let k = names.iter().position(|m| m == name).unwrap();
+                let y = sens.derivatives.as_ref().unwrap()[k];
+                assert_eq!(x.to_bits(), y.to_bits(), "row {n} {column}: {x} {y}");
+                checked += 1;
+                if name == "Cl_stab" || name == "CL" {
+                    // Aileron and alpha hold these.
+                    assert!(y.abs() < 1e-6, "{column}: {y}");
+                } else {
+                    moved = moved.max(y.abs());
+                }
+            }
+        }
+        assert_eq!(checked, 16);
+    }
+    assert!(moved > 1e-2, "{moved}");
+    // Without the key: the same table less the d(...) columns.
+    let keep: Vec<usize> = header
+        .split(',')
+        .enumerate()
+        .filter(|(_, c)| !c.starts_with("d("))
+        .map(|(k, _)| k)
+        .collect();
+    let dropped: String = csv
+        .lines()
+        .map(|l| {
+            let f: Vec<&str> = l.splitn(header.split(',').count(), ',').collect();
+            keep.iter().map(|&k| f[k]).collect::<Vec<_>>().join(",") + "\n"
+        })
+        .collect();
+    assert_eq!(run("nosens", &plain), dropped);
+}
+
+/// A sensitivity path the model has no value for is refused on its line,
+/// as in a sweep that trims nothing.
+#[test]
+fn an_unknown_sensitivity_path_is_refused() {
+    let sweep = head("[[parameter]]\npath = \"beta\"\nvalues = [0]\n", "\"CL\"").replace(
+        "columns = [",
+        "sensitivities = [\"WING.chord\"]\ncolumns = [",
+    );
+    let line = 1 + sweep.lines().position(|l| l.starts_with("sens")).unwrap();
+    let d = folder("badsens", &sweep);
+    let e = run_sweep_file(&d.join("sweep.toml"), AxisOptions::default(), None).unwrap_err();
     let _ = std::fs::remove_dir_all(&d);
+    let start = format!("line {line}: `WING.chord`: `chord` is not a SURFACE key (");
+    assert!(e.to_string().starts_with(&start), "{e}");
+}
+
+/// T1559: a trimmed sweep takes its sensitivities with the file's steps
+/// and tolerance too, and says how good they are.
+#[test]
+fn chosen_steps_in_a_trimmed_sweep() {
+    use volar_aero::geomsens::{trimmed_columns, trimmed_sensitivities};
+    let sweep = head("[[parameter]]\npath = \"CL\"\nvalues = [0.4]\n", "\"CDff\"").replace(
+        "columns = [",
+        "sensitivities = [\"WING.section2.chord\", \"STAB.angle\"]\n\
+         sensitivity_steps = [0.01, 0.5]\nsensitivity_tol = 1e-5\ncolumns = [",
+    );
+    let d = folder("steps", &sweep);
+    let csv = run_sweep_file(&d.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+    let _ = std::fs::remove_dir_all(&d);
+    let table = read_sweep_file_csv(&csv).unwrap();
+    let (w, s) = ("WING.section2.chord", "STAB.angle");
+    assert_eq!(
+        table.outputs[..5],
+        [
+            "CDff".to_string(),
+            format!("d(CDff)/d({w})"),
+            format!("error({w})"),
+            format!("d(CDff)/d({s})"),
+            format!("error({s})"),
+        ]
+    );
+    let row = table.rows[0].result.as_ref().unwrap();
+    let (case, mut c) = base();
+    c.conval[5] = 0.4;
+    let dir = plane().parent().unwrap().to_path_buf();
+    let names = trimmed_columns(&c, &case.avl.control_names());
+    let want = trimmed_sensitivities(
+        &case.avl,
+        &dir,
+        false,
+        &c,
+        &[],
+        &[(w.to_string(), Some(0.01)), (s.to_string(), Some(0.5))],
+        Some(1e-5),
+        AxisOptions::default(),
+    )
+    .unwrap();
+    let mut checked = 0;
+    for (column, x) in table.outputs.iter().zip(row) {
+        for sens in &want {
+            let y = if *column == format!("error({})", sens.path) {
+                assert!(sens.relative_error <= 1e-5 && sens.relative_error > 0.0);
+                sens.relative_error
+            } else if let Some(name) = column
+                .strip_prefix("d(")
+                .and_then(|c| c.strip_suffix(&format!(")/d({})", sens.path)))
+            {
+                let k = names.iter().position(|m| m == name).unwrap();
+                sens.derivatives.as_ref().unwrap()[k]
+            } else {
+                continue;
+            };
+            assert_eq!(x.to_bits(), y.to_bits(), "{column}: {x} {y}");
+            checked += 1;
+        }
+    }
+    // Two paths: CDff, the error and four trims.
+    let trims = names.iter().filter(|n| n.starts_with("trim(")).count();
+    assert_eq!(checked, 2 * (2 + trims));
 }

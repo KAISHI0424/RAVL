@@ -57,7 +57,8 @@ fn replay_keys(name: &str, keys: &str) -> (String, Vec<(String, bool)>, PathBuf)
     let units = UnitNames::from_mass(case.mass.as_ref().unwrap());
     let title = case.avl.header.title.clone();
     let mut solver = OperSolver::new(case, mesh);
-    let dir = std::env::temp_dir().join(format!("volar-mode-s-{}-{tag}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-mode-s-{}-{tag}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut files = Recording {

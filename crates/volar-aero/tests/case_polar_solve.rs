@@ -43,7 +43,7 @@ fn run_file(cases: &[(f64, &str, f64)]) -> String {
 fn folder(test: &str, run: Option<String>, side: bool) -> Case {
     let d = std::env::temp_dir().join(format!(
         "volar-case-polar-solve-{}-{test}",
-        std::process::id()
+        volar_testdata::test_id()
     ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();

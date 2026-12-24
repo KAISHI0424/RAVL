@@ -43,7 +43,7 @@ fn the_elliptic_wing_is_inside_its_bands() {
 
 #[test]
 fn refusals_name_the_file() {
-    let dir = std::env::temp_dir().join(format!("volar-validation-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-validation-{}", volar_testdata::test_id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("a.toml"), "x = 1\n").unwrap();
     assert_eq!(

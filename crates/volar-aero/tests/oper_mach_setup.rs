@@ -20,7 +20,7 @@ fn plane_mach_changes() {
     let data = workspace_root().join("tests/data/opermach");
     let keys = std::fs::read_to_string(data.join("plane-machs.keys")).unwrap();
     let log = std::fs::read(data.join("plane-machs.log")).unwrap();
-    let dir = std::env::temp_dir().join(format!("volar-oper-mach-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-oper-mach-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(data.join("machs.run"), dir.join("machs.run")).unwrap();

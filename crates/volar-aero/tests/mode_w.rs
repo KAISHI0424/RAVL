@@ -52,7 +52,8 @@ impl EigFiles for Recording {
 
 /// A fresh empty folder for one test.
 fn folder(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar-mode-w-{}-{tag}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("volar-mode-w-{}-{tag}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

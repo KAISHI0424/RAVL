@@ -17,7 +17,7 @@ use volar_testdata::{runs_dir, workspace_root};
 /// A folder of its own with test.avl, its polars and their tables, and
 /// the run file at Mach `mach` (its text "0.00000" or "0.50000").
 fn folder(name: &str, mach: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar-ktd-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("volar-ktd-{name}-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["test.avl", "sd7037.dat"] {

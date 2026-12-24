@@ -130,6 +130,8 @@ the Sweeps view's tooltip shows; empty otherwise), and `S` is:
 | `model`, `mass`, `run`, `csv` | string (`mass`, `run`, `csv` or `null`) | The file names as written |
 | `case`, `max_points` | number or `null` | `[sweep]` `case` and `max_points` |
 | `hq` | object or `null` | T1913: `[output]` `hq_category` and `hq_class` as `{"category", "class"}` (the `sp_level` column's MIL-F-8785C category and class) |
+| `sensitivity_steps` | array of numbers | T1559: `[output]` `sensitivity_steps`; empty when the file doesn't have it |
+| `sensitivity_tol` | number or `null` | T1559: `[output]` `sensitivity_tol` |
 | `mode_system` | object or `null` | T1603: `[output]` `approximate`, `rate_terms` and `lag` as `{"approximate", "rate_terms", "lag"}`, each `null` when the file doesn't have it; `null` with none of them |
 | `fast` | boolean or `null` | `[sweep]` `fast` |
 | `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
@@ -234,7 +236,7 @@ again (T1961).
 
 | `C.op` | Other keys | Change |
 |---|---|---|
-| `set` | `table` (`sweep` or `output`), `key`, `value` | Sets the key (string, number, boolean or array); `value: null` removes it. A missing table is added at the end |
+| `set` | `table` (`sweep` or `output`), `key`, `value` | Sets the key (string, number, boolean or array); `value: null` removes it. A missing table is added at the end. A new `sensitivities` list (T2608) keeps each path's step in `sensitivity_steps` (0.0001 for an added path), and `null` also removes `sensitivity_steps` and `sensitivity_tol` |
 | `addParameter` | `path`, `values` | A new `[[parameter]]` right after the last one |
 | `removeParameter` | `index` | Removes it with its comments |
 | `moveParameter` | `from`, `to` | Reorders the parameters; each keeps its text |

@@ -86,7 +86,10 @@ fn bits(p: &SpanPolars) -> Vec<u64> {
 
 fn round_trip(counts: &[usize], polars: &SpanPolars, tag: &str) {
     let file = avl(counts);
-    let dir = std::env::temp_dir().join(format!("volar-side-props-{}-{tag}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-side-props-{}-{tag}",
+        volar_testdata::test_id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let names: Vec<String> = (0..polars.tables.len())
         .map(|t| format!("t{t}.csv"))

@@ -187,9 +187,10 @@ export function refusedNote(id, message) {
   // T1960: and a parameter's path, values kind or values; T1963: and the
   // output columns and sensitivities; T1964: and the sampling fields;
   // T1965: and the run case; T1966: and the CSV file; T1967: and the
-  // Levels for field; T1968: and the model, mass and run files.
+  // Levels for field; T1968: and the model, mass and run files; T2608:
+  // and the sensitivities' steps and tolerance.
   const fields =
-    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
+    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|sensitivity_(steps|tol)|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
   if (typeof id !== "string" || !fields.test(id)) {
     return null;
   }
@@ -268,8 +269,7 @@ export function namesFor(answer, id) {
   if (id === "output.sensitivities" || /^derived\.\d+\.path$/.test(id)) {
     // Model paths: header values and dotted paths (not run-case, control
     // or design names).
-    const header = ["Mach", "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Zsym", "CDp"];
-    return pathOptions(answer).filter((p) => p.includes(".") || header.includes(p));
+    return pathOptions(answer).filter((p) => p.includes(".") || HEADER_PATHS.includes(p));
   }
   return [];
 }
@@ -523,6 +523,11 @@ export const FIELD_HINTS = {
   path: "a model path set at each point from the expression (its CSV column comes after the parameters')",
   expr: "numbers, the sweep's parameter paths, + - * /, unary minus and parentheses",
   sensitivities: "model paths: adds a d(COLUMN)/d(PATH) column per path and output column",
+  // T2608: how the sensitivities choose their steps.
+  sensitivity_steps: "one step per path, in the paths' order and units; empty: 0.0001 times the value, at least 0.0001",
+  sensitivity_tol:
+    "halve the steps until every error bound is within this fraction of its output, such as 1e-5; " +
+    "adds an error(PATH) column per path; empty: one step, no bounds",
   // T1983: with the levels the column holds.
   hq_category:
     "MIL-F-8785C category and class for the sp_level column, such as A,IIL; " +
@@ -659,6 +664,17 @@ export function fieldsOf(answer) {
       hint: FIELD_HINTS.sensitivities,
       ...unknownNames(answer, "output.sensitivities", s.sensitivities.map((c) => c.name)),
     });
+  // T2608: with paths, their steps and tolerance.
+  if (s.sensitivities.length > 0) {
+    add("output.sensitivity_steps", "Sensitivity steps", "text", listText(s.sensitivity_steps ?? []), 0, {
+      caption: "Steps",
+      hint: FIELD_HINTS.sensitivity_steps,
+    });
+    add("output.sensitivity_tol", "Sensitivity tolerance", "text", numberText(s.sensitivity_tol ?? null), 0, {
+      caption: "Tolerance",
+      hint: FIELD_HINTS.sensitivity_tol,
+    });
+  }
   // T1913: the sp_level column's category and class; a note while the column has none.
   const hq = s.hq === null || s.hq === undefined ? "" : `${s.hq.category},${s.hq.class}`;
   add("output.hq", "Levels for", "text", hq, 0, {
@@ -710,9 +726,40 @@ export function parseList(text, label) {
   return { value: values };
 }
 
-/** Names separated by commas or spaces. */
-export function parseNames(text) {
-  return text.split(/[\s,]+/).filter((p) => p !== "");
+/** The header values a model path may be (volar-io's `HEADER_KEYS`). */
+const HEADER_PATHS = ["Mach", "Sref", "Cref", "Bref", "Xref", "Yref", "Zref", "Zsym", "CDp"];
+
+/**
+ * Names separated by commas, or by spaces. T2611: a surface's name may hold
+ * a space ("Outer Wing.section5.chord"), so the words between two commas
+ * are split only into names of `known` (the model's paths), or, when that
+ * fails, when each word looks like a path by itself (a header value or a
+ * word with a dot); otherwise they stay one name. Without `known` (the
+ * columns, which hold no spaces) every space splits.
+ */
+export function parseNames(text, known) {
+  const parts = text.split(/,/).map((p) => p.trim().split(/\s+/).filter((w) => w !== ""));
+  if (known === undefined) {
+    return parts.flat();
+  }
+  const isKnown = new Set([...known, ...HEADER_PATHS]);
+  return parts.flatMap((words) => {
+    if (words.length === 0) {
+      return [];
+    }
+    // best[k]: the first k words as known names, the longest ones first.
+    const best = [[]];
+    for (let end = 1; end <= words.length; end++) {
+      for (let start = 0; start < end && best[end] === undefined; start++) {
+        const name = words.slice(start, end).join(" ");
+        if (best[start] !== undefined && isKnown.has(name)) {
+          best[end] = [...best[start], name];
+        }
+      }
+    }
+    const paths = words.every((w) => w.includes(".") || HEADER_PATHS.includes(w));
+    return best[words.length] ?? (paths ? words : [words.join(" ")]);
+  });
 }
 
 /**
@@ -812,9 +859,23 @@ export function changeOf(answer, id, text) {
         ? { error: `Levels for: "${text}" is not CAT,CLASS such as A,IIL (A, B or C; I, IIL, IIC, III or IV)` }
         : { change: { op: "setLevels", levels: [m[1], m[2]] } };
     }
+    case "output.sensitivity_steps": {
+      if (t === "") {
+        return set("output", key, null);
+      }
+      const n = parseList(t, "Sensitivity steps");
+      return n.error !== undefined ? n : set("output", key, n.value);
+    }
+    case "output.sensitivity_tol": {
+      if (t === "") {
+        return set("output", key, null);
+      }
+      const n = parseNumber(t, "Sensitivity tolerance");
+      return n.error !== undefined ? n : set("output", key, n.value);
+    }
     case "output.columns":
     case "output.sensitivities": {
-      const names = parseNames(t);
+      const names = key === "columns" ? parseNames(t) : parseNames(t, namesFor(answer, id));
       return set("output", key, names.length === 0 ? null : names);
     }
     default:

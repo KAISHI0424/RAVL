@@ -32,7 +32,7 @@ fn text(b: &[u8]) -> String {
 
 /// b737.avl alone in a fresh folder (no a1.dat beside it).
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-quiet-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-quiet-{tag}-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     std::fs::copy(runs_dir().join("b737.avl"), d.join("b737.avl")).unwrap();
@@ -100,7 +100,7 @@ fn fmt_quiet_drops_the_warnings() {
 
 #[test]
 fn stl_quiet_drops_the_warnings() {
-    let d = std::env::temp_dir().join(format!("volar-quiet-stl-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-quiet-stl-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {

@@ -127,7 +127,7 @@ fn one_case() {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("volar-modes-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("volar-modes-{tag}-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for ext in ["avl", "mass"] {
@@ -174,7 +174,10 @@ fn zero_mass() {
 /// file is refused with the system's message, as `volar polars --run` does.
 #[test]
 fn run_option() {
-    let d = std::env::temp_dir().join(format!("volar-modes-run-option-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-modes-run-option-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {

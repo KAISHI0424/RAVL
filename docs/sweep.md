@@ -73,7 +73,9 @@ shown)`); with `--json` (T1769) one JSON object instead
 on standard output; with `--json` as one object
 (`docs/schema/sweep-summary.schema.json`, T1309). `--summary CSV --failed`
 (T1785) prints only the CSV's header line and its failed rows' lines, as
-in the file. `volar sweep FILE --rerun-failed CSV` (T1787) solves only
+in the file, and `--summary CSV --best CD` (T2601) the header and the row
+where CD is least (`--greatest`: greatest; `--per PARAMETER`: one row for
+each value of that parameter; `CL` also names the column `target(CL)`). `volar sweep FILE --rerun-failed CSV` (T1787) solves only
 the failed rows of a CSV that FILE wrote (its parameter columns and points
 must be FILE's) and writes the whole table with those lines replaced, the
 others as in the file, where a sweep writes its CSV (`--output`, the csv
@@ -117,8 +119,12 @@ rows 2 and 5 of a fresh sweep byte for byte.
 names, parameters `REQUIRED DOUBLE`, outputs `OPTIONAL DOUBLE` (null in a
 failed row) and `error` an optional UTF-8 string with the failed row's
 message; values equal the CSV's bit for bit, pages are plain and
-uncompressed. An existing file needs `--force`. Tests:
-`crates/volar-cli/tests/sweep_parquet.rs`.
+uncompressed. An existing file needs `--force`. `volar grid --parquet FILE`
+(T1580) writes a grid's table by the same rules, and `volar polars --parquet
+FILE` (T2614) the strips' polars. Tests:
+`crates/volar-cli/tests/sweep_parquet.rs`, and
+`python/volar-py/tests/test_parquet.py`, which reads the three commands'
+files with Apache Arrow's reader (pyarrow, T2618).
 
 ### Checks before the first solve
 
@@ -177,6 +183,8 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
 - A parameter's `path` is swept once; an output column is listed once.
 - `hq_category` and `hq_class` (T1905) come together, with the names
   `volar modes --levels` takes (upper case).
+- `sensitivity_steps` and `sensitivity_tol` (T1559) need `sensitivities`;
+  each step and the tolerance must be positive, with one step per path.
 - `approximate` and `rate_terms` (T1603) are `true` or `false`; `lag` is
   `"x"` or `"along"` and needs `rate_terms = true`, as `volar modes --lag`
   needs `--rate-terms`.
@@ -343,7 +351,8 @@ trims no variable to it, or when the sweep also sets that variable
 directly (`alpha` beside `CL`). A control or design variable of the model
 with such a name comes first.
 
-Sensitivities of a trimmed sweep are refused for now (T1557).
+Sensitivities of a trimmed sweep are those of the balanced airplane: see
+[Sensitivities](#sensitivities).
 
 On the sub sample (as the sampling examples above), run case 2 trims
 alpha to CL = 0.2 and the elevator to Cm = 0; a rudder sweep keeps both
@@ -618,6 +627,17 @@ scale, keeping the best step tried. On the analytic cases (`Sref` for
 every column, `Cref` for Cm, CL, CD and CY) the bound holds the true
 error for coarse and fine steps and tolerances (`geomsens.rs`).
 
+When the base case trims (alpha to a CL, the elevator to a zero pitching
+moment), a sensitivity at the fixed state leaves the airplane out of
+balance. `geomsens::trimmed_sensitivities` (T1557) trims each side again
+to the run case's constraints, as `volar trim` does, so the derivatives
+are those of the balanced airplane: the drag at the same CL, and (after
+the outputs, `trimmed_columns` names them) the trimmed alpha and
+deflections themselves. A tolerance adds the step control and bounds
+above. Tests: `geomsens.rs` (the balance holds, and the chain rule through
+alpha and the elevator) and `crates/volar-cli/tests/trimmed_sensitivities.rs`
+(the difference of two `volar trim --json` runs on edited files).
+
 The `[output]` key `sensitivities` (T804, plan B6c) lists model paths;
 the CSV then has, after the output columns, a column `d(COLUMN)/d(PATH)`
 for each path and each output column, path by path. Each cell is
@@ -628,6 +648,51 @@ that row's state; a failed row leaves them empty.
 `sweep_file_csv` refuses them; `run_sweep_file` and `volar sweep` take
 them (`crates/volar-aero/tests/sweep_sensitivity_columns.rs`,
 tests/data/sweepsens).
+
+When the base case trims, each side is trimmed again (T2602,
+`geomsens::trimmed_sensitivities`), so a column's derivative is that of
+the balanced airplane, and the trimmed variables get columns of their own,
+`d(trim(alpha))/d(PATH)`, after the last ones and before `error`
+(`crates/volar-aero/tests/sweep_trimmed.rs`).
+
+Two more keys choose the steps (T1559). `sensitivity_steps` lists one
+positive step per path, in the paths' order and units, instead of the
+default. `sensitivity_tol` turns on the step control above: every step is
+halved until each error bound is within that fraction of its output, and
+each path gets one more column, `error(PATH)`, after its `d(...)/d(PATH)`
+ones (`sweep::sensitivity_error_column`). It is the largest bound of the
+path as such a fraction, over all outputs and not only the printed ones,
+so a value above the tolerance says that the halvings ran out and the best
+step was kept. With both keys the steps are where the halving starts:
+
+```toml
+[output]
+columns = ["CL", "CD"]
+sensitivities = ["WING.section2.chord", "STAB.angle"]
+sensitivity_steps = [0.01, 0.5]
+sensitivity_tol = 1e-5
+```
+
+Without a sweep, `volar sweep FILE --sensitivities PATH,...` (T1558,
+`sweep::base_sensitivities`) prints them at the file's base run case as the
+run file has it: the sweep file's parameters, `[[derived]]` values and
+output columns are left out. Each path is a row with its value and step,
+then for every column its derivative and error bound, `d(CL)` and
+`bound(CL)`: `estimated_sensitivities` to the tolerance `--tol` (without
+it the file's `sensitivity_tol`, or 1e-6), or `trimmed_sensitivities` when
+the case trims. A path that the file lists with a step in
+`sensitivity_steps` starts from that step (T2607). A path whose
+sides can't be solved keeps its row, with the reason in `error`, and the
+command's exit code is 1
+(`crates/volar-cli/tests/sweep_sensitivities.rs`). `--sensitivities all`
+takes every model path of the `.avl` file (T2609), the reference values and
+the vortex spacings too, whose derivatives say nothing about the airplane's
+shape; `--sensitivities shape` (T2642) leaves those out, with the lift-curve
+factors `claf`, the control gains and their image signs. `--columns CL,CD` prints only those outputs. `--sort CD` puts the
+path first whose value, changed by the same fraction, changes CD most (the
+size of the derivative times the value; a path at zero, then one that
+failed, come last), and `--top 5` prints only the first five (T2613).
+`--json` prints the table as one JSON object (docs/cli-json.md).
 
 On the sub sample (as the sampling examples above), CL and Cn with their
 derivatives with respect to the reference area at two angles of attack:

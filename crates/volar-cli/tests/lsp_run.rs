@@ -744,7 +744,10 @@ fn vanilla_strip_table_fixture() {
 #[test]
 fn an_unsaved_run_editor_runs() {
     use volar_lsp::RUN_LANGUAGE;
-    let d = std::env::temp_dir().join(format!("volar-lsp-unsaved-run-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-lsp-unsaved-run-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {
@@ -855,7 +858,10 @@ fn an_unsaved_run_editor_runs() {
 #[test]
 fn an_unsaved_mass_editor_runs() {
     use volar_lsp::MASS_LANGUAGE;
-    let d = std::env::temp_dir().join(format!("volar-lsp-unsaved-mass-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "volar-lsp-unsaved-mass-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     for e in std::fs::read_dir(runs_dir()).unwrap() {

@@ -34,7 +34,10 @@ fn text(b: &[u8]) -> String {
 
 /// A scratch folder holding vanilla.avl and its airfoil, without a `.run`.
 fn vanilla_scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("volar-check-run-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "volar-check-run-{tag}-{}",
+        volar_testdata::test_id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for f in ["vanilla.avl", "sd7037.dat"] {

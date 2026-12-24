@@ -7,12 +7,12 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_aero::polar::PolarSession;
-use volar_aero::{AxisOptions, DirectError, Prepared, Session, TRIM_ITERATIONS};
+use volar_aero::Prepared;
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::CaseArg;
+use volar_cli::strip_polars::StripTables;
 use volar_geom::mesh::Mesh;
 
 use crate::modes::{load_with_run, wanted_cases};
@@ -60,12 +60,13 @@ pub const SWEEP_STAGE: &str = "sweep (the polar solves of every alpha, the strip
 /// `NAME_caseK.csv` (`.json` with `json`) for each case K, each path
 /// listed on stdout. Exit code 1 when the files can't be read, the case
 /// has no side file, a run case doesn't exist or can't be trimmed, a
-/// state doesn't solve, or a file can't be written.
+/// state doesn't solve, or a file can't be written. `parquet` (T2614, one
+/// run case only) gets the CSV as a Parquet file too.
 pub fn run(
     path: &Path,
     (case, run, given): (CaseArg, Option<&Path>, Option<&Path>),
     state: State<'_>,
-    (output, force): (Option<&Path>, bool),
+    (output, parquet, force): (Option<&Path>, Option<&Path>, bool),
     (json, quiet): (bool, bool),
 ) -> ExitCode {
     let State {
@@ -92,15 +93,16 @@ pub fn run(
                 .to_string(),
         );
     }
-    if let Some(out) = output
-        && !several
-        && !force
-        && std::fs::symlink_metadata(out).is_ok()
-    {
-        return fail(format!(
-            "{} exists; add --force to replace it",
-            out.display()
-        ));
+    if several && parquet.is_some() {
+        return fail("--parquet takes one run case (--case N)".to_string());
+    }
+    for out in [output.filter(|_| !several), parquet].into_iter().flatten() {
+        if !force && std::fs::symlink_metadata(out).is_ok() {
+            return fail(format!(
+                "{} exists; add --force to replace it",
+                out.display()
+            ));
+        }
     }
     // T1178: `--polars FILE`, or NAME.polars beside the .avl file.
     let side = given.map_or_else(|| companion_path(path, "polars"), Path::to_path_buf);
@@ -230,11 +232,17 @@ pub fn run(
         explicit: explicit.as_ref(),
     };
     if !several {
-        let text = match sweep.text(cases[0]) {
+        let (csv, json) = match sweep.run(cases[0]) {
             Ok(t) => t,
             Err(msg) => return fail(msg),
         };
-        return match write(output, force, &text) {
+        if let Some(p) = parquet
+            && let Err(e) = volar_cli::sweep_parquet::strip_polars_to_parquet(&csv)
+                .and_then(|bytes| std::fs::write(p, bytes).map_err(|e| e.to_string()))
+        {
+            return fail(format!("can't write {}: {e}", p.display()));
+        }
+        return match write(output, force, &json.unwrap_or(csv)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(msg) => fail(msg),
         };
@@ -249,8 +257,8 @@ pub fn run(
     let ext = if json { "json" } else { "csv" };
     for k in cases {
         let file = dir.join(format!("{stem}_case{k}.{ext}"));
-        let text = match sweep.text(k) {
-            Ok(t) => t,
+        let text = match sweep.run(k) {
+            Ok((csv, json)) => json.unwrap_or(csv),
             Err(msg) => return fail(msg),
         };
         if let Err(msg) = write(Some(&file), force, &text) {
@@ -322,68 +330,21 @@ struct Sweep<'a> {
 }
 
 impl Sweep<'_> {
-    /// Run case `k`'s (from 1) sweep as CSV or JSON, its clamp notes
-    /// printed on stderr (T1169), or the error message.
-    fn text(&self, k: usize) -> Result<String, String> {
+    /// Run case `k`'s (from 1) sweep as CSV and with `--json` as JSON, its
+    /// clamp notes printed on stderr (T1169), or the error message.
+    fn run(&self, k: usize) -> Result<(String, Option<String>), String> {
         let (path, file, mesh) = (self.path, &self.case.avl, self.mesh);
-        let mut session = match self.explicit {
-            None => match PolarSession::for_case(self.case, mesh, k - 1) {
-                Ok(Some(s)) => s,
-                Ok(None) => unreachable!("the side file is there"),
-                Err(e) => return Err(format!("run case {k} of {}: {e}", path.display())),
-            },
-            // The given side file with the run case's strip conditions,
-            // as `PolarSession::for_case` builds them for NAME.polars.
-            Some(p) => {
-                let RunFile::Read { tables, .. } = &self.case.run else {
-                    unreachable!("load refuses a case without run cases")
-                };
-                let conditions = volar_aero::polar::strip_conditions_in_units(
-                    mesh,
-                    &tables.parval[k - 1],
-                    p.scales,
-                )
-                .map_err(|e| format!("run case {k} of {}: {e}", self.run_name))?;
-                let session = PolarSession::new(p.span.clone(), file, mesh, conditions)
-                    .map_err(|e| format!("run case {k} of {}: {e}", path.display()))?;
-                // T1457: the given file's `swept` line, as for NAME.polars.
-                if p.swept {
-                    session.swept(mesh)
-                } else {
-                    session
-                }
-            }
-        };
+        let mut session =
+            volar_cli::strip_polars::session(self.case, mesh, k, self.run_name, self.explicit)?;
         session.polars.karman_tsien = self.karman_tsien;
         session.polars.wave_drag.clone_from(&self.wave);
         // The run case's state: as given, or trimmed from a fresh session.
-        let axes = AxisOptions::default();
         let deldes = self.deldes;
-        let run = &self.case.run;
         let mut stages: Vec<(&str, std::time::Duration)> = Vec::new();
         let begun = std::time::Instant::now();
-        let base =
-            match volar_aero::operating_point(run, &file.header, mesh.n_controls, k - 1, axes) {
-                Ok(p) => p,
-                Err(DirectError::Trimmed { .. }) => {
-                    let c = volar_aero::case_constraints(run, &file.header, mesh.n_controls, k - 1)
-                        .map_err(|e| format!("{}: {e}", self.run_name))?;
-                    let start = std::time::Instant::now();
-                    let trimmed =
-                        Session::new().exec(file, mesh, &c, deldes, TRIM_ITERATIONS, axes);
-                    stages.push((TRIM_STAGE, start.elapsed()));
-                    trimmed
-                        .map_err(|e| {
-                            format!(
-                                "run case {k} of {}: {}",
-                                self.run_name,
-                                e.to_string().trim_end()
-                            )
-                        })?
-                        .point
-                }
-                Err(e) => return Err(format!("{}: {e}", self.run_name)),
-            };
+        let (base, trim) =
+            volar_cli::strip_polars::base_state(self.case, mesh, k, self.run_name, deldes)?;
+        stages.extend(trim.map(|t| (TRIM_STAGE, t)));
         let points: Vec<_> = self
             .alphas
             .iter()
@@ -419,33 +380,11 @@ impl Sweep<'_> {
             );
         }
         // T1169: the strips whose lookups went past a table's edge at each
-        // alpha, as `solve --polars` notes them (the same solves, with the
-        // design variables of `--design`, as `strip_polars_csv_for_with`
-        // solves; T1457: a swept session's lookups through the polars
-        // swept the same way, `SpanPolars::swept`, bit for bit).
-        let checked = match &session.sweep_cos {
-            Some(_) => session.polars.clone().swept(mesh),
-            None => session.polars.clone(),
-        };
-        let clamps = volar_aero::polar::solve_batch_with_polars_clamps(
-            &prep,
-            file,
-            mesh,
-            &points,
-            deldes,
-            Some(&checked),
-            &session.conditions.reynolds,
-        );
-        for (a, r) in self.alphas.iter().zip(&clamps) {
-            if let Ok((_, c)) = r
-                && !c.is_empty()
-            {
-                eprintln!(
-                    "volar polars: warning: run case {k} of {} at alpha {a}: {}",
-                    path.display(),
-                    crate::solve::clamp_note(c)
-                );
-            }
+        // alpha.
+        use volar_cli::strip_polars::{clamp_warnings, clamps};
+        let clamps = clamps(&session, &prep, file, mesh, &points, deldes);
+        for w in clamp_warnings(path, k, self.alphas, &clamps) {
+            eprintln!("volar polars: warning: {w}");
         }
         // T1348: each row's Korn critical Mach number.
         let csv = if self.critical_mach {
@@ -474,17 +413,23 @@ impl Sweep<'_> {
         // T1454: in CSV, a Reynolds number clamp gets the strips' range
         // (those with a polar, every alpha, the rows printed), as the
         // JSON's `re_range` has it, to choose the tables' runs by.
-        let re_clamped = clamps
-            .iter()
-            .flatten()
-            .any(|(_, c)| c.iter().any(|(_, k)| k.reynolds));
+        let re_clamped = clamps.iter().flatten().any(|(_, k)| k.reynolds);
         if !self.json
             && re_clamped
             && let Some((lo, hi)) = re_range(&csv)
         {
+            // T2658: whose tables to extend.
+            let end = |re: &str| {
+                let strip = csv.lines().skip(1).find_map(|l| {
+                    let f: Vec<&str> = l.split(',').collect();
+                    (f[1] == re && !f[7].is_empty()).then(|| f[0].parse().ok())?
+                })?;
+                StripTables::of(file, &session.polars, &session.weights, strip)
+            };
+            let at = StripTables::ends_text(end(lo).zip(end(hi)).map(|(l, h)| [l, h]));
             eprintln!(
                 "volar polars: note: run case {k} of {}: re_range: Re {lo} to Re {hi} \
-                 over the strips with a polar",
+                 over the strips with a polar{at}",
                 path.display()
             );
         }
@@ -495,7 +440,7 @@ impl Sweep<'_> {
             .map(str::to_string)
             .zip(self.deldes.iter().copied())
             .collect();
-        Ok(if self.json {
+        let json = if self.json {
             let mut v = polars_json(
                 &csv,
                 self.alphas,
@@ -503,6 +448,8 @@ impl Sweep<'_> {
                 k,
                 &designs,
             );
+            // T1574: whose tables the ends of `re_range` read.
+            v["re_range_at"] = re_range_at(&v, file, &session.polars, &session.weights);
             if self.karman_tsien {
                 v["karman_tsien"] = serde_json::Value::Bool(true);
             }
@@ -531,10 +478,11 @@ impl Sweep<'_> {
             }
             let mut t = v.to_string();
             t.push('\n');
-            t
+            Some(t)
         } else {
-            csv
-        })
+            None
+        };
+        Ok((csv, json))
     }
 }
 
@@ -595,6 +543,30 @@ fn re_range(csv: &str) -> Option<(&str, &str)> {
     let lo = res.iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
     let hi = res.iter().max_by(|a, b| a.0.total_cmp(&b.0))?;
     Some((lo.1, hi.1))
+}
+
+/// `volar polars --json`'s `re_range_at` (T1574): for the low and the high
+/// end of `v`'s `re_range` the first strip printed with that Reynolds
+/// number, its surface's name in the `.avl` file and the sections (from 1)
+/// beside it that have a table, the ones to extend when a lookup clamps
+/// there; null when `re_range` is.
+fn re_range_at(
+    v: &serde_json::Value,
+    file: &volar_io::avl::AvlFile,
+    span: &volar_aero::polar::SpanPolars,
+    weights: &[volar_aero::polar::StripWeight],
+) -> serde_json::Value {
+    let strips = || {
+        let alphas = v["alphas"].as_array().into_iter().flatten();
+        alphas.flat_map(|a| a["strips"].as_array().into_iter().flatten())
+    };
+    let end = |k: usize| {
+        let re = &v["re_range"][k];
+        let strip = strips().find(|s| !s["table_cd"].is_null() && &s["re"] == re)?;
+        let strip = usize::try_from(strip["strip"].as_u64()?).ok()?;
+        StripTables::of(file, span, weights, strip)
+    };
+    StripTables::ends_json(end(0).zip(end(1)).map(|(l, h)| [l, h]))
 }
 
 /// The sweep's CSV as `volar polars --json` gives it (T1166,

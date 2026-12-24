@@ -16,6 +16,13 @@ def main(folder: pathlib.Path) -> None:
     outputs: dict[str, float] = prepared.evaluate(0.1, 0.0, [0.0, 0.0, 0.0], [1.0], fast=True)
     arrays = prepared.evaluate_arrays(alpha=0.1)
     batch: list[dict[str, float]] = prepared.evaluate_batch([{"alpha": 0.1}], fast=False)
+    trimmed = prepared.trim(case=2, cl=0.5)
+    solved: dict[str, float] = prepared.evaluate(**trimmed["state"])
+    steps: int = trimmed["iterations"]
+    print(trimmed["outputs"]["CD"] - solved["CD"], steps, prepared.trim(alpha=0.05)["state"]["delcon"][0])
+    polar_trimmed = prepared.trim(cl=0.5, polars=folder / "test.polars")
+    past_the_table: list[int] = [c["strip"] for c in polar_trimmed["clamped"] if c["reynolds"]]
+    print(polar_trimmed["state"]["alpha"], past_the_table)
     rows: int = arrays["le"].shape[0]
     first: float = float(arrays["chord"][0])
     print(outputs["CL"], rows, first, arrays["outputs"]["CL"], batch[0]["CD"])
@@ -28,6 +35,15 @@ def main(folder: pathlib.Path) -> None:
     columns = volar.sweep(sweep_file)
     pair = volar.sweep(sweep_file, summary=True)
     points = volar.sweep_points(sweep_file)
+    best = volar.sweep_best(folder / "out.csv", "CD", per="CL")
+    top = volar.sweep_best(text=text, column="e", greatest=True)
+    print(best["rows"][0]["outputs"]["CD"], top["rows"][0]["parameters"]["CL"], top["per"])
+    strongest = volar.sensitivities(sweep_file, "all", sort="CD", top=5)
+    volar.sensitivities(sweep_file, ["Sref"], tol=1e-3, columns=["CL"])
+    for dim in strongest["paths"]:
+        if dim["derivatives"] is not None:
+            slope: Optional[float] = dim["derivatives"]["CD"]
+            print(dim["path"], dim["value"], slope, dim["error"])
     print(columns["CL"], pair[1]["failed_rows"], points["points"].shape, points["model"].name)
     summary = volar.sweep_summary(folder / "out.csv")
     again = volar.sweep_summary(text=text)
@@ -50,6 +66,64 @@ def main(folder: pathlib.Path) -> None:
         sens = mode.get("mass_sensitivities")
         if sens is not None:
             print(sens["ixx"]["re"], mode["vector"][0]["state"])
+    derivs = volar.derivatives(folder / "plane.avl", 1)
+    slope_a: float = derivs["derivatives"]["CLa"]
+    neutral: Optional[float] = derivs["neutral_point"]
+    body = volar.derivatives(folder / "plane.avl", axes="body")
+    print(slope_a, neutral, body["derivatives"]["CXu"], body["controls"][0]["name"])
+    setup = volar.load(folder / "plane.avl").prepare()
+    lift_slope: float = setup.derivatives(alpha=0.05, fast=True)["derivatives"]["CLa"]
+    print(lift_slope, setup.derivatives(0.05, axes="body")["designs"])
+    answer = volar.solve(folder / "plane.avl", 1, elements=True)
+    lift: float = answer["totals"]["CL"]
+    strip = answer["surfaces"][0]["strips"][0]
+    print(lift, strip["cl"], strip["dcp"][0], answer["trim"][-1]["largest_residual"])
+    hinge = volar.hinge_moments(folder / "plane.avl", 1)["hinges"][0]
+    moment: Optional[float] = hinge["moment"]
+    print(hinge["name"], hinge["chinge"] + hinge["deflection"], moment)
+    curves = volar.shear(folder / "plane.avl", 1)
+    wing = curves["surfaces"][0]
+    root: float = float(wing["stations"]["moment"][0])
+    print(curves["title"], curves["CL"], wing["name"], wing["y_max"], root)
+    loads = volar.loads(folder / "plane.avl", 1, q=500.0)
+    up: float = float(loads["force"][loads["kind"] == "surface"][:, 2].sum())
+    print(up, loads["q"], int(loads["vortex"][0]))
+    lifts: list[float] = [c["totals"]["CL"] for c in volar.solve(folder / "bd.avl", None)]
+    slopes = volar.derivatives(folder / "bd.avl", [1, 2])
+    print(lifts, slopes[0]["neutral_point"], len(volar.shear(folder / "bd.avl", range(1, 3))))
+    print(volar.hinge_moments(folder / "bd.avl", None)[0]["Sref"])
+    print(volar.loads(folder / "bd.avl", [1])[0]["q"])
+    print(volar.derivatives(folder / "bd.avl", None, axes="body")[0]["listing"])
+    table = volar.solve_table(folder / "bd.avl")
+    print(float(table["CL"].max()), volar.solve_table(folder / "bd.avl", [1, 2])["case"].size)
+    turned = volar.solve(folder / "plane.avl", alpha=2, mach=0.1, controls={"elevator": -1.5})
+    print(turned["controls"][0]["deflection"])
+    print(volar.derivatives(folder / "plane.avl", axes="body", alpha=1.5)["listing"])
+    print(volar.hinge_moments(folder / "bd.avl", None, mach=0.1)[1]["hinges"])
+    print(volar.solve_table(folder / "bd.avl", controls={"rudder": 1.0})["Cn"][0])
+    print(volar.loads(folder / "plane.avl", 1, q=2, beta=1)["q"])
+    polar_loads = volar.loads(folder / "test.avl", polars=folder / "test.polars", couples=True)
+    past_edges: list[bool] = [c["cl"] for c in polar_loads["clamped"]]
+    every_polar_case = volar.loads(folder / "test.avl", None, polars="test.polars")
+    print(polar_loads["force"].sum(), past_edges, every_polar_case[0]["clamped"])
+    beam = volar.loads(folder / "plane.avl", 1, per_strip=True, at=0.4)
+    print(float(beam["moment"][:, 1].sum()))
+    polar_strips = volar.loads(
+        folder / "test.avl", [1], polars=folder / "test.polars", per_strip=True
+    )
+    print(polar_strips[0]["moment"].shape, polar_strips[0]["re_range"])
+    side = folder / "test.polars"
+    polar_solved = volar.solve(folder / "test.avl", polars=side)
+    strips_re: Optional[list[float]] = polar_solved["re_range"]
+    polar_slopes = volar.derivatives(folder / "test.avl", None, axes="body", polars=side)
+    polar_hinges = volar.hinge_moments(folder / "test.avl", 1, polars=side)
+    polar_curves = volar.shear(folder / "test.avl", [1], polars=side)
+    print(strips_re, polar_slopes[0]["clamped"], polar_hinges["re_range"], polar_curves[0]["clamped"])
+    print(volar.solve_table(folder / "test.avl", polars=side)["CD"][0])
+    print(volar.shear(folder / "plane.avl", alpha=1)["alpha"])
+    strips = volar.strip_polars(folder / "test.avl", [0.0, 4.0], polars=folder / "other.polars")
+    second: float = float(strips["cd"][strips["strip"] == 2][0])
+    print(second, volar.strip_polars(folder / "test.avl", 2)["table_cm"].shape)
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])
     print(alpha, len(every), listed[0]["case"], every[0]["eigenvalues"][0]["im"])

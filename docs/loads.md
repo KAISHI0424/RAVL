@@ -48,8 +48,8 @@ the segment's midpoint); each body's loads sum to its totals.
 viscous and body `Load`s, in that order); the totals add only the
 baseline drag `CDo` and, with `IYSYM = 1`, the mirror half.
 `Prepared::loads_with_polars` does the same with each strip's profile
-drag from VOLAR's section polars (`viscous_loads_with`, every strip asked,
-none for a strip the polars do not cover) instead of `CDCL`;
+drag from VOLAR's section polars (`viscous_loads_with`, every strip asked;
+a strip the polars do not cover keeps its `CDCL`, T2657) instead of `CDCL`;
 `PolarSession::loads` calls it with a session's polars (docs/polars.md).
 Section pitching moments are couples, so they give no load there.
 
@@ -74,6 +74,11 @@ along the wind (`CX`, `CY`, `CZ`; `CDo` is no load) and over
 `q Sref Bref` or `q Sref Cref` (`Cl`, `Cn`; `Cm`), the numbers the FT
 listing prints.
 
+`--alpha`, `--beta` (degrees), `--mach` and `--control NAME=DEG` (T2648)
+set those directly instead of the run case's values, as `volar solve`'s
+options of the same names do: `volar loads test.avl --alpha 8` gives the
+loads at 8 degrees.
+
 ```console
 $ volar loads test.avl --polars test.polars --couples --resultant > loads.csv
 volar loads: case 1: surface force -3.9175805645651496e-1 -1.574202182590433e-16 1.0105153120816567e1 moment -4.335590669619626e-15 1.6298823347495356e-1 -5.584883479624615e-16
@@ -97,6 +102,21 @@ of x and z turn), plus the run case's `CDo` along the wind. The couples
 carry the section moments: without them `Cm` would be missing the
 couple line's -0.2096 over `q Sref Cref`.
 
+With `--json` the same run prints one object (docs/cli-json.md) that holds
+these sums at full precision under two keys, beside the loads (T1575):
+
+```json
+{
+  "coefficients": {"CX": 0.03431385596701911, "CY": -1.9677527282380413e-17, "CZ": -1.264168980541457, "Cl": 5.41967255037086e-17, "Cm": 4.1131919918668824e-18, "Cn": 6.730862612061572e-18},
+  "resultant": {
+    "couple": {"force": [0.0, 0.0, 0.0], "moment": [-2.303929616531697e-19, -0.20958875637606414, -7.047314121155779e-19]},
+    "surface": {"force": [-0.39175805645651496, -1.574202182590433e-16, 10.105153120816567], "moment": [-4.335590669619626e-15, 0.16298823347495356, -5.584883479624615e-16]},
+    "total": {"force": [-0.27451084773615286, -1.574202182590433e-16, 10.113351844331657], "moment": [-4.335738040296688e-15, 3.290553593493506e-17, -5.384690089649258e-16]},
+    "viscous": {"force": [0.1172472087203621, 0.0, 0.008198723515090274], "moment": [1.0503208545953324e-18, 0.04660052290111051, 1.713039432527097e-17]}
+  }
+}
+```
+
 The `CDo` term is clearest on bd (bd.run case 1: `CDo` 0.017, trimmed to
 alpha 6.421272104175518 degrees, no polars):
 
@@ -119,6 +139,11 @@ number here against the run and the solve's JSON to 1e-12.
 `couple`,
 its indices, point and force, numbers that read back to the same bits)
 and `volar_aero::loads::read_csv` reads them back (`CsvError`).
+
+`strip_loads` sums loads strip by strip for a beam model: one `StripLoad`
+per strip, its force and its moment about a chosen fraction of the strip's chord
+(a couple adds its moment). `write_strip_csv` writes them
+(`STRIP_CSV_HEADER`), with the body loads after them.
 
 ```rust
 use volar_aero::loads::{Load, element_loads, read_csv, resultant, scaled, write_csv};
@@ -170,6 +195,8 @@ assert!((f.z - want).abs() <= 1e-12 * want.abs());
   testcdcl-section and plane.
 - `viscous_loads.rs`: element plus viscous loads sum to the totals on
   the two samples with a polar; none without one.
+- `strip_loads.rs`: each strip's force and moment are its loads' about
+  any point; couples, bodies, empty strips and the CSV.
 - `vortex_forces_fast.rs`, `vortex_forces_batch.rs`: the fast and batch
   forces.
 
@@ -181,3 +208,61 @@ it from a fresh session when it needs trim as `volar solve` does, and
 writes `Prepared::loads` of that state as `write_csv` does. `--q` (default
 1) multiplies every force; a negative, NaN or infinite value is refused
 with exit code 2.
+
+`--per-strip` (T2664) writes what a beam model takes instead: one `strip`
+row per strip with its force `fx,fy,fz` and its moment `mx,my,mz` about
+`x,y,z`, the strip's quarter-chord point (viscous drag included, and with
+`--couples` the section moments), then the `body` rows with a zero moment.
+Without `--couples` the section moments of `--polars` are not in the rows.
+`--json --per-strip` holds the same rows, and `--resultant` still sums
+every load. `--at X/C` (T2666) takes the moments about that fraction of each
+strip's chord behind the leading edge instead of 0.25, such as where the
+beam's elastic axis runs; `x,y,z` is that point.
+
+## From Python: one force and moment per strip
+
+`volar.loads` (the `volar` Python module) gives the same loads as numpy
+columns. A beam model wants one force and one moment per strip instead of
+one force per vortex, and this adds them up, with section polars
+(`polars`) and their section moments (`couples`) taking part. It is run
+case 1 of AVL's `test.avl` at 30 m/s in sea-level air (`q` in pascals):
+
+```python
+import numpy as np
+import volar
+
+loads = volar.loads("test.avl", 1, q=551.25, polars="test.polars", couples=True)
+strip, point, force = loads["strip_or_segment"], loads["point"], loads["force"]
+is_vortex, is_couple = loads["kind"] == "surface", loads["kind"] == "couple"
+
+# One node per strip: the mean of its vortices' points.
+n = strip.max() + 1
+node = np.zeros((n, 3))
+np.add.at(node, strip[is_vortex], point[is_vortex])
+node /= np.bincount(strip[is_vortex])[:, None]
+
+# Each force moves to its strip's node with the moment it makes there; a
+# couple's three numbers are a moment already.
+nodal_force, nodal_moment = np.zeros((n, 3)), np.zeros((n, 3))
+np.add.at(nodal_force, strip[~is_couple], force[~is_couple])
+arm = point - node[strip]
+moment = np.where(is_couple[:, None], force, np.cross(arm, force))
+np.add.at(nodal_moment, strip, moment)
+
+# Or let volar add them, about each strip's quarter-chord point.
+strips = volar.loads(
+    "test.avl", 1, q=551.25, polars="test.polars", couples=True, per_strip=True
+)
+quarter_chord, moment_there = strips["point"], strips["moment"]
+```
+
+`strip` counts from 0 over the whole lattice, so row `j` of `node`,
+`nodal_force` and `nodal_moment` is strip `j + 1` of the listings; the axes
+are the geometry's (x aft, y right, z up). Together the rows make the
+solve's total force and its moment about any point, less the run case's
+baseline drag `CDo`. `per_strip=True` (T2665) gives `--per-strip`'s rows:
+`strips["force"]` is `nodal_force`, and the moments differ only by the move
+from one node to the other (`at=0.4` takes them about 40 % of the chord, as
+`--at`). A configuration with bodies also has `body` loads,
+whose `strip_or_segment` counts the body's segments: leave them out
+(`loads["kind"] != "body"`) or give them nodes of their own.

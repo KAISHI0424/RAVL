@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/sweep-sensitivities.schema.json",
+  "title": "volar sweep FILE --sensitivities PATH,... --json",
+  "description": "How the outputs of a sweep file's base run case change with model paths (T2604), with error bounds. See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "case": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The base run case, from 1."
+    },
+    "columns": {
+      "type": "array",
+      "description": "The outputs' names in the CSV's order (a JSON object's keys are in alphabetical order).",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1
+    },
+    "paths": {
+      "type": "array",
+      "description": "One object per path, in the order given.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The model path."
+          },
+          "value": {
+            "type": "number",
+            "description": "Its value in the model."
+          },
+          "step": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The step used."
+          },
+          "derivatives": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Each output's derivative with respect to the path (null for one AVL leaves undefined); null for a path that failed.",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "bounds": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Each derivative's error bound; null for a path that failed.",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "relative_error": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The largest bound as a fraction of its output, which the step control compares with the tolerance; null for a path that failed."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the path failed (a side that could not be built or solved), or null."
+          }
+        },
+        "required": [
+          "path",
+          "value",
+          "step",
+          "derivatives",
+          "bounds",
+          "relative_error",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "case",
+    "columns",
+    "paths"
+  ],
+  "additionalProperties": false
+}

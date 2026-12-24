@@ -18,9 +18,12 @@ import {
   rerunNotice,
   failedPoints,
   freeSweepName,
+  polarCase,
+  polarSweep,
   relativeName,
   rerunSweepText,
   starterSweep,
+  sweepKinds,
   summaryWatch,
 } from "../panels/sweep-files";
 
@@ -39,6 +42,7 @@ interface Field {
 type Answer = { schema: number; error: unknown; sweep: unknown };
 type Result = { change?: Record<string, unknown>; error?: string };
 interface FormModule {
+  parseNames(text: string, known?: string[]): string[];
   fieldsOf(a: unknown): { error: { line: number; message: string } | null; fields: Field[] };
   changeOf(a: Answer, id: string, text: string): Result;
   addParameter(a: Answer): Record<string, unknown>;
@@ -121,6 +125,8 @@ test("full.json: every field, in order, with its value", async () => {
       ["derived.0.expr", "2 * WING.section2.chord"],
       ["output.columns", "CL, Cm"],
       ["output.sensitivities", "Sref"],
+      ["output.sensitivity_steps", "2.5e-7"],
+      ["output.sensitivity_tol", "0.00001"],
       ["output.hq", "A,IIL"],
       ["output.csv", "out.csv"],
       ["sweep.max_points", "100"],
@@ -1366,6 +1372,15 @@ test("T1757: the explained fields carry their hints", async () => {
     // T1973: the columns field names the mode columns' mass file.
     ["output.columns", "a mode column (such as short_period.zeta) needs a mass file (the system's mass and inertia)"],
     ["output.sensitivities", "model paths: adds a d(COLUMN)/d(PATH) column per path and output column"],
+    // T2608: their steps and tolerance.
+    [
+      "output.sensitivity_steps",
+      "one step per path, in the paths' order and units; empty: 0.0001 times the value, at least 0.0001",
+    ],
+    [
+      "output.sensitivity_tol",
+      "halve the steps until every error bound is within this fraction of its output, such as 1e-5; adds an error(PATH) column per path; empty: one step, no bounds",
+    ],
     ["output.hq", HINT_T1983],
     // T1979: the CSV file.
     ["output.csv", HINT_T1979],
@@ -1829,4 +1844,111 @@ test("T1801: pasted [[parameter]] tables", () => {
     "parameter 1: path is not a string",
   );
   assert.strictEqual(parseParameterBlocks("[[parameter]]\nwhat"), 'parameter 1: "what" is not a key = value line');
+});
+
+test("T2592: New Sweep File's trimmed drag polar", () => {
+  assert.strictEqual(
+    polarSweep("plane.avl", 1),
+    fs.readFileSync(path.join(SNAPS, "polar.sweep.toml"), "utf8").replace(/\r\n/g, "\n"),
+  );
+  const named = polarSweep('my "plane".avl', 3);
+  assert.ok(named.includes('model = "my \\"plane\\".avl"\ncase = 3\n'), named);
+  // Below its comment, the recipe's own table (docs/cli-recipes.md).
+  const body = (t: string) => t.slice(t.indexOf("[sweep]"));
+  const recipe = fs.readFileSync(
+    path.join(SNAPS, "..", "..", "..", "..", "tests", "data", "recipes", "trimmed-polar.toml"),
+    "utf8",
+  );
+  assert.strictEqual(body(polarSweep("plane.avl", 1)), body(recipe.replace(/\r\n/g, "\n")));
+  // Offered for the first case that trims alpha to CL, and only then.
+  const c = (number: number, ...constraints: { variable: string; constraint: string }[]) => ({ number, constraints });
+  const cl = { variable: "alpha", constraint: "CL" };
+  const cm = { variable: "elevator", constraint: "Cm" };
+  assert.strictEqual(polarCase([c(1, cm), c(2, cm, cl), c(3, cl)]), 2);
+  assert.strictEqual(polarCase([c(1, cm), c(2, { variable: "beta", constraint: "CL" })]), undefined);
+  assert.strictEqual(polarCase([{ number: 1 }, c(2, { variable: "alpha", constraint: "Cm" })]), undefined);
+  assert.strictEqual(polarCase([]), undefined);
+  assert.deepStrictEqual(
+    sweepKinds(2).map((k) => k.id),
+    ["alpha", "polar"],
+  );
+  assert.ok(sweepKinds(2)[1].detail.startsWith("Run case 2 trimmed at ten lift coefficients"));
+});
+
+test("T2608: the sensitivities' steps and tolerance fields", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const set = (key: string, value: unknown) => ({ change: { op: "set", table: "output", key, value } });
+  assert.deepStrictEqual(
+    f.changeOf(full, "output.sensitivity_steps", " 0.5, 1e-3 "),
+    set("sensitivity_steps", [0.5, 1e-3]),
+  );
+  assert.deepStrictEqual(f.changeOf(full, "output.sensitivity_steps", ""), set("sensitivity_steps", null));
+  assert.deepStrictEqual(f.changeOf(full, "output.sensitivity_tol", "1e-6"), set("sensitivity_tol", 1e-6));
+  assert.deepStrictEqual(f.changeOf(full, "output.sensitivity_tol", " "), set("sensitivity_tol", null));
+  assert.deepStrictEqual(f.changeOf(full, "output.sensitivity_steps", "0.5 x"), {
+    error: 'Sensitivity steps: "x" is not a number',
+  });
+  assert.deepStrictEqual(f.changeOf(full, "output.sensitivity_tol", "1 2"), {
+    error: 'Sensitivity tolerance: "1 2" is not a number',
+  });
+  // The server's refusal is that field's note.
+  const msg = "line 10: `sensitivity_steps` has 1 step for 2 sensitivity paths";
+  assert.strictEqual(f.refusedNote("output.sensitivity_steps", msg), msg);
+  assert.strictEqual(f.refusedNote("output.sensitivity_tol", msg), msg);
+  assert.strictEqual(f.refusedNote("output.sensitivity_", msg), null);
+  // Only with sensitivities; empty from a file (or an older server) without them.
+  const ids = (sweep: Record<string, unknown>) =>
+    f
+      .fieldsOf({ ...full, sweep })
+      .fields.filter((x) => x.id.startsWith("output.sensitivity_"))
+      .map((x) => [x.id, x.value, x.caption]);
+  assert.deepStrictEqual(ids({ ...full.sweep, sensitivities: [] }), []);
+  const empty = [
+    ["output.sensitivity_steps", "", "Steps"],
+    ["output.sensitivity_tol", "", "Tolerance"],
+  ];
+  assert.deepStrictEqual(ids({ ...full.sweep, sensitivity_steps: [], sensitivity_tol: null }), empty);
+  assert.deepStrictEqual(ids({ ...full.sweep, sensitivity_steps: undefined, sensitivity_tol: undefined }), empty);
+});
+
+test("T2611: a path whose surface name holds a space stays one name", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const paths = ["alpha", "Sref", "Outer Wing.section5.chord", "Outer Wing.angle", "Wing.angle", "Fuse pod.scale_x"];
+  const withModel = { ...full, paths };
+  const known = f.namesFor(withModel, "output.sensitivities");
+  const cases: [string, string[]][] = [
+    ["Outer Wing.section5.chord", ["Outer Wing.section5.chord"]],
+    ["Sref, Outer Wing.section5.chord,Fuse  pod.scale_x ,", ["Sref", "Outer Wing.section5.chord", "Fuse pod.scale_x"]],
+    // Spaces alone, every name known; the longest name wins.
+    ["Sref Outer Wing.angle Wing.angle Cref", ["Sref", "Outer Wing.angle", "Wing.angle", "Cref"]],
+    // Words that look like paths, one not of the model.
+    ["Sref STAB.angel", ["Sref", "STAB.angel"]],
+    // Not a known name: refused as typed, not in pieces.
+    ["Outer Wing.section9.chord", ["Outer Wing.section9.chord"]],
+    [" , ", []],
+    ["", []],
+  ];
+  for (const [text, want] of cases) {
+    assert.deepStrictEqual(f.parseNames(text, known), want, text);
+    const value = want.length === 0 ? null : want;
+    assert.deepStrictEqual(f.changeOf(withModel, "output.sensitivities", text), {
+      change: { op: "set", table: "output", key: "sensitivities", value },
+    });
+  }
+  // A list goes through the form unchanged, also when the model did not read.
+  const list = ["Outer Wing.section5.chord", "Sref", "Fuse pod.scale_x"];
+  const sweep = { ...full.sweep, sensitivities: list.map((name) => ({ name, line: 29 })) };
+  for (const a of [
+    { ...withModel, sweep },
+    { ...full, paths: ["alpha", "beta"], sweep },
+  ]) {
+    const shown = f.fieldsOf(a).fields.find((x) => x.id === "output.sensitivities")?.value ?? "";
+    assert.deepStrictEqual(f.parseNames(shown, f.namesFor(a, "output.sensitivities")), list);
+  }
+  // Columns hold no spaces: every space splits, known or not.
+  assert.deepStrictEqual(f.changeOf(withModel, "output.columns", "CL CD,Cmm  Cm"), {
+    change: { op: "set", table: "output", key: "columns", value: ["CL", "CD", "Cmm", "Cm"] },
+  });
 });

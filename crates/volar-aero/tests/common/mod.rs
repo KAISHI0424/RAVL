@@ -495,18 +495,17 @@ fn compare_line_pairs(avl_lines: &[&str], our_lines: &[&str], rel: f64) -> usize
         // Equal but for numbers that are round-off on both sides.
         // Numbers may follow `=` with no blank (`=-0.11337E-35`).
         let (sa, so) = (a.replace('=', "= "), o.replace('=', "= "));
-        let (mut wa, mut wo): (Vec<&str>, Vec<&str>) = (
+        let (wa, wo): (Vec<&str>, Vec<&str>) = (
             sa.split_whitespace().collect(),
             so.split_whitespace().collect(),
         );
-        if wa.len() != wo.len() {
-            // Fixed-width fields can touch (`-0.558E-01-0.335E-14`):
-            // split where a sign follows a digit or a point.
-            (wa, wo) = (
-                volar_testdata::split_touching(&wa),
-                volar_testdata::split_touching(&wo),
-            );
-        }
+        // Fixed-width fields can touch (`-0.558E-01-0.335E-14`), on either
+        // side or on both (T1196): split where a sign follows a digit or a
+        // point.
+        let (wa, wo) = (
+            volar_testdata::split_touching(&wa),
+            volar_testdata::split_touching(&wo),
+        );
         assert_eq!(wa.len(), wo.len(), "line {k}:\nAVL:  {a}\nVOLAR: {o}");
         assert_eq!(a.len(), o.len(), "line {k}:\nAVL:  {a}\nVOLAR: {o}");
         for (x, y) in wa.iter().zip(&wo) {

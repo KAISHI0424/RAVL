@@ -1,0 +1,13 @@
+oper
+d1 d1 0
+d2 d2 0
+d3 d3 0
+a pm -1.41
+
+mode
+s
+fail.sys
+sc
+fail2.sys
+
+quit

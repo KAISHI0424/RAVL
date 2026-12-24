@@ -1327,12 +1327,15 @@ fn the_paths_hold_the_base_cases_targets() {
 /// T1753: the column names are the CLI's own.
 #[test]
 fn the_column_names_are_the_clis() {
-    use volar_aero::sweep::{DERIVATIVES, MODE_COLUMNS, OUTPUTS, PAST_MCR, PRINTED_MOMENTS};
+    use volar_aero::sweep::{
+        DERIVATIVES, MESH_ERRORS, MODE_COLUMNS, OUTPUTS, PAST_MCR, PRINTED_MOMENTS,
+    };
     let want: Vec<&str> = OUTPUTS
         .iter()
         .chain(&DERIVATIVES)
         .chain(&PRINTED_MOMENTS)
         .chain(&[PAST_MCR])
+        .chain(&MESH_ERRORS)
         .chain(&MODE_COLUMNS)
         .copied()
         .collect();

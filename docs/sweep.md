@@ -431,6 +431,19 @@ number then shows where drag rise starts. Every point goes through EXEC,
 so the table also has the `iterations` column; `past_mcr` stands after the
 `trim(...)` columns and has no sensitivity columns.
 
+### Mesh errors
+
+The `[output]` columns `CL_mesh_error` and `CDind_mesh_error` (T2828) hold
+how far each point's lift and induced drag are from an endlessly fine mesh's:
+`volar solve --convergence --json`'s `error` (docs/cli-json.md) at that
+point's geometry and state. They show where in a sweep the vortex counts are
+too coarse, such as at high wing sweep. Every point is solved again with twice
+the vortices along the chord and the span, which takes several times the
+first solve and its memory, as many points at a time as there are cores. A
+point whose counts AVL can't double fails with `mesh error: ...` naming the
+surface. They stand after `past_mcr` in the file's order, the table also has
+the `iterations` column, and they have no sensitivity columns.
+
 ### Mode columns
 
 The `[output]` columns may also ask for each point's eigenmodes (T1554,

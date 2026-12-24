@@ -85,6 +85,8 @@ pub struct SweepRow {
     pub past_mcr: Option<usize>,
 }
 
+/// The mesh error columns of a sweep file (T2828).
+pub use volar_io::sweep::MESH_ERRORS;
 /// The column of [`SweepRow::past_mcr`], the last before `error`.
 pub use volar_io::sweep::PAST_MCR;
 
@@ -752,7 +754,8 @@ pub enum SweepFileError {
     /// A parameter name ([`bind_points`]).
     Bind(BindError),
     /// An `[output]` column that is none of [`OUTPUTS`], [`DERIVATIVES`],
-    /// [`PRINTED_MOMENTS`], [`PAST_MCR`] and [`MODE_COLUMNS`], and its line.
+    /// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`] and
+    /// [`MODE_COLUMNS`], and its line.
     Column {
         /// The column's name.
         name: String,
@@ -767,10 +770,11 @@ impl std::fmt::Display for SweepFileError {
             Self::Bind(e) => e.fmt(f),
             Self::Column { name, line } => write!(
                 f,
-                "line {line}: [output] column `{name}` is none of {}, {}, {}, {PAST_MCR} and the mode columns {}",
+                "line {line}: [output] column `{name}` is none of {}, {}, {}, {PAST_MCR}, {} and the mode columns {}",
                 OUTPUTS.join(", "),
                 DERIVATIVES.join(", "),
                 PRINTED_MOMENTS.join(", "),
+                MESH_ERRORS.join(", "),
                 MODE_COLUMNS.join(", ")
             ),
         }
@@ -1787,6 +1791,10 @@ pub(crate) fn run_file_value(
 /// The [`PAST_MCR`] column (T2680), how many strips are past Korn's
 /// critical Mach number at the point ([`crate::compress`], with `[output]`
 /// `kappa`, 0.87 without it), comes after those, before the mode columns.
+/// Between them stand the [`MESH_ERRORS`] columns (T2828): each point's
+/// state solved again at twice the vortex counts
+/// ([`crate::convergence::check_solved`]), so such a sweep takes many times
+/// as long; a point whose mesh can't have them fails.
 ///
 /// With `[output]` `sensitivities` (T2602) each path adds, after the
 /// outputs, [`sensitivity_column`] of every output column, and at the end
@@ -1825,7 +1833,13 @@ pub fn sweep_file_csv_trimmed(
     // T2680: the critical Mach count, from the same solved state.
     let past_mcr = sweep.columns.iter().any(|c| c == PAST_MCR);
     let kappa = sweep.kappa.unwrap_or(crate::compress::KAPPA_CONVENTIONAL);
+    // T2828: the mesh errors asked for, by index in `MESH_ERRORS`.
+    let mut mesh_errors = Vec::new();
     for (c, &line) in sweep.columns.iter().zip(&sweep.column_lines) {
+        if let Some(k) = MESH_ERRORS.iter().position(|m| m == c) {
+            mesh_errors.push(k);
+            continue;
+        }
         match MODE_COLUMNS.iter().position(|m| m == c) {
             Some(k) => {
                 if modes.is_none() {
@@ -1922,6 +1936,9 @@ pub fn sweep_file_csv_trimmed(
     extra.extend(trimmed.iter().map(|&v| trim_column(variable(v))));
     if past_mcr {
         extra.push(PAST_MCR.to_string());
+    }
+    for &k in &mesh_errors {
+        extra.push(MESH_ERRORS[k].to_string());
     }
     extra.extend(wanted_modes.iter().map(|&k| MODE_COLUMNS[k].to_string()));
     // T2602: the trimmed variables' own sensitivities, path by path.
@@ -2106,6 +2123,28 @@ pub fn sweep_file_csv_trimmed(
                         return (t.point, Err(e.clone()), refs, empty.clone());
                     }
                     None => {}
+                }
+                if !mesh_errors.is_empty() {
+                    let checked = crate::convergence::check_solved(
+                        edited,
+                        (model_dir, latin1),
+                        &t.point,
+                        &deldes,
+                        &t.solution.totals,
+                    );
+                    match checked {
+                        Ok(e) => {
+                            let both = [e.cl.coarse_error(), e.cdi.coarse_error()];
+                            cells.extend(mesh_errors.iter().map(|&k| both[k].to_string()));
+                        }
+                        Err(e) => {
+                            let text = e.to_string();
+                            let text = text.strip_prefix("mesh: ").unwrap_or(&text);
+                            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+                            let e = format!("mesh error: {}", lines.join(" "));
+                            return (t.point, Err(e), refs, empty.clone());
+                        }
+                    }
                 }
                 if let Some(m) = modes.filter(|_| !wanted_modes.is_empty()) {
                     use volar_io::run::tables::Parameter as P;
@@ -2454,7 +2493,7 @@ impl std::error::Error for SweepCsvError {}
 /// the output columns and each row's numbers (bit for bit, as Rust's
 /// shortest round-trip form writes them) or its error text. The output
 /// columns are the longest run of [`OUTPUTS`], [`DERIVATIVES`],
-/// [`PRINTED_MOMENTS`], [`PAST_MCR`] and later column names
+/// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`] and later column names
 /// before `error` that leaves at least one parameter column. An error
 /// text keeps any commas it holds (it is the row's last field). A
 /// sensitivity's empty cell in a solved row (T2606: a side of its path
@@ -2500,6 +2539,7 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
         output(c)
             || **c == ITERATIONS_COLUMN
             || **c == PAST_MCR
+            || MESH_ERRORS.contains(*c)
             || MODE_COLUMNS.contains(*c)
             || trim(c)
             || sensitivity(c)
@@ -3798,8 +3838,12 @@ fn run_parsed(
         .columns
         .iter()
         .any(|c| MODE_COLUMNS.contains(&c.as_str()));
-    // T2680: and so does the critical Mach count.
-    let with_exec = with_modes || sweep.columns.iter().any(|c| c == PAST_MCR);
+    // T2680, T2828: and so do the critical Mach count and the mesh errors.
+    let with_exec = with_modes
+        || sweep
+            .columns
+            .iter()
+            .any(|c| c == PAST_MCR || MESH_ERRORS.contains(&c.as_str()));
     let trimmed = |progress: &mut dyn FnMut(usize, usize)| -> Result<String, RunSweepError> {
         let c = crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
             .map_err(|e| base_err(&e))?;

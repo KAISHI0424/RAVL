@@ -179,7 +179,9 @@ unit) builds each point's system as `volar modes` does (docs/sweep.md,
 "Mode columns"); `LEVEL_COLUMNS` names the five level columns, which `level_needs_hq` refuses
 without their category and class, and `LEVEL_WORDS` says what each number 1 to 4
 means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
-(T1987). A `RunSweepError`
+(T1987). `PAST_MCR` and the `MESH_ERRORS` columns (`CL_mesh_error`,
+`CDind_mesh_error`; T2828, `convergence::check_solved` at each point) go this
+way too (docs/sweep.md). A `RunSweepError`
 names an unreadable file by its resolved path and a run case that does
 not exist. A sweep with more points than its `max_points`
 is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks the

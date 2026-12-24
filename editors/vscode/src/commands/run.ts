@@ -6,6 +6,7 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import { casesApart } from "../panels/ran-files";
 import {
   runDescription,
   runParams,
@@ -75,17 +76,20 @@ export class CaseRunner implements vscode.Disposable {
    */
   async run(uri: vscode.Uri, n: number, opts: RunOptions = {}): Promise<RunAnswer | null> {
     const name = uri.path.split("/").pop() ?? uri.toString();
-    const answer = await vscode.window.withProgress(
+    const [answer, apart] = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Window,
         title: `VOLAR: ${runDescription(opts)} ${name} case ${n}`,
       },
       async () => {
         await openForServer(uri);
-        return this.client.sendRequest<RunAnswer | null>(
-          "volar/run",
-          runParams(uri.toString(), n, opts, this.modesSettings()),
-        );
+        return Promise.all([
+          this.client.sendRequest<RunAnswer | null>(
+            "volar/run",
+            runParams(uri.toString(), n, opts, this.modesSettings()),
+          ),
+          casesApart(this.client, uri.toString()),
+        ]);
       },
     );
     this.channel ??= vscode.window.createOutputChannel("VOLAR Results");
@@ -97,7 +101,7 @@ export class CaseRunner implements vscode.Disposable {
       void vscode.window.showErrorMessage(`VOLAR: ${name} case ${n} failed: ${answer.error ?? "no message"}`);
     }
     this.answers.set(`${uri.toString()}#${n}`, answer);
-    this.ran.fire({ uri: uri.toString(), case: n, answer, ...opts });
+    this.ran.fire({ uri: uri.toString(), case: n, answer, ...opts, apart: apart.get(n) ?? "" });
     return answer;
   }
 

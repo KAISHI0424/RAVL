@@ -133,7 +133,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       context.extensionUri,
       () => settings().numberFormat,
       () => settings().differences,
-      (uri, n) => tree?.apart(uri, n) ?? "",
     );
     results = rp;
     context.subscriptions.push(

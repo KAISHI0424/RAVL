@@ -1760,7 +1760,7 @@ def test_readme_names_the_sweep_points_levels():
     """The README's `sweep_points` sentence names the `levels` key."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
     text = " ".join(readme.split())
-    assert "and (T2435) the `levels` dict when `[output]` has `hq_category` and `hq_class`, solving nothing;" in text
+    assert "and the `levels` dict when `[output]` has `hq_category` and `hq_class`, solving nothing;" in text
 
 
 def test_readme_levels_example_runs(tmp_path, monkeypatch):

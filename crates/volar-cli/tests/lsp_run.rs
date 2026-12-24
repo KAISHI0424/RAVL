@@ -1457,3 +1457,99 @@ fn roots_are_volar_modes_json() {
     assert!(none["error"].as_str().unwrap().contains("bd.run"), "{none}");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// T2855: `volar/survey` is `volar survey --json` at the points its text
+/// names, at the state of the run it is given (a trimmed one's too), with an
+/// unsaved `.run` editor in the file's place; what is wrong with the points
+/// is the answer's error, and nothing it writes is left behind.
+#[test]
+fn a_survey_is_volar_survey_json_at_the_runs_state() {
+    let cli = |args: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(runs_dir())
+            .arg(args[0])
+            .arg(served_path("bd"))
+            .args(["--json", "--quiet"])
+            .args(&args[1..])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let ask = |s: &mut Server, params: Value| {
+        s.handle_request(Request::new(
+            RequestId::from(1),
+            volar_lsp::run::SURVEY_METHOD.to_string(),
+            params,
+        ))
+        .response_result
+    };
+    let (mut s, uri) = server_with("bd");
+    let id = json!({"uri": uri});
+    let with = |case: u64, points: &str, state: Value| json!({"textDocument": id, "case": case, "points": points, "state": state});
+    let grid = "60,-20,-5:60,20,-5:60,20,10:60,-20,10:5:4";
+    let line = "-10,0,0:-10,0,3:3";
+
+    let got = ask(&mut s, with(1, &format!("{grid}; {line}"), Value::Null)).unwrap();
+    assert_eq!(
+        (&got["ok"], &got["stale"], &got["error"]),
+        (&json!(true), &json!(false), &Value::Null)
+    );
+    let (g, l) = (format!("--grid={grid}"), format!("--line={line}"));
+    assert_eq!(got["result"], cli(&["survey", "--case", "1", &g, &l]));
+    assert_eq!(got["result"]["points"].as_array().unwrap().len(), 23);
+
+    // A turning trim's state, at points given one by one.
+    let trim = cli(&["trim", "--case", "2", "--velocity", "7"]);
+    let d = std::env::temp_dir().join(format!("volar-lsp-survey-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let (state, points) = (d.join("trim.json"), d.join("points.txt"));
+    std::fs::write(&state, trim.to_string()).unwrap();
+    std::fs::write(&points, "60 0.1 0\n0 60 1e-3\n").unwrap();
+    let (state, points) = (state.to_str().unwrap(), points.to_str().unwrap());
+    let args = ["survey", "--case", "2", "--points", points];
+    let got = ask(&mut s, with(2, "60,0.1,0;0,60,1e-3", trim)).unwrap();
+    let want = cli(&[&args[..], &["--state-from", state]].concat());
+    assert_eq!((&got["ok"], &got["result"]), (&json!(true), &want));
+    assert_ne!(want, cli(&args));
+    let _ = std::fs::remove_dir_all(&d);
+
+    // Refused points, each with its own message only.
+    for (points, why) in [
+        ("", "give the points: X,Y,Z, a line, a grid or a file"),
+        ("0,0,0:1,0,0:1", "'1' is not a whole number from 2 up"),
+        ("0,0,0:1,x,0:4", "'x' is not a number"),
+    ] {
+        let got = ask(&mut s, with(1, points, Value::Null)).unwrap();
+        assert_eq!(
+            (&got["ok"], &got["result"], &got["error"]),
+            (&json!(false), &Value::Null, &json!(why)),
+            "{points:?}"
+        );
+    }
+    let got = ask(&mut s, with(1, "no such file.txt", Value::Null)).unwrap();
+    assert_eq!(got["ok"], json!(false));
+    let error = got["error"].as_str().unwrap();
+    assert!(
+        error.starts_with("volar survey: ") && error.contains("no such file.txt"),
+        "{error}"
+    );
+    let got = ask(&mut s, with(99, "0,0,0", Value::Null)).unwrap();
+    assert_eq!(got["ok"], json!(false));
+    assert!(got["error"].is_string());
+
+    for bad in [
+        json!({"textDocument": id, "case": 0, "points": "0,0,0"}),
+        json!({"textDocument": id, "points": "0,0,0"}),
+        json!({"textDocument": id, "case": 1}),
+        json!({"case": 1, "points": "0,0,0"}),
+        json!({"textDocument": id, "case": 1, "points": "0,0,0", "state": 3}),
+    ] {
+        let e = ask(&mut s, bad).unwrap_err();
+        assert_eq!(e.message, "bad volar/survey parameters");
+    }
+    let other =
+        json!({"textDocument": {"uri": "file:///nowhere.avl"}, "case": 1, "points": "0,0,0"});
+    assert_eq!(ask(&mut s, other).unwrap(), Value::Null);
+}

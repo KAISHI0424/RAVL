@@ -1,7 +1,7 @@
-//! `volar derivs --state-from FILE` (T1656): the state that `volar trim
-//! --json` reached for a run case, read back as the options `--alpha`,
-//! `--beta`, `--roll-rate`, `--pitch-rate`, `--yaw-rate` and `--control`
-//! would set it.
+//! `--state-from FILE` of `volar derivs` (T1656) and `volar survey` (T2855):
+//! the state that `volar trim --json` or `volar solve --json` holds for a run
+//! case, read back as the options `--alpha`, `--beta`, `--roll-rate`,
+//! `--pitch-rate`, `--yaw-rate` and `--control` would set it.
 
 use std::path::Path;
 

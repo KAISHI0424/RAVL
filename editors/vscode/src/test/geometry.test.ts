@@ -193,6 +193,51 @@ suite("3D geometry panel", () => {
     assert.strictEqual((await loading).shown.loading, segments + vortices + vortices - strips.length);
   });
 
+  test("T2855: the off-body flow of bd.avl's run, at the points it starts with and at typed ones", async () => {
+    const uri = sample("bd.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry, client } = await api();
+    assert.ok(tree && geometry && client);
+    await tree.refresh();
+    const report = (what: string, is: (r: ItemsReport) => boolean) =>
+      next<ItemsReport>(geometry.onDidShowItems, what, is);
+    const start = report("the panel", () => true);
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await start;
+    const fixture = path.resolve(__dirname, "../../../../tests/data/plots/bd/case-1.json");
+    const { case: solved } = JSON.parse(fs.readFileSync(fixture, "utf8")) as { case: Record<string, unknown> };
+    const event = {
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result: { cases: [solved] }, error: null, stale: false },
+    };
+    // The server's answer, or its error without a volar program (CI's extension tests have none).
+    const line = "70,0,0:90,0,0:3";
+    const { cases } = { cases: [{ case: 1, state: solved.state, controls: solved.controls }] };
+    const params = { textDocument: { uri: uri.toString() }, case: 1, points: line, state: { cases } };
+    const answer = await client.sendRequest<{ ok: boolean; error: string | null }>("volar/survey", params);
+    geometry.showItem("flow", true);
+    const settled = (r: ItemsReport) => r.surveyError !== null || r.shown.flow > 0;
+    const first = report("the flow", (r) => settled(r) && r.survey !== "");
+    geometry.colour(event);
+    const grid = await first;
+    assert.match(grid.survey, /^([-\d.]+,[-\d.]+,[-\d.]+:){4}9:5$/);
+    assert.deepStrictEqual([grid.shown.flow, grid.surveyError], answer.ok ? [45 * 8, null] : [0, answer.error]);
+    const typed = report("the line", (r) => settled(r) && r.survey === line && r.shown.flow !== 45 * 8);
+    geometry.setSurvey(line);
+    assert.strictEqual((await typed).shown.flow, answer.ok ? 3 * 8 : 0);
+    const refused = report("a bad line", (r) => r.survey === "0,0,0:1,0,0:1" && r.surveyError !== null);
+    geometry.setSurvey("0,0,0:1,0,0:1");
+    const bad = await refused;
+    assert.strictEqual(bad.shown.flow, 0);
+    if (answer.ok) {
+      assert.strictEqual(bad.surveyError, "'1' is not a whole number from 2 up");
+    }
+    const off = report("no flow", (r) => !("flow" in r.shown));
+    geometry.showItem("flow", false);
+    await off;
+  });
+
   test("T2853: surfaces and bodies hide from the tree, and all show again in another file", async () => {
     const { tree, geometry } = await api();
     assert.ok(tree && geometry);
@@ -204,8 +249,9 @@ suite("3D geometry panel", () => {
       await shown;
     };
     await open("bd.avl");
-    const toggle = async (id: string) => {
-      const done = next<ItemsReport>(geometry.onDidShowItems, id);
+    // The panel may report another drawing in between: wait for the one with `count` parts hidden.
+    const toggle = async (id: string, count: number) => {
+      const done = next<ItemsReport>(geometry.onDidShowItems, id, (r) => r.hidden.length === count);
       await vscode.commands.executeCommand("volar.toggleInGeometry", { id });
       return await done;
     };
@@ -213,11 +259,11 @@ suite("3D geometry panel", () => {
     geometry.showItem("chords", true);
     const whole = (await chords).shown.chords;
     // The wing and its image, 60 of the 83 strips, and their two last chord lines.
-    const wing = await toggle("surface/0");
+    const wing = await toggle("surface/0", 2);
     assert.deepStrictEqual(wing.hidden, ["surface/0", "surface/1"]);
     assert.strictEqual(wing.shown.chords, whole - 62);
-    assert.deepStrictEqual((await toggle("body/0")).hidden, ["surface/0", "surface/1", "body/0"]);
-    assert.deepStrictEqual((await toggle("surface/0")).hidden, ["body/0"]);
+    assert.deepStrictEqual((await toggle("body/0", 3)).hidden, ["surface/0", "surface/1", "body/0"]);
+    assert.deepStrictEqual((await toggle("surface/0", 1)).hidden, ["body/0"]);
     // A section is no part: nothing happens. The tree's items carry the menu.
     await vscode.commands.executeCommand("volar.toggleInGeometry", { id: "surface/0/section/1" });
     const roots = await tree.getChildren();

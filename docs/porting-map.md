@@ -167,7 +167,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `PLOTVL` | subroutine | 21 | | replace | plotting, replaced by the GUI |
 | `SELSURF` | subroutine | 601 | | replace | plotting, replaced by the GUI |
 | `PVLINI` | subroutine | 778 | | replace | plotting, replaced by the GUI |
-| `PLOTGEOM` | subroutine | 873 | | replace | plotting, replaced by the GUI: the VS Code extension's 3D view, whose Show menu (`editors/vscode/media/geometry-items.js`) draws the same lines, checked against AVL's own hardcopies in `tests/data/plots` (T2847 to T2851) |
+| `PLOTGEOM` | subroutine | 873 | | replace | plotting, replaced by the GUI: the VS Code extension's 3D view, whose Show menu (`editors/vscode/media/geometry-items.js`) draws the same lines, checked against AVL's own hardcopies in `tests/data/plots` (T2847 to T2855) |
 | `PLOTLINES` | subroutine | 1928 | | replace | plotting, replaced by the GUI |
 
 ### `arrow3d.f`: Plotting (Xplot11)

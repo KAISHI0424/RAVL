@@ -200,7 +200,7 @@ test("the 3D panel's state round trip", async () => {
   const sel = { kind: "surface", index: 2 };
   const auto = { mode: "auto" };
   const quantity = "cl";
-  const show = { items: [], scale: 1, hidden: [], perspective: false };
+  const show = { items: [], scale: 1, hidden: [], perspective: false, survey: "" };
   assert.deepStrictEqual(m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel)))), {
     uri: "file:///a.avl",
     view,
@@ -283,7 +283,11 @@ test("the 3D panel's state round trip", async () => {
     scale: 2.5,
     hidden: [],
     perspective: false,
+    survey: "",
   });
+  // T2855: the off-body flow's points.
+  assert.deepStrictEqual(shown({ survey: "1,2,3" }), { ...show, survey: "1,2,3" });
+  assert.deepStrictEqual(shown({ survey: 3 }), show);
   assert.deepStrictEqual(shown({ perspective: true }), { ...show, perspective: true });
   assert.deepStrictEqual(shown({ perspective: "on" }), show);
   // T2853: and the hidden parts, those with a key and a label.

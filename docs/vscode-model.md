@@ -371,6 +371,25 @@ case has eigenvalues, and `error` holds the command's message and why the
 `skipped` cases have none. `null` for a document that is not an open `.avl`
 file.
 
+# `volar/survey`: the flow at points off the model (T2855)
+
+The arrows of AVL's off-body flow survey (OPER's `OB` menu, its `P`).
+Parameters: `{"textDocument": {"uri": ...}, "case": N, "points": TEXT,
+"state": RUN}`. `points` names the points, apart by `;`: `X,Y,Z` is one
+point, `X,Y,Z:X,Y,Z:COUNT` a line and `P1:P2:P3:P4:N:M` a grid as `volar
+survey`'s `--line` and `--grid` take them, and anything else is a file of
+points (`--points`), relative to the `.avl` file's folder. `state`, optional,
+is the `result` of the run on show, whose angles, rates and deflections the
+survey takes (`--state-from`), so the flow of a trimmed run is the trimmed
+one.
+
+The server runs `volar survey FILE --case N --json --quiet` with these, and
+with an unsaved `.run` or `.mass` editor's text as `volar/run` takes it. The
+answer has `volar/run`'s keys: `result` is that command's JSON, whose
+`points` have each `point` and its `velocity` over the freestream speed, and
+`error` says why there is none, such as what is wrong with the points. `null`
+for a document that is not an open `.avl` file.
+
 # `volar/eigenvalues`: an eigenvalue file's roots (T2846)
 
 The root locus plot's overlay. Parameters: `{"text": ...}`, the file's text

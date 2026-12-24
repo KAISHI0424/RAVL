@@ -338,11 +338,16 @@ pub struct StateFile {
 impl StateFile {
     /// Writes `result` (`volar trim --json`'s object) to a new file.
     pub fn new(result: &Value) -> std::io::Result<StateFile> {
+        StateFile::with_text(&result.to_string())
+    }
+
+    /// Writes `text` (T2855: a survey's points) to a new file.
+    fn with_text(text: &str) -> std::io::Result<StateFile> {
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path =
             std::env::temp_dir().join(format!("volar-lsp-trim-{}-{n}.json", std::process::id()));
-        std::fs::write(&path, result.to_string())?;
+        std::fs::write(&path, text)?;
         Ok(StateFile { path })
     }
 
@@ -521,6 +526,125 @@ pub fn roots(
         "error": if error.is_empty() { Value::Null } else { Value::String(error) },
         "stale": stale,
     })
+}
+
+/// The request for the flow at points off the model (T2855).
+pub const SURVEY_METHOD: &str = "volar/survey";
+
+/// T2855: the `volar survey` options for the points `text` names, apart by
+/// `;`: `X,Y,Z` one point, `X,Y,Z:X,Y,Z:COUNT` a line (`--line`),
+/// `P1:P2:P3:P4:N:M` a grid (`--grid`), and anything else a file of points
+/// (`--points`, relative to the `.avl` file's folder). The points given one
+/// by one come back apart, for a file of their own.
+///
+/// # Errors
+/// When `text` names no points.
+pub fn survey_points(text: &str) -> Result<(Vec<String>, Vec<[f64; 3]>), String> {
+    let (mut args, mut points) = (Vec::new(), Vec::new());
+    for part in text.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+        let numbers: Option<Vec<f64>> = part
+            .split(',')
+            .map(|n| n.trim().parse().ok().filter(|x: &f64| x.is_finite()))
+            .collect();
+        match (numbers.as_deref(), part.split(':').count()) {
+            (Some(&[x, y, z]), _) => points.push([x, y, z]),
+            (_, 3) => args.push(format!("--line={part}")),
+            (_, 6) => args.push(format!("--grid={part}")),
+            _ => args.push(format!("--points={part}")),
+        }
+    }
+    if args.is_empty() && points.is_empty() {
+        return Err("give the points: X,Y,Z, a line, a grid or a file".to_string());
+    }
+    Ok((args, points))
+}
+
+/// T2855: the off-body flow of run case `case`: `volar survey --json` at the
+/// points `points` names ([`survey_points`]), as `volar/run`'s answer.
+/// `state` is that run's own result, whose state the survey takes
+/// (`--state-from`), so that a trimmed run's flow is the trimmed one; null
+/// for the run case itself. `run_text` and `mass_text` are the companion
+/// files' open editors, as in [`RunOptions`].
+pub fn survey(
+    cli: Option<&Path>,
+    avl: &Path,
+    (case, points, state): (usize, &str, &Value),
+    text: &str,
+    run_text: Option<&str>,
+    mass_text: Option<&str>,
+) -> Value {
+    let mut stale = std::fs::read(avl)
+        .map(|disk| volar_io::text::decode(&disk).text != text)
+        .unwrap_or(true);
+    let Some(cli) = cli else {
+        return failure(NO_CLI.to_string(), stale);
+    };
+    let (mut extra, single) = match survey_points(points) {
+        Ok(p) => p,
+        Err(e) => return failure(e, stale),
+    };
+    let mut unsaved = Vec::new();
+    for (text, ext) in [(run_text, "run"), (mass_text, "mass")] {
+        match text.map(|t| Unsaved::new(avl, t, ext)) {
+            Some(Ok(Some(u))) => unsaved.push(u),
+            Some(Err(e)) => {
+                return failure(format!("can't copy the unsaved .{ext} file: {e}"), stale);
+            }
+            _ => {}
+        }
+    }
+    stale |= !unsaved.is_empty();
+    extra.extend(unsaved.iter().flat_map(Unsaved::args));
+    let at = if state.is_null() {
+        None
+    } else {
+        match StateFile::new(state) {
+            Ok(f) => Some(f),
+            Err(e) => return failure(format!("can't write the run's state: {e}"), stale),
+        }
+    };
+    extra.extend(at.iter().flat_map(StateFile::args));
+    let own = if single.is_empty() {
+        None
+    } else {
+        let lines: Vec<String> = single
+            .iter()
+            .map(|[x, y, z]| format!("{x} {y} {z}\n"))
+            .collect();
+        match StateFile::with_text(&lines.concat()) {
+            Ok(f) => Some(f),
+            Err(e) => return failure(format!("can't write the points: {e}"), stale),
+        }
+    };
+    extra.extend(
+        own.iter()
+            .map(|f| format!("--points={}", f.path().display())),
+    );
+    let (ok, result, stderr) = match volar_json(cli, "survey", avl, case, &extra) {
+        Ok(r) => r,
+        Err(e) => return failure(e, stale),
+    };
+    json!({
+        "schema": 1,
+        "ok": ok,
+        "result": result,
+        "error": if stderr.is_empty() { Value::Null } else { Value::String(refusal(&stderr)) },
+        "stale": stale,
+    })
+}
+
+/// Why a command line value was refused, out of the message `stderr` holds:
+/// `error: invalid value 'V' for '--line <...>': WHY` and what follows it;
+/// other messages stay as they are.
+fn refusal(stderr: &str) -> String {
+    let first = stderr.lines().next().unwrap_or_default();
+    match first.strip_prefix("error: invalid value ") {
+        Some(rest) => rest
+            .split_once(">': ")
+            .map_or(first, |(_, why)| why)
+            .to_string(),
+        None => stderr.to_string(),
+    }
 }
 
 /// The request that reads an eigenvalue file (T2846).

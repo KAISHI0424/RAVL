@@ -24,7 +24,36 @@ export const ITEMS = {
   stripNumbers: { label: "Strip numbers" },
   vortexNumbers: { label: "Vortex numbers" },
   bodyNumbers: { label: "Body numbers", bodies: true },
+  flow: { label: "Off-body flow", run: true, survey: true },
+  flowNumbers: { label: "Off-body point numbers", run: true, survey: true },
 };
+
+/** T2855: whether one of the Show menu's `ids` needs the flow at points off the model (`volar survey`). */
+export const needsSurvey = (ids) => ids.some((id) => ITEMS[id]?.survey === true);
+
+/**
+ * T2855: the points a survey starts with, as the points box takes them: 9 by
+ * 5 on a plane across the wake a chord behind the model, as wide as it and
+ * a quarter as high, of `items`' limits (to four digits).
+ */
+export function defaultSurvey({ limits: { min, max }, reference: { Cref } }) {
+  const x = max[0] + Cref;
+  const half = 0.125 * Math.max(max[1] - min[1], Cref);
+  const middle = 0.5 * (min[2] + max[2]);
+  const corner = (y, z) => [x, y, z].map((v) => String(Number(v.toPrecision(4)))).join(",");
+  const [low, high] = [middle - half, middle + half];
+  return `${[corner(min[1], low), corner(max[1], low), corner(max[1], high), corner(min[1], high)].join(":")}:9:5`;
+}
+
+/** T2855: what the hovered point `n` (from 0) of a survey shows. */
+export function surveyLabel(survey, n) {
+  const p = survey?.points?.[n];
+  if (p === undefined) {
+    return null;
+  }
+  const [speed, alpha, beta, cp] = [p.speed, p.alpha, p.beta, p.cp0].map(Number);
+  return `Point ${n + 1}: V/Vinf ${speed.toFixed(4)}, alpha ${alpha.toFixed(2)}°, beta ${beta.toFixed(2)}°, Cp ${cp.toFixed(4)}`;
+}
 
 /** T2853: a surface's or body's key in `hidden`: its kind and place in the geometry (images included). */
 export const partKey = (kind, n) => `${kind}/${n}`;
@@ -36,8 +65,8 @@ export function parts(geometry) {
   return [...list("surface", geometry?.surfaces, ""), ...list("body", geometry?.bodies, "Body ")];
 }
 
-/** GLIMS (limits.f): `{min, max}` of the surfaces and bodies not in `hidden`; null when all are. */
-export function plottedLimits(geometry, hidden) {
+/** GLIMS (limits.f): `{min, max}` of the surfaces and bodies not in `hidden` and (T2855) `points`; null of nothing. */
+export function plottedLimits(geometry, hidden, points = []) {
   const ends = [
     ...geometry.surfaces
       .filter((_, n) => !hidden.has(partKey("surface", n)))
@@ -45,12 +74,13 @@ export function plottedLimits(geometry, hidden) {
     ...geometry.bodies
       .filter((_, n) => !hidden.has(partKey("body", n)))
       .map((b) => [b.nodes[0], b.nodes[b.nodes.length - 1]]),
+    points,
   ].flat();
   const of = (f) => [0, 1, 2].map((k) => ends.reduce((m, p) => f(m, p[k]), ends[0][k]));
   return ends.length === 0 ? null : { min: of(Math.min), max: of(Math.max) };
 }
 
-/** avl.f's CPFAC and ENFAC times CREF: the length of a loading arrow of DCP 1 and of a normal vector. */
+/** avl.f's CPFAC and ENFAC times CREF: the length of a loading arrow of DCP 1 and of a normal vector (OBFAC's: the freestream's). */
 export function scales({ Cref, Bref }) {
   return { loading: Math.min(0.4 * Cref, 0.1 * Bref), normal: Math.min(0.3 * Cref, 0.06 * Bref) };
 }
@@ -98,6 +128,13 @@ function mark(at, [ny, nz], size) {
     [add(at, b, -1), add(at, b)],
   ];
 }
+
+/** A mark at `at`: a line `half` to each side along each axis. */
+const plusSign = (at, half) =>
+  [0, 1, 2].map((k) => {
+    const arm = [0, 1, 2].map((c) => (c === k ? half : 0));
+    return [add(at, arm, -1), add(at, arm)];
+  });
 
 /** The segments of body `b`'s source line, front to back. */
 const sourceLine = (b) => b.nodes.slice(1).map((n, l) => [b.nodes[l].slice(0, 3), n.slice(0, 3)]);
@@ -235,9 +272,10 @@ export function axesLines(limits, xyz) {
  * (1 for a strip's) and `strip` the one it lies on, for `seen`. No groups when the answers don't match, or
  * without the run an item needs. `scale` stretches the loading's arrows;
  * the surfaces and bodies in `hidden` (`partKey`s) are left out, the others
- * keeping their numbers (T2853).
+ * keeping their numbers (T2853). `survey` is the `volar survey --json` whose
+ * points are drawn too, or null (T2855).
  */
-export function itemLines(id, geometry, items, result, scale = 1, hidden = new Set()) {
+export function itemLines(id, geometry, items, result, scale = 1, hidden = new Set(), survey = null) {
   const none = { groups: [], numbers: [] };
   if (
     geometry?.status !== "loaded" ||
@@ -345,17 +383,13 @@ export function itemLines(id, geometry, items, result, scale = 1, hidden = new S
         { colour: "magenta", segments: bodies.flatMap(sourceLine) },
         {
           colour: "magenta",
-          segments: nodes.flatMap((n) =>
-            [0, 1, 2].map((k) => {
-              const arm = [0, 1, 2].map((c) => (c === k ? half : 0));
-              return [add(n, arm, -1), add(n, arm)];
-            }),
-          ),
+          segments: nodes.flatMap((n) => plusSign(n, half)),
         },
       );
     }
     case "axes": {
-      const limits = (hidden.size > 0 ? plottedLimits(geometry, hidden) : null) ?? items.limits;
+      const at = (survey?.points ?? []).map((p) => p.point.map(Number));
+      const limits = (hidden.size + at.length > 0 ? plottedLimits(geometry, hidden, at) : null) ?? items.limits;
       const { lines, numbers, cross } = axesLines(limits, run?.reference?.xyz ?? items.reference.xyz);
       return {
         groups: [
@@ -424,6 +458,42 @@ export function itemLines(id, geometry, items, result, scale = 1, hidden = new S
             : // AVL draws a body's number whatever is in front of it.
               { text: String(n + 1), at: bodyMiddle(b), colour: "text", size: 1.5, strip: null },
         ),
+      };
+    case "flow": {
+      const half = 0.02 * Math.min(Cref, 0.5 * Bref);
+      const size = lengths.normal;
+      const points = (survey?.points ?? []).map((p) => [p.point.map(Number), p.velocity.map(Number)]);
+      return points.length === 0
+        ? none
+        : both(
+            {
+              colour: "cyan",
+              segments: points.flatMap(([at, v]) => {
+                const [end, neck] = [add(at, v, size), add(at, v, 0.8 * size)];
+                const heads = [
+                  [0, 0.05 * size, 0],
+                  [0, 0, 0.05 * size],
+                ].flatMap((side) => [
+                  [end, add(neck, side)],
+                  [end, add(neck, side, -1)],
+                ]);
+                return [[at, end], ...heads];
+              }),
+            },
+            { colour: "cyan", segments: points.flatMap(([at]) => plusSign(at, half)) },
+          );
+    }
+    case "flowNumbers":
+      return {
+        groups: [],
+        numbers: (survey?.points ?? []).map((p, n) => ({
+          text: String(n + 1),
+          at: p.point.map(Number),
+          colour: "text",
+          size: 1,
+          // AVL draws these whatever is in front of them.
+          strip: null,
+        })),
       };
     default:
       return none;

@@ -21,6 +21,9 @@
 #   geometry-some.ps, whole-some.ps               the same numbers with the axes, the
 #                                                 bound legs and the loading, without
 #                                                 surfaces 1 and 5 and the body (S)
+#   geometry-flow.ps, whole-flow.ps               the axes and an off-body flow survey
+#                                                 of 5 by 4 points behind the wing with
+#                                                 their numbers (OPER's OB: G, P, LO)
 # all with run case 1 solved.
 #
 # Usage: tools/run_avl_plots.sh [avl-version]
@@ -60,6 +63,8 @@ declare -A KEYS=(
     [whole-numbers]='g\no\nh\nln\nls\nlv\nlb\n\nch\nbo\nax\nh\n\n'
     [geometry-some]='g\no\nln\nls\nlv\nlb\n\nch\nlo\ns\n-1\n-5\n-101\n\nh\n\n'
     [whole-some]='g\no\nh\nln\nls\nlv\nlb\n\nch\nlo\ns\n-1\n-5\n-101\n\nh\n\n'
+    [geometry-flow]='ob\ng\n60 -20 -5\n60 20 -5\n60 20 10\n60 -20 10\n5\n4\np\no\nlo\n\nch\nbo\nh\n\n\n'
+    [whole-flow]='ob\ng\n60 -20 -5\n60 20 -5\n60 20 10\n60 -20 10\n5\n4\np\no\nh\nlo\n\nch\nbo\nh\n\n\n'
     [whole-legs]='g\no\nh\n\nax\ntr\nv\n30 40\nh\n\n'
     [whole-axes]='g\no\nh\n\nch\nbo\nh\n\n'
     [whole-camber]='g\no\nh\n\nch\nbo\nax\nca\nh\n\n'
@@ -70,7 +75,7 @@ declare -A KEYS=(
 declare -A PLOTS=(
     [vanilla]="trefftz-y trefftz-z trefftz-trace geometry-outline geometry-chord geometry-bound geometry-axes geometry-camber geometry-points geometry-trailing geometry-normals geometry-loading whole-legs whole-axes whole-camber whole-points whole-normals whole-loading geometry-numbers whole-numbers"
     [plane]="trefftz-y trefftz-trace trefftz-numbers trefftz-trace-numbers trefftz-limits trefftz-limits-ai roots roots-overlay"
-    [bd]="trefftz-y trefftz-z trefftz-trace roots geometry-outline geometry-axes geometry-loading whole-legs whole-axes whole-camber whole-points whole-normals whole-loading geometry-numbers whole-numbers geometry-some whole-some"
+    [bd]="trefftz-y trefftz-z trefftz-trace roots geometry-outline geometry-axes geometry-loading whole-legs whole-axes whole-camber whole-points whole-normals whole-loading geometry-numbers whole-numbers geometry-some whole-some geometry-flow whole-flow"
 )
 
 STATUS=0

@@ -185,11 +185,12 @@ export const FIT = 0.9;
  * them: centred, the outermost at FIT. AVL's OFFINI (plutil.f) fits its
  * page to the projected limits this way. Null without a finite point.
  */
-export function fittedView(geometry, hidden, angles, fovDeg, aspect, perspective) {
+export function fittedView(geometry, hidden, angles, fovDeg, aspect, perspective, others = []) {
   const shown = (kind, all) => (all ?? []).filter((_, n) => !hidden.has(partKey(kind, n)));
   const points = [
     ...shown("surface", geometry?.surfaces).flatMap((s) => s.strips.flat()),
     ...shown("body", geometry?.bodies).flatMap((b) => b.nodes),
+    ...others,
   ].filter(finite);
   if (points.length === 0) {
     return null;
@@ -483,9 +484,10 @@ export function viewStateOf(uri, view, selection, range = { mode: "auto" }, quan
 /**
  * T2847: the Show menu with nothing picked: its items, the loading arrows'
  * scale, (T2853) the surfaces and bodies hidden (`hiddenParts`) and (T2856)
- * no perspective, as in AVL's plot.
+ * no perspective, as in AVL's plot, and (T2855) the off-body flow's points
+ * as `volar/survey` takes them, "" for `defaultSurvey`'s.
  */
-export const SHOW_NOTHING = { items: [], scale: 1, hidden: [], perspective: false };
+export const SHOW_NOTHING = { items: [], scale: 1, hidden: [], perspective: false, survey: "" };
 
 /**
  * T2853: the keys (`partKey`) of the surfaces and bodies that `hidden`
@@ -520,6 +522,7 @@ function restoredShow(show) {
     items,
     hidden,
     perspective: show?.perspective === true,
+    survey: typeof show?.survey === "string" ? show.survey : "",
     scale: Number.isFinite(show?.scale) && show.scale > 0 ? show.scale : 1,
   };
 }

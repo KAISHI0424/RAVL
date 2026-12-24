@@ -451,6 +451,7 @@ Usage: `volar survey [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--state-from` | `<FILE>` |  | Run at the state that `volar trim --json` or `volar solve --json` wrote to this file for the --case: its alpha, beta, nonzero rates p'b/2V, qc/2V, r'b/2V and every control deflection |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--csv` |  |  | Print the points as CSV with every digit instead of AVL's listing |
 | `--json` |  |  | Print the state, the reference values and the points as one JSON object instead (see docs/cli-json.md) |

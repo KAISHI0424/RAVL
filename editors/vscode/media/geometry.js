@@ -12,6 +12,8 @@
 //                       {type: "strip", surface, strip}   (T1657, a results row: outline it, turn to it)
 //                       {type: "view", view}   (T1659, for tests: point the camera)
 //                       {type: "show", item, on} or {type: "show", scale}   (T2847, as if set in the Show menu)
+//                       {type: "show", survey}   (T2855, as if typed in the points box)
+//                       {type: "survey", uri, text, answer}   (T2855: `volar/survey`'s, for a "survey" asked)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
@@ -24,6 +26,7 @@
 //                       message; T1659: once the eased turn ends, with the camera's target)
 //                       {type: "viewed", target}   (T1659, after a "view" message)
 //                       {type: "items", shown, labels, scale, scaleError}   (T2847, the lines of each item shown)
+//                       {type: "survey", text}   (T2855: asks for the flow at these points)
 //                       {type: "turned", view, azimuth, elevation, target, distance}   (T1689, after a view key)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
@@ -68,7 +71,17 @@ import {
   keptSelection,
   SHOW_NOTHING,
 } from "./geometry-scene.js";
-import { hidingTriangles, ITEMS, itemLines, partKey, parts, seen } from "./geometry-items.js";
+import {
+  defaultSurvey,
+  hidingTriangles,
+  ITEMS,
+  itemLines,
+  needsSurvey,
+  partKey,
+  parts,
+  seen,
+  surveyLabel,
+} from "./geometry-items.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
@@ -118,6 +131,8 @@ let quantity = "cl";
 let show = { ...SHOW_NOTHING };
 let hidden = new Set(); // T2853: the `partKey`s of the parts not drawn
 let itemsAnswer = null; // the `volar/geometryItems` answer
+let survey = null; // T2855: the flow at the points of `show.survey` for the run, or null
+let surveyError = null;
 let itemParts = []; // the items' lines in the scene
 let labels = []; // itemLines' numbers, on points of the model
 const view = { target: [0, 0, 0], distance: 5, ...VIEWS.iso };
@@ -226,8 +241,9 @@ function drawItems() {
   labels = [];
   const result = run !== null && model !== null && run.uri === model.uri ? run.result : null;
   const shown = {};
+  const flow = needsSurvey(show.items) ? survey : null;
   for (const id of show.items) {
-    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scale, hidden);
+    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scale, hidden, flow);
     shown[id] = groups.length > 0 ? groups.reduce((n, g) => n + g.segments.length, 0) : numbers.length;
     for (const { colour, segments } of groups.filter((g) => g.segments.length > 0)) {
       const lines = new THREE.LineSegments(
@@ -242,7 +258,10 @@ function drawItems() {
   // The larger numbers over the smaller ones.
   labels.sort((a, b) => a.size - b.size);
   for (const [id, box] of showBoxes) {
-    const without = ITEMS[id].run === true && itemLines(id, geometryAnswer, itemsAnswer, result).groups.length === 0;
+    const without =
+      ITEMS[id].survey === true
+        ? result === null
+        : ITEMS[id].run === true && itemLines(id, geometryAnswer, itemsAnswer, result).groups.length === 0;
     // T2854: no box for the bodies' item of a model without bodies.
     box.parentElement.hidden = ITEMS[id].bodies === true && !(geometryAnswer?.bodies?.length > 0);
     box.checked = show.items.includes(id);
@@ -250,7 +269,45 @@ function drawItems() {
     box.parentElement.title = without ? "Shown after a run of this file" : "";
   }
   showButton.hidden = itemsAnswer === null;
-  vscode.postMessage({ type: "items", shown, labels: labels.length, scale: show.scale, scaleError, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError });
+  vscode.postMessage({ type: "items", shown, labels: labels.length, scale: show.scale, scaleError, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError, survey: show.survey, surveyError });
+}
+
+/** T2855: asks for the flow at the points box's points when it is shown and the file has a run. */
+function askSurvey() {
+  if (document.activeElement !== surveyBox) {
+    surveyBox.value = show.survey;
+  }
+  const matches = run !== null && model !== null && run.uri === model.uri;
+  if (!matches || !needsSurvey(show.items) || itemsAnswer?.status !== "loaded") {
+    return;
+  }
+  if (show.survey.trim() === "") {
+    show = { ...show, survey: defaultSurvey(itemsAnswer) };
+    surveyBox.value = show.survey;
+  }
+  vscode.postMessage({ type: "survey", text: show.survey });
+}
+
+/** T2855: the flow asked for, or why there is none. */
+function takeSurvey(answer) {
+  survey = answer?.ok === true ? answer.result : null;
+  surveyError = survey === null ? (answer?.error ?? "The language server gave no answer") : null;
+  surveyBox.classList.toggle("bad", surveyError !== null);
+  surveyNote.textContent = surveyError ?? "";
+  // The points are part of the drawing: a camera that framed it all frames them too.
+  if (current !== null && current.scene !== null && JSON.stringify(view) === fitted) {
+    fit();
+  }
+  drawItems();
+  render();
+}
+
+function applySurvey(text) {
+  show = { ...show, survey: text };
+  survey = null;
+  askSurvey();
+  drawItems();
+  render();
 }
 
 /** T2847: puts the labels on their points as the camera sees them, but those behind a surface (T2852). */
@@ -504,6 +561,10 @@ const showButton = document.getElementById("show");
 const showMenu = document.getElementById("show-menu");
 const scaleBox = document.createElement("input");
 let scaleError = null;
+const surveyBox = document.createElement("input");
+const surveyNote = document.createElement("div");
+const SURVEY_TITLE =
+  "The points, apart by ;\nX,Y,Z: a point\nX,Y,Z:X,Y,Z:N: a line of N\nP1:P2:P3:P4:N:M: a grid with these corners\nor a file with x y z on each line";
 const showBoxes = new Map(
   Object.entries(ITEMS).map(([id, { label }]) => {
     const row = document.createElement("label");
@@ -520,6 +581,17 @@ const showBoxes = new Map(
       scale.append("Loading arrow scale ", scaleBox);
       scale.className = "sub";
       showMenu.append(scale);
+    }
+    if (id === "flow") {
+      const points = document.createElement("label");
+      surveyBox.id = "survey";
+      surveyBox.title = SURVEY_TITLE;
+      surveyBox.value = show.survey;
+      surveyBox.addEventListener("change", () => applySurvey(surveyBox.value));
+      points.append("At points ", surveyBox);
+      points.className = "sub";
+      surveyNote.className = "sub error";
+      showMenu.append(points, surveyNote);
     }
     return [id, box];
   }),
@@ -613,6 +685,15 @@ function showParts(keys, on) {
 function showItem(id, on) {
   const items = Object.keys(ITEMS).filter((k) => (k === id ? on : show.items.includes(k)));
   show = { ...show, items };
+  if (ITEMS[id]?.survey === true && on && survey === null) {
+    askSurvey();
+  }
+  if (!needsSurvey(items) && survey !== null) {
+    survey = null;
+    if (JSON.stringify(view) === fitted) {
+      fit();
+    }
+  }
   drawItems();
   render();
 }
@@ -698,7 +779,14 @@ window.addEventListener("message", (e) => {
     itemsAnswer = msg.items ?? null;
     selection = msg.selection ?? (same ? selection : null);
     // T2853: another file shows all of its parts.
-    show = same ? show : { ...show, hidden: [] };
+    show = same ? show : { ...show, hidden: [], survey: "" };
+    if (!same) {
+      survey = null;
+      surveyError = null;
+      surveyNote.textContent = "";
+      surveyBox.classList.remove("bad");
+      surveyBox.value = "";
+    }
     draw(msg.geometry, same);
   } else if (msg.type === "select") {
     select(msg.selection);
@@ -711,6 +799,7 @@ window.addEventListener("message", (e) => {
     document.getElementById("keys").click();
   } else if (msg.type === "run") {
     run = { uri: msg.uri, result: msg.result, map: msg.map };
+    askSurvey();
     colourSurfaces(true);
     drawItems();
     paint();
@@ -733,11 +822,18 @@ window.addEventListener("message", (e) => {
     }
   } else if (msg.type === "show") {
     // T2847: the extension's tests tick an item or type a scale.
-    if (msg.scale === undefined) {
+    if (msg.survey !== undefined) {
+      surveyBox.value = String(msg.survey);
+      applySurvey(surveyBox.value);
+    } else if (msg.scale === undefined) {
       showItem(String(msg.item), msg.on === true);
     } else {
       scaleBox.value = String(msg.scale);
       applyScale(scaleBox.value);
+    }
+  } else if (msg.type === "survey") {
+    if (msg.uri === model?.uri && msg.text === show.survey && needsSurvey(show.items)) {
+      takeSurvey(msg.answer);
     }
   } else if (msg.type === "quantity") {
     applyQuantity(String(msg.quantity));
@@ -876,13 +972,28 @@ function showTip(surface, panel, x, y) {
   const matches = run !== null && model !== null && run.uri === model.uri;
   const label = panelLabel(geometryAnswer, matches ? run.result : null, quantity, surface, panel);
   outlineHover(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
+  placeTip(label, x, y);
+  return label;
+}
+
+function placeTip(label, x, y) {
   tip.hidden = label === null;
   tip.textContent = label ?? "";
   if (label !== null) {
     tip.style.left = `${Math.min(x + 14, window.innerWidth - tip.offsetWidth - 4)}px`;
     tip.style.top = `${Math.min(y + 14, window.innerHeight - tip.offsetHeight - 4)}px`;
   }
-  return label;
+}
+
+/** T2855: the place among the survey's points of the one within 8 pixels of (x, y) in the drawing; -1 for none. */
+function surveyPointAt(x, y) {
+  const { w, h } = area();
+  const away = surveyPoints().map((at) => {
+    const p = new THREE.Vector3(...at).project(camera);
+    return Math.hypot(((p.x + 1) / 2) * w - x, ((1 - p.y) / 2) * h - y);
+  });
+  const least = Math.min(...away);
+  return least <= 8 ? away.indexOf(least) : -1;
 }
 
 target.addEventListener("pointermove", (e) => {
@@ -892,6 +1003,12 @@ target.addEventListener("pointermove", (e) => {
   cancelAnimationFrame(hoverFrame);
   hoverFrame = requestAnimationFrame(() => {
     const rect = renderer.domElement.getBoundingClientRect();
+    const point = surveyPointAt(e.clientX - rect.left, e.clientY - rect.top);
+    if (point >= 0) {
+      outlineHover(null);
+      placeTip(surveyLabel(survey, point), e.clientX, e.clientY);
+      return;
+    }
     const ndc = new THREE.Vector2(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1,
@@ -957,10 +1074,13 @@ function frameAll() {
   }
 }
 
+/** T2855: where the shown survey's points are. */
+const surveyPoints = () => (survey?.points ?? []).map((p) => p.point.map(Number));
+
 /** T2859: points the camera at the shown parts, as large as they fit at its angles. */
 function fit() {
   const { w, h } = area();
-  const f = fittedView(geometryAnswer, hidden, view, FOV, w / h, show.perspective);
+  const f = fittedView(geometryAnswer, hidden, view, FOV, w / h, show.perspective, surveyPoints());
   const { target, distance } = f ?? framed(current.scene.bounds);
   Object.assign(view, { target, distance });
   fitted = JSON.stringify(view);

@@ -35,12 +35,12 @@ interface Answers {
   };
 }
 interface Module {
-  ITEMS: Record<string, { label: string; run?: boolean }>;
+  ITEMS: Record<string, { label: string; run?: boolean; survey?: boolean }>;
   scales(reference: { Cref: number; Bref: number }): { loading: number; normal: number };
   axisLimits(limits: { min: number[]; max: number[] }): { min: number; max: number; step: number }[];
   hidingTriangles(geometry: unknown, project: (p: Point) => Point, hidden?: Set<string>): Triangle[];
   parts(geometry: unknown): { key: string; kind: string; source: number; label: string }[];
-  plottedLimits(geometry: unknown, hidden: Set<string>): { min: Point; max: Point } | null;
+  plottedLimits(geometry: unknown, hidden: Set<string>, points?: Point[]): { min: Point; max: Point } | null;
   seen(p: Point, id: number, triangles: Triangle[]): boolean;
   itemLines(
     id: string,
@@ -49,7 +49,11 @@ interface Module {
     result: unknown,
     scale?: number,
     hidden?: Set<string>,
+    survey?: unknown,
   ): Lines;
+  needsSurvey(ids: string[]): boolean;
+  defaultSurvey(items: unknown): string;
+  surveyLabel(survey: unknown, n: number): string | null;
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -119,6 +123,7 @@ class Paper {
     plot: string,
     azimuth = -45,
     elevation = 20,
+    others: Point[] = [],
   ) {
     this.lines = avlPlot(sample, plot);
     // OFFINI's scale: the limits' projection in a 1 by 0.75 box, 9 in wide.
@@ -126,6 +131,7 @@ class Paper {
     const ends = [
       ...a.geometry.surfaces.flatMap((s) => s.strips.flatMap((q) => [q[0], q[3]])),
       ...a.geometry.bodies.flatMap((b) => [b.nodes[0], b.nodes[b.nodes.length - 1]].map((n) => n.slice(0, 3) as Point)),
+      ...others,
     ].map(project);
     const [xs, ys] = [ends.map((p) => p[0]), ends.map((p) => p[1])];
     const [low, high] = [
@@ -589,6 +595,72 @@ test("T2853: with surfaces and the body hidden, bd's plot is AVL's", async () =>
     const { groups, numbers: left } = m.itemLines(id, a.geometry, a.items, result, 1, none);
     assert.ok(left.length === 0 && groups.every((g) => g.segments.length === 0), id);
   }
+});
+
+test("T2855: bd's off-body flow is AVL's", async () => {
+  const m = await load();
+  const a = answers("bd");
+  const survey = JSON.parse(fs.readFileSync(path.join(PLOTS, "bd", "survey.json"), "utf8")) as {
+    points: { point: Point; velocity: Point }[];
+  };
+  const at = survey.points.map((p) => p.point);
+  assert.strictEqual(at.length, 20);
+  const item = (id: string) => m.itemLines(id, a.geometry, a.items, { cases: [a.case] }, 1, new Set(), survey);
+  const [arrows, marks] = item("flow").groups;
+  assert.deepStrictEqual([arrows.colour, marks.colour], ["cyan", "cyan"]);
+  assert.strictEqual(arrows.segments.length, 5 * 20);
+  const { numbers } = item("flowNumbers");
+  assert.deepStrictEqual(
+    numbers.map((l) => l.text),
+    at.map((_, k) => String(k + 1)),
+  );
+  const paper = new Paper(a, "bd", "whole-flow", -45, 20, at);
+  // AVL's cross on each point has a fixed size on the paper, 0.3 of a digit.
+  const cross = (l: AvlLine) => {
+    const [[ax, ay], [bx, by]] = l.points;
+    return l.points.length === 2 && (ax === bx || ay === by) && [22, 23].includes(Math.abs(bx - ax + by - ay));
+  };
+  const crosses = paper.lines.filter((l) => l.colour === COLOURS.cyan && cross(l));
+  assert.strictEqual(crosses.length, 2 * 20);
+  crosses.forEach(({ points: [p, q] }, k) => {
+    const [x, y] = paper.at(at[Math.floor(k / 2)]);
+    assert.ok(Math.hypot((p[0] + q[0]) / 2 - x, (p[1] + q[1]) / 2 - y) <= TOL, `cross ${k}`);
+  });
+  // PLOTGEOM draws the arrows up to each point again with it.
+  assert.strictEqual(
+    paper.same("cyan", arrows.segments, (l) => !cross(l)),
+    (5 * 20 * 21) / 2,
+  );
+  numbers.forEach((l) => assert.ok(paper.labelled("text", l), l.text));
+  // The numbers of the points behind the fin are drawn too.
+  const sheet = paper.sheet("geometry-flow");
+  numbers.forEach((l) => assert.ok(sheet.labelled("text", l), l.text));
+  // The axes reach the points (GLIMS).
+  paper.contains("darkgreen", item("axes").groups[0].segments);
+  const reach = (points?: Point[]) => m.plottedLimits(a.geometry, new Set(), points)?.max[0] ?? NaN;
+  assert.deepStrictEqual([reach(at), reach([])], [60, a.items.limits.max[0]]);
+  assert.ok(reach([]) < 60);
+  const far = { points: [{ point: [200, 0, 0], velocity: [1, 0, 0] }] };
+  const [long] = m.itemLines("axes", a.geometry, a.items, null, 1, new Set(), far).groups;
+  assert.ok(Math.max(...long.segments.flat().map((q) => q[0])) >= 200);
+
+  for (const id of ["flow", "flowNumbers"]) {
+    const { groups, numbers: labels } = m.itemLines(id, a.geometry, a.items, { cases: [a.case] });
+    assert.deepStrictEqual([groups, labels], [[], []], "no survey yet");
+    assert.ok(m.needsSurvey(["chords", id]));
+  }
+  assert.ok(!m.needsSurvey(Object.keys(m.ITEMS).filter((id) => !id.startsWith("flow"))));
+  assert.match(
+    m.surveyLabel(survey, 2) ?? "",
+    /^Point 3: V\/Vinf [01]\.\d{4}, alpha -?\d+\.\d\d°, beta -?\d+\.\d\d°, Cp -?\d\.\d{4}$/,
+  );
+  assert.strictEqual(m.surveyLabel(survey, 20), null);
+  assert.strictEqual(m.surveyLabel(null, 0), null);
+  // The points it starts with: across the wake, a chord behind bd's tail.
+  assert.strictEqual(
+    m.defaultSurvey({ limits: { min: [-5, -10, 0], max: [20.12345, 10, 2] }, reference: { Cref: 2 } }),
+    "22.12,-10,-1.5:22.12,10,-1.5:22.12,10,3.5:22.12,-10,3.5:9:5",
+  );
 });
 
 test("T2853: hidden parts keep to their names, and toggle together", async () => {

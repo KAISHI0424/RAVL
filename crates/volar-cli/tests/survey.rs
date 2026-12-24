@@ -316,3 +316,92 @@ fn the_vtk_file_has_the_csvs_numbers_and_the_shapes() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T2855: `--state-from` surveys the state another command's JSON holds:
+/// the run case's own solved state (a banked turn, with its rates) gives the
+/// run case's own flow, and another trim's state gives the flow of the
+/// options it stands for, but for its rates, which have none.
+#[test]
+fn a_state_from_another_command_is_surveyed() {
+    let dir = scratch("state");
+    let state = |args: &[&str]| -> serde_json::Value {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(volar_testdata::runs_dir())
+            .args(args)
+            .args(["--case", "2", "--json", "--quiet"])
+            .output()
+            .unwrap();
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let file = dir.join("state.json");
+    let own = [
+        "--case",
+        "2",
+        "--csv",
+        "--grid=60,-20,-5:60,20,-5:60,20,10:60,-20,10:4:3",
+    ];
+    let flow = |extra: &[&str]| -> Vec<Vec<f64>> {
+        let out = survey(&dir, "bd.avl", &[&own[..], extra].concat());
+        rows(&text(&out))
+    };
+    let at = |json: &serde_json::Value| {
+        std::fs::write(&file, json.to_string()).unwrap();
+        flow(&["--state-from", file.to_str().unwrap()])
+    };
+    let largest = |a: &[Vec<f64>], b: &[Vec<f64>]| {
+        assert_eq!((a.len(), b.len()), (12, 12));
+        a.iter()
+            .flatten()
+            .zip(b.iter().flatten())
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0, f64::max)
+    };
+    let solved = state(&["solve", "bd.avl"]);
+    assert!(solved["cases"][0]["state"]["r'b/2V"].as_f64().unwrap() > 1e-3);
+    // The angles are printed in degrees: a last digit of them, no more.
+    let same = largest(&at(&solved), &flow(&[]));
+    assert!(same <= 1e-12, "{same:e}");
+
+    let mut trim = state(&["trim", "bd.avl", "--velocity", "7"]);
+    let turning = at(&trim);
+    for key in ["p'b/2V", "qc/2V", "r'b/2V"] {
+        trim["cases"][0]["state"][key] = serde_json::json!(0.0);
+    }
+    let c = &trim["cases"][0];
+    let mut options = vec![
+        format!("--alpha={}", c["state"]["alpha"]),
+        format!("--beta={}", c["state"]["beta"]),
+    ];
+    for k in c["controls"].as_array().unwrap() {
+        options.push(format!(
+            "--control={}={}",
+            k["name"].as_str().unwrap(),
+            k["deflection"]
+        ));
+    }
+    let options: Vec<&str> = options.iter().map(String::as_str).collect();
+    // Without rates in the state, the run case's own stay, as with options.
+    let still = at(&trim);
+    assert_eq!(flow(&options), still);
+    assert!(largest(&turning, &still) > 1e-3);
+
+    let refused = survey(
+        &dir,
+        "bd.avl",
+        &[&own[..], &["--state-from", "none.json"]].concat(),
+    );
+    assert_eq!(refused.status.code(), Some(1));
+    let why = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(
+        why.starts_with("volar survey: can't read none.json: "),
+        "{why}"
+    );
+    let both = survey(
+        &dir,
+        "bd.avl",
+        &[&own[..], &["--state-from", "s.json", "--alpha", "1"]].concat(),
+    );
+    assert_eq!(both.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}

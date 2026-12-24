@@ -1172,6 +1172,15 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Run at the state that `volar trim --json` or `volar solve --json`
+        /// wrote to this file for the --case: its alpha, beta, nonzero
+        /// rates p'b/2V, qc/2V, r'b/2V and every control deflection
+        #[arg(
+            long = "state-from",
+            value_name = "FILE",
+            conflicts_with_all = ["alpha", "beta", "controls"]
+        )]
+        state_from: Option<PathBuf>,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)

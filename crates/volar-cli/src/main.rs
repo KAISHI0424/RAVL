@@ -535,6 +535,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            state_from,
             designs,
             csv,
             json,
@@ -544,6 +545,18 @@ fn run(cli: Cli) -> ExitCode {
             quiet,
         } => {
             use volar_cli::survey::{Shape, SurveyFormat};
+            let case = volar_cli::cli::CaseArg::One(case);
+            // T2855: the state another command's JSON holds, as `derivs` reads it.
+            let (alpha, beta, rates, controls) = match &state_from {
+                None => (alpha, beta, [None; 3], controls),
+                Some(path) => match state_from::read(path, &case) {
+                    Ok(s) => (Some(s.alpha), Some(s.beta), s.rates, s.controls),
+                    Err(msg) => {
+                        eprintln!("volar survey: {msg}");
+                        return ExitCode::FAILURE;
+                    }
+                },
+            };
             let (mut at, mut shapes) = (Vec::new(), Vec::new());
             for f in &points {
                 match volar_cli::survey::read_points(f) {
@@ -569,11 +582,12 @@ fn run(cli: Cli) -> ExitCode {
             };
             solve::run(
                 &file,
-                volar_cli::cli::CaseArg::One(case),
+                case,
                 &solve::Overrides {
                     alpha,
                     beta,
                     mach,
+                    rates,
                     controls,
                     designs,
                     ..solve::Overrides::default()

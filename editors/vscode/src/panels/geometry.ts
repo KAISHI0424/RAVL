@@ -102,6 +102,9 @@ export interface ItemsReport {
   readonly perspective: boolean;
   readonly angles: string;
   readonly anglesError: string | null;
+  /** T2855: the off-body flow's points as typed, and why the last ones have none. */
+  readonly survey: string;
+  readonly surveyError: string | null;
 }
 
 export class GeometryPanel implements vscode.Disposable {
@@ -304,6 +307,29 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "show", scale: text });
   }
 
+  /** T2855, for tests: type `text` in the off-body flow's points box; onDidShowItems answers. */
+  setSurvey(text: string): void {
+    this.post({ type: "show", survey: text });
+  }
+
+  /** T2855: ask the server for the flow at the points `text` names, for the run on show. */
+  private async survey(text: string): Promise<void> {
+    const uri = this.shownUri;
+    const run = uri === undefined ? undefined : this.runs.get(uri);
+    if (uri === undefined || run === undefined) {
+      return;
+    }
+    // The run's own state, without its strips: a trimmed run's flow is the trimmed one.
+    const cases = (run.answer?.result as { cases?: Record<string, unknown>[] } | null)?.cases ?? [];
+    const state = { cases: cases.map((c) => ({ case: c.case, state: c.state, controls: c.controls })) };
+    const answer = await this.client
+      .sendRequest<unknown>("volar/survey", { textDocument: { uri }, case: run.case, points: text, state })
+      .catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+    if (this.runs.get(uri) === run) {
+      this.post({ type: "survey", uri, text, answer });
+    }
+  }
+
   /** T2856, for tests: type `text` in the Show menu's angles box; onDidShowItems answers. */
   setAngles(text: string): void {
     this.post({ type: "camera", angles: text });
@@ -391,7 +417,11 @@ export class GeometryPanel implements vscode.Disposable {
         perspective: m.perspective === true,
         angles: String(m.angles),
         anglesError: (m.anglesError as string | null) ?? null,
+        survey: String(m.survey ?? ""),
+        surveyError: (m.surveyError as string | null) ?? null,
       });
+    } else if (m.type === "survey") {
+      void this.survey(String(m.text));
     } else if (m.type === "coloured") {
       this.coloured.fire({
         uri: this.shownUri ?? "",
@@ -490,7 +520,9 @@ export class GeometryPanel implements vscode.Disposable {
   #show-menu .sub { padding-left: 20px; }
   #scale, #angles { width: 4em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
   #angles { width: 7em; }
-  #scale.bad, #angles.bad { border-color: var(--vscode-inputValidation-errorBorder); }
+  #survey { width: 13em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
+  #show-menu .error { max-width: 22em; color: var(--vscode-errorForeground); overflow-wrap: anywhere; }
+  #scale.bad, #angles.bad, #survey.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #labels { position: absolute; left: 0; top: var(--head, 28px); width: 100%; height: calc(100% - var(--head, 28px)); overflow: hidden; pointer-events: none; }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
 </style>

@@ -86,6 +86,38 @@ fn the_plots_inputs_are_what_volar_gives() {
     }
 }
 
+/// T2855: the off-body flow's arrows: `volar/survey`'s result for the points
+/// of the survey AVL plotted for bd (`geometry-flow.ps`, `whole-flow.ps`).
+#[test]
+fn the_flow_plots_inputs_are_what_volar_gives() {
+    let avl = runs_dir().join("bd.avl");
+    let bytes = std::fs::read(&avl).unwrap();
+    let text = volar_io::text::decode(&bytes).text.into_owned();
+    let cli = std::path::Path::new(env!("CARGO_BIN_EXE_volar"));
+    let points = "60,-20,-5:60,20,-5:60,20,10:60,-20,10:5:4";
+    let answer = volar_lsp::run::survey(
+        Some(cli),
+        &avl,
+        (1, points, &Value::Null),
+        &text,
+        None,
+        None,
+    );
+    assert_eq!(answer["ok"], true, "{answer}");
+    let mut result = answer["result"].clone();
+    result["file"] = json!("bd.avl");
+    result["run"] = json!("bd.run");
+    let got = rounded(result);
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/data/plots/bd/survey.json");
+    if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(&file, format!("{got}\n")).unwrap();
+    }
+    let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    same("survey", &got, &want);
+    assert_eq!(got["points"].as_array().unwrap().len(), 20);
+}
+
 /// T2845: the root locus plot's numbers: `volar/roots`' result for the
 /// samples whose MODE plot AVL drew, without the eigenvectors.
 #[test]

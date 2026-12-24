@@ -635,3 +635,45 @@ fn refused_eigenvalue_files_say_why() {
         );
     }
 }
+
+/// T2855: what the text of a survey's points names, and that points given
+/// one by one keep every digit.
+#[test]
+fn survey_points_read_as_volar_surveys_options() {
+    use volar_lsp::run::survey_points;
+    let args = |s: &str| survey_points(s).unwrap();
+    let none: Vec<String> = Vec::new();
+    assert_eq!(args("1,2,3"), (none.clone(), vec![[1.0, 2.0, 3.0]]));
+    assert_eq!(
+        args(" -1.5e-3 , +2 ,.5;0.1,0.2,0.30000000000000004; "),
+        (
+            none,
+            vec![[-1.5e-3, 2.0, 0.5], [0.1, 0.2, 0.300_000_000_000_000_04]]
+        )
+    );
+    let line = "0,-1,0:0,1,0:5";
+    let grid = "0,0,0:0,1,0:0,1,1:0,0,1:2:3";
+    let (options, points) = args(&format!(
+        "{line}; my points.txt;{grid};4,5,6;C:\\\\wake.dat"
+    ));
+    assert_eq!(
+        options,
+        [
+            format!("--line={line}"),
+            "--points=my points.txt".to_string(),
+            format!("--grid={grid}"),
+            "--points=C:\\\\wake.dat".to_string(),
+        ]
+    );
+    assert_eq!(points, [[4.0, 5.0, 6.0]]);
+    // Neither three numbers nor a line or grid: a file's name.
+    for s in ["1,2", "1,2,3,4", "1,2,inf", "1,2,nan", "a:b"] {
+        assert_eq!(args(s), (vec![format!("--points={s}")], vec![]), "{s}");
+    }
+    for s in ["", "  ", ";", " ; ;"] {
+        assert_eq!(
+            survey_points(s).unwrap_err(),
+            "give the points: X,Y,Z, a line, a grid or a file"
+        );
+    }
+}

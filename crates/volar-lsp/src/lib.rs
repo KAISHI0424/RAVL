@@ -1096,6 +1096,43 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
+        // T2855: `points` names the points, `state` is the shown run's result.
+        if r.method == run::SURVEY_METHOD {
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let case = r.params.get("case").and_then(serde_json::Value::as_u64);
+            let points = r.params.get("points").and_then(|p| p.as_str());
+            let state = r.params.get("state").unwrap_or(&serde_json::Value::Null);
+            let (Ok(p), Some(case @ 1..), Some(points), true) =
+                (doc_id, case, points, state.is_null() || state.is_object())
+            else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/survey parameters".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    let run_path = volar_io::case::companion_path(&path, "run");
+                    let mass_path = volar_io::case::companion_path(&path, "mass");
+                    Response::new_ok(
+                        r.id,
+                        run::survey(
+                            cli.as_deref(),
+                            &path,
+                            (case as usize, points, state),
+                            doc.text(),
+                            self.open_text(&run_path, RUN_LANGUAGE),
+                            self.open_text(&mass_path, MASS_LANGUAGE),
+                        ),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
         if r.method == run::EIGENVALUES_METHOD {
             return match r.params.get("text").and_then(|t| t.as_str()) {
                 Some(text) => Response::new_ok(r.id, run::eigenvalues(text)),

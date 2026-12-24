@@ -333,6 +333,13 @@ off as in AVL's plot. The last part hides single surfaces and bodies (AVL's
 `S`), as the eye button of a surface or body in the VOLAR Model tree does, there
 with its image.
 
+**Off-body flow:** ticked in the Show menu after a run, it draws the flow's
+velocity at points off the model, as the `P` of AVL's `OB` menu does; hovering
+a point gives its speed, angles and Cp. The points start as a grid behind the
+model. The box under it takes others, apart by `;`: `X,Y,Z` for one point,
+`X,Y,Z:X,Y,Z:N` for a line of N, `P1:P2:P3:P4:N:M` for a grid with these corners,
+or a file with x y z on each line (`volar survey` takes the same).
+
 **Delta Cp:**
 
 - Delta Cp is AVL's DCP, the pressure difference across the surface at each

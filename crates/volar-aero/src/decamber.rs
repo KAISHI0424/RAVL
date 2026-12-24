@@ -503,8 +503,9 @@ pub struct Decambered {
 /// largest residual drops (or the effective angles stay inside the
 /// polars). Where that stops short, at a sharp peak, inside a stall jump or
 /// far past stall, [`DecamberOptions::follow`] finds the solution nearest
-/// `start` on paths that pass the polars' rows one by one; `iterations`
-/// then counts Newton's steps and those paths' pieces.
+/// `start` on paths that pass the polars' rows one by one, or by way of
+/// states with a little more or less lift; `iterations` then counts Newton's
+/// steps and those paths' pieces.
 ///
 /// # Errors
 /// [`DecamberError::NotConverged`] after `max_iterations` steps when no
@@ -540,12 +541,60 @@ fn newton_or_nearest(
         return Err(error);
     };
     let Some((delta, pieces)) = crate::decamber_path::nearest(cl0, s, sections, start) else {
-        return Err(error);
+        return around(cl0, s, sections, start, opts)
+            .map(|d| (d, true))
+            .ok_or(error);
     };
     // The path's solution is one but for round-off.
     let mut found = newton(cl0, s, sections, &delta, opts).map_err(|_| error)?;
     found.iterations += iterations + pieces;
     Ok((found, true))
+}
+
+/// How much [`around`] scales the lattice's lift: about 0.3 to 2 degrees at
+/// 16 degrees.
+const AROUND: [f64; 4] = [0.02, 0.04, 0.08, 0.12];
+
+/// The solution nearest `start` (by the largest difference of any strip)
+/// that Newton's steps reach by way of a state beside this one (T2729): the
+/// lattice's lift scaled up or down a few percent, as an angle of attack a
+/// little higher or lower does, solved from `start`, and from there back in
+/// quarters of the way. Between two neighbouring strips' stalls the state
+/// itself can have no solution that Newton's steps or a path from `start`
+/// reach, with one that the states around it lead to. `None` where they do
+/// not either.
+fn around(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    start: &[f64],
+    opts: DecamberOptions,
+) -> Option<Decambered> {
+    let mut best: Option<(f64, Decambered)> = None;
+    for part in AROUND.into_iter().flat_map(|p| [p, -p]) {
+        let mut steps = 0;
+        let mut from = start.to_vec();
+        let mut last = None;
+        for left in [1.0, 0.75, 0.5, 0.25, 0.0] {
+            let scaled: Vec<f64> = cl0.iter().map(|c| c * (1.0 + part * left)).collect();
+            last = newton(&scaled, s, sections, &from, opts).ok();
+            if let Some(d) = &last {
+                steps += d.iterations;
+                from.clone_from(&d.delta);
+            } else if steps == 0 {
+                break; // No state beside this one to come back from.
+            }
+        }
+        // The last one is this state's own.
+        let Some(mut found) = last else { continue };
+        found.iterations = steps;
+        let apart = found.delta.iter().zip(start).map(|(a, b)| (a - b).abs());
+        let far = apart.fold(0.0, f64::max);
+        if best.as_ref().is_none_or(|(d, _)| far < *d) {
+            best = Some((far, found));
+        }
+    }
+    best.map(|(_, found)| found)
 }
 
 /// [`decamber`]'s Newton iteration.

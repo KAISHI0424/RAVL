@@ -185,6 +185,10 @@ fn volar_solve_puts_each_strip_on_its_deflections_polar() {
         (6.0, 5.0),
         (18.0, 5.0),
         (16.0, 10.0),
+        // Reached by way of states with a little more or less lift (T2729).
+        (16.4, 10.0),
+        (17.0, 10.0),
+        (18.0, 10.0),
         (15.0, 17.5),
     ] {
         let at = format!("alpha {alpha}, flap {flap}");
@@ -219,6 +223,28 @@ fn volar_solve_puts_each_strip_on_its_deflections_polar() {
         }
     }
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// T2729: between the stalls of a flapped strip and the one beside it, a
+/// state is reached by way of the states around it, so every angle of these
+/// sweeps solves.
+#[test]
+fn every_angle_between_two_strips_stalls_solves() {
+    for (flap, alphas, points) in [
+        ("flap=10", "0:20:21", 21),
+        ("flap=15", "0:15:16,15:19:17", 33),
+    ] {
+        let args = ["stall", "wing.avl", "--alpha", alphas, "--control", flap];
+        let (code, out, err) = volar(&data(), &[&args[..], &["--json"]].concat());
+        assert_eq!(code, Some(0), "{flap}: {err}");
+        assert!(!err.contains("did not solve"), "{flap}: {err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let rows = v["points"].as_array().unwrap();
+        assert_eq!(rows.len(), points, "{flap}");
+        for r in rows {
+            assert!(r["CL"].is_f64(), "{flap}: {r}");
+        }
+    }
 }
 
 /// docs/decambering.md's example is what the program prints.

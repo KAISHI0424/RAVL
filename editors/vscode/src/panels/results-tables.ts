@@ -299,19 +299,28 @@ export function missingModesNote(modes: readonly { name?: unknown }[]): string |
     : `no mode named ${missing.join(" or ")} (see docs/dynamics.md, "Names in a banked turn")`;
 }
 
-/** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
 /**
- * T2732: what a Dutch roll's `damping_frequency_rise` (the modes JSON's) adds
- * to its line under the modes table; "" when it raised nothing.
+ * T2732: what a Dutch roll's `omega2_phi_beta` (T2742; absent from an older
+ * server) and `damping_frequency_rise` (the modes JSON's) add to its line
+ * under the modes table: the first beside the 20 (rad/s)^2 it is judged
+ * against, and the limits it raised.
  */
-function raisedLimits(rise: unknown, text: (x: unknown) => string): string {
-  if (!Array.isArray(rise) || rise.length !== 3 || !(Number(rise[0]) > 0)) {
-    return "";
+function raisedLimits(product: unknown, rise: unknown, text: (x: unknown) => string): string {
+  const raised = Array.isArray(rise) && rise.length === 3 && Number(rise[0]) > 0 ? rise.map(text) : null;
+  const limits =
+    raised === null
+      ? ""
+      : `the damping times frequency limits of Levels 1, 2 and 3 by ${raised[0]}, ${raised[1]} and ${raised[2]} rad/s`;
+  if (typeof product !== "number") {
+    return raised === null ? "" : ` (over 20 (rad/s)^2 with the frequency squared, it raises ${limits})`;
   }
-  const [a, b, c] = rise.map(text);
-  return ` (over 20 (rad/s)^2 with the frequency squared, it raises the damping times frequency limits of Levels 1, 2 and 3 by ${a}, ${b} and ${c} rad/s)`;
+  const value = `, omega^2 |phi/beta| ${text(product)} (rad/s)^2`;
+  return raised === null
+    ? `${value} (over 20 it would raise the damping times frequency limits)`
+    : `${value} (over 20 it raises ${limits})`;
 }
 
+/** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
 export const MODES_TABLE = "Modes (eigenvalues)";
 
 /** `volar modes --json` mode names as `volar modes --table` prints them. */
@@ -637,7 +646,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       // T2732: the Dutch roll's |phi/beta|, and the limits it raised.
       dr === undefined
         ? null
-        : `Dutch roll: |phi/beta| ${v(dr.roll_sideslip, 4)}${raisedLimits(dr.damping_frequency_rise, (x) => v(x, 4))}`,
+        : `Dutch roll: |phi/beta| ${v(dr.roll_sideslip, 4)}${raisedLimits(dr.omega2_phi_beta, dr.damping_frequency_rise, (x) => v(x, 4))}`,
     ].filter((n): n is string => n !== null);
     const caption = notes.length === 0 ? null : notes.join("\n");
     tables.push({

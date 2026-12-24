@@ -280,6 +280,29 @@ test("modes table with levels", () => {
     assert.strictEqual(table?.caption?.split("\n").pop(), `Dutch roll: |phi/beta| 1.2500${tail}`);
     assert.strictEqual(table?.caption?.split("\n").length, 2);
   }
+  // T2742: with omega^2 |phi/beta|: suprad's run case 5 (over 20) and case 1.
+  for (const [ratio, product, rise, want] of [
+    [
+      0.36564083311684636,
+      28.611012791032984,
+      [0.12055417907446177, 0.07749911511929684, 0.034444051164131934],
+      "|phi/beta| 0.3656, omega^2 |phi/beta| 28.6110 (rad/s)^2 (over 20 it raises the damping times frequency limits of Levels 1, 2 and 3 by 0.1206, 0.0775 and 0.0344 rad/s)",
+    ],
+    [
+      0.3585804102255385,
+      4.937872920713975,
+      [0, 0, 0],
+      "|phi/beta| 0.3586, omega^2 |phi/beta| 4.9379 (rad/s)^2 (over 20 it would raise the damping times frequency limits)",
+    ],
+  ] as const) {
+    const more = { roll_sideslip: ratio, omega2_phi_beta: product, damping_frequency_rise: rise };
+    const rolls = modes.map((m) => (m.name === "dutch_roll" ? { ...m, ...more } : m));
+    const table = resultTables(
+      { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: rolls }] } } as unknown as RunAnswer,
+      1,
+    ).tables.find((x) => x.title === MODES_TABLE);
+    assert.strictEqual(table?.caption?.split("\n").pop(), `Dutch roll: ${want}`);
+  }
   // With a missing spiral too, both notes, the missing name first.
   const noSpiral = modes.filter((m) => m.name !== "spiral");
   const both = resultTables(

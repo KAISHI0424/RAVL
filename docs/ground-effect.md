@@ -21,3 +21,25 @@ The same check on bd.avl (T1597), the Bubble Dancer sailplane with a wing, a hor
 | free air | 0.825366 | 0.0158261 | -0.0343397 | 1.000000 | 1.000000 |
 
 The ground adds a nose-down moment: it cuts the wing's downwash at the tail, so the tail lifts more.
+
+## A sweep over the height
+
+`Zsym` is a sweep path of a file whose `iZsym` is not 0 (refused otherwise, since AVL ignores the number then), so `volar sweep` runs the heights in one file. On the bd model above with a ground plane (`tests/data/ground-effect/bd-z15/bd-z15.avl`), at alpha 4 deg:
+
+```toml
+[sweep]
+model = "bd-z15.avl"
+
+[[parameter]]
+path = "alpha"
+values = [4]
+
+[[parameter]]
+path = "Zsym"
+values = [-15, -30]
+
+[output]
+columns = ["CL", "CD", "Cm"]
+```
+
+Its two rows give the table's CLtot and Cmtot at -15 and -30 (crates/volar-cli/tests/ground_sweep.rs, T2775); CD holds the file's CDo, 0.017, on top of the table's CDind.

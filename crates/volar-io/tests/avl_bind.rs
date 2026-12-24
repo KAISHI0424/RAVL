@@ -21,6 +21,41 @@ fn runs(name: &str) -> AvlFile {
     read(&format!("reference/avl-3.52/runs/{name}"))
 }
 
+/// plane.avl with a ground plane (`iZsym` 1), so that it has a `Zsym` path.
+fn grounded_plane() -> AvlFile {
+    let mut avl = runs("plane.avl");
+    assert_eq!((avl.header.izsym, avl.header.zsym), (0, 0.0));
+    avl.header.izsym = 1;
+    avl
+}
+
+/// T2775: `Zsym` is a path only with a ground plane or a free surface; AVL
+/// ignores the number without one, so a sweep over it would change nothing.
+#[test]
+fn zsym_needs_a_ground_plane() {
+    let refused = Err("`Zsym`: the file has no ground plane (its iZsym is 0)".to_string());
+    let mut avl = runs("plane.avl");
+    assert_eq!(model_value(&avl, "Zsym"), refused);
+    assert_eq!(
+        set_model_value(&mut avl, "Zsym", -2.0),
+        refused.map(|_: f64| ())
+    );
+    assert_eq!(avl, runs("plane.avl"));
+    let without = model_paths(&avl);
+    assert!(!without.iter().any(|p| p == "Zsym"));
+    for izsym in [1, -1] {
+        avl.header.izsym = izsym;
+        assert_eq!(set_model_value(&mut avl, "Zsym", -2.0), Ok(()));
+        assert_eq!(
+            (model_value(&avl, "Zsym"), avl.header.zsym),
+            (Ok(-2.0), -2.0)
+        );
+        let with: Vec<String> = model_paths(&avl);
+        assert_eq!(with[7], "Zsym");
+        assert_eq!([&with[..7], &with[8..]].concat(), without);
+    }
+}
+
 /// tests/data/sweepbind/plane-edit.avl is plane.avl with four numbers
 /// edited by hand (Sref, WING section 2's chord, its first aileron gain,
 /// STAB's TRANSLATE x).
@@ -57,7 +92,7 @@ fn bound_body_equals_the_hand_edit() {
 /// Every key reads the field it names, on plane.avl.
 #[test]
 fn every_key_reads_its_field() {
-    let avl = runs("plane.avl");
+    let avl = grounded_plane();
     let cases: [(&str, f64); 21] = [
         ("Mach", 0.0),
         ("Sref", 12.0),
@@ -197,7 +232,7 @@ fn model_paths_and_run_case_names() {
 #[test]
 fn model_paths_lists_every_path_that_reads() {
     use volar_io::avl::bind::{BODY_KEYS, CONTROL_KEYS, SECTION_KEYS, SURFACE_KEYS};
-    let plane = runs("plane.avl");
+    let plane = grounded_plane();
     let paths = model_paths(&plane);
     for p in plane_paths() {
         assert!(paths.iter().any(|q| q == p), "{p}");
@@ -294,7 +329,7 @@ proptest! {
         y in -1e6f64..1e6,
     ) {
         let paths = plane_paths();
-        let base = runs("plane.avl");
+        let base = grounded_plane();
         let mut same = base.clone();
         let v = model_value(&base, paths[a]).unwrap();
         set_model_value(&mut same, paths[a], v).unwrap();

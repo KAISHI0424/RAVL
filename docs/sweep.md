@@ -573,7 +573,7 @@ it. The paths, with names as written in the file:
 
 | Path | Keys |
 |---|---|
-| `KEY` | `Mach`, `Sref`, `Cref`, `Bref`, `Xref`, `Yref`, `Zref`, `Zsym`, `CDp` (only with a CDp line) |
+| `KEY` | `Mach`, `Sref`, `Cref`, `Bref`, `Xref`, `Yref`, `Zref`, `Zsym` (only with a nonzero `iZsym`), `CDp` (only with a CDp line) |
 | `SURFACE.KEY` | `angle`, `cspace`, `ydup` (only with `YDUPLICATE`), `scale_x`, `scale_y`, `scale_z`, `translate_x`, `translate_y`, `translate_z` |
 | `SURFACE.sectionK.KEY` | `xle`, `yle`, `zle`, `chord`, `ainc`, `claf` (only with a CLAF line); K from 1 in file order |
 | `SURFACE.sectionK.CONTROL.KEY` | `gain`, `xhinge`, `hinge_x`, `hinge_y`, `hinge_z`, `sgndup` (that section's own `CONTROL` line) |

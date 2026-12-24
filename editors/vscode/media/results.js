@@ -266,6 +266,20 @@ function draw(r) {
       });
       table.append(tr);
     });
+    // T1734: the numbers' range, below the rows whatever their order.
+    if (Array.isArray(t.footer)) {
+      const foot = el("tfoot");
+      const tr = el("tr");
+      tr.className = "range";
+      tr.title = "The lowest and highest number of the solved cases";
+      t.footer.forEach((cell, j) => {
+        const td = el("td", cell);
+        td.classList.toggle("text", text[j]);
+        tr.append(td);
+      });
+      foot.append(tr);
+      table.append(foot);
+    }
     root.append(table);
     // T1904: a line under the table (the modes table's missing names).
     if (typeof t.caption === "string" && t.caption !== "") {
@@ -407,10 +421,11 @@ function applyFilter(report) {
     const h = heads[k];
     const kept = shownRows(filter, t);
     const keep = new Set(kept);
-    // T1699: the chart row (last, after a Delta Cp row click) is no table row.
+    // T1699: the chart row (last, after a Delta Cp row click) is no table
+    // row, nor is the range row (T1734).
     const trs = [...h.nextElementSibling.querySelectorAll("tr")]
       .slice(1)
-      .filter((tr) => !tr.classList.contains("chart"));
+      .filter((tr) => !tr.classList.contains("chart") && !tr.classList.contains("range"));
     // T1726: stripes in the order the rows show (a sorted table's own order).
     const striped = stripes(
       trs.length,

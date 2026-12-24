@@ -897,6 +897,7 @@ export class ResultsPanel implements vscode.Disposable {
   h2.fold > span::before { content: "▸ "; }
   h2.fold.open > span::before { content: "▾ "; }
   table.fold { margin-left: 16px; }
+  tr.range td { color: var(--vscode-descriptionForeground); border-top: 1px solid var(--vscode-panel-border); }
   p.caption { color: var(--vscode-descriptionForeground); margin: 4px 0 0; white-space: pre-line; }
   details.noted-list { color: var(--vscode-descriptionForeground); margin: 4px 0 0; }
   details.noted-list ul { margin: 2px 0 0; padding-left: 18px; }

@@ -31,6 +31,7 @@ import {
   csvCell,
   csvFileName,
   allCasesSolveJson,
+  rangeText,
   extraJsonFiles,
   solveJsonFileName,
   solveJsonText,
@@ -984,7 +985,20 @@ test("the All cases table from five answers, one failed, exact", () => {
     "-0.00000",
     "1.01450",
   ]);
+  // T1734: the solved cases' range: Cm reads -0.00000 in both, one number.
+  const both = (k: number) => [r.tables[0].rows[0][k], r.tables[0].rows[1][k]].sort((a, b) => Number(a) - Number(b));
+  assert.deepStrictEqual(r.tables[0].footer, [
+    "range",
+    "",
+    ...[2, 3, 4, 5, 6].map((k) => {
+      const [low, high] = both(k);
+      return Number(low) === Number(high) ? high : `${low} to ${high}`;
+    }),
+  ]);
+  assert.match(r.tables[0].footer?.[2] ?? "", /^-?\d+\.\d{5} to \d+\.\d{5}$/);
   // Without a configuration name (every case failed), and one case.
+  assert.strictEqual("footer" in allCasesTables([{ n: 1, answer: failed }]).tables[0], false);
+  assert.strictEqual("footer" in allCasesTables([{ n: 1, answer: bd }], "avl", undefined, [2]).tables[0], false);
   assert.strictEqual(allCasesTables([{ n: 1, answer: failed }]).heading, "All cases: 1 run case");
   // T1797: the failed cases' whole errors, for a hover on their rows.
   assert.deepStrictEqual(r.tables[0].notes, [
@@ -997,6 +1011,23 @@ test("the All cases table from five answers, one failed, exact", () => {
   assert.strictEqual("notes" in allCasesTables([{ n: 1, answer: bd }]).tables[0], false);
   const waiting = allCasesTables([{ n: 1, answer: { ...failed, error: "  " } }], "avl", undefined, [2]);
   assert.deepStrictEqual(waiting.tables[0].notes, ["no message", null]);
+});
+
+test("T1734: the range of a column, exact", () => {
+  const text = (v: number) => avlNumber(v, 5);
+  for (const [values, want] of [
+    [[], ""],
+    [[1.5], ""],
+    [[undefined, 2, null, "NaN", NaN, Infinity], ""],
+    [[2, undefined, -1.25, 0.5], "-1.25000 to 2.00000"],
+    [[3, 3], "3.00000"],
+    [[1.000001, 1.000002], "1.00000"],
+    [[-1e-9, 1e-9], "0.00000"],
+    [[-2e-9, -1e-9], "-0.00000"],
+    [[-1e-9, 0.25], "-0.00000 to 0.25000"],
+  ] as [unknown[], string][]) {
+    assert.strictEqual(rangeText(values, text), want, JSON.stringify(values));
+  }
 });
 
 test("T1723: a row of the All cases table stands for its file's run case", () => {

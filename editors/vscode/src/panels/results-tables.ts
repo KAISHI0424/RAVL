@@ -56,6 +56,12 @@ export interface Table {
    * row (the modes table's "Levels judged by").
    */
   readonly notesHeading?: string;
+  /**
+   * T1734: a last row the panel shows under the others, which is none of
+   * them (not sorted, filtered, clicked, copied or saved): the All cases
+   * table's lowest and highest numbers.
+   */
+  readonly footer?: readonly string[];
   /** T1904: lines the panel shows under the table (the modes table's missing names; T1910: the short period's pair level). */
   readonly caption?: string;
 }
@@ -398,6 +404,21 @@ function quantityOf(c: Json, d: Json, name: string): unknown {
 }
 
 /**
+ * T1734: the spread of a column's `values` over the solved cases: "low to
+ * high" as `text` writes them, or the one number when both read the same;
+ * "" with fewer than two numbers.
+ */
+export function rangeText(values: readonly unknown[], text: (v: number) => string): string {
+  const numbers = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (numbers.length < 2) {
+    return "";
+  }
+  const [low, high] = [text(Math.min(...numbers)), text(Math.max(...numbers))];
+  // As numbers: -0.00000 to 0.00000 is no spread.
+  return Number(low) === Number(high) ? high : `${low} to ${high}`;
+}
+
+/**
  * T1722: one table comparing the run cases of a file after Run All Cases:
  * a row per case (its number and title, then alpha, CL, CD, Cm and e of
  * its answer, 5 decimals), or for a failed case "failed: " and the first
@@ -418,6 +439,8 @@ export function allCasesTables(
   let config = "";
   // T1797: a failed case's whole error, shown on hover over its row.
   const notes: (string | null)[] = [];
+  // T1734: the solved cases' numbers, for the range row.
+  const solved: unknown[][] = [];
   const rows = runs.map(({ n, answer }) => {
     const c = obj((obj(answer?.result).cases as unknown[] | undefined)?.[0]);
     if (config === "" && typeof c.configuration === "string") {
@@ -432,8 +455,16 @@ export function allCasesTables(
     notes.push(null);
     const d = obj((obj((answer as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
     const title = typeof c.title === "string" ? c.title.trim() : "";
-    return [String(n), title, ...quantities.map((q) => num(quantityOf(c, d, q)))];
+    const values = quantities.map((q) => quantityOf(c, d, q));
+    solved.push(values);
+    return [String(n), title, ...values.map(num)];
   });
+  const ranges = quantities.map((_, j) =>
+    rangeText(
+      solved.map((v) => v[j]),
+      num,
+    ),
+  );
   // T1730: the cases still to run, while Run All Cases runs.
   for (const n of waiting) {
     rows.push([String(n), "waiting", ...blank]);
@@ -452,6 +483,7 @@ export function allCasesTables(
         rows,
         sortable: true,
         columnsButton: true,
+        ...(ranges.some((t) => t !== "") ? { footer: ["range", "", ...ranges] } : {}),
         ...(notes.some((t) => t !== null) ? { notes } : {}),
       },
     ],

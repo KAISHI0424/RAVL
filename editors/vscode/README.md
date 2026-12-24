@@ -351,7 +351,8 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
   with each case's alpha, CL, CD, Cm and e (the `volar.allCasesColumns`
   setting picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp,
   spiral, ...; the table's **Columns...** button picks them in a list and
-  redraws the table), or its failure.
+  redraws the table), or its failure. A last row, "range", gives the lowest
+  and highest of each number over the solved cases.
 - A click on a row runs that case again and shows its full results, with a
   **Back to all cases** button that shows the table again, without running
   anything, with the case just viewed picked.

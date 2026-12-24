@@ -60,6 +60,8 @@ import {
   panelColours,
   panelLabel,
   panelOfTriangle,
+  changeTitle,
+  panelChanges,
   panelValues,
   QUANTITIES,
   DCP_MAP,
@@ -152,13 +154,16 @@ scene3.add(light);
 let model = null;
 let current = null; // {scene, objects: [{kind, item, mesh, lines}]}
 let selection = null;
-let run = null; // T138: {uri, result, map}; T2837: and notes, which run it is
+let run = null; // T138: {uri, result, map}; T2837: and notes, which run it is; T2905: and other, {label, result} of the run compared with it, or null
 let geometryAnswer = null;
 // T1623: the legend's range setting (parseRange), kept in the state.
 let range = { mode: "auto" };
 let rangeError = null;
 // T1638: the strip quantity the panel colours by (QUANTITIES), kept in the state.
 let quantity = "cl";
+// T2905: colour by the change from the compared run while there is one; its colour range is its own.
+let change = false;
+let changeRange = { mode: "auto" };
 // T2847: the Show menu's items and the loading arrows' scale, kept in the state.
 let show = { ...SHOW_NOTHING };
 let hidden = new Set(); // T2853: the `partKey`s of the parts not drawn
@@ -529,12 +534,18 @@ function draw(geometry, keepView) {
 function colourSurfaces(report) {
   const legend = document.getElementById("legend");
   const matches = run !== null && model !== null && run.uri === model.uri;
-  const data = matches ? panelValues(geometryAnswer, run.result, quantity) : null;
+  const own = matches ? panelValues(geometryAnswer, run.result, quantity) : null;
+  // T2905: the change from the compared run, white where there is none.
+  const other = matches ? run.other : null;
+  const changes = other === null ? null : panelChanges(geometryAnswer, run.result, other.result, quantity);
+  const changed = change && changes !== null;
+  const data = changed ? changes : own;
   // T1623: the range the user set (auto: the data's own; T1691: symmetric
   // about zero for Delta Cp, on its own map).
-  const dcp = quantity === "dcp";
-  const setting = dcp && range.mode === "auto" ? { mode: "symmetric" } : range;
-  const map = dcp ? DCP_MAP : run?.map;
+  const signed = changed || quantity === "dcp";
+  const picked = changed ? changeRange : range;
+  const setting = signed && picked.mode === "auto" ? { mode: "symmetric" } : picked;
+  const map = signed ? DCP_MAP : run?.map;
   const values = data === null ? null : { ...data, ...colourRange(data.min, data.max, setting) };
   // T1691: the picker stays while the run matches, so a quantity the run
   // lacks can be changed back.
@@ -566,10 +577,14 @@ function colourSurfaces(report) {
   legend.hidden = values === null;
   rangeBox.hidden = values === null;
   quantityBox.hidden = !pickable;
-  scaleShown =
-    values === null
-      ? null
-      : { title: legendTitle(quantity), min: values.min, max: values.max, map, notes: run.notes };
+  changeButton.hidden = changes === null;
+  changeButton.setAttribute("aria-pressed", String(changed));
+  if (rangeError === null) {
+    rangeBox.value = rangeText(picked);
+  }
+  const notes = values === null ? [] : [...run.notes, ...(changed ? [`Change from ${other.label}`] : [])];
+  const title = changed ? changeTitle(quantity) : legendTitle(quantity);
+  scaleShown = values === null ? null : { title, min: values.min, max: values.max, map, notes };
   drawScale();
   document.body.classList.toggle("scaled", values !== null);
   if (report) {
@@ -580,9 +595,11 @@ function colourSurfaces(report) {
       max: values === null ? null : values.max,
       map: values === null ? null : map,
       panels,
-      range: rangeText(range),
+      range: rangeText(picked),
       rangeError,
-      notes: values === null ? [] : run.notes,
+      notes,
+      change: changed,
+      comparable: changes !== null,
     });
   }
 }
@@ -621,9 +638,10 @@ function applyRange(text) {
   rangeError = r.error ?? null;
   rangeBox.classList.toggle("bad", rangeError !== null);
   rangeBox.title = rangeError ?? "Colour range: auto, symmetric, or the min and max";
-  if (rangeError === null) {
+  if (rangeError === null && changeButton.getAttribute("aria-pressed") === "true") {
+    changeRange = r;
+  } else if (rangeError === null) {
     range = r;
-    rangeBox.value = rangeText(range);
   }
   colourSurfaces(true);
   paint();
@@ -653,6 +671,18 @@ function applyQuantity(q) {
 }
 
 quantityBox.addEventListener("change", () => applyQuantity(quantityBox.value));
+
+// T2905: the Change button, there while the results panel compares the run with another.
+const changeButton = document.getElementById("change");
+changeButton.addEventListener("click", () => {
+  change = !change;
+  // A range refused was typed for the other colours.
+  rangeError = null;
+  rangeBox.classList.remove("bad");
+  colourSurfaces(true);
+  paint();
+  render();
+});
 
 // T2847: the Show menu: a tick box per item of AVL's geometry plot, and the
 // scales of its arrows (T2886).
@@ -1036,16 +1066,24 @@ window.addEventListener("message", (e) => {
     player.press(String(msg.button));
   } else if (msg.type === "save-frames") {
     void saveFrames();
-  } else if (msg.type === "press" && ["keys", "save", "copy-picture"].includes(msg.button)) {
-    // T1711, T2857: the extension's tests press the ?, Save PNG or Copy picture button.
+  } else if (msg.type === "press" && ["keys", "save", "copy-picture", "change"].includes(msg.button)) {
+    // T1711, T2857: the extension's tests press the ?, Save PNG, Copy picture or Change button.
     document.getElementById(msg.button).click();
   } else if (msg.type === "run") {
-    run = { uri: msg.uri, result: msg.result, map: msg.map, notes: msg.notes ?? [] };
+    run = { uri: msg.uri, result: msg.result, map: msg.map, notes: msg.notes ?? [], other: msg.other ?? null };
     askSurvey();
     colourSurfaces(true);
     drawItems();
     paint();
     render();
+  } else if (msg.type === "compare") {
+    // T2905: another run compared with the one shown, or none.
+    if (run !== null && run.uri === msg.uri) {
+      run.other = msg.other;
+      colourSurfaces(true);
+      paint();
+      render();
+    }
   } else if (msg.type === "run-notes") {
     // T2837: the same run, the file changed (or back as it was).
     if (run !== null && run.uri === msg.uri) {
@@ -1265,7 +1303,14 @@ let hoverFrame = 0;
 /** The label of panel `panel` of geometry surface `surface` (null for none), shown at (x, y) or hidden. */
 function showTip(surface, panel, x, y) {
   const matches = run !== null && model !== null && run.uri === model.uri;
-  const label = panelLabel(geometryAnswer, matches ? run.result : null, quantity, surface, panel);
+  const label = panelLabel(
+    geometryAnswer,
+    matches ? run.result : null,
+    quantity,
+    surface,
+    panel,
+    matches ? run.other : null,
+  );
   hoverStrip(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
   placeTip(label, x, y);
   return label;

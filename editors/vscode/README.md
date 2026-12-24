@@ -353,6 +353,9 @@ about zero, or a min and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
 camera (keys 1 to 4; 0 frames the whole model, as a double-click does). The
 arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
+While the results panel compares the run with another, **Change** colours by
+the difference instead, red for more and blue for less than the other run had,
+and a hover names it.
 
 **Show menu:** the 3D view's **Show** button adds the items of AVL's geometry
 plot: chord lines, bound and trailing vortex legs, camber lines, control

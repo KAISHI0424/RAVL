@@ -9,7 +9,7 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunCases } from "../tree/model";
 import { revealLine, type ModelTreeProvider } from "../tree/provider";
-import type { RunEvent } from "../commands/report";
+import type { ComparedRun, RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
 import { firstFrameName, frameNames } from "./file-names";
@@ -61,6 +61,10 @@ export interface ColouredReport {
   readonly rangeError: string | null;
   /** T2837: the lines under the colour scale: which run the colours are from. */
   readonly notes: readonly string[];
+  /** T2905: whether the colours are the change from the compared run. */
+  readonly change: boolean;
+  /** T2905: whether there is a run to compare with (the Change button). */
+  readonly comparable: boolean;
 }
 
 /** T1711: the ? button showed or hid the view's keys. */
@@ -253,6 +257,8 @@ export class GeometryPanel implements vscode.Disposable {
   private shownUri: string | undefined;
   /** T2559: each file's last solved run (by URI), for a panel opened or turned to the file after it. */
   private readonly runs = new Map<string, RunEvent>();
+  /** T2905: the run the results panel compares with (undefined: none). */
+  private compared: ComparedRun | undefined;
   /** T2837: the text of the file each of those runs read. */
   private readonly files = new RanFiles();
   /** T2837: the lines under the colour scale now. */
@@ -370,7 +376,31 @@ export class GeometryPanel implements vscode.Disposable {
   /** T138: send run `e` of the file shown to the page. */
   private sendRun(e: RunEvent): void {
     this.notes = this.notesOf(e);
-    this.post({ type: "run", uri: e.uri, result: e.answer?.result, map: this.colourMap(), notes: this.notes });
+    this.post({
+      type: "run",
+      uri: e.uri,
+      result: e.answer?.result,
+      map: this.colourMap(),
+      notes: this.notes,
+      other: this.other(e),
+    });
+  }
+
+  /** T2905: the results panel compares with run `c` (undefined: with none): the Change button colours by the difference. */
+  compare(c: ComparedRun | undefined): void {
+    this.compared = c;
+    const run = this.shownUri === undefined ? undefined : this.runs.get(this.shownUri);
+    if (this.panel !== undefined && run !== undefined) {
+      this.post({ type: "compare", uri: run.uri, other: this.other(run) });
+    }
+  }
+
+  /** What run `e` is compared with, for the page, or null. */
+  private other(e: RunEvent): { label: string; result: unknown } | null {
+    const c = this.compared;
+    return c !== undefined && c.uri === e.uri && c.case === e.case && c.answer?.ok === true
+      ? { label: c.label, result: c.answer.result }
+      : null;
   }
 
   /**
@@ -618,6 +648,11 @@ export class GeometryPanel implements vscode.Disposable {
     this.framesSaved.fire(files);
   }
 
+  /** T2905, for tests: press Change; {@link onDidColour} follows. */
+  pressChange(): void {
+    this.post({ type: "press", button: "change" });
+  }
+
   /** T1711, for tests: press the toolbar's ? button (onDidShowKeys answers). */
   pressKeys(): void {
     this.post({ type: "press", button: "keys" });
@@ -713,6 +748,8 @@ export class GeometryPanel implements vscode.Disposable {
         range: String(m.range ?? "auto"),
         rangeError: (m.rangeError as string | null) ?? null,
         notes: Array.isArray(m.notes) ? m.notes.map(String) : [],
+        change: m.change === true,
+        comparable: m.comparable === true,
       });
     } else if (m.type === "under") {
       this.under.fire((m.at as { surface: number; strip: number } | null) ?? null);
@@ -808,6 +845,7 @@ export class GeometryPanel implements vscode.Disposable {
   #legend { position: absolute; top: calc(var(--head, 28px) + 8px); right: 8px; pointer-events: none; }
   #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
   #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
+  #change[aria-pressed="false"] { opacity: 0.65; }
   #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #keys-help { position: absolute; top: calc(var(--head, 28px) + 4px); right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; max-height: calc(100% - var(--head, 28px) - 24px); overflow-y: auto; box-sizing: border-box; }
   /* T2837: beside the colour scale (150 pixels wide), not over it. */
@@ -845,7 +883,7 @@ ${NOTE_STYLE}
 </head>
 <body>
 <div id="head"><div id="status">Loading…</div>
-<div id="toolbar"><button id="show" title="Show the other items of AVL's geometry plot" aria-expanded="false" aria-controls="show-menu">Show</button><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="save" title="Save the view as a PNG picture, twice the size it has here">Save PNG</button><button id="copy-picture">Copy picture</button><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
+<div id="toolbar"><button id="show" title="Show the other items of AVL's geometry plot" aria-expanded="false" aria-controls="show-menu">Show</button><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><button id="change" hidden aria-pressed="false" title="Colour by the change from the run the results panel compares with">Change</button><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="save" title="Save the view as a PNG picture, twice the size it has here">Save PNG</button><button id="copy-picture">Copy picture</button><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
 <div id="keys-help" hidden></div>
 <div id="show-menu" role="group" aria-label="Show" hidden></div>
 <svg id="labels" text-anchor="middle" dominant-baseline="central"></svg>

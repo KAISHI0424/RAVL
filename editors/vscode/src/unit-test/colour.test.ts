@@ -16,7 +16,14 @@ interface Scene {
   panelColours(panels: unknown[], values: number[], map: string, min: number, max: number): number[];
   triadAxes(az: number, el: number): { x: Vec; y: Vec; z: Vec };
   panelOfTriangle(panels: unknown[], face: number): number;
-  panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number): string | null;
+  panelChanges(
+    g: unknown,
+    r: unknown,
+    other: unknown,
+    q: string,
+  ): { min: number; max: number; values: number[][] } | null;
+  panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number, other?: unknown): string | null;
+  changeTitle(q: string): string;
   legendTitle(q: string): string;
   QUANTITIES: Record<string, string>;
   stripOfPanel(g: unknown, index: number, panel: number): { surface: number; strip: number } | null;
@@ -256,6 +263,61 @@ test("vanilla's Delta Cp hover labels name the vortex, exact", async () => {
     s.panelLabel(g, json(path.join(CRATE, "run", "vanilla-strips.json")), "dcp", 0, 7),
     "Wing, strip 1",
   );
+});
+
+test("T2905: the change from a compared run, panel by panel", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const plots = path.resolve(ROOT, "..", "..", "tests", "data", "plots", "vanilla");
+  const [one, two] = [1, 2].map((n) => ({ cases: [json(path.join(plots, `case-${n}.json`)).case] }));
+  for (const q of ["cl", "cl_norm", "c_cl"]) {
+    const c = s.panelChanges(g, two, one, q);
+    assert.ok(c);
+    const strips = (r: typeof one, i: number) => r.cases[0].surfaces[i].strips as Record<string, number>[];
+    g.surfaces.forEach((f: Surface, i: number) => {
+      assert.strictEqual(c.values[i].length, f.panels.length);
+      c.values[i].forEach((v, k) => {
+        const j = Math.floor(k / f.chordwise);
+        assert.strictEqual(v, strips(two, i)[j][q] - strips(one, i)[j][q]);
+      });
+    });
+    assert.deepStrictEqual([c.min, c.max], [Math.min(...c.values.flat()), Math.max(...c.values.flat())]);
+    assert.ok(c.min < 0 && c.max > 0, "sideslip loads one wing more and the other less");
+    // The other way round it is the negative; from itself nothing.
+    const back = s.panelChanges(g, one, two, q);
+    assert.deepStrictEqual([back?.min, back?.max], [-c.max, -c.min]);
+    const none = s.panelChanges(g, one, one, q);
+    assert.deepStrictEqual([none?.min, none?.max], [0, 0]);
+  }
+  // Case 2's strips have no Delta Cp, and a run before the strips changed doesn't fit.
+  assert.strictEqual(s.panelChanges(g, one, two, "dcp"), null);
+  const fewer = JSON.parse(JSON.stringify(two));
+  fewer.cases[0].surfaces[0].strips.pop();
+  for (const [now, then] of [
+    [one, fewer],
+    [fewer, one],
+    [one, null],
+  ]) {
+    assert.strictEqual(s.panelChanges(g, now, then, "cl"), null);
+  }
+
+  assert.deepStrictEqual(["cl", "cl_norm", "c_cl", "dcp"].map(s.changeTitle), [
+    "Change: strip cl",
+    "Change: strip cl (normal)",
+    "Change: strip c cl / Cref",
+    "Change: Delta Cp",
+  ]);
+
+  // The hover names the change with its sign.
+  const label = (now: unknown, result: unknown) => s.panelLabel(g, now, "cl", 0, 9, { label: "case 2", result });
+  const [a, b] = [one, two].map((r) => r.cases[0].surfaces[0].strips[1].cl as number);
+  const plain = s.panelLabel(g, one, "cl", 0, 9);
+  assert.strictEqual(plain, `Wing, strip 2: Strip cl ${Number(a.toPrecision(5))}`);
+  const text = Number((a - b).toPrecision(5));
+  assert.strictEqual(label(one, two), `${plain} (${a > b ? "+" : ""}${text} from case 2)`);
+  assert.strictEqual(label(two, one)?.includes(` (${b > a ? "+" : ""}${-text} from case 2)`), true);
+  assert.strictEqual(label(one, one), `${plain} (0 from case 2)`);
+  assert.strictEqual(label(one, fewer), plain);
 });
 
 test("the panel a mesh triangle belongs to", async () => {

@@ -242,6 +242,12 @@ export function legendTitle(quantity) {
   return quantity === "dcp" ? "Delta Cp (loading)" : (QUANTITIES[quantity] ?? quantity);
 }
 
+/** T2905: the colour scale's title for the change of `quantity` from the compared run. */
+export function changeTitle(quantity) {
+  const name = QUANTITIES[quantity] ?? quantity;
+  return `Change: ${name.replace(/^Strip/, "strip")}`;
+}
+
 /** T1691: Delta Cp's colour map, white at zero over a range symmetric about it. */
 export const DCP_MAP = "blue-white-red";
 
@@ -282,6 +288,23 @@ export function panelValues(geometry, result, quantity) {
     values.push(per);
   }
   return Number.isFinite(min) ? { quantity, min, max, values } : null;
+}
+
+/**
+ * T2905: `panelValues` of the change of `quantity` from the run of `other`
+ * to the run of `result`; `null` when either gives none for `geometry` (the
+ * compared run may be of the file before its strips changed).
+ */
+export function panelChanges(geometry, result, other, quantity) {
+  const now = panelValues(geometry, result, quantity);
+  const then = panelValues(geometry, other, quantity);
+  if (now === null || then === null) {
+    return null;
+  }
+  const values = now.values.map((per, i) => per.map((v, k) => v - then.values[i][k]));
+  const known = values.flat().filter(Number.isFinite);
+  const [min, max] = known.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)], [Infinity, -Infinity]);
+  return known.length === 0 ? null : { quantity, min, max, values };
 }
 
 /**
@@ -647,10 +670,11 @@ export function panelOfTriangle(panels, face) {
  * when it has one, else the strip's place on the surface from 1), and,
  * when `result` (`volar solve --json`) matches the geometry, the coloured
  * quantity's value to 5 significant digits; T1693: for Delta Cp also the
- * panel's chordwise vortex, from 1 at the leading edge. `null` for no such
- * panel.
+ * panel's chordwise vortex, from 1 at the leading edge; T2905: and the
+ * change from the compared run `other` (`{label, result}`), if any. `null`
+ * for no such panel.
  */
-export function panelLabel(geometry, result, quantity, index, panel) {
+export function panelLabel(geometry, result, quantity, index, panel, other = null) {
   const s = geometry?.surfaces?.[index];
   if (s === undefined || !Number.isInteger(panel) || panel < 0 || panel >= s.panels.length) {
     return null;
@@ -665,7 +689,10 @@ export function panelLabel(geometry, result, quantity, index, panel) {
   }
   const v = values.values[index][panel];
   const where = quantity === "dcp" ? `${name}, vortex ${(panel % s.chordwise) + 1}` : name;
-  return `${where}: ${QUANTITIES[quantity] ?? quantity} ${Number.isFinite(v) ? String(Number(v.toPrecision(5))) : String(v)}`;
+  const text = (x) => (Number.isFinite(x) ? String(Number(x.toPrecision(5))) : String(x));
+  const d = other === null ? undefined : panelChanges(geometry, result, other.result, quantity)?.values[index][panel];
+  const change = Number.isFinite(d) ? ` (${d > 0 ? "+" : ""}${text(d)} from ${other.label})` : "";
+  return `${where}: ${QUANTITIES[quantity] ?? quantity} ${text(v)}${change}`;
 }
 
 /**

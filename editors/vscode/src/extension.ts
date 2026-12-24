@@ -269,8 +269,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       plane,
       r.onDidRun((e) => void plane.ran(e)),
       t.onDidRefresh(() => plane.edited()),
-      // T2903: the run compared in the results panel, thin behind the plot's own.
-      rp.onDidCompare((c) => plane.compare(c)),
+      // T2903: the run compared in the results panel, thin behind the plot's
+      // own; T2905: the 3D view can colour by the change from it.
+      rp.onDidCompare((c) => {
+        plane.compare(c);
+        panel.compare(c);
+      }),
       plane.onDidPickStrip((p) => {
         if (rp.last?.uri === p.uri && rp.last.case === p.case) {
           rp.revealStrip(p.case, p.surface, p.strip);

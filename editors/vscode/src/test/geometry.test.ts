@@ -635,6 +635,61 @@ suite("3D geometry panel", () => {
     assert.strictEqual(await hovered(2, 13), "H-stab, strip 3: Strip cl 0.61084");
     assert.strictEqual(await hovered(0, 95), "Wing, strip 12: Strip cl 0.27654");
     assert.strictEqual(await hovered(0, 96), null);
+    // T2905: compared with another run, Change colours by the difference, on a range of its own.
+    const before = structuredClone(result);
+    before.cases[0].surfaces[0].strips.forEach((t: { cl: number }) => (t.cl -= 0.25));
+    before.cases[0].surfaces[2].strips[2].cl += 0.5;
+    const half = before.cases[0].surfaces[2].strips[2].cl - result.cases[0].surfaces[2].strips[2].cl;
+    const compared = async (label: string | null, at = 1) => {
+      const c2 = next<ColouredReport>(geometry.onDidColour, `compared with ${label}`);
+      geometry.compare(
+        label === null
+          ? undefined
+          : {
+              uri: uri.toString(),
+              case: at,
+              label,
+              answer: { schema: 1, ok: true, result: before, error: null, stale: false },
+            },
+      );
+      return c2;
+    };
+    const change = async () => {
+      const c2 = next<ColouredReport>(geometry.onDidColour, "the Change button");
+      geometry.pressChange();
+      return c2;
+    };
+    assert.deepStrictEqual([r.comparable, r.change], [false, false]);
+    r = await compared("case 5");
+    assert.deepStrictEqual(
+      [r.comparable, r.change, r.min, r.map],
+      [true, false, lowest, c.map],
+      "nothing changes before Change is pressed",
+    );
+    assert.strictEqual(await hovered(2, 13), "H-stab, strip 3: Strip cl 0.61084 (-0.5 from case 5)");
+    r = await change();
+    assert.deepStrictEqual(
+      [r.change, r.quantity, r.min, r.max, r.map, r.panels, r.range],
+      [true, "cl", -half, half, "blue-white-red", 294, "auto"],
+    );
+    assert.deepStrictEqual([r.notes[0], r.notes[r.notes.length - 1]], ["Run case 1: beta 0", "Change from case 5"]);
+    r = await ranged("-0.2 0.2");
+    assert.deepStrictEqual([r.min, r.max, r.range], [-0.2, 0.2, "-0.2 0.2"]);
+    r = await change();
+    assert.deepStrictEqual([r.change, r.min, r.range, r.map], [false, lowest, "auto", c.map], "the run's own range");
+    r = await change();
+    assert.deepStrictEqual([r.change, r.range], [true, "-0.2 0.2"]);
+    r = await ranged("auto");
+    // The comparison over, or with another case's run on show: the run's own colours.
+    r = await compared(null);
+    assert.deepStrictEqual([r.comparable, r.change, r.min, r.map], [false, false, lowest, c.map]);
+    r = await compared("case 5", 3);
+    assert.strictEqual(r.comparable, false);
+    r = await compared("the pinned run");
+    assert.deepStrictEqual([r.change, r.max], [true, half], "Change stays pressed for the next comparison");
+    r = await change();
+    r = await compared(null);
+    assert.strictEqual(r.change, false);
     // T1651: a click on H-stab strip 3 with vanilla's run shown scrolls the
     // results panel to that strip's row (the strip tables' fixture).
     const a = await api();

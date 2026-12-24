@@ -38,7 +38,6 @@ import {
   easedTargets,
   inView,
   isSelected,
-  orbitPosition,
   panelColours,
   panelLabel,
   panelOfTriangle,
@@ -59,6 +58,9 @@ import {
   stripOutline,
   summary,
   toggledParts,
+  anglesText,
+  parsedAngles,
+  pointCamera,
   triadAxes,
   VIEWS,
   viewStateOf,
@@ -93,8 +95,10 @@ try {
 }
 
 const scene3 = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(40, 1, 0.001, 1e6);
-camera.up.set(0, 0, 1);
+const FOV = 40; // degrees, top to bottom
+// T2856: with perspective and, as AVL draws by default, without.
+const cameras = { with: new THREE.PerspectiveCamera(), without: new THREE.OrthographicCamera() };
+let camera = cameras.without;
 scene3.add(new THREE.AmbientLight(0xffffff, 0.9));
 const light = new THREE.DirectionalLight(0xffffff, 0.6);
 scene3.add(light);
@@ -115,7 +119,7 @@ let hidden = new Set(); // T2853: the `partKey`s of the parts not drawn
 let itemsAnswer = null; // the `volar/geometryItems` answer
 let itemParts = []; // the items' lines in the scene
 let labels = []; // itemLines' numbers, on points of the model
-const view = { target: [0, 0, 0], distance: 5, azimuth: Math.PI / 5, elevation: Math.PI / 7 };
+const view = { target: [0, 0, 0], distance: 5, ...VIEWS.iso };
 // T131: after a reload, keep the camera and selection this panel last had.
 const saved = restoredView(vscode.getState());
 if (saved !== null) {
@@ -134,13 +138,25 @@ function background() {
 scene3.background = new THREE.Color(background());
 
 function placeCamera() {
-  const p = orbitPosition(view.target, view.distance, view.azimuth, view.elevation);
-  camera.position.set(p[0], p[1], p[2]);
-  camera.near = view.distance / 1000;
-  camera.far = view.distance * 100;
-  camera.updateProjectionMatrix();
-  camera.lookAt(view.target[0], view.target[1], view.target[2]);
+  const { w, h } = area();
+  camera = show.perspective ? cameras.with : cameras.without;
+  // The target stays near the model: the loading's arrows and trailing legs reach some sizes past it.
+  pointCamera(camera, view, FOV, w / h, 100 * (framedAt ?? view.distance));
   light.position.copy(camera.position);
+}
+
+const ANGLES_TITLE = "AVL's V: the observer's azimuth (0: from ahead) and elevation, in degrees";
+const ANGLES_ERROR = "Two angles in degrees, such as -45 20 (elevation -90 to 90)";
+
+/** T2856: the angles and the perspective in the Show menu, but for a box being typed in. */
+function showCamera() {
+  perspectiveBox.checked = show.perspective;
+  if (document.activeElement !== anglesBox) {
+    anglesError = null;
+    anglesBox.value = anglesText(view);
+  }
+  anglesBox.classList.toggle("bad", anglesError !== null);
+  anglesBox.title = anglesError ?? ANGLES_TITLE;
 }
 
 /** T2834: the distance that framed the drawn model at the panel's last size, or null without one. */
@@ -154,7 +170,7 @@ function area() {
 /** The whole model of `bounds` framed in the panel as it is now (T2834: also a narrow one). */
 function framed(bounds) {
   const { w, h } = area();
-  return frame(bounds, camera.fov, w / h);
+  return frame(bounds, FOV, w / h);
 }
 
 function render() {
@@ -167,6 +183,7 @@ function render() {
   if (model !== null) {
     vscode.setState(viewStateOf(model.uri, view, selection, range, quantity, show));
   }
+  showCamera();
   if (renderer === null) {
     drawTriad();
     return;
@@ -175,7 +192,6 @@ function render() {
   document.body.style.setProperty("--head", `${head.offsetHeight}px`);
   renderer.setSize(w, h);
   drawTriad();
-  camera.aspect = w / h;
   placeCamera();
   renderer.render(scene3, camera);
   placeLabels(w, h);
@@ -230,7 +246,7 @@ function drawItems() {
     box.parentElement.title = without ? "Shown after a run of this file" : "";
   }
   showButton.hidden = itemsAnswer === null;
-  vscode.postMessage({ type: "items", shown, labels: labels.length, scale: show.scale, scaleError, hidden: [...hidden] });
+  vscode.postMessage({ type: "items", shown, labels: labels.length, scale: show.scale, scaleError, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError });
 }
 
 /** T2847: puts the labels on their points as the camera sees them, but those behind a surface (T2852). */
@@ -507,6 +523,46 @@ const showBoxes = new Map(
   }),
 );
 
+// T2856: the camera: AVL's azimuth and elevation, and the perspective.
+const anglesBox = document.createElement("input");
+let anglesError = null;
+const perspectiveBox = document.createElement("input");
+{
+  const angles = document.createElement("label");
+  anglesBox.id = "angles";
+  anglesBox.addEventListener("change", () => applyAngles(anglesBox.value));
+  angles.append("Azimuth, elevation ", anglesBox);
+  const perspective = document.createElement("label");
+  perspectiveBox.type = "checkbox";
+  perspectiveBox.addEventListener("change", () => showPerspective(perspectiveBox.checked));
+  perspective.append(perspectiveBox, " Perspective");
+  const title = document.createElement("div");
+  title.className = "title";
+  title.append("View");
+  showMenu.append(title, angles, perspective);
+}
+
+function applyAngles(text) {
+  const angles = parsedAngles(text);
+  anglesError = angles === null ? ANGLES_ERROR : null;
+  if (angles !== null) {
+    Object.assign(view, angles);
+  }
+  drawItems();
+  render();
+  anglesError = angles === null ? ANGLES_ERROR : null;
+  anglesBox.value = angles === null ? text : anglesText(view);
+  anglesBox.classList.toggle("bad", angles === null);
+  anglesBox.title = anglesError ?? ANGLES_TITLE;
+}
+
+function showPerspective(on) {
+  show = { ...show, perspective: on };
+  anglesError = null;
+  drawItems();
+  render();
+}
+
 // T2853: a tick box per surface and body, as AVL's `S` lists them.
 const partList = document.createElement("div");
 partList.id = "parts";
@@ -666,6 +722,13 @@ window.addEventListener("message", (e) => {
         undefined,
       );
     }
+  } else if (msg.type === "camera") {
+    // T2856: the extension's tests type the angles or tick the perspective.
+    if (msg.angles === undefined) {
+      showPerspective(msg.perspective === true);
+    } else {
+      applyAngles(String(msg.angles));
+    }
   } else if (msg.type === "show") {
     // T2847: the extension's tests tick an item or type a scale.
     if (msg.scale === undefined) {
@@ -780,7 +843,8 @@ function showStrip(surface, strip) {
     return;
   }
   select({ kind: "strip", index: surface, strip });
-  if (inView(centre, view, camera.fov, camera.aspect)) {
+  const { w, h } = area();
+  if (inView(centre, view, FOV, w / h, show.perspective)) {
     report(false);
     return;
   }

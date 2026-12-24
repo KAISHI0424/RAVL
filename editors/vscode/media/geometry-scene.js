@@ -365,8 +365,55 @@ export const VIEWS = {
   front: { azimuth: 0, elevation: 0 },
   top: { azimuth: Math.PI, elevation: Math.PI / 2 - 1e-6 },
   side: { azimuth: Math.PI / 2, elevation: 0 },
-  iso: { azimuth: Math.PI / 5, elevation: Math.PI / 7 },
+  // T2856: AVL's own first view, azimuth -45 and elevation 20 degrees.
+  iso: { azimuth: Math.PI / 4, elevation: Math.PI / 9 },
 };
+
+/** T2856: `view`'s angles as AVL's `V` takes them, "azimuth elevation" in degrees (0.1), azimuth above -180 to 180. */
+export function anglesText(view) {
+  const turn = (d) => d - 360 * Math.ceil((d - 180) / 360);
+  return [turn((-view.azimuth * 180) / Math.PI), (view.elevation * 180) / Math.PI]
+    .map((d) => String(Number(d.toFixed(1)) || 0))
+    .join(" ");
+}
+
+/** T2856: the `{azimuth, elevation}` (radians) that `text` types in AVL's angles, or null when it isn't two of them. */
+export function parsedAngles(text) {
+  const [azimuth, elevation, ...more] = text
+    .trim()
+    .split(/\s*,\s*|\s+/)
+    .map((t) => (t === "" ? Number.NaN : Number(t)));
+  if (more.length > 0 || !Number.isFinite(azimuth) || !Number.isFinite(elevation) || Math.abs(elevation) > 90) {
+    return null;
+  }
+  // Straight above or below the up direction is lost, as for the Top button.
+  const steep = VIEWS.top.elevation;
+  return {
+    azimuth: (-azimuth * Math.PI) / 180,
+    elevation: Math.max(-steep, Math.min(steep, (elevation * Math.PI) / 180)),
+  };
+}
+
+/**
+ * T2856: points `camera` (three.js, z up) as orbit `view` says, for a
+ * drawing `aspect` wide by 1 high. Without perspective (an
+ * OrthographicCamera) it is as large as with it at the target, and shows
+ * all of a model within `reach` of the target.
+ */
+export function pointCamera(camera, view, fovDeg, aspect, reach) {
+  if (camera.isOrthographicCamera) {
+    const half = view.distance * Math.tan(((fovDeg / 2) * Math.PI) / 180);
+    Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
+    Object.assign(camera, { near: view.distance - reach, far: view.distance + reach });
+  } else {
+    Object.assign(camera, { fov: fovDeg, aspect, near: view.distance / 1000, far: view.distance * 100 });
+  }
+  camera.up.set(0, 0, 1);
+  camera.position.set(...orbitPosition(view.target, view.distance, view.azimuth, view.elevation));
+  camera.lookAt(...view.target);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+}
 
 /**
  * Vertex colours (r, g, b in 0..1, 6 vertices per panel, as
@@ -395,9 +442,10 @@ export function viewStateOf(uri, view, selection, range = { mode: "auto" }, quan
 
 /**
  * T2847: the Show menu with nothing picked: its items, the loading arrows'
- * scale and (T2853) the surfaces and bodies hidden (`hiddenParts`).
+ * scale, (T2853) the surfaces and bodies hidden (`hiddenParts`) and (T2856)
+ * no perspective, as in AVL's plot.
  */
-export const SHOW_NOTHING = { items: [], scale: 1, hidden: [] };
+export const SHOW_NOTHING = { items: [], scale: 1, hidden: [], perspective: false };
 
 /**
  * T2853: the keys (`partKey`) of the surfaces and bodies that `hidden`
@@ -428,7 +476,12 @@ function restoredShow(show) {
   const hidden = (Array.isArray(show?.hidden) ? show.hidden : [])
     .filter((h) => typeof h?.key === "string" && typeof h.label === "string")
     .map(({ key, label }) => ({ key, label }));
-  return { items, hidden, scale: Number.isFinite(show?.scale) && show.scale > 0 ? show.scale : 1 };
+  return {
+    items,
+    hidden,
+    perspective: show?.perspective === true,
+    scale: Number.isFinite(show?.scale) && show.scale > 0 ? show.scale : 1,
+  };
 }
 
 /**
@@ -574,9 +627,10 @@ export function stripCentre(geometry, index, strip) {
  * T1657: true if `point` shows in the camera of orbit `view` ({target,
  * distance, azimuth, elevation}, z up) with a vertical field of view of
  * `fovDeg` and width-to-height `aspect`: in front of the camera and inside
- * the view's four edges.
+ * the view's four edges; (T2856) without `perspective`, as `pointCamera`
+ * shows it.
  */
-export function inView(point, view, fovDeg = 40, aspect = 1) {
+export function inView(point, view, fovDeg = 40, aspect = 1, perspective = true) {
   const cam = orbitPosition(view.target, view.distance, view.azimuth, view.elevation);
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -590,10 +644,10 @@ export function inView(point, view, fovDeg = 40, aspect = 1) {
   const up = cross(right, forward);
   const d = sub(point, cam);
   const depth = dot(d, forward);
-  if (!(depth > 0)) {
+  if (perspective && !(depth > 0)) {
     return false;
   }
-  const half = depth * Math.tan(((fovDeg / 2) * Math.PI) / 180);
+  const half = (perspective ? depth : view.distance) * Math.tan(((fovDeg / 2) * Math.PI) / 180);
   return Math.abs(dot(d, up)) <= half && Math.abs(dot(d, right)) <= half * aspect;
 }
 

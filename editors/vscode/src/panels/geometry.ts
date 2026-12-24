@@ -98,6 +98,10 @@ export interface ItemsReport {
   readonly scaleError: string | null;
   /** T2853: the hidden surfaces and bodies by their places in the geometry: "surface/1", "body/0". */
   readonly hidden: readonly string[];
+  /** T2856: whether the camera has perspective, its AVL azimuth and elevation, and why the last typed were refused. */
+  readonly perspective: boolean;
+  readonly angles: string;
+  readonly anglesError: string | null;
 }
 
 export class GeometryPanel implements vscode.Disposable {
@@ -300,6 +304,16 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "show", scale: text });
   }
 
+  /** T2856, for tests: type `text` in the Show menu's angles box; onDidShowItems answers. */
+  setAngles(text: string): void {
+    this.post({ type: "camera", angles: text });
+  }
+
+  /** T2856, for tests: tick the Show menu's perspective, or untick it; onDidShowItems answers. */
+  setPerspective(on: boolean): void {
+    this.post({ type: "camera", perspective: on });
+  }
+
   /**
    * T2853: hide the `.avl` file's surface (with its image) or body `index`
    * in the panel, opened when it isn't, or show it when it is hidden;
@@ -374,6 +388,9 @@ export class GeometryPanel implements vscode.Disposable {
         scale: Number(m.scale),
         scaleError: (m.scaleError as string | null) ?? null,
         hidden: Array.isArray(m.hidden) ? m.hidden.map(String) : [],
+        perspective: m.perspective === true,
+        angles: String(m.angles),
+        anglesError: (m.anglesError as string | null) ?? null,
       });
     } else if (m.type === "coloured") {
       this.coloured.fire({
@@ -471,8 +488,9 @@ export class GeometryPanel implements vscode.Disposable {
   #show-menu .title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 0 2px; border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border)); }
   #show-menu { max-height: calc(100% - var(--head, 28px) - 24px); overflow-y: auto; box-sizing: border-box; }
   #show-menu .sub { padding-left: 20px; }
-  #scale { width: 4em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
-  #scale.bad { border-color: var(--vscode-inputValidation-errorBorder); }
+  #scale, #angles { width: 4em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
+  #angles { width: 7em; }
+  #scale.bad, #angles.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #labels { position: absolute; left: 0; top: var(--head, 28px); width: 100%; height: calc(100% - var(--head, 28px)); overflow: hidden; pointer-events: none; }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
 </style>

@@ -73,8 +73,7 @@ const COLOURS: Record<string, string> = {
 };
 
 /** VIEWINIT and VIEWPROJ (plutil.f) without tilt and perspective. */
-function viewed(azimuth: number, elevation: number): (p: Point) => Point {
-  const rad = 0.01745329;
+function viewed(azimuth: number, elevation: number, rad = 0.01745329): (p: Point) => Point {
   const [ca, sa] = [Math.cos(rad * azimuth), Math.sin(rad * azimuth)];
   const [ce, se] = [Math.cos(rad * elevation), Math.sin(rad * elevation)];
   const k = [-ca * ce, sa * ce, se];
@@ -618,6 +617,81 @@ test("T2853: hidden parts keep to their names, and toggle together", async () =>
   const edited = { surfaces: [{ name: "Wing" }, { name: "Tail" }, { name: "Fin" }], bodies: [] };
   assert.deepStrictEqual([...m.hiddenParts(edited, [wing, image, fin, pod])], [wing.key, fin.key]);
   assert.deepStrictEqual([...m.hiddenParts(null, [wing])], []);
+});
+
+test("T2856: without perspective the camera shows points where VIEWPROJ puts them", async () => {
+  interface View {
+    target: Point;
+    distance: number;
+    azimuth: number;
+    elevation: number;
+  }
+  interface Camera {
+    right: number;
+    top: number;
+    near: number;
+    far: number;
+  }
+  const s = (await import(pathToFileURL(path.join(ROOT, "media", "geometry-scene.js")).href)) as {
+    VIEWS: Record<string, { azimuth: number; elevation: number }>;
+    anglesText(view: { azimuth: number; elevation: number }): string;
+    parsedAngles(text: string): { azimuth: number; elevation: number } | null;
+    pointCamera(camera: Camera, view: View, fov: number, aspect: number, reach: number): void;
+    inView(p: Point, view: View, fov: number, aspect: number, perspective: boolean): boolean;
+  };
+  const three = (await import(
+    pathToFileURL(path.join(ROOT, "node_modules", "three", "build", "three.module.js")).href
+  )) as {
+    OrthographicCamera: new () => Camera;
+    PerspectiveCamera: new () => Camera;
+    Vector3: new (...p: Point) => { project(c: Camera): { x: number; y: number; z: number } };
+  };
+  const a = answers("bd");
+  const corners = a.geometry.surfaces.flatMap((q) => q.strips.flat());
+  const target: Point = [12, -3, 4];
+  const view = { target, distance: 90 };
+  for (const [azimuth, elevation] of [
+    [-45, 20],
+    [30, 40],
+    [160, -65],
+  ]) {
+    const angles = s.parsedAngles(`${azimuth} ${elevation}`);
+    assert.ok(angles);
+    assert.strictEqual(s.anglesText(angles), `${azimuth} ${elevation}`);
+    const camera = new three.OrthographicCamera();
+    s.pointCamera(camera, { ...view, ...angles }, 40, 1.6, 500);
+    // VIEWINIT's degree is Fortran's 0.01745329: here the exact one.
+    const project = viewed(azimuth, elevation, Math.PI / 180);
+    const middle = project(target);
+    for (const p of corners) {
+      const [x, y, z] = project(p).map((v, k) => v - middle[k]);
+      const seen = new three.Vector3(...p).project(camera);
+      assert.ok(Math.abs(seen.x * camera.right - x) < 1e-12 * 90, `${p}: ${seen.x * camera.right} for ${x}`);
+      assert.ok(Math.abs(seen.y * camera.top - y) < 1e-12 * 90, `${p}: ${seen.y * camera.top} for ${y}`);
+      // Nearer points before farther ones, over the reach either way.
+      assert.ok(Math.abs(-seen.z * 500 - z) < 1e-12 * 500, `${p}: ${-seen.z * 500} for ${z}`);
+      assert.strictEqual(
+        s.inView(p, { ...view, ...angles }, 40, 1.6, false),
+        Math.abs(seen.x) <= 1 && Math.abs(seen.y) <= 1,
+      );
+    }
+    // With perspective the target's plane is as large.
+    const deep = new three.PerspectiveCamera();
+    s.pointCamera(deep, { ...view, ...angles }, 40, 1.6, 500);
+    const up = [0, 0, 1].map((v, k) => target[k] + v) as Point;
+    const [near, flat] = [deep, camera].map((c) => new three.Vector3(...up).project(c).y);
+    assert.ok(Math.abs(near - flat) < 0.02 * Math.abs(flat), `${near} and ${flat}`);
+  }
+
+  assert.strictEqual(s.anglesText(s.VIEWS.iso), "-45 20");
+  assert.strictEqual(s.anglesText(s.VIEWS.front), "0 0");
+  assert.strictEqual(s.anglesText(s.VIEWS.top), "180 90");
+  assert.strictEqual(s.anglesText(s.VIEWS.side), "-90 0");
+  assert.strictEqual(s.anglesText({ azimuth: 7, elevation: -0.0001 }), "-41.1 0");
+  assert.deepStrictEqual(s.parsedAngles(" 0 , -90 "), { azimuth: -0, elevation: -s.VIEWS.top.elevation });
+  for (const bad of ["", "10", "10 x", "10 20 30", "0 91", "NaN 0", "Infinity 0", ","]) {
+    assert.strictEqual(s.parsedAngles(bad), null, bad);
+  }
 });
 
 /** The surface (from 0) strip `strip` (from 1) lies on. */

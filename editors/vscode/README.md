@@ -327,8 +327,11 @@ reference point and the numbers of surfaces, strips, vortices and bodies as AVL
 counts them (those behind a surface are hidden). After a run, orange camber
 lines and normals are those with the controls deflected.
 
-The menu's second part hides single surfaces and bodies (AVL's `S`), as the eye
-button of a surface or body in the VOLAR Model tree does, there with its image.
+Its **View** part has the camera's azimuth and elevation as AVL's `V` takes
+them (`-45 20`, AVL's first view and the Iso button's), and **Perspective**,
+off as in AVL's plot. The last part hides single surfaces and bodies (AVL's
+`S`), as the eye button of a surface or body in the VOLAR Model tree does, there
+with its image.
 
 **Delta Cp:**
 

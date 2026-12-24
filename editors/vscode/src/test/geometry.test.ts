@@ -115,10 +115,10 @@ suite("3D geometry panel", () => {
       ["trailing", 46],
       ["points", 4 * 294],
     ] as const) {
-      const on = shows(item);
+      const on = shows(item, (r) => item in r.shown);
       geometry.showItem(item, true);
       assert.strictEqual((await on).shown[item], lines, item);
-      const off = shows(item);
+      const off = shows(item, (r) => !(item in r.shown));
       geometry.showItem(item, false);
       assert.deepStrictEqual((await off).shown, {});
     }
@@ -228,6 +228,56 @@ suite("3D geometry panel", () => {
     const again = next<ItemsReport>(geometry.onDidShowItems, "no items", (r) => !("chords" in r.shown));
     geometry.showItem("chords", false);
     assert.deepStrictEqual((await again).hidden, []);
+  });
+
+  test("T2856: the angles box and the perspective", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const start = next<ItemsReport>(geometry.onDidShowItems, "the panel");
+    await vscode.commands.executeCommand("volar.showGeometry");
+    assert.strictEqual((await start).perspective, false);
+    const after = async (what: string, is: (r: ItemsReport) => boolean, act: () => void) => {
+      const done = next<ItemsReport>(geometry.onDidShowItems, what, is);
+      act();
+      const r = await done;
+      return [r.angles, r.anglesError, r.perspective];
+    };
+    assert.deepStrictEqual(
+      await after(
+        "30 40",
+        (r) => r.angles !== "-45 20",
+        () => geometry.setAngles("30, 40"),
+      ),
+      ["30 40", null, false],
+    );
+    const refused = "Two angles in degrees, such as -45 20 (elevation -90 to 90)";
+    assert.deepStrictEqual(
+      await after(
+        "a bad angle",
+        (r) => r.anglesError !== null,
+        () => geometry.setAngles("30 100"),
+      ),
+      ["30 40", refused, false],
+    );
+    assert.deepStrictEqual(
+      await after(
+        "perspective",
+        (r) => r.perspective,
+        () => geometry.setPerspective(true),
+      ),
+      ["30 40", null, true],
+    );
+    assert.deepStrictEqual(
+      await after(
+        "none",
+        (r) => !r.perspective,
+        () => geometry.setPerspective(false),
+      ),
+      ["30 40", null, false],
+    );
   });
 
   test("an edit that breaks the file redraws with nothing, the fix draws again", async () => {

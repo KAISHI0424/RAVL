@@ -200,7 +200,7 @@ test("the 3D panel's state round trip", async () => {
   const sel = { kind: "surface", index: 2 };
   const auto = { mode: "auto" };
   const quantity = "cl";
-  const show = { items: [], scale: 1, hidden: [] };
+  const show = { items: [], scale: 1, hidden: [], perspective: false };
   assert.deepStrictEqual(m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel)))), {
     uri: "file:///a.avl",
     view,
@@ -282,7 +282,10 @@ test("the 3D panel's state round trip", async () => {
     items: ["chords", "axes"],
     scale: 2.5,
     hidden: [],
+    perspective: false,
   });
+  assert.deepStrictEqual(shown({ perspective: true }), { ...show, perspective: true });
+  assert.deepStrictEqual(shown({ perspective: "on" }), show);
   // T2853: and the hidden parts, those with a key and a label.
   const parts = [{ key: "surface/1", label: "2 Wing" }, { key: "body/0" }, null, "surface/0", { key: 1, label: "x" }];
   assert.deepStrictEqual(shown({ hidden: parts }), { ...show, hidden: parts.slice(0, 1) });

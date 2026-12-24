@@ -27,6 +27,8 @@ fn volar(dir: &Path, args: &[&str]) -> Output {
 fn folder(tag: &str, name: &str, extra: &[&str], edits: &[(&str, &str)]) -> PathBuf {
     // Two tests check the same sample at the same time: each its own folder.
     static N: AtomicUsize = AtomicUsize::new(0);
+    // Options in the tag (`Wing:Stab`): Windows allows no `:` in a name.
+    let tag = tag.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
     let d = std::env::temp_dir().join(format!(
         "volar-sweep-modes-{tag}-{}-{}",
         volar_testdata::test_id(),

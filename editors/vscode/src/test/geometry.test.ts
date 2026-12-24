@@ -317,9 +317,19 @@ suite("3D geometry panel", () => {
     assert.deepStrictEqual((await selected).selection, { kind: "strip", index: 2, strip: 2 });
     // T1659: with the camera pointed far away, the row turns the camera
     // (eased) to the strip; a second click finds it in view.
-    const viewed = next(geometry.onDidView, "the camera pointed");
-    geometry.setView({ target: [500, 500, 500], distance: 1, azimuth: 0, elevation: 0 });
-    assert.deepStrictEqual(await viewed, [500, 500, 500]);
+    // T1715: only as far as ten of the model's radii from its box.
+    const point = (target: readonly number[]) => {
+      const viewed = next(geometry.onDidView, "the camera pointed");
+      geometry.setView({ target: [...target], distance: 1, azimuth: 0, elevation: 0 });
+      return viewed;
+    };
+    const edge = await point([500, 500, 500]);
+    assert.ok(
+      edge.every((x) => x > 50 && x < 500),
+      String(edge),
+    );
+    assert.deepStrictEqual(await point([1e30, 1e30, 1e30]), edge);
+    assert.deepStrictEqual(await point(edge), edge);
     let turned = next(geometry.onDidShowStrip, "the turn to the strip");
     results.clickRow("Strips: H-stab", 2);
     const t = await turned;

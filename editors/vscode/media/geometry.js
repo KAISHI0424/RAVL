@@ -48,6 +48,7 @@ import {
   MAX_ELEVATION,
   KEYS_HELP,
   clampedDistance,
+  clampedTarget,
   legendTitle,
   restoredView,
   stripCentre,
@@ -133,6 +134,8 @@ function render() {
   // T1714: keys, the wheel and a restored state zoom only so far from the framed model.
   if (current !== null && current.scene !== null) {
     view.distance = clampedDistance(view.distance, frame(current.scene.bounds, camera.fov).distance);
+    // T1715: and a pan moves the target only so far from it.
+    view.target = clampedTarget(view.target, current.scene.bounds);
   }
   if (model !== null) {
     vscode.setState(viewStateOf(model.uri, view, selection, range, quantity));

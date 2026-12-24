@@ -274,6 +274,14 @@ test("results nodes after a run of vanilla, exact", () => {
   assert.strictEqual(new Set(ids).size, ids.length);
   assert.strictEqual(runSummary(null), undefined);
   assert.strictEqual(runSummary({ cases: [{}] }), undefined);
+  // T1843: a run without strips keeps its other results; bad strips are no run.
+  const bare = runSummary({ cases: [{ totals: { CL: 0.5 } }] });
+  assert.deepStrictEqual(bare, { CL: 0.5 });
+  assert.deepStrictEqual(
+    resultNodes(3, bare).map((n) => n.id),
+    ["runcase/3/forces", "runcase/3/derivatives", "runcase/3/modes"],
+  );
+  assert.strictEqual(runSummary({ cases: [{ totals: {}, surfaces: 7 }] }), undefined);
 });
 
 // T1619: the .run file whose editor changes the tree's run cases.

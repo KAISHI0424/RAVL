@@ -80,6 +80,46 @@ suite("stand-in volar", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  test("T1843: bd case 1's node holds its results; Derivatives scrolls to the ST table", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.tree && a.results);
+    const { tree, results: rp } = a;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    await tree.refresh();
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    const cases = tree.getChildren().find((n) => n.id === "runcases");
+    const first = cases === undefined ? undefined : tree.getChildren(cases).find((n) => n.id === "runcase/1");
+    assert.ok(first, "bd's run case 1");
+    const nodes = tree.getChildren(first).filter((n) => n.results !== undefined);
+    assert.deepStrictEqual(
+      nodes.map((n) => [n.label, n.results]),
+      [
+        ["Forces", "Forces and moments (FT)"],
+        ["Derivatives", "Stability derivatives (ST)"],
+      ],
+    );
+    for (const node of nodes.slice(0, 2)) {
+      // What a click on the node runs.
+      const command = tree.getTreeItem(node).command;
+      assert.ok(command);
+      const scrolled = new Promise<unknown>((resolve) => {
+        const d = rp.onDidReport((r) => {
+          if (r.type === "scrolled") {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+      assert.strictEqual(await vscode.commands.executeCommand(command.command, ...(command.arguments ?? [])), true);
+      assert.deepStrictEqual(await scrolled, { type: "scrolled", title: node.results, found: true, unfolded: false });
+    }
+  });
+
   test("T1834: Show Modes on bd case 1, and its modes saved beside the run", async () => {
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);

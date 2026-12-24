@@ -92,6 +92,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         "check"
     } else if listings.loads.is_some() {
         "loads"
+    } else if listings.survey.is_some() {
+        "survey"
     } else if listings.grid.is_some() {
         "grid"
     } else if listings.as_run {
@@ -603,6 +605,9 @@ pub struct Listings {
     /// instead of one force per vortex, the moment about this fraction of
     /// the strip's chord (`--at`, T2666).
     pub loads_per_strip: Option<f64>,
+    /// `volar survey` (T2792): instead of FT, the velocities at these
+    /// points, as CSV when the flag is set.
+    pub survey: Option<(Vec<volar_geom::Vec3>, bool)>,
     /// `volar shear --torsion` (T2668): each station's torsional moment
     /// about this fraction of the chord (`--at`).
     pub torsion: Option<f64>,
@@ -986,6 +991,8 @@ impl Model<'_> {
             "volar check"
         } else if self.listings.loads.is_some() {
             "volar loads"
+        } else if self.listings.survey.is_some() {
+            "volar survey"
         } else if self.listings.grid.is_some() {
             "volar grid"
         } else if self.listings.as_run {
@@ -2059,6 +2066,64 @@ impl Model<'_> {
         })
     }
 
+    /// `volar survey` (T2792): the velocities of run case `case`'s solved
+    /// state `point` at `points`, as OPER's `OB` lists them or as CSV.
+    fn survey_text(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        points: &[volar_geom::Vec3],
+        csv: bool,
+    ) -> Result<String, Stop> {
+        let (file, mesh) = (self.file, self.mesh);
+        let fail = |e: volar_aero::SolveError| {
+            Stop::Error(format!(
+                "can't compute the flow survey of run case {case} of {}: {e}",
+                self.name
+            ))
+        };
+        let xyz_ref = point.xyz_ref;
+        let prep =
+            volar_aero::Prepared::new(file, mesh, point.mach, xyz_ref, xyz_ref).map_err(fail)?;
+        // A thousand points at a time (the matrices grow with points times
+        // vortices), and never as many as there are vortices: AVL's VVOR
+        // would take them for control points and use other vortex cores.
+        let size = if mesh.vortices.len() == 1000 {
+            999
+        } else {
+            1000
+        };
+        let mut v = Vec::with_capacity(points.len());
+        for part in points.chunks(size) {
+            let cut = if part.len() == mesh.vortices.len() {
+                1
+            } else {
+                0
+            };
+            let (one, rest) = part.split_at(cut);
+            for some in [one, rest] {
+                let m = prep.off_body_matrices(&file.header, mesh, xyz_ref, some);
+                v.extend(
+                    prep.off_body_velocities(mesh, point, &self.deldes, &m)
+                        .map_err(fail)?,
+                );
+            }
+        }
+        let state = volar_aero::SurveyState {
+            refs: references(&file.header),
+            xyz_ref,
+            axes: AxisOptions::default(),
+            alpha: point.alpha,
+            beta: point.beta,
+            mach: point.mach,
+        };
+        Ok(if csv {
+            volar_cli::survey::survey_csv(&state, points, &v)
+        } else {
+            volar_aero::off_body_listing(&state, points, &v)
+        })
+    }
+
     /// `volar loads --json` (T1210): the loads CSV `csv` of run case `case`
     /// as one JSON object: the file, run file, case and `q`, then one
     /// object per load in the CSV's order (`kind`, `surface_or_body`,
@@ -2591,6 +2656,9 @@ impl Model<'_> {
         }
         if let Some(g) = &self.listings.grid {
             return self.grid_csv(case, &point, g);
+        }
+        if let Some((points, csv)) = &self.listings.survey {
+            return self.survey_text(case, &point, points, *csv);
         }
         let axes = AxisOptions::default();
         let control_names = file.control_names();

@@ -121,6 +121,12 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar loads polar.avl --json --polars missing.polars` | The side file can't be read | 1 |
 | `volar loads polar.avl --design twist=1` | polar.avl has no design variables | 1 |
 | `volar loads design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:6` | Prints the flow survey at six points above vanilla | 0 |
+| `volar survey vanilla.avl --points missing.txt` | The points file can't be read | 1 |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 --case 9` | vanilla.run has no run case 9 | 1 |
+| `volar survey vanilla.avl` | No points are given | 2 |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:1` | A line has at least two points | 2 |
+| `volar survey design.avl --line=0,0,1:1,0,1:2 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar run polar.run --design twist=1` | polar.avl has no design variables | 1 |
 | `volar run design.run --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar solve polar.avl --design twist=1` | polar.avl has no design variables | 1 |

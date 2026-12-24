@@ -1095,6 +1095,86 @@ pub enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
+    /// Print the flow's velocity at points off the configuration for a run
+    /// case's solved (or trimmed) state, as AVL's OB menu lists its
+    /// off-body flow survey: the velocity over the freestream speed, its
+    /// size, the Mach number, the flow angles and the pressure coefficient
+    Survey {
+        /// The .avl file (with the .run file beside it)
+        file: PathBuf,
+        /// The run case, from 1
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// Read the points from this file: x y z on each line, apart by
+        /// blanks or commas (`!` and `#` start a comment); may be given
+        /// more than once
+        #[arg(
+            long,
+            value_name = "FILE",
+            required_unless_present_any = ["line", "grid"]
+        )]
+        points: Vec<PathBuf>,
+        /// COUNT points evenly from one point to another; may be given
+        /// more than once
+        #[arg(
+            long,
+            value_name = "X,Y,Z:X,Y,Z:COUNT",
+            value_parser = crate::survey::line_arg,
+            allow_hyphen_values = true
+        )]
+        line: Vec<crate::survey::Line>,
+        /// A patch of points with these four corners, in order around it:
+        /// N from corner 1 to 2 by M from corner 2 to 3; may be given more
+        /// than once
+        #[arg(
+            long,
+            value_name = "P1:P2:P3:P4:N:M",
+            value_parser = crate::survey::grid_arg,
+            allow_hyphen_values = true
+        )]
+        grid: Vec<crate::survey::Patch>,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
+        /// Set alpha directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale); may be given once per design variable
+        /// (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// Print the points as CSV with every digit instead of AVL's
+        /// listing
+        #[arg(long)]
+        csv: bool,
+        /// Write the listing (or CSV) to this file instead of stdout; an
+        /// existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
     /// Solve a full-factorial grid of states about a run case's state (a
     /// VOLAR addition): every combination of the --vary values, as a CSV
     /// table of the inputs (angles in radians), forces, moments and
@@ -2226,6 +2306,7 @@ impl Command {
             | Self::Trim { mass, .. }
             | Self::Shear { mass, .. }
             | Self::Loads { mass, .. }
+            | Self::Survey { mass, .. }
             | Self::Grid { mass, .. }
             | Self::Polars { mass, .. }
             | Self::Stall { mass, .. } => mass.as_ref(),
@@ -2251,6 +2332,7 @@ impl Command {
             | Command::Response { .. }
             | Command::Run { .. }
             | Command::Loads { .. }
+            | Command::Survey { .. }
             | Command::Locus { .. }
             | Command::Polars { .. }
             | Command::Stall { .. }

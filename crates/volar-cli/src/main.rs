@@ -186,6 +186,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads_resultant: false,
                 loads_couples: false,
                 loads_per_strip: None,
+                survey: None,
                 torsion: None,
                 timing,
                 check_solve: false,
@@ -517,6 +518,58 @@ fn run(cli: Cli) -> ExitCode {
                 ..solve::Listings::default()
             },
         ),
+        Command::Survey {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            points,
+            line,
+            grid,
+            run,
+            alpha,
+            beta,
+            mach,
+            controls,
+            designs,
+            csv,
+            output,
+            force,
+            quiet,
+        } => {
+            let mut at = Vec::new();
+            for f in &points {
+                match volar_cli::survey::read_points(f) {
+                    Ok(p) => at.extend(p),
+                    Err(e) => {
+                        eprintln!("volar survey: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            at.extend(line.iter().flat_map(volar_cli::survey::Line::points));
+            at.extend(grid.iter().flat_map(volar_cli::survey::Patch::points));
+            solve::run(
+                &file,
+                volar_cli::cli::CaseArg::One(case),
+                &solve::Overrides {
+                    alpha,
+                    beta,
+                    mach,
+                    controls,
+                    designs,
+                    ..solve::Overrides::default()
+                },
+                solve::Listings {
+                    output,
+                    force,
+                    survey: Some((at, csv)),
+                    run,
+                    quiet,
+                    ..solve::Listings::default()
+                },
+            )
+        }
         Command::Grid {
             // T1671: read through volar_cli::mass_file.
             mass: _,

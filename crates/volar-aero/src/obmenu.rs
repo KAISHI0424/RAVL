@@ -9,7 +9,7 @@ use volar_io::fortran_fmt::{fortran_g, fortran_i};
 use volar_io::userio::{GetfltError, Item, askc_split, getflt, read_items};
 
 use crate::exec::references;
-use crate::offbody::{MAX_POINTS, SurveyState, off_body_listing};
+use crate::offbody::{MAX_POINTS, SurveyState, grid_points, line_points, off_body_listing};
 use crate::oper::{OperStop, stripped, write_listing};
 use crate::operx::OperSolver;
 
@@ -97,6 +97,10 @@ impl<'l, I: Iterator<Item = &'l str>> Asker<'_, I> {
     }
 }
 
+fn vec(p: [f64; 3]) -> Vec3 {
+    Vec3::new(p[0], p[1], p[2])
+}
+
 /// `S`: the points (nothing without any).
 fn show(points: &[Vec3], out: &mut Vec<u8>) {
     if points.is_empty() {
@@ -113,42 +117,6 @@ fn show(points: &[Vec3], out: &mut Vec<u8>) {
 /// `3(G14.6)`.
 fn three_g(p: &Vec3) -> String {
     [p.x, p.y, p.z].map(|v| fortran_g(v, 14, 6)).concat()
-}
-
-/// The points of `L`: `n` from `a` to `b`, both included. One point alone
-/// is `0/0` in AVL, so not a number.
-#[allow(clippy::cast_precision_loss)]
-fn line_points(a: [f64; 3], b: [f64; 3], n: i64) -> Vec<Vec3> {
-    (0..n)
-        .map(|i| {
-            let frac = i as f64 / (n - 1) as f64;
-            let at = |k: usize| (1.0 - frac) * a[k] + frac * b[k];
-            Vec3::new(at(0), at(1), at(2))
-        })
-        .collect()
-}
-
-/// The points of `G`: `ni` between corners 1 and 2 (and 4 and 3), for each
-/// `nj` between corners 1 and 4 (and 2 and 3).
-#[allow(clippy::cast_precision_loss)]
-fn grid_points(p: &[[f64; 3]; 4], ni: i64, nj: i64) -> Vec<Vec3> {
-    let along = |i: i64, n: i64| -1.0 + 2.0 * i as f64 / (n - 1) as f64;
-    let mut out = Vec::new();
-    for i in 0..ni {
-        let fi = along(i, ni);
-        for j in 0..nj {
-            let fj = along(j, nj);
-            let at = |k: usize| {
-                ((1.0 - fi) * (1.0 - fj) * p[0][k]
-                    + (1.0 + fi) * (1.0 - fj) * p[1][k]
-                    + (1.0 + fi) * (1.0 + fj) * p[2][k]
-                    + (1.0 - fi) * (1.0 + fj) * p[3][k])
-                    / 4.0
-            };
-            out.push(Vec3::new(at(0), at(1), at(2)));
-        }
-    }
-    out
 }
 
 /// `X` and the first half of `P`: the matrices when they are not valid
@@ -268,7 +236,8 @@ pub fn survey_menu<'l>(
                 }
                 ask.count(" Enter # of points on line:", &mut np)?;
                 if np > 0 && np <= room {
-                    let new = line_points(corners[0], corners[1], np);
+                    let [a, b] = [corners[0], corners[1]].map(vec);
+                    let new = line_points(a, b, usize::try_from(np).expect("positive"));
                     s.survey.points.extend(new);
                     s.survey.reset();
                     show(&s.survey.points, ask.out);
@@ -287,7 +256,8 @@ pub fn survey_menu<'l>(
                 ask.count(" Enter # of points between pts 1/2 and 3/4:", &mut ni)?;
                 ask.count(" Enter # of points between pts 2/3 and 4/1:", &mut nj)?;
                 if ni > 0 && nj > 0 && ni * nj <= room {
-                    let new = grid_points(&corners, ni, nj);
+                    let [ni, nj] = [ni, nj].map(|n| usize::try_from(n).expect("positive"));
+                    let new = grid_points(&corners.map(vec), ni, nj);
                     s.survey.points.extend(new);
                     s.survey.reset();
                     show(&s.survey.points, ask.out);

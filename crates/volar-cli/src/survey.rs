@@ -1,0 +1,205 @@
+//! `volar survey` (T2792): where its points come from, and its CSV.
+
+use std::path::Path;
+
+use volar_aero::{OffBodyVelocity, SurveyState};
+use volar_geom::Vec3;
+
+/// The points a `--line` option names: `count` from one point to another,
+/// both included.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Line {
+    pub ends: [Vec3; 2],
+    pub count: usize,
+}
+
+/// The points a `--grid` option names: corners 1 to 4 around a flat or
+/// warped patch, `counts[0]` points from corner 1 to 2 (and 4 to 3) and
+/// `counts[1]` from corner 2 to 3 (and 1 to 4).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Patch {
+    pub corners: [Vec3; 4],
+    pub counts: [usize; 2],
+}
+
+/// `X,Y,Z`: three finite numbers.
+fn point(s: &str) -> Result<Vec3, String> {
+    let v: Vec<f64> = s
+        .split(',')
+        .map(|n| {
+            let v: f64 = n
+                .trim()
+                .parse()
+                .map_err(|_| format!("'{}' is not a number", n.trim()))?;
+            v.is_finite()
+                .then_some(v)
+                .ok_or_else(|| format!("'{}' is not finite", n.trim()))
+        })
+        .collect::<Result<_, _>>()?;
+    match v[..] {
+        [x, y, z] => Ok(Vec3::new(x, y, z)),
+        _ => Err(format!("'{s}' has {} numbers, not x,y,z", v.len())),
+    }
+}
+
+/// A count of points between two ends.
+fn count(s: &str) -> Result<usize, String> {
+    match s.trim().parse() {
+        Ok(n) if n >= 2 => Ok(n),
+        _ => Err(format!("'{s}' is not a whole number from 2 up")),
+    }
+}
+
+/// `--line X,Y,Z:X,Y,Z:N`.
+///
+/// # Errors
+/// What is wrong with the option's value.
+pub fn line_arg(s: &str) -> Result<Line, String> {
+    match s.split(':').collect::<Vec<_>>()[..] {
+        [a, b, n] => Ok(Line {
+            ends: [point(a)?, point(b)?],
+            count: count(n)?,
+        }),
+        _ => Err("give FROM:TO:COUNT, such as 0,0,1:4,0,1:9".into()),
+    }
+}
+
+/// `--grid X,Y,Z:X,Y,Z:X,Y,Z:X,Y,Z:N:M`.
+///
+/// # Errors
+/// What is wrong with the option's value.
+pub fn grid_arg(s: &str) -> Result<Patch, String> {
+    match s.split(':').collect::<Vec<_>>()[..] {
+        [a, b, c, d, n, m] => Ok(Patch {
+            corners: [point(a)?, point(b)?, point(c)?, point(d)?],
+            counts: [count(n)?, count(m)?],
+        }),
+        _ => Err(
+            "give the four corners in order around the patch, then the two counts: \
+                  P1:P2:P3:P4:N:M"
+                .into(),
+        ),
+    }
+}
+
+impl Line {
+    /// The points, spaced evenly.
+    #[must_use]
+    pub fn points(&self) -> Vec<Vec3> {
+        volar_aero::offbody::line_points(self.ends[0], self.ends[1], self.count)
+    }
+}
+
+impl Patch {
+    /// The points: those from corner 1 to 4 first, then the next row.
+    #[must_use]
+    pub fn points(&self) -> Vec<Vec3> {
+        volar_aero::offbody::grid_points(&self.corners, self.counts[0], self.counts[1])
+    }
+}
+
+/// The points of a file: one to a line, three numbers apart by blanks,
+/// commas or tabs (more columns are left alone, so a CSV this command wrote
+/// can be read again); blank lines, what follows `!` or `#`, and a first
+/// line of column names are passed over. (AVL's `R` passes over every line
+/// it can't read; this names it.)
+///
+/// # Errors
+/// `file:line:` and what is wrong, or that the file can't be read or holds
+/// no points.
+pub fn read_points(path: &Path) -> Result<Vec<Vec3>, String> {
+    let name = path.display();
+    let bytes = std::fs::read(path).map_err(|e| format!("can't read {name}: {e}"))?;
+    let text = volar_io::text::decode(&bytes).text;
+    let mut out = Vec::new();
+    let mut first = true;
+    for (k, line) in text.lines().enumerate() {
+        let line = line.split(['!', '#']).next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let heading = std::mem::take(&mut first);
+        let fields: Vec<&str> = line
+            .split([',', ' ', '\t'])
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .collect();
+        if heading && fields.len() >= 3 && fields[..3].iter().all(|f| f.parse::<f64>().is_err()) {
+            continue;
+        }
+        if fields.len() < 3 {
+            return Err(format!(
+                "{name}:{}: a point needs three numbers x y z, not {}",
+                k + 1,
+                fields.len()
+            ));
+        }
+        out.push(point(&fields[..3].join(",")).map_err(|e| format!("{name}:{}: {e}", k + 1))?);
+    }
+    if out.is_empty() {
+        return Err(format!("{name} holds no points"));
+    }
+    Ok(out)
+}
+
+/// The survey as CSV, each number in the shortest form that reads back to
+/// the same bits: the point, the velocity over the freestream speed and its
+/// size, the Mach number, the flow angles in degrees (`atan2(vz, vx)` and
+/// `atan2(vy, vx)`) and `1 - v^2`.
+#[must_use]
+pub fn survey_csv(state: &SurveyState, points: &[Vec3], velocities: &[OffBodyVelocity]) -> String {
+    let mut out = String::from("x,y,z,vx,vy,vz,v,mach,alpha_deg,beta_deg,cp0\n");
+    for (p, v) in points.iter().zip(velocities) {
+        let row = volar_aero::offbody::survey_row(state.mach, *p, v);
+        let row: Vec<String> = row.iter().map(ToString::to_string).collect();
+        out += &row.join(",");
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_name_what_is_wrong() {
+        let l = line_arg("0,0,1:4,0,1:5").unwrap();
+        assert_eq!(l.points().len(), 5);
+        assert_eq!(l.points()[1], Vec3::new(1.0, 0.0, 1.0));
+        for (bad, why) in [
+            ("0,0,1:4,0,1", "FROM:TO:COUNT"),
+            ("0,0,1:4,0,1:1", "'1' is not a whole number from 2 up"),
+            ("0,0,1:4,0,1:2.5", "'2.5' is not a whole number from 2 up"),
+            ("0,0:4,0,1:3", "'0,0' has 2 numbers, not x,y,z"),
+            ("0,0,a:4,0,1:3", "'a' is not a number"),
+            ("0,0,inf:4,0,1:3", "'inf' is not finite"),
+            ("", "FROM:TO:COUNT"),
+        ] {
+            assert!(line_arg(bad).unwrap_err().contains(why), "{bad}");
+        }
+        let g = grid_arg("0,0,0:1,0,0:1,1,0:0,1,0:2:3").unwrap();
+        let at: Vec<[f64; 3]> = g.points().iter().map(|p| [p.x, p.y, p.z]).collect();
+        assert_eq!(
+            at,
+            [
+                [0.0, 0.0, 0.0],
+                [0.0, 0.5, 0.0],
+                [0.0, 1.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 0.5, 0.0],
+                [1.0, 1.0, 0.0]
+            ]
+        );
+        assert!(
+            grid_arg("0,0,0:1,0,0:1,1,0:2:3")
+                .unwrap_err()
+                .contains("four corners")
+        );
+        assert!(
+            grid_arg("0,0,0:1,0,0:1,1,0:0,1,0:2:0")
+                .unwrap_err()
+                .contains("'0'")
+        );
+    }
+}

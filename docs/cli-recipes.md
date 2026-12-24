@@ -209,6 +209,24 @@ beam/bd_case1.csv
 beam/bd_case3.csv
 ```
 
+## The flow around the aircraft
+
+`volar survey` prints the velocity at any points off the surfaces, over the
+freestream speed, with the flow angles and the pressure coefficient, as the
+off-body survey of AVL's `OB` menu does. Here are the downwash along a line
+behind the wing, and a plane across the wake:
+
+```console
+$ volar survey vanilla.avl --alpha 5 --line=2,0,0.5:6,0,0.5:5
+$ volar survey vanilla.avl --alpha 5 --grid=6,-6,-1:6,6,-1:6,6,2:6,-6,2:25:7 --csv -o wake-plane.csv
+```
+
+`--grid` takes the four corners of a patch, in order around it, and the number
+of points along its two sides. `--points FILE` reads x y z from a file, one point
+to a line; the CSV can be read again this way. The velocity is that of the air
+in axes that do not turn with the aircraft, as in AVL: the survey of a rolling
+or pitching run case leaves out the rotation itself.
+
 ## Where the time goes
 
 `--timing` prints how long each stage of each run case took on stderr

@@ -120,6 +120,71 @@ pub struct SurveyState {
     pub mach: f64,
 }
 
+/// `DTR` as AVL sets it.
+const DTR: f64 = std::f64::consts::PI / 180.0;
+
+/// One line of [`off_body_listing`]: `X Y Z Vx Vy Vz Vmag Mach Alfa Beta
+/// Cp0` at the point `p` for the freestream Mach number `mach`.
+// Ported from AVL 3.52 obsetup.f: OUTOB (the values written)
+#[must_use]
+pub fn survey_row(mach: f64, p: Vec3, v: &OffBodyVelocity) -> [f64; 11] {
+    let w = v.total;
+    let size = (w.x * w.x + w.y * w.y + w.z * w.z).sqrt();
+    [
+        p.x,
+        p.y,
+        p.z,
+        w.x,
+        w.y,
+        w.z,
+        size,
+        mach * size,
+        w.z.atan2(w.x) / DTR,
+        w.y.atan2(w.x) / DTR,
+        1.0 - size * size,
+    ]
+}
+
+/// `n` points from `a` to `b`, both included. One point alone is `0/0` in
+/// AVL, so not a number.
+// Ported from AVL 3.52 obsetup.f: OBOPER (L)
+#[allow(clippy::cast_precision_loss)]
+#[must_use]
+pub fn line_points(a: Vec3, b: Vec3, n: usize) -> Vec<Vec3> {
+    (0..n)
+        .map(|i| {
+            let frac = i as f64 / (n as f64 - 1.0);
+            let at = |a: f64, b: f64| (1.0 - frac) * a + frac * b;
+            Vec3::new(at(a.x, b.x), at(a.y, b.y), at(a.z, b.z))
+        })
+        .collect()
+}
+
+/// `ni` points between corners 1 and 2 (and 4 and 3), for each of them `nj`
+/// between corners 1 and 4 (and 2 and 3).
+// Ported from AVL 3.52 obsetup.f: OBOPER (G)
+#[allow(clippy::cast_precision_loss)]
+#[must_use]
+pub fn grid_points(p: &[Vec3; 4], ni: usize, nj: usize) -> Vec<Vec3> {
+    let along = |i: usize, n: usize| -1.0 + 2.0 * i as f64 / (n as f64 - 1.0);
+    let mut out = Vec::with_capacity(ni * nj);
+    for i in 0..ni {
+        let fi = along(i, ni);
+        for j in 0..nj {
+            let fj = along(j, nj);
+            let at = |c: fn(&Vec3) -> f64| {
+                ((1.0 - fi) * (1.0 - fj) * c(&p[0])
+                    + (1.0 + fi) * (1.0 - fj) * c(&p[1])
+                    + (1.0 + fi) * (1.0 + fj) * c(&p[2])
+                    + (1.0 - fi) * (1.0 + fj) * c(&p[3]))
+                    / 4.0
+            };
+            out.push(Vec3::new(at(|v| v.x), at(|v| v.y), at(|v| v.z)));
+        }
+    }
+    out
+}
+
 /// OPER's `F` listing of an off-body survey: at each of `points` the total
 /// velocity over the freestream speed, its size, the Mach number (the
 /// freestream's times that size), the flow angles `atan2(Vz, Vx)` and
@@ -132,7 +197,6 @@ pub fn off_body_listing(
     velocities: &[OffBodyVelocity],
 ) -> String {
     const RULE: &str = " ---------------------------------------------------------------\n";
-    const DTR: f64 = std::f64::consts::PI / 180.0;
     let g = |v: f64| fortran_g(v, 12, 4);
     let f = |v: f64| fortran_f(v, 12, 4);
     let (r, x) = (state.refs, state.xyz_ref);
@@ -154,23 +218,9 @@ pub fn off_body_listing(
     );
     out += "\n   I            X            Y          Z           Vx           Vy           Vz         Vmag         Mach         Alfa         Beta          Cp0\n";
     for (i, (p, v)) in points.iter().zip(velocities).enumerate() {
-        let w = v.total;
-        let size = (w.x * w.x + w.y * w.y + w.z * w.z).sqrt();
         #[allow(clippy::cast_possible_wrap)]
         let mut line = fortran_i(i as i64 + 1, 4);
-        for value in [
-            p.x,
-            p.y,
-            p.z,
-            w.x,
-            w.y,
-            w.z,
-            size,
-            state.mach * size,
-            w.z.atan2(w.x) / DTR,
-            w.y.atan2(w.x) / DTR,
-            1.0 - size * size,
-        ] {
+        for value in survey_row(state.mach, *p, v) {
             line.push(' ');
             line += &fortran_f(value, 12, 6);
         }

@@ -160,6 +160,7 @@ fn strip_thickness_pressures(strip: &Strip, nodes: &[&[AftNode; 2]]) -> Vec<f64>
 
 /// Why AVL's `CPOM` writes nothing: a surface is built from only a part of
 /// its airfoils (`NACA X1 X2` or `AFIL X1 X2` lines).
+// Ported from AVL 3.52 aoml.f: CPOML
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PartialAirfoil;
 
@@ -351,6 +352,9 @@ pub fn oml_surfaces(mesh: &Mesh, dcp: &[f64]) -> Result<Vec<OmlSurface>, Partial
     };
     Ok(mesh.surfaces.iter().map(one).collect())
 }
+
+/// The file AVL's `CPOM` writes, in the folder it runs in.
+pub const OML_FILE: &str = "cpoml.dat";
 
 /// AVL's `cpoml.dat`: every surface's grid and pressures at full precision.
 // Ported from AVL 3.52 aoml.f: CPDUMP

@@ -47,6 +47,10 @@ pub struct OperSolver {
     pub deldes: Vec<f64>,
     /// The points and velocities of OPER's `OB` (T2791).
     pub survey: Survey,
+    /// `DCP` as the last `EXEC` left it (also a failed one, OPER's or
+    /// MODE's), which `CPOM` writes whether or not that solution is still
+    /// valid: each vortex element's load, all zero before the first.
+    pub dcp: Vec<f64>,
     /// `LNASA_SA` and `LSA_RATES` as OPER's `O` menu left them: MODE's trims
     /// take them (T2783), as they take the menu's symmetry plane, core
     /// sizes, spanwise axis and force options, also without an `X` between.
@@ -71,6 +75,7 @@ impl OperSolver {
     #[must_use]
     pub fn new(case: Case, mesh: Mesh) -> Self {
         let deldes = vec![0.0; mesh.n_designs];
+        let dcp = vec![0.0; mesh.vortices.len()];
         Self {
             case,
             mesh,
@@ -81,6 +86,7 @@ impl OperSolver {
             rsys: [0.0; volar_dyn::sysmat::NSYS],
             deldes,
             survey: Survey::default(),
+            dcp,
             axes: AxisOptions::default(),
             rate_terms: false,
             lag_along: false,
@@ -256,6 +262,17 @@ pub fn exec_with_text(
     if after.is_some() {
         out.extend_from_slice(setup_messages(rebuilt).as_bytes());
         s.last_setup = after;
+    }
+    // AERO ran at the state each step ended with.
+    match &r {
+        Ok(t) => s.dcp.clone_from(&t.solution.dcp),
+        Err(e) => {
+            if let (Some(p), Some(f)) = (e.point(), &s.last_setup) {
+                let f = Arc::clone(f);
+                let solved = f.solve(&s.case.avl, &s.mesh, p, &s.deldes);
+                s.dcp = solved.map_or_else(|_| vec![f64::NAN; s.dcp.len()], |x| x.dcp);
+            }
+        }
     }
     let t = match r {
         Ok(t) => t,

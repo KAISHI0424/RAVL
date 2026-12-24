@@ -2,7 +2,7 @@
 //! table (`CONLST`) and the command list printed before each command
 //! (label 800), and the prompt.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use volar_geom::input::{NoConstraint, constraint_table, control_rows};
 use volar_io::avl::AvlFile;
 use volar_io::fortran_fmt::fortran_g;
@@ -10,6 +10,7 @@ use volar_io::fortran_fmt::fortran_g;
 use crate::exec::TrimError;
 use crate::listings::Listing;
 use crate::obmenu::survey_menu;
+use crate::oml::{OML_FILE, oml_surfaces, oml_text};
 use crate::operx::{
     OperSolver, alpha_dot_listing, execute, execute_all, follow, last_listing_as, leave_options,
     set_references, symmetry_lines, with_symmetry,
@@ -172,16 +173,16 @@ pub enum OperStop {
 /// context ([`RunFiles`], [`OperOptions`], [`References`],
 /// [`OperSolver`]). Any other unknown command prints "* Option not
 /// recognized" as AVL does.
-pub const NOT_PORTED: [&str; 3] = ["G   ", "T   ", "CPOM"];
+pub const NOT_PORTED: [&str; 2] = ["G   ", "T   "];
 
 /// OPER's commands this replay handles only with their context:
 /// [`RunFiles`] (`S`, `F`), [`OperOptions`] (`O`), [`References`] (`RE`)
 /// and an [`OperSolver`] (`X`, `XX` and the listings of [`LISTINGS`]);
 /// `W` needs both [`RunFiles`] and an [`OperSolver`]; `DE` an
 /// [`OperSolver`] (which keeps `DELDES`), and `OB` too (its files need
-/// [`RunFiles`]).
-pub const NEEDS_CONTEXT: [&str; 9] = [
-    "S   ", "F   ", "O   ", "RE  ", "X   ", "XX  ", "W   ", "DE  ", "OB  ",
+/// [`RunFiles`]); `CPOM` needs both.
+pub const NEEDS_CONTEXT: [&str; 10] = [
+    "S   ", "F   ", "O   ", "RE  ", "X   ", "XX  ", "W   ", "DE  ", "OB  ", "CPOM",
 ];
 
 /// OPER's listing commands of the last solution and what they print.
@@ -590,6 +591,11 @@ fn run<'i>(
                 let dir = cx.files.as_deref().map(|f| f.dir.as_path());
                 survey_menu(s, dir, lines, out)?;
             }
+            "CPOM" if cx.solver.is_some() && cx.files.is_some() => {
+                let s = cx.solver.as_deref().expect("checked");
+                let dir = &cx.files.as_deref().expect("checked").dir;
+                surface_pressures(s, dir, cx.latin1, out)?;
+            }
             "M   " => {
                 let mut st = ParmodState {
                     tables: cx.tables,
@@ -628,6 +634,27 @@ fn run<'i>(
             }
         }
     }
+}
+
+/// `CPOM`: the pressures on the outer surface with the last loads, written
+/// to `cpoml.dat` in `dir` (over an older one); or AVL's refusal.
+// Ported from AVL 3.52 aoml.f: CPOML
+fn surface_pressures(
+    s: &OperSolver,
+    dir: &Path,
+    latin1: bool,
+    out: &mut Vec<u8>,
+) -> Result<(), OperStop> {
+    let surfaces = match oml_surfaces(&s.mesh, &s.dcp) {
+        Ok(v) => v,
+        Err(e) => {
+            out.extend_from_slice(e.to_string().as_bytes());
+            return Ok(());
+        }
+    };
+    let path = dir.join(OML_FILE);
+    std::fs::write(&path, text_bytes(&oml_text(&surfaces), latin1))
+        .map_err(|e| OperStop::WriteFailed(format!("{}: {e}", path.display())))
 }
 
 /// `TRMSET`'s `CNUM = COMARG(1:2)`: 1 for `C1`, 2 for `C2` (the

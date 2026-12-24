@@ -645,13 +645,13 @@ fn the_summary_matches_the_rows() {
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let todo_line = format!(
-        "Still `todo`: {}.",
-        todo.iter()
-            .map(|(f, l)| format!("`{f}` {}", l.join(", ")))
-            .collect::<Vec<_>>()
-            .join("; ")
-    );
+    let left = todo
+        .iter()
+        .map(|(f, l)| format!("`{f}` {}", l.join(", ")))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let left = if left.is_empty() { "none" } else { &left };
+    let todo_line = format!("Still `todo`: {left}.");
     assert!(
         map.contains(&format!("\n{counts_line}\n")),
         "want: {counts_line}"
@@ -710,5 +710,5 @@ fn rows_are_unique_and_todo_rows_name_a_task() {
     }
     assert!(dups.is_empty(), "rows twice: {dups:?}");
     assert!(bare.is_empty(), "todo rows naming no task: {bare:?}");
-    assert_eq!(todo, 1);
+    assert_eq!(todo, 0);
 }

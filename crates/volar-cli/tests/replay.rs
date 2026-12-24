@@ -2204,3 +2204,78 @@ fn same_or_only_noise(code: Option<i32>, err: &str) {
     assert!(avl.contains('|'), "{err}");
     assert_eq!(label(&avl), label(&volar), "{err}");
 }
+
+/// The numbers of a `cpoml.dat` line of 23-column fields.
+fn oml_numbers(line: &str) -> Option<Vec<f64>> {
+    let n = line.len() / 23;
+    if 23 * n != line.len() || n < 6 {
+        return None;
+    }
+    (0..n)
+        .map(|k| line[23 * k..23 * (k + 1)].trim().parse().ok())
+        .collect()
+}
+
+/// T2797: OPER's `CPOM`: before the first solution, twice with the loads of
+/// a run case since changed, after a trim that failed (the loads of the
+/// state it stopped at), after MODE's trims (the last case's loads), on a
+/// wing with nine sections, and refused for a part of an airfoil. Text and
+/// `cpoml.dat` as AVL 3.52 recorded them.
+#[test]
+fn cpom_writes_avls_file() {
+    let data = workspace_root().join("tests/data/cpoml");
+    let mut seen = 0;
+    for (sample, name) in [
+        ("vanilla", "before"),
+        ("bd", "stale"),
+        ("plane", "failed"),
+        ("plane", "mode"),
+        ("many", "image"),
+        ("part-range", "refused"),
+    ] {
+        let id = format!("{sample}-{name}");
+        let dir = scratch(&format!("cpom-{id}"));
+        let own = data.join(format!("files/{sample}.avl"));
+        let avl = if own.is_file() {
+            own
+        } else {
+            runs_dir().join(format!("{sample}.avl"))
+        };
+        let of = |ext: &str| data.join(format!("sessions/{id}.{ext}"));
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("replay")
+            .args([&avl, &of("keys")])
+            .arg("--check")
+            .arg(of("log"))
+            .args(["--start-up", "--round-off", "--skip-mode-shapes"])
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{id}: {err}");
+        let ours = std::fs::read_to_string(dir.join("cpoml.dat"));
+        if !of("dat").is_file() {
+            assert_eq!(id, "part-range-refused");
+            assert!(ours.is_err(), "{id} wrote a file");
+            continue;
+        }
+        let (ours, avl) = (ours.unwrap(), std::fs::read_to_string(of("dat")).unwrap());
+        assert_eq!(ours.lines().count(), avl.lines().count(), "{id}");
+        for (k, (g, w)) in ours.lines().zip(avl.lines()).enumerate() {
+            let at = format!("{id}, line {}", k + 1);
+            let Some(w) = oml_numbers(w) else {
+                assert_eq!(g, w, "{at}");
+                continue;
+            };
+            let g = oml_numbers(g).expect(&at);
+            assert_eq!(g.len(), w.len(), "{at}");
+            for (g, w) in g.iter().zip(&w) {
+                assert!((g - w).abs() <= 1e-12 * w.abs().max(1.0), "{at}: {g} {w}");
+            }
+            seen += usize::from(w.len() == 8);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert_eq!(seen, 1070);
+}

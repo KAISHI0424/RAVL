@@ -14,3 +14,5 @@ Recorded with the pinned AVL 3.52 (`reference/build/avl`) in a fresh copy of
   surface written right to left and one with a single strip.
 - `files/part-range.avl`: a surface with part of its airfoil's x range, for
   which AVL refuses the command.
+- `sessions/`: whole sessions with `CPOM` (`.keys` typed, `.log` printed,
+  `.dat` the last `cpoml.dat`; none for the refused one).

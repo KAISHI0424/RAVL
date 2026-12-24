@@ -31,14 +31,38 @@ export function themeColours() {
   };
 }
 
+/**
+ * The picture at `src`, ready to draw. Chromium's decode now and then fails or
+ * never answers on a busy machine: after `wait` milliseconds a new picture is
+ * tried, and the third failure is an error.
+ */
+export async function decoded(src, wait = 2000) {
+  for (let left = 2; ; left--) {
+    const image = new Image();
+    image.src = src;
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("the picture was not ready in time")), wait);
+    });
+    try {
+      await Promise.race([image.decode(), late]);
+      return image;
+    } catch (e) {
+      if (left === 0) {
+        throw e;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 /** T2883: the SVG file `svg` as a PNG picture of twice its size, in base 64 ("" for no plot). */
 export async function pngOf(svg) {
   if (svg === "") {
     return "";
   }
-  const image = new Image();
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  await image.decode();
+  const image = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   const canvas = document.createElement("canvas");
   canvas.width = 2 * image.naturalWidth;
   canvas.height = 2 * image.naturalHeight;

@@ -106,7 +106,7 @@ import {
 } from "./geometry-items.js";
 import { airplaneLines, endPoints } from "./animation.js";
 import { Player, PLAYER_KEYS } from "./player.js";
-import { copyPicture, COPY_TITLE } from "./plot-page.js";
+import { copyPicture, COPY_TITLE, decoded } from "./plot-page.js";
 import { Notes } from "./plot-notes.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
@@ -923,11 +923,17 @@ async function savePicture() {
 /** T2866: every frame of the animation's period, then whether they are all. */
 async function saveFrames() {
   let count = 0;
-  const complete = await player.each(async () => {
-    vscode.postMessage({ type: "frame", ...(await pictureNow()) });
-    count += 1;
-  });
-  vscode.postMessage({ type: "frames", count, complete });
+  let complete = false;
+  let error = null;
+  try {
+    complete = await player.each(async () => {
+      vscode.postMessage({ type: "frame", ...(await pictureNow()) });
+      count += 1;
+    });
+  } catch (e) {
+    error = `frame ${count + 1}: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  vscode.postMessage({ type: "frames", count, complete, error });
 }
 
 /** The view as it is now: a PNG file in base 64, and the drawing's size. */
@@ -959,9 +965,7 @@ async function pictureNow() {
   context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
   renderer.setPixelRatio(window.devicePixelRatio);
   render();
-  const image = new Image();
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  await image.decode();
+  const image = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   context.drawImage(image, 0, 0, picture.width, picture.height);
   return { data: picture.toDataURL("image/png").split(",")[1], width: w, height: h };
 }

@@ -132,6 +132,42 @@ fn case_inputs(
     (parval, inputs)
 }
 
+/// `outcomes` with the air's apparent inertia about each case's CG (T2822,
+/// `volar modes --apparent-about-cg`; not in AVL) instead of the .avl file's
+/// origin, where AVL's `APPGET` takes it: each system built again from the
+/// same trimmed state, with its rate terms if it has them. Not for the
+/// approximate systems, which have no apparent mass.
+#[must_use]
+pub fn apparent_about_cg(l: &Loaded, outcomes: Vec<(usize, Outcome)>) -> Vec<(usize, Outcome)> {
+    let about = |cs: &mut CaseSystem| {
+        let [x, y, z] = std::array::from_fn(|k| cs.parval[ip::XCG + k]);
+        let cg = volar_geom::Vec3::new(x, y, z);
+        cs.inputs.ainer = volar_geom::apparent::apparent_mass_about(&l.mesh, l.unitl, cg).inertia;
+        cs.system = sysmat(&cs.inputs).map_err(|missing| {
+            let lines: Vec<&str> = missing.iter().map(|m| m.message().trim()).collect();
+            lines.join(" ")
+        })?;
+        if let Some(t) = &cs.rate_terms {
+            cs.system = volar_dyn::lagterms::with_rate_terms(&cs.system, &cs.inputs, t)
+                .map_err(|e| format!("no rate terms: {e}"))?;
+        }
+        Ok(())
+    };
+    outcomes
+        .into_iter()
+        .map(|(k, outcome)| match outcome {
+            Outcome::System(mut cs) => match about(&mut cs) {
+                Ok(()) => (k, Outcome::System(cs)),
+                Err::<(), String>(e) => {
+                    let why = format!("run case {k} of {}: {e}", l.run_name);
+                    (k, Outcome::Skipped(vec![why]))
+                }
+            },
+            skipped => (k, skipped),
+        })
+        .collect()
+}
+
 /// Refuses a model whose surfaces have strips but no vortex element at all
 /// (every `Nchordwise` 0): its trimmed state is NaN in AVL too, whose MODE
 /// stops with a segmentation fault there (T2777). Bodies alone are fine.

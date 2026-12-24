@@ -558,6 +558,9 @@ pub struct CaseSetup {
     /// The alpha-dot and beta-dot terms (`--rate-terms`, T2685) with these
     /// wake lags; not with `polars`.
     pub rate_terms: Option<crate::dynamics::LagModel>,
+    /// The air's apparent inertia about each case's CG
+    /// (`--apparent-about-cg`, T2822); not with `approximate`.
+    pub apparent_about_cg: bool,
     /// The object also holds the system built, `matrices` (`--system`,
     /// T2768; [`matrices_json`]).
     pub matrices: bool,
@@ -593,6 +596,12 @@ pub fn file_cases_json_with(
     }
     if setup.polars.is_some() && (setup.approximate || setup.rate_terms.is_some()) {
         return Err("section polars can't go with approximate or rate terms".to_string());
+    }
+    if setup.apparent_about_cg && (setup.approximate || o.cg_margin) {
+        return Err(
+            "the apparent inertia about the CG can't go with approximate or the CG margin"
+                .to_string(),
+        );
     }
     let mut loaded = load_quiet(path, "modes")?;
     // T2239: the run file's cases only, as `volar modes` refuses others.
@@ -642,6 +651,11 @@ pub fn file_cases_json_with(
             let rate_terms = setup.rate_terms.is_some();
             session_systems_model(&loaded, wanted, setup.approximate, rate_terms, &lag)?
         }
+    };
+    let outcomes = if setup.apparent_about_cg {
+        crate::dynamics::apparent_about_cg(&loaded, outcomes)
+    } else {
+        outcomes
     };
     Ok(outcomes
         .into_iter()

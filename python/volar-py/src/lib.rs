@@ -1210,6 +1210,7 @@ fn modes<'py>(
         zero_moments,
         approximate,
         rate_terms: rate_terms.then_some(lag),
+        apparent_about_cg: false,
         matrices,
     };
     let cases = py

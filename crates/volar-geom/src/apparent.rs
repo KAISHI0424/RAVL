@@ -39,6 +39,29 @@ fn pow5(x: f64) -> f64 {
 /// (NaN width and chord, see `Mesh`) make every sum NaN, as in AVL.
 // Ported from AVL 3.52 amass.f: APPGET
 pub fn apparent_mass(mesh: &Mesh, unitl: f64) -> ApparentMass {
+    apparent_mass_about(mesh, unitl, Vec3::ZERO)
+}
+
+/// [`apparent_mass`] with the inertia about the point `about` (geometry
+/// units) instead of the `.avl` file's origin (T2822, not in AVL): about an
+/// airplane's CG it goes with the airplane's own inertia, wherever the file
+/// puts its origin.
+///
+/// # Example
+/// ```
+/// use volar_geom::{Vec3, apparent, input, mesh::Mesh};
+/// let text = b"t\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nw\n4 1 4 1\n\
+///              SECTION\n9 0 0 1 0\nSECTION\n9 1 0 1 0\n";
+/// let dir = std::path::Path::new("");
+/// let mesh = Mesh::from_avl(&input::load_avl_bytes(text, dir).unwrap(), dir, false).unwrap();
+/// // The plate's half chord is at x = 9.5: about it, only its own inertia.
+/// let far = apparent::apparent_mass(&mesh, 1.0);
+/// let near = apparent::apparent_mass_about(&mesh, 1.0, Vec3::new(9.5, 0.5, 0.0));
+/// assert_eq!(near.mass, far.mass);
+/// let arm = 9.5 * 9.5 * far.mass[2][2];
+/// assert!((far.inertia[1][1] - near.inertia[1][1] - arm).abs() < 1e-12 * arm);
+/// ```
+pub fn apparent_mass_about(mesh: &Mesh, unitl: f64, about: Vec3) -> ApparentMass {
     let pi = 4.0 * 1.0f64.atan();
     let (l3, l5) = (pow3(unitl), pow5(unitl));
     let mut mass = [[0.0; 3]; 3];
@@ -58,7 +81,7 @@ pub fn apparent_mass(mesh: &Mesh, unitl: f64) -> ApparentMass {
                 *u /= umag;
             }
         }
-        let rm = Vec3::new(s.le.x + 0.5 * cr, s.le.y, s.le.z);
+        let rm = Vec3::new(s.le.x + 0.5 * cr, s.le.y, s.le.z) - about;
         let rxun = rm.cross(Vec3::new(un[0], un[1], un[2]));
         let rxun = [rxun.x, rxun.y, rxun.z];
         let cperp = cr * (us[1] * un[2] - us[2] * un[1]);

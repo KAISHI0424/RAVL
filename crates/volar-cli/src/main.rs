@@ -741,6 +741,7 @@ fn run(cli: Cli) -> ExitCode {
             levels,
             mass_sensitivities,
             cg_margin,
+            apparent_about_cg,
             order,
             approximate,
             rate_terms,
@@ -784,7 +785,12 @@ fn run(cli: Cli) -> ExitCode {
                     system.as_deref().map(|p| (p, force)),
                 ],
                 quiet,
-                (approximate, rate_terms, &lag_model(lag, lag_pairs)),
+                (
+                    approximate,
+                    rate_terms,
+                    &lag_model(lag, lag_pairs),
+                    apparent_about_cg,
+                ),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
                 &modes::Targets {
                     cl,

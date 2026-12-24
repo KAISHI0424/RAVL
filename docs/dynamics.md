@@ -100,8 +100,9 @@ change by this much (the inertia is the air's in pitch over the airplane's
 
 The b737's origin is 65 ft ahead of its CG, so AVL makes it 13 %
 heavier to pitch than it is. The other modes change by at most 0.7 %.
-VOLAR's modes are AVL's, about the origin
-(`crates/volar-cli/tests/apparent_about_cg.rs`).
+VOLAR's modes are AVL's, about the origin; `volar modes
+--apparent-about-cg` takes the inertia about each case's CG
+(`crates/volar-cli/tests/apparent_about_cg.rs`, T2822).
 
 ### Names in a banked turn
 

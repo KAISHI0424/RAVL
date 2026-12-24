@@ -894,6 +894,12 @@ fn modes_option_outputs() {
             ],
         );
         assert!(v["cases"][0]["cg_margin"]["destabilizing"].is_boolean());
+        let about = volar(
+            &dir,
+            &["modes", "--json", &file, "--apparent-about-cg", "-q"],
+        );
+        assert_eq!(about["apparent_about_cg"], json!(true));
+        assert_eq!(check_against(&about, &s), None, "{name}");
         if let Some(e) = check_against(&v, &s) {
             panic!("{name}: {e}");
         }

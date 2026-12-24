@@ -217,7 +217,7 @@ pub fn run(
     ),
     [eig, locus, system]: [Written<'_>; 3],
     quiet: bool,
-    (approximate, rate_terms, lag): (bool, bool, &LagModel),
+    (approximate, rate_terms, lag, about_cg): (bool, bool, &LagModel, bool),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
     targets: &Targets,
     output: Option<(&Path, bool)>,
@@ -296,6 +296,8 @@ pub fn run(
         None => session_systems_model(&loaded, &wanted, approximate, rate_terms, lag),
     };
     let outcomes = match outcomes {
+        // T2822: `--apparent-about-cg`.
+        Ok(o) if about_cg => volar_cli::dynamics::apparent_about_cg(&loaded, o),
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
@@ -417,6 +419,11 @@ pub fn run(
                                 if let Some(l) = levels {
                                     t.push_str(&levels_text(&modes, &infos, &cs.inputs, l));
                                 }
+                                if about_cg {
+                                    t.push_str(
+                                        "   the air's apparent inertia is about the CG (AVL's is about the file's origin)\n",
+                                    );
+                                }
                                 if let Some(m) = margin {
                                     t.push_str(&volar_cli::modes_json::cg_margin_text(&cs, m));
                                 }
@@ -488,7 +495,7 @@ pub fn run(
         return fail(format!("can't write {}: {e}", eig.display()));
     }
     if let Some(locus) = locus
-        && let Err(e) = std::fs::write(locus, locus_csv(&runs, (approximate, rate_terms)))
+        && let Err(e) = std::fs::write(locus, locus_csv(&runs, (approximate, rate_terms, about_cg)))
     {
         return fail(format!("can't write {}: {e}", locus.display()));
     }
@@ -565,6 +572,9 @@ pub fn run(
         });
         if rate_terms {
             v["rate_terms"] = serde_json::Value::Bool(true);
+        }
+        if about_cg {
+            v["apparent_about_cg"] = serde_json::Value::Bool(true);
         }
         // T1914: the category and class the levels are for, as the option names them.
         if let Some((cat, class)) = levels {
@@ -655,18 +665,27 @@ fn swept_eig_text(text: &str, swept: Option<&Path>) -> String {
 /// eigenvalue that the MODE menu's root-locus plot draws (PLROOT draws
 /// those with an imaginary part of at least -1e-4), case by case in the
 /// order given; numbers as Rust's shortest round-trip text. T1578: with
-/// `--approximate` or `--rate-terms` a fourth column `system` names the
-/// system the roots are of (`approximate`, `full+rate-terms` or
-/// `approximate+rate-terms`), so that files of several systems can be put
-/// together; without either option the file has no such column.
+/// `--approximate`, `--rate-terms` or `--apparent-about-cg` (T2822) a fourth
+/// column `system` names the system the roots are of (`approximate` or
+/// `full`, then `+rate-terms` and `+apparent-about-cg`), so that files of
+/// several systems can be put together; without them the file has no such
+/// column.
 // The roots AVL 3.52 plsubs.f PLROOT draws (the plot itself is not ported).
-fn locus_csv(runs: &[(usize, Vec<Eigenvalue>)], (approximate, rate_terms): (bool, bool)) -> String {
-    let (head, system) = match (approximate, rate_terms) {
-        (false, false) => ("", ""),
-        (true, false) => (",system", ",approximate"),
-        (false, true) => (",system", ",full+rate-terms"),
-        (true, true) => (",system", ",approximate+rate-terms"),
-    };
+fn locus_csv(
+    runs: &[(usize, Vec<Eigenvalue>)],
+    (approximate, rate_terms, about_cg): (bool, bool, bool),
+) -> String {
+    let (mut head, mut system) = ("", String::new());
+    if approximate || rate_terms || about_cg {
+        head = ",system";
+        system = if approximate { ",approximate" } else { ",full" }.to_string();
+        if rate_terms {
+            system += "+rate-terms";
+        }
+        if about_cg {
+            system += "+apparent-about-cg";
+        }
+    }
     let mut s = format!("case,sigma,omega{head}\n");
     for (k, values) in runs {
         for v in values.iter().filter(|v| v.im >= -1.0e-4) {

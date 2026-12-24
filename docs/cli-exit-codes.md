@@ -191,6 +191,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar solve polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `volar trim polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `volar modes plane.avl --table --cg-margin` | Prints each case's modes and how far aft its CG can move | 0 |
+| `volar modes plane.avl --apparent-about-cg` | Lists the modes with the air's apparent inertia about the CG | 0 |
+| `volar modes plane.avl --apparent-about-cg --approximate` | The approximate system has no apparent mass | 2 |
 | `volar modes plane.avl --cg-margin` | The margin needs `--table` or `--json` | 2 |
 | `volar modes polar.avl --polars polar.polars` | Trims each run case with the polars, then prints its eigenvalues | 0 |
 | `volar modes polar.avl --polars missing.polars` | The side file can't be read | 1 |

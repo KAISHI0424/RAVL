@@ -652,6 +652,12 @@ pub enum Command {
         /// changes, looked for up to one Cref (a VOLAR addition)
         #[arg(long = "cg-margin", requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
         cg_margin: bool,
+        /// Take the air's apparent inertia about each case's CG, as its own
+        /// inertia is, instead of about the .avl file's origin as AVL does
+        /// (a VOLAR addition; on the b737 sample it moves the short period
+        /// by 6 percent)
+        #[arg(long = "apparent-about-cg", conflicts_with_all = ["approximate", "cg_margin"])]
+        apparent_about_cg: bool,
         /// The order of each case's eigenvalues (in the text, --table and
         /// --json): real (by real part, then imaginary part from the top;
         /// the default) or eispack (EISPACK RG's order, as AVL's MODE
@@ -722,7 +728,7 @@ pub enum Command {
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a VOLAR addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "apparent_about_cg"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)

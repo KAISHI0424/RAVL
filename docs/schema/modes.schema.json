@@ -60,6 +60,10 @@
       "const": true,
       "description": "volar modes --rate-terms: the systems hold the alpha-dot and beta-dot terms (T1107)."
     },
+    "apparent_about_cg": {
+      "const": true,
+      "description": "volar modes --apparent-about-cg: the air's apparent inertia is about each case's CG, not the .avl file's origin as in AVL (T2822)."
+    },
     "lag": {
       "enum": [
         "along",

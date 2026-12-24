@@ -123,3 +123,25 @@ test("T2917: a note's text box stays on the page", async () => {
     [0, 0, 0],
   );
 });
+
+test("T2918: a note without room to its right is written to the left of its place", async () => {
+  const { noteAnchor, notesSvg } = await media("plot-frame.js");
+  // "CG range" takes 8 x 6.5 = 52 pixels.
+  const sides = (xs: number[], text: string, width: number) => xs.map((x) => noteAnchor(x, text, width));
+  assert.deepStrictEqual(sides([0, 248, 248.5, 300], "CG range", 300), ["start", "start", "end", "end"]);
+  // Longer than the plot: the side with more room.
+  assert.deepStrictEqual(sides([0, 150, 151, 300], "x".repeat(50), 300), ["start", "start", "end", "end"]);
+  // Letters, not code units; an empty text has room anywhere.
+  assert.deepStrictEqual(sides([280], "\u{1d6fc}".repeat(3), 300), ["start"]);
+  assert.deepStrictEqual(sides([300], "", 300), ["start"]);
+  assert.strictEqual(
+    notesSvg(
+      [
+        { x: 0.5, y: 0.5, text: "a" },
+        { x: 1, y: 0.25, text: "b<" },
+      ],
+      { width: 300, height: 200 },
+    ),
+    '<text class="note" x="150" y="100">a</text><text class="note" x="300" y="50" text-anchor="end">b&lt;</text>',
+  );
+});

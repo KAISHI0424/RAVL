@@ -4,7 +4,7 @@
 // text with a double-click and goes with Delete. T2914: on a plot whose axes
 // change, it keeps the values it was put at, and hides while they are off it.
 
-import { notesSvg } from "./plot-frame.js";
+import { noteAnchor, notesSvg } from "./plot-frame.js";
 
 const within = (v) => Math.min(1, Math.max(0, v));
 
@@ -220,6 +220,7 @@ export class Notes {
       const drawn = this.textOf(k);
       drawn.setAttribute("x", moved.x * this.size.width);
       drawn.setAttribute("y", moved.y * this.size.height);
+      drawn.setAttribute("text-anchor", noteAnchor(moved.x * this.size.width, note.text, this.size.width));
     };
     const end = () => {
       this.plot.classList.remove("dragging");

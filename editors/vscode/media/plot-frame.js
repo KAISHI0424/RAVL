@@ -107,12 +107,22 @@ export function nearest(points, x, y, reach = 40) {
   return index;
 }
 
+/** A letter of a note's 12 pixel text, on average. */
+const LETTER = 6.5;
+
+/**
+ * T2918: the `text-anchor` of a note's `text` at `x` pixels on a plot `width` wide: "start", written to the right
+ * of its place, or "end", to the left of it, where the right has no room for it and the left has more.
+ */
+export const noteAnchor = (x, text, width) =>
+  x + LETTER * [...text].length > width && x > width / 2 ? "end" : "start";
+
 /** T2887: `notes` ({x, y, text}, their places as fractions of a plot of `size` pixels) as the plot's last markup. */
 export const notesSvg = (notes, size) =>
   notes
     .map(
       ({ x, y, text }) =>
-        `<text class="note" x="${at(x * size.width)}" y="${at(y * size.height)}">${escape(text)}</text>`,
+        `<text class="note" x="${at(x * size.width)}" y="${at(y * size.height)}"${noteAnchor(x * size.width, text, size.width) === "end" ? ' text-anchor="end"' : ""}>${escape(text)}</text>`,
     )
     .join("");
 

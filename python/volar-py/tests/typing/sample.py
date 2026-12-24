@@ -4,6 +4,8 @@ against volar.pyi (python.yml); never run."""
 import pathlib
 from typing import Optional
 
+import numpy as np
+
 import volar
 
 
@@ -57,6 +59,13 @@ def main(folder: pathlib.Path) -> None:
     # T2260: volar.modes's typed dicts.
     case = volar.modes(folder / "plane.avl", 1, levels="A,I", mass_sensitivities=True)
     alpha: float = case["state"]["alpha"]
+    mach_case = volar.solve(folder / "b737.avl", mach=0.78, critical_mach=True, kappa=0.95)
+    mcr: float = mach_case["surfaces"][0]["strips"][0]["mcr"]
+    print(mcr, mach_case["critical_mach_strips"], mach_case["kappa"])
+    with_polars = volar.modes(folder / "test.avl", polars=folder / "test.polars")
+    print(with_polars["swept"], with_polars["re_range"], with_polars["modes"][0]["name"])
+    for polar_case in volar.modes(folder / "test.avl", None, polars="test.polars"):
+        print(len(polar_case["clamped"]), polar_case["case"])
     for mode in case["modes"]:
         zeta: float = mode["damping_ratio"]
         half: Optional[float] = mode["time_to_half"]
@@ -106,12 +115,16 @@ def main(folder: pathlib.Path) -> None:
     past_edges: list[bool] = [c["cl"] for c in polar_loads["clamped"]]
     every_polar_case = volar.loads(folder / "test.avl", None, polars="test.polars")
     print(polar_loads["force"].sum(), past_edges, every_polar_case[0]["clamped"])
+    sweep_theory: bool = polar_loads["swept"]
+    print(sweep_theory)
     beam = volar.loads(folder / "plane.avl", 1, per_strip=True, at=0.4)
     print(float(beam["moment"][:, 1].sum()))
     polar_strips = volar.loads(
         folder / "test.avl", [1], polars=folder / "test.polars", per_strip=True
     )
     print(polar_strips[0]["moment"].shape, polar_strips[0]["re_range"])
+    twisted = volar.shear(folder / "plane.avl", 1, torsion=True, at=0.4)
+    print(float(twisted["surfaces"][0]["stations"]["torsion"][0]))
     side = folder / "test.polars"
     polar_solved = volar.solve(folder / "test.avl", polars=side)
     strips_re: Optional[list[float]] = polar_solved["re_range"]
@@ -121,9 +134,13 @@ def main(folder: pathlib.Path) -> None:
     print(strips_re, polar_slopes[0]["clamped"], polar_hinges["re_range"], polar_curves[0]["clamped"])
     print(volar.solve_table(folder / "test.avl", polars=side)["CD"][0])
     print(volar.shear(folder / "plane.avl", alpha=1)["alpha"])
+    grid_columns = volar.grid(folder / "plane.avl", {"alpha": [0, 2], "beta": np.linspace(0, 4, 3)})
+    print(list(grid_columns), volar.grid("plane.avl", states=folder / "t.csv", polars=folder / "p"))
     strips = volar.strip_polars(folder / "test.avl", [0.0, 4.0], polars=folder / "other.polars")
     second: float = float(strips["cd"][strips["strip"] == 2][0])
     print(second, volar.strip_polars(folder / "test.avl", 2)["table_cm"].shape)
+    at_speeds = [volar.modes(folder / "bd.avl", velocity=v, cm_zero="elevator", roll_zero=["aileron"]) for v in (30, 40.0)]
+    print(at_speeds[0]["state"], volar.modes("bd.avl", None, polars=side, cl=0.5)[0]["swept"])
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])
     print(alpha, len(every), listed[0]["case"], every[0]["eigenvalues"][0]["im"])

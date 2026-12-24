@@ -53,6 +53,10 @@ The wake lag is measured in x by default, as in Etkin's tail-lag model. `volar_a
 
 The lag pairs come from `COMPONENT`: a surface lags behind every surface of another component ahead of it. A model that puts every surface in one component, like b737, gets no pair and no alpha-dot terms. `volar_aero::lag::lag_distances_named` (VOLAR's own option) pairs surfaces by name instead, a surface's `YDUPLICATE` image included, and `volar_aero::lag::lag_distances_between` by index; pass the pairs to `alpha_dot_derivatives_with`. On the command line, `volar derivs --alpha-dot --lag-pairs Wing:Stab,Wing:Fin` does the same, and `volar modes --rate-terms --lag-pairs Wing:Stab,Wing:Fin` builds the modes from those pairs' rate terms (`volar response` and `volar locus` take the same option) (b737's short-period damping ratio goes from 0.384 to 0.430; `crates/volar-cli/tests/modes_lag_pairs.rs`). With Wing -> Stab and Wing -> Fin, b737's Cm per alpha-hat is -20.09. Etkin's tail-lag estimate from b737's own lattice is -12.81: the in-situ stabilizer slope, the downwash gradient 0.153, and the 53.2 ft lag from the wing's quarter chord to the stabilizer's. VOLAR gives that same value when every lag is set to 53.2 ft. With each vortex's own lag the weighted lag of the stabilizer's wash is 89.1 ft, because the swept wing's inboard vortices sit far ahead (`crates/volar-aero/tests/lag_named_pairs.rs`).
 
+The terms need a fine mesh when the tail lies near the wing's wake, because of the vortex cores (`CORE`, by default twice the strip width). With the tail 0.3 chords above the wake, Cm per alpha-hat is 21 %, 17 % and 5 % too large on three meshes, each twice as fine as the one before; with `CORE 0 0` (line vortices) the coarsest mesh is within 0.3 % (`crates/volar-aero/tests/alpha_dot_near_wake.rs`). One chord above the wake the default cores do no harm (`crates/volar-aero/tests/alpha_dot_convergence.rs`).
+
+Beta-dot on the samples with a fin, the wing's surfaces paired with the fin by name: Cn per beta-hat is 3 % (plane), 11 % (b737) and 8 % (supra) above the fin-lag estimate from the same lattice, the fin's yawing moment times the wing's sidewash per unit sideslip (1.7 %, 1.9 % and 2.1 %) times one lag between the mean quarter chords. It adds 1.3 % to 2.2 % to the airplane's yaw damping (`crates/volar-aero/tests/beta_dot_samples.rs`).
+
 On three samples at beta 0 (the .avl file's Mach number and reference point, controls at zero; `crates/volar-aero/tests/lag_axis_table.rs`). b737 puts every surface in one `COMPONENT`, so the lattice already couples them and no lag pair exists:
 
 | Sample | Alpha (deg) | Cm per alpha-hat, x lags | Cm per alpha-hat, along | Cn per beta-hat, x lags | Cn per beta-hat, along |
@@ -128,7 +132,9 @@ With the `serde` feature (on by default) the results serialize with snake_case k
 (T2200), which the library also offers for a whole file as
 `volar_cli::modes_json::file_cases_json`; the Python module's `volar.modes(path,
 case, levels=..., mass_sensitivities=..., conditions=..., eispack=...)` (T2201)
-returns the same objects as dicts (`case=None` for every case). The test
+returns the same objects as dicts (`case=None` for every case). With a side file of
+section polars both give `volar modes --polars`' objects
+(`volar_cli::modes_json::file_cases_json_with`, `polars=...`, T2672). The test
 `crates/volar-cli/tests/modes_json_lib.rs` compares the library with the
 program bit for bit.
 
@@ -168,6 +174,39 @@ let x = doublet_response(&a, &b, &[0.02], 0.5, &[0.25, 20.0]);
 assert!(x[0][je::Q] < 0.0);
 assert!(x[1][je::Q].abs() < 1e-6);
 ```
+
+### In Python, over speed
+
+`volar.modes` of the Python module (`python/volar-py`) takes the targets of
+`volar modes --velocity` and `--cm-zero`, so a loop over speeds needs no run
+files. With the plane sample's files in the current folder:
+
+```python
+import volar
+
+for v in (40, 50, 60, 70):  # ft/s, the .mass file's units
+    case = volar.modes("plane.avl", 1, velocity=v, cm_zero="elevator")
+    modes = {m["name"]: m for m in case["modes"]}
+    sp, ph = modes["short_period"], modes["phugoid"]
+    print(
+        f"{v} alpha {case['state']['alpha']:.2f}",
+        f"short period {sp['damping_ratio']:.3f} at {sp['natural_frequency']:.2f} rad/s,",
+        f"phugoid {ph['damping_ratio']:.4f} at {ph['natural_frequency']:.3f} rad/s",
+    )
+```
+
+prints
+
+```text
+40 alpha 6.10 short period 0.718 at 6.05 rad/s, phugoid 0.0205 at 0.839 rad/s
+50 alpha 2.44 short period 0.722 at 7.57 rad/s, phugoid 0.0125 at 0.672 rad/s
+60 alpha 0.46 short period 0.723 at 9.07 rad/s, phugoid 0.0116 at 0.560 rad/s
+70 alpha -0.73 short period 0.723 at 10.58 rad/s, phugoid 0.0142 at 0.480 rad/s
+```
+
+Each case is level flight at that speed with the elevator holding pitch trim.
+The short period's frequency grows with speed while its damping ratio hardly
+changes; the phugoid slows down as the airplane speeds up.
 
 ## Animation
 

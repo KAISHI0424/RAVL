@@ -42,6 +42,10 @@
     "wave_drag": {
       "description": "Only with --wave-drag KAPPA (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag",
       "type": "number"
+    },
+    "kappa": {
+      "description": "Only with --critical-mach (T1338): Korn's technology factor of the strips' mcr (--wave-drag's, else --kappa's, else 0.87)",
+      "type": "number"
     }
   },
   "required": [
@@ -138,6 +142,18 @@
           "items": {
             "$ref": "#/$defs/float"
           }
+        },
+        "t_c": {
+          "description": "Only with --critical-mach (T1338): the strip's thickness ratio, its sections' largest thickness over the chord",
+          "$ref": "#/$defs/float"
+        },
+        "sweep": {
+          "description": "Only with --critical-mach (T1338): the size of the strip's quarter-chord sweep, degrees",
+          "$ref": "#/$defs/float"
+        },
+        "mcr": {
+          "description": "Only with --critical-mach (T1338): the strip's critical Mach number from Korn's equation at its cl, t_c and sweep with the top-level kappa",
+          "$ref": "#/$defs/float"
         },
         "number": {
           "type": "integer",
@@ -525,7 +541,7 @@
           "type": "number"
         },
         "critical_mach_strips": {
-          "description": "Only with --karman-tsien (T1347): the strips (from 1, increasing) whose Korn critical Mach number the case's Mach number passes, the strips the stderr warning names",
+          "description": "Only with --karman-tsien or --critical-mach (T1347): the strips (from 1, increasing) whose Korn critical Mach number the case's Mach number passes, the strips --karman-tsien's stderr warning names",
           "type": "array",
           "items": {
             "type": "integer",
@@ -533,7 +549,7 @@
           }
         },
         "near_critical_strips": {
-          "description": "Only with --karman-tsien (T1376): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), the strips the second stderr warning names",
+          "description": "Only with --karman-tsien or --critical-mach (T1376): the strips (from 1, increasing) within 0.05 below their Korn critical Mach number (drag rise is near), the strips its second stderr warning names",
           "type": "array",
           "items": {
             "type": "integer",

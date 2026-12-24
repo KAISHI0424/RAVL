@@ -1,0 +1,106 @@
+//! Korn's critical Mach number of every strip of a solved case, as `volar
+//! solve --critical-mach` (T1338) and the Python module's
+//! `volar.solve(critical_mach=True)` (T2677) give it.
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+use volar_aero::compress::{StripCritical, strip_critical_rows, strip_thickness_ratios};
+use volar_aero::{OperatingPoint, Solution};
+use volar_geom::mesh::Mesh;
+use volar_io::avl::AvlFile;
+
+use crate::modes_json::number;
+
+/// T1045 (plan C3): how far below a strip's critical Mach number the
+/// solve's Mach number starts the "drag rise is near" warning.
+pub const CRITICAL_BAND: f64 = 0.05;
+
+/// The strips (from 1) whose critical Mach number `mach` passes
+/// (`mach > mcr`), and those in the band below it
+/// (`mcr - CRITICAL_BAND < mach <= mcr`), from every strip's `critical`.
+#[must_use]
+pub fn critical_bands(critical: &[f64], mach: f64) -> (Vec<usize>, Vec<usize>) {
+    let mut past = Vec::new();
+    let mut near = Vec::new();
+    for (j, &m) in critical.iter().enumerate() {
+        if mach > m {
+            past.push(j + 1);
+        } else if mach > m - CRITICAL_BAND {
+            near.push(j + 1);
+        }
+    }
+    (past, near)
+}
+
+/// Every strip's critical Mach number at the solved state, from its cl in
+/// the spanloading, its thickness ratio (the airfoils read beside
+/// `avl_path`) and quarter-chord sweep, with the technology factor
+/// `kappa`.
+///
+/// # Errors
+/// The first section whose shape can't be built, as a message.
+pub fn strip_criticals(
+    (file, mesh, avl_path): (&AvlFile, &Mesh, &Path),
+    point: &OperatingPoint,
+    solution: &Solution,
+    kappa: f64,
+) -> Result<Vec<StripCritical>, String> {
+    let t = thickness_ratios(file, avl_path)?;
+    Ok(strip_criticals_with(mesh, &t, point, solution, kappa))
+}
+
+/// Every strip's thickness ratio, the airfoils read beside `avl_path`.
+///
+/// # Errors
+/// As [`strip_criticals`].
+pub fn thickness_ratios(file: &AvlFile, avl_path: &Path) -> Result<Vec<f64>, String> {
+    strip_thickness_ratios(file, avl_path.parent().unwrap_or(Path::new("")))
+}
+
+/// [`strip_criticals`] with the strips' [`thickness_ratios`] `t` in hand,
+/// for many states of one model.
+#[must_use]
+pub fn strip_criticals_with(
+    mesh: &Mesh,
+    t: &[f64],
+    point: &OperatingPoint,
+    solution: &Solution,
+    kappa: f64,
+) -> Vec<StripCritical> {
+    let cl: Vec<f64> = volar_aero::outsurf::spanload_rows(mesh, solution, point.xyz_ref)
+        .iter()
+        .map(|r| r.cl)
+        .collect();
+    strip_critical_rows(mesh, &cl, t, kappa)
+}
+
+/// `t_c`, `sweep` (degrees) and `mcr` in each strip of `case`, an object of
+/// [`crate::solve_json::solve_json`], from the mesh's `rows`.
+pub fn add_strips_json(case: &mut Value, rows: &[StripCritical]) {
+    let strips = case["surfaces"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["strips"].as_array_mut())
+        .flatten();
+    for strip in strips {
+        let r = strip["number"]
+            .as_u64()
+            .and_then(|n| rows.get(usize::try_from(n).ok()?.checked_sub(1)?));
+        if let Some(r) = r {
+            strip["t_c"] = number(r.thickness_ratio);
+            strip["sweep"] = number(r.sweep.to_degrees());
+            strip["mcr"] = number(r.mach);
+        }
+    }
+}
+
+/// `critical_mach_strips` and `near_critical_strips` of `case`: the strips
+/// `mach` passes and those in the band below ([`critical_bands`]).
+pub fn add_lists_json(case: &mut Value, rows: &[StripCritical], mach: f64) {
+    let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
+    let (past, near) = critical_bands(&machs, mach);
+    case["critical_mach_strips"] = json!(past);
+    case["near_critical_strips"] = json!(near);
+}

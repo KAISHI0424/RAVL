@@ -313,6 +313,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `skipped` | array | One `{"case", "message"}` per case whose trim fails (the text's message, AVL's "Cannot trim" or "Trim convergence failed"); exit code 1 when not empty |
 | `polars` | string | Only with `--polars FILE` (T1101): the side file as given; the totals and strips then hold the section polars' drag and moments |
 | `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
+| `kappa` | number | Only with `volar solve --critical-mach` (T1338): Korn's technology factor of the strips' `mcr`, `--wave-drag`'s, else `--kappa`'s, else 0.87 |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `volar polars --json`) holds it the same way |
 
@@ -358,10 +359,12 @@ Each case holds:
   `re_range` read, as `volar polars --json` names them (T1574): `low` and
   `high`, each a `strip` (from 1), its `surface` and the `sections` beside
   it that have a table; null when `re_range` is;
-- `critical_mach_strips` (T1347), only with `--karman-tsien`: the strips
+- `critical_mach_strips` (T1347), only with `--karman-tsien` or
+  `--critical-mach` (T1338): the strips
   (from 1) whose Korn critical Mach number the case's Mach number passes,
   the strips the stderr warning names; empty when none does;
-- `near_critical_strips` (T1376), only with `--karman-tsien`: the strips
+- `near_critical_strips` (T1376), only with `--karman-tsien` or
+  `--critical-mach`: the strips
   within 0.05 below their critical Mach number (drag rise is near), the
   strips the second stderr warning names; empty when none is;
 - `cdw` (T1412), only with `--polars` and `--wave-drag`: Lock's wave
@@ -375,7 +378,10 @@ Each case holds:
   (-1, 2)); with `--elements` (T1690) also `dcp`, each of its vortices'
   Delta Cp, front to back (the FE listing's `dCp`), and (T1698) `x_c`,
   each vortex's place along the chord (the FE listing's `X`, the bound
-  leg's midpoint, minus `Xle`, over `chord`).
+  leg's midpoint, minus `Xle`, over `chord`); with `--critical-mach`
+  (T1338) also `t_c`, its thickness ratio, `sweep`, the size of its
+  quarter-chord sweep in degrees, and `mcr`, its critical Mach number
+  from Korn's equation at its `cl` with the top-level `kappa`.
 
 Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit
@@ -489,7 +495,9 @@ Each case holds `case` (from 1), the listing's header: `title` (the `.avl` title
 and `surfaces`, in the `.avl` file's order (images included), each with
 its `name`, `y_min` and `y_max` (2Ymin/Bref, 2Ymax/Bref) and `stations`:
 the root, one station per strip and the tip, each `{"y", "shear",
-"moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)). Other errors print
+"moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)), with `--torsion`
+(T2668) its `torsion` too, T/(q*Bref*Sref) (see
+[listings.md](listings.md#torsion-along-a-surface)). Other errors print
 the text's message on stderr, no JSON, and exit code 1.
 
 ## `volar modes --json <file.avl>` (T912, T857, T742)
@@ -498,7 +506,8 @@ The eigenvalues of the run cases `volar modes` asks for (`--case`, default
 all; the session still trims every case in order), as one object, the
 numbers at full precision with the geometry JSON's rules. The schema is
 `docs/schema/modes.schema.json`. The Python module's `volar.modes(path,
-case)` returns the same case objects as dicts (T2201). For `supra.avl` with
+case)` returns the same case objects as dicts (T2201), with `polars=FILE`
+those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 `--case 1`, shortened (`...`):
 
 ```text
@@ -654,6 +663,12 @@ the strips' wave drag taken through the same lookups and projection as
 the solve's CDvis, so it equals the rise of `CD` over the same grid
 without `--wave-drag`; `--derivatives` does not change it, and a state
 that failed to solve has none (T1416).
+
+With `--critical-mach` (T2678), with or without `--polars`, each row holds
+`past_mcr`, how many strips are past their critical Mach number at that state
+(null for a failed one), and the lists `critical_mach_strips` and
+`near_critical_strips` name them; the object holds `kappa`, Korn's technology
+factor used. The CSV has `past_mcr` as its last column before `error`.
 
 ## `volar polars --json <file.avl> --alpha ...` (T1166)
 

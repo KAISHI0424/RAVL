@@ -25,6 +25,36 @@ AVL's reference outputs are in `reference/outputs/<case>/text/<cmd>-1.txt` and `
 
 A command-line call with a task ID in brackets is planned: the task in `TASKS.md` adds it.
 
+## Torsion along a surface
+
+`volar shear --torsion` (T2668) adds a column AVL doesn't have to the `VM`
+listing (`volar_aero::getvm::shear_torsion_text`) and `torsion` to its JSON:
+the torsional moment `T/(q*Bref*Sref)` at each station, for a wing's spar.
+
+- The elastic axis runs through one fraction of every strip's chord, `--at
+  X/C` behind the leading edge (0.25 without it), swept as the strips are.
+- A station carries what the surface has further out: every strip outboard
+  and half of its own, whose middle it is. The root carries all of them and
+  the tip none.
+- The strips' forces and moments are those of `volar loads --per-strip`,
+  drag and, with `--polars`, the section moments included. Bodies are not.
+- Positive twists the nose up on a wing, right or left. On a fin the axis
+  points up, from its first section to its last.
+
+`volar_aero::getvm::torsion` computes it, and `volar.shear(..., torsion=True,
+at=0.4)` gives it in Python. `crates/volar-aero/tests/torsion.rs` checks
+it by hand and `crates/volar-cli/tests/shear_torsion.rs` against the strips'
+loads.
+
+## Critical Mach number of each strip
+
+`volar solve --critical-mach` (T1338) prints a table AVL doesn't have after
+the other listings: each strip's cl, thickness ratio, quarter-chord sweep and
+critical Mach number from Korn's equation, with `past` beside the strips the
+case's Mach number passes and `near` beside those within 0.05 below. The
+equation and its technology factor (`--kappa`) are in
+[polars.md](polars.md#critical-mach-number-per-strip-volar_aerocompress).
+
 ## What the tests check
 
 - **AVL's numbers through each writer.** The numbers of AVL's MRF file, read back at full precision, go through VOLAR's text and MRF writers, and the result must be AVL's files byte for byte.

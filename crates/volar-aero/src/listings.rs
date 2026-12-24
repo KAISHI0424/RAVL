@@ -17,7 +17,7 @@ use crate::dermats::{
 use crate::exec::references;
 use crate::exec::{AxisOptions, OperatingPoint, Solution};
 use crate::freestream::vinfab;
-use crate::getvm::{ShearHeader, shear_bending, shear_bending_text};
+use crate::getvm::{ShearHeader, shear_bending, shear_bending_text, shear_torsion_text, torsion};
 use crate::mrf::{
     body_axis_derivatives_mrf, body_forces_mrf, body_moment_derivatives_mrf, element_forces_mrf,
     hinge_moments_mrf, shear_bending_mrf, spanload_mrf, stability_derivatives_mrf,
@@ -447,29 +447,41 @@ impl SolvedState<'_> {
                     &body_strip_blocks(mesh, sol, p.xyz_ref),
                 )
             }
-            Listing::Vm => {
-                let cnc: Vec<f64> = sol.strips.iter().map(|s| s.cnc).collect();
-                let curves = shear_bending(mesh, &cnc, refs);
-                let head = ShearHeader {
-                    title: &self.case.avl.header.title,
-                    mach: p.mach,
-                    alpha: p.alpha.to_degrees(),
-                    beta: p.beta.to_degrees(),
-                    cl: total_force_values(p, sol, refs, axes).cl,
-                    refs,
-                };
-                let named: Vec<_> = mesh
-                    .surfaces
-                    .iter()
-                    .zip(&curves)
-                    .map(|(s, c)| (s.name.as_str(), c))
-                    .collect();
-                if mrf {
-                    shear_bending_mrf(&head, &named)
-                } else {
-                    shear_bending_text(&head, &named)
-                }
-            }
+            Listing::Vm => self.shear(mrf, None),
+        }
+    }
+
+    /// The VM listing with a fourth column (T2668, VOLAR's own): the
+    /// [`torsion`] at each station about the elastic axis
+    /// at the point `at` of the strips' chords.
+    #[must_use]
+    pub fn shear_torsion_text(&self, at: f64) -> String {
+        self.shear(false, Some(at))
+    }
+
+    /// The VM listing, its MRF file, or its text with the torsion's column.
+    fn shear(&self, mrf: bool, torsion_at: Option<f64>) -> String {
+        let (mesh, p, sol, refs) = (self.mesh, self.point, self.solution, self.refs());
+        let cnc: Vec<f64> = sol.strips.iter().map(|s| s.cnc).collect();
+        let curves = shear_bending(mesh, &cnc, refs);
+        let head = ShearHeader {
+            title: &self.case.avl.header.title,
+            mach: p.mach,
+            alpha: p.alpha.to_degrees(),
+            beta: p.beta.to_degrees(),
+            cl: total_force_values(p, sol, refs, self.axes).cl,
+            refs,
+        };
+        let named: Vec<_> = mesh
+            .surfaces
+            .iter()
+            .zip(&curves)
+            .map(|(s, c)| (s.name.as_str(), c))
+            .collect();
+        match torsion_at {
+            _ if mrf => shear_bending_mrf(&head, &named),
+            None => shear_bending_text(&head, &named),
+            Some(at) => shear_torsion_text(&head, &named, &torsion(mesh, &sol.strips, refs, at)),
         }
     }
 }

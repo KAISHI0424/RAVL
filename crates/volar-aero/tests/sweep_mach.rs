@@ -116,6 +116,7 @@ fn mixed_rows_and_long_lines_are_refused() {
         result: Err("x".into()),
         derivatives: None,
         printed_moments: None,
+        past_mcr: None,
     };
     assert_eq!(
         table_csv(&[r(Some(0.5)), r(Some(0.6)), r(None)]),

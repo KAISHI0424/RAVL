@@ -4,7 +4,7 @@
 .SH NAME
 volar\-solve \- Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH SYNOPSIS
-\fBvolar solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-timing\fR] [\fB\-\-listing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar solve\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-critical\-mach\fR] [\fB\-\-surfaces\fR] [\fB\-\-strips\fR] [\fB\-\-elements\fR] [\fB\-\-bodies\fR] [\fB\-\-json\fR] [\fB\-\-mrf\fR] [\fB\-\-trace\fR] [\fB\-\-timing\fR] [\fB\-\-listing\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration (.avl, with the .run file beside it) and print AVL\*(Aqs total forces (the FT listing)
 .SH OPTIONS
@@ -43,7 +43,10 @@ With \-\-polars: the polar tables were measured at Mach 0; read them with the Ka
 With \-\-polars: add Lock\*(Aqs wave drag, 20 (M \- M_cr)^4 above each strip\*(Aqs Korn critical Mach number (its cl, thickness ratio and quarter\-chord sweep), to its profile drag; KAPPA is Korn\*(Aqs technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (VOLAR\*(Aqs own); with \-\-json, cdw is its share of CD
 .TP
 \fB\-\-kappa\fR \fI<KAPPA>\fR
-With \-\-karman\-tsien: the technology factor of the critical Mach checks (the warnings and the JSON\*(Aqs strip lists) without \-\-wave\-drag (default 0.87, a conventional section; VOLAR\*(Aqs own)
+With \-\-karman\-tsien or \-\-critical\-mach: the technology factor of the critical Mach checks (the warnings, the table and the JSON\*(Aqs strip lists) without \-\-wave\-drag (default 0.87, a conventional section; VOLAR\*(Aqs own)
+.TP
+\fB\-\-critical\-mach\fR
+Also print each strip\*(Aqs critical Mach number from Korn\*(Aqs equation (its cl, thickness ratio and quarter\-chord sweep, a conventional section or \-\-kappa\*(Aqs or \-\-wave\-drag\*(Aqs factor; VOLAR\*(Aqs own), marking the strips past it and those within 0.05 below it; with \-\-json, each strip gains "t_c", "sweep" and "mcr"
 .TP
 \fB\-\-surfaces\fR
 Also print the forces of each surface (AVL\*(Aqs FN listing)

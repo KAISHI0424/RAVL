@@ -136,6 +136,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            critical_mach,
         } => solve::run(
             &file,
             case,
@@ -169,6 +170,7 @@ fn run(cli: Cli) -> ExitCode {
                 karman_tsien,
                 wave_drag,
                 kappa,
+                critical_mach,
                 alpha_dot: false,
                 lag_along: false,
                 lag_pairs: Vec::new(),
@@ -180,6 +182,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads_resultant: false,
                 loads_couples: false,
                 loads_per_strip: None,
+                torsion: None,
                 timing,
                 check_solve: false,
                 grid: None,
@@ -490,6 +493,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            critical_mach,
             derivatives,
             printed_moments,
             json,
@@ -515,6 +519,7 @@ fn run(cli: Cli) -> ExitCode {
                 karman_tsien,
                 wave_drag,
                 kappa,
+                critical_mach,
                 grid: Some(solve::Grid {
                     axes: vary.into_iter().map(|(n, s)| (n, s.values())).collect(),
                     fast,
@@ -719,6 +724,8 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            torsion,
+            at,
             json,
         } => solve::run(
             &file,
@@ -745,6 +752,7 @@ fn run(cli: Cli) -> ExitCode {
                 karman_tsien,
                 wave_drag,
                 kappa,
+                torsion: torsion.then(|| at.unwrap_or(0.25)),
                 ..Default::default()
             },
         ),

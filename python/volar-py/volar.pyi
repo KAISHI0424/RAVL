@@ -5,7 +5,7 @@
 
 from os import PathLike
 from pathlib import Path
-from typing import Any, Literal, Optional, Sequence, TypedDict, Union, overload
+from typing import Any, Literal, Mapping, Optional, Sequence, TypedDict, Union, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -67,11 +67,13 @@ class _PolarKeys(TypedDict, total=False):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
+    swept: bool
 
 class _PolarTrimmed(_Trimmed):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
+    swept: bool
 
 # `volar.derivatives`'s dicts (T2624): `volar derivs --json`'s case objects,
 # as docs/schema/derivs.schema.json describes them. A control's or design
@@ -102,6 +104,10 @@ class _Deflection(TypedDict):
 class _StripElements(TypedDict, total=False):
     dcp: list[float]
     x_c: list[float]
+    # Only with `critical_mach=True` (T2677).
+    t_c: float
+    sweep: float
+    mcr: float
 
 class _SolvedStrip(_StripElements):
     number: int
@@ -152,7 +158,13 @@ class _TrimStep(TypedDict):
     residuals: list[float]
     largest_residual: float
 
-class _Solved(_PolarKeys):
+# Only with `critical_mach=True` (T2677).
+class _CriticalKeys(TypedDict, total=False):
+    critical_mach_strips: list[int]
+    near_critical_strips: list[int]
+    kappa: float
+
+class _Solved(_PolarKeys, _CriticalKeys):
     case: int
     title: str
     configuration: str
@@ -232,6 +244,13 @@ class _ModesCase(TypedDict):
     state: _ModeState
     eigenvalues: list[_Complex]
     modes: list[_Mode]
+
+# With `polars=` (T2672).
+class _PolarModesCase(_ModesCase):
+    clamped: list[_ClampedStrip]
+    re_range: Optional[list[float]]
+    re_range_at: Optional[_RangeEnds]
+    swept: bool
 
 class _SweepColumnCounts(TypedDict, total=False):
     missing: int
@@ -358,6 +377,27 @@ class _Shear(_PolarKeys):
     Bref: float
     surfaces: list[_ShearSurface]
 
+# With `torsion=True` (T2668).
+class _TorsionStations(_Stations):
+    torsion: _Floats
+
+class _TorsionSurface(TypedDict):
+    name: str
+    y_min: float
+    y_max: float
+    stations: _TorsionStations
+
+class _ShearTorsion(_PolarKeys):
+    case: int
+    title: str
+    Mach: float
+    alpha: float
+    beta: float
+    CL: float
+    Sref: float
+    Bref: float
+    surfaces: list[_TorsionSurface]
+
 # `volar.loads`'s columns (T2638), one entry per load.
 class _Loads(TypedDict):
     case: int
@@ -374,6 +414,7 @@ class _PolarLoads(_Loads):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
+    swept: bool
 
 # With `per_strip=True` (T2665): one entry per strip or body segment.
 class _StripLoads(TypedDict):
@@ -390,6 +431,7 @@ class _PolarStripLoads(_StripLoads):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
+    swept: bool
 
 class _Arrays(TypedDict):
     le: _Floats
@@ -575,6 +617,8 @@ def solve(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    critical_mach: bool = False,
+    kappa: Optional[float] = None,
 ) -> _Solved: ...
 @overload
 def solve(
@@ -587,6 +631,8 @@ def solve(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    critical_mach: bool = False,
+    kappa: Optional[float] = None,
 ) -> list[_Solved]: ...
 def solve_table(
     path: _Path,
@@ -599,6 +645,21 @@ def solve_table(
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
 ) -> dict[str, npt.NDArray[Any]]: ...
+def grid(
+    path: _Path,
+    vary: Optional[Mapping[str, Union[Sequence[float], npt.NDArray[np.float64]]]] = None,
+    *,
+    states: Optional[_Path] = None,
+    case: int = 1,
+    derivatives: bool = False,
+    printed_moments: bool = False,
+    critical_mach: bool = False,
+    kappa: Optional[float] = None,
+    fast: bool = False,
+    polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    wave_drag: Optional[float] = None,
+) -> dict[str, object]: ...
 @overload
 def hinge_moments(
     path: _Path,
@@ -631,6 +692,7 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    torsion: Literal[False] = False,
 ) -> _Shear: ...
 @overload
 def shear(
@@ -642,7 +704,34 @@ def shear(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
+    torsion: Literal[False] = False,
 ) -> list[_Shear]: ...
+@overload
+def shear(
+    path: _Path,
+    case: int = 1,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+    torsion: Literal[True],
+    at: Optional[float] = None,
+) -> _ShearTorsion: ...
+@overload
+def shear(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    polars: Optional[_Path] = None,
+    torsion: Literal[True],
+    at: Optional[float] = None,
+) -> list[_ShearTorsion]: ...
 @overload
 def loads(
     path: _Path,
@@ -784,7 +873,29 @@ def modes(
     mass_sensitivities: bool = False,
     conditions: bool = False,
     eispack: bool = False,
+    polars: None = None,
+    velocity: Optional[float] = None,
+    cl: Optional[float] = None,
+    cm_zero: Union[str, Sequence[str], None] = None,
+    roll_zero: Union[str, Sequence[str], None] = None,
+    yaw_zero: Union[str, Sequence[str], None] = None,
 ) -> _ModesCase: ...
+@overload
+def modes(
+    path: _Path,
+    case: int = 1,
+    *,
+    levels: Optional[str] = None,
+    mass_sensitivities: bool = False,
+    conditions: bool = False,
+    eispack: bool = False,
+    polars: _Path,
+    velocity: Optional[float] = None,
+    cl: Optional[float] = None,
+    cm_zero: Union[str, Sequence[str], None] = None,
+    roll_zero: Union[str, Sequence[str], None] = None,
+    yaw_zero: Union[str, Sequence[str], None] = None,
+) -> _PolarModesCase: ...
 @overload
 def modes(
     path: _Path,
@@ -794,7 +905,29 @@ def modes(
     mass_sensitivities: bool = False,
     conditions: bool = False,
     eispack: bool = False,
+    polars: None = None,
+    velocity: Optional[float] = None,
+    cl: Optional[float] = None,
+    cm_zero: Union[str, Sequence[str], None] = None,
+    roll_zero: Union[str, Sequence[str], None] = None,
+    yaw_zero: Union[str, Sequence[str], None] = None,
 ) -> list[_ModesCase]: ...
+@overload
+def modes(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    levels: Optional[str] = None,
+    mass_sensitivities: bool = False,
+    conditions: bool = False,
+    eispack: bool = False,
+    polars: _Path,
+    velocity: Optional[float] = None,
+    cl: Optional[float] = None,
+    cm_zero: Union[str, Sequence[str], None] = None,
+    roll_zero: Union[str, Sequence[str], None] = None,
+    yaw_zero: Union[str, Sequence[str], None] = None,
+) -> list[_PolarModesCase]: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...
 @overload

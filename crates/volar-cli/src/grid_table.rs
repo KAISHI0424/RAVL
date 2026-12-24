@@ -1,0 +1,324 @@
+//! The states and rows of `volar grid`'s table, for the program and the
+//! Python module's `volar.grid` (T2599).
+
+use std::path::Path;
+
+use volar_aero::exec::{AxisOptions, SolveError};
+use volar_aero::polar::StripClamps;
+use volar_aero::sweep::{
+    SweepAxis, SweepRow, SweepVariable, grid, printed_moments, row, row_with_derivatives,
+};
+use volar_aero::{OperatingPoint, Solution, references};
+use volar_geom::mesh::Mesh;
+use volar_io::avl::AvlFile;
+
+use crate::critical::{critical_bands, strip_criticals_with};
+
+/// The strips past their critical Mach number at a state, and those in the
+/// band below theirs ([`critical_bands`]).
+pub type CriticalLists = (Vec<usize>, Vec<usize>);
+
+/// Which columns the table has besides the states' and outputs'.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Columns {
+    /// Each state's Mach number: the grid varies it, or its table of
+    /// states carries it (T1368).
+    pub mach: bool,
+    /// `--derivatives`.
+    pub derivatives: bool,
+    /// `--printed-moments` (T2596): the moments as the FT listing prints
+    /// them.
+    pub printed_moments: bool,
+    /// `--critical-mach` (T2678): how many strips are past their critical
+    /// Mach number.
+    pub past_mcr: bool,
+}
+
+/// Every combination of `axes`' values (`--vary`: a variable's name and its
+/// values, angles in degrees, the first changing slowest), the rest as the
+/// run case's state `point`.
+///
+/// # Errors
+/// An axis the configuration `file` (called `name` in the message) can't
+/// vary, as the program prints it.
+pub fn vary_states(
+    (file, name): (&AvlFile, &str),
+    point: &OperatingPoint,
+    axes: &[(String, Vec<f64>)],
+) -> Result<Vec<OperatingPoint>, String> {
+    let control_names = file.control_names();
+    let dtr = std::f64::consts::PI / 180.0;
+    let axes: Vec<SweepAxis> = axes
+        .iter()
+        .map(|(name, values)| {
+            let (variable, scale) = match name.as_str() {
+                "alpha" => (SweepVariable::Alpha, dtr),
+                "beta" => (SweepVariable::Beta, dtr),
+                "mach" => (SweepVariable::Mach, 1.0),
+                "xref" => (SweepVariable::Xref, 1.0),
+                "wx" => (SweepVariable::P, 1.0),
+                "wy" => (SweepVariable::Q, 1.0),
+                "wz" => (SweepVariable::R, 1.0),
+                c => (SweepVariable::Control(c.to_string()), 1.0),
+            };
+            SweepAxis {
+                variable,
+                values: values.iter().map(|v| v * scale).collect(),
+            }
+        })
+        .collect();
+    grid(point, &axes, &control_names).map_err(|e| {
+        let list = if control_names.is_empty() {
+            "it has none".to_string()
+        } else {
+            format!("its controls: {}", control_names.join(", "))
+        };
+        format!("{e}; vary alpha, beta, wx, wy, wz, mach, xref or a control of {name} ({list})")
+    })
+}
+
+/// `volar grid --states TABLE` (T957): the states a sweep table lists
+/// (alpha, beta, the rotation rate and the deflections, and the Mach
+/// number where the table has a `mach` column, T1368), the rest (Mach
+/// number, reference point, CDo) as the case's state `point`; and whether
+/// the table has the column.
+///
+/// # Errors
+/// A table that can't be read, or whose controls are not the
+/// configuration's (`file`, called `model` in the message).
+pub fn table_states(
+    (file, model): (&AvlFile, &str),
+    point: &OperatingPoint,
+    table: &Path,
+) -> Result<(Vec<OperatingPoint>, bool), String> {
+    let name = table.display();
+    let text = std::fs::read(table).map_err(|e| format!("can't read {name}: {e}"))?;
+    let rows = volar_aero::sweep::read_table_csv(&String::from_utf8_lossy(&text))
+        .map_err(|e| format!("{name}: {e}"))?;
+    let with_mach = rows.first().is_some_and(|r| r.mach.is_some());
+    let n = file.control_names().len();
+    rows.iter()
+        .enumerate()
+        .map(|(k, r)| {
+            if r.delcon.len() != n {
+                return Err(format!(
+                    "{name}: state {k} has {} control deflection{}, {model} has {n} control{}",
+                    r.delcon.len(),
+                    if r.delcon.len() == 1 { "" } else { "s" },
+                    if n == 1 { "" } else { "s" }
+                ));
+            }
+            let mut p = point.clone();
+            p.alpha = r.alpha;
+            p.beta = r.beta;
+            p.wrot = volar_geom::Vec3::new(r.wrot[0], r.wrot[1], r.wrot[2]);
+            p.delcon.clone_from(&r.delcon);
+            // T1368: the table's Mach number where it has the column.
+            if let Some(m) = r.mach {
+                p.mach = m;
+            }
+            Ok(p)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(|points| (points, with_mach))
+}
+
+/// Each state's strips past Korn's critical Mach number (T1370) and those
+/// in the band below theirs (T1375), from the strips' thickness ratios `t`
+/// ([`crate::critical::thickness_ratios`]) and the technology factor
+/// `kappa`; empty for a state that failed.
+#[must_use]
+pub fn critical_lists(
+    (mesh, t): (&Mesh, &[f64]),
+    points: &[OperatingPoint],
+    results: &[Result<Solution, SolveError>],
+    kappa: f64,
+) -> Vec<CriticalLists> {
+    points
+        .iter()
+        .zip(results)
+        .map(|(p, r)| {
+            r.as_ref().map_or_else(
+                |_| CriticalLists::default(),
+                |s| {
+                    let rows = strip_criticals_with(mesh, t, p, s, kappa);
+                    let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
+                    critical_bands(&machs, p.mach)
+                },
+            )
+        })
+        .collect()
+}
+
+/// The table's rows with `columns`; `critical` is [`critical_lists`]' (read
+/// with [`Columns::past_mcr`] only).
+#[must_use]
+pub fn rows(
+    file: &AvlFile,
+    points: &[OperatingPoint],
+    results: &[Result<Solution, SolveError>],
+    critical: &[CriticalLists],
+    columns: Columns,
+) -> Vec<SweepRow> {
+    let refs = references(&file.header);
+    let axes = AxisOptions::default();
+    points
+        .iter()
+        .zip(results)
+        .enumerate()
+        .map(|(k, (p, r))| {
+            let mut out = if columns.derivatives {
+                row_with_derivatives(p, r, refs, axes)
+            } else {
+                row(p, r)
+            };
+            if columns.mach {
+                out.mach = Some(p.mach);
+            }
+            if let Ok(s) = r {
+                if columns.printed_moments {
+                    out.printed_moments = Some(printed_moments(p, s, refs, axes));
+                }
+                if columns.past_mcr {
+                    out.past_mcr = critical.get(k).map(|(past, _)| past.len());
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// `volar grid --polars` (T1104): each state solved with the section
+/// polars' drag and moments (`solve_with_span_polars_clamps`, as `volar
+/// solve --polars` solves one), one `Prepared` per Mach number and
+/// reference point. Returns the solutions in `points`' order, the setups
+/// built, every strip whose lookups clamped at any state (what clamped,
+/// joined over the states), and each state's own clamped strips (T1172;
+/// none for a failed state). The side file's own stops (the strips'
+/// spacing) end the whole grid. With `cdw` (T1371), each solved state's
+/// wave drag share of CDvis too (`volar_aero::polar::wave_drag_share`,
+/// from the same setup).
+///
+/// # Errors
+/// The side file's stop.
+///
+/// # Panics
+/// Never: every state is in one group.
+pub fn polar_grid(
+    file: &AvlFile,
+    mesh: &Mesh,
+    points: &[OperatingPoint],
+    deldes: &[f64],
+    span: &volar_aero::polar::SpanPolars,
+    reynolds: &[f64],
+    cdw: bool,
+) -> Result<PolarGrid, volar_aero::polar::PolarSolveError> {
+    use rayon::prelude::*;
+    use volar_aero::polar::{PolarSolveError, solve_with_span_polars_clamps, wave_drag_share};
+    let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
+    let mut groups: Vec<GridGroup> = Vec::new();
+    for (k, p) in points.iter().enumerate() {
+        match groups.iter_mut().find(|(g, _)| *g == key(p)) {
+            Some((_, members)) => members.push(k),
+            None => groups.push((key(p), vec![k])),
+        }
+    }
+    type Solved = Result<Solution, SolveError>;
+    let mut results: Vec<Option<Solved>> = (0..points.len()).map(|_| None).collect();
+    let solved: Vec<(usize, PolarState)> = groups
+        .par_iter()
+        .flat_map_iter(|(_, members)| {
+            let first = &points[members[0]];
+            let prep =
+                volar_aero::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref);
+            let states: Vec<(usize, PolarState)> = match prep {
+                Err(e) => members
+                    .iter()
+                    .map(|&k| (k, Err(PolarSolveError::Solve(e.clone()))))
+                    .collect(),
+                Ok(prep) => members
+                    .par_iter()
+                    .map(|&k| {
+                        let r = solve_with_span_polars_clamps(
+                            &prep,
+                            file,
+                            mesh,
+                            &points[k],
+                            deldes,
+                            Some(span),
+                            reynolds,
+                        );
+                        let r = r.and_then(|(s, c)| {
+                            let share = if cdw {
+                                Some(wave_drag_share(
+                                    &prep,
+                                    file,
+                                    mesh,
+                                    &points[k],
+                                    deldes,
+                                    Some(span),
+                                    reynolds,
+                                )?)
+                            } else {
+                                None
+                            };
+                            Ok((s, c, share))
+                        });
+                        (k, r)
+                    })
+                    .collect(),
+            };
+            states
+        })
+        .collect();
+    let mut clamped: Vec<(usize, volar_aero::polar::Clamped)> = Vec::new();
+    let mut each: Vec<StripClamps> = vec![Vec::new(); points.len()];
+    let mut shares: Vec<Option<f64>> = vec![None; points.len()];
+    for (k, r) in solved {
+        let r = match r {
+            Err(PolarSolveError::Solve(e)) => Err(e),
+            Err(e) => return Err(e),
+            Ok(r) => Ok(r),
+        };
+        if let Ok((_, clamps, _)) = &r {
+            for &(strip, c) in clamps {
+                match clamped.iter_mut().find(|(s, _)| *s == strip) {
+                    Some((_, all)) => {
+                        all.cl |= c.cl;
+                        all.reynolds |= c.reynolds;
+                        all.mach |= c.mach;
+                    }
+                    None => clamped.push((strip, c)),
+                }
+            }
+        }
+        results[k] = Some(r.map(|(s, c, share)| {
+            each[k] = c;
+            shares[k] = share;
+            s
+        }));
+    }
+    clamped.sort_by_key(|&(s, _)| s);
+    let results = results
+        .into_iter()
+        .map(|r| r.expect("every state solved"))
+        .collect();
+    Ok((results, groups.len(), clamped, each, shares))
+}
+
+/// What [`polar_grid`] returns: the states' solutions, the setups built
+/// and the clamped strips, joined and per state, and each state's wave
+/// drag share of CDvis (T1371; `None` unless asked for and solved).
+pub type PolarGrid = (
+    Vec<Result<Solution, SolveError>>,
+    usize,
+    StripClamps,
+    Vec<StripClamps>,
+    Vec<Option<f64>>,
+);
+/// A setup's key in [`polar_grid`] (Mach number and reference point
+/// bits) and the states it serves.
+type GridGroup = ((u64, [u64; 3]), Vec<usize>);
+/// One state of [`polar_grid`]: its solution, clamped strips and wave
+/// drag share.
+type PolarState = Result<(Solution, StripClamps, Option<f64>), volar_aero::polar::PolarSolveError>;

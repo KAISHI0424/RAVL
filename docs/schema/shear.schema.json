@@ -242,6 +242,10 @@
         },
         "moment": {
           "$ref": "#/$defs/float"
+        },
+        "torsion": {
+          "description": "Only with --torsion (T2668): T/(q*Bref*Sref), the torsional moment about the elastic axis of what the surface carries outboard, positive nose up on a wing",
+          "$ref": "#/$defs/float"
         }
       },
       "required": [

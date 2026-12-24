@@ -79,7 +79,14 @@ pub struct SweepRow {
     /// T2596: [`PRINTED_MOMENTS`]' values, when the table carries them
     /// (none for a failed state).
     pub printed_moments: Option<[f64; 4]>,
+    /// T2678: how many strips are past their critical Mach number
+    /// ([`crate::compress::strip_critical_machs`]) at the state, when the
+    /// table carries it (none for a failed state).
+    pub past_mcr: Option<usize>,
 }
+
+/// The column of [`SweepRow::past_mcr`], the last before `error`.
+pub const PAST_MCR: &str = "past_mcr";
 
 /// The header of a table with `n_controls` controls: `alpha,beta,wx,wy,wz`,
 /// `d1` to `dN`, [`OUTPUTS`], [`DERIVATIVES`] when `derivatives`,
@@ -99,6 +106,20 @@ pub fn header_full(n_controls: usize, derivatives: bool, mach: bool) -> String {
 /// `printed` (T2596).
 #[must_use]
 pub fn header_printed(n_controls: usize, derivatives: bool, mach: bool, printed: bool) -> String {
+    header_critical(n_controls, derivatives, mach, printed, false)
+}
+
+/// [`header_printed`], with [`PAST_MCR`] before `error` when `critical`
+/// (T2678).
+#[must_use]
+#[allow(clippy::fn_params_excessive_bools)]
+pub fn header_critical(
+    n_controls: usize,
+    derivatives: bool,
+    mach: bool,
+    printed: bool,
+    critical: bool,
+) -> String {
     let mut cols: Vec<String> = ["alpha", "beta", "wx", "wy", "wz"]
         .iter()
         .map(|s| (*s).to_string())
@@ -113,6 +134,9 @@ pub fn header_printed(n_controls: usize, derivatives: bool, mach: bool, printed:
     }
     if printed {
         cols.extend(PRINTED_MOMENTS.iter().map(|s| (*s).to_string()));
+    }
+    if critical {
+        cols.push(PAST_MCR.to_string());
     }
     cols.push("error".to_string());
     cols.join(",")
@@ -144,6 +168,7 @@ pub fn row(point: &OperatingPoint, solution: &Result<Solution, SolveError>) -> S
         },
         derivatives: None,
         printed_moments: None,
+        past_mcr: None,
     }
 }
 
@@ -177,6 +202,9 @@ pub enum TableError {
     /// Some solved states have the printed moments and others not (a
     /// row, from 0; T2596).
     PrintedMoments { row: usize },
+    /// Some solved states have the count of strips past their critical
+    /// Mach number and others not (a row, from 0; T2678).
+    PastMcr { row: usize },
     /// The first line is not a sweep header.
     Header,
     /// Line `line` (from 1) does not fit the header.
@@ -201,6 +229,10 @@ impl std::fmt::Display for TableError {
                 f,
                 "state {row} has printed moments where the others have none, or none where they have"
             ),
+            Self::PastMcr { row } => write!(
+                f,
+                "state {row} has a {PAST_MCR} where the others have none, or none where they have"
+            ),
             Self::Header => write!(f, "the first line is not a sweep table header"),
             Self::Line { line } => write!(f, "line {line} does not fit the header"),
         }
@@ -220,7 +252,8 @@ impl std::error::Error for TableError {}
 /// [`TableError::Mach`] when some rows carry a Mach number and others not
 /// (the table has a `mach` column after `wz` when they all do, T1367),
 /// [`TableError::PrintedMoments`] as for the derivatives ([`PRINTED_MOMENTS`]
-/// come before `error`, T2596).
+/// come before `error`, T2596), and [`TableError::PastMcr`] the same way
+/// ([`PAST_MCR`] is the last column before `error`, T2678).
 pub fn table_csv(rows: &[SweepRow]) -> Result<String, TableError> {
     use std::fmt::Write;
     let nc = rows.first().map_or(0, |r| r.delcon.len());
@@ -242,11 +275,18 @@ pub fn table_csv(rows: &[SweepRow]) -> Result<String, TableError> {
     {
         return Err(TableError::PrintedMoments { row });
     }
+    let critical = solved.is_some_and(|r| r.past_mcr.is_some());
+    if let Some(row) = rows
+        .iter()
+        .position(|r| r.past_mcr.is_some() != (critical && r.result.is_ok()))
+    {
+        return Err(TableError::PastMcr { row });
+    }
     let mach = rows.first().is_some_and(|r| r.mach.is_some());
     if let Some(row) = rows.iter().position(|r| r.mach.is_some() != mach) {
         return Err(TableError::Mach { row });
     }
-    let mut out = header_printed(nc, with, mach, printed);
+    let mut out = header_critical(nc, with, mach, printed, critical);
     out.push('\n');
     for r in rows {
         let mut fields: Vec<String> = [r.alpha, r.beta, r.wrot[0], r.wrot[1], r.wrot[2]]
@@ -260,12 +300,14 @@ pub fn table_csv(rows: &[SweepRow]) -> Result<String, TableError> {
                 fields.extend(v.iter().map(|x| format!("{x:?}")));
                 fields.extend(r.derivatives.iter().flatten().map(|x| format!("{x:?}")));
                 fields.extend(r.printed_moments.iter().flatten().map(|x| format!("{x:?}")));
+                fields.extend(r.past_mcr.map(|n| n.to_string()));
                 fields.push(String::new());
             }
             Err(e) => {
                 let blanks = OUTPUTS.len()
                     + if with { DERIVATIVES.len() } else { 0 }
-                    + if printed { PRINTED_MOMENTS.len() } else { 0 };
+                    + if printed { PRINTED_MOMENTS.len() } else { 0 }
+                    + usize::from(critical);
                 fields.extend(std::iter::repeat_n(String::new(), blanks));
                 fields.push(e.clone());
             }
@@ -286,6 +328,12 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
     let ncols = first.split(',').count();
     // T2596: optional printed moments before `error`.
     let tail = first.strip_suffix(",error").ok_or(TableError::Header)?;
+    // T2678: an optional count of strips past their critical Mach number.
+    let counted = tail
+        .strip_suffix(PAST_MCR)
+        .and_then(|t| t.strip_suffix(','));
+    let nk = usize::from(counted.is_some());
+    let tail = counted.unwrap_or(tail);
     let moments = format!(",{}", PRINTED_MOMENTS.join(","));
     let before = tail.strip_suffix(&moments);
     let np = before.map_or(0, |_| PRINTED_MOMENTS.len());
@@ -294,9 +342,9 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
     // T1367: an optional `mach` column after `wz`.
     let nm = usize::from(first.starts_with("alpha,beta,wx,wy,wz,mach,"));
     let nc = ncols
-        .checked_sub(5 + nm + OUTPUTS.len() + nd + np + 1)
+        .checked_sub(5 + nm + OUTPUTS.len() + nd + np + nk + 1)
         .ok_or(TableError::Header)?;
-    if first != header_printed(nc, with, nm == 1, np > 0) {
+    if first != header_critical(nc, with, nm == 1, np > 0, nk == 1) {
         return Err(TableError::Header);
     }
     let mut out = Vec::new();
@@ -313,7 +361,12 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
             .collect::<Result<_, _>>()?;
         let outs = &f[5 + nm + nc..ncols - 1];
         let error = f[ncols - 1];
-        let (result, derivatives, printed_moments) = if error.is_empty() {
+        let (result, derivatives, printed_moments, past_mcr) = if error.is_empty() {
+            let (outs, count) = outs.split_at(outs.len() - nk);
+            let count = count
+                .first()
+                .map(|s| s.parse::<usize>().map_err(|_| bad()))
+                .transpose()?;
             let v: Vec<f64> = outs.iter().map(|s| num(s)).collect::<Result<_, _>>()?;
             let d = with
                 .then(|| v[OUTPUTS.len()..][..nd].try_into().map_err(|_| bad()))
@@ -321,12 +374,13 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
             let m = (np > 0)
                 .then(|| v[OUTPUTS.len() + nd..].try_into().map_err(|_| bad()))
                 .transpose()?;
-            (Ok(v[..OUTPUTS.len()].try_into().map_err(|_| bad())?), d, m)
+            let r = v[..OUTPUTS.len()].try_into().map_err(|_| bad())?;
+            (Ok(r), d, m, count)
         } else {
             if outs.iter().any(|s| !s.is_empty()) {
                 return Err(bad());
             }
-            (Err(error.to_string()), None, None)
+            (Err(error.to_string()), None, None, None)
         };
         out.push(SweepRow {
             alpha: inputs[0],
@@ -337,6 +391,7 @@ pub fn read_table_csv(text: &str) -> Result<Vec<SweepRow>, TableError> {
             result,
             derivatives,
             printed_moments,
+            past_mcr,
         });
     }
     Ok(out)
@@ -2207,7 +2262,7 @@ impl std::error::Error for SweepCsvError {}
 /// the output columns and each row's numbers (bit for bit, as Rust's
 /// shortest round-trip form writes them) or its error text. The output
 /// columns are the longest run of [`OUTPUTS`], [`DERIVATIVES`],
-/// [`PRINTED_MOMENTS`] and later column names
+/// [`PRINTED_MOMENTS`], [`PAST_MCR`] and later column names
 /// before `error` that leaves at least one parameter column. An error
 /// text keeps any commas it holds (it is the row's last field). A
 /// sensitivity's empty cell in a solved row (T2606: a side of its path
@@ -2252,6 +2307,7 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
     let known = |c: &&&str| {
         output(c)
             || **c == ITERATIONS_COLUMN
+            || **c == PAST_MCR
             || MODE_COLUMNS.contains(*c)
             || trim(c)
             || sensitivity(c)

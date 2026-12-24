@@ -80,13 +80,10 @@ pub struct CaseSystem {
     /// share of CD at the trimmed state
     /// (`volar_aero::polar::wave_drag_share`); `None` otherwise.
     pub cdw: Option<f64>,
-    /// With section polars (T1485), the smallest and largest Reynolds
-    /// number of the strips that have a polar (`None` when none has one,
-    /// or without polars), as `volar solve --json`'s `re_range`.
-    pub re_range: Option<(f64, f64)>,
-    /// The first strip at each end of `re_range`, whose tables to extend
-    /// (T2660), as `volar solve --json`'s `re_range_at`.
-    pub re_range_at: Option<[crate::strip_polars::StripTables; 2]>,
+    /// With section polars (T1485, T2660), the Reynolds number range of
+    /// the strips that have a polar, as `volar solve --json`'s `re_range`
+    /// and `re_range_at` (empty without polars).
+    pub re_range: crate::strip_polars::ReRange,
 }
 
 /// What a run case asked for got.
@@ -288,8 +285,7 @@ pub fn polar_systems(
                         clamped: Some(clamps),
                         strip_cl: Some((strip_cl, trimmed.point.mach)),
                         cdw,
-                        re_range: crate::strip_polars::covered_re_range(span, &weights, &reynolds),
-                        re_range_at: crate::strip_polars::StripTables::at_range_ends(
+                        re_range: crate::strip_polars::ReRange::new(
                             file, span, &weights, &reynolds,
                         ),
                     })),
@@ -538,8 +534,7 @@ pub fn session_systems_model(
                         clamped: None,
                         strip_cl: None,
                         cdw: None,
-                        re_range: None,
-                        re_range_at: None,
+                        re_range: crate::strip_polars::ReRange::default(),
                     })),
                 ));
             }

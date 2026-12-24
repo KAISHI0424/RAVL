@@ -789,9 +789,7 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
                     }))
                     .collect::<Vec<_>>(),
                 // T1437: the side file's `swept` line.
-                "swept": std::fs::read(side).is_ok_and(|b| {
-                    volar_aero::polar::side_file_swept(&String::from_utf8_lossy(&b))
-                }),
+                "swept": volar_cli::strip_polars::side_swept(side),
             }),
             false,
         ),

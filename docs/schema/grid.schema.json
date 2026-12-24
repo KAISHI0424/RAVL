@@ -84,6 +84,10 @@
       "description": "Only with --wave-drag KAPPA (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag",
       "type": "number"
     },
+    "kappa": {
+      "description": "Only with --critical-mach (T2678): Korn's technology factor of the strips' critical Mach numbers (--wave-drag's, else --kappa's, else 0.87)",
+      "type": "number"
+    },
     "rows": {
       "type": "array",
       "items": {
@@ -173,6 +177,14 @@
             }
           ]
         },
+        "past_mcr": {
+          "description": "Only with --critical-mach (T2678): how many strips are past their critical Mach number at this state, the length of critical_mach_strips; null for a failed state",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
         "error": {
           "type": [
             "string",
@@ -181,7 +193,7 @@
           "minLength": 1
         },
         "near_critical_strips": {
-          "description": "Only with --polars (T1375): the strips (from 1) within 0.05 below Korn's critical Mach number at this state with --karman-tsien (drag rise is near); empty without it",
+          "description": "Only with --polars (T1375) or --critical-mach (T2678): the strips (from 1) within 0.05 below Korn's critical Mach number at this state (drag rise is near); with --polars alone, without --karman-tsien, empty",
           "type": "array",
           "items": {
             "type": "integer",
@@ -193,7 +205,7 @@
           "type": "number"
         },
         "critical_mach_strips": {
-          "description": "Only with --polars (T1370): the strips (from 1) past Korn's critical Mach number at this state with --karman-tsien; empty without it",
+          "description": "Only with --polars (T1370) or --critical-mach (T2678): the strips (from 1) past Korn's critical Mach number at this state; with --polars alone, without --karman-tsien, empty",
           "type": "array",
           "items": {
             "type": "integer",

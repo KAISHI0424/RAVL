@@ -110,6 +110,33 @@ pub fn edit_case(
     }
 }
 
+/// Edits the `wanted` run cases (from 1) of the configuration `loaded` from
+/// `path` for `t`, as `volar trim` edits its case (T1663): the mass file's
+/// values for `--velocity` are read from the file the command would read.
+pub fn edit_loaded(
+    loaded: &mut crate::dynamics::Loaded,
+    path: &std::path::Path,
+    wanted: &[usize],
+    t: &TrimTargets,
+) {
+    if t.is_empty() {
+        return;
+    }
+    let mass_file = volar_io::mass::read_mass_file(&crate::mass_file::path_for(path)).ok();
+    let mass = MassValues::from_file(mass_file.as_ref());
+    let r = volar_aero::references(&loaded.file.header);
+    let refs = volar_io::run::flight::FlightReferences {
+        sref: r.sref,
+        cref: r.cref,
+        bref: r.bref,
+    };
+    if let volar_io::case::RunFile::Read { tables, .. } = &mut loaded.run {
+        for &case in wanted {
+            edit_case(tables, case, t, refs, &mass);
+        }
+    }
+}
+
 /// AVL's default case (no run file read) solved directly at `t`'s values
 /// instead: its rates are zero, so the angles, the Mach number and the
 /// controls set directly are all that changes.
@@ -164,4 +191,45 @@ pub fn control_index(names: &[&str], wanted: &str, name: &str) -> Result<usize, 
         };
         format!("{name} has no control named {wanted:?} ({list})")
     })
+}
+
+/// The controls `--cm-zero`, `--roll-zero` and `--yaw-zero` name, by
+/// index, with their moment constraints (T1631; `volar modes` too, T1663),
+/// or the message for an unknown or twice-named control. `controls` are
+/// the ones `--control` sets; each moment comes with its control's name
+/// and the option's, for the messages.
+///
+/// # Errors
+/// The message, starting with the option's name.
+pub fn resolve_zero_moments(
+    zero_moments: &[(Constraint, String, &'static str)],
+    controls: &[(usize, f64)],
+    control_names: &[&str],
+    name: &str,
+) -> Result<Vec<(usize, Constraint)>, String> {
+    let mut moment_zero = Vec::new();
+    for (c, wanted, flag) in zero_moments {
+        match control_names.iter().position(|n| n == wanted) {
+            Some(i) if controls.iter().any(|&(k, _)| k == i) => {
+                return Err(format!(
+                    "{flag} {wanted}: --control already sets {wanted:?}"
+                ));
+            }
+            Some(i) if moment_zero.iter().any(|&(k, _)| k == i) => {
+                return Err(format!("{flag} {wanted}: {wanted:?} is already trimmed"));
+            }
+            Some(i) => moment_zero.push((i, *c)),
+            None => {
+                let list = if control_names.is_empty() {
+                    "it has none".to_string()
+                } else {
+                    format!("its controls: {}", control_names.join(", "))
+                };
+                return Err(format!(
+                    "{flag} {wanted}: {name} has no control named {wanted:?} ({list})"
+                ));
+            }
+        }
+    }
+    Ok(moment_zero)
 }

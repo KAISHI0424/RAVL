@@ -5,7 +5,8 @@ December 21, GitHub cancels many of them before they start, with the message
 "The job was not acquired by Runner of type hosted even after multiple
 attempts". Such a job says nothing about the code, but its pull request is
 not green, and VOLAR merges only green ones. This page counts the drops and
-lists what could be done. It changes no rule: Kaishi picks.
+lists what could be done. Kaishi picked the first option on December 23: retry
+dropped jobs until they run (see `CLAUDE.md`).
 
 ## The counts
 

@@ -4,7 +4,7 @@
 .SH NAME
 volar\-shear \- Run one run case of a configuration and print AVL\*(Aqs shear force and bending moment along the span of each surface (the VM listing)
 .SH SYNOPSIS
-\fBvolar shear\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar shear\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\fR] [\fB\-\-alpha\fR] [\fB\-\-beta\fR] [\fB\-\-mach\fR] [\fB\-\-control\fR] [\fB\-\-design\fR] [\fB\-\-mrf\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-torsion\fR] [\fB\-\-at\fR] [\fB\-\-json\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Run one run case of a configuration and print AVL\*(Aqs shear force and bending moment along the span of each surface (the VM listing)
 .SH OPTIONS
@@ -47,6 +47,12 @@ Add Lock\*(Aqs wave drag, 20 (M \- M_cr)^4 above each strip\*(Aqs Korn critical 
 .TP
 \fB\-\-kappa\fR \fI<KAPPA>\fR
 With \-\-karman\-tsien: the technology factor of the critical Mach checks (the warnings and the JSON\*(Aqs strip lists) without \-\-wave\-drag (default 0.87, a conventional section; VOLAR\*(Aqs own)
+.TP
+\fB\-\-torsion\fR
+Add each station\*(Aqs torsional moment about the strips\*(Aq elastic axis to the text or the JSON (VOLAR\*(Aqs own): of what the surface carries outboard, positive nose up on a wing
+.TP
+\fB\-\-at\fR \fI<X/C>\fR
+With \-\-torsion: the elastic axis\*(Aqs fraction of the chord behind the leading edge [default: 0.25]
 .TP
 \fB\-\-json\fR
 Print each case\*(Aqs shear and bending\-moment curves as one JSON object instead (see docs/cli\-json.md)

@@ -602,6 +602,23 @@ fn solve_outputs() {
             assert!(check_against(&bad, &s).is_some(), "{key} {wrong}");
         }
     }
+    // T1338: --critical-mach adds each strip's critical Mach number, the
+    // two lists and the kappa.
+    let v = volar(&dir, &["solve", "--json", "--critical-mach", "vanilla.avl"]);
+    if let Some(e) = check_against(&v, &s) {
+        panic!("vanilla --critical-mach: {e}");
+    }
+    for (ptr, wrong) in [
+        ("/kappa", json!("0.87")),
+        ("/cases/0/critical_mach_strips", json!([0])),
+        ("/cases/0/surfaces/0/strips/0/mcr", json!("high")),
+        ("/cases/0/surfaces/0/strips/0/t_c", json!(null)),
+        ("/cases/0/surfaces/0/strips/0/sweep", json!([0.0])),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{ptr} {wrong}");
+    }
     for (ptr, wrong) in [
         ("/cases/0/case", json!(0)),
         ("/cases/0/state/alpha", json!("nan")),
@@ -750,6 +767,8 @@ fn shear_outputs() {
         &["shear", "--json", "--case", "all", "vanilla.avl"][..],
         &["shear", "--json", "bd.avl"],
         &["shear", "--json", "testdes.avl"],
+        // T2668: with the torsion.
+        &["shear", "--json", "--torsion", "bd.avl"],
     ] {
         let v = volar(&dir, args);
         if let Some(e) = check_against(&v, &s) {
@@ -758,7 +777,7 @@ fn shear_outputs() {
         assert_mutations_fail(&v, &s, args[args.len() - 1]);
         cases += v["cases"].as_array().unwrap().len();
     }
-    assert_eq!(cases, 7);
+    assert_eq!(cases, 8);
     let v = volar(&dir, &["shear", "--json", "test.avl"]);
     for (ptr, wrong) in [
         ("/cases/0/case", json!(0)),
@@ -932,6 +951,35 @@ fn modes_outputs() {
     assert!(check_against(&no_system, &s).is_some());
 }
 
+/// T2678: `volar grid --json --critical-mach` against `grid.schema.json`,
+/// a failed state (Mach 1.2) included, and wrong values of its keys.
+#[test]
+fn grid_critical_mach_output() {
+    let s = schema("grid.schema.json");
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(runs_dir())
+        .args(["grid", "b737.avl", "--vary", "mach=0.7:1.2:2", "-q"])
+        .args(["--critical-mach", "--json"])
+        .output()
+        .unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["rows"][1]["past_mcr"], Value::Null);
+    for (ptr, wrong) in [
+        ("/kappa", json!("0.87")),
+        ("/rows/0/past_mcr", json!(-1)),
+        ("/rows/0/past_mcr", json!(1.5)),
+        ("/rows/1/past_mcr", json!("none")),
+        ("/rows/0/critical_mach_strips", json!([0])),
+        ("/rows/0/near_critical_strips", json!(null)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{ptr} {wrong}");
+    }
+}
+
 /// T952: `volar grid --json` against `grid.schema.json`, its numbers equal
 /// to the CSV's bit for bit, and mutations that must fail.
 #[test]
@@ -1030,6 +1078,14 @@ fn grid_outputs() {
                 }
                 (None, Some(j)) => assert!(j.is_null() && r.result.is_err()),
                 (m, j) => assert!(m.is_none() && j.is_none()),
+            }
+            // T2678: with the option each row's count, null when it failed.
+            assert_eq!(
+                o.get("past_mcr").is_some(),
+                args.contains(&"--critical-mach")
+            );
+            if let Some(n) = o.get("past_mcr") {
+                assert_eq!(n.as_u64(), r.past_mcr.map(|n| n as u64));
             }
             assert_eq!(
                 o.get("printed_moments").is_some(),

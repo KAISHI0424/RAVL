@@ -580,7 +580,7 @@ pub enum Command {
     /// Trim every run case of a configuration as AVL's session does before
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
     /// AVL's eigenvalue file (eig.txt) holds them
-    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus"])))]
+    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus", "system"])))]
     #[command(group(clap::ArgGroup::new("listed").multiple(true).args(["json", "table"])))]
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
@@ -615,6 +615,13 @@ pub enum Command {
         /// --rate-terms a fourth column, system, names whose roots they are
         #[arg(long, value_name = "FILE")]
         locus: Option<PathBuf>,
+        /// Also write each case's state-space matrices A and B into this
+        /// file, as the MODE menu's S command prints them (its SC command
+        /// with --approximate), after a "Run case N..." line when there are
+        /// several cases; with --json each case holds them at full
+        /// precision too (matrices)
+        #[arg(long, value_name = "FILE")]
+        system: Option<PathBuf>,
         /// Print each case's modes as a table instead: name, eigenvalue,
         /// natural frequency, damping ratio, period and time to half or
         /// double amplitude (a VOLAR addition); with --polars a footer names
@@ -710,7 +717,7 @@ pub enum Command {
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a VOLAR addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
@@ -740,8 +747,8 @@ pub enum Command {
         /// standard output; an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output, --eig or --locus file (AVL's W
-        /// command asks before it overwrites one)
+        /// Replace an existing --output, --eig, --locus or --system file
+        /// (AVL's W and S commands ask before they overwrite one)
         #[arg(long, requires = "written")]
         force: bool,
     },

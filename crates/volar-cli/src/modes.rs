@@ -143,7 +143,9 @@ pub(crate) use volar_cli::modes_json::wanted_cases;
 ///
 /// With `eig` (task T913) the eigenvalue file is also written there, as
 /// the MODE menu's `W` command writes it; with `locus` (T1291) the roots
-/// its root-locus plot draws, as CSV (`locus_csv`).
+/// its root-locus plot draws, as CSV (`locus_csv`); with `system` (T2767)
+/// the matrices its `S` command prints (`system_block`), which the JSON
+/// then holds at full precision too (`matrices`).
 ///
 /// With `quiet` (task T916) the `.avl` and `.run` files' warnings are left
 /// out.
@@ -213,7 +215,7 @@ pub fn run(
         bool,
         (Option<Levels>, bool),
     ),
-    [eig, locus]: [Written<'_>; 2],
+    [eig, locus, system]: [Written<'_>; 3],
     quiet: bool,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
@@ -227,15 +229,17 @@ pub fn run(
     };
     // T1523: an existing --output file is refused before any work; T1524:
     // so is an existing --eig file (AVL's W command asks first).
-    // T1291: and an existing --locus file.
+    // T1291: and an existing --locus file; T2767: and a --system file.
     if let Some(msg) = crate::solve::refuse_existing(output)
         .or_else(|| crate::solve::refuse_existing(eig))
         .or_else(|| crate::solve::refuse_existing(locus))
+        .or_else(|| crate::solve::refuse_existing(system))
     {
         return fail(msg);
     }
     let eig = eig.map(|(p, _)| p);
     let locus = locus.map(|(p, _)| p);
+    let system = system.map(|(p, _)| p);
     // T1639: `--run FILE` reads the run cases from that file.
     let mut loaded = match load_with_run(path, run_path, quiet, "modes") {
         Ok(l) => l,
@@ -311,6 +315,8 @@ pub fn run(
     let mut critical: Vec<Option<(Vec<usize>, Vec<usize>)>> = Vec::new();
     // With --wave-drag (T1418), each case's wave drag share of CD.
     let mut cdws: Vec<Option<f64>> = Vec::new();
+    // T2767: with --system, each case's matrices.
+    let mut systems: Vec<volar_dyn::sysmat::StateSpace> = Vec::new();
     let kappa_used = wave_drag.unwrap_or(kappa.unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL));
     // Each case's mode table (T116), for `--table`.
     let mut tables: Vec<String> = Vec::new();
@@ -441,6 +447,7 @@ pub fn run(
                 // T1485: with the trimmed case's Reynolds number range.
                 clamps.push(cs.clamped.clone().map(|c| (c, cs.re_range.clone())));
                 cdws.push(cs.cdw);
+                systems.push(cs.system);
                 critical.push(past_near);
                 states.push(serde_json::json!({
                     "alpha": number(cs.alpha),
@@ -467,6 +474,16 @@ pub fn run(
     {
         return fail(format!("can't write {}: {e}", locus.display()));
     }
+    let controls = loaded.file.control_name_bytes();
+    if let Some(system) = system {
+        let blocks = runs.iter().zip(&systems);
+        let text: Vec<u8> = blocks
+            .flat_map(|((k, _), s)| system_block((runs.len() > 1).then_some(*k), s, &controls))
+            .collect();
+        if let Err(e) = std::fs::write(system, text) {
+            return fail(format!("can't write {}: {e}", system.display()));
+        }
+    }
     let out = if json {
         let cases: Vec<serde_json::Value> = runs
             .iter()
@@ -475,8 +492,9 @@ pub fn run(
             .zip(clamps)
             .zip(critical)
             .zip(cdws)
+            .zip(&systems)
             .map(
-                |((((((k, values), state), modes), clamped), critical), cdw)| {
+                |(((((((k, values), state), modes), clamped), critical), cdw), matrices)| {
                     let eig: Vec<serde_json::Value> = values
                         .iter()
                         .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
@@ -496,6 +514,10 @@ pub fn run(
                     // T1418: with --wave-drag, its share of CD.
                     if let Some(cdw) = cdw {
                         c["cdw"] = number(cdw);
+                    }
+                    // T2767: with --system, its matrices.
+                    if system.is_some() {
+                        c["matrices"] = matrices_json(matrices, &loaded.file.control_names());
                     }
                     c
                 },
@@ -623,6 +645,44 @@ fn locus_csv(runs: &[(usize, Vec<Eigenvalue>)], (approximate, rate_terms): (bool
         }
     }
     s
+}
+
+/// One case's block of the `--system` file (T2767): what the MODE menu's
+/// `S` command writes to its file (`volar_dyn::listing::sys_text`), and
+/// with several cases (`case`, from 1) its ` Run case  N...` line first.
+// The case line is AVL 3.52 amode.f MODE's (command S).
+fn system_block(
+    case: Option<usize>,
+    system: &volar_dyn::sysmat::StateSpace,
+    controls: &[&[u8]],
+) -> Vec<u8> {
+    let head = case.map_or(String::new(), |k| format!(" Run case{k:3}...\n"));
+    (head + &volar_dyn::listing::sys_text(&system.a, &system.b, controls)).into_bytes()
+}
+
+/// `--system --json`'s `matrices` of a case (T2767): the state and control
+/// names, and A and B row by row at full precision, in the axes of the
+/// modes' `vector` (the text's u, w, p, r, x and z change sign).
+fn matrices_json(system: &volar_dyn::sysmat::StateSpace, controls: &[&str]) -> serde_json::Value {
+    let states = volar_cli::modes_json::STATE_NAMES;
+    let row = |i: usize| -> Vec<serde_json::Value> {
+        states
+            .iter()
+            .map(|&(_, j)| number(system.a[i][j]))
+            .collect()
+    };
+    let inputs = |i: usize| -> Vec<serde_json::Value> {
+        system.b[i][..controls.len()]
+            .iter()
+            .map(|v| number(*v))
+            .collect()
+    };
+    serde_json::json!({
+        "states": states.map(|(n, _)| n),
+        "controls": controls,
+        "a": states.iter().map(|&(_, i)| row(i)).collect::<Vec<_>>(),
+        "b": states.iter().map(|&(_, i)| inputs(i)).collect::<Vec<_>>(),
+    })
 }
 
 /// T2746: the number a roll, spiral or phugoid mode's MIL-F-8785C level is

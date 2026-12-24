@@ -588,8 +588,14 @@ trimmed point, the same list as `volar trim --polars --json` gives for that case
 (T2660), whose tables its ends read, as `volar solve --json` gives them. With
 `--karman-tsien` too (T1385) each case holds `critical_mach_strips` and
 `near_critical_strips`, as `volar solve --json` gives them, and with
-`--wave-drag` (T1418) `cdw`, as `volar trim --json` gives it. In JSON
-mode nothing goes to stderr for a skipped case. Other errors print the
+`--wave-drag` (T1418) `cdw`, as `volar trim --json` gives it. With
+`--system FILE` (T2767) each case holds `matrices`, the system it writes to
+the file, `x' = A x + B d`, at full precision: `states` (the twelve names
+above, the order of the rows and of A's columns), `controls` (the order of
+B's columns, deflections in degrees), `a` and `b` (row by row). Their axes
+are those of `vector`, so `a` times a mode's vector is its eigenvalue times
+the vector; the file prints u, w, p, r, x and z with the other sign, as AVL
+does. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)

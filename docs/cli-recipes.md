@@ -142,7 +142,12 @@ mrf/ft-1.txt and trimmed/ft-1.txt agree to 1e-6: 28 lines, 33 numbers
 $ volar hinge b737.avl
 $ volar shear vanilla.avl --case 3 --json
 $ volar modes supra.avl --case 1 --eig supra-eig.txt
+$ volar modes supra.avl --case 1 --system supra-1.sys
 ```
+
+`--system` writes the case's state-space matrices A and B as the MODE menu's
+`S` command does (its `SC` with `--approximate`); with `--json` the output
+holds them at full precision too, for a control design script.
 
 ## Check that every run case solves
 

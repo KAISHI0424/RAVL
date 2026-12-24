@@ -272,6 +272,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
 | `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file; with swept --polars its blank second line names them, which AVL still reads |
 | `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a VOLAR addition, for plotting elsewhere); with --approximate or --rate-terms a fourth column, system, names whose roots they are |
+| `--system` | `<FILE>` |  | Also write each case's state-space matrices A and B into this file, as the MODE menu's S command prints them (its SC command with --approximate), after a "Run case N..." line when there are several cases; with --json each case holds them at full precision too (matrices) |
 | `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a VOLAR addition); with --polars a footer names the side file and the strips clamped at the trimmed state, and with --karman-tsien also counts those past Korn's critical Mach |
 | `--conditions` |  |  | With --table or --json: each mode's eigenvalue condition number (how far the eigenvalue can move per unit change of the system matrix; a VOLAR addition), as a table column or a JSON field |
 | `--levels` | `<CAT,CLASS>` |  | With --table or --json: each named mode's MIL-F-8785C level for a flight-phase category and aircraft class (CAT,CLASS such as A,IIL: CAT A, B or C; CLASS I, IIL, IIC, III or IV), and the short period's control anticipation parameter, n/alpha and pair level (a VOLAR addition) |
@@ -295,7 +296,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output, --eig or --locus file (AVL's W command asks before it overwrites one) |
+| `--force` |  |  | Replace an existing --output, --eig, --locus or --system file (AVL's W and S commands ask before they overwrite one) |
 
 ## `volar trim`
 

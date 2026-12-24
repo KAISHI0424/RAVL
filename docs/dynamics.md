@@ -153,6 +153,12 @@ section polars both give `volar modes --polars`' objects
 `crates/volar-cli/tests/modes_json_lib.rs` compares the library with the
 program bit for bit.
 
+`volar modes --system FILE` (T2767) writes each case's `A` and `B` as MODE's `S`
+prints them (`volar_dyn::listing::sys_text`; `SC` with `--approximate`), and
+`--json` then holds them at full precision (`matrices`). The test
+`crates/volar-cli/tests/modes_system.rs` compares nine run cases' files with
+AVL's own.
+
 ## Example
 
 A pitch oscillator (states `w` and `q` only, every other state at rest): its two modes, their names and time scales, and the response to a one-second elevator doublet.

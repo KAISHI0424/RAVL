@@ -626,6 +626,7 @@ fn run(cli: Cli) -> ExitCode {
             json,
             eig,
             locus,
+            system,
             quiet,
             table,
             conditions,
@@ -671,6 +672,7 @@ fn run(cli: Cli) -> ExitCode {
                 [
                     eig.as_deref().map(|p| (p, force)),
                     locus.as_deref().map(|p| (p, force)),
+                    system.as_deref().map(|p| (p, force)),
                 ],
                 quiet,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),

@@ -71,8 +71,8 @@ What the table shows:
   and columns (bit for bit, also in `with_moved`): after b737's fin moves
   a fresh setup takes 289 ms, `with_moved` 197 ms (bit for bit) and
   `with_moved_fast` 130 ms (to 1e-10).
-- **Geometry sweeps** (T1606, T1609): a sweep of model paths at one
-  Mach number and reference point chains its setups
+- **Geometry sweeps** (T1606, T1609, T1610): a sweep of model paths chains the
+  setups of each Mach number and reference point
   (`Prepared::into_moved`, `into_moved_fast`, no copies of the
   matrices), and `BorderedSolve` solves all right-hand sides as one
   block: a 20-point fast sweep of b737's fin position takes 2.3 s

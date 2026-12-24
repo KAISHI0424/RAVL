@@ -1,8 +1,9 @@
 //! T1606: a geometry sweep whose rows share one Mach number and reference
 //! point assembles the AIC matrix in full once (the first group's setup;
 //! later groups update it, `Prepared::into_moved` and `into_moved_fast`),
-//! exact and fast; with the Mach number swept too, the groups are solved
-//! apart and each setup assembles in full. One test in its own binary, as
+//! exact and fast; with the Mach number swept too, once for each Mach number
+//! (T1610); when each geometry has a Mach number of its own, the groups are
+//! solved apart and each setup assembles in full. One test in its own binary, as
 //! the count is per process.
 
 use volar_aero::exec::{AxisOptions, case_values};
@@ -36,17 +37,9 @@ fn a_chained_sweep_assembles_once() {
     let fins: Vec<String> = (0..4)
         .map(|k| format!("{}", x0 + 0.3 * f64::from(k)))
         .collect();
-    let count = |mach: &str, fast: bool| {
-        let s = parse_sweep(&format!(
-            "[sweep]\nmodel = \"b737.avl\"\n[[parameter]]\npath = \"Fin.translate_x\"\n\
-             values = [{}]\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2, 4, 6, 8]\n\
-             [[parameter]]\npath = \"Mach\"\nvalues = [{mach}]\n",
-            fins.join(", ")
-        ))
-        .unwrap();
-        let before = full_assemblies();
-        let csv = sweep_file_csv_models_with(
-            &s,
+    let run = |s: &volar_io::sweep::SweepFile, fast: bool| {
+        sweep_file_csv_models_with(
+            s,
             &case.avl,
             &mesh,
             &runs_dir(),
@@ -57,14 +50,37 @@ fn a_chained_sweep_assembles_once() {
             fast,
             &mut |_, _| {},
         )
+        .unwrap()
+    };
+    let count = |mach: &str, fast: bool| {
+        let s = parse_sweep(&format!(
+            "[sweep]\nmodel = \"b737.avl\"\nsampling = \"factorial\"\n[[parameter]]\npath = \"Fin.translate_x\"\n\
+             values = [{}]\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 2, 4, 6, 8]\n\
+             [[parameter]]\npath = \"Mach\"\nvalues = [{mach}]\n",
+            fins.join(", ")
+        ))
         .unwrap();
+        let before = full_assemblies();
+        let csv = run(&s, fast);
         assert!(csv.lines().skip(1).all(|r| r.ends_with(',')), "{csv}");
         full_assemblies() - before
     };
     assert_eq!(count("0.3", false), 1);
     assert_eq!(count("0.3", true), 1);
-    // Two Mach numbers: every group (4 fin positions) solved on its own,
-    // one setup per Mach number.
-    let apart = count("0.2, 0.3", false);
-    assert_eq!(apart, 8);
+    // Two Mach numbers: a chain of the 4 fin positions for each.
+    assert_eq!(count("0.2, 0.3", false), 2);
+    assert_eq!(count("0.2, 0.3", true), 2);
+    // A Mach number for each fin position: nothing to chain.
+    let zip = parse_sweep(&format!(
+        "[sweep]\nmodel = \"b737.avl\"\nsampling = \"zip\"\n[[parameter]]\npath = \"Fin.translate_x\"\n\
+         values = [{}]\n[[parameter]]\npath = \"Mach\"\nvalues = [0.1, 0.2, 0.3, 0.4]\n",
+        fins.join(", ")
+    ))
+    .unwrap();
+    for fast in [false, true] {
+        let before = full_assemblies();
+        let csv = run(&zip, fast);
+        assert_eq!(csv.lines().count(), 5);
+        assert_eq!(full_assemblies() - before, 4, "fast {fast}");
+    }
 }

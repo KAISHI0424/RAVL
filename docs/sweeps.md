@@ -121,13 +121,13 @@ folder; the `.avl` file's companions when not named), takes run case
 paths (`WING.section2.chord`, `Sref`, ...; docs/sweep.md) the geometry
 swept too, one mesh per geometry group, the groups in parallel, each row
 equal to the edited file's own sweep bit for bit (`sweep_geometry.rs`).
-When every row shares one Mach number and reference point (and no
-sensitivities are asked for) the groups' setups form a chain instead
-(T1606, T1609), each moved from the previous one: `Prepared::into_moved`
+The groups' setups at each Mach number and reference point form a chain
+instead (T1606, T1609, T1610; not when sensitivities are asked for, nor when
+the chains would save less than half the setups), each moved from the previous one: `Prepared::into_moved`
 updates the AIC's moved rows and columns (rows byte for byte the
-edited file's own sweep, one full assembly for the whole sweep:
+edited file's own sweep, one full assembly for each Mach number and reference point:
 `volar_aero::full_assemblies`, `sweep_chain_count.rs`); with `fast`,
-`Prepared::into_moved_fast` solves through the first setup's bordered
+`Prepared::into_moved_fast` solves through its chain's first setup's bordered
 factors (rows to 1e-10 of each column's peak, `sweep_chain.rs`), and a
 design-change set of at least `CHAIN_BATCH_MIN` states takes the fast
 path, a smaller one exact solves. A move of more than half the lattice

@@ -1498,9 +1498,10 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
     };
     let checked = volar_aero::sweep::checked_sweep_file(&path)
         .map_err(|e| e.to_string())
-        .and_then(|(s, model, _, run)| match s.derived_error() {
-            Some(e) => Err(format!("line {}: {}", e.line, e.message)),
-            None => Ok((s, model, run)),
+        .and_then(|(s, model, _, run)| {
+            // T2780: whatever else the run refuses before its first point.
+            volar_aero::sweep::sweep_file_refusal(&path).map_err(|e| e.to_string())?;
+            Ok((s, model, run))
         });
     match checked {
         Ok((s, model, run)) => {

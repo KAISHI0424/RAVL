@@ -336,6 +336,8 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// `hq_category` and `hq_class` and `no_wake_lag` (T2766) when its rate
 /// terms find no wake lag, and stderr nothing. Without `json` each dropped trim is a
 /// `volar check: note: ...` line on stderr after the warnings.
+/// T2780: also refused is what the run refuses once the model is loaded
+/// ([`volar_aero::sweep::sweep_file_refusal`]); nothing is solved.
 pub fn check(path: &Path, json: bool) -> ExitCode {
     let name = path.display().to_string();
     let refuse = |message: String| {
@@ -365,8 +367,9 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         Ok(c) => c,
         Err(e) => return refuse(e.to_string()),
     };
-    if let Some(e) = sweep.derived_error() {
-        return refuse(format!("line {}: {}", e.line, e.message));
+    // T2780: whatever else the run refuses before its first point.
+    if let Err(e) = volar_aero::sweep::sweep_file_refusal(path) {
+        return refuse(e.to_string());
     }
     let points = sweep.points();
     // T2364: the base case's trims the sweep drops (T2354).

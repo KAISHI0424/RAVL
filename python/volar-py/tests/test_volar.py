@@ -1914,6 +1914,9 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
             "sub.avl", "gone.avl"
         ),
         "derived.toml": base + '\n[[derived]]\npath = "Cref"\nexpr = "1 / 0"\n',
+        # T2780: what the run refuses once the model is loaded.
+        "path.toml": base + '\n[[parameter]]\npath = "Sreff"\nvalues = [1]\n',
+        "case.toml": base.replace("case = 1", "case = 99"),
     }
     seen = set()
     for name, text in cases.items():
@@ -1929,6 +1932,10 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
     assert seen == {"ok", "error"}
     assert volar.check_sweep("hq.toml")["levels"] == {"category": "A", "class": "IIL"}
     assert "levels" not in volar.check_sweep("ok.toml") and "levels" not in volar.check_sweep("hqgone.toml")
+    refused = volar.check_sweep("path.toml")["error"]
+    assert refused["message"] == "`Sreff` is not a run-case variable, control or design variable"
+    assert (path.parent / "path.toml").read_text().splitlines()[refused["line"] - 1] == "[[parameter]]"
+    assert "99" in volar.check_sweep("case.toml")["error"]["message"]
     mach = volar.check_sweep(path.parent / "mach.toml")
     assert [w["point"] for w in mach["mach_warnings"]] == [2]
     # T2364: base case 2 trims alpha: listed as the CLI lists it.

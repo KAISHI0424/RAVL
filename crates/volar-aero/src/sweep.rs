@@ -3567,6 +3567,29 @@ pub fn base_sensitivities_csv(
     out
 }
 
+/// What [`run_sweep_file`] refuses the sweep file at `path` with before its
+/// first point is solved (T2780), found by running it with no point: the
+/// model and its files load and the model's lattice is built, every
+/// parameter and `[[derived]]` path names something in the model, the
+/// columns are known and the base run case fits them. An error of a single
+/// point (its row's `error` cell) is not one of these.
+///
+/// # Errors
+/// The error `run_sweep_file` returns.
+pub fn sweep_file_refusal(path: &std::path::Path) -> Result<(), RunSweepError> {
+    // The run's own order: a derived value is wrong at a point, and there
+    // is none below.
+    let (sweep, ..) = checked_sweep_file(path)?;
+    if let Some(e) = sweep.derived_error() {
+        return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
+            line: e.line,
+            message: e.message,
+        })));
+    }
+    let axes = AxisOptions::default();
+    run_parsed(path, axes, Some(false), Some(&[]), &mut |_, _| {}).map(|_| ())
+}
+
 /// [`run_sweep_file`] keeping the parsed sweep file.
 fn run_parsed(
     path: &std::path::Path,

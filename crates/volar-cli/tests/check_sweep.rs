@@ -148,3 +148,78 @@ fn a_sweep_file_takes_only_json() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T2780: whatever `volar sweep` refuses before its first point, the check
+/// refuses with the same words (in text and as JSON), also what the dry run,
+/// which doesn't load the model, lets through.
+#[test]
+fn refusals_are_the_sweeps() {
+    let dir = folder("sweeps");
+    let path = |p: &str| BASE.replace("\"alpha\"", &format!("\"{p}\""));
+    let columns = |c: &str| BASE.replace("[\"CL\"]", c);
+    let derived = "\n[[derived]]\npath = \"Nope.chord\"\nexpr = \"alpha + 1\"\n";
+    let cases = [
+        ("Sreff", path("Sreff"), "`Sreff` is not a run-case variable"),
+        (
+            "Nope",
+            path("Nope.chord"),
+            "`Nope.chord` names no header value",
+        ),
+        ("Zsym", path("Zsym"), "`Zsym`: the file has no ground plane"),
+        (
+            "derived",
+            format!("{BASE}{derived}"),
+            "`Nope.chord` names no header",
+        ),
+        ("column", columns("[\"CLx\"]"), "CLx"),
+        ("mode", columns("[\"spiral.re\"]"), "mass"),
+        ("case", BASE.replace("case = 1", "case = 99"), "99"),
+        ("model", BASE.replace("sub.avl", "broken.avl"), "broken.avl"),
+    ];
+    std::fs::write(
+        dir.join("broken.avl"),
+        "T\n0.0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n",
+    )
+    .unwrap();
+    for (tag, text, part) in cases {
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+        let (code, out, err) = volar(&dir, &["sweep", "s.toml"]);
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{tag}: {err}");
+        let want = err.strip_prefix("volar sweep: ").unwrap().to_string();
+        assert!(want.contains(part), "{tag}: {want}");
+        assert_eq!(
+            volar(&dir, &["check", "s.toml"]),
+            (Some(1), String::new(), format!("volar check: {want}")),
+            "{tag}"
+        );
+        let (code, out, err) = volar(&dir, &["check", "--json", "s.toml"]);
+        assert_eq!((code, err.as_str()), (Some(1), ""), "{tag}");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["status"], "error", "{tag}");
+        let error = &v["error"];
+        let message = error["message"].as_str().unwrap();
+        let line = error["line"].as_u64();
+        let whole = line.map_or(message.to_string(), |n| format!("line {n}: {message}"));
+        assert_eq!(whole, want.trim_end_matches('\n'), "{tag}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2780: a point that fails alone is a row of the sweep, not a refusal.
+#[test]
+fn a_failing_point_passes_the_check() {
+    let dir = folder("row");
+    let text = BASE
+        .replace("\"alpha\"", "\"Sref\"")
+        .replace("[-2, 0, 4]", "[1, 0]");
+    std::fs::write(dir.join("s.toml"), text).unwrap();
+    let (_, out, _) = volar(&dir, &["sweep", "s.toml"]);
+    assert_eq!(out.lines().count(), 3, "{out}");
+    let (code, out, err) = volar(&dir, &["check", "s.toml"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (Some(0), "s.toml: sweep file OK, 2 points\n"),
+        "{err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -62,6 +62,15 @@ export function nearest(points, x, y, reach = 40) {
   return index;
 }
 
+/** T2887: `notes` ({x, y, text}, their places as fractions of a plot of `size` pixels) as the plot's last markup. */
+export const notesSvg = (notes, size) =>
+  notes
+    .map(
+      ({ x, y, text }) =>
+        `<text class="note" x="${at(x * size.width)}" y="${at(y * size.height)}">${escape(text)}</text>`,
+    )
+    .join("");
+
 /** The colours of a saved picture without a theme's (a light page's). */
 const FILE_COLOURS = {
   background: "#ffffff",
@@ -81,9 +90,9 @@ const FILE_COLOURS = {
  * `texts` ({text, x, line, colour} by columns and lines) above the plot
  * `svg`, `size` its pixels. `styles` gives the plot's own rules from the
  * colours, which are `colours` where those are plain CSS colours, else
- * FILE_COLOURS.
+ * FILE_COLOURS. T2887: `notes` are drawn over the plot (see notesSvg).
  */
-export function pictureFile({ svg, size, heading, texts, styles, colours = {} }) {
+export function pictureFile({ svg, size, heading, texts, styles, colours = {}, notes = [] }) {
   const colour = Object.fromEntries(
     Object.entries(FILE_COLOURS).map(([k, or]) => {
       const c = colours[k];
@@ -95,6 +104,7 @@ export function pictureFile({ svg, size, heading, texts, styles, colours = {} })
     `svg { font: 11px sans-serif; fill: ${colour.text}; color: ${colour.text}; }`,
     `.grid { stroke: ${colour.text}; stroke-opacity: 0.14; fill: none; }`,
     `.axis { stroke: ${colour.text}; stroke-opacity: 0.6; fill: none; }`,
+    ...(notes.length === 0 ? [] : [".note { font-size: 12px; }"]),
     ...styles(colour),
   ].join("\n");
   const width = Math.max(size.width, 24 + 9 * heading.length, ...texts.map((t) => t.x + 8 * t.text.length));
@@ -108,7 +118,7 @@ export function pictureFile({ svg, size, heading, texts, styles, colours = {} })
       (t) =>
         `<text x="${t.x}" y="${44 + 16 * t.line}"${t.colour === undefined ? "" : ` style="fill: ${colour[t.colour]}"`}>${escape(t.text)}</text>`,
     ),
-    svg.replace("<svg ", `<svg y="${top}" `),
+    svg.replace("<svg ", `<svg y="${top}" `).replace(/<\/svg>$/, () => `${notesSvg(notes, size)}</svg>`),
     "</svg>",
     "",
   ].join("\n");

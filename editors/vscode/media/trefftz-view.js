@@ -194,5 +194,6 @@ export function trefftzFile(data, view, shown, size, options, heading, numbers, 
       ...["orange", "red", "green", "blue"].map((c) => `.${c} { stroke: ${colour[c]}; }`),
     ],
     colours,
+    notes: options.notes,
   });
 }

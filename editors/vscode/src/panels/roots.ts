@@ -55,6 +55,8 @@ export interface RootsDrawn {
   readonly note: string;
   readonly limits: Readonly<Record<string, string>>;
   readonly errors: readonly string[];
+  /** T2887: the notes drawn on the plot. */
+  readonly notes: number;
 }
 
 export class RootsPanel extends PlotPanel {
@@ -167,6 +169,7 @@ export class RootsPanel extends PlotPanel {
         note: String(m.note ?? ""),
         limits: (m.limits as Record<string, string> | undefined) ?? {},
         errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
+        notes: Number(m.notes),
       });
     } else if (m.type === "again" && this.shownUri !== undefined) {
       void this.show(vscode.Uri.parse(this.shownUri));

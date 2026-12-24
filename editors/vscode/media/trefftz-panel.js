@@ -4,6 +4,7 @@
 // that picks the strip.
 
 import { nearest } from "./plot-frame.js";
+import { Notes } from "./plot-notes.js";
 import { follow, markPoints, pngOf, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
 import { CURVES, headingNumbers, trefftzData, trefftzLimits, typedAxis } from "./trefftz.js";
 import { VIEWS, stripLines, trefftzFile, trefftzSvg } from "./trefftz-view.js";
@@ -49,7 +50,7 @@ button("options", "svg", "Save plot", "Save the plot with its numbers as an SVG 
     view,
     shown,
     size,
-    { numbers, limits },
+    { numbers, limits, notes: notes.list },
     // T2863: with the note that the file has changed.
     [message.heading, ...(message.changed === true ? [note.textContent] : [])].join(". "),
     headingNumbers(message.run),
@@ -57,6 +58,12 @@ button("options", "svg", "Save plot", "Save the plot with its numbers as an SVG 
   );
   vscode.postMessage({ type: "save", svg, png: await pngOf(svg), view });
 });
+/** T2887: the notes on each file's views. */
+const notes = new Notes(plot, button, saved.notes, () => {
+  keep();
+  vscode.postMessage({ type: "notes", notes: notes.list });
+});
+const keep = () => vscode.setState({ message, view, shown, numbers, limits, notes: notes.all });
 const boxes = { across: element("across"), load: element("load") };
 for (const [name, box] of Object.entries(boxes)) {
   box.addEventListener("change", () => {
@@ -123,7 +130,8 @@ function draw() {
     points = drawn.points;
     markPoints(plot, pointsOf(chosen), "chosen");
   }
-  vscode.setState({ message, view, shown, numbers, limits });
+  notes.show(data === null ? null : `${message.uri} ${view}`);
+  keep();
   vscode.postMessage({
     type: "drawn",
     uri: message?.uri,
@@ -142,6 +150,7 @@ function draw() {
     ),
     limits,
     errors,
+    notes: plot.querySelectorAll(".note").length,
   });
 }
 
@@ -222,6 +231,9 @@ window.addEventListener("message", ({ data: m }) => {
     tip.hidden = true;
     markPoints(plot, pointsOf(m.at));
     vscode.postMessage({ type: "marked", at: m.at, points: plot.querySelectorAll(".mark").length });
+  } else if (m.type === "note") {
+    // For tests: the mouse and the keys on the notes.
+    notes.act(m);
   } else if (m.type === "press") {
     // For tests: a button by its group and key ("views/z", "curves/ai").
     buttons.get(m.button)?.click();

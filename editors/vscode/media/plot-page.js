@@ -92,9 +92,16 @@ export function showTip(plot, at, lines, marks = []) {
   return lines;
 }
 
-/** Calls `show` with the point under the mouse as it moves over `plot` (-1 off every point) and `pick` on a click. */
+/**
+ * Calls `show` with the point under the mouse as it moves over `plot` (-1 off
+ * every point, and T2887 on a note or while one is put or dragged) and `pick`
+ * on a click.
+ */
 export function follow(plot, under, show, pick) {
   const at = (e) => {
+    if (e.target.closest(".note, .placing, .dragging") !== null) {
+      return -1;
+    }
     const box = plot.getBoundingClientRect();
     return under(e.clientX - box.left, e.clientY - box.top);
   };

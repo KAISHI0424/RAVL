@@ -36,14 +36,34 @@ const STYLE = `
   th { font-weight: normal; text-align: left; padding: 0 8px 0 0; color: var(--vscode-descriptionForeground); }
   td { text-align: right; padding: 0 28px 0 0; }
   #plot svg { display: block; }
+  #plot.placing { cursor: crosshair; }
+  svg .note { font-size: 12px; cursor: move; user-select: none; }
+  svg .note.picked { text-decoration: underline; }
+  .note-text { position: absolute; width: 14em; }
   svg text { fill: currentColor; font-size: 11px; font-family: var(--vscode-font-family); }
   svg .name { font-size: 12px; }
   .grid { stroke: currentColor; stroke-opacity: 0.14; fill: none; }
   .axis { stroke: currentColor; stroke-opacity: 0.6; fill: none; }
   .chosen { fill: none; stroke: var(--vscode-focusBorder); stroke-width: 2; }
+  .chosen, .mark { pointer-events: none; }
   .mark { fill: var(--vscode-foreground); stroke: var(--vscode-editor-background); stroke-width: 2; }
   #tip { position: fixed; pointer-events: none; padding: 4px 8px; font-size: 12px; white-space: nowrap; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); }
   #tip div:first-child { font-weight: 600; }`;
+
+/** T2887: a note typed on a plot, its place as fractions of the plot's width and height. */
+export interface PlotNote {
+  readonly x: number;
+  readonly y: number;
+  readonly text: string;
+}
+
+/** T2887, for tests: what the mouse and the keys do to the notes (media/plot-notes.js `act`). */
+export type NoteAct =
+  | { readonly action: "put"; readonly x: number; readonly y: number; readonly text: string }
+  | { readonly action: "move"; readonly note: number; readonly x: number; readonly y: number }
+  | { readonly action: "change"; readonly note: number; readonly text: string }
+  | { readonly action: "click"; readonly note: number }
+  | { readonly action: "key"; readonly key: string };
 
 type Message = { type?: string } & Record<string, unknown>;
 
@@ -57,6 +77,9 @@ export abstract class PlotPanel implements vscode.Disposable {
   private readonly saved = new vscode.EventEmitter<vscode.Uri>();
   /** Fires with the file Save plot wrote. */
   readonly onDidSave = this.saved.event;
+  private readonly noted = new vscode.EventEmitter<readonly PlotNote[]>();
+  /** T2887: fires with the plot's notes when they change. */
+  readonly onDidChangeNotes = this.noted.event;
   /** For tests: where the next Save plot writes, without asking. */
   private target: vscode.Uri | undefined;
 
@@ -87,8 +110,14 @@ export abstract class PlotPanel implements vscode.Disposable {
     this.press("options/svg");
   }
 
+  /** T2887, for tests: work on the plot's notes with the mouse and the keys. */
+  note(act: NoteAct): void {
+    this.post({ type: "note", ...act });
+  }
+
   dispose(): void {
     this.panel?.dispose();
+    this.noted.dispose();
     this.hovered.dispose();
     this.saved.dispose();
   }
@@ -146,6 +175,8 @@ export abstract class PlotPanel implements vscode.Disposable {
         queued.forEach((q) => this.post(q));
       } else if (m.type === "hovered") {
         this.hovered.fire(Array.isArray(m.lines) ? m.lines.map(String) : null);
+      } else if (m.type === "notes") {
+        this.noted.fire(m.notes as PlotNote[]);
       } else if (m.type === "save") {
         void this.write(plotOf(m), String(m.view ?? ""));
       } else {

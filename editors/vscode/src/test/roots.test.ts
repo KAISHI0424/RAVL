@@ -100,6 +100,13 @@ suite("Root locus panel", () => {
     assert.ok(results.revealMode(uri.toString(), 2, pick.mode));
     assert.strictEqual(results.revealMode(uri.toString(), 3, 0), false, "another case isn't shown");
 
+    // T2887: a note, which the click on a root leaves alone.
+    const noted = next(panel.onDidChangeNotes, "the note");
+    panel.note({ action: "put", x: 0.5, y: 0.25, text: "Dutch roll" });
+    const [note] = await noted;
+    assert.strictEqual(note.text, "Dutch roll");
+    assert.ok(Math.abs(note.x - 0.5) < 0.01 && Math.abs(note.y - 0.25) < 0.01, `${note.x}, ${note.y}`);
+
     const target = file("bd.roots.svg");
     const saved = next(panel.onDidSave, "the SVG file");
     panel.savePlot(target);
@@ -115,5 +122,6 @@ suite("Root locus panel", () => {
     assertPictureOf(Buffer.from(await vscode.workspace.fs.readFile(picture)), text);
     await vscode.workspace.fs.delete(picture);
     assert.strictEqual((text.match(/<circle class="root /g) ?? []).length, plot.roots);
+    assert.match(text, /<text class="note" [^>]*>Dutch roll<\/text><\/svg>\n<\/svg>\n$/);
   });
 });

@@ -54,6 +54,8 @@ export interface TrefftzDrawn {
   /** T2844: the limits typed for each axis ("auto" for its own) and why one was refused. */
   readonly limits: Readonly<Record<string, string>>;
   readonly errors: readonly string[];
+  /** T2887: the notes drawn on the plot. */
+  readonly notes: number;
 }
 
 /** The one case of `volar solve --json` in a run's answer, or null. */
@@ -254,6 +256,7 @@ export class TrefftzPanel extends PlotPanel {
         heading: Array.isArray(m.heading) ? (m.heading as string[][]) : [],
         limits: (m.limits as Record<string, string> | undefined) ?? {},
         errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
+        notes: Number(m.notes),
       });
     } else if (m.type === "pick" && this.shown !== undefined) {
       this.picked.fire({ ...this.shown, surface: Number(m.surface), strip: Number(m.strip) });

@@ -211,6 +211,23 @@ test("T2844: the saved SVG stands alone, with the heading and the theme's colour
   const height = Number(/height="(\d+)"/.exec(svg)?.[1]);
   assert.strictEqual(height, SIZE.height + 34 + 16 * 6);
   assert.match(svg, new RegExp(`<svg y="${height - SIZE.height}" `));
+  // T2887: notes over it, at their fractions of the plot's size; none otherwise.
+  assert.ok(!svg.includes("note"));
+  const noted = view.trefftzFile(
+    data,
+    "y",
+    ALL,
+    SIZE,
+    { numbers: true, notes: [{ x: 0.5, y: 0.25, text: "a < b $&" }] },
+    'a & b "c".avl, case 1',
+    numbers,
+    { orange: "#ff8800", red: "url(x);}", background: " #101010 " },
+  ) as string;
+  const mark = `<text class="note" x="${0.5 * SIZE.width}" y="${0.25 * SIZE.height}">a &lt; b $&amp;</text>`;
+  assert.strictEqual(
+    noted.replace(".note { font-size: 12px; }\n", ""),
+    svg.replace(/<\/svg>\n<\/svg>\n$/, () => `${mark}</svg>\n</svg>\n`),
+  );
   // Every tag closes.
   const open = (svg.match(/<(svg|g|text|style|clipPath)\b/g) ?? []).length;
   assert.strictEqual((svg.match(/<\/(svg|g|text|style|clipPath)>/g) ?? []).length, open);

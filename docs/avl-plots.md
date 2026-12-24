@@ -10,7 +10,8 @@ The curves, arrows, axes and numbers are AVL's: the tests compare them with
 AVL's own plot files (`tests/data/plots`, made by `tools/run_avl_plots.sh`).
 The layout is VS Code's: buttons and boxes in place of menus, the theme's
 colours, and a plot as large as its panel. One thing of AVL's plots has no
-VOLAR counterpart yet, and the tables say so: adding text to a plot by hand.
+VOLAR counterpart yet, and the tables say so: adding text to the 3D view by
+hand.
 
 ## The Trefftz plane plot: OPER, `T`
 
@@ -27,7 +28,7 @@ VOLAR counterpart yet, and the tables say so: adding text to a plot by hand.
 | `R eset plot limits` | `auto` in a limits box, or nothing |
 | `N umber surfaces toggle` | **Surface numbers** |
 | `C olor hardcopy toggle` | None needed: a saved plot has the colours on the screen |
-| `A nnotate plot` | Not in VOLAR: add text to the saved SVG file in a drawing program |
+| `A nnotate plot` | **Note**, then a click where it goes |
 | `H ardcopy current plot` | **Save plot**, as SVG or PNG |
 | `ZM zoom` | The limits boxes |
 | `U nzoom` | `auto` in the limits boxes |
@@ -41,7 +42,7 @@ The 3D view, **VOLAR: Show 3D Geometry**.
 |---|---|
 | `K eystroke mode` | None needed: the mouse and the keys always work (**?** lists them) |
 | `V iewpoint` | **Azimuth, elevation** in the **Show** menu; **Front**, **Top**, **Side** and **Iso** |
-| `A nnotate plot` | Not in VOLAR |
+| `A nnotate plot` | Not in VOLAR: add text to the saved picture in a drawing program |
 | `O ptions` | The table below |
 | `H ardcopy plot` | **Save PNG** |
 | `S elect surfaces` | The list at the end of the **Show** menu, or the eye button in the model tree |
@@ -122,7 +123,7 @@ And what `S` selects:
 | `B lowup window` | The two limits boxes |
 | `R eset to normal size` | `auto` in the limits boxes |
 | `eX amine selected eigenmode` | A click on a root, then **Animate** |
-| `A nnotate current plot` | Not in VOLAR: add text to the saved SVG file in a drawing program |
+| `A nnotate current plot` | **Note**, then a click where it goes |
 | `H ardcopy current plot` | **Save plot**, as SVG or PNG |
 | `T ime-integration parameters` | The table below |
 | `G enerate hardcopy movie toggle` | **Save frames** (AVL 3.52 has the setting, but writes no movie) |

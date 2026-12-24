@@ -8,6 +8,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { assertPictureOf } from "./png";
 import type { ResultsReport } from "../panels/results";
+import type { PlotNote } from "../panels/plot";
 import type { TrefftzDrawn, TrefftzPanel } from "../panels/trefftz";
 
 async function api(): Promise<VolarApi> {
@@ -71,6 +72,7 @@ suite("Trefftz plane panel", () => {
         chosen: 0,
         note: "",
         numbers: 0,
+        notes: 0,
         heading: [],
         limits: { y: "auto", z: "auto", load: "auto" },
         errors: [],
@@ -223,6 +225,39 @@ suite("Trefftz plane panel", () => {
     panel.setLimits("across", "");
     assert.deepStrictEqual((await cleared).errors, []);
 
+    // T2887: a note where a click puts it, which a click elsewhere, a run or another view leaves as it is.
+    const notesAfter = async (what: string, act: () => void): Promise<readonly PlotNote[]> => {
+      const changed = next(panel.onDidChangeNotes, what);
+      act();
+      return changed;
+    };
+    const near = (n: PlotNote, x: number, y: number) =>
+      assert.ok(Math.abs(n.x - x) < 0.01 && Math.abs(n.y - y) < 0.01, `${n.text} at ${n.x}, ${n.y}, not ${x}, ${y}`);
+    const [put] = await notesAfter("a note", () =>
+      panel.note({ action: "put", x: 0.25, y: 0.5, text: " tip <stalls> & drops " }),
+    );
+    assert.strictEqual(put.text, "tip <stalls> & drops");
+    near(put, 0.25, 0.5);
+    const two = await notesAfter("a second", () => panel.note({ action: "put", x: 0.75, y: 0.25, text: "flap" }));
+    assert.deepStrictEqual([two[0], two.length], [put, 2]);
+    const dragged = await notesAfter("the drag", () => panel.note({ action: "move", note: 1, x: 0.5, y: 0.75 }));
+    near(dragged[1], 0.5, 0.75);
+    assert.deepStrictEqual(dragged[0], put);
+    const reworded = await notesAfter("the change", () => panel.note({ action: "change", note: 1, text: "flap end" }));
+    assert.deepStrictEqual(reworded, [put, { ...dragged[1], text: "flap end" }]);
+    const over2 = drawn("over z", (d) => d.view === "z");
+    panel.press("views/z");
+    assert.strictEqual((await over2).notes, 0, "a view's notes are its own");
+    const overAgain = drawn("over y again", (d) => d.view === "y");
+    panel.press("views/y");
+    assert.strictEqual((await overAgain).notes, 2);
+    // Delete takes the one a click selected, and only that; without one it takes none.
+    panel.note({ action: "click", note: 0 });
+    panel.note({ action: "key", key: "Escape" });
+    panel.note({ action: "key", key: "Delete" });
+    panel.note({ action: "click", note: 1 });
+    assert.deepStrictEqual(await notesAfter("the deletion", () => panel.note({ action: "key", key: "Delete" })), [put]);
+
     // Save plot.
     const target = vscode.Uri.joinPath(folder.uri, "vanilla-case-1.trefftz-y.svg");
     const saved = next(panel.onDidSave, "the SVG file");
@@ -239,6 +274,18 @@ suite("Trefftz plane panel", () => {
     assertPictureOf(Buffer.from(await vscode.workspace.fs.readFile(picture)), text);
     await vscode.workspace.fs.delete(picture);
     assert.strictEqual((text.match(/class="curve /g) ?? []).length, 20);
+    // T2887: with the note, at its place in the plot.
+    const written = /<text class="note" x="([\d.]+)" y="([\d.]+)">([^<]*)<\/text><\/svg>\n<\/svg>\n$/.exec(text);
+    const [, width, height] = /<svg y="\d+" [^>]*width="(\d+)" height="(\d+)"/.exec(text) ?? [];
+    assert.ok(written);
+    assert.strictEqual(written[3], "tip &lt;stalls&gt; &amp; drops");
+    near(
+      { x: Number(written[1]) / Number(width), y: Number(written[2]) / Number(height), text: "saved" },
+      put.x,
+      put.y,
+    );
+    // A note without a text is none.
+    assert.deepStrictEqual(await notesAfter("no text", () => panel.note({ action: "change", note: 0, text: " " })), []);
 
     // T2863: a note once the file is no longer the one that ran, in the file too, until it is again.
     const edit = async (line: string) => {

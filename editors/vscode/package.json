@@ -23,7 +23,9 @@
     "onLanguage:avl-run",
     "onLanguage:volar-sweep",
     "onWebviewPanel:volar.results",
-    "onWebviewPanel:volar.geometry"
+    "onWebviewPanel:volar.geometry",
+    "onWebviewPanel:volar.trefftz",
+    "onWebviewPanel:volar.roots"
   ],
   "capabilities": {
     "untrustedWorkspaces": {

@@ -53,7 +53,23 @@ test("activation needs no trust-only event", () => {
     // T131: the results and 3D panels come back after a reload.
     "onWebviewPanel:volar.results",
     "onWebviewPanel:volar.geometry",
+    "onWebviewPanel:volar.trefftz",
+    "onWebviewPanel:volar.roots",
   ]);
+});
+
+test("T2908: every panel that comes back after a reload starts the extension", () => {
+  const src = path.resolve(__dirname, "..", "..", "src");
+  const read = (f: string) => fs.readFileSync(path.join(src, f), "utf8");
+  const panels = fs.readdirSync(path.join(src, "panels")).map((f) => read(path.join("panels", f)));
+  const types = [...read("extension.ts").matchAll(/registerWebviewPanelSerializer\((\w+),/g)].map(([, name]) => {
+    const found = panels.map((p) => new RegExp(`export const ${name} = "([^"]+)";`).exec(p)?.[1]).filter(Boolean);
+    assert.strictEqual(found.length, 1, name);
+    return `onWebviewPanel:${found[0]}`;
+  });
+  const events = (PKG.activationEvents as string[]).filter((e) => e.startsWith("onWebviewPanel:"));
+  assert.strictEqual(types.length, 4);
+  assert.deepStrictEqual(types.sort(), events.sort());
 });
 
 test("the 3D view command is on the .avl editor title bar, the tree title bar and the palette", () => {

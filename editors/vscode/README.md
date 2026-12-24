@@ -524,7 +524,7 @@ applies):
   derivatives and modes beside it), or the All cases table's runs as one
   `NAME-all-cases.volar-solve.json`, checked against the JSON schemas.
 - **Open JSON**: the same answer in an editor (the saved file, or an unsaved
-  one of that name), checked against the same schemas.
+  one of that name); hover a field for what it is, its unit and its sign.
 - **Export CSV**: every table in one CSV file.
 - **Trefftz plane**: AVL's Trefftz plane plot of the run.
 - **Pin** (then **Unpin**): compare later runs of the case with this run.

@@ -1128,7 +1128,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="report" hidden title="Copy all tables as one Markdown report">Copy report</button>
 <button id="save-report" hidden title="Save all tables as one Markdown file">Save report</button>
 <button id="save-json" hidden title="Save the answer as JSON (NAME-case-N.volar-solve.json, or NAME-all-cases.volar-solve.json for the All cases table; checked against the solve schema)">Save JSON</button>
-<button id="open-json" hidden title="Show the answer's JSON in an editor (the saved file, or an unsaved one), checked against the solve schema">Open JSON</button>
+<button id="open-json" hidden title="Show the answer's JSON in an editor (the saved file, or an unsaved one); hover a field there for what it is, its unit and its sign">Open JSON</button>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="trefftz" hidden title="Show AVL's Trefftz plane plot of this run">Trefftz plane</button>

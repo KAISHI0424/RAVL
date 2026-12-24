@@ -6,21 +6,25 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string"
     },
     "run": {
+      "description": "The .run file read, or null without one (AVL's one default case)",
       "type": [
         "string",
         "null"
       ]
     },
     "cases": {
+      "description": "The run cases solved, in order",
       "type": "array",
       "items": {
         "$ref": "#/$defs/case"
       }
     },
     "skipped": {
+      "description": "The run cases whose trim failed, each with the message; the exit code is 1 when there are any",
       "type": "array",
       "items": {
         "$ref": "#/$defs/skipped"
@@ -74,9 +78,11 @@
       "type": "object",
       "properties": {
         "name": {
+          "description": "The name in the .avl file",
           "type": "string"
         },
         "deflection": {
+          "description": "The control's deflection, degrees; a design variable's value",
           "$ref": "#/$defs/float"
         }
       },
@@ -90,54 +96,70 @@
       "type": "object",
       "properties": {
         "Xle": {
+          "description": "x of the middle of the strip's leading edge, the geometry's length unit; positive aft",
           "$ref": "#/$defs/float"
         },
         "Yle": {
+          "description": "y of the middle of the strip's leading edge, the geometry's length unit; positive right",
           "$ref": "#/$defs/float"
         },
         "Zle": {
+          "description": "z of the middle of the strip's leading edge, the geometry's length unit; positive up",
           "$ref": "#/$defs/float"
         },
         "chord": {
+          "description": "The strip's chord, the geometry's length unit",
           "$ref": "#/$defs/float"
         },
         "area": {
+          "description": "The strip's area, chord times width, the geometry's length unit squared",
           "$ref": "#/$defs/float"
         },
         "c_cl": {
+          "description": "The strip's loading, chord times the coefficient of the force along the strip's normal, the geometry's length unit",
           "$ref": "#/$defs/float"
         },
         "ai": {
+          "description": "The downwash angle in the far wake (the Trefftz plane) behind the strip, radians, positive down: about twice the induced angle at the strip itself",
           "$ref": "#/$defs/float"
         },
         "cl_norm": {
+          "description": "The strip's lift coefficient over the dynamic pressure of the flow at right angles to its span (cl over cos squared of the sweep in straight flight), the number to compare with an airfoil's largest lift",
           "$ref": "#/$defs/float"
         },
         "cl": {
+          "description": "The strip's lift coefficient over its own area and the freestream's dynamic pressure",
           "$ref": "#/$defs/float"
         },
         "cd": {
+          "description": "The strip's drag coefficient over its own area, along the freestream: induced drag from the forces on its vortices, and profile drag",
           "$ref": "#/$defs/float"
         },
         "cdv": {
+          "description": "The strip's profile drag coefficient over its own area, from the CDCL lines or section polars; 0 without them",
           "$ref": "#/$defs/float"
         },
         "cm_c4": {
+          "description": "The strip's pitching moment about its quarter chord over its own area and chord; positive nose up",
           "$ref": "#/$defs/float"
         },
         "cm_LE": {
+          "description": "The strip's moment about its leading edge over its own area and chord; positive nose up",
           "$ref": "#/$defs/float"
         },
         "xcp": {
+          "description": "The strip's centre of pressure as a fraction of its chord from the leading edge, 0.25 - cm_c4/cl; 999 when cl is 0. Far outside 0 to 1 when the lift is small",
           "$ref": "#/$defs/float"
         },
         "dcp": {
+          "description": "Only with --elements: the pressure difference between lower and upper side (Delta Cp) at each vortex, front to back; positive lifts",
           "type": "array",
           "items": {
             "$ref": "#/$defs/float"
           }
         },
         "x_c": {
+          "description": "Only with --elements: each vortex's place along the chord, from the leading edge, as a fraction of the chord",
           "type": "array",
           "items": {
             "$ref": "#/$defs/float"
@@ -175,6 +197,7 @@
           "$ref": "#/$defs/float"
         },
         "number": {
+          "description": "The strip's number, from 1, counted across all surfaces (j in the FS listing)",
           "type": "integer",
           "minimum": 1
         }
@@ -202,49 +225,64 @@
       "type": "object",
       "properties": {
         "area": {
+          "description": "The surface's area (Ssurf in the FS listing), the geometry's length unit squared",
           "$ref": "#/$defs/float"
         },
         "mean_chord": {
+          "description": "The surface's average chord (Cave), the geometry's length unit",
           "$ref": "#/$defs/float"
         },
         "CL": {
+          "description": "The surface's lift coefficient over Sref (CLsurf in the FS listing): its share of the total CL, in stability axes",
           "$ref": "#/$defs/float"
         },
         "CD": {
+          "description": "The surface's drag coefficient over Sref (CDsurf), induced and profile drag, in stability axes: turned by alpha, not by beta",
           "$ref": "#/$defs/float"
         },
         "Cm": {
+          "description": "The surface's pitching moment about the reference point over Sref Cref (Cmsurf); positive nose up",
           "$ref": "#/$defs/float"
         },
         "CY": {
+          "description": "The surface's side force coefficient over Sref (CYsurf); positive right",
           "$ref": "#/$defs/float"
         },
         "CY_stability": {
+          "description": "The surface's side force in stability axes, as AVL's machine-readable files print it",
           "$ref": "#/$defs/float"
         },
         "Cn": {
+          "description": "The surface's yawing moment about the reference point over Sref Bref (Cnsurf), about the body z axis; positive nose right",
           "$ref": "#/$defs/float"
         },
         "Cl": {
+          "description": "The surface's rolling moment about the reference point over Sref Bref (Clsurf), about the body x axis; positive right wing down",
           "$ref": "#/$defs/float"
         },
         "CDv": {
+          "description": "The surface's profile drag coefficient over Sref (CDvsurf), from the CDCL lines or section polars",
           "$ref": "#/$defs/float"
         },
         "CL_surface": {
+          "description": "The surface's lift coefficient over its own area (the FS listing's line \"Forces referred to Ssurf, Cave\"), at right angles to the freestream and to its mean span",
           "$ref": "#/$defs/float"
         },
         "CD_surface": {
+          "description": "The surface's drag coefficient over its own area (the same line), along the freestream",
           "$ref": "#/$defs/float"
         },
         "name": {
+          "description": "The surface's name; a mirrored copy (YDUPLICATE) ends in (YDUP)",
           "type": "string"
         },
         "chordwise": {
+          "description": "The number of vortices along each strip's chord",
           "type": "integer",
           "minimum": 1
         },
         "strips": {
+          "description": "The surface's strips, in the order of the .avl file's sections",
           "type": "array",
           "items": {
             "$ref": "#/$defs/strip"
@@ -274,34 +312,43 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "title": {
+          "description": "The run case's name in the .run file",
           "type": "string"
         },
         "configuration": {
+          "description": "The .avl file's title",
           "type": "string"
         },
         "axes": {
+          "description": "The axes of CX, CY, CZ, Cl, Cm and Cn: standard is x forward, y right, z down",
           "enum": [
             "standard",
             "geometry"
           ]
         },
         "reference": {
+          "description": "The reference area, lengths and point the coefficients use",
           "type": "object",
           "properties": {
             "Sref": {
+              "description": "The reference area, the geometry's length unit squared",
               "$ref": "#/$defs/float"
             },
             "Cref": {
+              "description": "The reference chord of Cm and qc/2V, the geometry's length unit",
               "$ref": "#/$defs/float"
             },
             "Bref": {
+              "description": "The reference span of Cl, Cn, pb/2V and rb/2V, the geometry's length unit",
               "$ref": "#/$defs/float"
             },
             "xyz": {
+              "description": "The point the moments and rates are about (the case's Xref, Yref, Zref, usually the centre of gravity), geometry axes: x aft, y right, z up",
               "type": "array",
               "items": {
                 "$ref": "#/$defs/float"
@@ -319,17 +366,21 @@
           "additionalProperties": false
         },
         "counts": {
+          "description": "The size of the lattice, mirrored copies included",
           "type": "object",
           "properties": {
             "surfaces": {
+              "description": "Surfaces",
               "type": "integer",
               "minimum": 0
             },
             "strips": {
+              "description": "Strips of all surfaces",
               "type": "integer",
               "minimum": 0
             },
             "vortices": {
+              "description": "Horseshoe vortices of all surfaces",
               "type": "integer",
               "minimum": 0
             }
@@ -342,30 +393,39 @@
           "additionalProperties": false
         },
         "state": {
+          "description": "The state solved (the head of the FT listing)",
           "type": "object",
           "properties": {
             "alpha": {
+              "description": "The angle of attack, degrees",
               "$ref": "#/$defs/float"
             },
             "beta": {
+              "description": "The sideslip angle, degrees; positive with the wind from the right",
               "$ref": "#/$defs/float"
             },
             "Mach": {
+              "description": "The Mach number of the Prandtl-Glauert correction",
               "$ref": "#/$defs/float"
             },
             "pb/2V": {
+              "description": "The roll rate about the body x axis times Bref/2V; positive right wing down",
               "$ref": "#/$defs/float"
             },
             "qc/2V": {
+              "description": "The pitch rate times Cref/2V; positive nose up",
               "$ref": "#/$defs/float"
             },
             "rb/2V": {
+              "description": "The yaw rate about the body z axis times Bref/2V; positive nose right",
               "$ref": "#/$defs/float"
             },
             "p'b/2V": {
+              "description": "The roll rate about the stability x axis (along the flight direction) times Bref/2V",
               "$ref": "#/$defs/float"
             },
             "r'b/2V": {
+              "description": "The yaw rate about the stability z axis times Bref/2V",
               "$ref": "#/$defs/float"
             }
           },
@@ -382,66 +442,85 @@
           "additionalProperties": false
         },
         "controls": {
+          "description": "The control deflections, in the .avl file's order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/named"
           }
         },
         "designs": {
+          "description": "The design variables, in the .avl file's order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/named"
           }
         },
         "totals": {
+          "description": "The forces and moments of the whole airplane (the FT listing), bodies and the baseline drag included",
           "type": "object",
           "properties": {
             "CX": {
+              "description": "The force along the body x axis over Sref (CXtot in the FT listing); positive forward",
               "$ref": "#/$defs/float"
             },
             "CY": {
+              "description": "The side force over Sref (CYtot); positive right",
               "$ref": "#/$defs/float"
             },
             "CZ": {
+              "description": "The force along the body z axis over Sref (CZtot); positive down",
               "$ref": "#/$defs/float"
             },
             "Cl": {
+              "description": "The rolling moment about the body x axis over Sref Bref (Cltot); positive right wing down",
               "$ref": "#/$defs/float"
             },
             "Cm": {
+              "description": "The pitching moment over Sref Cref (Cmtot); positive nose up",
               "$ref": "#/$defs/float"
             },
             "Cn": {
+              "description": "The yawing moment about the body z axis over Sref Bref (Cntot); positive nose right",
               "$ref": "#/$defs/float"
             },
             "Cl'": {
+              "description": "The rolling moment about the stability x axis over Sref Bref (Cl'tot)",
               "$ref": "#/$defs/float"
             },
             "Cn'": {
+              "description": "The yawing moment about the stability z axis over Sref Bref (Cn'tot)",
               "$ref": "#/$defs/float"
             },
             "CL": {
+              "description": "The lift coefficient over Sref (CLtot), from the forces on the surfaces and bodies, in stability axes",
               "$ref": "#/$defs/float"
             },
             "CD": {
+              "description": "The drag coefficient over Sref (CDtot), CDvis plus CDind, in stability axes: turned by alpha, not by beta",
               "$ref": "#/$defs/float"
             },
             "CDvis": {
+              "description": "The profile drag coefficient over Sref: the strips' and the run case's baseline drag CDo",
               "$ref": "#/$defs/float"
             },
             "CDind": {
+              "description": "The induced drag coefficient over Sref from the forces on the surfaces; CDff is the more accurate one",
               "$ref": "#/$defs/float"
             },
             "CLff": {
+              "description": "The lift coefficient over Sref from the far wake (the Trefftz plane)",
               "$ref": "#/$defs/float"
             },
             "CDff": {
+              "description": "The induced drag coefficient over Sref from the far wake (the Trefftz plane)",
               "$ref": "#/$defs/float"
             },
             "CYff": {
+              "description": "The side force coefficient over Sref from the far wake (the Trefftz plane)",
               "$ref": "#/$defs/float"
             },
             "e": {
+              "description": "The span efficiency from the far wake: (CLff^2 + CYff^2) / (pi Bref^2/Sref CDff)",
               "$ref": "#/$defs/float"
             }
           },
@@ -466,12 +545,14 @@
           "additionalProperties": false
         },
         "surfaces": {
+          "description": "The forces of each surface and strip (the FS listing)",
           "type": "array",
           "items": {
             "$ref": "#/$defs/surface"
           }
         },
         "trim": {
+          "description": "The steps AVL's EXEC takes to trim the case, one after another",
           "type": "array",
           "items": {
             "$ref": "#/$defs/step"
@@ -494,9 +575,11 @@
             "type": "object",
             "properties": {
               "name": {
+                "description": "The body's name",
                 "type": "string"
               },
               "dcp": {
+                "description": "The loading [x, y, z] of each segment of the body's source line, front to back",
                 "type": "array",
                 "items": {
                   "type": "array",
@@ -522,16 +605,20 @@
             "type": "object",
             "properties": {
               "strip": {
+                "description": "The strip's number, from 1",
                 "type": "integer",
                 "minimum": 1
               },
               "cl": {
+                "description": "Whether its lift coefficient was outside its tables",
                 "type": "boolean"
               },
               "reynolds": {
+                "description": "Whether its Reynolds number was outside its tables",
                 "type": "boolean"
               },
               "mach": {
+                "description": "Whether the Mach number was outside its tables",
                 "type": "boolean"
               }
             },
@@ -609,9 +696,11 @@
           "type": "object",
           "properties": {
             "CL": {
+              "description": "The wing's lift coefficient from the decambered strips'",
               "$ref": "#/$defs/float"
             },
             "stalled": {
+              "description": "The strips past their polar's largest lift, from 1",
               "type": "array",
               "items": {
                 "type": "integer",
@@ -619,6 +708,7 @@
               }
             },
             "warning": {
+              "description": "Which branch the solution follows past stall; null before it",
               "oneOf": [
                 {
                   "type": "string",
@@ -630,19 +720,23 @@
               ]
             },
             "strips": {
+              "description": "Every strip's numbers",
               "type": "array",
               "items": {
                 "description": "One strip; the angles in degrees, null for a strip without a polar",
                 "type": "object",
                 "properties": {
                   "strip": {
+                    "description": "The strip's number, from 1",
                     "type": "integer",
                     "minimum": 1
                   },
                   "cl": {
+                    "description": "The strip's lift coefficient after decambering, on its section's polar at alpha_eff",
                     "$ref": "#/$defs/float"
                   },
                   "decambering": {
+                    "description": "The strip's camber change, degrees",
                     "oneOf": [
                       {
                         "$ref": "#/$defs/float"
@@ -653,6 +747,7 @@
                     ]
                   },
                   "alpha_eff": {
+                    "description": "The angle the section sees, degrees: the lattice's angle less the decambering",
                     "oneOf": [
                       {
                         "$ref": "#/$defs/float"
@@ -663,6 +758,7 @@
                     ]
                   },
                   "alpha_stall": {
+                    "description": "The angle of the polar's largest lift, degrees",
                     "oneOf": [
                       {
                         "$ref": "#/$defs/float"
@@ -673,6 +769,7 @@
                     ]
                   },
                   "margin": {
+                    "description": "alpha_stall less alpha_eff, degrees; below zero the strip has stalled",
                     "oneOf": [
                       {
                         "$ref": "#/$defs/float"
@@ -708,18 +805,23 @@
           "type": "object",
           "properties": {
             "CL": {
+              "description": "The total CL on finer meshes",
               "type": "object",
               "properties": {
                 "mesh": {
+                  "description": "On the file's own mesh (the case's totals)",
                   "type": "number"
                 },
                 "twice": {
+                  "description": "With twice the vortices along the chord and the span",
                   "type": "number"
                 },
                 "extrapolated": {
+                  "description": "Richardson's estimate for an endlessly fine mesh",
                   "type": "number"
                 },
                 "error": {
+                  "description": "mesh less extrapolated",
                   "type": "number"
                 }
               },
@@ -732,18 +834,23 @@
               "additionalProperties": false
             },
             "CDind": {
+              "description": "The total CDind on finer meshes",
               "type": "object",
               "properties": {
                 "mesh": {
+                  "description": "On the file's own mesh (the case's totals)",
                   "type": "number"
                 },
                 "twice": {
+                  "description": "With twice the vortices along the chord and the span",
                   "type": "number"
                 },
                 "extrapolated": {
+                  "description": "Richardson's estimate for an endlessly fine mesh",
                   "type": "number"
                 },
                 "error": {
+                  "description": "mesh less extrapolated",
                   "type": "number"
                 }
               },
@@ -784,10 +891,12 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "message": {
+          "description": "Why its trim failed, as the text output says it",
           "type": "string"
         }
       },
@@ -801,12 +910,15 @@
       "type": "object",
       "properties": {
         "alpha": {
+          "description": "The angle of attack the step started from, radians",
           "$ref": "#/$defs/float"
         },
         "beta": {
+          "description": "The sideslip angle the step started from, radians",
           "$ref": "#/$defs/float"
         },
         "wrot": {
+          "description": "The body rates p, q, r the step started from, over the flight speed (per unit length), in geometry axes",
           "type": "array",
           "items": {
             "$ref": "#/$defs/float"
@@ -815,24 +927,28 @@
           "maxItems": 3
         },
         "deflections": {
+          "description": "The control deflections the step started from, degrees, in the .avl file's order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/float"
           }
         },
         "step": {
+          "description": "The change of each trim variable, as AVL's iteration listing prints it: alpha and beta (degrees), pb/2V, qc/2V, rb/2V, then each deflection (degrees)",
           "type": "array",
           "items": {
             "$ref": "#/$defs/float"
           }
         },
         "residuals": {
+          "description": "How far each trim variable's constraint was from its target before the step",
           "type": "array",
           "items": {
             "$ref": "#/$defs/float"
           }
         },
         "largest_residual": {
+          "description": "The largest magnitude among the residuals",
           "$ref": "#/$defs/float"
         }
       },
@@ -852,13 +968,16 @@
       "type": "object",
       "properties": {
         "strip": {
+          "description": "The strip's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "surface": {
+          "description": "Its surface's name in the .avl file",
           "type": "string"
         },
         "sections": {
+          "description": "The sections beside it that have a table, from 1",
           "type": "array",
           "items": {
             "type": "integer",

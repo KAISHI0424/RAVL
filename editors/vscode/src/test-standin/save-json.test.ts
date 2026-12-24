@@ -155,13 +155,13 @@ suite("stand-in volar", () => {
     assert.strictEqual(first.uri.fsPath, named("bd-case-1.volar-solve.json"));
     assert.deepStrictEqual(JSON.parse(first.getText()), want("bd"));
     // The solve schema explains its fields there.
-    const at = first.positionAt(first.getText().indexOf('"warnings"') + 2);
+    const at = first.positionAt(first.getText().indexOf('"cl_norm"') + 2);
     const text = await until("the schema's hover", async () => {
       const hovers = await vscode.commands.executeCommand<vscode.Hover[]>("vscode.executeHoverProvider", first.uri, at);
       const all = hovers.flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : c.value))).join("\n");
       return all === "" ? undefined : all;
     });
-    assert.match(text, /own solver warnings for this case/);
+    assert.match(text, /at right angles to its span/);
     // Again: the same editor, its text once.
     assert.strictEqual(await open(), first);
     assert.deepStrictEqual(JSON.parse(first.getText()), want("bd"));

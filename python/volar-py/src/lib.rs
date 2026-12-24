@@ -1098,7 +1098,10 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// `b` of `x' = A x + B d` (deflections in degrees). `cg_margin=True` adds
 /// the case's `cg_margin`, how far aft its CG can move before the number of
 /// its unstable modes changes, or None, as `volar modes --cg-margin` finds
-/// it (not with `rate_terms` or `approximate`).
+/// it (not with `rate_terms` or `approximate`). `apparent_about_cg=True`
+/// takes the air's apparent inertia about the case's CG instead of the
+/// `.avl` file's origin (where AVL takes it), as `volar modes
+/// --apparent-about-cg` does (not with `approximate` or `cg_margin`).
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
@@ -1106,7 +1109,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// or has no modes (the message `volar modes` prints).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, apparent_about_cg = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1129,6 +1132,7 @@ fn modes<'py>(
     approximate: bool,
     matrices: bool,
     cg_margin: bool,
+    apparent_about_cg: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::dynamics::LagModel;
     let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
@@ -1143,6 +1147,9 @@ fn modes<'py>(
     }
     if cg_margin && (rate_terms || approximate) {
         return refuse("cg_margin can't go with rate_terms or approximate");
+    }
+    if apparent_about_cg && (approximate || cg_margin) {
+        return refuse("apparent_about_cg can't go with approximate or cg_margin");
     }
     let args = SideArgs::new(polars, karman_tsien, kappa, None)?;
     let lag = match (lag, lag_pairs) {
@@ -1210,7 +1217,7 @@ fn modes<'py>(
         zero_moments,
         approximate,
         rate_terms: rate_terms.then_some(lag),
-        apparent_about_cg: false,
+        apparent_about_cg,
         matrices,
     };
     let cases = py

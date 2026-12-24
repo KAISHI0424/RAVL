@@ -2123,6 +2123,8 @@ def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
          ["--levels", "A,I", "--mass-sensitivities", "--conditions"]),
         ({"eispack": True}, ["--order", "eispack"]),
         ({"cg_margin": True}, ["--cg-margin"]),
+        ({"apparent_about_cg": True}, ["--apparent-about-cg"]),
+        ({"apparent_about_cg": True, "rate_terms": True}, ["--apparent-about-cg", "--rate-terms"]),
     ],
 )
 def test_modes_equal_the_cli(kwargs, flags):
@@ -2143,6 +2145,20 @@ def test_modes_equal_the_cli(kwargs, flags):
     for other in [{"rate_terms": True}, {"approximate": True}]:
         with pytest.raises(ValueError, match="cg_margin can't go with rate_terms or approximate"):
             volar.modes(path, case, cg_margin=True, **other)
+
+
+def test_modes_with_the_apparent_inertia_about_the_cg():
+    # T2818: on b737 the short period moves by 6.4%, on plane by 0.01%.
+    for sample, low, high in [("b737", 0.063, 0.065), ("plane", 5e-5, 1e-4)]:
+        path = RUNS / f"{sample}.avl"
+        shorts = []
+        for about in [False, True]:
+            modes = volar.modes(path, 1, apparent_about_cg=about)["modes"]
+            shorts += [complex(m["re"], m["im"]) for m in modes if m["name"] == "short_period"][:1]
+        assert low < abs(shorts[1] - shorts[0]) / abs(shorts[0]) < high, sample
+    for other in [{"approximate": True}, {"cg_margin": True}]:
+        with pytest.raises(ValueError, match="apparent_about_cg can't go with approximate or cg_margin"):
+            volar.modes(RUNS / "plane.avl", 1, apparent_about_cg=True, **other)
 
 
 def test_modes_with_section_polars_equal_the_cli(tmp_path):

@@ -1175,6 +1175,7 @@ def modes(
     approximate: bool = False,
     matrices: bool = False,
     cg_margin: bool = False,
+    apparent_about_cg: bool = False,
 ) -> _ModesCase: ...
 @overload
 def modes(
@@ -1195,6 +1196,7 @@ def modes(
     yaw_zero: Union[str, Sequence[str], None] = None,
     matrices: bool = False,
     cg_margin: bool = False,
+    apparent_about_cg: bool = False,
 ) -> _PolarModesCase: ...
 @overload
 def modes(
@@ -1217,6 +1219,7 @@ def modes(
     approximate: bool = False,
     matrices: bool = False,
     cg_margin: bool = False,
+    apparent_about_cg: bool = False,
 ) -> list[_ModesCase]: ...
 @overload
 def modes(
@@ -1237,6 +1240,7 @@ def modes(
     yaw_zero: Union[str, Sequence[str], None] = None,
     matrices: bool = False,
     cg_margin: bool = False,
+    apparent_about_cg: bool = False,
 ) -> list[_PolarModesCase]: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...

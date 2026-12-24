@@ -158,7 +158,7 @@ impl Hq {
 
     /// Adds `level` to a mode's JSON, for the short period `cap`,
     /// `n_alpha` and `pair_level`, and for the Dutch roll `roll_sideslip`,
-    /// `omega2_phi_beta` and `damping_frequency_rise`.
+    /// `omega2_phi_beta` and `damping_frequency_rise`, and for the roll mode `time_constant`.
     pub fn add_json(&self, m: &mut serde_json::Value, info: &volar_dyn::names::ModeInfo) {
         let level = |l| serde_json::to_value(l).expect("a level serializes");
         m["level"] = level(self.level(info));
@@ -171,6 +171,12 @@ impl Hq {
             m["cap"] = number(cap);
             m["n_alpha"] = number(self.n_alpha);
             m["pair_level"] = level(pair);
+        }
+        // T2749: what Table VII judges; null for one that does not decay.
+        if info.name == volar_dyn::ModeName::Roll {
+            m["time_constant"] = info.time_to_half.map_or(serde_json::Value::Null, |t| {
+                number(t / std::f64::consts::LN_2)
+            });
         }
         // T2732: what Table VI's last footnote takes.
         if let Some(ratio) = info.roll_sideslip {

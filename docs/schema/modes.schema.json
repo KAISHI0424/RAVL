@@ -398,6 +398,17 @@
           "description": "Only with --levels, on the short period (T1613): the worse of its frequency (CAP) and damping levels",
           "enum": ["one", "two", "three", "worse"]
         },
+        "time_constant": {
+          "description": "Only with --levels, on the roll mode (T2749): its time constant, time_to_half / ln 2, s; null when it does not decay",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/float"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "roll_sideslip": {
           "description": "Only with --levels, on the Dutch roll (T2732): its roll-to-sideslip ratio |phi/beta| (volar_dyn::names::roll_sideslip_ratio)",
           "$ref": "#/$defs/float"

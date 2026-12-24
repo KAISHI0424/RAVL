@@ -258,6 +258,8 @@ class _Mode(_ModeBase, total=False):
     roll_sideslip: float
     omega2_phi_beta: float
     damping_frequency_rise: list[float]
+    # And on the roll mode.
+    time_constant: float | None
     # Only with mass_sensitivities=True.
     mass_sensitivities: _MassSensitivities
 

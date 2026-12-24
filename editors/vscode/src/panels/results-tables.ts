@@ -311,6 +311,10 @@ export function judgedNumber(mode: Json, text: (x: number) => string): string | 
   const double = typeof mode.time_to_double === "number" ? `time to double ${text(mode.time_to_double)} s` : null;
   switch (mode.name) {
     case "roll":
+      // T2749: the JSON's own; an older volar gives none.
+      if (typeof mode.time_constant === "number") {
+        return `time constant ${text(mode.time_constant)} s`;
+      }
       return typeof mode.time_to_half === "number"
         ? `time constant ${text(mode.time_to_half / Math.LN2)} s`
         : "no time constant (it does not decay)";

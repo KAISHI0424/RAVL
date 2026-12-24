@@ -180,6 +180,14 @@ fn levels_equal_the_library() {
                 } else {
                     assert!(m.get("cap").is_none() && m.get("pair_level").is_none());
                 }
+                // T2749: the roll mode's time constant.
+                if info.name == ModeName::Roll {
+                    let tau = info.time_to_half.map(|t| t / std::f64::consts::LN_2);
+                    assert!(tau.is_some(), "{name}: it decays");
+                    assert_eq!(m["time_constant"], serde_json::json!(tau));
+                } else {
+                    assert!(m.get("time_constant").is_none());
+                }
                 // T2732: the Dutch roll's ratio; nothing raised here.
                 if info.name == ModeName::DutchRoll {
                     assert_eq!(m["roll_sideslip"], serde_json::json!(info.roll_sideslip));

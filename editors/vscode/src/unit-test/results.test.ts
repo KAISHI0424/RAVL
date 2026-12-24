@@ -1439,6 +1439,7 @@ test("the number a level is judged by, exact", () => {
   const text = (x: number) => avlNumber(x, 4);
   for (const [mode, want] of [
     [{ name: "roll", time_to_half: Math.LN2 / 4, time_to_double: null }, "time constant 0.2500 s"],
+    [{ name: "roll", time_to_half: 9, time_constant: 1.5, time_to_double: null }, "time constant 1.5000 s"],
     [{ name: "roll", time_to_half: null, time_to_double: 3 }, "no time constant (it does not decay)"],
     [{ name: "spiral", time_to_half: null, time_to_double: 12 }, "time to double 12.0000 s"],
     [{ name: "spiral", time_to_half: 9, time_to_double: null }, "no time to double (it does not grow)"],

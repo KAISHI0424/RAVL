@@ -3,6 +3,7 @@
 // points for the mouse. Free of the DOM, for the unit tests.
 
 import { axesSvg, escape, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { roundLimits } from "./plot-zoom.js";
 import {
   CURVES,
   angleRatio,
@@ -57,7 +58,14 @@ function numbersSvg(numbers, area) {
 export const plotLimits = (data, other) =>
   trefftzLimits(other === null ? data : { surfaces: [...data.surfaces, ...other.surfaces] });
 
-function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, other = null }) {
+/** T2915: the ticks of a range that a zoom set, `min` to `max`: the whole steps inside it, `{step, values}`. */
+function ticksInside(min, max) {
+  const step = Number(roundLimits(min, max).split(" ")[2]);
+  const [first, last] = [Math.ceil(min / step - 1e-6), Math.floor(max / step + 1e-6)];
+  return { step, values: Array.from({ length: last - first + 1 }, (_, k) => (first + k) * step) };
+}
+
+function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, other = null, boxed = false }) {
   const own = plotLimits(data, other);
   const typed = {
     ...own,
@@ -68,12 +76,17 @@ function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, o
   const cut = typed[across] !== own[across] || typed.load !== own.load;
   const p = loadingPlot(data, across, shown, typed);
   const box = boxOf(size, p.withAngle);
-  // The plot's lowest and highest places, as PLOTTP's height takes them.
-  const ends = [[p.load, "load"], ...(p.withAngle ? [[p.angle, "angle"]] : [])].flatMap(([axis, scale]) => [
+  // The plot's lowest and highest places, as PLOTTP's height takes them; T2915:
+  // after a zoom the box's own, the angle's axis cut to it.
+  const zoomed = boxed && typed.load !== own.load;
+  const ends = [[p.load, "load"], ...(p.withAngle && !zoomed ? [[p.angle, "angle"]] : [])].flatMap(([axis, scale]) => [
     axis.min * p.scale[scale],
     axis.max * p.scale[scale],
   ]);
   const [low, high] = [Math.min(...ends), Math.max(...ends)];
+  const angles = zoomed
+    ? ticksInside(low / p.scale.angle, high / p.scale.angle)
+    : { step: p.angle.step, values: ticksOf(p.angle) };
   const x = (u) => box.left + u * (box.right - box.left);
   const y = (v) => box.top + ((high - v) / (high - low)) * (box.bottom - box.top);
   const along = (s) => x(p.scale.s * (s - p.s.min));
@@ -115,7 +128,7 @@ function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, o
       xs: ticksOf(p.s).map((t) => ({ at: along(t), label: tickLabel(t, p.s.step) })),
       ys: ticksOf(p.load).map((t) => ({ at: y(p.scale.load * t), label: tickLabel(t, p.load.step) })),
       right: p.withAngle
-        ? ticksOf(p.angle).map((t) => ({ at: y(p.scale.angle * t), label: tickLabel(t, p.angle.step) }))
+        ? angles.values.map((t) => ({ at: y(p.scale.angle * t), label: tickLabel(t, angles.step) }))
         : [],
       xName: across,
       yName: "cl, c cl / Cref",
@@ -185,7 +198,8 @@ function traceSvg(data, size, { numbers = false }) {
  * The plot of `data` (trefftzData) in `view` ("y", "z" or "trace") with the
  * curves `shown`, `size` pixels large: its SVG `markup` and `points`, where
  * each strip is on each curve: `{x, y, surface, strip}`. T2844: `options`:
- * `numbers` for the surface numbers, `limits` the axes typed ({y, z, load});
+ * `numbers` for the surface numbers, `limits` the axes typed ({y, z, load}),
+ * T2915: `boxed` when a zoom set them, for the plot to show no more than them;
  * T2903: `other` a run compared with it (comparedData), over y and z.
  * T2910: `area`, for boxLimits, null for the trace, which has no limits.
  */

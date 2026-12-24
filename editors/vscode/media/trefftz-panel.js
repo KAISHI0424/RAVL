@@ -33,6 +33,8 @@ let shown = Array.isArray(saved.shown) ? saved.shown : CURVES.map((c) => c.key);
 /** T2844: the surface numbers shown, and the limits typed for each axis. */
 let numbers = saved.numbers === true;
 let limits = { y: "auto", z: "auto", load: "auto", ...saved.limits };
+/** T2915: whether a box dragged over the plot set the limits. */
+let boxed = saved.boxed === true;
 let size = null;
 let data = null;
 /** T2903: the run compared with the one drawn, over y and z (null: none). */
@@ -69,7 +71,7 @@ const svgNow = () =>
     view,
     shown,
     size,
-    { numbers, limits, notes: notes.visible, other },
+    { numbers, limits, boxed, notes: notes.visible, other },
     // T2863: with the note that the file has changed.
     [headingText(), ...(message.changed === true ? [note.textContent] : [])].join(". "),
     headingNumbers(message.run),
@@ -93,11 +95,12 @@ const notes = new Notes(
   },
   () => area,
 );
-const keep = () => vscode.setState({ message, view, shown, numbers, limits, notes: notes.all });
+const keep = () => vscode.setState({ message, view, shown, numbers, limits, boxed, notes: notes.all });
 const boxes = { across: element("across"), load: element("load") };
 for (const [name, box] of Object.entries(boxes)) {
   box.addEventListener("change", () => {
     limits = { ...limits, [name === "across" ? view : "load"]: box.value.trim() || "auto" };
+    boxed = boxed && name === "across";
     draw();
   });
 }
@@ -157,7 +160,7 @@ function draw() {
     plot.replaceChildren();
   } else {
     size = roomFor(plot);
-    const drawn = trefftzSvg(data, view, shown, size, { numbers, limits, other });
+    const drawn = trefftzSvg(data, view, shown, size, { numbers, limits, boxed, other });
     plot.innerHTML = drawn.svg;
     ({ points, area } = drawn);
     markPoints(plot, pointsOf(chosen), "chosen");
@@ -244,6 +247,7 @@ const zoom = new Zoom(
   () => area,
   (l) => {
     limits = { ...limits, [view]: l?.x ?? "auto", load: l?.y ?? "auto" };
+    boxed = l !== null;
     draw();
   },
 );
@@ -253,6 +257,7 @@ window.addEventListener("message", ({ data: m }) => {
     // T2844: another file's axes are its own.
     if (message !== null && message.uri !== m.uri) {
       limits = { y: "auto", z: "auto", load: "auto" };
+      boxed = false;
     }
     // T2882: and its strips.
     chosen = message?.uri === m.uri ? chosen : null;

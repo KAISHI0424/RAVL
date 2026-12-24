@@ -237,8 +237,11 @@ export class ResultsPanel implements vscode.Disposable {
   /** T1640: fires when a mode's Animate button is pressed. */
   readonly onDidAskAnimation = this.askedAnimation.event;
   private readonly askedColumns = new vscode.EventEmitter<void>();
+  private readonly askedModesOptions = new vscode.EventEmitter<void>();
   /** T1733: fires on the All cases table's Columns... button. */
   readonly onDidAskColumns = this.askedColumns.event;
+  /** T1912: fires when the Modes table's Options... button was pressed. */
+  readonly onDidAskModesOptions = this.askedModesOptions.event;
   /** T1723: fires when a click on a row of the All cases table picks its run case. */
   readonly onDidPickCase = this.pickedCase.event;
   /**
@@ -415,6 +418,9 @@ export class ResultsPanel implements vscode.Disposable {
         if (m.type === "ready") {
           this.ready = true;
           this.post();
+          if (this.wanted !== undefined) {
+            this.scroll(...this.wanted);
+          }
         } else if (m.type === "drawn") {
           this.reports.fire({
             type: "drawn",
@@ -594,6 +600,8 @@ export class ResultsPanel implements vscode.Disposable {
           this.reports.fire({ type: "chart-flipped", flip: m.flip === true });
         } else if (m.type === "pick-columns") {
           this.askedColumns.fire();
+        } else if (m.type === "modes-options") {
+          this.askedModesOptions.fire();
         } else if (m.type === "run-failed") {
           // T1809: the All cases table's file runs its failed cases again.
           const of = this.shown?.allCasesOf;
@@ -610,7 +618,7 @@ export class ResultsPanel implements vscode.Disposable {
             // T1725: the case just viewed stays picked in the table.
             const row = viewed === undefined ? undefined : rowOfCase(this.shown, viewed);
             if (row !== undefined) {
-              void this.panel?.webview.postMessage({ type: "scroll", title: ALL_CASES_TABLE, row });
+              this.scroll(ALL_CASES_TABLE, row);
             }
           }
           this.reports.fire({ type: "back", shown: this.last === undefined && this.allCases !== undefined });
@@ -620,7 +628,19 @@ export class ResultsPanel implements vscode.Disposable {
     panel.onDidDispose(() => {
       this.panel = undefined;
       this.ready = false;
+      this.wanted = undefined;
     });
+  }
+
+  /** T2894: a scroll asked for before the page loaded, done once it has drawn the tables. */
+  private wanted: [title: string, row?: number] | undefined;
+
+  /** Scroll the page to the table titled `title`, or to its row `row` (from 0). */
+  private scroll(title: string, row?: number): void {
+    this.wanted = this.ready ? undefined : [title, row];
+    if (this.ready) {
+      void this.panel?.webview.postMessage({ type: "scroll", title, ...(row === undefined ? {} : { row }) });
+    }
   }
 
   /**
@@ -632,7 +652,7 @@ export class ResultsPanel implements vscode.Disposable {
       return false;
     }
     this.panel.reveal(undefined, true);
-    void this.panel.webview.postMessage({ type: "scroll", title });
+    this.scroll(title);
     return true;
   }
 
@@ -656,7 +676,7 @@ export class ResultsPanel implements vscode.Disposable {
     if (this.panel === undefined || !shown || !this.shown?.tables.some((t) => t.title === MODES_TABLE)) {
       return false;
     }
-    void this.panel.webview.postMessage({ type: "scroll", title: MODES_TABLE, row: mode });
+    this.scroll(MODES_TABLE, mode);
     return true;
   }
 
@@ -675,7 +695,7 @@ export class ResultsPanel implements vscode.Disposable {
     // No reveal: the 3D view may share the panel's group, and the strip's
     // outline there is what the click is for (the panel keeps its context
     // while hidden, so it is scrolled when next shown).
-    void this.panel.webview.postMessage({ type: "scroll", title: this.stripTable(String(name), quantity), row: strip });
+    this.scroll(this.stripTable(String(name), quantity), strip);
     return true;
   }
 
@@ -1071,6 +1091,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "back"
       | "sort"
       | "columns"
+      | "options"
       | "run-failed",
     title?: string,
     row?: number,
@@ -1237,6 +1258,7 @@ export class ResultsPanel implements vscode.Disposable {
     this.strippedRow.dispose();
     this.pickedCase.dispose();
     this.askedColumns.dispose();
+    this.askedModesOptions.dispose();
     this.askedAnimation.dispose();
   }
 }

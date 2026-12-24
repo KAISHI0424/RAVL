@@ -58,6 +58,8 @@ export interface Table {
   readonly charts?: readonly ChartLine[];
   /** T1726: a click on a column heading sorts the rows by that column's numbers (the All cases table). */
   readonly sortable?: boolean;
+  /** T1912: the heading has an Options... button (the modes table's). */
+  readonly optionsButton?: true;
   /** T1733: the heading has a Columns... button (the All cases table's quantities). */
   readonly columnsButton?: boolean;
   /**
@@ -892,6 +894,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const caption = notes.length === 0 ? null : notes.join("\n");
     tables.push({
       title: MODES_TABLE,
+      optionsButton: true,
       columns: [
         "mode",
         "real",
@@ -1319,14 +1322,18 @@ export function cellDifference(now: string, before: string, mode: DifferenceMode
  * T1621: `now` with each table's differences from the table of the same
  * title in `before`, cells matched by row name (first cell) and column
  * heading; a table, row or column that `before` lacks gets blank ones.
+ * T2895: rows of one name (a mode's two conjugate eigenvalues) match in order.
  */
 export function withDifferences(now: Results, before: Results, mode: DifferenceMode = "absolute"): Results {
   const tables = now.tables.map((t) => {
     const old = before.tables.find((x) => x.title === t.title);
-    const rowOf = new Map(old?.rows.map((r) => [r[0], r]) ?? []);
+    const rowsOf = new Map<string, (readonly string[])[]>();
+    for (const r of old?.rows ?? []) {
+      rowsOf.set(r[0], [...(rowsOf.get(r[0]) ?? []), r]);
+    }
     const colOf = t.columns.map((c) => old?.columns.indexOf(c) ?? -1);
     const diffs = t.rows.map((r) => {
-      const o = rowOf.get(r[0]);
+      const o = rowsOf.get(r[0])?.shift();
       return r.map((cell, j) =>
         j === 0 || o === undefined || colOf[j] < 1 ? "" : cellDifference(cell, o[colOf[j]] ?? "", mode),
       );

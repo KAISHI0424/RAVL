@@ -511,6 +511,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Trim** | yes | yes |  | yes |
 | **VOLAR: Trim to This CL...** |  |  |  | yes |
 | **VOLAR: Show Modes** | yes | yes |  | yes |
+| **VOLAR: Modes Options...** | yes |  |  | yes |
 | **VOLAR: Show Trefftz Plane** | yes | yes |  | yes |
 | **VOLAR: Show Root Locus** | yes | yes |  | yes |
 | **VOLAR: Show Shear and Bending** | yes |  |  | yes |
@@ -630,6 +631,11 @@ The line under each field while it has no note (T1981):
   same name.
   **VOLAR: Trim** and **VOLAR: Trim to This CL...** trim the case first;
   **VOLAR: Show Modes** adds its eigenvalues and mode shapes.
+- **VOLAR: Modes Options...** (the gear on a run's Modes item, or
+  **Options...** above the Modes table) adds each eigenvalue's condition
+  number or the flying-quality levels, asks for the levels' flight phase and
+  airplane class, and shows the modes again. It writes the settings
+  `volar.conditionNumbers` and `volar.levels`.
 - **VOLAR: Show Shear and Bending** adds AVL's `VM` curves: the shear force, the
   bending moment and the torsional moment along each surface (`volar shear
   --torsion`). The Shear and bending table has each curve's largest value and

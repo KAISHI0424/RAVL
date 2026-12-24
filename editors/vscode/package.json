@@ -231,6 +231,11 @@
         "icon": "$(pulse)"
       },
       {
+        "command": "volar.modesOptions",
+        "title": "VOLAR: Modes Options...",
+        "icon": "$(settings-gear)"
+      },
+      {
         "command": "volar.showTrefftz",
         "title": "VOLAR: Show Trefftz Plane",
         "icon": "$(graph-line)"
@@ -589,6 +594,10 @@
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
+          "command": "volar.modesOptions",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results"
+        },
+        {
           "command": "volar.showTrefftz",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results"
         },
@@ -646,6 +655,11 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "volar.modesOptions",
+          "when": "view == volar.model && viewItem == modes",
+          "group": "inline"
+        },
         {
           "command": "volar.runCase",
           "when": "view == volar.model && viewItem == runCase",

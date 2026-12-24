@@ -14,6 +14,9 @@ import {
   COMMANDS,
   MESSAGES,
   columnItems,
+  levelItems,
+  modesOptionItems,
+  type ModesOptions,
   pickedColumns,
   rerunNote,
   replaceQuestion,
@@ -41,7 +44,7 @@ import {
   MODES_TABLE,
   SHEAR_TABLE,
 } from "../panels/results-tables";
-import { ALL_CASES_QUANTITIES, DEFAULTS } from "../settings";
+import { ALL_CASES_QUANTITIES, DEFAULTS, readSettings } from "../settings";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import { progressText, type StatusText } from "../status/text";
 import {
@@ -402,6 +405,36 @@ export function registerCommands(
   /** T1731: the last Run All Cases answers of each file (by URI), for Run Failed Cases. */
   const allCasesRuns = new Map<string, readonly { n: number; answer: RunAnswer | null }[]>();
 
+  /** T1912: Modes Options' questions; undefined when one is left. */
+  async function askModesOptions(): Promise<ModesOptions | undefined> {
+    const config = vscode.workspace.getConfiguration("volar");
+    const now = readSettings((key) => config.get(key));
+    const title = "VOLAR: Modes Options";
+    const on = await vscode.window.showQuickPick(modesOptionItems(now), {
+      canPickMany: true,
+      title,
+      placeHolder: "What the Modes table shows besides the eigenvalues",
+    });
+    if (on === undefined) {
+      return undefined;
+    }
+    const conditionNumbers = on.some((x) => x.key === "conditionNumbers");
+    if (!on.some((x) => x.key === "levels")) {
+      return { conditionNumbers, levels: "" };
+    }
+    const category = await vscode.window.showQuickPick(levelItems(0, now.levels), {
+      title: `${title}: flight phase`,
+      placeHolder: "The levels' flight phase category",
+    });
+    const kind =
+      category &&
+      (await vscode.window.showQuickPick(levelItems(1, now.levels), {
+        title: `${title}: airplane`,
+        placeHolder: "The levels' airplane class",
+      }));
+    return category && kind && { conditionNumbers, levels: `${category.value},${kind.value}` };
+  }
+
   /** T1721: the `.avl` file Run All Cases acts on: the tree's file for its Run cases node. */
   function runCasesTarget(arg: unknown): vscode.Uri | undefined {
     const node = arg as Node | undefined;
@@ -758,6 +791,36 @@ export function registerCommands(
       // T1821: during Run All Cases, in its turn.
       inTurn(arg, n, caseGiven(arg, n), () => Promise.resolve<RunOptions>({ modes: true }), trimRun),
     ),
+    // T1912: what the Modes table shows, picked (or given, for tests),
+    // saved in volar.conditionNumbers and volar.levels, then the case's
+    // modes again: the Modes node's, the run the results panel shows (with
+    // its trim), or the one Show Modes would choose.
+    vscode.commands.registerCommand(COMMANDS.modesOptions, async (arg?: unknown, n?: number, given?: ModesOptions) => {
+      const chosen = given ?? (await askModesOptions());
+      if (chosen === undefined) {
+        return undefined;
+      }
+      const config = vscode.workspace.getConfiguration("volar");
+      for (const key of ["conditionNumbers", "levels"] as const) {
+        // Where the setting is: the folder's own would hide the user's.
+        const here = config.inspect(key)?.workspaceValue !== undefined;
+        await config.update(
+          key,
+          chosen[key],
+          here ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global,
+        );
+      }
+      const node = arg as Node | undefined;
+      const last = arg === undefined ? results?.last : undefined;
+      const at =
+        last !== undefined
+          ? { uri: vscode.Uri.parse(last.uri), n: last.case }
+          : typeof node === "object" && "commandCase" in node && node.commandCase !== undefined
+            ? { uri: tree?.document, n: node.commandCase }
+            : { uri: arg, n };
+      const opts: RunOptions = { ...trimOptions(last ?? {}), modes: true };
+      return inTurn(at.uri, at.n, caseGiven(at.uri, at.n), () => Promise.resolve(opts), trimRun);
+    }),
     // T2671: the case run with AVL's VM curves; the results panel then
     // shows their table.
     vscode.commands.registerCommand(COMMANDS.showShear, (arg?: unknown, n?: number) =>

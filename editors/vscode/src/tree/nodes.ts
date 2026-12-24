@@ -140,6 +140,7 @@ export function resultNodes(n: number, run: RunSummary): Node[] {
     ...(run.surfaces === undefined ? [] : [strips(run.surfaces)]),
     {
       id: `${id}/modes`,
+      contextValue: "modes",
       label: "Modes",
       description: "eigenvalues",
       icon: "pulse",

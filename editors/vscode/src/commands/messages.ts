@@ -6,6 +6,7 @@ export const COMMANDS = {
   trim: "volar.trim",
   trimToCl: "volar.trimToCl",
   showModes: "volar.showModes",
+  modesOptions: "volar.modesOptions",
   showShear: "volar.showShear",
   checkConvergence: "volar.checkConvergence",
   runAllCases: "volar.runAllCases",
@@ -276,6 +277,57 @@ export function columnItems(
   current: readonly string[],
 ): { label: string; description: string; picked: boolean }[] {
   return all.map((q) => ({ label: q, description: QUANTITY_NOTES[q] ?? "", picked: current.includes(q) }));
+}
+
+/** T1912: what the Modes table shows besides the eigenvalues (the settings of the same names). */
+export interface ModesOptions {
+  readonly conditionNumbers: boolean;
+  /** `A,IIL`, or empty for no levels. */
+  readonly levels: string;
+}
+
+/** T1912: Modes Options' first question, the options on now picked. */
+export function modesOptionItems(
+  now: ModesOptions,
+): { label: string; description: string; picked: boolean; key: "conditionNumbers" | "levels" }[] {
+  return [
+    {
+      label: "Condition numbers",
+      description: "how much a small change of the model can move each eigenvalue",
+      picked: now.conditionNumbers,
+      key: "conditionNumbers",
+    },
+    {
+      label: "Flying-quality levels",
+      description: `MIL-F-8785C, Level 1 to 3 or worse${now.levels === "" ? "" : ` (now for ${now.levels})`}`,
+      picked: now.levels !== "",
+      key: "levels",
+    },
+  ];
+}
+
+const CATEGORIES = [
+  ["A", "rapid manoeuvring or precise tracking"],
+  ["B", "gradual manoeuvres: climb, cruise, descent"],
+  ["C", "take-off and landing"],
+] as const;
+const CLASSES = [
+  ["I", "small and light"],
+  ["IIL", "medium weight and manoeuvrability, land-based"],
+  ["IIC", "medium weight and manoeuvrability, carrier-based"],
+  ["III", "large and heavy"],
+  ["IV", "highly manoeuvrable"],
+] as const;
+
+/** T1912: the levels' flight phase category (`part` 0) or airplane class (1) to pick, the one of `levels` first. */
+export function levelItems(part: 0 | 1, levels: string): { label: string; description: string; value: string }[] {
+  const now = levels.split(",")[part];
+  const all = (part === 0 ? CATEGORIES : CLASSES).map(([value, description]) => ({
+    label: `${part === 0 ? "Category" : "Class"} ${value}`,
+    description: value === now ? `${description} (now)` : description,
+    value,
+  }));
+  return [...all.filter((x) => x.value === now), ...all.filter((x) => x.value !== now)];
 }
 
 /**

@@ -46,6 +46,55 @@ suite("commands", () => {
       const table = resultTables(modes, 1).tables.find((t) => t.title === MODES_TABLE);
       assert.match(table?.caption ?? "", /^(.*\n)?CG margin: /);
     }
+    // T1912: Modes Options writes both settings and shows the modes again,
+    // with their columns; the panel's Options... button asks for it.
+    const optioned = (await vscode.commands.executeCommand(COMMANDS.modesOptions, vanilla, 1, {
+      conditionNumbers: true,
+      levels: "B,I",
+    })) as RunAnswer | null;
+    const config = () => vscode.workspace.getConfiguration("volar");
+    try {
+      assert.strictEqual(config().get("conditionNumbers"), true);
+      assert.strictEqual(config().get("levels"), "B,I");
+      assert.ok(optioned !== null && optioned !== undefined && optioned.schema === 1, JSON.stringify(optioned));
+      if (solved(optioned)) {
+        const table = resultTables(optioned, 1).tables.find((t) => t.title === MODES_TABLE);
+        assert.deepStrictEqual(table?.columns.slice(8), ["condition", "level", "CAP (rad/s)^2/g"]);
+        // T2895: the same case again: no number of any table changed, the
+        // conjugate eigenvalues' neither.
+        const again = a.results?.current?.tables ?? [];
+        assert.deepStrictEqual(
+          again.flatMap((t) => (t.diffs ?? []).flat()).filter((d) => d !== ""),
+          [],
+        );
+        assert.ok(again.find((t) => t.title === MODES_TABLE)?.diffs !== undefined, "compared with Show Modes' run");
+        const options = new Promise<void>((resolve) => {
+          const d = a.results?.onDidAskModesOptions(() => {
+            d?.dispose();
+            resolve();
+          });
+        });
+        assert.strictEqual(a.results?.press("options", MODES_TABLE), true);
+        await options;
+        await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+        // Without an argument: the run shown, its modes again.
+        const shown: RunEvent[] = [];
+        const shownSub = a.runner?.onDidRun((e) => shown.push(e));
+        await vscode.commands.executeCommand(COMMANDS.modesOptions, undefined, undefined, {
+          conditionNumbers: false,
+          levels: "",
+        });
+        shownSub?.dispose();
+        assert.deepStrictEqual(
+          shown.map((e) => [e.uri, e.case, e.modes, resultTables(e.answer as RunAnswer, 1).tables.length > 0]),
+          [[vanilla.toString(), 1, true, true]],
+        );
+        assert.strictEqual(config().get("levels"), "");
+      }
+    } finally {
+      await config().update("conditionNumbers", undefined, vscode.ConfigurationTarget.Global);
+      await config().update("levels", undefined, vscode.ConfigurationTarget.Global);
+    }
     // T2827: Check Mesh Convergence answers with the plain run's result and
     // the estimate, which the panel's table shows.
     const checked: RunEvent[] = [];

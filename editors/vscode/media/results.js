@@ -178,6 +178,14 @@ function draw(r) {
       cols.addEventListener("click", () => vscode.postMessage({ type: "pick-columns" }));
       h.append(cols);
     }
+    // T1912: what the modes table shows, picked the same way.
+    if (t.optionsButton === true) {
+      const opts = el("button", "Options...");
+      opts.className = "options";
+      opts.title = "Add condition numbers or flying-quality levels to this table";
+      opts.addEventListener("click", () => vscode.postMessage({ type: "modes-options" }));
+      h.append(opts);
+    }
     // T1809: the All cases table runs its failed cases again.
     // T1811: the button says how many failed and its tooltip which.
     const failedCases = Array.isArray(t.notes)
@@ -191,7 +199,8 @@ function draw(r) {
       h.append(again);
     }
     // T1798: the failed cases' whole errors as text.
-    if (Array.isArray(t.notes) && t.notes.some((n) => typeof n === "string" && n !== "")) {
+    // T2895: a modes table's notes are its levels' requirements, not errors.
+    if (t.notesHeading === undefined && Array.isArray(t.notes) && t.notes.some((n) => typeof n === "string" && n !== "")) {
       const errs = el("button", "Copy errors");
       errs.className = "copy-errors";
       errs.title = "Copy each failed case's number and whole message";

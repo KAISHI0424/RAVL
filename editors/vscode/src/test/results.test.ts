@@ -890,6 +890,48 @@ suite("results panel", () => {
   // T2836: another file's results start at the page's start, the same
   // file's stay where they were; the last table can reach the top of the
   // view, and the page ends there.
+  // T2894: the first Show Modes opened the panel at its top: the scroll to
+  // the modes table was sent before the page had loaded, and lost.
+  test("a table asked for while the panel opens is scrolled to", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const results = a.results;
+    const runs = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
+    const read = (name: string) => JSON.parse(fs.readFileSync(path.join(runs, name), "utf8")) as object;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    for (const [answer, ask, want] of [
+      [
+        { ...read("bd.json"), ...read("bd-shear.json") },
+        () => results.reveal("Shear and bending"),
+        { title: "Shear and bending", found: true, unfolded: false },
+      ],
+      [
+        read("vanilla-strip-table.json"),
+        () => results.revealStrip(1, 2, 3),
+        { title: "Strips: H-stab", found: true, unfolded: true, row: 3 },
+      ],
+    ] as const) {
+      // A closed panel: the next run opens a new page.
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      const scrolled = next("scrolled");
+      results.show({ uri: "file:///r/bd.avl", case: 1, answer: answer as RunEvent["answer"] });
+      assert.strictEqual(ask(), true);
+      assert.deepStrictEqual(await scrolled, { type: "scrolled", ...want });
+      const view = next("view");
+      results.view();
+      assert.ok((await view).down > 0, "scrolled down");
+    }
+  });
   test("another model's results open at the top; the page ends with its last table at the top", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

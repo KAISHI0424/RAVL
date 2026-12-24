@@ -1798,3 +1798,26 @@ test("odd shear answers", () => {
   assert.deepStrictEqual(whole?.rows[0], ["W: shear", "-2.0000000", "-0.5000"]);
   assert.ok(!whole.caption?.includes("No chart"));
 });
+
+// T2895: a mode's two conjugate eigenvalues have one name: each compares with its own.
+test("rows of one name compare in order", () => {
+  const answer = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
+  const r = resultTables(answer, 1);
+  const names = r.tables.find((t) => t.title === MODES_TABLE)?.rows.map((row) => row[0]) ?? [];
+  assert.ok(new Set(names).size < names.length, "bd has conjugate pairs");
+  const same = withDifferences(r, r);
+  assert.deepStrictEqual(
+    same.tables.flatMap((t) => t.diffs?.flat() ?? []).filter((d) => d !== ""),
+    [],
+  );
+  const table = (rows: string[][]): Results => ({
+    heading: "h",
+    tables: [{ title: "T", columns: ["mode", "imag"], rows }],
+    error: null,
+    stale: false,
+  });
+  const before = table([["a", "1.00"], ["a", "-1.00"], ["b", "3.00"]]); // prettier-ignore
+  const now = table([["b", "3.50"], ["a", "1.25"], ["a", "-1.25"], ["a", "9.00"]]); // prettier-ignore
+  // A third row of the name is new: nothing to compare it with.
+  assert.deepStrictEqual(withDifferences(now, before).tables[0].diffs, [["", "+0.50"], ["", "+0.25"], ["", "-0.25"], ["", ""]]); // prettier-ignore
+});

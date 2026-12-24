@@ -160,6 +160,9 @@ function showCamera() {
   anglesBox.title = anglesError ?? ANGLES_TITLE;
 }
 
+/** T2859: the distance `fit` last left, which the zoom's limits are about; null before it (a restored camera). */
+let fitDistance = null;
+
 /** T2834: the distance that framed the drawn model at the panel's last size, or null without one. */
 let framedAt = null;
 
@@ -177,7 +180,7 @@ function framed(bounds) {
 function render() {
   // T1714: keys, the wheel and a restored state zoom only so far from the framed model.
   if (current !== null && current.scene !== null) {
-    view.distance = clampedDistance(view.distance, framed(current.scene.bounds).distance);
+    view.distance = clampedDistance(view.distance, fitDistance ?? framed(current.scene.bounds).distance);
     // T1715: and a pan moves the target only so far from it.
     view.target = clampedTarget(view.target, current.scene.bounds);
   }
@@ -961,6 +964,7 @@ function fit() {
   const { target, distance } = f ?? framed(current.scene.bounds);
   Object.assign(view, { target, distance });
   fitted = JSON.stringify(view);
+  fitDistance = distance;
 }
 /** T2859: the camera `fit` last left, to fit it again when the panel's size changes. */
 let fitted = null;

@@ -299,8 +299,9 @@ before another mode turns unstable, as `volar modes --cg-margin` finds it.
 c cl / Cref, cl, cl normal to the strip and the induced angle `ai`, over y or
 over z, or the wake seen from behind with each strip's loading as an arrow
 (**Rear view**). The scales and the numbers above it are AVL's. A hover shows a
-strip's values and outlines the strip in the results and in the 3D view, a
-click goes to it there, and the curves' buttons hide them. A note says when the file has changed since the
+strip's values and outlines the strip in the results and in the 3D view (a
+strip under the mouse there is marked here too), a click goes to it there, and
+the curves' buttons hide them. A note says when the file has changed since the
 run.
 
 **Plot options:** **Surface numbers** names the curves, the limits boxes take

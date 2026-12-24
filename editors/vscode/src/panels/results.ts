@@ -207,6 +207,14 @@ export class ResultsPanel implements vscode.Disposable {
   }>();
   /** T1657: fires when a click on a strip table's row picks a strip of the run shown. */
   readonly onDidPickStrip = this.pickedStrip.event;
+  private readonly strippedRow = new vscode.EventEmitter<{
+    readonly uri: string;
+    readonly case: number;
+    readonly surface: number;
+    readonly strip: number;
+  } | null>();
+  /** T2880: fires when the mouse comes on another strip's row (surface and strip from 0), or leaves it (null). */
+  readonly onDidHoverStrip = this.strippedRow.event;
   private readonly hoveredVortex = new vscode.EventEmitter<{
     readonly uri: string;
     readonly surface: number;
@@ -420,6 +428,12 @@ export class ResultsPanel implements vscode.Disposable {
             lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
             lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
           });
+        } else if (m.type === "row-under") {
+          const at = m.at ?? null;
+          const strip = at === null ? null : this.stripOfRow(at.title, at.row);
+          this.strippedRow.fire(
+            strip === null || this.last === undefined ? null : { uri: this.last.uri, case: this.last.case, ...strip },
+          );
         } else if (m.type === "under") {
           this.reports.fire({ type: "under", at: m.at ?? null });
         } else if (m.type === "scrolled") {
@@ -702,6 +716,11 @@ export class ResultsPanel implements vscode.Disposable {
   /** T1704, for tests: click dot `dot` of line `line` of the Delta Cp chart. */
   clickDot(line: number, dot: number): void {
     void this.panel?.webview.postMessage({ type: "click-dot", line, dot });
+  }
+
+  /** T2880, for tests: the mouse on row `row` of the table titled `title`, or (row -1) off the rows. */
+  hoverRow(title: string, row: number): void {
+    void this.panel?.webview.postMessage({ type: "hover-row", title, row });
   }
 
   /** T1710, for tests: the mouse on dot `dot` of line `line` of the Delta Cp chart, or (line -1) off the dots. */
@@ -1175,6 +1194,7 @@ export class ResultsPanel implements vscode.Disposable {
     this.needComparison.dispose();
     this.pickedStrip.dispose();
     this.hoveredVortex.dispose();
+    this.strippedRow.dispose();
     this.pickedCase.dispose();
     this.askedColumns.dispose();
     this.askedAnimation.dispose();

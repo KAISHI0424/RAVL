@@ -115,6 +115,10 @@ suite("Trefftz plane panel", () => {
         what,
         (r) => r.type === "under" && (r.at?.row ?? null) === row,
       );
+    // (Run again first: an earlier test may have run this case and closed the results since.)
+    const opened = drawn("the plot of the run", (d) => d.surfaces === 5);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    await opened;
     await vscode.commands.executeCommand("volar.showGeometry", uri);
     const row4 = under("the row of strip 4", 3);
     const in3d = next(geometry.onDidMark, "strip 4 in the 3D view", (m) => m.at !== null);
@@ -128,6 +132,41 @@ suite("Trefftz plane panel", () => {
     assert.strictEqual(await nothing, null);
     assert.deepStrictEqual(await none, { type: "under", at: null });
     assert.deepStrictEqual(await none3d, { at: null, lines: 0 });
+
+    // T2880: the mouse on a strip of the 3D view marks its four points here, and its row.
+    const curves = drawn("the curves", (d) => d.view === "y");
+    panel.press("views/y");
+    await curves;
+    let points = next(panel.onDidMark, "strip 4's points");
+    const rowOf4 = under("the row of the 3D view's strip", 3);
+    geometry.hover(1, 3 * 8 + 2);
+    assert.deepStrictEqual(await points, { at: { surface: 1, strip: 3 }, points: 4 });
+    assert.deepStrictEqual(await rowOf4, { type: "under", at: { title: "Strips: Wing (YDUP)", row: 3 } });
+    points = next(panel.onDidMark, "no points");
+    const noRow = under("no row for no strip", null);
+    geometry.hover(1, -1);
+    assert.deepStrictEqual(await points, { at: null, points: 0 });
+    await noRow;
+    // And on a row of the results: here and in the 3D view.
+    points = next(panel.onDidMark, "strip 3's points");
+    const row3d = next(geometry.onDidMark, "strip 3 in the 3D view");
+    results.hoverRow("Strips: Wing", 2);
+    assert.deepStrictEqual(await points, { at: { surface: 0, strip: 2 }, points: 4 });
+    assert.deepStrictEqual(await row3d, { at: { surface: 0, strip: 2 }, lines: 4 });
+    // A row that is no strip's, and no row.
+    points = next(panel.onDidMark, "no strip's points");
+    results.hoverRow("Strips", 1);
+    assert.deepStrictEqual(await points, { at: null, points: 0 });
+    // Another run, or another file, isn't the one on show.
+    for (const [at, count] of [
+      [{ uri: uri.toString(), case: 1, surface: 0, strip: 2 }, 4],
+      [{ uri: uri.toString(), case: 2, surface: 0, strip: 2 }, 0],
+      [{ uri: `${uri.toString()}x`, surface: 0, strip: 2 }, 0],
+    ] as const) {
+      points = next(panel.onDidMark, "the answer");
+      panel.markStrip(at);
+      assert.strictEqual((await points).points, count);
+    }
 
     const picked = next(panel.onDidPickStrip, "the pick");
     panel.hover(1, 3, true);

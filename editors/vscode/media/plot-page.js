@@ -38,13 +38,26 @@ export function roomFor(plot, ratio = 0.75) {
   return { width, height: Math.max(180, Math.min(room, Math.round(ratio * width))) };
 }
 
+/** Marks `marks` ({x, y}) on the plot, and nothing else. */
+export function markPoints(plot, marks) {
+  plot.querySelectorAll(".mark").forEach((m) => m.remove());
+  for (const q of marks) {
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("class", "mark");
+    dot.setAttribute("cx", q.x);
+    dot.setAttribute("cy", q.y);
+    dot.setAttribute("r", "4");
+    plot.firstElementChild.append(dot);
+  }
+}
+
 /**
  * Shows `lines` in the box beside the pixel `at` of `plot` and marks
  * `marks` ({x, y}) there; null lines hide it. Returns the lines.
  */
 export function showTip(plot, at, lines, marks = []) {
   const tip = element("tip");
-  plot.querySelectorAll(".mark").forEach((m) => m.remove());
+  markPoints(plot, lines === null ? [] : marks);
   tip.hidden = lines === null;
   if (lines === null) {
     return null;
@@ -56,14 +69,6 @@ export function showTip(plot, at, lines, marks = []) {
       return row;
     }),
   );
-  for (const q of marks) {
-    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    dot.setAttribute("class", "mark");
-    dot.setAttribute("cx", q.x);
-    dot.setAttribute("cy", q.y);
-    dot.setAttribute("r", "4");
-    plot.firstElementChild.append(dot);
-  }
   const box = plot.getBoundingClientRect();
   const [w, h] = [tip.offsetWidth, tip.offsetHeight];
   const x = box.left + at.x + 14;

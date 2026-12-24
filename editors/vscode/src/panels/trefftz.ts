@@ -66,6 +66,12 @@ export function trefftzHeading(uri: string, n: number, run: Record<string, unkno
   return `${fileName(uri)}, case ${n}${title === "" ? "" : `: ${title}`}`;
 }
 
+/** T2880: the strip marked for the other panels, and how many of its points are. */
+export interface TrefftzMarked {
+  readonly at: { readonly surface: number; readonly strip: number } | null;
+  readonly points: number;
+}
+
 export class TrefftzPanel extends PlotPanel {
   private readonly drawn = new vscode.EventEmitter<TrefftzDrawn>();
   /** Fires after each drawing. */
@@ -81,6 +87,9 @@ export class TrefftzPanel extends PlotPanel {
   } | null>();
   /** T2874: fires when the mouse comes on another strip's point (surface and strip from 0), or leaves it (null). */
   readonly onDidHoverStrip = this.under.event;
+  private readonly marked = new vscode.EventEmitter<TrefftzMarked>();
+  /** T2880: fires after {@link markStrip}. */
+  readonly onDidMark = this.marked.event;
   /** Each file's last solved run with its geometry, by URI. */
   private readonly plots = new Map<string, { case: number; message: Record<string, unknown> }>();
   /** The runs whose geometry is still on its way, by URI: the newest of each file. */
@@ -166,6 +175,16 @@ export class TrefftzPanel extends PlotPanel {
     this.post({ type: "limits", box, text });
   }
 
+  /**
+   * T2880: mark the points of a strip (surface and strip from 0) of file
+   * `uri`, and of its run case `case` when given, if that is on show; null:
+   * none. {@link onDidMark} follows.
+   */
+  markStrip(at: { uri: string; case?: number; surface: number; strip: number } | null): void {
+    const here = at !== null && at.uri === this.shown?.uri && (at.case ?? this.shown.case) === this.shown.case;
+    this.post({ type: "mark", at: here ? { surface: at.surface, strip: at.strip } : null });
+  }
+
   /** For tests: the mouse on a strip, with a click when `click`. */
   hover(surface: number, strip: number, click = false): void {
     this.post({ type: "hover", surface, strip, click });
@@ -176,6 +195,7 @@ export class TrefftzPanel extends PlotPanel {
     this.drawn.dispose();
     this.picked.dispose();
     this.under.dispose();
+    this.marked.dispose();
   }
 
   protected closed(): void {
@@ -218,6 +238,8 @@ export class TrefftzPanel extends PlotPanel {
       });
     } else if (m.type === "pick" && this.shown !== undefined) {
       this.picked.fire({ ...this.shown, surface: Number(m.surface), strip: Number(m.strip) });
+    } else if (m.type === "marked") {
+      this.marked.fire({ at: (m.at as TrefftzMarked["at"]) ?? null, points: Number(m.points) });
     } else if (m.type === "under") {
       const at = m.at as { surface: number; strip: number } | null;
       this.under.fire(

@@ -27,6 +27,7 @@
 //                       T1696: the quantity coloured by)
 //                       {type: "coloured", quantity, min, max, map, panels, range, rangeError}
 //                       {type: "hovered", label}   (T1644, after a "hover" message)
+//                       {type: "under", at}   (T2880: the mouse came on this strip {surface, strip}, or null: left it)
 //                       {type: "marked", at, lines}   (T1710, after a "mark" message: how many lines are drawn)
 //                       {type: "strip-shown", surface, strip, found, moved, target, distance}   (T1657, after a
 //                       "strip" message; T1659: once the eased turn ends, with the camera's target; T1670: and distance)
@@ -1213,7 +1214,7 @@ let hoverFrame = 0;
 function showTip(surface, panel, x, y) {
   const matches = run !== null && model !== null && run.uri === model.uri;
   const label = panelLabel(geometryAnswer, matches ? run.result : null, quantity, surface, panel);
-  outlineHover(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
+  hoverStrip(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
   placeTip(label, x, y);
   return label;
 }
@@ -1247,7 +1248,7 @@ target.addEventListener("pointermove", (e) => {
     const rect = renderer.domElement.getBoundingClientRect();
     const point = surveyPointAt(e.clientX - rect.left, e.clientY - rect.top);
     if (point >= 0) {
-      outlineHover(null);
+      hoverStrip(null);
       placeTip(surveyLabel(survey, point), e.clientX, e.clientY);
       return;
     }
@@ -1266,16 +1267,26 @@ target.addEventListener("pointermove", (e) => {
 target.addEventListener("pointerleave", () => {
   cancelAnimationFrame(hoverFrame);
   tip.hidden = true;
-  outlineHover(null);
+  hoverStrip(null);
 });
 target.addEventListener("pointerdown", () => {
   tip.hidden = true;
-  outlineHover(null);
+  hoverStrip(null);
 });
 
 // T1651: the hovered strip's outline (thinner than the selected strip's).
 let hoverLines = null;
 let hovering = null;
+
+/** T2880: outlines the strip under the mouse and tells the extension when it is another one (null: none). */
+let told = null;
+function hoverStrip(strip) {
+  outlineHover(strip);
+  if (strip?.surface !== told?.surface || strip?.strip !== told?.strip) {
+    told = strip;
+    vscode.postMessage({ type: "under", at: strip && { surface: strip.surface, strip: strip.strip } });
+  }
+}
 
 /** T1651: outlines `{surface, strip}`, or (T1710) with a `vortex` only that one's panel; null: nothing. */
 function outlineHover(strip) {

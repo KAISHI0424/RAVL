@@ -90,7 +90,7 @@ export interface SelectionShownReport {
 
 /** T1710: the 3D panel's answer to mark: the vortex or strip and how many lines outline it. */
 export interface MarkedReport {
-  readonly at: { readonly surface: number; readonly strip: number; readonly vortex: number } | null;
+  readonly at: { readonly surface: number; readonly strip: number; readonly vortex?: number } | null;
   readonly lines: number;
 }
 
@@ -231,6 +231,9 @@ export class GeometryPanel implements vscode.Disposable {
   /** T2866: where the frames on their way go, and those that came. */
   private frames: { readonly first: vscode.Uri; readonly data: string[] } | undefined;
   private framesTarget: vscode.Uri | null | undefined;
+  private readonly under = new vscode.EventEmitter<{ readonly surface: number; readonly strip: number } | null>();
+  /** T2880: fires when the mouse comes on another strip of the drawing (surface and strip from 0), or leaves it (null). */
+  readonly onDidHoverStrip = this.under.event;
   private readonly marked = new vscode.EventEmitter<MarkedReport>();
   /** T1710: fires after mark. */
   readonly onDidMark = this.marked.event;
@@ -690,6 +693,8 @@ export class GeometryPanel implements vscode.Disposable {
         rangeError: (m.rangeError as string | null) ?? null,
         notes: Array.isArray(m.notes) ? m.notes.map(String) : [],
       });
+    } else if (m.type === "under") {
+      this.under.fire((m.at as { surface: number; strip: number } | null) ?? null);
     } else if (m.type === "marked") {
       this.marked.fire({ at: (m.at as MarkedReport["at"]) ?? null, lines: Number(m.lines) });
     } else if (m.type === "strip-shown") {
@@ -835,6 +840,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.items.dispose();
     this.picture.dispose();
     this.marked.dispose();
+    this.under.dispose();
     this.framesSaved.dispose();
     this.animated.dispose();
     this.hovered.dispose();

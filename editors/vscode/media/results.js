@@ -946,6 +946,25 @@ function hoverDot(circle) {
   vscode.postMessage({ type: "dot", at });
 }
 
+/**
+ * T2880: tell the extension which row the mouse is on, as {title, row}, when
+ * it comes on another one, and null when it is on none. While it is still
+ * on its way down to the cell, so that a chart's dot is told after it.
+ */
+let toldRow = null;
+function tellRow(tr) {
+  const title = tr?.closest("table").previousElementSibling?.dataset.title;
+  const at = title === undefined ? null : { title, row: Number(tr.dataset.row) };
+  if (at?.title !== toldRow?.title || at?.row !== toldRow?.row) {
+    toldRow = at;
+    vscode.postMessage({ type: "row-under", at });
+  }
+}
+document
+  .getElementById("tables")
+  .addEventListener("mouseover", (e) => tellRow(e.target.closest?.("tr[data-row]") ?? null), true);
+document.getElementById("tables").addEventListener("mouseleave", () => tellRow(null));
+
 /** T2874: outline row `at` ({title, row}) while the mouse is on its strip in the Trefftz plot, or none (null). */
 function markUnder(at) {
   for (const r of document.querySelectorAll("tr.under-dot")) {
@@ -1083,6 +1102,11 @@ window.addEventListener("message", (e) => {
     // T1710: the extension's tests put the mouse on a dot, or (line -1) take it away.
     const dot = document.querySelectorAll(`tr.chart g.line-${Number(e.data.line)} circle`)[Number(e.data.dot)];
     (dot ?? document.querySelector("tr.chart td"))?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  } else if (e.data?.type === "hover-row") {
+    // T2880: the extension's tests put the mouse on a row, or (row -1) take it away.
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
+    const td = h?.nextElementSibling?.querySelector(`tr[data-row="${e.data.row}"] td`);
+    (td ?? document.getElementById("tables")).dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
   } else if (e.data?.type === "under") {
     markUnder(e.data.at);
   } else if (e.data?.type === "pick-recent") {

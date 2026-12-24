@@ -4,7 +4,7 @@
 // that picks the strip.
 
 import { nearest } from "./plot-frame.js";
-import { follow, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
+import { follow, markPoints, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
 import { CURVES, headingNumbers, trefftzData, trefftzLimits, typedAxis } from "./trefftz.js";
 import { VIEWS, stripLines, trefftzFile, trefftzSvg } from "./trefftz-view.js";
 
@@ -158,6 +158,9 @@ function drawLimits() {
   });
 }
 
+/** Every curve's point of the strip `at` ({surface, strip}; null: none). */
+const pointsOf = (at) => points.filter((q) => q.surface === at?.surface && q.strip === at?.strip);
+
 /** T2874: the strip under the mouse, as last told to the extension (null: none). */
 let under = null;
 function tellUnder(at) {
@@ -172,8 +175,7 @@ function show(k) {
   const p = points[k];
   const lines = p === undefined ? null : stripLines(data, p.surface, p.strip);
   tellUnder(p === undefined ? null : { surface: p.surface, strip: p.strip });
-  // Marks every curve's point of the strip.
-  return showTip(plot, p, lines, p && points.filter((q) => q.surface === p.surface && q.strip === p.strip));
+  return showTip(plot, p, lines, pointsOf(p));
 }
 
 const pick = (k) => {
@@ -197,6 +199,11 @@ window.addEventListener("message", ({ data: m }) => {
       message = { ...message, changed: m.changed };
       draw();
     }
+  } else if (m.type === "mark") {
+    // T2880: the strip under the mouse in the 3D view or the results (null: none).
+    tip.hidden = true;
+    markPoints(plot, pointsOf(m.at));
+    vscode.postMessage({ type: "marked", at: m.at, points: plot.querySelectorAll(".mark").length });
   } else if (m.type === "press") {
     // For tests: a button by its group and key ("views/z", "curves/ai").
     buttons.get(m.button)?.click();

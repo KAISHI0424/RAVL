@@ -32,6 +32,7 @@
 import * as THREE from "three";
 import {
   buildScene,
+  fittedView,
   frame,
   hiddenParts,
   highlighted,
@@ -344,16 +345,14 @@ function draw(geometry, keepView) {
       scene3.add(lines);
       objects.push({ kind: "body", item: b, mesh: null, lines });
     }
-    if (!keepView) {
-      const f = framed(scene.bounds);
-      view.target = f.target;
-      view.distance = f.distance;
-    }
   }
   current = { scene, objects };
   framedAt = scene === null ? null : framed(scene.bounds).distance;
   colourSurfaces(false);
   hideParts();
+  if (scene !== null && !keepView) {
+    fit();
+  }
   drawItems();
   // T1687: a strip the new geometry lacks is no longer selected, and the
   // hover outline (drawn on the old geometry) goes.
@@ -947,15 +946,24 @@ target.addEventListener(
   },
   { passive: false },
 );
-/** T1659, T1689: frame the whole model. */
+/** T1659, T1689: frame the whole model, T2859: but its hidden parts. */
 function frameAll() {
   if (current !== null && current.scene !== null) {
-    const f = framed(current.scene.bounds);
-    view.target = f.target;
-    view.distance = f.distance;
+    fit();
     render();
   }
 }
+
+/** T2859: points the camera at the shown parts, as large as they fit at its angles. */
+function fit() {
+  const { w, h } = area();
+  const f = fittedView(geometryAnswer, hidden, view, FOV, w / h, show.perspective);
+  const { target, distance } = f ?? framed(current.scene.bounds);
+  Object.assign(view, { target, distance });
+  fitted = JSON.stringify(view);
+}
+/** T2859: the camera `fit` last left, to fit it again when the panel's size changes. */
+let fitted = null;
 target.addEventListener("dblclick", () => {
   // T1659: a double-click ends a turn to a strip and frames the whole model.
   clearTimeout(turning);
@@ -965,7 +973,9 @@ target.addEventListener("dblclick", () => {
 window.addEventListener("resize", () => {
   if (current !== null && current.scene !== null) {
     const now = framed(current.scene.bounds).distance;
-    if (framedAt !== null) {
+    if (JSON.stringify(view) === fitted) {
+      fit();
+    } else if (framedAt !== null) {
       view.distance *= now / framedAt;
     }
     framedAt = now;

@@ -694,6 +694,67 @@ test("T2856: without perspective the camera shows points where VIEWPROJ puts the
   }
 });
 
+test("T2859: a drawing fits the panel at the camera's angles", async () => {
+  interface View {
+    target: Point;
+    distance: number;
+  }
+  const s = (await import(pathToFileURL(path.join(ROOT, "media", "geometry-scene.js")).href)) as {
+    VIEWS: Record<string, { azimuth: number; elevation: number }>;
+    FIT: number;
+    fittedView(
+      g: unknown,
+      hidden: Set<string>,
+      angles: object,
+      fov: number,
+      aspect: number,
+      deep: boolean,
+    ): View | null;
+    pointCamera(camera: object, view: object, fov: number, aspect: number, reach: number): void;
+  };
+  const three = (await import(
+    pathToFileURL(path.join(ROOT, "node_modules", "three", "build", "three.module.js")).href
+  )) as {
+    OrthographicCamera: new () => object;
+    PerspectiveCamera: new () => object;
+    Vector3: new (...p: Point) => { project(c: object): { x: number; y: number } };
+  };
+  const { geometry } = answers("bd");
+  const nodes = geometry.bodies.flatMap((b) => b.nodes.map((n) => n.slice(0, 3) as Point));
+  const tail = new Set(["surface/0", "surface/1", "body/0"]);
+  for (const hidden of [new Set<string>(), tail]) {
+    const points = [
+      ...geometry.surfaces.flatMap((q, n) => (hidden.has(`surface/${n}`) ? [] : q.strips.flat())),
+      ...(hidden.has("body/0") ? [] : nodes),
+    ];
+    for (const angles of [...Object.values(s.VIEWS), { azimuth: 2, elevation: -1 }]) {
+      for (const aspect of [0.4, 1, 1.8]) {
+        for (const deep of [false, true]) {
+          const view = s.fittedView(geometry, hidden, angles, 40, aspect, deep);
+          assert.ok(view);
+          const camera = deep ? new three.PerspectiveCamera() : new three.OrthographicCamera();
+          s.pointCamera(camera, { ...angles, ...view }, 40, aspect, 1e4);
+          const seen = points.map((p) => new three.Vector3(...p).project(camera));
+          const outermost = Math.max(...seen.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))));
+          const what = JSON.stringify([[...hidden], angles, aspect, deep, outermost]);
+          assert.ok(Math.abs(outermost - s.FIT) < 1e-9, what);
+          if (!deep) {
+            // Centred, both ways.
+            for (const v of [seen.map((p) => p.x), seen.map((p) => p.y)]) {
+              assert.ok(Math.abs(Math.max(...v) + Math.min(...v)) < 1e-9, what);
+            }
+          }
+        }
+      }
+    }
+  }
+  const all = new Set([0, 1, 2, 3, 4].map((n) => `surface/${n}`).concat("body/0"));
+  assert.strictEqual(s.fittedView(geometry, all, s.VIEWS.iso, 40, 1, false), null);
+  assert.strictEqual(s.fittedView(null, new Set(), s.VIEWS.iso, 40, 1, false), null);
+  const point = { surfaces: [{ strips: [[[1, 2, 3]]] }], bodies: [] };
+  assert.ok((s.fittedView(point, new Set(), s.VIEWS.iso, 40, 1, false)?.distance ?? 0) > 0);
+});
+
 /** The surface (from 0) strip `strip` (from 1) lies on. */
 function on(a: Answers, strip: number): number {
   let last = 0;

@@ -7,7 +7,7 @@
 // Coordinates stay in AVL's axes (x aft, y right, z up); the panel's camera
 // uses z as up.
 
-import { ITEMS, parts } from "./geometry-items.js";
+import { ITEMS, partKey, parts } from "./geometry-items.js";
 import { colourAt, fraction, isRange } from "./legend.js";
 
 /** The `volar/geometry` shape this panel reads. */
@@ -173,6 +173,42 @@ export function frame(bounds, fovDeg = 40, aspect = 1) {
   const half = ((fovDeg / 2) * Math.PI) / 180;
   const across = aspect > 0 && aspect < 1 ? Math.atan(Math.tan(half) * aspect) : half;
   return { target, radius, distance: radius / Math.sin(across) };
+}
+
+/** T2859: how much of the panel, from its middle, a fitted drawing takes. */
+export const FIT = 0.9;
+
+/**
+ * T2859: the `{target, distance}` that fit the strips and body nodes of
+ * `geometry` but those of the parts `hidden` (`partKey`s) into a panel
+ * `aspect` wide by 1 high, seen at orbit `angles` as `pointCamera` shows
+ * them: centred, the outermost at FIT. AVL's OFFINI (plutil.f) fits its
+ * page to the projected limits this way. Null without a finite point.
+ */
+export function fittedView(geometry, hidden, angles, fovDeg, aspect, perspective) {
+  const shown = (kind, all) => (all ?? []).filter((_, n) => !hidden.has(partKey(kind, n)));
+  const points = [
+    ...shown("surface", geometry?.surfaces).flatMap((s) => s.strips.flat()),
+    ...shown("body", geometry?.bodies).flatMap((b) => b.nodes),
+  ].filter(finite);
+  if (points.length === 0) {
+    return null;
+  }
+  const out = orbitPosition([0, 0, 0], 1, angles.azimuth, angles.elevation);
+  const flat = Math.hypot(out[0], out[1]);
+  const right = [-out[1] / flat, out[0] / flat, 0];
+  const up = [-out[2] * right[1], out[2] * right[0], flat];
+  const along = (axis) => points.map((p) => p[0] * axis[0] + p[1] * axis[1] + p[2] * axis[2]);
+  const middle = (all) => all.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)], [Infinity, -Infinity]);
+  const [x, y, z] = [right, up, out].map(along);
+  const [cx, cy, cz] = [x, y, z].map((all) => middle(all)).map(([lo, hi]) => (lo + hi) / 2);
+  const slope = FIT * Math.tan(((fovDeg / 2) * Math.PI) / 180);
+  const wide = aspect > 0 && Number.isFinite(aspect) ? aspect : 1;
+  const distance = points.reduce((most, _, k) => {
+    const across = Math.max(Math.abs(x[k] - cx) / wide, Math.abs(y[k] - cy)) / slope;
+    return Math.max(most, across + (perspective ? z[k] - cz : 0));
+  }, 1e-6);
+  return { target: [0, 1, 2].map((k) => cx * right[k] + cy * up[k] + cz * out[k]), distance };
 }
 
 /**

@@ -223,7 +223,8 @@ $ volar survey vanilla.avl --alpha 5 --grid=6,-6,-1:6,6,-1:6,6,2:6,-6,2:25:7 --c
 
 `--grid` takes the four corners of a patch, in order around it, and the number
 of points along its two sides. `--points FILE` reads x y z from a file, one point
-to a line; the CSV can be read again this way. The velocity is that of the air
+to a line; the CSV can be read again this way. `--json` gives the points with
+the state and the reference values for a script. The velocity is that of the air
 in axes that do not turn with the aircraft, as in AVL: the survey of a rolling
 or pitching run case leaves out the rotation itself.
 

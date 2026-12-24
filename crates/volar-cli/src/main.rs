@@ -534,6 +534,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             designs,
             csv,
+            json,
             output,
             force,
             quiet,
@@ -550,6 +551,11 @@ fn run(cli: Cli) -> ExitCode {
             }
             at.extend(line.iter().flat_map(volar_cli::survey::Line::points));
             at.extend(grid.iter().flat_map(volar_cli::survey::Patch::points));
+            let format = match (csv, json) {
+                (true, _) => volar_cli::survey::SurveyFormat::Csv,
+                (_, true) => volar_cli::survey::SurveyFormat::Json,
+                _ => volar_cli::survey::SurveyFormat::Listing,
+            };
             solve::run(
                 &file,
                 volar_cli::cli::CaseArg::One(case),
@@ -564,7 +570,7 @@ fn run(cli: Cli) -> ExitCode {
                 solve::Listings {
                     output,
                     force,
-                    survey: Some((at, csv)),
+                    survey: Some((at, format)),
                     run,
                     quiet,
                     ..solve::Listings::default()

@@ -23,6 +23,8 @@
 //!   `solve.schema.json` too (T739);
 //! - `volar shear --json` of vanilla (`--case all`), bd and testdes
 //!   against `shear.schema.json` (T737);
+//! - `volar survey --json` of vanilla, supra and a geometry with a design
+//!   variable against `survey.schema.json` (T2793);
 //! - `volar hinge --json` of vanilla (`--case all`), b737 and testdes
 //!   against `hinge.schema.json` (T736);
 //! - `volar modes --json` of the nine SYS_CASES samples against
@@ -4680,4 +4682,171 @@ fn sweep_best_output() {
         assert_csv_rows(got, &table, &s, file);
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T2793: `volar survey --json` has the CSV's numbers bit for bit, and the
+/// state, the reference values and the title of `volar solve --json`.
+fn survey_text(dir: &Path, args: &[&str]) -> String {
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{args:?}: {err}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// A number of the survey's JSON: a string where it isn't finite.
+fn real(v: &Value) -> f64 {
+    v.as_f64()
+        .unwrap_or_else(|| v.as_str().unwrap().parse().unwrap())
+}
+
+/// The point's numbers in the CSV's order.
+fn survey_row(p: &Value) -> Vec<f64> {
+    let ends = ["point", "velocity"].map(|k| p[k].as_array().unwrap().clone());
+    let rest = ["speed", "Mach", "alpha", "beta", "cp0"].map(|k| p[k].clone());
+    ends.concat().iter().chain(&rest).map(real).collect()
+}
+
+#[test]
+fn survey_outputs() {
+    let s = schema("survey.schema.json");
+    let mut points = 0;
+    for (file, more) in [
+        (
+            "vanilla.avl",
+            &["--case", "5", "--line=2,0,0.5:6,0,0.5:5"][..],
+        ),
+        (
+            "supra.avl",
+            &[
+                "--alpha=3",
+                "--beta=-4",
+                "--mach=0.4",
+                "--control=flap=5",
+                "--line=-9,-60,2:60,60,9:9",
+                "--grid=60,-60,-9:60,60,-9:60,60,20:60,-60,20:7:4",
+            ],
+        ),
+    ] {
+        let args = [&["survey", file, "-q"], more].concat();
+        let text = survey_text(&runs_dir(), &[&args[..], &["--json"]].concat());
+        assert!(text.ends_with("}\n") && text.lines().count() == 1);
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert!(check_against(&v, &s).is_none(), "{file}");
+        let csv = survey_text(&runs_dir(), &[&args[..], &["--csv"]].concat());
+        let want: Vec<Vec<u64>> = csv
+            .lines()
+            .skip(1)
+            .map(|l| l.split(',').map(|x| x.parse::<f64>().unwrap().to_bits()))
+            .map(Iterator::collect)
+            .collect();
+        let got = v["points"].as_array().unwrap();
+        let bits = |p: &Value| {
+            survey_row(p)
+                .iter()
+                .map(|x| x.to_bits())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(got.iter().map(bits).collect::<Vec<_>>(), want, "{file}");
+        points += got.len();
+        // The state, the reference values and the title are those of
+        // `volar solve --json`.
+        let state = more
+            .iter()
+            .filter(|a| !a.starts_with("--line") && !a.starts_with("--grid"));
+        let state: Vec<&str> = state.copied().collect();
+        let solve = survey_text(
+            &runs_dir(),
+            &[&["solve", file, "-q", "--json"], &state[..]].concat(),
+        );
+        let solve: Value = serde_json::from_str(&solve).unwrap();
+        let case = &solve["cases"][0];
+        for k in ["alpha", "beta", "Mach"] {
+            assert_eq!(v["state"][k], case["state"][k], "{file} {k}");
+        }
+        for k in ["reference", "case", "title"] {
+            assert_eq!(v[k], case[k], "{file} {k}");
+        }
+        for k in ["file", "run"] {
+            assert_eq!(v[k], solve[k], "{file} {k}");
+        }
+        let designs = if file == "supra.avl" {
+            json!({"twist": 0.0})
+        } else {
+            json!({})
+        };
+        assert_eq!(v["designs"], designs);
+    }
+    assert_eq!(points, 42);
+}
+
+/// T2793: without a run file, with a design variable, and into a file; and
+/// what the schema refuses.
+#[test]
+fn survey_designs_and_files() {
+    let s = schema("survey.schema.json");
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-survey-designs-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Windows checks text files out with CRLF line ends.
+    let avl = std::fs::read_to_string(runs_dir().join("testcdcl-section.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let tip = "1.000   2.75   0.000   0.708    0.     0         0.0\n";
+    assert_eq!(avl.matches(tip).count(), 1);
+    std::fs::write(
+        dir.join("twist.avl"),
+        avl.replace(tip, &format!("{tip}DESIGN\ntwist 1.0\n")),
+    )
+    .unwrap();
+    let args = [
+        "survey",
+        "twist.avl",
+        "-q",
+        "--line=0,0,3:1,0,3:2",
+        "--json",
+    ];
+    let zero = volar(&dir, &args);
+    assert_eq!(check_against(&zero, &s), None);
+    assert_eq!(zero["designs"], json!({"twist": 0.0}));
+    assert_eq!(zero["run"], Value::Null);
+    let v = volar(&dir, &[&args[..], &["--design", "twist=2"]].concat());
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["designs"], json!({"twist": 2.0}));
+    assert_ne!(v["points"], zero["points"]);
+    // Into a file: nothing on stdout.
+    let text = survey_text(&dir, &[&args[..], &["-o", "s.json"]].concat());
+    assert_eq!(text, "");
+    let file = std::fs::read_to_string(dir.join("s.json")).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&file).unwrap(), zero);
+    for (path, wrong) in [
+        ("/points/0/speed", json!(null)),
+        ("/points/0/point", json!([1.0, 2.0])),
+        ("/points/1/extra", json!(1)),
+        ("/points", json!([])),
+        ("/state/alpha", json!("4")),
+        ("/reference/xyz", json!([0.0, 0.0, 0.0, 0.0])),
+        ("/case", json!(0)),
+    ] {
+        let mut m = v.clone();
+        let (at, key) = path.rsplit_once('/').unwrap();
+        m.pointer_mut(at).unwrap()[key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{path} {wrong}");
+    }
+    // One output at a time.
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args([&args[..], &["--csv"]].concat())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
 }

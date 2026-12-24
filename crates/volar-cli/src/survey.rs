@@ -2,8 +2,19 @@
 
 use std::path::Path;
 
+use serde_json::{Value, json};
 use volar_aero::{OffBodyVelocity, SurveyState};
 use volar_geom::Vec3;
+
+use crate::modes_json::number;
+
+/// What `volar survey` prints: AVL's listing, `--csv`, or `--json` (T2793).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurveyFormat {
+    Listing,
+    Csv,
+    Json,
+}
 
 /// The points a `--line` option names: `count` from one point to another,
 /// both included.
@@ -156,6 +167,47 @@ pub fn survey_csv(state: &SurveyState, points: &[Vec3], velocities: &[OffBodyVel
         out.push('\n');
     }
     out
+}
+
+/// `volar survey --json`'s object (T2793): `head` (the file, the run file,
+/// the case, its title and the design variables) with the solved `state`,
+/// the `reference` values and one object per point, the numbers of
+/// [`survey_csv`] (docs/schema/survey.schema.json).
+#[must_use]
+pub fn survey_json(
+    mut head: Value,
+    state: &SurveyState,
+    points: &[Vec3],
+    velocities: &[OffBodyVelocity],
+) -> Value {
+    let list = |v: &[f64]| v.iter().map(|x| number(*x)).collect::<Vec<_>>();
+    // Divided, as AVL and `volar solve --json` have it.
+    let degrees = |a: f64| number(a / (std::f64::consts::PI / 180.0));
+    head["state"] = json!({
+        "alpha": degrees(state.alpha),
+        "beta": degrees(state.beta),
+        "Mach": number(state.mach),
+    });
+    head["reference"] = json!({
+        "Sref": number(state.refs.sref),
+        "Cref": number(state.refs.cref),
+        "Bref": number(state.refs.bref),
+        "xyz": list(&state.xyz_ref),
+    });
+    let one = |(p, v): (&Vec3, &OffBodyVelocity)| {
+        let r = volar_aero::offbody::survey_row(state.mach, *p, v);
+        json!({
+            "point": list(&r[..3]),
+            "velocity": list(&r[3..6]),
+            "speed": number(r[6]),
+            "Mach": number(r[7]),
+            "alpha": number(r[8]),
+            "beta": number(r[9]),
+            "cp0": number(r[10]),
+        })
+    };
+    head["points"] = points.iter().zip(velocities).map(one).collect();
+    head
 }
 
 #[cfg(test)]

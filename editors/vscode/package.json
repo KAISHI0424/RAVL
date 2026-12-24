@@ -106,6 +106,10 @@
         "url": "./out/schemas/stall.schema.json"
       },
       {
+        "fileMatch": "*.volar-survey.json",
+        "url": "./out/schemas/survey.schema.json"
+      },
+      {
         "fileMatch": "*.volar-sweep-best.json",
         "url": "./out/schemas/sweep-best.schema.json"
       },

@@ -608,8 +608,8 @@ pub struct Listings {
     /// the strip's chord (`--at`, T2666).
     pub loads_per_strip: Option<f64>,
     /// `volar survey` (T2792): instead of FT, the velocities at these
-    /// points, as CSV when the flag is set.
-    pub survey: Option<(Vec<volar_geom::Vec3>, bool)>,
+    /// points.
+    pub survey: Option<(Vec<volar_geom::Vec3>, volar_cli::survey::SurveyFormat)>,
     /// `volar pressures` (T2799): instead of FT, the pressures on the
     /// outer surfaces in this format.
     pub pressures: Option<volar_cli::cli::PressureFormat>,
@@ -2080,8 +2080,10 @@ impl Model<'_> {
         case: usize,
         point: &OperatingPoint,
         points: &[volar_geom::Vec3],
-        csv: bool,
+        format: volar_cli::survey::SurveyFormat,
+        title: &str,
     ) -> Result<String, Stop> {
+        use volar_cli::survey::SurveyFormat;
         let (file, mesh) = (self.file, self.mesh);
         let fail = |e: volar_aero::SolveError| {
             Stop::Error(format!(
@@ -2124,10 +2126,20 @@ impl Model<'_> {
             beta: point.beta,
             mach: point.mach,
         };
-        Ok(if csv {
-            volar_cli::survey::survey_csv(&state, points, &v)
-        } else {
-            volar_aero::off_body_listing(&state, points, &v)
+        Ok(match format {
+            SurveyFormat::Listing => volar_aero::off_body_listing(&state, points, &v),
+            SurveyFormat::Csv => volar_cli::survey::survey_csv(&state, points, &v),
+            SurveyFormat::Json => {
+                let head = json!({
+                    "file": self.name,
+                    "run": self.run_json(),
+                    "case": case,
+                    "title": title.trim(),
+                    "designs": self.designs_json(),
+                });
+                let v = volar_cli::survey::survey_json(head, &state, points, &v);
+                format!("{v}\n")
+            }
         })
     }
 
@@ -2152,6 +2164,23 @@ impl Model<'_> {
             volar_cli::cli::PressureFormat::Csv => volar_aero::oml::oml_csv(&surfaces),
             volar_cli::cli::PressureFormat::Vtk => volar_aero::oml::oml_vtk(&surfaces),
         })
+    }
+
+    /// The run file's name for a JSON object, null without one.
+    fn run_json(&self) -> Value {
+        match self.run {
+            RunFile::Read { .. } => json!(self.run_path.display().to_string()),
+            _ => Value::Null,
+        }
+    }
+
+    /// T1219: every design variable with its value (`--design`).
+    fn designs_json(&self) -> Value {
+        let names = self.file.design_names().into_iter().zip(&self.deldes);
+        names
+            .map(|(name, v)| (name.to_string(), number(*v)))
+            .collect::<serde_json::Map<String, Value>>()
+            .into()
     }
 
     /// `volar loads --json` (T1210): the loads CSV `csv` of run case `case`
@@ -2203,22 +2232,11 @@ impl Model<'_> {
                 })
             })
             .collect();
-        let run = match self.run {
-            RunFile::Read { .. } => json!(self.run_path.display().to_string()),
-            _ => Value::Null,
-        };
         let mut v = json!({
             "file": self.name,
-            "run": run,
+            "run": self.run_json(),
             "case": case,
-            // T1219: every design variable with its value (`--design`).
-            "designs": self
-                .file
-                .design_names()
-                .into_iter()
-                .zip(&self.deldes)
-                .map(|(name, v)| (name.to_string(), number(*v)))
-                .collect::<serde_json::Map<String, Value>>(),
+            "designs": self.designs_json(),
             "q": number(q),
             "loads": loads,
         });
@@ -2687,8 +2705,8 @@ impl Model<'_> {
         if let Some(g) = &self.listings.grid {
             return self.grid_csv(case, &point, g);
         }
-        if let Some((points, csv)) = &self.listings.survey {
-            return self.survey_text(case, &point, points, *csv);
+        if let Some((points, format)) = &self.listings.survey {
+            return self.survey_text(case, &point, points, *format, &run_title);
         }
         if let Some(format) = self.listings.pressures {
             return self.pressures_text(&solution.dcp, format);

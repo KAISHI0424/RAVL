@@ -817,6 +817,34 @@ With `--per-strip` (T2664) `loads` has one object per strip instead:
 `--at` fraction of its chord), `force`,
 and `moment` about that point (zero for a body segment).
 
+## `volar survey --json <file.avl> --line ...` (T2793)
+
+The off-body flow survey of `volar survey` as one object, the numbers as
+`--csv` has them (full precision). The schema is
+`docs/schema/survey.schema.json`. For `vanilla.avl` run case 5 with
+`--line=2,0,0.5:6,0,0.5:2`, shortened (`...`):
+
+```text
+{"case":5,"designs":{},"file":"vanilla.avl","points":[{"Mach":0.0,"alpha":3.9055873624236814,"beta":-20.451601167135873,"cp0":-0.01688814518011772,"point":[2.0,0.0,0.5],"speed":1.008408719309843,"velocity":[0.9429191910217037,-0.35163548140416806,0.06437416097125122]},...],"reference":{"Bref":10.0,"Cref":0.9,"Sref":9.0,"xyz":[0.65,0.0,0.0]},"run":"vanilla.run","state":{"Mach":0.0,"alpha":10.040611237470678,"beta":20.0},"title":"-unnamed-"}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string or null | The `.run` file read (`--run`, or the one beside the `.avl` file), or null without one |
+| `case` | integer | The run case, from 1 |
+| `title` | string | The run case's name |
+| `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
+| `state` | object | The solved state: `alpha` and `beta` in degrees, `Mach` |
+| `reference` | object | `Sref`, `Cref`, `Bref` and the reference point `xyz` |
+| `points` | array | One object per point, in the order given: the files of `--points`, then the `--line`s, then the `--grid`s |
+
+Each point holds `point` and `velocity` (x, y, z in geometry axes, the
+velocity over the freestream speed), `speed` (the velocity's size), `Mach`
+(the freestream Mach number times `speed`), the flow angles `alpha` and
+`beta` in degrees, and `cp0`, the incompressible pressure coefficient
+`1 - speed^2`.
+
 ## `volar replay --json <file.avl> <keys> --check <log>` (T1537)
 
 With `--check LOG`, `--json` prints the verdict as one JSON object on

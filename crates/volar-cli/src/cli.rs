@@ -1161,9 +1161,13 @@ pub enum Command {
         designs: Vec<(String, f64)>,
         /// Print the points as CSV with every digit instead of AVL's
         /// listing
-        #[arg(long)]
+        #[arg(long, conflicts_with = "json")]
         csv: bool,
-        /// Write the listing (or CSV) to this file instead of stdout; an
+        /// Print the state, the reference values and the points as one
+        /// JSON object instead (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
+        /// Write the listing (CSV or JSON) to this file instead of stdout; an
         /// existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,

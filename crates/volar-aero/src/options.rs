@@ -40,6 +40,11 @@ pub struct OperOptions {
     pub zsym: f64,
     /// `SAXFR`: chordwise fraction of the spanwise reference axis.
     pub span_axis: f64,
+    /// The force options when `S` was last answered, until OPER has followed
+    /// it: AVL's `S` runs `AERO` at once, so the forces of the solution
+    /// already found change with the axis and with a `T`, `V` or `N` before
+    /// it (T2784).
+    pub axis_forces: Option<ForceOptions>,
     /// `VRCOREC`, `VRCOREW`, `SRCORE`.
     pub cores: [f64; 3],
     /// VOLAR's own (T1063, item `AD`, off by default): `ST` also prints
@@ -92,6 +97,7 @@ impl OperOptions {
             izsym: planes.izsym,
             zsym: planes.zsym,
             span_axis: 0.25,
+            axis_forces: None,
             cores: [core.chord_factor, core.width_factor, source_core(h)],
             alpha_dot: false,
             rate_terms: false,
@@ -569,7 +575,10 @@ pub fn options_menu<'i>(
                     }
                 };
                 match com.as_str() {
-                    "S   " => o.span_axis = clamp_span_axis(value),
+                    "S   " => {
+                        o.span_axis = clamp_span_axis(value);
+                        o.axis_forces = Some(o.force_options());
+                    }
                     "CC  " => o.cores[0] = clamp_core(CoreItem::Chord, value),
                     "CW  " => o.cores[1] = clamp_core(CoreItem::Width, value),
                     _ => o.cores[2] = clamp_core(CoreItem::Source, value),

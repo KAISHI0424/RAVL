@@ -10,8 +10,8 @@ use volar_io::fortran_fmt::fortran_g;
 use crate::exec::TrimError;
 use crate::listings::Listing;
 use crate::operx::{
-    OperSolver, alpha_dot_listing, execute, execute_all, last_listing_as, set_references,
-    symmetry_lines, with_symmetry,
+    OperSolver, alpha_dot_listing, execute, execute_all, last_listing_as, leave_options,
+    set_references, symmetry_lines, with_symmetry,
 };
 use crate::options::{OperOptions, options_menu};
 use crate::refmenu::{References, reference_menu};
@@ -439,7 +439,7 @@ fn run<'i>(
                 // MODE reads the menu from the solver (T2783), with VOLAR's
                 // own rate-terms switch (T1065).
                 if let Some(s) = cx.solver.as_deref_mut() {
-                    s.menu = Some(o.clone());
+                    leave_options(s, o);
                     s.rate_terms = o.rate_terms;
                     s.lag_along = o.lag_along;
                     s.lag_pairs.clone_from(&o.lag_pairs);

@@ -44,10 +44,10 @@ pub struct OperSolver {
     /// `DELDES`: the design-variable changes OPER's `DE` sets and `X`
     /// solves with (zeroed by `I`).
     pub deldes: Vec<f64>,
-    /// OPER's `O` menu as it was last left (T2783), `None` before: MODE's
-    /// trims take its axes, force options, symmetry plane, core sizes and
-    /// spanwise axis, also when no `X` came between.
-    pub menu: Option<OperOptions>,
+    /// `LNASA_SA` and `LSA_RATES` as OPER's `O` menu left them: MODE's trims
+    /// take them (T2783), as they take the menu's symmetry plane, core
+    /// sizes, spanwise axis and force options, also without an `X` between.
+    pub axes: AxisOptions,
     /// VOLAR's own (T1065): MODE's `N` and `C` add the alpha-dot and
     /// beta-dot terms to the system; OPER copies
     /// [`OperOptions::rate_terms`] here.
@@ -76,7 +76,7 @@ impl OperSolver {
             last_setup: None,
             rsys: [0.0; volar_dyn::sysmat::NSYS],
             deldes,
-            menu: None,
+            axes: AxisOptions::default(),
             rate_terms: false,
             lag_along: false,
             lag_pairs: Vec::new(),
@@ -269,7 +269,7 @@ pub fn exec_with_text(
 /// (the mesh is built again, the setup kept) and what the forces include
 /// (T991).
 // Ported from AVL 3.52 aoper.f: OPTGET (Z, CC, CW, CS, S, T, V, N)
-pub(crate) fn apply_options(s: &mut OperSolver, o: &OperOptions) {
+fn apply_options(s: &mut OperSolver, o: &OperOptions) {
     let h = &mut s.case.avl.header;
     h.izsym = o.izsym;
     h.zsym = o.zsym;
@@ -290,6 +290,31 @@ pub(crate) fn apply_options(s: &mut OperSolver, o: &OperOptions) {
         s.span_axis = o.span_axis;
     }
     s.session.set_force_options(o.force_options());
+}
+
+/// OPER's `O` menu left with `o`: the solver takes its options for the next
+/// `EXEC`, of `X` or of MODE. The solution already found is listed in the
+/// menu's axes from now on, and `S` computed its forces again (AVL's `AERO`:
+/// the same circulation with the moved strip axes and the force options of
+/// that moment, T2784).
+// Ported from AVL 3.52 aoper.f: OPTGET (S: ENCALC and AERO; A, R)
+pub(crate) fn leave_options(s: &mut OperSolver, o: &mut OperOptions) {
+    let again = o.axis_forces.take();
+    apply_options(s, o);
+    s.axes = o.axis_options();
+    let Some((t, axes)) = &mut s.last else {
+        return;
+    };
+    *axes = s.axes;
+    if let Some(forces) = again
+        && let Some(setup) = &s.last_setup
+        && setup.serves(&t.point)
+    {
+        let setup = (**setup).clone().with_force_options(forces);
+        if let Ok(solution) = setup.solve(&s.case.avl, &s.mesh, &t.point, &s.deldes) {
+            t.solution = solution;
+        }
+    }
 }
 
 /// `EXEC` on run case `ir` and the outputs, which show run case `shown`.

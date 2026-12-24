@@ -69,7 +69,7 @@ test("T2841: lines, pens, colours and dashes of a hardcopy", () => {
 test("T2841: every recorded hardcopy reads to its last line, one segment for each L", () => {
   let files = 0;
   for (const sample of fs.readdirSync(ROOT)) {
-    for (const f of fs.readdirSync(path.join(ROOT, sample))) {
+    for (const f of fs.readdirSync(path.join(ROOT, sample)).filter((n) => n.endsWith(".ps"))) {
       const text = fs.readFileSync(path.join(ROOT, sample, f), "utf8");
       const segments = avlPlot(sample, f.replace(/\.ps$/, "")).reduce((n, l) => n + l.points.length - 1, 0);
       const page = text.slice(text.indexOf("90 rotate"), text.indexOf("showpage"));

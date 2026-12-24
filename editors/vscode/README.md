@@ -291,6 +291,14 @@ relative to the mode's largest angle).
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.
 
+**Trefftz plane plot:** **VOLAR: Show Trefftz Plane** (or the results panel's
+**Trefftz plane** button) draws AVL's own plot of the run: the span loading
+c cl / Cref, cl, cl normal to the strip and the induced angle `ai`, over y or
+over z, or the wake seen from behind with each strip's loading as an arrow
+(**Rear view**). The scales are AVL's. A hover shows a strip's values, a click
+finds the strip in the results and in the 3D view, and the curves' buttons
+hide them.
+
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view
 buttons, Strip cl (normal), Strip c cl / Cref, or Delta Cp), with a colour
@@ -433,6 +441,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Trim** | yes | yes |  | yes |
 | **VOLAR: Trim to This CL...** |  |  |  | yes |
 | **VOLAR: Show Modes** | yes | yes |  | yes |
+| **VOLAR: Show Trefftz Plane** | yes | yes |  | yes |
 | **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
 | **VOLAR: Run All Cases** | yes |  |  | yes |
 | **VOLAR: Run Failed Cases** | yes |  |  | yes |
@@ -458,6 +467,7 @@ applies):
   derivatives and modes beside it), or the All cases table's runs as one
   `NAME-all-cases.volar-solve.json`, checked against the JSON schemas.
 - **Export CSV**: every table in one CSV file.
+- **Trefftz plane**: AVL's Trefftz plane plot of the run.
 - **Pin** (then **Unpin**): compare later runs of the case with this run.
 - **Compare...**: each number's difference from another run case of the file.
 - **Clear differences**: hide the differences.

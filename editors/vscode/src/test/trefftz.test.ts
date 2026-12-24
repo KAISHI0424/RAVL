@@ -1,0 +1,106 @@
+// T2842: the Trefftz plane panel in a real VS Code: the command draws the
+// case last run, the results panel's button does too, the buttons change the
+// view and the curves, and a click on a strip finds its row in the results.
+
+import * as assert from "assert";
+import * as path from "path";
+import * as vscode from "vscode";
+import type { VolarApi } from "../extension";
+import type { TrefftzDrawn, TrefftzPanel } from "../panels/trefftz";
+
+async function api(): Promise<VolarApi> {
+  const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+  assert.ok(ext);
+  return ext.activate();
+}
+
+function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      sub.dispose();
+      reject(new Error(`timed out waiting for ${what}`));
+    }, 30000);
+    const sub = event((v) => {
+      if (ok(v)) {
+        clearTimeout(timer);
+        sub.dispose();
+        resolve(v);
+      }
+    });
+  });
+}
+
+suite("Trefftz plane panel", () => {
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("T2842: vanilla.avl's plot, its views, a hover and a click", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { trefftz, results, tree } = await api();
+    assert.ok(trefftz && results && tree);
+    await tree.refresh();
+    const panel: TrefftzPanel = trefftz;
+    const drawn = (what: string, ok: (d: TrefftzDrawn) => boolean) => next(panel.onDidDraw, what, ok);
+
+    // From a case not run yet: it runs first.
+    const first = drawn("the plot", (d) => d.surfaces > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showTrefftz", uri, 1), true);
+    const plot = await first;
+    // 5 surfaces (3 with images): 4 curves each, a point per strip and curve.
+    const strips = plot.points / 4;
+    assert.deepStrictEqual(
+      { ...plot, points: 0 },
+      { view: "y", shown: ["cl", "cl_norm", "cnc", "ai"], surfaces: 5, curves: 20, points: 0, note: "" },
+    );
+    assert.ok(Number.isInteger(strips) && strips > 20, String(strips));
+    assert.ok(
+      vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .some((t) => t.input instanceof vscode.TabInputWebview && t.label === "VOLAR Trefftz Plane: vanilla.avl"),
+    );
+
+    // AVL's D switch: without the induced angle.
+    const without = drawn("no ai", (d) => !d.shown.includes("ai"));
+    panel.press("curves/ai");
+    assert.strictEqual((await without).curves, 15);
+    const back = drawn("ai again", (d) => d.shown.includes("ai"));
+    panel.press("curves/ai");
+    assert.deepStrictEqual((await back).shown, plot.shown);
+
+    const z = drawn("over z", (d) => d.view === "z");
+    panel.press("views/z");
+    assert.strictEqual((await z).curves, 20);
+    // The rear view: a trace per surface and an arrow per strip.
+    const rear = drawn("the rear view", (d) => d.view === "trace");
+    panel.press("views/trace");
+    assert.strictEqual((await rear).curves, 5 + strips);
+
+    const box = next(panel.onDidHover, "the hover box");
+    panel.hover(0, 2);
+    const lines = await box;
+    assert.ok(lines);
+    assert.match(lines[0], /, strip 3$/);
+    assert.deepStrictEqual(lines.map((l) => l.replace(/[-+.\de]+( rad)?$/, "").trim()).slice(2), [
+      "cl",
+      "cl normal",
+      "c cl / Cref",
+      "ai",
+    ]);
+    const nothing = next(panel.onDidHover, "no box");
+    panel.hover(9, 0);
+    assert.strictEqual(await nothing, null);
+
+    const picked = next(panel.onDidPickStrip, "the pick");
+    panel.hover(1, 3, true);
+    assert.deepStrictEqual(await picked, { uri: uri.toString(), case: 1, surface: 1, strip: 3 });
+
+    // The results panel's button brings the plot forward again.
+    const again = drawn("the plot from the results panel", (d) => d.view === "trace" && d.surfaces === 5);
+    results.press("trefftz");
+    await again;
+  });
+});

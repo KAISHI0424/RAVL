@@ -7,6 +7,7 @@ import * as vscode from "vscode";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
+import { SHOW_TREFFTZ_COMMAND } from "./trefftz";
 import {
   ALL_CASES_TABLE,
   csvFileName,
@@ -463,6 +464,12 @@ export class ResultsPanel implements vscode.Disposable {
           this.clearDifferences();
         } else if (m.type === "compare") {
           void vscode.commands.executeCommand(COMMANDS.compareCase);
+        } else if (m.type === "trefftz") {
+          // T2842: AVL's Trefftz plane plot of the run shown.
+          if (this.last !== undefined) {
+            const { uri, case: n } = this.last;
+            void vscode.commands.executeCommand(SHOW_TREFFTZ_COMMAND, vscode.Uri.parse(uri), n);
+          }
         } else if (m.type === "pin") {
           this.setPinned(!this.history.isPinned);
         } else if (m.type === "report") {
@@ -848,6 +855,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "save-report"
       | "save-json"
       | "clear"
+      | "trefftz"
       | "pin"
       | "open-all"
       | "fold-all"
@@ -987,6 +995,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="save-json" hidden title="Save the answer as JSON (NAME-case-N.volar-solve.json, or NAME-all-cases.volar-solve.json for the All cases table; checked against the solve schema)">Save JSON</button>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
+<button id="trefftz" hidden title="Show AVL's Trefftz plane plot of this run">Trefftz plane</button>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
 <button id="compare" hidden title="Show each number's difference from another run case of this file">Compare...</button>
 <button id="clear" hidden title="Hide the differences">Clear differences</button>

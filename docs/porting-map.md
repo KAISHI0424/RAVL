@@ -158,7 +158,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `PLOTTP` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `PLOTTP` | subroutine | 21 | | replace | plotting, replaced by the GUI: the VS Code extension's Trefftz plane plot (`editors/vscode/media/trefftz.js`) finds the same axes, scales, curves and rear view, checked against AVL's own hardcopies in `tests/data/plots` (T2842, T2843) |
 
 ### `aplotvl.f`: Plotting (Xplot11)
 

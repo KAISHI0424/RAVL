@@ -226,6 +226,11 @@
         "icon": "$(pulse)"
       },
       {
+        "command": "volar.showTrefftz",
+        "title": "VOLAR: Show Trefftz Plane",
+        "icon": "$(graph-line)"
+      },
+      {
         "command": "volar.checkConvergence",
         "title": "VOLAR: Check Mesh Convergence",
         "icon": "$(symbol-numeric)"
@@ -506,6 +511,11 @@
           "group": "1_volar"
         },
         {
+          "command": "volar.showTrefftz",
+          "when": "resourceLangId == avl || resourceLangId == avl-run",
+          "group": "1_volar"
+        },
+        {
           "command": "volar.newSweepFile",
           "when": "resourceLangId == avl",
           "group": "1_volar"
@@ -553,6 +563,10 @@
         {
           "command": "volar.showModes",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
+        },
+        {
+          "command": "volar.showTrefftz",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results"
         },
         {
           "command": "volar.checkConvergence",
@@ -626,9 +640,14 @@
           "group": "1_run@4"
         },
         {
-          "command": "volar.checkConvergence",
+          "command": "volar.showTrefftz",
           "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@5"
+        },
+        {
+          "command": "volar.checkConvergence",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@6"
         },
         {
           "command": "volar.runAllCases",

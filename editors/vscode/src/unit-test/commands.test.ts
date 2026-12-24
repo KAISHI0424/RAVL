@@ -48,6 +48,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.trim", title: "VOLAR: Trim", icon: "$(target)" },
     { command: "volar.trimToCl", title: "VOLAR: Trim to This CL...", icon: "$(target)" },
     { command: "volar.showModes", title: "VOLAR: Show Modes", icon: "$(pulse)" },
+    // T2842: AVL's Trefftz plane plot of the last run.
+    { command: "volar.showTrefftz", title: "VOLAR: Show Trefftz Plane", icon: "$(graph-line)" },
     // T2827: volar solve --convergence.
     { command: "volar.checkConvergence", title: "VOLAR: Check Mesh Convergence", icon: "$(symbol-numeric)" },
     { command: "volar.runAllCases", title: "VOLAR: Run All Cases", icon: "$(run-all)" },
@@ -97,6 +99,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.exportStl", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.trim", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
     { command: "volar.showModes", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
+    { command: "volar.showTrefftz", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
     { command: "volar.newSweepFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newAirfoilFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.checkSweep", when: "resourceLangId == volar-sweep", group: "1_volar" },
@@ -109,7 +112,8 @@ test("menus and when clauses, exact", () => {
     { command: "volar.trim", when: runCase, group: "1_run@2" },
     { command: "volar.trimToCl", when: runCase, group: "1_run@3" },
     { command: "volar.showModes", when: runCase, group: "1_run@4" },
-    { command: "volar.checkConvergence", when: runCase, group: "1_run@5" },
+    { command: "volar.showTrefftz", when: runCase, group: "1_run@5" },
+    { command: "volar.checkConvergence", when: runCase, group: "1_run@6" },
     // T1721: the Run cases node runs them all.
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "inline" },
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "1_run@1" },
@@ -149,6 +153,7 @@ test("menus and when clauses, exact", () => {
     // T1679: a run case's own CL needs the case: the tree's menu only.
     { command: "volar.trimToCl", when: "false" },
     { command: "volar.showModes", when: run },
+    { command: "volar.showTrefftz", when: `${run} || activeWebviewPanelId == volar.results` },
     { command: "volar.checkConvergence", when: run },
     { command: "volar.runAllCases", when: run },
     { command: "volar.runFailedCases", when: run },
@@ -416,7 +421,11 @@ test("Run Sweep's last message, exact", () => {
     failed: false,
   });
   // No csv key, or no answer.
-  for (const none of [{ csv: null, summary: null, error: "the sweep file has no csv key: name a CSV file under Output" }, null, undefined]) {
+  for (const none of [
+    { csv: null, summary: null, error: "the sweep file has no csv key: name a CSV file under Output" },
+    null,
+    undefined,
+  ]) {
     assert.deepStrictEqual(sweepDone(0, none), {
       text: "VOLAR: the sweep is done; its CSV is in the terminal.",
       failed: false,

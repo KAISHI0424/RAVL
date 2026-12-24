@@ -74,7 +74,7 @@ function avlOfRunFile(run: vscode.Uri, tree: ModelTreeProvider | undefined): vsc
  * editor's, else the tree's. T2554: a `.run` file, given or active, stands
  * for its `.avl` file.
  */
-function avlTarget(arg: unknown, tree: ModelTreeProvider | undefined): vscode.Uri | undefined {
+export function avlTarget(arg: unknown, tree: ModelTreeProvider | undefined): vscode.Uri | undefined {
   if (arg instanceof vscode.Uri) {
     return isRunFile(arg) ? avlOfRunFile(arg, tree) : arg;
   }

@@ -155,7 +155,8 @@ program bit for bit.
 
 `volar modes --system FILE` (T2767) writes each case's `A` and `B` as MODE's `S`
 prints them (`volar_dyn::listing::sys_text`; `SC` with `--approximate`), and
-`--json` then holds them at full precision (`matrices`). The test
+`--json` then holds them at full precision (`matrices`), as the Python
+module's `volar.modes(path, case, matrices=True)` does (T2768). The test
 `crates/volar-cli/tests/modes_system.rs` compares nine run cases' files with
 AVL's own.
 

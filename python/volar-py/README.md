@@ -114,7 +114,11 @@ and `--cl` do, so a loop over speeds needs no run files;
 list) trims that control to zero moment too. `rate_terms=True` (T2685) adds
 the alpha-dot and beta-dot terms of the lagged wake (`lag="along"` or
 `lag_pairs=[("WING", "STAB")]` choose the lags) and `approximate=True` takes
-Etkin's approximate equations, as `volar modes`' options do. `case=[1, 3]` returns
+Etkin's approximate equations, as `volar modes`' options do.
+`matrices=True` (T2768) adds the case's state-space system, as `volar modes
+--system FILE --json` does: `m = case["matrices"]`, then
+`numpy.array(m["a"])` and `numpy.array(m["b"])`, their rows and columns named
+by `m["states"]` and `m["controls"]` (deflections in degrees). `case=[1, 3]` returns
 a list of those cases' dicts (each case once, in run-file order, as
 `volar modes --case 3,1` lists them) and `case=None` one for every
 run case.

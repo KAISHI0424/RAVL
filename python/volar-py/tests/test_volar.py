@@ -2212,6 +2212,42 @@ def test_modes_rate_terms_equal_the_cli(sample, pair):
     assert x == volar.modes(path, None, rate_terms=True)
 
 
+@pytest.mark.parametrize("sample", ["plane", "supra", "bd"])
+def test_modes_matrices_equal_the_cli(sample, tmp_path):
+    """T2768: `matrices=True` gives the system of `volar modes --system FILE
+    --json`, bit for bit, for each way to build it; its eigenvalues are the
+    modes', and without the option the key is not there."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    seen = []
+    for kwargs, flags in [
+        ({}, []),
+        ({"rate_terms": True}, ["--rate-terms"]),
+        ({"approximate": True}, ["--approximate"]),
+        ({"velocity": 30.0}, ["--velocity", "30"]),
+    ]:
+        args = [VOLAR, "modes", str(path), "--json", "-q", "--system", str(tmp_path / "m.sys"), "--force", *flags]
+        out = subprocess.run(args, check=True, capture_output=True, text=True).stdout
+        got = volar.modes(path, None, matrices=True, **kwargs)
+        assert got == json.loads(out)["cases"], kwargs
+        for case, plain in zip(got, volar.modes(path, None, **kwargs), strict=True):
+            m = case.pop("matrices")
+            assert case == plain, kwargs
+            assert m["states"] == [c["state"] for c in case["modes"][0]["vector"]]
+            a, b = np.array(m["a"]), np.array(m["b"])
+            assert a.shape == (12, 12) and b.shape == (12, len(m["controls"])), sample
+            assert a.tolist() not in seen, kwargs
+            seen.append(a.tolist())
+            roots = np.linalg.eigvals(a)
+            size = np.abs(a).max()
+            for v in case["eigenvalues"]:
+                near = np.abs(roots - complex(v["re"], v["im"])).min()
+                assert near <= 1e-8 * size, (sample, kwargs, v)
+    one = volar.modes(path, 1, matrices=True)
+    assert one["matrices"] == volar.modes(path, None, matrices=True)[0]["matrices"]
+
+
 def test_modes_rate_term_refusals():
     path = RUNS / "plane.avl"
     on = {"rate_terms": True}
@@ -2472,7 +2508,10 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    assert req == set(defs["case"]["required"]) and not opt
+    assert req == set(defs["case"]["required"]) and opt == {"matrices"}
+    req, opt, lits = dicts["_SystemMatrices"]
+    matrices = defs["case"]["properties"]["matrices"]
+    assert req == set(matrices["required"]) == set(matrices["properties"]) and not opt
 
     def fits(value, stub):
         req, opt, _ = dicts[stub]
@@ -2483,9 +2522,13 @@ def test_modes_stubs_follow_the_schema():
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.
             assert set(case) == {"case", "state", "eigenvalues", "modes"}, (sample, set(case))
-    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True}]:
+    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "matrices": True}]:
         case = volar.modes(RUNS / "plane.avl", 1, **kwargs)
         fits(case, "_ModesCase")
+        assert ("matrices" in case) == bool(kwargs)
+        if kwargs:
+            fits(case["matrices"], "_SystemMatrices")
+            assert case["matrices"]["states"] == matrices["properties"]["states"]["const"]
         fits(case["state"], "_ModeState")
         for v in case["eigenvalues"]:
             fits(v, "_Complex")

@@ -517,7 +517,10 @@ pub fn run(
                     }
                     // T2767: with --system, its matrices.
                     if system.is_some() {
-                        c["matrices"] = matrices_json(matrices, &loaded.file.control_names());
+                        c["matrices"] = volar_cli::modes_json::matrices_json(
+                            matrices,
+                            &loaded.file.control_names(),
+                        );
                     }
                     c
                 },
@@ -658,31 +661,6 @@ fn system_block(
 ) -> Vec<u8> {
     let head = case.map_or(String::new(), |k| format!(" Run case{k:3}...\n"));
     (head + &volar_dyn::listing::sys_text(&system.a, &system.b, controls)).into_bytes()
-}
-
-/// `--system --json`'s `matrices` of a case (T2767): the state and control
-/// names, and A and B row by row at full precision, in the axes of the
-/// modes' `vector` (the text's u, w, p, r, x and z change sign).
-fn matrices_json(system: &volar_dyn::sysmat::StateSpace, controls: &[&str]) -> serde_json::Value {
-    let states = volar_cli::modes_json::STATE_NAMES;
-    let row = |i: usize| -> Vec<serde_json::Value> {
-        states
-            .iter()
-            .map(|&(_, j)| number(system.a[i][j]))
-            .collect()
-    };
-    let inputs = |i: usize| -> Vec<serde_json::Value> {
-        system.b[i][..controls.len()]
-            .iter()
-            .map(|v| number(*v))
-            .collect()
-    };
-    serde_json::json!({
-        "states": states.map(|(n, _)| n),
-        "controls": controls,
-        "a": states.iter().map(|&(_, i)| row(i)).collect::<Vec<_>>(),
-        "b": states.iter().map(|&(_, i)| inputs(i)).collect::<Vec<_>>(),
-    })
 }
 
 /// T2746: the number a roll, spiral or phugoid mode's MIL-F-8785C level is

@@ -1092,7 +1092,10 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// wake, `lag="along"` measuring the lags along the freestream instead of x
 /// and `lag_pairs=[("WING", "STAB")]` between those surfaces, and
 /// `approximate=True` takes Etkin's approximate equations, as `volar modes`'
-/// options do; neither goes with `polars`.
+/// options do; neither goes with `polars`. `matrices=True` adds the
+/// system's `matrices`, as `volar modes --system FILE --json` gives them:
+/// `states` and `controls` name the rows and columns of the lists `a` and
+/// `b` of `x' = A x + B d` (deflections in degrees).
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
@@ -1100,7 +1103,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// or has no modes (the message `volar modes` prints).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1121,6 +1124,7 @@ fn modes<'py>(
     lag: Option<&str>,
     lag_pairs: Option<Vec<(String, String)>>,
     approximate: bool,
+    matrices: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::dynamics::LagModel;
     let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
@@ -1198,6 +1202,7 @@ fn modes<'py>(
         zero_moments,
         approximate,
         rate_terms: rate_terms.then_some(lag),
+        matrices,
     };
     let cases = py
         .detach(|| volar_cli::modes_json::file_cases_json_with(&path, &wanted, &o, &setup))

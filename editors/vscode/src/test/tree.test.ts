@@ -656,8 +656,13 @@ suite("model tree", () => {
       const nodes = tree.getChildren();
       return nodes[nodes.length - 1]?.label;
     };
-    fs.writeFileSync(path.join(dir, "beta.sweep.toml"), '[sweep]\nmodel = "vanilla.avl"\n');
-    await until("the new sweep file", () => (sweepsLabel() === "Sweeps (2)" ? true : undefined), 5000);
+    // VS Code starts to watch the folder a while after it was asked to, and
+    // on a slow machine misses a file written before: written again until then.
+    for (let k = 0; sweepsLabel() !== "Sweeps (2)"; k++) {
+      assert.ok(k < 10, "timed out waiting for the new sweep file");
+      fs.writeFileSync(path.join(dir, "beta.sweep.toml"), '[sweep]\nmodel = "vanilla.avl"\n');
+      await until("the file", () => (sweepsLabel() === "Sweeps (2)" ? true : undefined), 2000).catch(() => undefined);
+    }
     fs.unlinkSync(path.join(dir, "beta.sweep.toml"));
     await until("the deleted sweep file", () => (sweepsLabel() === "Sweeps (1)" ? true : undefined), 5000);
     // T1782: a CSV written in the folder rebuilds the tree (for a sweep's

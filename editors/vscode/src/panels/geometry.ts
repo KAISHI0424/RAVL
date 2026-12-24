@@ -727,6 +727,9 @@ export class GeometryPanel implements vscode.Disposable {
     } else if (m.type === "frame") {
       this.frames?.data.push(String(m.data));
     } else if (m.type === "frames") {
+      if (typeof m.error === "string") {
+        void vscode.window.showErrorMessage(`VOLAR: the frames weren't saved: ${m.error}.`);
+      }
       void this.writeFrames(m.complete === true);
     } else if (m.type === "animated") {
       if (m.refused === true) {

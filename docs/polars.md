@@ -651,7 +651,7 @@ Every command that names strips near or past their Korn critical Mach number tak
 | `volar modes` | two lines per trimmed case (T1384) | each case's two lists (T1385) | each case's (T1418) |
 | `volar response` | two lines for its trimmed case (T1384) | `--json` (T1296): the two lists at the top (T1391) | at the top (T1419) |
 | `volar locus` | two lines per trimmed case (T1384) | `--json` (T1392): the two lists at the top (T1393) | at the top (T1419) |
-| `volar stall` | two lines at the largest CL (T2734) | the two lists at the top, at the largest CL (T2734) | no `--wave-drag` |
+| `volar stall` | two lines at the largest CL (T2734) | the two lists at the top, at the largest CL (T2734) | none |
 | `volar polars` | none | with `--critical-mach`, each row's `mcr` (and `cdw` with `--wave-drag`) and the top-level `kappa` (T1360, T1377); `--kappa` needs `--critical-mach` | with `--critical-mach`, each row's, per strip (T1360); each alpha's share (T1428) |
 
 ## Tests

@@ -345,7 +345,7 @@ fn cdw_column_matches_the_schemas() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 12);
+    assert_eq!(seen, 13);
 }
 
 /// T1439: docs/polars.md's `volar check --polars` example for a swept side

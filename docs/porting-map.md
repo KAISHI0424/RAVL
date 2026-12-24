@@ -187,7 +187,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `MUNGEA` | subroutine | 324 | | skip | never called: its call is commented out (asetup.f line 96) |
 | `MUNGEB` | subroutine | 350 | | skip | never called: its call is commented out (asetup.f line 313) |
 | `GAMSUM` | subroutine | 373 | `volar_aero::gamsum::gamsum` (`Circulation`, `Flow`), `volar_aero::gamsum::body_strengths` | ported | GAM, GAM_U, GAM_D, GAM_G and the bodies' SRC, DBL, every sum in AVL's order: bit for bit on Linux from AVL's own unit solutions, and to 1e-10 from VOLAR's, on vanilla, plane, bd and b737 at one flight state (T081) |
-| `VELSUM` | subroutine | 447 | `volar_aero::velsum::velsum` (`Velocities`, `PointVelocities`) | ported | The horseshoes' own part VC, VV, VC_U, VV_U is kept for SFFORC (T318). WC, WV on every vortex, the bodies' WCSRD, WVSRD, and WC_U, WV_U, WC_D, WV_D, WC_G, WV_G on the sampled rows equal AVL's `solver.txt` at one flight state on vanilla, plane, bd, b737, testdes and supra: bit for bit on Linux from AVL's own circulation (samples without bodies; bd and supra to 1e-12), and to 1e-10 from VOLAR's (T082) |
+| `VELSUM` | subroutine | 447 | `volar_aero::velsum::velsum` (`Velocities`, `PointVelocities`; `velsum_once` without the matrices, T2826) | ported | The horseshoes' own part VC, VV, VC_U, VV_U is kept for SFFORC (T318). WC, WV on every vortex, the bodies' WCSRD, WVSRD, and WC_U, WV_U, WC_D, WV_D, WC_G, WV_G on the sampled rows equal AVL's `solver.txt` at one flight state on vanilla, plane, bd, b737, testdes and supra: bit for bit on Linux from AVL's own circulation (samples without bodies; bd and supra to 1e-12), and to 1e-10 from VOLAR's (T082) |
 
 ### `atpforc.f`: Trefftz-plane forces
 

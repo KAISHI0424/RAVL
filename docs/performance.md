@@ -86,7 +86,11 @@ What the table shows:
   at most a thread's worth of Mach numbers at a time (eight reference
   points: 204 MB at the peak; 920 MB when each copied the velocities). The AIC matrix is an
   eighth of a setup and moved surfaces start from it, so it is kept.
-  Measured with a counting allocator in
-  `crates/volar-aero/tests/setup_memory.rs`.
+  Measured as Linux counts the program's memory in
+  `crates/volar-aero/tests/setup_memory.rs`. A single solve
+  (`exec::solve`, T2826) sums the velocity matrices row by row instead of
+  holding them, bit for bit the same (`solve_memory.rs`): at b737's counts doubled (6020
+  vortices, `volar solve --convergence`) the program peaks at 1.1 GB
+  instead of 2.8 GB and is a quarter faster.
 - **Velocity matrices** serial are slower in VOLAR than AVL's VVOR; VOLAR
   builds them in parallel, which brings them level.

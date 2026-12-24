@@ -1,0 +1,81 @@
+//! T2826: `velsum::velsum_once`, VELSUM without holding the velocity
+//! matrices, and `exec::solve`, which uses it for its one state, against
+//! `velsum` and a kept setup, bit for bit, with bodies, controls, design
+//! variables, image planes and cores.
+
+mod common;
+
+use volar_aero::exec::{Session, solve};
+use volar_aero::gamsum::{Flow, gamsum};
+use volar_aero::velsum::{velocity_matrices, velsum, velsum_once};
+use volar_aero::{OperatingPoint, Prepared, core_size, image_planes, prandtl_glauert};
+use volar_geom::Vec3;
+
+/// b737 has cores and slats, bd and supra bodies, testdes a design
+/// variable; the image plane is a ground set below them.
+const SAMPLES: [&str; 6] = ["plane", "b737", "bd", "supra", "testdes", "vanilla"];
+
+fn state(mesh: &volar_geom::mesh::Mesh, xyz_ref: [f64; 3]) -> OperatingPoint {
+    OperatingPoint {
+        alpha: 0.06,
+        beta: -0.03,
+        wrot: Vec3::new(0.01, -0.002, 0.004),
+        delcon: (0..mesh.n_controls).map(|k| 1.5 - k as f64).collect(),
+        mach: 0.3,
+        xyz_ref,
+        cdref: 0.01,
+    }
+}
+
+#[test]
+fn velsum_row_by_row() {
+    for name in SAMPLES {
+        let (case, mesh) = common::load_case(name);
+        for izsym in [0, 1] {
+            // With 1, over the ground 20 chords below.
+            let mut avl = case.avl.clone();
+            avl.header.izsym = izsym;
+            avl.header.zsym = -20.0 * avl.header.cref;
+            let p = state(&mesh, avl.header.xyz_ref);
+            let setup = Prepared::new(&avl, &mesh, p.mach, p.xyz_ref, p.xyz_ref).unwrap();
+            let units: [Vec<f64>; 6] = std::array::from_fn(|u| setup.unit_gamma(u).to_vec());
+            let controls: Vec<_> = (0..mesh.n_controls)
+                .map(|k| setup.control_gammas(k).clone())
+                .collect();
+            let flow = Flow {
+                vinf: Vec3::new(0.99, 0.02, 0.07),
+                wrot: p.wrot,
+            };
+            let circ = gamsum(&units, &controls, &[], &p.delcon, &[], &flow);
+            let beta = prandtl_glauert(p.mach).unwrap();
+            let (planes, core) = (image_planes(&avl.header), core_size(&avl.header));
+            let m = velocity_matrices(&mesh, beta, &planes, &core);
+            let kept = velsum(&m, &circ, None, &flow);
+            let once = velsum_once(&mesh, (beta, &planes, &core), &circ, None, &flow);
+            assert_eq!(kept.control.len(), mesh.n_controls);
+            assert_eq!(kept, once, "{name} izsym {izsym}");
+        }
+    }
+}
+
+#[test]
+fn one_solve_is_the_kept_setups() {
+    let mut designs = 0;
+    for name in SAMPLES {
+        let (case, mesh) = common::load_case(name);
+        let p = state(&mesh, case.avl.header.xyz_ref);
+        let deldes: Vec<f64> = (0..mesh.n_designs).map(|k| 0.7 + k as f64).collect();
+        designs += deldes.len();
+        let kept = Prepared::new(&case.avl, &mesh, p.mach, p.xyz_ref, p.xyz_ref)
+            .unwrap()
+            .solve(&case.avl, &mesh, &p, &deldes)
+            .unwrap();
+        // Debug text tells every number's bits apart, and equal NaNs together.
+        let kept = format!("{kept:?}");
+        let once = solve(&case.avl, &mesh, &p, &deldes).unwrap();
+        assert_eq!(kept, format!("{once:?}"), "{name}");
+        let session = Session::new().solve(&case.avl, &mesh, &p, &deldes).unwrap();
+        assert_eq!(kept, format!("{session:?}"), "{name}");
+    }
+    assert!(designs > 0);
+}

@@ -179,7 +179,7 @@ $ volar solve bd.avl --convergence
 ```
 
 The finer mesh has four times the vortices, more than AVL's arrays hold on
-b737 (6020 against 5000): that takes about 10 seconds and 2.8 GB.
+b737 (6020 against 5000): that takes about 8 seconds and 1.1 GB.
 
 ## Quiet runs in scripts
 

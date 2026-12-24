@@ -2734,7 +2734,7 @@ Kaishi asked on 2026-12-20 to bring Phases 10 and 11 close to 100 %, so follow-u
 | T2823 | [auto] | S | `volar.modes(apparent_about_cg=True)` in the Python package (T2822's option) | T2822 | equal to `volar modes --json --apparent-about-cg` on plane and b737; refused with `approximate` and `cg_margin` | done (2026-12-24, `task/T2823-about-cg-python`; also with `rate_terms`) |
 | T2824 | [auto] | S | Which strips and which axis make AVL's apparent inertia worth moving: list T2818's shift per surface on b737 in docs/dynamics.md (the stab and fin against the fuselage strips) | T2818 | the surfaces' shares add up to the whole shift to 1e-12; a test pins the table | todo |
 | T2825 | [auto] | S | `volar.solve(convergence=True)` in the Python package (T1601's option) | T1601 | equal to `volar solve --json --convergence` on plane and bd; the stub's keys are the schema's | todo |
-| T2826 | [auto] | S | Less memory for one solve: `exec::solve` without the setup's velocity matrices when it is called for one state (T1601: 2.8 GB at b737's 6020 vortices) | T1601 | results bit for bit today's on every sample; the peak on b737 at twice its counts at most half | todo |
+| T2826 | [auto] | S | Less memory for one solve: `exec::solve` without the setup's velocity matrices when it is called for one state (T1601: 2.8 GB at b737's 6020 vortices) | T1601 | results bit for bit today's on every sample; the peak on b737 at twice its counts at most half | done (2026-12-24, `task/T2826-solve-memory`; `velsum::velsum_once` sums each row as it is made: 2.8 GB to 1.1 GB and 10.6 s to 8.1 s for `volar solve b737.avl --convergence`) |
 
 ## Things only Kaishi can provide
 

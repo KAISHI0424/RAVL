@@ -182,7 +182,8 @@ suite("stand-in volar", () => {
     const third = await open();
     assert.strictEqual(third.uri.toString(), saved.toString());
     assert.strictEqual(third.getText(), fs.readFileSync(saved.fsPath, "utf8"));
-    fs.rmSync(dir, { recursive: true, force: true });
+    // The file alone: Windows keeps the folder while VS Code watches it.
+    fs.rmSync(saved.fsPath);
     const fourth = await open();
     assert.ok(fourth.isUntitled);
     assert.strictEqual(fourth.uri.fsPath, named("bd-case-2.volar-solve.json"));
@@ -203,6 +204,11 @@ suite("stand-in volar", () => {
     for (const doc of [first, second, third, fifth]) {
       await vscode.window.showTextDocument(doc);
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    }
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // Still watched: a temporary folder, left to the system.
     }
   });
 

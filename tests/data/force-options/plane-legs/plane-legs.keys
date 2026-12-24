@@ -1,0 +1,29 @@
+oper
+a a 4
+b b 3
+r r 0.04
+p p 0.01
+y y -0.02
+d1 d1 3
+d2 d2 -2
+d3 d3 4
+o
+t
+
+x
+st t-st.lst
+sb t-sb.lst
+sm t-sm.lst
+ft t-ft.lst
+fn t-fn.lst
+fs t-fs.lst
+hm t-hm.lst
+vm t-vm.lst
+mrf
+ft t-ft.mrf
+fs t-fs.mrf
+st t-st.mrf
+mrf
+fe t-fe.lst
+
+quit

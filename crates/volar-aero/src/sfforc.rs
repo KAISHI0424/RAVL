@@ -8,6 +8,9 @@
 //! `LNFLD_WV` off). The force coefficient on the bound leg
 //! `G = RV2 - RV1` is `FGAM = 2 GAM (VEFF x G)`, and the loading is its
 //! normal part over the element area, `DCP = ENV . FGAM / (DXV WSTRIP)`.
+//! OPER's force options ([`ForceOptions`], T991) change what counts: the
+//! bodies' velocity too (`N`), no profile drag (`V`), and the forces on the
+//! trailing legs' parts on the surface ([`trailing_leg_force`], `T`).
 
 use volar_geom::Vec3;
 use volar_geom::mesh::{Mesh, VortexElement};
@@ -57,6 +60,27 @@ pub struct VortexForce {
     pub dcp_d: Vec<f64>,
     /// `DCP_G` per design variable (with `ENV_G`).
     pub dcp_g: Vec<f64>,
+    /// The forces on the parts of the vortex's left and right trailing legs
+    /// that lie on the surface (T991), when AVL's `LTRFORCE` is on
+    /// ([`add_trailing_legs`]); `None` with it off, AVL's default. They add
+    /// to the strip's forces and moments, not to `dcp` or the hinge moments.
+    pub legs: Option<Box<[LegForce; 2]>>,
+}
+
+/// The force on the part of a vortex's trailing leg that lies on the surface
+/// (SFFORC's `LTRFORCE` block), from [`trailing_leg_force`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegForce {
+    /// The leg's midpoint, where the force acts.
+    pub point: Vec3,
+    /// `FGAM`: the force coefficient `2 GAM (VEFF x G)`.
+    pub force: Vec3,
+    /// `FGAM_U` per unit.
+    pub force_u: [Vec3; UNITS],
+    /// `FGAM_D` per control variable.
+    pub force_d: Vec<Vec3>,
+    /// `FGAM_G` per design variable.
+    pub force_g: Vec<Vec3>,
 }
 
 /// AVL's `DOT`, left to right.
@@ -156,6 +180,140 @@ pub fn vortex_force(
         dcp_u,
         dcp_d,
         dcp_g,
+        legs: None,
+    }
+}
+
+/// The force on the part of a trailing leg that lies on the surface: from
+/// the bound leg's end `end` (`RV1` or `RV2`) straight aft to the trailing
+/// edge at `xte`; `left` for the leg at `RV1`, whose circulation runs
+/// forwards. The onset is the freestream and the rotation at the leg's
+/// midpoint: AVL leaves the induced velocity out, which changes along the
+/// leg. `gam`, `gam_u`, `gam_d` and `gam_g` are the vortex's circulation and
+/// its sensitivities.
+// Ported from AVL 3.52 aero.f: SFFORC (IF(LTRFORCE): one leg's FGAM)
+#[must_use]
+pub fn trailing_leg_force(
+    end: Vec3,
+    xte: f64,
+    left: bool,
+    flow: &Flow,
+    xyzref: [f64; 3],
+    s: &VortexState,
+) -> LegForce {
+    let point = Vec3::new(0.5 * (end.x + xte), end.y, end.z);
+    let rrot = Vec3::new(
+        point.x - xyzref[0],
+        point.y - xyzref[1],
+        point.z - xyzref[2],
+    );
+    let g = Vec3::new(if left { end.x - xte } else { xte - end.x }, 0.0, 0.0);
+    let veff = add(flow.vinf, cross(rrot, flow.wrot));
+    let f = cross(veff, g);
+    let scaled = |gam: f64| {
+        let two = 2.0 * gam;
+        Vec3::new(two * f.x, two * f.y, two * f.z)
+    };
+    LegForce {
+        point,
+        force: scaled(s.gam),
+        force_u: std::array::from_fn(|n| {
+            let mut e = [0.0; 3];
+            e[n % 3] = 1.0;
+            let e = Vec3::new(e[0], e[1], e[2]);
+            let veff_u = if n < 3 { e } else { cross(rrot, e) };
+            force_q(s.gam_u[n], f, s.gam, cross(veff_u, g))
+        }),
+        force_d: s.gam_d.iter().map(|&g| scaled(g)).collect(),
+        force_g: s.gam_g.iter().map(|&g| scaled(g)).collect(),
+    }
+}
+
+/// [`trailing_leg_force`] on the left and the right leg of vortex `v` of
+/// `strip`, down to the strip's trailing edge at each side.
+// Ported from AVL 3.52 aero.f: SFFORC (XTE1, XTE2; IF(LTRFORCE), one vortex)
+#[must_use]
+pub fn trailing_leg_forces(
+    v: &VortexElement,
+    strip: &volar_geom::mesh::Strip,
+    flow: &Flow,
+    xyzref: [f64; 3],
+    s: &VortexState,
+) -> [LegForce; 2] {
+    let (l, r) = (
+        strip.le_left.x + strip.chord_left,
+        strip.le_right.x + strip.chord_right,
+    );
+    [
+        trailing_leg_force(v.left, l, true, flow, xyzref, s),
+        trailing_leg_force(v.right, r, false, flow, xyzref, s),
+    ]
+}
+
+/// Adds the trailing legs' forces ([`VortexForce::legs`]) to `forces`, the
+/// result of [`vortex_forces`] at the same circulation and flow: OPER's
+/// option `T` (`LTRFORCE`). Everything summed from `forces` afterwards
+/// ([`strip_forces`], [`strips_derivs`] and on) includes them.
+///
+/// # Panics
+/// If `forces` or `circ` does not hold one entry per vortex.
+// Ported from AVL 3.52 aero.f: SFFORC (IF(LTRFORCE), the leg loop)
+pub fn add_trailing_legs(
+    mesh: &Mesh,
+    forces: &mut [VortexForce],
+    circ: &Circulation,
+    flow: &Flow,
+    xyzref: [f64; 3],
+) {
+    let n = mesh.vortices.len();
+    assert_eq!(forces.len(), n, "one force per vortex");
+    assert_eq!(circ.gam.len(), n, "one circulation per vortex");
+    let zero = Vec3::new(0.0, 0.0, 0.0);
+    for strip in &mesh.strips {
+        for i in strip.first_vortex..strip.first_vortex + strip.n_vortices {
+            let gam_d: Vec<f64> = circ.gam_d.iter().map(|g| g[i]).collect();
+            let gam_g: Vec<f64> = circ.gam_g.iter().map(|g| g[i]).collect();
+            // The legs see no induced velocity.
+            let s = VortexState {
+                gam: circ.gam[i],
+                gam_u: std::array::from_fn(|u| circ.gam_u[u][i]),
+                gam_d: &gam_d,
+                gam_g: &gam_g,
+                induced: zero,
+                induced_u: [zero; UNITS],
+                induced_d: &[],
+                induced_g: &[],
+            };
+            let v = &mesh.vortices[i];
+            forces[i].legs = Some(Box::new(trailing_leg_forces(v, strip, flow, xyzref, &s)));
+        }
+    }
+}
+
+/// The options of AVL's `OPER` option menu that change what the forces
+/// include, for [`crate::Prepared::with_force_options`] and
+/// [`crate::exec::Session::set_force_options`]. The default is AVL's at
+/// start-up. The menu's fourth switch, `B ody forces`, is not here: AVL 3.52
+/// toggles its `LBFORCE` and never reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ForceOptions {
+    /// `T` (`LTRFORCE`): the forces on the trailing legs' parts on the
+    /// surface count too. Off by default.
+    pub trailing_legs: bool,
+    /// `V` (`LVISC`): the strips' profile drag from their polars counts. On
+    /// by default.
+    pub viscous: bool,
+    /// `N` (`LNFLD_WV`): which induced velocity the bound legs see.
+    pub near_field: NearField,
+}
+
+impl Default for ForceOptions {
+    fn default() -> Self {
+        Self {
+            trailing_legs: false,
+            viscous: true,
+            near_field: NearField::Horseshoes,
+        }
     }
 }
 
@@ -256,10 +414,27 @@ pub struct StripForce {
     pub cnc: f64,
 }
 
+/// Where each of a strip's forces acts and what `bound` and `leg` pick of
+/// it, in SFFORC's order: every bound leg, then each vortex's two trailing
+/// legs where `forces` has them ([`VortexForce::legs`]).
+fn strip_terms<'a>(
+    vortices: &'a [VortexElement],
+    forces: &'a [VortexForce],
+    bound: impl Fn(&VortexForce) -> Vec3 + 'a,
+    leg: impl Fn(&LegForce) -> Vec3 + 'a,
+) -> impl Iterator<Item = (Vec3, Vec3)> + 'a {
+    let legs = forces.iter().filter_map(|f| f.legs.as_deref()).flatten();
+    vortices
+        .iter()
+        .zip(forces)
+        .map(move |(v, f)| (v.center, bound(f)))
+        .chain(legs.map(move |l| (l.point, leg(l))))
+}
+
 /// SFFORC's force and moment sums of one strip from its vortices' forces
 /// (`forces[k]` and `vortices[k]` for the strip's `k`-th vortex), in AVL's
-/// order. Trailing-leg forces (`LTRFORCE`) and viscous drag are not
-/// included.
+/// order, the trailing legs' included where `forces` has them
+/// ([`add_trailing_legs`]). Viscous drag is not included.
 ///
 /// # Panics
 /// If `forces` and `vortices` differ in length.
@@ -278,11 +453,11 @@ pub fn strip_force(
     let (mut cmx, mut cmy, mut cmz) = (0.0, 0.0, 0.0);
     let mut cnc = 0.0;
     let (ensy, ensz) = (strip.trefftz_normal_y, strip.trefftz_normal_z);
-    for (v, f) in vortices.iter().zip(forces) {
-        let r = Vec3::new(v.center.x - rc4.x, v.center.y - rc4.y, v.center.z - rc4.z);
-        let dcfx = f.force.x / sr;
-        let dcfy = f.force.y / sr;
-        let dcfz = f.force.z / sr;
+    for (p, f) in strip_terms(vortices, forces, |f| f.force, |l| l.force) {
+        let r = Vec3::new(p.x - rc4.x, p.y - rc4.y, p.z - rc4.z);
+        let dcfx = f.x / sr;
+        let dcfy = f.y / sr;
+        let dcfz = f.z / sr;
         cfx += dcfx;
         cfy += dcfy;
         cfz += dcfz;
@@ -687,12 +862,14 @@ impl<T> Derivs<T> {
     }
 }
 
-/// One variable's strip sum: `pick` gives each vortex's `FGAM_*`.
+/// One variable's strip sum: `pick` gives each bound leg's `FGAM_*`,
+/// `pick_leg` each trailing leg's.
 fn strip_deriv(
     strip: &volar_geom::mesh::Strip,
     vortices: &[VortexElement],
     forces: &[VortexForce],
     pick: impl Fn(&VortexForce) -> Vec3,
+    pick_leg: impl Fn(&LegForce) -> Vec3,
     xyzref: [f64; 3],
     (sina, cosa): (f64, f64),
 ) -> StripDeriv {
@@ -703,9 +880,8 @@ fn strip_deriv(
     let (mut cfx, mut cfy, mut cfz) = (0.0, 0.0, 0.0);
     let (mut cmx, mut cmy, mut cmz) = (0.0, 0.0, 0.0);
     let mut cnc = 0.0;
-    for (v, f) in vortices.iter().zip(forces) {
-        let r = Vec3::new(v.center.x - rc4.x, v.center.y - rc4.y, v.center.z - rc4.z);
-        let fg = pick(f);
+    for (p, fg) in strip_terms(vortices, forces, pick, pick_leg) {
+        let r = Vec3::new(p.x - rc4.x, p.y - rc4.y, p.z - rc4.z);
         let dcfx = fg.x / sr;
         let dcfy = fg.y / sr;
         let dcfz = fg.z / sr;
@@ -735,8 +911,8 @@ fn strip_deriv(
 
 /// SFFORC's strip sensitivities (`CFST_U`, `CMST_U`, `CLST_U`, `CDST_U`,
 /// `CYST_U`, `CNC_U` and their `_D`, `_G` versions) of one strip from its
-/// vortices' forces, at angle of attack `alpha`. Trailing-leg forces and
-/// viscous drag are not included.
+/// vortices' forces, at angle of attack `alpha`, the trailing legs' included
+/// as in [`strip_force`]. Viscous drag is not.
 ///
 /// # Panics
 /// If `vortices` and `forces` differ in length.
@@ -774,13 +950,41 @@ fn strip_derivs_of(
     let sc = (alpha.sin(), alpha.cos());
     Derivs {
         u: std::array::from_fn(|n| {
-            strip_deriv(strip, vortices, forces, |f| f.force_u[n], xyzref, sc)
+            strip_deriv(
+                strip,
+                vortices,
+                forces,
+                |f| f.force_u[n],
+                |l| l.force_u[n],
+                xyzref,
+                sc,
+            )
         }),
         d: (0..nd)
-            .map(|n| strip_deriv(strip, vortices, forces, |f| f.force_d[n], xyzref, sc))
+            .map(|n| {
+                strip_deriv(
+                    strip,
+                    vortices,
+                    forces,
+                    |f| f.force_d[n],
+                    |l| l.force_d[n],
+                    xyzref,
+                    sc,
+                )
+            })
             .collect(),
         g: (0..ng)
-            .map(|n| strip_deriv(strip, vortices, forces, |f| f.force_g[n], xyzref, sc))
+            .map(|n| {
+                strip_deriv(
+                    strip,
+                    vortices,
+                    forces,
+                    |f| f.force_g[n],
+                    |l| l.force_g[n],
+                    xyzref,
+                    sc,
+                )
+            })
             .collect(),
     }
 }

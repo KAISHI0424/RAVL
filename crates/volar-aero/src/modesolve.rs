@@ -3,7 +3,9 @@
 //! (10 `EXEC` iterations from the session's state), builds `SYSMAT`'s or
 //! `APPMAT`'s system at the state `EXEC` left and computes its eigenmodes.
 
-use crate::exec::{AxisOptions, TrimError, case_constraints, references, solve, store_converged};
+use crate::exec::{
+    AxisOptions, Prepared, TrimError, case_constraints, references, store_converged,
+};
 use crate::modeanim::MODE_ITERATIONS;
 use crate::modeinputs::sys_inputs;
 use crate::operx::{OperSolver, exec_with_text, follow};
@@ -48,7 +50,8 @@ impl OperSolver {
                     point.xyz_ref,
                     point.xyz_ref,
                 )
-                .map_err(|e| format!("VOLAR: no rate terms: {e}"))?;
+                .map_err(|e| format!("VOLAR: no rate terms: {e}"))?
+                .with_force_options(self.session.force_options());
                 &fresh
             }
         };
@@ -169,8 +172,10 @@ fn trimmed_system(
         }
         Err(e @ (TrimError::TooLarge { .. } | TrimError::NotConverged { .. })) => {
             let p = e.point().expect("a failed trim carries its state");
-            let solution =
-                solve(&s.case.avl, &s.mesh, p, &s.deldes).map_err(|e| format!("{e:?}"))?;
+            let solution = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref)
+                .map(|f| f.with_force_options(s.session.force_options()))
+                .and_then(|f| f.solve(&s.case.avl, &s.mesh, p, &s.deldes))
+                .map_err(|e| format!("{e:?}"))?;
             (p.clone(), solution)
         }
         Err(e) => return Err(format!("{e}")),

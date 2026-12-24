@@ -37,7 +37,27 @@ plus:
   there; `ElementLoad::from` turns it into an `ElementLoad` (with
   `vortex` set to `usize::MAX`) so both kinds sum together;
 - the trailing legs' forces when OPER's option `T` (`LTRFORCE`) is on; it
-  is off by default.
+  is off by default. With it on they are element loads themselves (below).
+
+OPER's option menu (`O`) changes what the forces include, and
+`Prepared::with_force_options` (`ForceOptions`, T991) does the same for the
+solves, trims and loads of a setup:
+
+- `T`, `trailing_legs` (off): each vortex gives three element loads, its
+  bound leg's and one for the part of each trailing leg that lies on the
+  surface, at that part's midpoint (`VortexForce::legs`). AVL takes only the
+  freestream and the rotation there, not the induced velocity, so these loads
+  have no x component. `dcp` and the hinge moments leave them out.
+- `V`, `viscous` (on): without it no strip has profile drag, neither its
+  `CDCL`'s nor a polar table's.
+- `N`, `near_field` (`NearField::Horseshoes`): with `NearField::Total` the
+  bound legs also see the velocity the bodies induce.
+- `B`, body forces: AVL 3.52 shows and toggles the switch but never reads it,
+  so it changes nothing, in VOLAR as in AVL.
+
+The loads sum to the totals to 1e-12 with every combination, and the totals
+equal AVL's (`tests/data/force-options`,
+crates/volar-aero/tests/force_options.rs).
 
 The bodies' forces (`CFBODY`) are separate from the surfaces'.
 `Prepared::body_loads` gives them per segment of each body's source line

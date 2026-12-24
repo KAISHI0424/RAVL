@@ -8,6 +8,7 @@
 use crate::aic::image_planes;
 use crate::body_setup::source_core;
 use crate::exec::{AxisOptions, CoreItem, clamp_core};
+use crate::sfforc::{ForceOptions, NearField};
 use volar_geom::normals::clamp_span_axis;
 use volar_io::avl::AvlFile;
 use volar_io::fortran_fmt::{fortran_f, fortran_i};
@@ -26,7 +27,8 @@ pub struct OperOptions {
     pub trailing_leg_forces: bool,
     /// `LVISC`: profile drag in the forces.
     pub viscous: bool,
-    /// `LBFORCE`: body forces in the totals.
+    /// `LBFORCE`: body forces in the totals; AVL never reads it, so it
+    /// changes nothing.
     pub body_forces: bool,
     /// `LNFLD_WV`: near-field forces with the bodies' induced velocity.
     pub near_field_body_velocity: bool,
@@ -107,6 +109,23 @@ impl OperOptions {
     #[must_use]
     pub fn axis_options(&self) -> AxisOptions {
         self.axes
+    }
+
+    /// What `T`, `V` and `N` make the forces include (T991), for
+    /// [`crate::exec::Session::set_force_options`]. `B` is not there: AVL
+    /// shows `LBFORCE` and says what it switches, but computes the same
+    /// forces either way.
+    #[must_use]
+    pub fn force_options(&self) -> ForceOptions {
+        ForceOptions {
+            trailing_legs: self.trailing_leg_forces,
+            viscous: self.viscous,
+            near_field: if self.near_field_body_velocity {
+                NearField::Total
+            } else {
+                NearField::Horseshoes
+            },
+        }
     }
 }
 

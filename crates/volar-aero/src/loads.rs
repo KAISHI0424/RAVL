@@ -6,8 +6,10 @@
 //! pascals and the mesh in metres). It acts at the bound leg's midpoint
 //! (`RV`), the point SFFORC takes its moments about. AVL's surface totals
 //! are these forces summed, plus the viscous drag of strips with a drag
-//! polar and, when `LTRFORCE` is on (not the default), the trailing legs'
-//! forces; neither of those is an element load here.
+//! polar ([`viscous_loads`]). With OPER's option `T` (`LTRFORCE`, not the
+//! default; [`crate::sfforc::ForceOptions`]) each vortex has two more
+//! element loads: the forces on its trailing legs' parts on the surface, at
+//! those parts' midpoints.
 
 use crate::exec::OperatingPoint;
 use crate::sfforc::VortexForce;
@@ -23,7 +25,8 @@ pub struct ElementLoad {
     pub strip: usize,
     /// The vortex, over the whole mesh.
     pub vortex: usize,
-    /// Where the force acts: the bound leg's midpoint (`RV`).
+    /// Where the force acts: the bound leg's midpoint (`RV`), or a trailing
+    /// leg's.
     pub point: Vec3,
     /// The force per unit dynamic pressure (`FGAM`), geometry axes.
     pub force: Vec3,
@@ -31,7 +34,9 @@ pub struct ElementLoad {
 
 /// Each vortex's load from `forces` (one per vortex of `mesh`, from
 /// [`crate::vortex_forces`] or [`crate::Prepared::vortex_forces`]), in
-/// the mesh's vortex order.
+/// the mesh's vortex order. A vortex whose forces have trailing legs
+/// ([`crate::sfforc::VortexForce::legs`], T991) gives three loads: its bound
+/// leg's, its left leg's and its right leg's.
 ///
 /// # Panics
 /// If `forces` does not hold one entry per vortex.
@@ -42,13 +47,19 @@ pub fn element_loads(mesh: &Mesh, forces: &[VortexForce]) -> Vec<ElementLoad> {
     for surface in 0..mesh.surfaces.len() {
         for strip in mesh.surface_strips(surface) {
             for vortex in mesh.strip_vortices(strip) {
-                out.push(ElementLoad {
-                    surface,
-                    strip,
-                    vortex,
-                    point: mesh.vortices[vortex].center,
-                    force: forces[vortex].force,
-                });
+                let f = &forces[vortex];
+                let bound = (mesh.vortices[vortex].center, f.force);
+                let legs = f.legs.iter().flat_map(|l| l.iter());
+                for (point, force) in std::iter::once(bound).chain(legs.map(|l| (l.point, l.force)))
+                {
+                    out.push(ElementLoad {
+                        surface,
+                        strip,
+                        vortex,
+                        point,
+                        force,
+                    });
+                }
             }
         }
     }

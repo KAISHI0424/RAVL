@@ -12,6 +12,7 @@ use crate::exec::{
 use crate::listings::{Listing, SolvedState};
 use crate::options::OperOptions;
 use crate::refmenu::References;
+use crate::sfforc::ForceOptions;
 use volar_geom::mesh::Mesh;
 use volar_io::avl::VortexCore;
 use volar_io::case::{Case, RunFile};
@@ -288,6 +289,9 @@ fn execute_case(
             s.span_axis = o.span_axis;
         }
     }
+    // T, V, N: what the forces include (T991).
+    s.session
+        .set_force_options(options.map_or_else(ForceOptions::default, OperOptions::force_options));
     s.last = None;
     let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, irun - 1)
@@ -337,7 +341,8 @@ pub fn alpha_dot_listing(s: &OperSolver) -> Option<String> {
     let prep: &Prepared = match &s.last_setup {
         Some(a) if a.serves(p) => a,
         _ => {
-            fresh = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref);
+            fresh = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref)
+                .map(|f| f.with_force_options(s.session.force_options()));
             match &fresh {
                 Ok(f) => f,
                 Err(e) => return Some(fail(e)),

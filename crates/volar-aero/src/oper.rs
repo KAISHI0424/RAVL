@@ -437,6 +437,7 @@ fn run<'i>(
                 // from the solver.
                 if let Some(s) = cx.solver.as_deref_mut() {
                     s.rate_terms = o.rate_terms;
+                    s.session.set_force_options(o.force_options());
                     s.lag_along = o.lag_along;
                     s.lag_pairs.clone_from(&o.lag_pairs);
                 }

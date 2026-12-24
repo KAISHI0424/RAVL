@@ -1,0 +1,31 @@
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: SWEPT HERSEY BAR WING WITH CDCL drag for surface            
+     # Surfaces =   1
+     # Strips   =  10
+     # Vortices =  80
+
+  Sref =  3.8940       Cref = 0.70800       Bref =  5.5000    
+  Xref = 0.17700       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case:  -unnamed-                              
+
+  Alpha =   4.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =   0.10000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.19600     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =   0.00000     Cmtot =  -0.98088
+  CZtot =  -1.27581     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   1.28637
+  CDtot =  -0.10653
+  CDvis =   0.00000     CDind =-0.1065254
+  CLff  =   1.27892     CDff  = 0.0897972    | Trefftz
+  CYff  =   0.00000         e =    0.7464    | Plane  
+
+
+ ---------------------------------------------------------------

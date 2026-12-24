@@ -53,7 +53,7 @@ The plot shows VOLAR's AR 8 elliptic test wing (`volar_theory::wings::EllipticWi
 - Near field below the Trefftz plane (T414, explained by T470). Two parts:
   - The α part is exact: AVL's wake leaves along the body x axis, so the near-field induced force points along body x. `CD_near = CD_ff cos α` and `CL_near = CL_ff − CD_ff sin α` hold on a rectangular wing to 1e-10, apart from a constant 5.7e-9 in the drag (AVL's truncated `1/(4π)` in the near-field kernel, found in T401).
   - The planform part comes from swept bound legs. It is zero on a rectangular wing for any number of chordwise vortices, and with one chordwise vortex on any wing whose quarter-chord line is straight. Otherwise the near field misses drag, roughly in proportion to the chordwise spacing: on a 30° swept wing 7.0%, 3.8%, 2.1% and 1.4% for 1, 2, 4 and 8 chordwise vortices; on the elliptic wing 1.2% down to 0.33% for 2 to 16 (cosine spacing; equal spacing keeps more). A swept bound leg's Kutta-Joukowski force leaves out what the chordwise legs of a finer lattice would carry. The Trefftz plane has neither error, which is why AVL's documentation recommends it for induced drag.
-  - AVL's optional trailing-leg forces (OPER `O` menu, item `T`, `LTRFORCE`, off by default; not ported to VOLAR) cannot close the gap: they take the on-surface trailing legs along x with the free stream plus rotation only, which gives a sideways force and no lift or drag (T471).
+  - AVL's optional trailing-leg forces (OPER `O` menu, item `T`, `LTRFORCE`, off by default; in VOLAR since T991) cannot close the gap: they take the on-surface trailing legs along x with the free stream plus rotation only, which gives a sideways force and no lift or drag (T471).
 
 ## References
 

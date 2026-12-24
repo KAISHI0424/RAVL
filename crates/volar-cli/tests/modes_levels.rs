@@ -122,9 +122,11 @@ fn level_meanings_are_the_sweep_words() {
 
 #[test]
 fn levels_equal_the_library() {
+    let mut kinds = std::collections::BTreeSet::new();
     for (name, class, arg_class) in [
         ("plane", AircraftClass::I, "I"),
         ("b737", AircraftClass::III, "III"),
+        ("bd", AircraftClass::I, "I"),
     ] {
         let path = sample(&format!("{name}.avl"));
         let p = path.to_str().unwrap();
@@ -245,12 +247,38 @@ fn levels_equal_the_library() {
                          up to 20 raises no limit (level by {req})"
                     )
                 } else {
-                    format!(" (by {req})")
+                    // T2746: the number the level was judged by.
+                    let i = info.0;
+                    let double = i
+                        .time_to_double
+                        .map(|t| format!("time to double {t:.4e} s"));
+                    let number = match (i.name, double) {
+                        (ModeName::Roll, _) => {
+                            let tau = i.time_to_half.unwrap() / std::f64::consts::LN_2;
+                            assert!((tau * info.1.value.re + 1.0).abs() < 1e-12);
+                            format!("time constant {tau:.4e} s")
+                        }
+                        (ModeName::Spiral, Some(d)) => d,
+                        (ModeName::Spiral, None) => "no time to double (it does not grow)".into(),
+                        (_, Some(d)) => format!("damping ratio {:.4e}, {d}", i.damping_ratio),
+                        (_, None) => format!("damping ratio {:.4e}", i.damping_ratio),
+                    };
+                    kinds.insert((i.name.label(), i.time_to_double.is_some()));
+                    format!("; {number} (level by {req})")
                 };
                 assert!(line.ends_with(&tail), "{line}");
             }
         }
     }
+    // A growing spiral (plane) and a decaying one (b737, bd).
+    let seen: Vec<_> = kinds.into_iter().collect();
+    let want = [
+        ("phugoid", false),
+        ("roll", false),
+        ("spiral", false),
+        ("spiral", true),
+    ];
+    assert_eq!(seen, want);
 }
 
 /// T2732: suprad's run case 5 has the one Dutch roll of the samples past

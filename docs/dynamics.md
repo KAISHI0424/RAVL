@@ -117,16 +117,16 @@ requirement column against the function.
 
 For the plane sample's run case 1, `volar modes plane.avl --table --levels
 A,I --case 1` ends with this block (T2237): each named mode's level and
-what it means, the short period's CAP, n/alpha and pair level, and the
-requirement each level was judged by.
+what it means, the short period's CAP, n/alpha and pair level, the
+number the others were judged by (T2746), and the requirement.
 
 ```text
    MIL-F-8785C levels, category A, class I:
-   roll            level 1 (satisfactory) (by MIL-F-8785C 3.3.1.2, Table VII: roll mode time constant)
+   roll            level 1 (satisfactory); time constant 7.7501e-2 s (level by MIL-F-8785C 3.3.1.2, Table VII: roll mode time constant)
    short period    level 1 (satisfactory); CAP 5.9313e0 (rad/s)^2/g, n/alpha 1.6042e1 g/rad, pair level 2 (acceptable) (level by MIL-F-8785C 3.2.2.1.2, Table IV: short-period damping ratio)
    Dutch roll      level 2 (acceptable); |phi/beta| 4.8750e-1, omega^2 |phi/beta| 1.9997e0 (rad/s)^2 up to 20 raises no limit (level by MIL-F-8785C 3.3.1.1, Table VI: Dutch roll damping ratio, damping times frequency and frequency)
-   phugoid         level 2 (acceptable) (by MIL-F-8785C 3.2.1.2: phugoid damping ratio (unstable: time to double))
-   spiral          level 1 (satisfactory) (by MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude)
+   phugoid         level 2 (acceptable); damping ratio 1.2447e-2 (level by MIL-F-8785C 3.2.1.2: phugoid damping ratio (unstable: time to double))
+   spiral          level 1 (satisfactory); time to double 4.0715e1 s (level by MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude)
 ```
 
 `crates/volar-cli/tests/modes_levels.rs::the_docs_example_is_the_output`

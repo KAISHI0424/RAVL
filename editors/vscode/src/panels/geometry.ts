@@ -79,6 +79,15 @@ export interface SelectedReport {
   readonly highlighted: number;
 }
 
+/** T2873: after a tree item is selected: whether it has a place in the view, and the camera then. */
+export interface SelectionShownReport {
+  readonly selection: Selection | null;
+  readonly found: boolean;
+  readonly moved: boolean;
+  readonly target: readonly number[];
+  readonly distance: number;
+}
+
 /** T1710: the 3D panel's answer to mark: the vortex or strip and how many lines outline it. */
 export interface MarkedReport {
   readonly at: { readonly surface: number; readonly strip: number; readonly vortex: number } | null;
@@ -206,6 +215,9 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly shownStrip = new vscode.EventEmitter<StripShownReport>();
   /** T1657: fires after showStrip: whether the strip exists and the camera turned to it. */
   readonly onDidShowStrip = this.shownStrip.event;
+  private readonly shownSelection = new vscode.EventEmitter<SelectionShownReport>();
+  /** T2873: fires after {@link select}: whether the camera turned to the item, once it has. */
+  readonly onDidShowSelection = this.shownSelection.event;
   private readonly items = new vscode.EventEmitter<ItemsReport>();
   /** T2847: fires after the Show menu's items are drawn. */
   readonly onDidShowItems = this.items.event;
@@ -604,7 +616,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "click", surface, panel });
   }
 
-  /** Highlight what a model-tree item (by id) selects. */
+  /** Highlight what a model-tree item (by id) selects; T2873: the camera turns to it when it is out of view. */
   select(nodeId: string | undefined): void {
     this.selection = selectionOf(nodeId);
     this.post({ type: "select", selection: this.selection });
@@ -684,6 +696,14 @@ export class GeometryPanel implements vscode.Disposable {
       this.shownStrip.fire({
         surface: Number(m.surface),
         strip: Number(m.strip),
+        found: m.found === true,
+        moved: m.moved === true,
+        target: Array.isArray(m.target) ? m.target.map(Number) : [],
+        distance: Number(m.distance),
+      });
+    } else if (m.type === "selection-shown") {
+      this.shownSelection.fire({
+        selection: (m.selection as Selection | null) ?? null,
         found: m.found === true,
         moved: m.moved === true,
         target: Array.isArray(m.target) ? m.target.map(Number) : [],
@@ -820,6 +840,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.hovered.dispose();
     this.pickedStrip.dispose();
     this.shownStrip.dispose();
+    this.shownSelection.dispose();
     this.viewed.dispose();
     this.turned.dispose();
     this.keysHelp.dispose();

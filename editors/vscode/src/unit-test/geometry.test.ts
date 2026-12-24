@@ -278,6 +278,56 @@ test("strip nodes for the results panel", () => {
   }
 });
 
+// T2873: the box the camera turns to for a tree item.
+test("the box around a selection", async () => {
+  const m = await scene();
+  const box = (
+    m as unknown as {
+      selectionBox(s: unknown, g: unknown, sel: unknown): { min: number[]; max: number[] } | null;
+    }
+  ).selectionBox;
+  const g = vanilla() as { surfaces: { source: number; panels: number[][][]; strips: number[][][] }[] };
+  const s = m.buildScene(g);
+  const around = (points: number[][]) => ({
+    min: [0, 1, 2].map((k) => Math.min(...points.map((p) => p[k]))),
+    max: [0, 1, 2].map((k) => Math.max(...points.map((p) => p[k]))),
+  });
+  for (const index of [0, 1, 2]) {
+    const parts = g.surfaces.filter((x) => x.source === index);
+    const want = around(parts.flatMap((x) => x.panels.flat()));
+    assert.deepStrictEqual(box(s, g, { kind: "surface", index }), want);
+    // The wing with its image is as wide on both sides.
+    assert.ok(index !== 0 || (parts.length === 2 && close(want.min[1], -want.max[1])));
+  }
+  assert.deepStrictEqual(box(s, g, { kind: "strip", index: 0, strip: 3 }), around(g.surfaces[0].strips[3]));
+  for (const none of [
+    null,
+    { kind: "surface", index: 9 },
+    { kind: "body", index: 0 },
+    { kind: "strip", index: 0, strip: 99 },
+  ]) {
+    assert.strictEqual(box(s, g, none), null);
+  }
+  assert.strictEqual(box(null, null, { kind: "surface", index: 0 }), null);
+  // A body's circles count, not only its line.
+  const body = {
+    ...g,
+    surfaces: [],
+    bodies: [
+      {
+        name: "b",
+        source: 0,
+        nodes: [
+          [0, 1, 0, 0],
+          [2, 1, 0, 0.5],
+        ],
+      },
+    ],
+  };
+  const round = box(m.buildScene(body), body, { kind: "body", index: 0 });
+  assert.deepStrictEqual(round, { min: [0, 0.5, -0.5], max: [2, 1.5, 0.5] });
+});
+
 // T1687: a redrawn geometry keeps a strip selection only while it has that strip.
 test("the selection kept across a redraw", async () => {
   const m = (await import(pathToFileURL(path.join(ROOT, "media", "geometry-scene.js")).href)) as unknown as {

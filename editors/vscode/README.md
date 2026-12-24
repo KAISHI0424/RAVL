@@ -10,7 +10,8 @@ syntax colours, error checks and a model tree of the airplane.
 (or on the VOLAR Model tree, or run **VOLAR: Show 3D Geometry**) to draw the open `.avl` file's surfaces, panels and bodies beside
 the editor. Drag to orbit, Shift+drag or right-drag to pan, scroll to zoom,
 double-click to frame the whole model. Selecting a tree item highlights its
-surface (and its `YDUPLICATE` image); clicking a surface jumps to its
+surface (and its `YDUPLICATE` image), and turns the view to it when it is out
+of sight; clicking a surface jumps to its
 `SURFACE` line; Escape clears the highlight. The view redraws as you edit,
 and when the model's airfoil or body files (`.dat`) change on disk.
 

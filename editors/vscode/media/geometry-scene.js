@@ -727,6 +727,34 @@ export function stripSize(geometry, index, strip) {
   return Math.max(...pairs.map((d) => Math.hypot(...d)));
 }
 
+/**
+ * T2873: the box `{min, max}` around what `selection` highlights in `scene`
+ * (`buildScene(geometry)`): a surface or body with its image, or a strip;
+ * null when it highlights nothing with a place.
+ */
+export function selectionBox(scene, geometry, selection) {
+  if (scene === null || selection === null) {
+    return null;
+  }
+  const flat =
+    selection.kind === "strip"
+      ? stripOutline(geometry, selection.index, selection.strip)
+      : [
+          ...scene.surfaces.filter((s) => isSelected(selection, "surface", s)).map((s) => s.triangles),
+          ...scene.bodies.filter((b) => isSelected(selection, "body", b)).map((b) => b.lines),
+        ].flat();
+  if (flat.length === 0) {
+    return null;
+  }
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  flat.forEach((x, i) => {
+    min[i % 3] = Math.min(min[i % 3], x);
+    max[i % 3] = Math.max(max[i % 3], x);
+  });
+  return { min, max };
+}
+
 /** T1670: how much of the view's height a strip turned to takes at least. */
 export const STRIP_SHARE = 0.1;
 

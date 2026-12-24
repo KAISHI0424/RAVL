@@ -3,7 +3,7 @@
 // highlights the model-tree selection, and reports back to the extension:
 //
 //   extension -> panel: {type: "geometry", geometry, selection}
-//                       {type: "select", selection}
+//                       {type: "select", selection}   (a tree item; T2873: turn to it)
 //                       {type: "run", uri, result, map}   (T138; T1638: the quantity is the panel's)
 //                       {type: "range", text}   (T1623, as if typed in the range box)
 //                       {type: "quantity", quantity}   (T1638, as if picked)
@@ -30,6 +30,8 @@
 //                       {type: "marked", at, lines}   (T1710, after a "mark" message: how many lines are drawn)
 //                       {type: "strip-shown", surface, strip, found, moved, target, distance}   (T1657, after a
 //                       "strip" message; T1659: once the eased turn ends, with the camera's target; T1670: and distance)
+//                       {type: "selection-shown", selection, found, moved, target, distance}   (T2873, after a
+//                       "select" message, once the eased turn ends)
 //                       {type: "viewed", target}   (T1659, after a "view" message)
 //                       {type: "items", shown, labels, scale, scaleError}   (T2847, the lines of each item shown)
 //                       {type: "survey", text}   (T2855: asks for the flow at these points)
@@ -81,6 +83,7 @@ import {
   triadAxes,
   VIEWS,
   viewStateOf,
+  selectionBox,
   vortexOutline,
   zoomedDistance,
   overlaySvg,
@@ -967,6 +970,7 @@ window.addEventListener("message", (e) => {
     draw(msg.geometry, same);
   } else if (msg.type === "select") {
     select(msg.selection);
+    showSelection();
   } else if (msg.type === "key") {
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: String(msg.key), shiftKey: msg.shift === true, cancelable: true }),
@@ -1147,6 +1151,41 @@ function showStrip(surface, strip) {
     report(false);
     return;
   }
+  turnTo(centre, near, report);
+}
+
+/**
+ * T2873: a surface, body or strip picked in the model tree: turn the camera
+ * to it when its middle is out of view, far enough out to see all of it.
+ */
+function showSelection() {
+  const box = selectionBox(current?.scene ?? null, geometryAnswer, selection);
+  const report = (moved) =>
+    vscode.postMessage({
+      type: "selection-shown",
+      selection,
+      found: box !== null,
+      moved,
+      target: [...view.target],
+      distance: view.distance,
+    });
+  clearTimeout(turning);
+  if (box === null) {
+    report(false);
+    return;
+  }
+  const { w, h } = area();
+  const { target, distance } = frame(box, FOV, w / h);
+  if (inView(target, view, FOV, w / h, show.perspective)) {
+    report(false);
+    return;
+  }
+  const near = zoomedDistance(Math.hypot(...box.max.map((x, k) => x - box.min[k])), view.distance, FOV);
+  turnTo(target, Math.max(near, distance), report);
+}
+
+/** Eases the camera to `centre` and the distance `near`; `report(true)` follows once it is there. */
+function turnTo(centre, near, report) {
   // T1659: ease the turn over a few frames (timers, not animation frames,
   // which a hidden panel doesn't get); the report follows the last, and a
   // later pick or a double-click ends the turn without one.

@@ -661,6 +661,23 @@ suite("3D geometry panel", () => {
     near.target.forEach((x, i) => assert.ok(Math.abs(x - t.target[i]) < 1e-12));
     // H-stab's strips are 0.4 long or so: a tenth of the view's height at 40 degrees.
     assert.ok(near.distance > 0.3 / 0.0728 && near.distance < 0.9 / 0.0728, String(near.distance));
+    // T2873: so does a surface picked in the tree, seen whole; in view, the camera stays.
+    await point(edge);
+    const chosen = () => next(geometry.onDidShowSelection, "the turn to the wing");
+    let part = chosen();
+    geometry.select("surface/0");
+    const wing = await part;
+    assert.deepStrictEqual([wing.selection, wing.found, wing.moved], [{ kind: "surface", index: 0 }, true, true]);
+    assert.ok(Math.abs(wing.target[1]) < 1e-9, "between the wing and its image");
+    assert.ok(wing.distance > 10, String(wing.distance));
+    part = chosen();
+    geometry.select("surface/0/section/1");
+    const stays = await part;
+    assert.deepStrictEqual([stays.found, stays.moved, stays.target], [true, false, wing.target]);
+    part = chosen();
+    geometry.select("controls/0");
+    const nothing = await part;
+    assert.deepStrictEqual([nothing.selection, nothing.found, nothing.moved], [null, false, false]);
     // T1695: a row of a Delta Cp table picks its strip the same way.
     row = rowReport("Delta Cp: H-stab");
     const dcpShown = next(geometry.onDidShowStrip, "the Delta Cp row's strip");

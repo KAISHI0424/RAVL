@@ -9,6 +9,28 @@ import { ticksOf } from "./trefftz.js";
 const TPI = 6.2831853071795864769;
 const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
 
+/** T2916: the part of the line from `a` to `b` ([x, y]) inside the axes `x` and `y` ({min, max}): its ends, or null for none. */
+export function cutLine(a, b, { x, y }) {
+  let [t0, t1] = [0, 1];
+  for (const [k, { min, max }] of [x, y].entries()) {
+    const d = b[k] - a[k];
+    if (d === 0) {
+      if (a[k] < min || a[k] > max) {
+        return null;
+      }
+      continue;
+    }
+    const [u, v] = [(min - a[k]) / d, (max - a[k]) / d];
+    [t0, t1] = [Math.max(t0, Math.min(u, v)), Math.min(t1, Math.max(u, v))];
+  }
+  if (t0 > t1) {
+    return null;
+  }
+  // An end inside is kept as it is, to the last digit.
+  const at = (t, end) => (t === end ? (end === 0 ? a : b) : [0, 1].map((k) => a[k] + t * (b[k] - a[k])));
+  return [at(t0, 0), at(t1, 1)];
+}
+
 /**
  * The plot of `cases` (rootCases), `size` pixels large: its SVG and
  * `points`, where each root is: `{x, y, case, root}`, both indices from 0.
@@ -18,7 +40,7 @@ const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
  * `points`) has a larger one over it; `outside` counts the overlay's roots
  * past the axes. T2902: `moved` ({case, moves: [{now, from}]}) joins the
  * roots of a run of that case to where another run has the same modes, a
- * small circle; a line with an end past the axes is left out.
+ * small circle; T2916: a line that leaves the axes is cut at their edge.
  */
 export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], selected = null, moved = null } = {}) {
   const { x, y } = axes;
@@ -55,16 +77,18 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
   const crosses = others
     .filter(shown)
     .map((r) => `<path class="root over c${caseColour(r.case)}" d="${plus(at(r.re, r.im), 5)}"/>`);
-  const lines = (moved?.moves ?? [])
-    .filter((m) => [m.now, m.from].every(([re, im]) => shown({ re, im })))
-    .map(({ now, from }) => {
-      const [cx, cy] = at(...from).map((v) => v.toFixed(2));
-      const colour = `c${caseColour(moved.case)}`;
-      return (
-        `<path class="moved ${colour}" d="${line(at(...from), at(...now))}"/>` +
-        `<circle class="moved ${colour}" cx="${cx}" cy="${cy}" r="2.5"/>`
-      );
-    });
+  const lines = (moved?.moves ?? []).flatMap(({ now, from }) => {
+    const cut = cutLine(from, now, { x, y: { min: Math.min(y.min, 0) - 1e-4, max: y.max } });
+    if (cut === null) {
+      return [];
+    }
+    const [cx, cy] = at(...from).map((v) => v.toFixed(2));
+    const colour = `c${caseColour(moved.case)}`;
+    return [
+      `<path class="moved ${colour}" d="${line(...cut.map((p) => at(...p)))}"/>` +
+        (shown({ re: from[0], im: from[1] }) ? `<circle class="moved ${colour}" cx="${cx}" cy="${cy}" r="2.5"/>` : ""),
+    ];
+  });
   const points = cases.flatMap((c, k) =>
     c.roots.flatMap((r, root) => {
       const [px, py] = at(r.re, r.im);

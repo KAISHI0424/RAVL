@@ -95,12 +95,13 @@ test("T2902: lines from the compared run's roots", async () => {
   const size = { width: 900, height: 700 };
   const plain = view.rootsSvg(cases, size) as Drawn;
   assert.ok(!plain.svg.includes("moved"));
-  // Case 2's roots from case 1's, then one past the axes at either end.
+  // Case 2's roots from case 1's, then (T2916) one past the axes at either end, cut there, and one all past them.
   const at = (k: number, root: number): [number, number] => [cases[k].roots[root].re, cases[k].roots[root].im];
   const moves = [0, 1, 2].map((r) => ({ now: at(1, r), from: at(0, r) }));
   const past = [
     { now: at(1, 0), from: [1e6, 0] },
     { now: [0, 1e6], from: at(0, 0) },
+    { now: [1e6, 1e6], from: [1e6, 0] },
   ];
   const drawn = view.rootsSvg(cases, size, undefined, { moved: { case: 2, moves: [...moves, ...past] } }) as Drawn;
   assert.deepStrictEqual(drawn.points, plain.points, "the plot's own roots are where they were");
@@ -112,17 +113,58 @@ test("T2902: lines from the compared run's roots", async () => {
   const lines = [...drawn.svg.matchAll(/<path class="moved c1" d="M (\S+) (\S+) L (\S+) (\S+)"\/>/g)];
   const ends = [...drawn.svg.matchAll(/<circle class="moved c1" cx="(\S+)" cy="(\S+)" r="2.5"\/>/g)];
   assert.deepStrictEqual(
-    lines.map((m) => m.slice(1)),
+    lines.slice(0, 3).map((m) => m.slice(1)),
     [0, 1, 2].map((r) => [...place(0, r), ...place(1, r)]),
   );
+  assert.strictEqual(lines.length, 5);
+  const { box } = (drawn as Drawn & { area: { box: { right: number; top: number } } }).area;
+  const [right, up] = lines.slice(3).map((m) => m.slice(1).map(Number));
+  assert.ok(Math.abs(right[0] - box.right) < 0.01 && Math.abs(up[3] - box.top) < 0.01, `${right} ${up}`);
+  assert.deepStrictEqual([right.slice(2), up.slice(0, 2)], [place(1, 0).map(Number), place(0, 0).map(Number)]);
   assert.deepStrictEqual(
     ends.map((m) => m.slice(1)),
-    [0, 1, 2].map((r) => place(0, r)),
+    [0, 1, 2, 0].map((r) => place(0, r)),
+    "a small circle at each start on the plot",
   );
   assert.ok(drawn.svg.lastIndexOf('class="moved') < drawn.svg.indexOf('<circle class="root'), "under the roots");
   const file = view.rootsFile(cases, size, undefined, { moved: { case: 2, moves } }, "h") as string;
   assert.ok(file.includes(".moved { fill: none; stroke-width: 1; }"));
   assert.strictEqual(file.match(/<path class="moved/g)?.length, 3);
+});
+
+test("T2916: a line's part inside the axes", async () => {
+  const { cutLine } = await media("roots-view.js");
+  const axes = { x: { min: -2, max: 2 }, y: { min: 0, max: 1 } };
+  const cut = (a: number[], b: number[]) => cutLine(a, b, axes);
+  // Inside: the ends as they are.
+  const [a, b] = [
+    [0.1, 0.2],
+    [-1.7, 0.9],
+  ];
+  assert.deepStrictEqual(cut(a, b), [a, b]);
+  // Through both sides, either way; from inside out; along an edge; a point.
+  assert.deepStrictEqual(cut([-4, 0], [4, 1]), [
+    [-2, 0.25],
+    [2, 0.75],
+  ]);
+  assert.deepStrictEqual(cut([4, 1], [-4, 0]), [
+    [2, 0.75],
+    [-2, 0.25],
+  ]);
+  assert.deepStrictEqual(cut([0, 0.5], [0, 8.5]), [
+    [0, 0.5],
+    [0, 1],
+  ]);
+  assert.deepStrictEqual(cut([-8, 1], [1, 1]), [
+    [-2, 1],
+    [1, 1],
+  ]);
+  assert.deepStrictEqual(cut(a, a), [a, a]);
+  // Past them: beside, over a corner, and a point.
+  assert.strictEqual(cut([-3, 0], [-3, 1]), null);
+  assert.strictEqual(cut([-4, 0.5], [0, 4]), null);
+  assert.strictEqual(cut([3, 0.5], [4, 0.5]), null);
+  assert.strictEqual(cut([3, 3], [3, 3]), null);
 });
 
 test("T2845: the parameters' and the hover box's text", async () => {

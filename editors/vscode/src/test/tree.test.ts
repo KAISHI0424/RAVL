@@ -113,7 +113,9 @@ suite("model tree", () => {
     const tree = a.tree;
     const runner = a.runner;
     const want: Record<string, string[]> = {
-      "vanilla.avl": [1, 2, 3, 4, 5].map((n) => `Case ${n} | trims alpha (CL 1.16647), aileron, elevator, rudder`),
+      "vanilla.avl": [1, 2, 3, 4, 5].map(
+        (n) => `Case ${n} | beta ${5 * (n - 1)}, trims alpha (CL 1.16647), aileron, elevator, rudder`,
+      ),
       "b737.avl": ["Case 1 | trims alpha (CL 0.544438), elevator"],
     };
     for (const [name, labels] of Object.entries(want)) {
@@ -480,6 +482,11 @@ suite("model tree", () => {
       assert.deepStrictEqual(
         rp.current?.tables[0]?.rows.map((r) => r[0]),
         ["1", "2", "3", "4", "5"],
+      );
+      // T2835: five cases without titles, told apart by their sideslip.
+      assert.deepStrictEqual(
+        rp.current?.tables[0]?.rows.map((r) => r[1]),
+        [0, 5, 10, 15, 20].map((b) => `-unnamed- (beta ${b})`),
       );
     } finally {
       queueSub.dispose();

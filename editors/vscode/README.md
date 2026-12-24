@@ -90,6 +90,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   case trims, each with its constraint and target, read with the `.avl`
   file of the same name beside it, and each such line ends with how many
   variables the case trims.
+- Cases with the same title and trims show what sets them apart, such as
+  `beta 5`, in the tree, the run case lists and the All cases table.
 - Hovering a constraint line (`alpha -> CL = 0.5`) says what the variable
   is and whether the case sets it directly or drives it until the
   constraint reaches the value.

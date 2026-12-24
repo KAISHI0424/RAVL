@@ -1160,6 +1160,30 @@ test("the All cases table from five answers, one failed, exact", () => {
     null,
   ]);
   assert.strictEqual("notes" in allCasesTables([{ n: 1, answer: bd }]).tables[0], false);
+  // T2835: what tells a case from others of its title, after the title; not on a failure.
+  const apart = new Map([
+    [1, "beta 5"],
+    [2, ""],
+    [3, "beta 15"],
+  ]);
+  const titles = allCasesTables(
+    [
+      { n: 1, answer: bd },
+      { n: 2, answer: bd2 },
+      { n: 3, answer: failed },
+    ],
+    "avl",
+    undefined,
+    [],
+    ["CL"],
+    "",
+    apart,
+  ).tables[0].rows.map((row) => row[1]);
+  assert.deepStrictEqual(titles, [
+    `${String(r.tables[0].rows[0][1])} (beta 5)`,
+    r.tables[0].rows[1][1],
+    "failed: volar trim: trim convergence failed",
+  ]);
   const waiting = allCasesTables([{ n: 1, answer: { ...failed, error: "  " } }], "avl", undefined, [2]);
   assert.deepStrictEqual(waiting.tables[0].notes, ["no message", null]);
 });

@@ -9,7 +9,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
-import type { Node } from "../tree/nodes";
+import { caseApart, titleApart, type Node } from "../tree/nodes";
 import {
   COMMANDS,
   MESSAGES,
@@ -422,12 +422,14 @@ export function registerCommands(
     const answers: { n: number; answer: RunAnswer | null }[] = [];
     let cancelled = false;
     const file = uri.toString();
+    // T2835: what tells cases of one title apart, beside their titles.
+    let apart: ReadonlyMap<number, string> = new Map();
     // The runs themselves don't replace the table in the panel meanwhile.
     // T1732: the quantity columns the setting asks for (T1733: read at each
     // drawing, so a change redraws the table without running).
     const table = (waiting: readonly number[], note = "") => {
       const rows = mergedRuns(before, answers);
-      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns(), note), rows);
+      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns(), note, apart), rows);
       return rows;
     };
     if (results !== undefined) {
@@ -438,6 +440,7 @@ export function registerCommands(
     running = own;
     void vscode.commands.executeCommand("setContext", "volar.runningCases", true);
     try {
+      apart = new Map((await runCasesOf(uri))?.cases.map((c) => [c.number, caseApart(c)]));
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: `VOLAR: running ${name}`, cancellable: true },
         async (progress, token) => {
@@ -518,7 +521,7 @@ export function registerCommands(
           : await vscode.window.showQuickPick(
               cases.map((c) => ({
                 label: `Case ${c.number}`,
-                description: c.title,
+                description: titleApart(c.title, caseApart(c)),
                 detail: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
                 n: c.number,
               })),
@@ -775,7 +778,7 @@ export function registerCommands(
           // T1676: each case with what it trims.
           cases.map((c) => ({
             label: `Case ${c.number}`,
-            description: c.title,
+            description: titleApart(c.title, caseApart(c)),
             detail: constraintSummary(c),
             n: c.number,
           })),

@@ -1,6 +1,7 @@
 {
   "cases": [
     {
+      "apart": [],
       "constraints": [
         {
           "constraint": "CL",

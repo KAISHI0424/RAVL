@@ -178,16 +178,37 @@ export function runCasesNode(rc: RunCases, runs: ReadonlyMap<number, RunSummary>
 }
 
 /**
+ * T2835: what tells run case `c` from the file's other cases of its title
+ * and trims: "beta 5", or a trimmed variable's target ("CL 0.7", "Cm
+ * pitchmom 0.1"), joined by commas; "" when nothing does, or nothing needs
+ * to. `CL` targets are left out when the text beside it names them.
+ */
+export function caseApart(c: Pick<RunCases["cases"][number], "apart">, named: "" | "CL" = ""): string {
+  return (c.apart ?? [])
+    .filter((k) => k.constraint !== named)
+    .map((k) => `${k.constraint.replace(/\s+/g, " ")} ${k.value}`)
+    .join(", ");
+}
+
+/** T2835: `title` with what tells the case apart after it: "-unnamed- (beta 5)". */
+export function titleApart(title: string, apart: string): string {
+  return apart === "" ? title : title === "" ? apart : `${title} (${apart})`;
+}
+
+/**
  * A run case node's description: "untrimmed", or "trims " and the trimmed
  * variables, T1678: a CL target after its variable ("trims alpha (CL 0.7),
- * elevator, rudder").
+ * elevator, rudder"); T2835: after what tells the case apart ("beta 5,
+ * trims alpha (CL 1.16647), aileron").
  */
 export function caseDescription(c: RunCases["cases"][number]): string {
+  const apart = caseApart(c, "CL");
+  const lead = apart === "" ? "" : `${apart}, `;
   if (c.trim.length === 0) {
-    return "untrimmed";
+    return `${lead}untrimmed`;
   }
   const cl = new Map((c.constraints ?? []).filter((k) => k.constraint === "CL").map((k) => [k.variable, k.value]));
-  return `trims ${c.trim.map((v) => (cl.has(v) ? `${v} (CL ${cl.get(v)})` : v)).join(", ")}`;
+  return `${lead}trims ${c.trim.map((v) => (cl.has(v) ? `${v} (CL ${cl.get(v)})` : v)).join(", ")}`;
 }
 
 /**

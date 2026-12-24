@@ -81,6 +81,11 @@ export interface RunCase {
   /** T1676: each of those variables' constraint and target value. */
   readonly constraints?: readonly { readonly variable: string; readonly constraint: string; readonly value: number }[];
   /**
+   * T2835: the same for each variable, trimmed or not, whose constraint or
+   * value differs between the cases of this title and these trims.
+   */
+  readonly apart?: readonly { readonly variable: string; readonly constraint: string; readonly value: number }[];
+  /**
    * T1717: the case's level-flight CL and velocity (its `CL =` and
    * `velocity =` values); T1718: and the velocity's unit; T2858: the
    * length's and the time's.

@@ -267,10 +267,14 @@ fn run_cases_from_the_files() {
     ]);
     assert_eq!(got["error"], Value::Null);
     assert_eq!(got["cases"].as_array().unwrap().len(), 5);
+    // T2835: the five cases differ by their sideslip alone.
+    let betas = [0.0, 5.0, 10.0, 15.0, 20.0];
     for (k, c) in got["cases"].as_array().unwrap().iter().enumerate() {
+        let apart = json!([{"variable": "beta", "constraint": "beta", "value": betas[k]}]);
         assert_eq!(
             c,
             &json!({"number": k + 1, "title": "-unnamed-", "trim": trim, "constraints": constraints,
+                    "apart": apart,
                     "level": {"CL": 1.16647, "velocity": 30.8633, "velocityUnit": "Lunit/Tunit",
                               "lengthUnit": "Lunit", "timeUnit": "Tunit"}})
         );
@@ -307,6 +311,56 @@ fn run_cases_from_the_files() {
     assert_eq!(got["run"], json!(run_name));
     assert_eq!(got["cases"][0]["title"], json!("Cruise at 5 deg"));
     assert_eq!(got["cases"][1]["title"], json!("-unnamed-"));
+    // T2835: its title tells the first case apart, the sideslip the others.
+    let apart = |got: &Value| -> Vec<Value> {
+        let cases = got["cases"].as_array().unwrap();
+        cases.iter().map(|c| c["apart"].clone()).collect()
+    };
+    let one = |variable: &str, constraint: &str, value: f64| json!({"variable": variable, "constraint": constraint, "value": value});
+    let beta = |v: f64| json!([one("beta", "beta", v)]);
+    let none = json!([]);
+    assert_eq!(
+        apart(&got),
+        [none.clone(), beta(5.0), beta(10.0), beta(15.0), beta(20.0)]
+    );
+    // Equal cases stay equal; then a lift target and a control's deflection
+    // that differ, in the file's order of variables.
+    let cut = |text: &str, n: usize| -> String {
+        let at = text.find(&format!("Run case  {n}:")).unwrap();
+        let line = text[..at].rfind("-----").unwrap();
+        text[..text[..line].rfind('\n').unwrap() + 1].to_string()
+    };
+    let mut equal = run.clone();
+    for v in ["5.00000", "10.0000", "15.0000", "20.0000"] {
+        let line = format!("beta        =   {v}");
+        assert!(equal.contains(&line), "{line}");
+        equal = equal.replace(&line, "beta        =   0.00000");
+    }
+    std::fs::write(d.join("v.run"), &equal).unwrap();
+    assert_eq!(apart(&cases(&mut s, uri.as_str())), vec![none.clone(); 5]);
+    let two = cut(&equal, 3);
+    let second = two.find("Run case  2:").unwrap();
+    let (first, rest) = two.split_at(second);
+    let rest = rest
+        .replacen("CL          =   1.16647", "CL          =  0.500000", 1)
+        .replacen("flap        =   0.00000", "flap        =   12.0000", 1);
+    std::fs::write(d.join("v.run"), format!("{first}{rest}")).unwrap();
+    assert_eq!(
+        apart(&cases(&mut s, uri.as_str())),
+        [
+            json!([one("alpha", "CL", 1.16647), one("flap", "flap", 0.0)]),
+            json!([one("alpha", "CL", 0.5), one("flap", "flap", 12.0)]),
+        ]
+    );
+    // Cases that trim other variables are told apart by those alone.
+    let other = rest.replacen(
+        "alpha        ->  CL          =  0.500000",
+        "alpha        ->  alpha       =   3.00000",
+        1,
+    );
+    assert_ne!(other, rest);
+    std::fs::write(d.join("v.run"), format!("{first}{other}")).unwrap();
+    assert_eq!(apart(&cases(&mut s, uri.as_str())), [none.clone(), none]);
     // A value that is not a number: AVL reads no case and uses its default.
     let bad = run.replacen("=   8.24035", "=   abc", 1);
     assert_ne!(bad, run);

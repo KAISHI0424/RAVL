@@ -162,6 +162,26 @@ fn run_cases_are_volar_runcases_json() {
             .unwrap();
         assert!(out.status.success(), "{name}");
         let cli: Value = serde_json::from_slice(&out.stdout).unwrap();
+        // T2835: the lines of `variables` that aren't the same in every
+        // case of the same title and trimmed variables.
+        let title = |c: &Value| {
+            c["title"]
+                .as_str()
+                .unwrap_or("-unnamed-")
+                .trim()
+                .to_string()
+        };
+        let apart = |c: &Value| -> Vec<Value> {
+            let all = cli["cases"].as_array().unwrap();
+            let alike = all
+                .iter()
+                .filter(|o| title(o) == title(c) && o["trim"] == c["trim"]);
+            let lines = c["variables"].as_array().unwrap().iter().enumerate();
+            lines
+                .filter(|(k, v)| alike.clone().any(|o| &o["variables"][k] != *v))
+                .map(|(_, v)| v.clone())
+                .collect()
+        };
         let want: Vec<Value> = cli["cases"]
             .as_array()
             .unwrap()
@@ -194,6 +214,7 @@ fn run_cases_are_volar_runcases_json() {
                     "title": c["title"].as_str().unwrap_or("-unnamed-").trim(),
                     "trim": c["trim"],
                     "constraints": constraints,
+                    "apart": apart(c),
                     "level": {"CL": parameter("CL", "value"), "velocity": parameter("velocity", "value"),
                               "velocityUnit": velocity,
                               "lengthUnit": parameter("turn_rad.", "unit"), "timeUnit": time},

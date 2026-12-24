@@ -2713,18 +2713,60 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
         .as_ref()
         .map_or_else(|_| UnitNames::default(), UnitNames::from_mass);
     let time = mass.as_ref().map_or("Tunit", |m| m.time_unit.unit.as_str());
+    let variable = |k: usize| {
+        if k < IVTOT {
+            name(&Variable::ALL[k].name())
+        } else {
+            let c = controls[k - IVTOT];
+            name(&c[..c.len().min(12)])
+        }
+    };
+    let constraint = |ic: usize| {
+        if ic <= ICTOT {
+            name(&Constraint::ALL[ic - 1].name())
+        } else {
+            let c = controls[ic - ICTOT - 1];
+            name(&c[..c.len().min(12)])
+        }
+    };
+    let title = |ir: usize| {
+        tables.titles[ir]
+            .as_deref()
+            .unwrap_or(UNNAMED)
+            .trim()
+            .to_string()
+    };
+    // T2835: run case `ir`'s constraint on variable `k` and its target.
+    let target = |ir: usize, k: usize| {
+        let ic = tables.icon[ir][k];
+        (ic, (ic > 0).then(|| tables.conval[ir][ic - 1]))
+    };
+    // The same constraint and value (a NaN is the same as a NaN).
+    let same = |a: (usize, Option<f64>), b: (usize, Option<f64>)| {
+        let nan = |v: Option<f64>| v.is_some_and(f64::is_nan);
+        a.0 == b.0 && (a.1 == b.1 || (nan(a.1) && nan(b.1)))
+    };
     let cases = (0..tables.nrun)
         .map(|ir| {
             let trim: Vec<String> = tables
                 .trimmed_variables(ir)
                 .into_iter()
-                .map(|k| {
-                    if k < IVTOT {
-                        name(&Variable::ALL[k].name())
-                    } else {
-                        let c = controls[k - IVTOT];
-                        name(&c[..c.len().min(12)])
-                    }
+                .map(variable)
+                .collect();
+            // T2835: the constraints that tell the case from the others of
+            // its title and trimmed variables.
+            let alike: Vec<usize> = (0..tables.nrun)
+                .filter(|&j| {
+                    title(j) == title(ir)
+                        && tables.trimmed_variables(j) == tables.trimmed_variables(ir)
+                })
+                .collect();
+            let apart: Vec<Value> = (0..tables.icon[ir].len())
+                .filter(|&k| alike.iter().any(|&j| !same(target(j, k), target(ir, k))))
+                .filter_map(|k| {
+                    let (ic, value) = target(ir, k);
+                    let value = value?;
+                    Some(json!({"variable": variable(k), "constraint": constraint(ic), "value": value}))
                 })
                 .collect();
             // T1676: each trimmed variable's constraint and target value.
@@ -2734,18 +2776,9 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
                 .zip(&trim)
                 .map(|(k, variable)| {
                     let ic = tables.icon[ir][k];
-                    let constraint = if ic <= ICTOT {
-                        name(&Constraint::ALL[ic - 1].name())
-                    } else {
-                        let c = controls[ic - ICTOT - 1];
-                        name(&c[..c.len().min(12)])
-                    };
-                    json!({"variable": variable, "constraint": constraint, "value": tables.conval[ir][ic - 1]})
+                    json!({"variable": variable, "constraint": constraint(ic), "value": tables.conval[ir][ic - 1]})
                 })
                 .collect();
-            let title = tables.titles[ir]
-                .clone()
-                .unwrap_or_else(|| UNNAMED.to_string());
             // T1717: the level-flight CL and velocity the case keeps (AVL's
             // C1 sets each from the other), for Trim's velocity warning.
             // T1718: with the velocity's unit, as `volar runcases` names it.
@@ -2754,7 +2787,8 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
             let level = json!({"CL": p[Parameter::Cl as usize], "velocity": p[Parameter::Velocity as usize],
                                "velocityUnit": Parameter::Velocity.unit(&units),
                                "lengthUnit": units.length, "timeUnit": time});
-            json!({"number": ir + 1, "title": title.trim(), "trim": trim, "constraints": constraints, "level": level})
+            json!({"number": ir + 1, "title": title(ir), "trim": trim, "constraints": constraints,
+                   "apart": apart, "level": level})
         })
         .collect();
     answer(run_name.into(), cases, None)

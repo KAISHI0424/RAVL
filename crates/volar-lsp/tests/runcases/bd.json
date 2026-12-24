@@ -1,6 +1,7 @@
 {
   "cases": [
     {
+      "apart": [],
       "constraints": [
         {
           "constraint": "CL",
@@ -40,6 +41,7 @@
       ]
     },
     {
+      "apart": [],
       "constraints": [
         {
           "constraint": "CL",
@@ -79,6 +81,7 @@
       ]
     },
     {
+      "apart": [],
       "constraints": [
         {
           "constraint": "CL",
@@ -118,6 +121,7 @@
       ]
     },
     {
+      "apart": [],
       "constraints": [
         {
           "constraint": "CL",
@@ -157,6 +161,7 @@
       ]
     },
     {
+      "apart": [],
       "constraints": [
         {
           "constraint": "CL",
@@ -196,6 +201,7 @@
       ]
     },
     {
+      "apart": [],
       "constraints": [
         {
           "constraint": "CL",
@@ -235,6 +241,7 @@
       ]
     },
     {
+      "apart": [],
       "constraints": [
         {
           "constraint": "CL",

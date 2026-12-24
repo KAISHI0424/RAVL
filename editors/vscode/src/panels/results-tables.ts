@@ -5,6 +5,7 @@
 
 import { runDescription, type RunAnswer, type RunOptions } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
+import { titleApart } from "../tree/nodes";
 
 /**
  * T1674: results of a trimmed run name its targets after the heading, as
@@ -581,6 +582,8 @@ export function rangeCases(
  * line of its error under title, the numbers blank (T1797: the whole
  * error in the table's `notes`, shown on hover). The heading names the
  * configuration (from the first answer that gives it) and the case count.
+ * T2835: `apart` is what tells a case from others of its title ("beta 5"),
+ * shown after the title.
  */
 export function allCasesTables(
   runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[],
@@ -589,6 +592,7 @@ export function allCasesTables(
   waiting: readonly number[] = [],
   quantities: readonly string[] = ALL_CASES_QUANTITIES,
   note = "",
+  apart: ReadonlyMap<number, string> = new Map(),
 ): Results {
   const num = (v: unknown) => (v === undefined || v === null ? "" : formatNumber(v, 5, format));
   const blank = quantities.map(() => "");
@@ -613,7 +617,7 @@ export function allCasesTables(
     const title = typeof c.title === "string" ? c.title.trim() : "";
     const values = quantities.map((q) => quantityOf(c, d, q));
     solved.push({ n, row, values });
-    return [String(n), title, ...values.map(num)];
+    return [String(n), titleApart(title, apart.get(n) ?? ""), ...values.map(num)];
   });
   const ranges = quantities.map((_, j) =>
     rangeText(

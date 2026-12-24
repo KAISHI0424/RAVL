@@ -82,7 +82,8 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
 
 /// Runs `volar replay`: the OPER and MODE text on stdout, as AVL's bytes;
 /// why it stopped on stderr. Exit code 0 at `quit` (or the end of the
-/// file at the top level), 2 at a command VOLAR does not replay (named),
+/// file at the top level), 2 at a command of AVL's VOLAR does not replay
+/// (named),
 /// 1 when the files can't be read or a menu stops otherwise (the input
 /// ends inside a menu, a failed trim VOLAR does not go past, ...).
 ///
@@ -521,6 +522,16 @@ pub fn run(
                     stop = Some(stop_message(&keys_name, "MODE", unsupported, why));
                     break;
                 }
+            }
+            // T2788: AVL's answer (FORMAT 1050) to a command it does not
+            // have. A letter beyond ASCII could be cut inside its bytes; `MSET`
+            // gets here with an index that is not a whole number.
+            other if other.is_ascii() && !["LOAD", "MSET", "PLOP"].contains(&other) => {
+                let text = format!(" {other} command not recognized.  Type a \"?\" for list\n");
+                if !json {
+                    let _ = stdout.write_all(text.as_bytes());
+                }
+                segments.push(text.into_bytes());
             }
             other => {
                 stop = Some(stop_message(

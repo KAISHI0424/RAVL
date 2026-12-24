@@ -285,6 +285,9 @@ time to half or double amplitude, as `volar modes --table` prints them),
 with each mode's shape folded under it (every state's magnitude and phase,
 relative to the mode's largest angle).
 
+**CG margin:** the line under the Modes table says how far aft the CG can move
+before another mode turns unstable, as `volar modes --cg-margin` finds it.
+
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view
 buttons, Strip cl (normal), Strip c cl / Cref, or Delta Cp), with a colour

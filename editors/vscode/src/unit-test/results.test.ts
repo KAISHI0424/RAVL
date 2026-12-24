@@ -196,6 +196,26 @@ test("a caption goes with the copies and the report", () => {
   assert.ok(!resultsCsv(full).includes("no mode named"));
 });
 
+test("modes table shows how far aft the CG can move", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: object[] } };
+  const caption = (more: object) => {
+    const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], ...more }] } } as unknown as RunAnswer;
+    return resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE)?.caption;
+  };
+  // An older volar gives no margin.
+  assert.strictEqual(caption({}), undefined);
+  const m = { offset: 1.598701, offset_cref: 0.1598701, xcg: 4.998701, frequency: 0, destabilizing: true };
+  assert.strictEqual(
+    caption({ cg_margin: m }),
+    "CG margin: 1.5987 aft (0.1599 Cref), to Xcg = 4.9987; past it one more mode is unstable",
+  );
+  assert.strictEqual(
+    caption({ cg_margin: { ...m, frequency: 0.3, destabilizing: false } }),
+    "CG margin: 1.5987 aft (0.1599 Cref), to Xcg = 4.9987; past it one fewer oscillation is unstable",
+  );
+  assert.strictEqual(caption({ cg_margin: null }), "CG margin: no change in stability up to one Cref aft");
+});
+
 test("modes table notes a missing spiral or phugoid", () => {
   const plain = load("bd-modes") as unknown as { modes: { cases: { modes: { name: string }[] }[] } };
   const table = (drop: string[]) => {

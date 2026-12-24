@@ -227,6 +227,8 @@ pub fn run_case_opts(
     // T1663: `volar modes` takes the trim's targets itself.
     let mut modes_args = run_args.clone();
     modes_args.extend(trim.clone().unwrap_or_default());
+    // T2821: the line under the editor's modes table.
+    modes_args.push("--cg-margin".to_string());
     if let Some(l) = &opts.levels {
         modes_args.push(format!("--levels={l}"));
     }

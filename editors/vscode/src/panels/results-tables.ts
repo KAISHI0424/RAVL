@@ -344,6 +344,25 @@ export function missingModesNote(modes: readonly { name?: unknown }[]): string |
 }
 
 /**
+ * T2821: a case's `cg_margin` (`volar modes --cg-margin`) in the words of
+ * `volar modes --table`: how far aft the CG can move before the number of
+ * unstable modes changes, or that it doesn't (null); null for no line when
+ * an older volar gives none.
+ */
+export function cgMarginNote(margin: unknown, text: (x: unknown) => string): string | null {
+  if (margin === null) {
+    return "CG margin: no change in stability up to one Cref aft";
+  }
+  const m = obj(margin);
+  if (typeof m.offset !== "number") {
+    return null;
+  }
+  const kind = m.frequency === 0 ? "mode" : "oscillation";
+  const change = m.destabilizing === true ? "more" : "fewer";
+  return `CG margin: ${text(m.offset)} aft (${text(m.offset_cref)} Cref), to Xcg = ${text(m.xcg)}; past it one ${change} ${kind} is unstable`;
+}
+
+/**
  * T2756: what the short period's line under the modes table adds when the
  * short period of `modes` (the modes JSON's) is two real roots: that they
  * are judged as one motion (`volar_dyn::hq::short_period_pair`) and its
@@ -736,6 +755,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
     const notes = [
       missingModesNote(m.modes as Json[]),
+      cgMarginNote(m.cg_margin, (x) => v(x, 4)),
       typeof lv.category === "string" && typeof lv.class === "string"
         ? `MIL-F-8785C levels, category ${lv.category}, class ${named(lv.class)}`
         : null,

@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { VolarApi } from "../extension";
+import { MODES_TABLE, resultTables } from "../panels/results-tables";
 import { solved } from "./bundled";
 
 suite("commands", () => {
@@ -41,6 +42,9 @@ suite("commands", () => {
     );
     if (solved(modes)) {
       assert.ok(modes.modes !== null && modes.modes !== undefined, "the modes JSON");
+      // T2821: the line of the CG margin under the modes table.
+      const table = resultTables(modes, 1).tables.find((t) => t.title === MODES_TABLE);
+      assert.match(table?.caption ?? "", /^(.*\n)?CG margin: /);
     }
     // T1630: Trim with a CL target (given, so no input box) answers as
     // volar/run does and fires one run that remembers the target.

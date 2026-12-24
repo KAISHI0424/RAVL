@@ -2,6 +2,10 @@
 # T2841: record the plots AVL itself draws, as its PostScript hardcopies, into
 # tests/data/plots/<sample>/, for the tests of the VS Code extension's plots:
 #   trefftz-y.ps, trefftz-z.ps, trefftz-trace.ps  OPER's T (aplottp.f PLOTTP)
+#   trefftz-numbers.ps, trefftz-trace-numbers.ps  the same with the surface numbers (N)
+#   trefftz-limits.ps                             without cl_perp and downwash (P, D),
+#                                                 with limits typed (L)
+#   trefftz-limits-ai.ps                          the same limits with both curves
 #   roots.ps                                      MODE's P (aplotmd.f PLEMAP)
 #   geometry-<item>.ps                            OPER's G (aplotvl.f PLOTGEOM)
 #                                                 with that item alone switched on
@@ -27,6 +31,10 @@ declare -A KEYS=(
     [trefftz-y]='t\nh\n\n'
     [trefftz-z]='t\nz\nh\n\n'
     [trefftz-trace]='t\nt\nh\n\n'
+    [trefftz-numbers]='t\nn\nh\n\n'
+    [trefftz-trace-numbers]='t\nn\nt\nh\n\n'
+    [trefftz-limits]='t\np\nd\nl\n-4 6 2.5\n-0.2 0.6 0.4\nh\n\n'
+    [trefftz-limits-ai]='t\nl\n-4 6 2.5\n-0.2 0.6 0.4\nh\n\n'
     [geometry-outline]='g\nch\nbo\nax\nh\n\n'
     [geometry-chord]='g\nbo\nax\nh\n\n'
     [geometry-bound]='g\nch\nax\nh\n\n'
@@ -39,7 +47,7 @@ declare -A KEYS=(
 )
 declare -A PLOTS=(
     [vanilla]="trefftz-y trefftz-z trefftz-trace geometry-outline geometry-chord geometry-bound geometry-axes geometry-camber geometry-points geometry-trailing geometry-normals geometry-loading"
-    [plane]="trefftz-y trefftz-trace roots"
+    [plane]="trefftz-y trefftz-trace trefftz-numbers trefftz-trace-numbers trefftz-limits trefftz-limits-ai roots"
     [bd]="trefftz-y trefftz-z trefftz-trace roots geometry-outline geometry-axes geometry-loading"
 )
 

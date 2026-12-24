@@ -125,6 +125,9 @@ export function trefftzLimits(data) {
   return { y: along(0), z: along(1), load: axisAdjust(...c), angle: axisAdjust(...w) };
 }
 
+/** PLOTTP's WOC: the induced angle's scale over the loads', from the plot's own axes (typed limits keep it). */
+export const angleRatio = ({ load, angle }) => (WFAC * (load.max - load.min)) / (angle.max - angle.min);
+
 /**
  * The plot of the strips' values over `across` ("y" or "z") with the curves
  * `shown` (keys of CURVES): its axes and its curves `{key, surface, points}`,
@@ -135,7 +138,7 @@ export function trefftzLimits(data) {
 export function loadingPlot(data, across, shown = CURVES.map((c) => c.key), limits = trefftzLimits(data)) {
   const s = limits[across];
   const { load, angle } = limits;
-  const ratio = (WFAC * (load.max - load.min)) / (angle.max - angle.min);
+  const ratio = limits.ratio ?? angleRatio(limits);
   const withAngle = shown.includes("ai");
   const height = withAngle
     ? Math.max(load.max, ratio * angle.max) - Math.min(load.min, ratio * angle.min)
@@ -211,4 +214,70 @@ export function tracePlot(data, limits = trefftzLimits(data)) {
     };
   });
   return { y, z, scale, surfaces };
+}
+
+/**
+ * T2844: an axis typed as "min max" or "min max step" (PLOTTP's `L`), or the
+ * plot's own `axis` for "auto" or nothing: `{axis, error}`, the error null
+ * or why the text is refused (then the axis is the plot's own).
+ */
+export function typedAxis(axis, text) {
+  const words = String(text ?? "")
+    .trim()
+    .split(/[\s,;]+/)
+    .filter((w) => w !== "");
+  if (words.length === 0 || (words.length === 1 && words[0].toLowerCase() === "auto")) {
+    return { axis, error: null };
+  }
+  const refused = (error) => ({ axis, error });
+  const v = words.map(Number);
+  if (v.length < 2 || v.length > 3 || !v.every(Number.isFinite)) {
+    return refused("Type auto, or a minimum and a maximum (and a step), such as -4 6 2.");
+  }
+  const [min, max] = v;
+  const step = v[2] ?? axisAdjust(min, max).step;
+  if (!(max > min) || !(step > 0)) {
+    return refused("The maximum must be larger than the minimum, and the step above zero.");
+  }
+  return (max - min) / step > 100
+    ? refused("The step is too small for these limits.")
+    : { axis: { min, max, step }, error: null };
+}
+
+/** The strip each curve's surface number stands at (PLOTTP's `N`), as the part of the surface's strips before it; "trace" is the rear view's. */
+const NUMBER_AT = { cnc: 0.33, ai: 0.5, cl: 0.66, cl_norm: 0.66, trace: 0.5 };
+
+/** T2844: where the surface numbers go on curve `key` (or "trace"): `{surface, strip}`, a surface without strips left out. */
+export function numberPlaces(data, key) {
+  let first = 1;
+  return data.surfaces.flatMap((s, surface) => {
+    const strip = Math.trunc(first + NUMBER_AT[key] * s.strips.length) - first;
+    first += s.strips.length;
+    return s.strips.length === 0 ? [] : [{ surface, strip }];
+  });
+}
+
+/**
+ * T2844: the numbers above PLOTTP's plot for `run` (one case of `volar solve
+ * --json`), with AVL's decimals: `rows`, three `[name, text]` pairs or fewer
+ * each, as AVL lines them up, and `controls`, the deflections.
+ */
+export function headingNumbers(run) {
+  const text = (v, decimals) => {
+    const t = typeof v === "number" ? v.toFixed(decimals) : "?";
+    return Number(t) === 0 ? (0).toFixed(decimals) : t;
+  };
+  const [state, totals] = [run?.state ?? {}, run?.totals ?? {}];
+  const item = (name, from, key, decimals) => [name, text(from[key], decimals)];
+  return {
+    rows: [
+      [item("alpha", state, "alpha", 4), item("CL", totals, "CL", 4), item("Cl'", totals, "Cl'", 4)],
+      [item("beta", state, "beta", 4), item("CY", totals, "CY", 4), item("Cm", totals, "Cm", 4)],
+      [item("M", state, "Mach", 3), item("CD", totals, "CD", 5), item("Cn'", totals, "Cn'", 4)],
+      [item("pb/2V", state, "pb/2V", 4), item("CDi", totals, "CDff", 5), item("e", totals, "e", 4)],
+      [item("qc/2V", state, "qc/2V", 4), item("CDp", totals, "CDvis", 5)],
+      [item("rb/2V", state, "rb/2V", 4)],
+    ],
+    controls: (Array.isArray(run?.controls) ? run.controls : []).map((c) => [String(c.name), text(c.deflection, 4)]),
+  };
 }

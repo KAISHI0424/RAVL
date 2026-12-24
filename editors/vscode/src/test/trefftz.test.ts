@@ -53,8 +53,19 @@ suite("Trefftz plane panel", () => {
     // 5 surfaces (3 with images): 4 curves each, a point per strip and curve.
     const strips = plot.points / 4;
     assert.deepStrictEqual(
-      { ...plot, points: 0 },
-      { view: "y", shown: ["cl", "cl_norm", "cnc", "ai"], surfaces: 5, curves: 20, points: 0, note: "" },
+      { ...plot, points: 0, heading: [] },
+      {
+        view: "y",
+        shown: ["cl", "cl_norm", "cnc", "ai"],
+        surfaces: 5,
+        curves: 20,
+        points: 0,
+        note: "",
+        numbers: 0,
+        heading: [],
+        limits: { y: "auto", z: "auto", load: "auto" },
+        errors: [],
+      },
     );
     assert.ok(Number.isInteger(strips) && strips > 20, String(strips));
     assert.ok(
@@ -98,8 +109,48 @@ suite("Trefftz plane panel", () => {
     panel.hover(1, 3, true);
     assert.deepStrictEqual(await picked, { uri: uri.toString(), case: 1, surface: 1, strip: 3 });
 
+    // T2844: AVL's heading, its surface numbers (N) and limits (L).
+    assert.strictEqual(plot.heading.length, 6 + 4, "six rows and vanilla's controls");
+    assert.deepStrictEqual(
+      plot.heading.slice(0, 5).map((r) => r[2]),
+      ["CL", "CY", "CD", "CDi", "CDp"],
+    );
+    assert.match(plot.heading[0][3], /^\d\.\d{4}$/);
+    assert.deepStrictEqual(
+      plot.heading.slice(6).map((r) => r[0]),
+      ["flap", "aileron", "elevator", "rudder"],
+    );
+    const over = drawn("over y", (d) => d.view === "y");
+    panel.press("views/y");
+    await over;
+    const numbered = drawn("the numbers", (d) => d.numbers > 0);
+    panel.press("options/numbers");
+    assert.strictEqual((await numbered).numbers, 20);
+    const narrow = drawn("the limits", (d) => d.limits.y !== "auto");
+    panel.setLimits("across", "0 6");
+    const cut = await narrow;
+    assert.deepStrictEqual([cut.limits.y, cut.errors], ["0 6", []]);
+    assert.ok(cut.points > 0 && cut.points < plot.points);
+    const refused = drawn("the refusal", (d) => d.errors.length > 0);
+    panel.setLimits("across", "6 0");
+    const bad = await refused;
+    assert.deepStrictEqual([bad.errors.length, bad.points], [1, plot.points]);
+    const cleared = drawn("auto", (d) => d.limits.y === "auto");
+    panel.setLimits("across", "");
+    assert.deepStrictEqual((await cleared).errors, []);
+
+    // Save SVG.
+    const target = vscode.Uri.joinPath(folder.uri, "vanilla-case-1.trefftz-y.svg");
+    const saved = next(panel.onDidSave, "the SVG file");
+    panel.saveSvg(target);
+    assert.strictEqual((await saved).toString(), target.toString());
+    const text = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
+    await vscode.workspace.fs.delete(target);
+    assert.ok(text.includes(">vanilla.avl, case 1</text>"));
+    assert.strictEqual((text.match(/class="curve /g) ?? []).length, 20);
+
     // The results panel's button brings the plot forward again.
-    const again = drawn("the plot from the results panel", (d) => d.view === "trace" && d.surfaces === 5);
+    const again = drawn("the plot from the results panel", (d) => d.surfaces === 5);
     results.press("trefftz");
     await again;
   });

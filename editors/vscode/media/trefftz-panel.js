@@ -4,8 +4,8 @@
 // that picks the strip.
 
 import { nearest } from "./plot-frame.js";
-import { CURVES, trefftzData } from "./trefftz.js";
-import { VIEWS, stripLines, trefftzSvg } from "./trefftz-view.js";
+import { CURVES, headingNumbers, trefftzData, trefftzLimits, typedAxis } from "./trefftz.js";
+import { VIEWS, stripLines, trefftzFile, trefftzSvg } from "./trefftz-view.js";
 
 const vscode = acquireVsCodeApi();
 const element = (id) => document.getElementById(id);
@@ -16,6 +16,10 @@ const saved = vscode.getState() ?? {};
 let message = saved.message ?? null;
 let view = VIEWS.some((v) => v.key === saved.view) ? saved.view : "y";
 let shown = Array.isArray(saved.shown) ? saved.shown : CURVES.map((c) => c.key);
+/** T2844: the surface numbers shown, and the limits typed for each axis. */
+let numbers = saved.numbers === true;
+let limits = { y: "auto", z: "auto", load: "auto", ...saved.limits };
+let size = null;
 let data = null;
 let points = [];
 
@@ -43,6 +47,53 @@ for (const c of CURVES) {
   );
 }
 
+button("options", "numbers", "Surface numbers", "Show or hide each curve's surface number", () => {
+  numbers = !numbers;
+  draw();
+});
+button("options", "svg", "Save SVG", "Save the plot with its numbers as an SVG file", () => {
+  const css = getComputedStyle(document.body);
+  const of = (name) => css.getPropertyValue(`--vscode-${name}`);
+  const colours = Object.fromEntries(["orange", "red", "green", "blue"].map((c) => [c, of(`charts-${c}`)]));
+  colours.background = of("editor-background");
+  colours.text = of("foreground");
+  const svg = trefftzFile(
+    data,
+    view,
+    shown,
+    size,
+    { numbers, limits },
+    message.heading,
+    headingNumbers(message.run),
+    colours,
+  );
+  vscode.postMessage({ type: "save", svg, view });
+});
+const boxes = { across: element("across"), load: element("load") };
+for (const [name, box] of Object.entries(boxes)) {
+  box.addEventListener("change", () => {
+    limits = { ...limits, [name === "across" ? view : "load"]: box.value.trim() || "auto" };
+    draw();
+  });
+}
+
+/** The heading's numbers in AVL's three columns, and the controls beside them (below in a narrow panel). */
+function drawNumbers() {
+  const { rows, controls } = data === null ? { rows: [], controls: [] } : headingNumbers(message.run);
+  const row = (pairs) => {
+    const tr = document.createElement("tr");
+    for (const [name, value] of pairs) {
+      const [th, td] = [document.createElement("th"), document.createElement("td")];
+      th.textContent = name;
+      td.textContent = value;
+      tr.append(th, td);
+    }
+    return tr;
+  };
+  element("numbers").replaceChildren(...rows.map(row));
+  element("controls").replaceChildren(...controls.map((c) => row([c])));
+}
+
 function toggle(key) {
   shown = CURVES.map((c) => c.key).filter((k) => (k === key ? !shown.includes(k) : shown.includes(k)));
   draw();
@@ -63,6 +114,10 @@ function draw() {
   note.hidden = note.textContent === "";
   element("toolbar").hidden = data === null;
   element("curves").hidden = view === "trace";
+  element("limits").hidden = view === "trace";
+  buttons.get("options/numbers").setAttribute("aria-pressed", String(numbers));
+  drawNumbers();
+  const errors = data === null || view === "trace" ? [] : drawLimits();
   for (const v of VIEWS) {
     buttons.get(`views/${v.key}`).setAttribute("aria-pressed", String(v.key === view));
   }
@@ -76,11 +131,12 @@ function draw() {
     const width = Math.max(200, Math.floor(plot.clientWidth));
     const room = Math.floor(window.innerHeight - plot.getBoundingClientRect().top - 8);
     const height = Math.max(180, Math.min(room, Math.round(0.75 * width)));
-    const drawn = trefftzSvg(data, view, shown, { width, height });
+    size = { width, height };
+    const drawn = trefftzSvg(data, view, shown, size, { numbers, limits });
     plot.innerHTML = drawn.svg;
     points = drawn.points;
   }
-  vscode.setState({ message, view, shown });
+  vscode.setState({ message, view, shown, numbers, limits });
   vscode.postMessage({
     type: "drawn",
     view,
@@ -89,6 +145,27 @@ function draw() {
     curves: plot.querySelectorAll(".curve").length,
     points: points.length,
     note: note.textContent,
+    numbers: plot.querySelectorAll(".number").length,
+    heading: ["numbers", "controls"].flatMap((id) =>
+      [...element(id).rows].map((r) => [...r.cells].map((c) => c.textContent)),
+    ),
+    limits,
+    errors,
+  });
+}
+
+/** The limit boxes for this view's axes; the errors of what is typed in them. */
+function drawLimits() {
+  const own = trefftzLimits(data);
+  element("across-name").textContent = `${view} limits`;
+  return Object.entries(boxes).flatMap(([name, box]) => {
+    const axis = name === "across" ? view : "load";
+    const { error } = typedAxis(own[axis], limits[axis]);
+    box.value = limits[axis];
+    box.classList.toggle("bad", error !== null);
+    box.title =
+      error ?? `auto (${own[axis].min} ${own[axis].max} ${own[axis].step}), or a minimum, a maximum and a step`;
+    return error === null ? [] : [error];
   });
 }
 
@@ -140,11 +217,19 @@ plot.addEventListener("click", (e) => pick(under(e)));
 
 window.addEventListener("message", ({ data: m }) => {
   if (m.type === "plot") {
+    // T2844: another file's axes are its own.
+    if (message !== null && message.uri !== m.uri) {
+      limits = { y: "auto", z: "auto", load: "auto" };
+    }
     message = m;
     draw();
   } else if (m.type === "press") {
     // For tests: a button by its group and key ("views/z", "curves/ai").
     buttons.get(m.button)?.click();
+  } else if (m.type === "limits") {
+    // For tests: a limit typed in the "across" or "load" box.
+    boxes[m.box].value = m.text;
+    boxes[m.box].dispatchEvent(new Event("change"));
   } else if (m.type === "hover") {
     // For tests: the mouse on a strip's first point; it answers with the box's lines.
     const k = points.findIndex((p) => p.surface === m.surface && p.strip === m.strip);

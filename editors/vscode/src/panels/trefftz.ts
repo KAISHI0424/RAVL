@@ -23,6 +23,13 @@ export interface TrefftzDrawn {
   readonly points: number;
   /** Why nothing is drawn, or a caution; "" without one. */
   readonly note: string;
+  /** T2844: the surface numbers drawn. */
+  readonly numbers: number;
+  /** T2844: the heading's rows, then the controls': names and numbers in turn. */
+  readonly heading: readonly (readonly string[])[];
+  /** T2844: the limits typed for each axis ("auto" for its own) and why one was refused. */
+  readonly limits: Readonly<Record<string, string>>;
+  readonly errors: readonly string[];
 }
 
 /** The one case of `volar solve --json` in a run's answer, or null. */
@@ -51,6 +58,11 @@ export class TrefftzPanel implements vscode.Disposable {
   private readonly picked = new vscode.EventEmitter<{ uri: string; case: number; surface: number; strip: number }>();
   /** Fires when a click picks a strip (surface and strip from 0). */
   readonly onDidPickStrip = this.picked.event;
+  private readonly saved = new vscode.EventEmitter<vscode.Uri>();
+  /** T2844: fires with the file Save SVG wrote. */
+  readonly onDidSave = this.saved.event;
+  /** T2844, for tests: where the next Save SVG writes, without asking. */
+  private target: vscode.Uri | undefined;
   /** Each file's last solved run with its geometry, by URI. */
   private readonly plots = new Map<string, { case: number; message: Record<string, unknown> }>();
   /** The file shown. */
@@ -82,6 +94,7 @@ export class TrefftzPanel implements vscode.Disposable {
       case: e.case,
       message: {
         type: "plot",
+        uri: e.uri,
         heading: trefftzHeading(e.uri, e.case, run),
         geometry,
         run,
@@ -121,6 +134,41 @@ export class TrefftzPanel implements vscode.Disposable {
     this.post({ type: "press", button });
   }
 
+  /** T2844, for tests: type `text` in the limits box of the axis "across" or "load". */
+  setLimits(box: "across" | "load", text: string): void {
+    this.post({ type: "limits", box, text });
+  }
+
+  /** T2844, for tests: press Save SVG, with `target` for the file (onDidSave follows). */
+  saveSvg(target: vscode.Uri): void {
+    this.target = target;
+    this.press("options/svg");
+  }
+
+  /** T2844: write the plot `svg` to `target`, or to a file the user picks. */
+  private async write(svg: string, view: string): Promise<void> {
+    const target = this.target;
+    this.target = undefined;
+    const plot = this.shownUri === undefined ? undefined : this.plots.get(this.shownUri);
+    if (svg === "" || (target === undefined && plot === undefined)) {
+      return;
+    }
+    let uri = target;
+    if (uri === undefined && plot !== undefined && this.shownUri !== undefined) {
+      const avl = vscode.Uri.parse(this.shownUri);
+      const name = (avl.path.split("/").pop() ?? "").replace(/\.[^.]*$/, "");
+      uri = await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(avl, "..", `${name}-case-${plot.case}.trefftz-${view}.svg`),
+        filters: { SVG: ["svg"] },
+        title: "Save the Trefftz plane plot as SVG",
+      });
+    }
+    if (uri !== undefined) {
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(svg, "utf8"));
+      this.saved.fire(uri);
+    }
+  }
+
   /** For tests: the mouse on a strip, with a click when `click`. */
   hover(surface: number, strip: number, click = false): void {
     this.post({ type: "hover", surface, strip, click });
@@ -131,6 +179,7 @@ export class TrefftzPanel implements vscode.Disposable {
     this.drawn.dispose();
     this.hovered.dispose();
     this.picked.dispose();
+    this.saved.dispose();
   }
 
   private draw(uri: string): void {
@@ -183,9 +232,15 @@ export class TrefftzPanel implements vscode.Disposable {
         curves: Number(m.curves),
         points: Number(m.points),
         note: String(m.note ?? ""),
+        numbers: Number(m.numbers),
+        heading: Array.isArray(m.heading) ? (m.heading as string[][]) : [],
+        limits: (m.limits as Record<string, string> | undefined) ?? {},
+        errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
       });
     } else if (m.type === "hovered") {
       this.hovered.fire(Array.isArray(m.lines) ? m.lines.map(String) : null);
+    } else if (m.type === "save") {
+      void this.write(String(m.svg), String(m.view));
     } else if (m.type === "pick" && this.shownUri !== undefined) {
       const n = this.plots.get(this.shownUri)?.case;
       if (n !== undefined) {
@@ -216,9 +271,17 @@ export class TrefftzPanel implements vscode.Disposable {
   #note { margin: 0 0 6px; color: var(--vscode-descriptionForeground); }
   #toolbar { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 6px; }
   #toolbar div { display: flex; flex-wrap: wrap; gap: 4px; }
-  button { color: var(--vscode-foreground); background: transparent; border: 1px solid var(--vscode-button-border, var(--vscode-panel-border)); padding: 2px 8px; cursor: pointer; font-family: inherit; font-size: 12px; opacity: 0.65; }
-  button[aria-pressed="true"] { opacity: 1; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+  button { color: var(--vscode-foreground); background: transparent; border: 1px solid var(--vscode-button-border, var(--vscode-panel-border)); padding: 2px 8px; cursor: pointer; font-family: inherit; font-size: 12px; }
+  button[aria-pressed="false"] { opacity: 0.65; }
+  button[aria-pressed="true"] { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
   button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+  input { width: 7em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; font-size: 12px; padding: 1px 4px; }
+  input.bad { border-color: var(--vscode-inputValidation-errorBorder); }
+  label { font-size: 12px; }
+  #tables { display: flex; flex-wrap: wrap; align-items: flex-start; margin-bottom: 8px; }
+  table { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th { font-weight: normal; text-align: left; padding: 0 8px 0 0; color: var(--vscode-descriptionForeground); }
+  td { text-align: right; padding: 0 28px 0 0; }
   .key { vertical-align: middle; }
   #plot svg { display: block; }
   svg text { fill: currentColor; font-size: 11px; font-family: var(--vscode-font-family); }
@@ -238,8 +301,9 @@ export class TrefftzPanel implements vscode.Disposable {
 </head>
 <body>
 <h1 id="heading"></h1>
+<div id="tables"><table id="numbers"></table><table id="controls"></table></div>
 <div id="note" role="status" hidden></div>
-<div id="toolbar" role="toolbar" aria-label="Trefftz plane plot"><div id="views" role="group" aria-label="View"></div><div id="curves" role="group" aria-label="Curves"></div></div>
+<div id="toolbar" role="toolbar" aria-label="Trefftz plane plot"><div id="views" role="group" aria-label="View"></div><div id="curves" role="group" aria-label="Curves"></div><div id="limits" role="group" aria-label="Limits"><label><span id="across-name">y limits</span> <input id="across"></label><label>cl limits <input id="load"></label></div><div id="options" role="group" aria-label="Options"></div></div>
 <div id="plot"></div>
 <div id="tip" hidden></div>
 <script type="module" nonce="${nonce}" src="${main.toString()}"></script>

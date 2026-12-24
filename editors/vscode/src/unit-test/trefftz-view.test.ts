@@ -146,3 +146,72 @@ test("T2842: hidden curves, the angle's axis and the hover text", async () => {
   assert.strictEqual(view.stripLines(data, 99, 0), null);
   assert.strictEqual(view.stripLines(data, 0, 999), null);
 });
+
+test("T2844: surface numbers and typed limits in the picture", async () => {
+  const { view, plot, data } = await drawing("plane");
+  const draw = (v: string, options: unknown, shown = ALL) =>
+    view.trefftzSvg(data, v, shown, SIZE, options) as { svg: string; points: Placed[] };
+  const numbers = (svg: string) =>
+    [...svg.matchAll(/<text class="number" x="([^"]+)" y="([^"]+)">(\d+)<\/text>/g)].map((m) => m.slice(1).map(Number));
+  assert.strictEqual(numbers(draw("y", {}).svg).length, 0);
+  const n = data.surfaces.length;
+  const all = draw("y", { numbers: true });
+  assert.strictEqual(numbers(all.svg).length, 4 * n);
+  // Each stands 5 pixels right of and above its strip's point.
+  const places = plot.numberPlaces(data, "cl") as { surface: number; strip: number }[];
+  numbers(draw("y", { numbers: true }, ["cl"]).svg).forEach(([x, y, k]) => {
+    const { surface, strip } = places[k - 1];
+    const p = draw("y", {}, ["cl"]).points.find((q) => q.surface === surface && q.strip === strip);
+    assert.ok(p && Math.abs(p.x + 5 - x) < 0.02 && Math.abs(p.y - 5 - y) < 0.02);
+  });
+  assert.deepStrictEqual(
+    numbers(draw("trace", { numbers: true }).svg).map((q) => q[2]),
+    data.surfaces.map((_, k) => k + 1),
+  );
+
+  // Typed limits: the axes' ends, the curves cut off there, no point outside.
+  const cut = draw("y", { limits: { y: "-4 6 2.5", load: "0 0.4", z: "7 8" }, numbers: true });
+  assert.deepStrictEqual(
+    ticks(cut.svg, "middle").map((t) => t[0]),
+    [-4, -1.5, 1, 3.5, 6],
+  );
+  const ys = ticks(cut.svg, "end").map((t) => t[0]);
+  assert.deepStrictEqual([ys[0], ys[ys.length - 1]], [0, 0.4]);
+  assert.match(cut.svg, /<g clip-path="url\(#limits\)"><path class="curve/);
+  assert.ok(!all.svg.includes("clip"));
+  assert.ok(cut.points.length > 0 && cut.points.length < all.points.length);
+  for (const p of cut.points) {
+    assert.ok(p.x >= 59 && p.x <= 737 && p.y >= 11 && p.y <= 557, `${p.x} ${p.y}`);
+  }
+  assert.ok(numbers(cut.svg).length < 4 * n);
+  // A refused limit leaves the plot as it is.
+  assert.strictEqual(draw("y", { limits: { y: "3 1", load: "x" } }).svg, draw("y", {}).svg);
+});
+
+test("T2844: the saved SVG stands alone, with the heading and the theme's colours", async () => {
+  const { view, plot, data } = await drawing("plane");
+  const f = JSON.parse(fs.readFileSync(path.join(PLOTS, "plane", "case-1.json"), "utf8"));
+  const numbers = plot.headingNumbers(f.case);
+  const save = (colours: unknown) =>
+    view.trefftzFile(data, "y", ALL, SIZE, { numbers: true }, 'a & b "c".avl, case 1', numbers, colours) as string;
+  const svg = save({ orange: "#ff8800", red: "url(x);}", background: " #101010 " });
+  assert.ok(
+    svg.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="800"'),
+  );
+  assert.ok(svg.endsWith("</svg>\n"));
+  assert.ok(svg.includes(">a &amp; b &quot;c&quot;.avl, case 1</text>"));
+  for (const words of ["CL = 0.3905<", "alpha = -0.1455<", "e = 0.9625<", "CDp = 0.00835<", "elevator = 0.9466<"]) {
+    assert.ok(svg.includes(`>${words}`), words);
+  }
+  assert.ok(svg.includes(".orange { stroke: #ff8800; }"));
+  assert.ok(svg.includes(".red { stroke: #c72e2e; }"), "a colour that isn't one takes the page's");
+  assert.ok(svg.includes('fill="#101010"/>'));
+  assert.ok(!svg.includes("var("));
+  // The plot below the heading, six lines of 16 pixels and the title.
+  const height = Number(/height="(\d+)"/.exec(svg)?.[1]);
+  assert.strictEqual(height, SIZE.height + 34 + 16 * 6);
+  assert.match(svg, new RegExp(`<svg y="${height - SIZE.height}" `));
+  // Every tag closes.
+  const open = (svg.match(/<(svg|g|text|style|clipPath)\b/g) ?? []).length;
+  assert.strictEqual((svg.match(/<\/(svg|g|text|style|clipPath)>/g) ?? []).length, open);
+});

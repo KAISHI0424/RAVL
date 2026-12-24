@@ -355,6 +355,11 @@ Each case holds:
 - `warnings` (T940): VOLAR's own solver warnings for the case, as the text
   `volar solve` also prints on stderr (T1015), such as a nearly singular
   influence matrix; AVL gives none, so it is usually empty;
+- `bodies` (T2854), only with `--elements` and a model with bodies: per
+  body its `name` and `dcp`, the loading `[x, y, z]` (geometry axes) of each
+  segment of its source line, front to back (AVL's `DCPB`, which its
+  geometry plot draws: the segment's force over the dynamic pressure, its
+  length and the sum of its two radii);
 - `clamped` (T1171), only with `--polars`: one object per strip whose
   section polar lookups went past a table's edge at the solved state
   (`strip`, from 1, and booleans `cl`, `reynolds`, `mach` for what was

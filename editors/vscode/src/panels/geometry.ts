@@ -448,6 +448,7 @@ export class GeometryPanel implements vscode.Disposable {
   #keys-help { position: absolute; top: calc(var(--head, 28px) + 4px); right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; }
   #show-menu { position: absolute; top: calc(var(--head, 28px) + 4px); left: 8px; padding: 6px 10px; font-size: 12px; color: var(--vscode-menu-foreground, var(--vscode-foreground)); background: var(--vscode-menu-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border)); z-index: 2; }
   #show-menu label { display: block; padding: 2px 0; cursor: pointer; }
+  #show-menu label[hidden] { display: none; }
   #show-menu .without { opacity: 0.6; }
   #show-menu .sub { padding-left: 20px; }
   #scale { width: 4em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }

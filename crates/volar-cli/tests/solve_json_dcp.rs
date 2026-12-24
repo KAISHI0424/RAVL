@@ -12,6 +12,7 @@
 //! - T1698: each strip's `"x_c"` (its vortices' chordwise places) gives
 //!   `Xle + x_c * chord` rounding to the FE listing's `X`, rising, one
 //!   per `dcp` value.
+//! - T2854: each body's `"dcp"`, only with `--elements`.
 //! - T1692: `volar trim --elements` the same way, and its text (as
 //!   `volar solve --elements`'s) is the plain text with an FE block after
 //!   each case.
@@ -21,6 +22,7 @@ use std::process::Output;
 
 use assert_cmd::Command;
 use serde_json::Value;
+use volar_geom::mesh::Mesh;
 use volar_testdata::{outputs_dir, runs_dir};
 
 fn volar(dir: &Path, args: &[&str]) -> Output {
@@ -166,7 +168,7 @@ fn dcp_rounds_to_avls_fe_listing() {
     assert_eq!(n, 2467);
 }
 
-/// `v` with every strip's `"dcp"` key taken out.
+/// `v` with every strip's `"dcp"` and `"x_c"` and the `"bodies"` taken out.
 fn without_dcp(mut v: Value) -> Value {
     for c in v["cases"].as_array_mut().unwrap() {
         for s in c["surfaces"].as_array_mut().unwrap() {
@@ -175,6 +177,7 @@ fn without_dcp(mut v: Value) -> Value {
                 t.as_object_mut().unwrap().remove("x_c");
             }
         }
+        c.as_object_mut().unwrap().remove("bodies");
     }
     v
 }
@@ -264,3 +267,78 @@ fn every_case(command: &str) -> (usize, usize, usize) {
 /// Where an FE listing starts.
 const FE_HEAD: &str =
     " ---------------------------------------------------------------\n Vortex Strengths";
+
+fn mesh_of(path: &Path) -> Mesh {
+    let case = volar_io::case::load(path).unwrap();
+    let latin1 = volar_io::text::decode(&std::fs::read(path).unwrap()).latin1;
+    Mesh::from_avl(&case.avl, path.parent().unwrap(), latin1).unwrap()
+}
+
+/// T2854: `--elements` also gives each body's loading (AVL's `DCPB`, which
+/// `volar-aero`'s bdforc_port.rs compares with AVL bit for bit): with the
+/// segment's length (stretched as Prandtl and Glauert do) and its two
+/// radii it is the segment's force in `volar loads`, for every segment of
+/// every case; models without bodies get no `"bodies"`.
+#[test]
+fn body_loading_is_the_segments_force() {
+    let dir = runs_dir();
+    let (mut segments, mut cases) = (0, 0);
+    for (name, n) in [("bd", 7), ("bd2", 7), ("supra", 5)] {
+        let file = format!("{name}.avl");
+        let mesh = mesh_of(&dir.join(&file));
+        assert!(!mesh.bodies.is_empty(), "{name}");
+        for case in 1..=n {
+            let case = case.to_string();
+            let run = |a: &[&str]| -> Value {
+                let mut args = a.to_vec();
+                args.extend([&file, "--case", &case, "--json", "-q"]);
+                let out = volar(&dir, &args);
+                assert_eq!(out.status.code(), Some(0), "{name}: {}", text(&out.stderr));
+                serde_json::from_slice(&out.stdout).unwrap()
+            };
+            let solved = run(&["solve", "--elements"]);
+            assert!(run(&["solve"])["cases"][0].get("bodies").is_none());
+            let c = &solved["cases"][0];
+            let beta = (1.0 - c["state"]["Mach"].as_f64().unwrap().powi(2)).sqrt();
+            let bodies = c["bodies"].as_array().unwrap();
+            assert_eq!(bodies.len(), mesh.bodies.len(), "{name}");
+            let loads = run(&["loads"]);
+            let mut forces = loads["loads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|l| l["kind"] == "body");
+            for (b, body) in bodies.iter().zip(&mesh.bodies) {
+                assert_eq!(b["name"], body.name.trim_end());
+                let dcp = b["dcp"].as_array().unwrap();
+                assert_eq!(dcp.len(), body.n_nodes - 1, "{name}");
+                for (l, d) in dcp.iter().enumerate() {
+                    let [p, q] = [0, 1].map(|k| &mesh.body_nodes[body.first_node + l + k]);
+                    let (dx, dy, dz) = (
+                        (q.point.x - p.point.x) / beta,
+                        q.point.y - p.point.y,
+                        q.point.z - p.point.z,
+                    );
+                    let scale = (dx * dx + dy * dy + dz * dz).sqrt() * (p.radius + q.radius);
+                    let force = &forces.next().unwrap()["force"];
+                    let of = |v: &Value| [0, 1, 2].map(|k| v[k].as_f64().unwrap());
+                    let (got, want) = (of(d).map(|x| x * scale), of(force));
+                    let peak = want.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+                    for (g, w) in got.iter().zip(want) {
+                        assert!(
+                            (g - w).abs() <= 1e-12 * peak,
+                            "{name} case {case} segment {l}: {g:e} vs {w:e}"
+                        );
+                    }
+                    segments += 1;
+                }
+            }
+            assert!(forces.next().is_none(), "{name}: more forces");
+            cases += 1;
+        }
+    }
+    assert_eq!((cases, segments), (19, 289));
+    let out = volar(&dir, &["solve", "--json", "--elements", "vanilla.avl"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["cases"][0].get("bodies").is_none());
+}

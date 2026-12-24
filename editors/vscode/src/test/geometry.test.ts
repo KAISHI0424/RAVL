@@ -149,6 +149,37 @@ suite("3D geometry panel", () => {
     assert.deepStrictEqual([good.scale, good.scaleError], [2, null]);
   });
 
+  test("T2854: bd.avl's Show menu: the body's source line and its loading", async () => {
+    const uri = sample("bd.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const shows = (item: string, what: (r: ItemsReport) => boolean) =>
+      next<ItemsReport>(geometry.onDidShowItems, `the ${item}`, what);
+    const fixture = path.resolve(__dirname, "../../../../tests/data/plots/bd/case-1.json");
+    const { case: solved } = JSON.parse(fs.readFileSync(fixture, "utf8")) as {
+      case: { bodies: { dcp: number[][] }[]; surfaces: { strips: { dcp: number[] }[] }[] };
+    };
+    const segments = solved.bodies.reduce((n, b) => n + b.dcp.length, 0);
+    const strips = solved.surfaces.flatMap((s) => s.strips);
+    const vortices = strips.reduce((n, t) => n + t.dcp.length, 0);
+    assert.ok(segments > 0);
+    // A line and a cross of three strokes per segment.
+    const source = shows("source line", (r) => r.shown.source > 0);
+    await vscode.commands.executeCommand("volar.showGeometry");
+    geometry.showItem("source", true);
+    assert.strictEqual((await source).shown.source, 4 * segments);
+    const loading = shows("loading", (r) => r.shown.loading > 0);
+    geometry.showItem("loading", true);
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result: { cases: [solved] }, error: null, stale: false },
+    });
+    assert.strictEqual((await loading).shown.loading, segments + vortices + vortices - strips.length);
+  });
+
   test("an edit that breaks the file redraws with nothing, the fix draws again", async () => {
     const uri = sample("vanilla.avl");
     const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));

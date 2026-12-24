@@ -486,6 +486,35 @@
             "minLength": 1
           }
         },
+        "bodies": {
+          "description": "Only with --elements and a model with bodies (T2854): each body's loading on its source line's segments, front to back, as [x, y, z] in geometry axes (AVL's DCPB: the segment's force over the dynamic pressure, its length and the sum of its two radii)",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "dcp": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/float"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              }
+            },
+            "required": [
+              "name",
+              "dcp"
+            ],
+            "additionalProperties": false
+          }
+        },
         "clamped": {
           "description": "Only with --polars (T1171): each strip whose section polar lookups went past a table's edge at the solved state, by what was outside (the lift coefficient, the Reynolds number, the Mach number)",
           "type": "array",

@@ -218,6 +218,8 @@ function drawItems() {
   }
   for (const [id, box] of showBoxes) {
     const without = ITEMS[id].run === true && itemLines(id, geometryAnswer, itemsAnswer, result).groups.length === 0;
+    // T2854: no box for the bodies' item of a model without bodies.
+    box.parentElement.hidden = ITEMS[id].bodies === true && !(geometryAnswer?.bodies?.length > 0);
     box.checked = show.items.includes(id);
     box.parentElement.classList.toggle("without", without);
     box.parentElement.title = without ? "Shown after a run of this file" : "";

@@ -3377,6 +3377,9 @@ def test_solve_stub_matches_the_schema():
         req, opt, _ = dicts[name]
         assert req == set(schema[part]["required"]) == set(schema[part]["properties"]) and not opt, name
     assert dicts["_Solved"][0] == set(schema["case"]["required"])
+    body = schema["case"]["properties"]["bodies"]["items"]
+    assert dicts["_BodyLoading"][0] == set(body["required"]) == set(body["properties"])
+    assert "bodies" in dicts["_Solved"][1]
     req, opt, _ = dicts["_SolvedStrip"]
     assert req == set(schema["strip"]["required"])
     assert req | opt == set(schema["strip"]["properties"])

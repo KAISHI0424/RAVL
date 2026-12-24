@@ -606,6 +606,23 @@ fn solve_outputs() {
             assert!(check_against(&bad, &s).is_some(), "{key} {wrong}");
         }
     }
+    // T2854: and the bodies' loading, for a model with bodies.
+    let v = volar(&dir, &["solve", "--json", "--elements", "bd.avl"]);
+    if let Some(e) = check_against(&v, &s) {
+        panic!("bd --elements: {e}");
+    }
+    for (at, wrong) in [
+        ("", json!([])),
+        ("", json!([{"name": "pod"}])),
+        ("/0/name", json!(1)),
+        ("/0/dcp", json!([1.0, 2.0, 3.0])),
+        ("/0/dcp/0", json!([1.0, 2.0])),
+        ("/0/dcp/0/2", json!(null)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(&format!("/cases/0/bodies{at}")).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "bodies{at} {wrong}");
+    }
     // T2655: --elements=gamma,force adds the circulations and forces.
     let v = volar(
         &dir,

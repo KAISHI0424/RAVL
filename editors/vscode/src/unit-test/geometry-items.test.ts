@@ -1,4 +1,4 @@
-// T2847 to T2851: the 3D view's Show menu items (media/geometry-items.js)
+// T2847 to T2854: the 3D view's Show menu items (media/geometry-items.js)
 // against the hardcopies AVL itself made of them (tests/data/plots): every
 // line AVL draws, projected as AVL projects it, and none besides.
 import * as assert from "assert";
@@ -19,7 +19,12 @@ interface Lines {
 interface Answers {
   geometry: { surfaces: { strips: Point[][]; image: boolean }[]; bodies: { nodes: number[][] }[] };
   items: { reference: { Bref: number; Cref: number; xyz: Point }; limits: { min: Point; max: Point } };
-  case: { controls: { deflection: number }[]; surfaces: { strips: { dcp?: number[] }[] }[]; reference: { xyz: Point } };
+  case: {
+    controls: { deflection: number }[];
+    surfaces: { strips: { dcp?: number[] }[] }[];
+    bodies?: { name: string; dcp: Point[] }[];
+    reference: { xyz: Point };
+  };
 }
 interface Module {
   ITEMS: Record<string, { label: string; run?: boolean }>;
@@ -142,6 +147,11 @@ class Paper {
     };
   }
 
+  /** Where `p` is on the page. */
+  at(p: Point): Flat {
+    return this.to(p);
+  }
+
   /** The number of AVL's lines in `colour` (with `dash`), each of which is one of `segments`, all drawn. */
   same(colour: string, segments: Segment[], pick: (l: AvlLine) => boolean = () => true): number {
     const own = segments.map((s) => clipped(s.map(this.to) as Piece)).filter((s) => s !== null);
@@ -161,6 +171,23 @@ class Paper {
       );
     }
     return drawn.length;
+  }
+
+  /** The number of AVL's plus signs in magenta, which are at `nodes`, one at each on the page. */
+  pluses(nodes: Point[]): number {
+    const strokes = this.lines
+      .filter((l) => l.colour === COLOURS.magenta && plus(l))
+      .map((l): Flat => [(l.points[0][0] + l.points[1][0]) / 2, (l.points[0][1] + l.points[1][1]) / 2]);
+    const at = nodes.map(this.to);
+    const near = (p: Flat, q: Flat) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= TOL;
+    strokes.forEach((p) =>
+      assert.ok(
+        at.some((q) => near(p, q)),
+        `${this.sample}: AVL's plus sign at ${p}`,
+      ),
+    );
+    at.forEach((q) => assert.ok(strokes.filter((p) => near(p, q)).length >= 2, `${this.sample}: no plus sign at ${q}`));
+    return strokes.length / 2;
   }
 
   /** Each of `segments` is a line AVL draws in `colour` (which draws more, such as numbers). */
@@ -216,10 +243,16 @@ for (const sample of ["vanilla", "bd"]) {
     assert.ok(count >= 2 * a.geometry.surfaces.length, String(count));
     assert.ok(trailing.segments.every(([p, q]) => Math.abs(q[0] - p[0] - 2 * a.items.reference.Bref) < 1e-9));
     // The bodies' source lines are magenta too.
-    const source = a.geometry.bodies.flatMap((b) =>
-      b.nodes.slice(1).map((n, k) => [b.nodes[k].slice(0, 3), n.slice(0, 3)] as Segment),
-    );
-    assert.ok(paper.same("magenta", [...bound.segments, ...source], (l) => !plus(l)) > 100);
+    const [source, marks] = lines("source").groups;
+    assert.deepStrictEqual([source.colour, marks.colour], ["magenta", "magenta"]);
+    assert.ok(paper.same("magenta", [...bound.segments, ...source.segments], (l) => !plus(l)) > 100);
+    // T2854: AVL's plus signs are on the nodes with a mark (three strokes each here).
+    const nodes = marks.segments
+      .filter((_, k) => k % 3 === 0)
+      .map(([p, q]) => p.map((v, k) => (v + q[k]) / 2) as Point);
+    assert.strictEqual(nodes.length, source.segments.length);
+    assert.strictEqual(paper.pluses(nodes), nodes.length);
+    assert.strictEqual(nodes.length > 0, a.geometry.bodies.length > 0);
   });
 }
 
@@ -278,15 +311,26 @@ for (const sample of ["vanilla", "bd"]) {
 
     const loading = new Paper(a, sample, "whole-loading");
     const [arrows, envelope] = item("loading");
-    // The bodies' arrows are green too.
-    if (a.geometry.bodies.length === 0) {
-      assert.strictEqual(
-        loading.same("green", arrows.segments, (l) => l.width > 1),
-        vortices,
-      );
-    } else {
-      loading.contains("green", arrows.segments);
-    }
+    // T2854: with the bodies' arrows, one per segment of their source lines.
+    const segments = a.geometry.bodies.reduce((n, b) => n + b.nodes.length - 1, 0);
+    assert.strictEqual(arrows.segments.length, vortices + segments);
+    assert.strictEqual(segments > 0, sample === "bd");
+    // Thin green lines are the heading's numbers; a dot is PLOTGEOM's loop to
+    // LN, one past the last segment, which has no loading.
+    const from = arrows.segments.map(([p]) => loading.at(p));
+    const stray = (l: AvlLine) =>
+      l.points.every(([x, y]) => x === l.points[0][0] && y === l.points[0][1]) &&
+      !from.some(([x, y]) => Math.hypot(x - l.points[0][0], y - l.points[0][1]) <= TOL);
+    const loads = loading.lines.filter((l) => l.colour === COLOURS.green && l.width > 1);
+    assert.strictEqual(loads.filter(stray).length, a.geometry.bodies.length);
+    const drawn = loading.same("green", arrows.segments, (l) => l.width > 1 && !stray(l));
+    assert.strictEqual(drawn, vortices + segments);
+    const older = { cases: [{ ...a.case, bodies: undefined }] };
+    assert.deepStrictEqual(
+      m.itemLines("loading", a.geometry, a.items, older).groups[0].segments,
+      arrows.segments.slice(0, vortices),
+      "a run without the bodies' loading",
+    );
     loading.same("red", envelope.segments);
     assert.deepStrictEqual(m.itemLines("loading", a.geometry, a.items, null).groups, []);
     const twice = m.itemLines("loading", a.geometry, a.items, result, 2).groups[0].segments;

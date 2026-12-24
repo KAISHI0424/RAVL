@@ -1,4 +1,4 @@
-// T2847 to T2851: what AVL's geometry plot draws besides the panels
+// T2847 to T2854: what AVL's geometry plot draws besides the panels
 // (aplotvl.f PLOTGEOM's switches), for the 3D view's Show menu: which lines
 // each item is, in the file's axes and length unit. Free of three.js and the
 // DOM, so the unit tests compare the lines with AVL's own hardcopies
@@ -6,7 +6,10 @@
 
 import { axisAdjust } from "./trefftz.js";
 
-/** The Show menu's items in its order: `{label, run}`, `run` true for one that needs a run's results. */
+/**
+ * The Show menu's items in its order: `{label, run, bodies}`, `run` true for
+ * one that needs a run's results, `bodies` for one of a model with bodies.
+ */
 export const ITEMS = {
   chords: { label: "Chord lines" },
   bound: { label: "Bound vortex legs" },
@@ -15,6 +18,7 @@ export const ITEMS = {
   points: { label: "Control points" },
   normals: { label: "Normal vectors" },
   loading: { label: "Loading", run: true },
+  source: { label: "Body source lines", bodies: true },
   axes: { label: "Axes and reference point" },
 };
 
@@ -65,6 +69,23 @@ function mark(at, [ny, nz], size) {
     [add(at, a, -1), add(at, a)],
     [add(at, b, -1), add(at, b)],
   ];
+}
+
+/** The segments of body `b`'s source line, front to back. */
+const sourceLine = (b) => b.nodes.slice(1).map((n, l) => [b.nodes[l].slice(0, 3), n.slice(0, 3)]);
+
+/** The bodies' loading arrows of the run: `DCPB` from each source segment's middle; none from a run without it. */
+function bodyLoading(geometry, run, length) {
+  if (run.bodies?.length !== geometry.bodies.length) {
+    return [];
+  }
+  return geometry.bodies.flatMap((b, n) =>
+    sourceLine(b).flatMap(([p, q], l) => {
+      const at = add(p, add(q, p, -1), 0.5);
+      const dcp = run.bodies[n].dcp[l];
+      return dcp === undefined ? [] : [[at, add(at, dcp.map(Number), length)]];
+    }),
+  );
 }
 
 /** A normal vector from `at`, with PLOTGEOM's arrow head. */
@@ -217,11 +238,28 @@ export function itemLines(id, geometry, items, result, scale = 1) {
         }),
       );
       return both(
-        { colour: "green", segments: ends.flat() },
+        { colour: "green", segments: [...ends.flat(), ...bodyLoading(geometry, run, lengths.loading * scale)] },
         {
           colour: "red",
           segments: surfaces.flatMap((s, n) =>
             ends[n].flatMap(([, end], k) => (k % s.chordwise === 0 ? [] : [[ends[n][k - 1][1], end]])),
+          ),
+        },
+      );
+    }
+    case "source": {
+      // AVL's plus sign on each node has a fixed size on the paper; here it is the points' in the model.
+      const half = 0.02 * Math.min(Cref, 0.5 * Bref);
+      const nodes = geometry.bodies.flatMap((b) => b.nodes.slice(0, -1).map((n) => n.slice(0, 3)));
+      return both(
+        { colour: "magenta", segments: geometry.bodies.flatMap(sourceLine) },
+        {
+          colour: "magenta",
+          segments: nodes.flatMap((n) =>
+            [0, 1, 2].map((k) => {
+              const arm = [0, 1, 2].map((c) => (c === k ? half : 0));
+              return [add(n, arm, -1), add(n, arm)];
+            }),
           ),
         },
       );

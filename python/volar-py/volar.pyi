@@ -206,7 +206,15 @@ class _Convergence(TypedDict):
 class _ConvergenceKey(TypedDict, total=False):
     convergence: _Convergence
 
-class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey):
+class _BodyLoading(TypedDict):
+    name: str
+    dcp: list[list[float]]
+
+# Only with `elements=...` and a model with bodies (T2854).
+class _BodiesKey(TypedDict, total=False):
+    bodies: list[_BodyLoading]
+
+class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _BodiesKey):
     case: int
     title: str
     configuration: str

@@ -15,6 +15,8 @@ import {
   columnItems,
   pickedColumns,
   isLineOf,
+  mayBeLineOf,
+  shellTells,
   quoted,
   shellOf,
   rerunNote,
@@ -315,6 +317,56 @@ test("T2588: a terminal's report of a command longer than its width", () => {
   ]) {
     assert.ok(!isLineOf(other, command), other);
   }
+});
+
+test("T2752: the first line after a command was sent, drawn over many rows", () => {
+  const dir = "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\volar-odd-psI7XA\\it's b\u00fcndled \u7ffc $HOME `x` & 50%\\";
+  for (const command of [
+    stlCommand(`${dir}vanilla.avl`, "powershell"),
+    stlCommand("/tmp/volar-odd-42F9Fv/it's $HOME `x` & 50%/vanilla.avl", "posix"),
+  ]) {
+    assert.ok(mayBeLineOf(command, command) && mayBeLineOf("", command) && mayBeLineOf(" \n", command));
+    // Every row drawn over the first from column `start`, for terminals of 30 columns and more.
+    for (let width = 30; width < command.length; width++) {
+      for (const start of [0, 6, 25]) {
+        let screen = command.slice(0, width);
+        for (let at = width; at < command.length; at += width) {
+          const row = command.slice(at, at + width);
+          screen = screen.slice(0, start) + row + screen.slice(start + row.length);
+        }
+        assert.ok(mayBeLineOf(screen, command), `${width}, ${start}: ${screen}`);
+      }
+    }
+    for (const other of [
+      "source /tmp/volar-odd-42F9Fv/.venv/bin/activate",
+      "& c:/Users/me/project/.venv/Scripts/Activate.ps1",
+      "conda activate base",
+      "ls",
+    ]) {
+      assert.ok(!mayBeLineOf(other, command), other);
+    }
+  }
+});
+
+test("T2752: the shells VS Code sets its integration up for", () => {
+  for (const shell of [
+    "/bin/bash",
+    "bash",
+    "/usr/bin/zsh",
+    "/opt/homebrew/bin/fish",
+    "/usr/bin/pwsh",
+    "/usr/bin/pwsh-preview",
+    "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "C:\\Program Files\\PowerShell\\7\\PWSH.EXE",
+    "C:\\Program Files\\Git\\bin\\bash.exe",
+  ]) {
+    assert.ok(shellTells(shell, false) && shellTells(shell, true), shell);
+  }
+  for (const shell of ["/bin/sh", "/bin/dash", "/usr/bin/nu", "/bin/ksh", "C:\\Windows\\System32\\cmd.exe"]) {
+    assert.ok(!shellTells(shell, false) && !shellTells(shell, true), shell);
+  }
+  // No name: the system's usual shell, PowerShell on Windows, unknown elsewhere.
+  assert.ok(shellTells("", true) && !shellTells("", false));
 });
 
 // T2570: what Run Sweep says once its terminal's command ended.

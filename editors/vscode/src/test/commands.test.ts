@@ -157,7 +157,11 @@ suite("commands", () => {
     const before = vscode.window.terminals.length;
     const codes: [string, number | undefined][] = [];
     // Every command each terminal ran (one), whatever line the shell reports for it.
-    const sub = vscode.window.onDidEndTerminalShellExecution((e) => codes.push([e.terminal.name, e.exitCode]));
+    const lines: string[] = [];
+    const sub = vscode.window.onDidEndTerminalShellExecution((e) => {
+      codes.push([e.terminal.name, e.exitCode]);
+      lines.push(e.execution.commandLine.value);
+    });
     // The messages after Export STL and Run Sweep come from the same report.
     const said: string[] = [];
     const { showInformationMessage: info } = vscode.window;
@@ -200,7 +204,7 @@ suite("commands", () => {
             ["VOLAR sweep", 0],
           ],
         );
-        assert.ok(await until(() => said.length >= 2, 10_000), JSON.stringify(said));
+        assert.ok(await until(() => said.length >= 2, 10_000), JSON.stringify([said, lines]));
         assert.deepStrictEqual(said.sort(), [
           "VOLAR: 2 points: 2 solved, 0 failed; wrote good.csv.",
           "VOLAR: wrote vanilla.stl.",

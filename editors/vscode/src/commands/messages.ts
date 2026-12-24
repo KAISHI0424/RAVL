@@ -54,6 +54,19 @@ export function shellOf(shell: string, windows: boolean): Shell {
 }
 
 /**
+ * T2752: whether VS Code sets its shell integration up by itself for the
+ * shell program `shell` (`vscode.env.shell`): bash, zsh, fish and
+ * PowerShell. The others (cmd, sh, ...) never tell when a command ends.
+ */
+export function shellTells(shell: string, windows: boolean): boolean {
+  const name = shell
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.exe$/i, "")
+    .toLowerCase();
+  return name === "" ? windows : /^(bash|zsh|fish|powershell|pwsh)/.test(name);
+}
+
+/**
  * A path as one word of a command line of `shell`. T2588: nothing in it is
  * expanded: not `$` or a backquote (sh, bash, zsh, fish, PowerShell), not
  * bash's and zsh's `!`, not cmd's `%NAME%`.
@@ -85,19 +98,38 @@ export function isLineOf(reported: string, command: string): boolean {
   if (line === command) {
     return true;
   }
-  if (line.length < 20) {
-    return false;
-  }
-  // Each piece as long as it can be, which takes the fewest.
-  let rest = line;
-  for (let piece = 0; piece < 3 && rest !== ""; piece++) {
+  const { count, strange } = piecesOf(line, command);
+  return line.length >= 20 && strange === 0 && count <= 3;
+}
+
+/**
+ * How many pieces of `command` make up `line`, each as long as it can be
+ * (which takes the fewest); a character `command` lacks is a piece of its
+ * own, and `strange` counts those.
+ */
+function piecesOf(line: string, command: string): { count: number; strange: number } {
+  let [count, strange] = [0, 0];
+  for (let rest = line; rest !== ""; count++) {
     let k = rest.length;
     while (k > 0 && !command.includes(rest.slice(0, k))) {
       k--;
     }
-    rest = rest.slice(k);
+    strange += k === 0 ? 1 : 0;
+    rest = rest.slice(Math.max(k, 1));
   }
-  return rest === "";
+  return { count, strange };
+}
+
+/**
+ * T2752: whether `reported`, the line of the first command a terminal ran
+ * after it was told to run `command`, can be `command` however the shell
+ * drew it over several rows: only another program's line (an environment's
+ * activation, say) is refused, whose pieces of `command` are short, under 5
+ * characters on average. A shell that reports no line at all is believed.
+ */
+export function mayBeLineOf(reported: string, command: string): boolean {
+  const line = reported.trim();
+  return line === "" || isLineOf(line, command) || line.length >= 5 * piecesOf(line, command).count;
 }
 
 /** The STL file Export STL writes for `avl` (the `.avl` path): beside it, with its name. */

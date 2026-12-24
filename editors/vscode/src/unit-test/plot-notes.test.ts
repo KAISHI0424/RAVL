@@ -110,3 +110,16 @@ test("T2914: a note beside the plot, and one without values, keep their place", 
   assert.strictEqual(placeOfNote({ ...plain, at: { x: 4.001, y: 1 } }, area, size), null);
   assert.strictEqual(placeOfNote({ ...plain, at: { x: 0, y: -0.001 } }, area, size), null);
 });
+
+test("T2917: a note's text box stays on the page", async () => {
+  const { boxLeft } = await media("plot-notes.js");
+  // Where the note is, when it fits; else 4 pixels from the right edge; never past the left one.
+  assert.deepStrictEqual(
+    [0, 57.5, 129, 130, 266, 333].map((at) => boxLeft(at, 200, 333)),
+    [0, 57.5, 129, 129, 129, 129],
+  );
+  assert.deepStrictEqual(
+    [0, 100, 230].map((at) => boxLeft(at, 230, 230)),
+    [0, 0, 0],
+  );
+});

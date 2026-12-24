@@ -42,6 +42,11 @@ export function placeOfNote(note, area, size) {
       };
 }
 
+/** T2917: the left side of a text box `width` wide for a place `at` on a page `page` wide: there, or as far left as it takes to fit. */
+export function boxLeft(at, width, page) {
+  return Math.max(Math.min(at, page - width - 4), 0);
+}
+
 export class Notes {
   /**
    * Notes on the plot in `plot` (an SVG in it), whose toolbar's `add` makes the button;
@@ -237,7 +242,6 @@ export class Notes {
     box.setAttribute("aria-label", "Note");
     box.value = note.text;
     const svg = this.plot.firstElementChild.getBoundingClientRect();
-    box.style.left = `${window.scrollX + svg.left + note.x * svg.width}px`;
     box.style.top = `${window.scrollY + svg.top + note.y * svg.height - 14}px`;
     this.close = (keep) => {
       if (this.box !== box) {
@@ -266,6 +270,8 @@ export class Notes {
     });
     box.addEventListener("blur", () => this.box === box && this.close(true));
     document.body.append(box);
+    const at = svg.left + note.x * svg.width;
+    box.style.left = `${window.scrollX + boxLeft(at, box.offsetWidth, document.documentElement.clientWidth)}px`;
     box.focus();
   }
 

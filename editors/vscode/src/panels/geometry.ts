@@ -843,6 +843,8 @@ export class GeometryPanel implements vscode.Disposable {
 <title>VOLAR 3D Geometry</title>
 <style>
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  /* T2917: clipped, not hidden: a box or a numbers' picture past the edge can't scroll the view sideways. */
+  body { position: relative; overflow: clip; }
   body { background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
   canvas { display: block; }
   #tip { position: fixed; pointer-events: none; padding: 3px 8px; font-size: 12px; white-space: nowrap; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 3; }

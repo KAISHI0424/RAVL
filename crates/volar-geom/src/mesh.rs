@@ -422,6 +422,37 @@ impl fmt::Display for MeshError {
 impl std::error::Error for MeshError {}
 
 impl Mesh {
+    /// The `(upstream, downstream)` surface pairs whose downwash arrives
+    /// late (T1337; VOLAR's own, not in AVL): surfaces of different
+    /// components with a control point of the second behind a bound vortex
+    /// of the first in x, by upstream then downstream index. They are the
+    /// pairs `volar_aero::lag::lag_distances` gives distances for.
+    #[must_use]
+    pub fn lagging_surfaces(&self) -> Vec<(usize, usize)> {
+        // Each surface's foremost bound vortex and aftmost control point.
+        let ends: Vec<(f64, f64)> = self
+            .surfaces
+            .iter()
+            .map(|s| {
+                let own = s.first_vortex..s.first_vortex + s.n_span * s.n_chord;
+                self.vortices[own]
+                    .iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                        (lo.min(v.center.x), hi.max(v.control_point.x))
+                    })
+            })
+            .collect();
+        let mut out = Vec::new();
+        for (i, si) in self.surfaces.iter().enumerate() {
+            for (j, sj) in self.surfaces.iter().enumerate() {
+                if i != j && si.component != sj.component && ends[j].1 > ends[i].0 {
+                    out.push((i, j));
+                }
+            }
+        }
+        out
+    }
+
     /// Strips of surface `s`, as indices into [`Mesh::strips`].
     pub fn surface_strips(&self, s: usize) -> Range<usize> {
         let surf = &self.surfaces[s];

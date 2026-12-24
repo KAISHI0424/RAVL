@@ -34,6 +34,13 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   (`23012`, or `2412 11.5` for 11.5 % thickness) and writes its coordinates
   beside the model, for an `AFILE` line. It never writes over a file.
 
+**Surfaces:**
+
+- Hovering a surface's name says which surfaces its wake lag is with
+  (`--rate-terms`, for the modes): the ones ahead of it and behind it in
+  another `COMPONENT`, and the ones that share its component and so have
+  none.
+
 **Mass files:**
 
 - The last row of a `.mass` file's table shows the total mass and the CG

@@ -60,11 +60,9 @@ suite("Mode animation", () => {
     return r;
   };
 
-  /** The view's pixels, or null without WebGL. */
-  const picture = async (geometry: GeometryPanel): Promise<Buffer | null> => {
-    if (geometry.lastDrawn?.renderer !== "webgl") {
-      return null;
-    }
+  /** The view's pixels. */
+  const picture = async (geometry: GeometryPanel): Promise<Buffer> => {
+    assert.strictEqual(geometry.lastDrawn?.renderer, "webgl", "the tests' VS Code draws WebGL by software");
     const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-mode-${process.pid}.png`));
     const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
     geometry.savePicture(target);
@@ -132,17 +130,13 @@ suite("Mode animation", () => {
     const state = (answer?.result as { cases: { state?: unknown }[] } | undefined)?.cases[0].state;
     assert.ok(state !== undefined && away.position[0] < zero.position[0]);
     const moving = await picture(geometry);
-    if (rest !== null && moving !== null) {
-      assert.ok(!moving.equals(rest), "the animated picture");
-    }
+    assert.ok(!moving.equals(rest), "the animated picture");
 
     const stopped = next(geometry.onDidAnimate, "the end", (r) => r === null);
     geometry.pressPlayer("stop");
     await stopped;
     const after = await picture(geometry);
-    if (rest !== null && after !== null) {
-      assert.ok(after.equals(rest), "the airplane is back at rest");
-    }
+    assert.ok(after.equals(rest), "the airplane is back at rest");
   });
 
   test("T1640: a root's Animate button, and the keys", async () => {

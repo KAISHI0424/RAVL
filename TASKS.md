@@ -2776,7 +2776,7 @@ Kaishi asked on 2026-12-20 to bring Phases 10 and 11 close to 100 %, so follow-u
 | T2865 | [auto] | S | The 3D view's colour scale is shorter in a low panel, so that its numbers and notes stay in view | T2837 | a VS Code or unit test at 150, 300 and 600 pixels: every text inside the panel; unchanged where it fits today | todo |
 | T2866 | [auto] | S | Save the frames of a mode's animation as numbered PNG files, one period at AVL's step (AVL's hardcopies of its animation) | T1640 | the count of files is the period over the step; the first is the first frame's picture; a cancelled save leaves none | todo |
 | T2867 | [auto] | S | The run case list of the Trefftz plane and the root locus' legend tell cases of one title apart, as the tree does | T2835 | vanilla's five cases by beta in both; bd's by their titles as today | done (2026-12-24, `task/T2864-heading-case`) |
-| T2868 | [auto] | S | The extension's tests draw with software WebGL on every system, so that the pictures of the 3D view are compared everywhere and not only where the machine has a graphics driver (T1640's test found a drawing fitted too small on Windows only) | T1640 | the 3D panel's report says `webgl` in the tests on Linux; the picture tests run there | todo |
+| T2868 | [auto] | S | The extension's tests draw with software WebGL on every system, so that the pictures of the 3D view are compared everywhere and not only where the machine has a graphics driver (T1640's test found a drawing fitted too small on Windows only) | T1640 | the 3D panel's report says `webgl` in the tests on Linux; the picture tests run there | done (2026-12-24, `task/T2868-webgl-tests`) |
 
 ## Things only Kaishi can provide
 

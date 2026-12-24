@@ -255,9 +255,7 @@ suite("3D geometry panel", () => {
     await tree.refresh();
     const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
     await vscode.commands.executeCommand("volar.showGeometry");
-    if ((await drawn).renderer !== "webgl") {
-      return; // Without WebGL there is no picture, and no button.
-    }
+    assert.strictEqual((await drawn).renderer, "webgl", "the tests' VS Code draws WebGL by software");
     const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-3d-${process.pid}.png`));
     const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
     geometry.savePicture(target);

@@ -1,0 +1,72 @@
+oper
+x
+ob
+i
+0 0 5
+10 -20 3
+-20.0,0.0,0.0
+
+x
+f
+
+
+m
+x 5.0
+
+x
+ob
+f
+x
+f
+
+
+a a 3
+r r 0.05
+b b 2
+x
+ob
+x
+f
+
+
+m
+mn 0.5
+
+x
+ob
+f
+x
+f
+
+
+re
+x 1.0
+
+ob
+f
+x
+
+x
+fb
+
+ob
+x
+f
+
+
+o
+z
+1
+-10
+
+ob
+f
+
+x
+ob
+x
+f
+
+
+
+quit

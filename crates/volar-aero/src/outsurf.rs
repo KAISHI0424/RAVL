@@ -359,7 +359,7 @@ impl SpanloadRow {
 /// Every strip's line from a solution at the reference point `xyz_ref`.
 ///
 /// # Panics
-/// If `solution` was not solved on `mesh`, or a strip has no vortex.
+/// If `solution` was not solved on `mesh`.
 #[must_use]
 pub fn spanload_rows(mesh: &Mesh, solution: &Solution, xyz_ref: [f64; 3]) -> Vec<SpanloadRow> {
     let local = strips_local(mesh, &solution.strips, &solution.flow, xyz_ref);
@@ -367,13 +367,12 @@ pub fn spanload_rows(mesh: &Mesh, solution: &Solution, xyz_ref: [f64; 3]) -> Vec
         .iter()
         .enumerate()
         .map(|(j, s)| {
-            assert!(s.n_vortices > 0, "a strip has vortices");
-            let v = &mesh.vortices[s.first_vortex];
+            let (left, right) = s.first_leg(mesh);
             SpanloadRow {
                 mid: [
-                    0.5 * (v.left.x + v.right.x),
-                    0.5 * (v.left.y + v.right.y),
-                    0.5 * (v.left.z + v.right.z),
+                    0.5 * (left.x + right.x),
+                    0.5 * (left.y + right.y),
+                    0.5 * (left.z + right.z),
                 ],
                 cnc: solution.strips[j].cnc,
                 cl: local[j].cl,

@@ -1604,7 +1604,7 @@ def test_readme_example_runs(tmp_path, monkeypatch):
     comments say."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
     blocks = readme.replace("\r\n", "\n").split("```python\n")[1:]
-    assert len(blocks) == 5  # T2202 added the levels example, T2215 the Mach one, T2243 the modes one, T2373 dropped trims
+    assert len(blocks) == 6  # T2202 added the levels example, T2215 the Mach one, T2243 the modes one, T2373 dropped trims, T2766 the wake lag
     code = blocks[0].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
@@ -1768,7 +1768,7 @@ def test_readme_levels_example_runs(tmp_path, monkeypatch):
     hq A,IIL and counts the levels the summary counts."""
     pytest.importorskip("pandas")
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[3].split("```")[0]
+    code = readme.replace("\r\n", "\n").split("```python\n")[4].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     (tmp_path / "hq.sweep.toml").write_text(
@@ -1789,7 +1789,7 @@ def test_readme_mach_example_runs(tmp_path, monkeypatch):
     import warnings
 
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[4].split("```")[0]
+    code = readme.replace("\r\n", "\n").split("```python\n")[5].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     (tmp_path / "mach.sweep.toml").write_text(
@@ -1812,7 +1812,7 @@ def test_readme_dropped_trims_example_runs(tmp_path, monkeypatch, capsys):
     """T2373: the README's dropped-trim example prints what its comment
     says, for the sweep its comment describes."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
-    code = readme.replace("\r\n", "\n").split("```python\n")[5].split("```")[0]
+    code = readme.replace("\r\n", "\n").split("```python\n")[6].split("```")[0]
     for name in ["plane.avl", "plane.run", "plane.mass"]:
         (tmp_path / name).write_bytes((RUNS / name).read_bytes())
     (tmp_path / "alpha.sweep.toml").write_text(
@@ -1914,6 +1914,9 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
             "sub.avl", "gone.avl"
         ),
         "derived.toml": base + '\n[[derived]]\npath = "Cref"\nexpr = "1 / 0"\n',
+        # T2780: what the run refuses once the model is loaded.
+        "path.toml": base + '\n[[parameter]]\npath = "Sreff"\nvalues = [1]\n',
+        "case.toml": base.replace("case = 1", "case = 99"),
     }
     seen = set()
     for name, text in cases.items():
@@ -1929,6 +1932,10 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
     assert seen == {"ok", "error"}
     assert volar.check_sweep("hq.toml")["levels"] == {"category": "A", "class": "IIL"}
     assert "levels" not in volar.check_sweep("ok.toml") and "levels" not in volar.check_sweep("hqgone.toml")
+    refused = volar.check_sweep("path.toml")["error"]
+    assert refused["message"] == "`Sreff` is not a run-case variable, control or design variable"
+    assert (path.parent / "path.toml").read_text().splitlines()[refused["line"] - 1] == "[[parameter]]"
+    assert "99" in volar.check_sweep("case.toml")["error"]["message"]
     mach = volar.check_sweep(path.parent / "mach.toml")
     assert [w["point"] for w in mach["mach_warnings"]] == [2]
     # T2364: base case 2 trims alpha: listed as the CLI lists it.
@@ -1938,6 +1945,79 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
                                     capture_output=True, text=True).stdout)
     assert trim == cli
     assert [w["path"] for w in trim["dropped_trims"]] == ["alpha"]
+
+
+def lag_sweep(folder, pairs=None, model="b737"):
+    """A sweep of `model`'s mode columns with the rate terms."""
+    lines = [
+        "[sweep]", f'model = "{(RUNS / f"{model}.avl").as_posix()}"',
+        "[[parameter]]", 'path = "alpha"', "values = [1, 3]",
+        "[output]", 'columns = ["CL", "short_period.zeta", "short_period.wn", "dutch_roll.zeta"]', "rate_terms = true",
+    ]
+    if pairs:
+        lines.append(f"lag_pairs = {json.dumps(pairs)}")
+    path = folder / f"{model}-{len(pairs or [])}.sweep.toml"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_sweeps_without_a_wake_lag_say_so(tmp_path):
+    """T2766: b737's one COMPONENT gives `sweep_points` and `check_sweep`
+    the CLI's `no_wake_lag`; its `lag_pairs` in the sweep file take it
+    away, and it is never there for plane, whose surfaces have their own."""
+    def program(*args):
+        return json.loads(subprocess.run([VOLAR, *args], check=True, capture_output=True, text=True).stdout)
+
+    path = lag_sweep(tmp_path)
+    got = volar.check_sweep(path)
+    assert got == program("check", "--json", str(path))
+    note = got["no_wake_lag"]
+    assert note["lag_pairs"] == [["Wing", "Stab"], ["Wing", "Fin"]]
+    assert (note["component"], note["surfaces"]) == (1, 11)
+    points = volar.sweep_points(path)
+    assert points["no_wake_lag"] == note == program("sweep", str(path), "--dry-run", "--json")["no_wake_lag"]
+    text = subprocess.run([VOLAR, "check", str(path)], check=True, capture_output=True, text=True).stderr
+    assert f"volar check: note: {note['message']}\n" in text
+    named = lag_sweep(tmp_path, [":".join(p) for p in note["lag_pairs"]])
+    for f in [named, lag_sweep(tmp_path, model="plane")]:
+        assert "no_wake_lag" not in volar.check_sweep(f)
+        assert "no_wake_lag" not in volar.sweep_points(f)
+
+
+def test_sweep_with_lag_pairs_equals_the_cli(tmp_path):
+    """T2766: a sweep with `lag_pairs` gives the program's CSV byte for
+    byte, and its mode cells differ from the ones without a lag, which are
+    those without the rate terms' lag at all."""
+    tables = []
+    for pairs in [None, ["Wing:Stab", "Wing:Fin"], ["Wing:Stab"]]:
+        path = lag_sweep(tmp_path, pairs)
+        cli = subprocess.run([VOLAR, "sweep", str(path), "-q"], check=True, capture_output=True, text=True).stdout
+        assert volar.sweep_csv(path) == cli, pairs
+        tables.append(volar.sweep(path))
+    none, both, stab = tables
+    for column in ["short_period.zeta", "short_period.wn", "dutch_roll.zeta"]:
+        assert np_finite(both[column]) and (both[column] != none[column]).all(), column
+    # The fin's lag is the Dutch roll's.
+    assert (stab["dutch_roll.zeta"] != both["dutch_roll.zeta"]).all()
+    assert (none["CL"] == both["CL"]).all()
+
+
+def test_readme_wake_lag_example_runs(tmp_path, monkeypatch, capsys):
+    """T2766: the README's wake lag example names the pairs its comment
+    says for the sweep its comment describes."""
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    code = readme.replace("\r\n", "\n").split("```python\n")[3].split("```")[0]
+    lag_sweep(tmp_path).rename(tmp_path / "lag.sweep.toml")
+    monkeypatch.chdir(tmp_path)
+    exec(compile(code, "README.md", "exec"), {"volar": volar})
+    assert "# [\"Wing:Stab\", \"Wing:Fin\"]" in code
+    assert capsys.readouterr().out == "lag_pairs = ['Wing:Stab', 'Wing:Fin']\n"
+
+
+def np_finite(values):
+    import numpy as np
+
+    return bool(np.isfinite(values).all())
 
 
 def test_readme_names_every_public_name():
@@ -1970,7 +2050,7 @@ def test_check_sweep_stub_keys(tmp_path):
     mach = path.parent / "m.toml"
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
-    assert set(ok) == keys("_CheckSweepBase") and keys("_CheckSweep") == {"levels"}
+    assert set(ok) == keys("_CheckSweepBase") and keys("_CheckSweep") == {"levels", "no_wake_lag"}
     assert ok["status"] == "ok"
     assert set(ok["mach_warnings"][0]) == keys("_MachWarning")
     bad = path.parent / "b.toml"
@@ -1994,7 +2074,7 @@ def test_sweep_points_stub_keys(tmp_path):
     keys = fields["_SweepPointsBase"]
     path = sweep_folder(tmp_path)
     assert list(volar.sweep_points(path).keys()) == keys
-    assert fields["_SweepPoints"] == ["levels", "derived"]
+    assert fields["_SweepPoints"] == ["levels", "derived", "no_wake_lag"]
     hq = path.parent / "hq.toml"
     hq.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n[[parameter]]\npath = "alpha"\nvalues = [0]\n'
@@ -2210,6 +2290,42 @@ def test_modes_rate_terms_equal_the_cli(sample, pair):
     assert len(seen) == 6, (sample, len(seen))
     x = volar.modes(path, None, rate_terms=True, lag="x")
     assert x == volar.modes(path, None, rate_terms=True)
+
+
+@pytest.mark.parametrize("sample", ["plane", "supra", "bd"])
+def test_modes_matrices_equal_the_cli(sample, tmp_path):
+    """T2768: `matrices=True` gives the system of `volar modes --system FILE
+    --json`, bit for bit, for each way to build it; its eigenvalues are the
+    modes', and without the option the key is not there."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    seen = []
+    for kwargs, flags in [
+        ({}, []),
+        ({"rate_terms": True}, ["--rate-terms"]),
+        ({"approximate": True}, ["--approximate"]),
+        ({"velocity": 30.0}, ["--velocity", "30"]),
+    ]:
+        args = [VOLAR, "modes", str(path), "--json", "-q", "--system", str(tmp_path / "m.sys"), "--force", *flags]
+        out = subprocess.run(args, check=True, capture_output=True, text=True).stdout
+        got = volar.modes(path, None, matrices=True, **kwargs)
+        assert got == json.loads(out)["cases"], kwargs
+        for case, plain in zip(got, volar.modes(path, None, **kwargs), strict=True):
+            m = case.pop("matrices")
+            assert case == plain, kwargs
+            assert m["states"] == [c["state"] for c in case["modes"][0]["vector"]]
+            a, b = np.array(m["a"]), np.array(m["b"])
+            assert a.shape == (12, 12) and b.shape == (12, len(m["controls"])), sample
+            assert a.tolist() not in seen, kwargs
+            seen.append(a.tolist())
+            roots = np.linalg.eigvals(a)
+            size = np.abs(a).max()
+            for v in case["eigenvalues"]:
+                near = np.abs(roots - complex(v["re"], v["im"])).min()
+                assert near <= 1e-8 * size, (sample, kwargs, v)
+    one = volar.modes(path, 1, matrices=True)
+    assert one["matrices"] == volar.modes(path, None, matrices=True)[0]["matrices"]
 
 
 def test_modes_rate_term_refusals():
@@ -2472,7 +2588,10 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    assert req == set(defs["case"]["required"]) and not opt
+    assert req == set(defs["case"]["required"]) and opt == {"matrices"}
+    req, opt, lits = dicts["_SystemMatrices"]
+    matrices = defs["case"]["properties"]["matrices"]
+    assert req == set(matrices["required"]) == set(matrices["properties"]) and not opt
 
     def fits(value, stub):
         req, opt, _ = dicts[stub]
@@ -2483,9 +2602,13 @@ def test_modes_stubs_follow_the_schema():
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.
             assert set(case) == {"case", "state", "eigenvalues", "modes"}, (sample, set(case))
-    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True}]:
+    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "matrices": True}]:
         case = volar.modes(RUNS / "plane.avl", 1, **kwargs)
         fits(case, "_ModesCase")
+        assert ("matrices" in case) == bool(kwargs)
+        if kwargs:
+            fits(case["matrices"], "_SystemMatrices")
+            assert case["matrices"]["states"] == matrices["properties"]["states"]["const"]
         fits(case["state"], "_ModeState")
         for v in case["eigenvalues"]:
             fits(v, "_Complex")
@@ -2517,12 +2640,12 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"levels"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"levels", "no_wake_lag"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
-    assert req == set(dry["required"]) and opt == {"levels", "derived"}
+    assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag"}
     # derived_error is a ValueError in Python (T1934), never a key.
     assert set(dry["properties"]) - req - opt == {"derived_error"}
     for schema, key, stub in [
@@ -2532,6 +2655,8 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
         (dry, "mach_warnings", "_MachWarning"),
         (dry, "dropped_trims", "_DroppedTrim"),
         (dry, "derived", "_SweepDerived"),
+        (check, "no_wake_lag", "_NoWakeLag"),
+        (dry, "no_wake_lag", "_NoWakeLag"),
     ]:
         item = one_object(schema["properties"][key])
         req, opt, _ = dicts[stub]

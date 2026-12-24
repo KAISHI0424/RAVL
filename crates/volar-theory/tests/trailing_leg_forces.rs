@@ -16,8 +16,8 @@
 //! missing near-field drag comes from the induced velocity along the
 //! swept bound legs, which this option leaves out by construction.
 //!
-//! VOLAR does not port `LTRFORCE` (`volar_aero::sfforc::strip_force` says
-//! so); this test pins the AVL code that the conclusion rests on, so a
+//! VOLAR has the option too (T991: `volar_aero::sfforc::ForceOptions`), off by
+//! default as in AVL; this test pins the AVL code that the conclusion rests on, so a
 //! change in a future AVL release shows up here.
 
 use volar_testdata::workspace_root;

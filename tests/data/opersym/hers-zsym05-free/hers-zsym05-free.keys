@@ -1,0 +1,14 @@
+oper
+a a 4
+x
+st st.lst
+sb sb.lst
+sm sm.lst
+ft ft.lst
+fn fn.lst
+fs fs.lst
+fb fb.lst
+vm vm.lst
+hm hm.lst
+
+quit

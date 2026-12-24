@@ -3,7 +3,8 @@
 
 use volar_io::Warning;
 use volar_io::avl::{
-    AvlFile, BodyShape, CHORD_VORTEX_LIMIT, ShapeKind, ShapePoints, Surface, parse_avl_bytes_with,
+    AvlFile, BodyShape, CHORD_VORTEX_LIMIT, ShapeKind, ShapePoints, Surface,
+    parse_avl_bytes_printing,
 };
 use volar_io::lexer::LexError;
 
@@ -289,9 +290,64 @@ fn stations(kind: ShapeKind) -> usize {
 /// [`thickness_leftover_warnings`]'. AVL's 500-strip arrays are checked as
 /// each surface is built ([`NSMAX`]).
 pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, LexError> {
+    load_printing(bytes, dir).map(|(file, ..)| file)
+}
+
+/// The text AVL's INPUT prints for the file `name` (as typed) with these
+/// `bytes` (T1056): ` Reading file:`, the configuration's title, each
+/// surface, body, image, shape file and polar in file order with AVL's own
+/// complaints, then the counts ([`LoadSummary::avl_text`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoadText {
+    /// The text, as AVL's bytes.
+    pub bytes: Vec<u8>,
+    /// The first warning of a file on which AVL stops at an array limit
+    /// VOLAR does not have, writes or reads past its arrays (so it may print
+    /// anything), or keeps a body VOLAR drops. `None` when `bytes` is the whole text.
+    pub more: Option<Warning>,
+}
+
+/// What the warnings say where [`LoadText::bytes`] is not all AVL prints.
+const NOT_ALL: [&str; 3] = ["AVL 3.52 stops", "past its arrays", "can't be trusted"];
+
+/// [`load_avl_bytes`] with the text AVL prints ([`LoadText`]).
+///
+/// # Errors
+/// As [`load_avl_bytes`].
+// Ported from AVL 3.52 ainput.f: INPUT (its WRITE statements)
+pub fn load_avl_text(
+    bytes: &[u8],
+    dir: &std::path::Path,
+    name: &str,
+) -> Result<(AvlFile, LoadText), LexError> {
+    let (file, printed, differs) = load_printing(bytes, dir)?;
+    let summary = LoadSummary::of(&file).map_err(|e| LexError {
+        // Not reached: load_printing refuses such a file.
+        line: 0,
+        column: 1,
+        message: format!("{e:?}"),
+    })?;
+    let mut text = format!("\n Reading file: {}  ...\n", name.trim_matches(' ')).into_bytes();
+    text.extend(printed);
+    text.push(b'\n');
+    text.extend(summary.avl_text().into_bytes());
+    let more = file
+        .warnings
+        .iter()
+        .filter(|w| NOT_ALL.iter().any(|t| w.message.contains(t)))
+        .chain(&differs)
+        .min_by_key(|w| w.line)
+        .cloned();
+    Ok((file, LoadText { bytes: text, more }))
+}
+
+fn load_printing(
+    bytes: &[u8],
+    dir: &std::path::Path,
+) -> Result<(AvlFile, Vec<u8>, Option<Warning>), LexError> {
     let mut strips = StripCount::default();
     let mut variables = Variables::default();
-    let mut file = parse_avl_bytes_with(
+    let (mut file, printed, differs) = parse_avl_bytes_printing(
         bytes,
         dir,
         |s| {
@@ -324,7 +380,7 @@ pub fn load_avl_bytes(bytes: &[u8], dir: &std::path::Path) -> Result<AvlFile, Le
         let at = file.warnings.partition_point(|v| v.line <= w.line);
         file.warnings.insert(at, w);
     }
-    Ok(file)
+    Ok((file, printed, differs))
 }
 
 /// The counts AVL prints when `LOAD` has read a file (INPUT's summary):

@@ -142,7 +142,12 @@ mrf/ft-1.txt and trimmed/ft-1.txt agree to 1e-6: 28 lines, 33 numbers
 $ volar hinge b737.avl
 $ volar shear vanilla.avl --case 3 --json
 $ volar modes supra.avl --case 1 --eig supra-eig.txt
+$ volar modes supra.avl --case 1 --system supra-1.sys
 ```
+
+`--system` writes the case's state-space matrices A and B as the MODE menu's
+`S` command does (its `SC` with `--approximate`); with `--json` the output
+holds them at full precision too, for a control design script.
 
 ## Check that every run case solves
 
@@ -203,6 +208,24 @@ $ volar loads bd.avl --case 1,3 --q 6000 --per-strip --at 0.4 -o beam
 beam/bd_case1.csv
 beam/bd_case3.csv
 ```
+
+## The flow around the aircraft
+
+`volar survey` prints the velocity at any points off the surfaces, over the
+freestream speed, with the flow angles and the pressure coefficient, as the
+off-body survey of AVL's `OB` menu does. Here are the downwash along a line
+behind the wing, and a plane across the wake:
+
+```console
+$ volar survey vanilla.avl --alpha 5 --line=2,0,0.5:6,0,0.5:5
+$ volar survey vanilla.avl --alpha 5 --grid=6,-6,-1:6,6,-1:6,6,2:6,-6,2:25:7 --csv -o wake-plane.csv
+```
+
+`--grid` takes the four corners of a patch, in order around it, and the number
+of points along its two sides. `--points FILE` reads x y z from a file, one point
+to a line; the CSV can be read again this way. The velocity is that of the air
+in axes that do not turn with the aircraft, as in AVL: the survey of a rolling
+or pitching run case leaves out the rotation itself.
 
 ## Where the time goes
 
@@ -286,12 +309,25 @@ options the check reports how many numbers it let through:
 $ volar replay plane.avl plane-w.keys --dir eig --check plane-w.log --round-off --skip-mode-shapes
 ```
 
+`--start-up` prints first what AVL itself prints before its first prompt
+when it is started on the file: its banner, each surface, body, shape file
+and polar as it reads the `.avl` file, with its complaints about lines it
+skips, the counts, the mass summary, the run cases and the top-level menu.
+With it `--check` compares AVL's log from its first line. A name without
+`.avl` is tried with it, and AVL's message about that is there too. Where
+AVL stops at a limit of its arrays that VOLAR does not have, or writes past
+them, the command stops with exit code 2 and says so:
+
+```console
+$ volar replay plane plane-xfail.keys --dir session --start-up
+```
+
 ## VOLAR's own switches: alpha-dot and rate terms
 
 VOLAR adds two switches to OPER's `O` menu, both off by default so the
 menus print AVL's text: `AD` makes `ST` end with the alpha-dot
 and beta-dot derivatives from the lagged wake (CL, CY, CD, Cl', Cm, Cn'
-per alpha-dot Cref/2V and per beta-dot Bref/2V), and `RT` makes MODE's `N` and `C` build the system
+per alpha-dot Cref/2V and per beta-dot Bref/2V), and `RT` makes MODE's `N` and `C` (and `S` and `SC`, which print the matrices) build the system
 with the alpha-dot and beta-dot terms (one VOLAR line before the listing
 says so). A third switch, `LA`, makes both measure the wake lag along
 the freestream instead of x (as `--lag along` below does; the block's

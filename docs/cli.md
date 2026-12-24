@@ -23,6 +23,7 @@ Usage: `volar <COMMAND>`
 | [`volar shear`](#volar-shear) | Run one run case of a configuration and print AVL's shear force and bending moment along the span of each surface (the VM listing) |
 | [`volar run`](#volar-run) | Run every run case of a run-case file (.run) on its configuration and print AVL's total forces (FT) of each, as `volar solve --case all --run FILE` does (cases whose trim fails are named on stderr) |
 | [`volar loads`](#volar-loads) | Write the aerodynamic load of every vortex, strip drag polar and body segment of a run case's solved (or trimmed) state as CSV, for a structural model (see docs/loads.md) |
+| [`volar survey`](#volar-survey) | Print the flow's velocity at points off the configuration for a run case's solved (or trimmed) state, as AVL's OB menu lists its off-body flow survey: the velocity over the freestream speed, its size, the Mach number, the flow angles and the pressure coefficient |
 | [`volar grid`](#volar-grid) | Solve a full-factorial grid of states about a run case's state (a VOLAR addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values |
 | [`volar response`](#volar-response) | Print the time history of a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
 | [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
@@ -35,7 +36,7 @@ Usage: `volar <COMMAND>`
 
 ## Warnings and `-q`
 
-These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar grid`, `volar response`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
+These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar survey`, `volar grid`, `volar response`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
 
 ## `volar check`
 
@@ -271,7 +272,8 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--json` |  |  | Print each case's eigenvalues and state as one JSON object instead (see docs/cli-json.md) |
 | `--eig` | `<FILE>` |  | Also write AVL's eigenvalue file (what the MODE menu's W command writes; the text output) into this file; with swept --polars its blank second line names them, which AVL still reads |
-| `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a VOLAR addition, for plotting elsewhere) |
+| `--locus` | `<FILE>` |  | Also write the root-locus points the MODE menu's plot draws after N into this file, as CSV (case, sigma, omega): each case's eigenvalues with omega >= -1e-4, in the listing's order (a VOLAR addition, for plotting elsewhere); with --approximate or --rate-terms a fourth column, system, names whose roots they are |
+| `--system` | `<FILE>` |  | Also write each case's state-space matrices A and B into this file, as the MODE menu's S command prints them (its SC command with --approximate), after a "Run case N..." line when there are several cases; with --json each case holds them at full precision too (matrices) |
 | `--table` |  |  | Print each case's modes as a table instead: name, eigenvalue, natural frequency, damping ratio, period and time to half or double amplitude (a VOLAR addition); with --polars a footer names the side file and the strips clamped at the trimmed state, and with --karman-tsien also counts those past Korn's critical Mach |
 | `--conditions` |  |  | With --table or --json: each mode's eigenvalue condition number (how far the eigenvalue can move per unit change of the system matrix; a VOLAR addition), as a table column or a JSON field |
 | `--levels` | `<CAT,CLASS>` |  | With --table or --json: each named mode's MIL-F-8785C level for a flight-phase category and aircraft class (CAT,CLASS such as A,IIL: CAT A, B or C; CLASS I, IIL, IIC, III or IV), and the short period's control anticipation parameter, n/alpha and pair level (a VOLAR addition) |
@@ -295,7 +297,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output, --eig or --locus file (AVL's W command asks before it overwrites one) |
+| `--force` |  |  | Replace an existing --output, --eig, --locus or --system file (AVL's W and S commands ask before they overwrite one) |
 
 ## `volar trim`
 
@@ -421,6 +423,34 @@ Usage: `volar loads [OPTIONS] <FILE>`
 | `--at` | `<X/C>` |  | With --per-strip: take the moments about this fraction of each strip's chord behind its leading edge, such as a beam model's elastic axis [default: 0.25] |
 | `-o`, `--output` | `<FILE\|DIR>` |  | Write the CSV into this file instead of standard output; with several run cases, the folder for their files (made if missing) |
 | `--force` |  |  | Replace an existing --output file (or case files in the folder) |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+
+## `volar survey`
+
+Print the flow's velocity at points off the configuration for a run case's solved (or trimmed) state, as AVL's OB menu lists its off-body flow survey: the velocity over the freestream speed, its size, the Mach number, the flow angles and the pressure coefficient
+
+Usage: `volar survey [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file (with the .run file beside it) |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--case` | `<N>` | `1` | The run case, from 1 |
+| `--points` | `<FILE>` |  | Read the points from this file: x y z on each line, apart by blanks or commas (`!` and `#` start a comment); may be given more than once |
+| `--line` | `<X,Y,Z:X,Y,Z:COUNT>` |  | COUNT points evenly from one point to another; may be given more than once |
+| `--grid` | `<P1:P2:P3:P4:N:M>` |  | A patch of points with these four corners, in order around it: N from corner 1 to 2 by M from corner 2 to 3; may be given more than once |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
+| `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |
+| `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
+| `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
+| `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
+| `--csv` |  |  | Print the points as CSV with every digit instead of AVL's listing |
+| `-o`, `--output` | `<FILE>` |  | Write the listing (or CSV) to this file instead of stdout; an existing file is refused unless --force |
+| `--force` |  |  | Replace an existing --output file |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar grid`
@@ -640,7 +670,8 @@ Usage: `volar replay [OPTIONS] <FILE> <KEYS>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--dir` | `<DIR>` |  | Name the files the menus save and read (OPER's S, F, W and listings to files, MODE's D, W and S) from this folder, made if missing, instead of the current one |
-| `--check` | `<LOG>` |  | Compare the text with AVL's terminal log of the same keystrokes (from its first top-level prompt) and report the first difference (exit code 1) |
+| `--check` | `<LOG>` |  | Compare the text with AVL's terminal log of the same keystrokes (from its first top-level prompt; from its first line with --start-up) and report the first difference (exit code 1) |
+| `--start-up` |  |  | Print AVL's own start-up text first: its banner, what it says as it loads the .avl, .mass and .run files, and its top-level menu. Where AVL stops at a limit VOLAR does not have, or writes past its arrays, this stops with exit code 2 |
 | `--round-off` |  |  | With --check: let a line differ in round-off numbers (below 1e-9 on both sides, one unit in AVL's last printed digit, or 15-digit numbers within 1e-12 relative); everything else stays exact |
 | `--skip-mode-shapes` |  |  | With --check: let the numbers of MODE's eigenvector lines (the four lines after each "mode N:" line) differ, since an eigenvector's scale and sign are not unique; their labels stay exact. Eigenvalue lines stay exact, so two real modes listed in the other order (bd2 and bdc's later run cases) still differ |
 | `--json` |  |  | With --check: print the verdict as one JSON object on standard output instead of the menus' text (docs/schema/replay.schema.json) |

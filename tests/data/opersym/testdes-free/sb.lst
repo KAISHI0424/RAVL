@@ -1,0 +1,67 @@
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: SWEPT HERSEY BAR Wing with Design Variables                 
+     # Surfaces =   1
+     # Strips   =  16
+     # Vortices = 128
+
+  Sref =  3.8940       Cref = 0.70800       Bref =  5.5000    
+  Xref = 0.17700       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case:  -unnamed-                              
+
+  Alpha =   4.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.00523     Cltot =  -0.02885     Cl'tot =  -0.02890
+  CYtot =   0.00190     Cmtot =  -0.07933
+  CZtot =  -0.10967     Cntot =  -0.00159     Cn'tot =   0.00043
+
+  CLtot =   0.10977
+  CDtot =   0.00243
+  CDvis =   0.00000     CDind = 0.0024290
+  CLff  =   0.10994     CDff  = 0.0024594    | Trefftz
+  CYff  =   0.00000         e =    0.2014    | Plane  
+
+
+   Des1            =   0.00000
+   Des2            =   0.00000
+   Des3            =   0.00000
+   Des4            =   0.00000
+   Des5            =   0.00000
+ ---------------------------------------------------------------
+
+ Geometry-axis derivatives...
+
+                    axial   vel. u     sideslip vel. v      normal  vel. w
+                  ----------------    ----------------    ----------------
+ x force CX  |    CXu =  -0.000000    CXv =   0.000000    CXw =   0.150064
+ y force CY  |    CYu =   0.000000    CYv =  -0.000000    CYw =   0.054569
+ z force CZ  |    CZu =  -0.109937    CZv =  -0.039977    CZw =  -1.572179
+ x mom.  Cl  |    Clu =  -0.028925    Clv =  -0.010518    Clw =  -0.413645
+ y mom.  Cm  |    Cmu =  -0.079524    Cmv =  -0.028918    Cmw =  -1.137248
+ z mom.  Cn  |    Cnu =  -0.000000    Cnv =   0.000000    Cnw =  -0.045612
+
+                      roll rate  p       pitch rate  q         yaw rate  r
+                  ----------------    ----------------    ----------------
+ x force CX  |    CXp =   0.078339    CXq =   0.258132    CXr =   0.000000
+ y force CY  |    CYp =   0.028487    CYq =   0.093866    CYr =  -0.000000
+ z force CZ  |    CZp =  -0.798971    CZq =  -3.892387    CZr =   0.065295
+ x mom.  Cl  |    Clp =  -0.247296    Clq =  -1.129300    Clr =   0.021066
+ y mom.  Cm  |    Cmp =  -0.684772    Cmq =  -3.462295    Cmr =   0.058563
+ z mom.  Cn  |    Cnp =  -0.027832    Cnq =  -0.091097    Cnr =   0.000000
+
+                  Des1         g01     Des2         g02     Des3         g03     Des4         g04     Des5         g05 
+                  ----------------    ----------------    ----------------    ----------------    ----------------
+ x force CX  |   CXg01 =   0.000128   CXg02 =   0.000354   CXg03 =   0.000173   CXg04 =   0.000038   CXg05 =   0.000004
+ y force CY  |   CYg01 =   0.000047   CYg02 =   0.000129   CYg03 =   0.000063   CYg04 =   0.000014   CYg05 =   0.000002
+ z force CZ  |   CZg01 =  -0.005616   CZg02 =  -0.012799   CZg03 =  -0.006741   CZg04 =  -0.001977   CZg05 =  -0.000240
+ x mom.  Cl  |   Clg01 =  -0.000840   Clg02 =  -0.003088   Clg03 =  -0.002360   Clg04 =  -0.000810   Clg05 =  -0.000104
+ y mom.  Cm  |   Cmg01 =  -0.002182   Cmg02 =  -0.008543   Cmg03 =  -0.006567   Cmg04 =  -0.002227   Cmg05 =  -0.000282
+ z mom.  Cn  |   Cng01 =  -0.000039   Cng02 =  -0.000113   Cng03 =  -0.000060   Cng04 =  -0.000012   Cng05 =  -0.000001
+
+

@@ -393,12 +393,74 @@ pub fn avl_hover_at(text: &str, path: Option<&std::path::Path>, pos: Position) -
                         format!("{md}\n\n{words}{}", airfoil_size(&file))
                     }
                 }
+                // T1337: the surfaces its wake lag is with.
+                (Role::Name, Some(p)) if owner(&all, index) != Some("BODY") => {
+                    let before = all[..index].iter();
+                    let n = before.filter(|r| r.role == Role::Keyword("SURF")).count();
+                    match lag_words(text, p, n.wrapping_sub(1)) {
+                        Some(words) => format!("{md}\n\n{words}"),
+                        None => md,
+                    }
+                }
                 _ => md,
             };
             Some(markdown_hover(md, pos.line, raw, &whole))
         }
         Role::Other => None,
     }
+}
+
+/// T1337: which surfaces the wake lag of `--rate-terms` is with for the
+/// file's surface `n` (from 0): the ones ahead of it and behind it whose
+/// `COMPONENT` is another (`volar_aero::lag::lag_distances`), and the ones
+/// that share its component, which get none. `None` for a file that does
+/// not load, or with one surface.
+fn lag_words(text: &str, path: &std::path::Path, n: usize) -> Option<String> {
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let bytes = crate::diagnostics::load_bytes(text, Some(path));
+    let latin1 = volar_io::text::decode(&bytes).latin1;
+    let file = volar_geom::input::load_avl_bytes(&bytes, dir).ok()?;
+    let mesh = volar_geom::mesh::Mesh::from_avl(&file, dir, latin1).ok()?;
+    let sources = volar_geom::strips::avl_surfaces(&file);
+    let of = |k: usize| sources.get(k).map(|a| a.surface);
+    let own = (0..mesh.surfaces.len()).find(|&k| of(k) == Some(n))?;
+    // Other surfaces of the file by name, each once: an image is its surface.
+    let names = |ks: &mut dyn Iterator<Item = usize>| -> Vec<String> {
+        let mut seen: Vec<usize> = ks.filter_map(of).filter(|&s| s != n).collect();
+        seen.sort_unstable();
+        seen.dedup();
+        let name = |s: &usize| format!("`{}`", file.surfaces[*s].name.trim());
+        seen.iter().map(name).collect()
+    };
+    let component = mesh.surfaces[own].component;
+    let alike = |k: &usize| mesh.surfaces[*k].component == component;
+    let shared = names(&mut (0..mesh.surfaces.len()).filter(alike));
+    let pairs = mesh.lagging_surfaces();
+    let ahead = names(&mut pairs.iter().filter(|p| of(p.1) == Some(n)).map(|p| p.0));
+    let behind = names(&mut pairs.iter().filter(|p| of(p.0) == Some(n)).map(|p| p.1));
+    let list = |v: &[String]| match v {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    };
+    let lag = match (ahead.is_empty(), behind.is_empty()) {
+        (true, true) if shared.is_empty() => return None,
+        (true, true) => "none".to_string(),
+        (false, true) => format!("behind {}", list(&ahead)),
+        (true, false) => format!("ahead of {}", list(&behind)),
+        (false, false) => format!("behind {}, ahead of {}", list(&ahead), list(&behind)),
+    };
+    let with = if shared.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " It shares `COMPONENT` {component} with {}, and surfaces of one component have no lag between them unless `--lag-pairs` names them.",
+            list(&shared)
+        )
+    };
+    Some(format!(
+        "Wake lag with other surfaces (`--rate-terms`): {lag}.{with}"
+    ))
 }
 
 /// T2583: " Thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of

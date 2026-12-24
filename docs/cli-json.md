@@ -31,6 +31,7 @@ The file loads (exit code 0):
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
+| `no_wake_lag` | object | Only when every surface shares one `COMPONENT` though one lies behind another (T2761), so that `volar modes --rate-terms` finds no wake lag: `component`, `surfaces` (how many share it, images included) and `lag_pairs`, the `[upstream, downstream]` names `--lag-pairs` can lag instead (the text output's `note: all 11 surfaces share COMPONENT 1` line) |
 
 `summary` holds the numbers AVL prints, under AVL's names:
 
@@ -199,6 +200,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
+| `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 
 ## `volar mass --json <file.mass>` (T296)
 
@@ -587,8 +589,14 @@ trimmed point, the same list as `volar trim --polars --json` gives for that case
 (T2660), whose tables its ends read, as `volar solve --json` gives them. With
 `--karman-tsien` too (T1385) each case holds `critical_mach_strips` and
 `near_critical_strips`, as `volar solve --json` gives them, and with
-`--wave-drag` (T1418) `cdw`, as `volar trim --json` gives it. In JSON
-mode nothing goes to stderr for a skipped case. Other errors print the
+`--wave-drag` (T1418) `cdw`, as `volar trim --json` gives it. With
+`--system FILE` (T2767) each case holds `matrices`, the system it writes to
+the file, `x' = A x + B d`, at full precision: `states` (the twelve names
+above, the order of the rows and of A's columns), `controls` (the order of
+B's columns, deflections in degrees), `a` and `b` (row by row). Their axes
+are those of `vector`, so `a` times a mode's vector is its eigenvalue times
+the vector; the file prints u, w, p, r, x and z with the other sign, as AVL
+does. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)
@@ -825,7 +833,8 @@ plane session with `--round-off --skip-mode-shapes`:
 adds `numbers_let_through` (numbers that differ from AVL's but the options
 let through; 0 without them). A failure has `matched` false, the `message`
 standard error shows, and a `reason`: `differs` (with the log's `line`,
-the top-level `command`, and the `avl` and `volar` lines), `log_ends` (with
+the top-level `command`, 0 for the text of `--start-up`, and the `avl` and
+`volar` lines), `log_ends` (with
 the `command` the log ends before) or `no_prompt`. A replay that stops
 before `quit` (a command VOLAR does not replay) prints no JSON.
 
@@ -863,7 +872,9 @@ since T2231 it is always there, empty when no point is, as in `volar check
 swept path that the base run case trims: the sweep sets that variable
 directly at each point, so its trim is dropped (the text `--dry-run`
 notes it on stderr, and the VS Code editor marks the path's line); it is
-always there, empty when none is. A
+always there, empty when none is. `no_wake_lag` (T2766) is there only when
+`rate_terms = true` finds no wake lag in the model, as in `volar check
+--json` above (the text `--dry-run` notes it on stderr). A
 sweep the checks refuse (since T1921 also a level column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
@@ -900,7 +911,8 @@ csv key (`--json` refuses standard output), and `--json` prints one JSON
 object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
 as `--summary --json` prints it, and `dropped_trims` (T2370), the base
-run case's trims the sweep drops, as the dry run lists them (schema
+run case's trims the sweep drops, as the dry run lists them, with the dry
+run's `no_wake_lag` (T2766) when there is one (schema
 `docs/schema/sweep-rerun.schema.json`). For the `tests/data/sweepfile`
 sweep with rows 2 and 5 failed:
 

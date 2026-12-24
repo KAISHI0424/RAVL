@@ -120,7 +120,8 @@ impl TraceStrip {
 /// last vortex built before it. Its circulation is zero, so it adds
 /// nothing to the Trefftz-plane forces (T1258). When no vortex comes
 /// before it AVL reads outside its arrays; VOLAR takes the first vortex
-/// after it instead (and a NaN trace when the mesh has no vortex at all).
+/// after it instead. When the mesh has no vortex at all the trace is a
+/// point at the origin, as AVL's zeroed arrays make it (T2777).
 // Ported from AVL 3.52 atpforc.f: TPFORC (wind-axis trace, normals)
 #[must_use]
 pub fn trefftz_trace(mesh: &Mesh, mach: f64) -> Vec<TraceStrip> {
@@ -137,10 +138,7 @@ pub fn trefftz_trace(mesh: &Mesh, mach: f64) -> Vec<TraceStrip> {
                     p.apply(v.right),
                     p.apply(v.control_point),
                 ),
-                None => {
-                    let nan = Vec3::new(f64::NAN, f64::NAN, f64::NAN);
-                    TraceStrip::from_points(nan, nan, nan)
-                }
+                None => TraceStrip::from_points(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO),
             }
         })
         .collect()

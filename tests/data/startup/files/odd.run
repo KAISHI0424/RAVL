@@ -1,0 +1,19 @@
+
+ ---------------------------------------------
+ Run case  1:  Cruise
+
+ alpha        ->  alpha       =   2.00000
+ beta         ->  beta        =   0.00000
+ pb/2V        ->  pb/2V       =   0.00000
+ gamma        ->  beta        =   0.00000
+ qc/2V        ->  sideways    =   0.00000
+ rb/2V        ->  rb/2V       =   0.00000
+ flap         ->  flap        =   1.00000
+
+ velocity  =  20.0  m/s
+ weather   =  1.0
+
+ ---------------------------------------------
+ Run case  2:  Climb é
+
+ alpha        ->  CL          =   0.50000

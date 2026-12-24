@@ -10,6 +10,9 @@
 //!   eigenvalues of SYSMAT's system with plane's rate terms built in this
 //!   process (`rate_terms_sysmat.rs`' system: the short period moves from
 //!   -7.06 +- 6.74i towards more damping); `C` too (APPMAT's system).
+//! - T1294: `S` and `SC` print that system too, after the same line: every
+//!   printed entry of A and B is the in-process system's, and the entries
+//!   that differ from the plain text's are the rate terms'.
 //! - The `O` listing names `RT` only while it is on.
 
 mod common;
@@ -23,9 +26,10 @@ use volar_aero::options::{OperOptions, options_listing, options_menu};
 use volar_aero::{AxisOptions, Prepared, Session, case_constraints, sys_inputs};
 use volar_dyn::eigen::eigenmodes;
 use volar_dyn::lagterms::with_rate_terms;
+use volar_dyn::listing::{SysText, read_sys_text, sys_text};
 use volar_dyn::modemenu::{ModeContext, ModeSession, mode_session};
 use volar_dyn::names::{ModeName, mode_infos};
-use volar_dyn::sysmat::{appmat, ip, sysmat};
+use volar_dyn::sysmat::{StateSpace, SysInputs, appmat, ip, je, sysmat};
 use volar_io::case::RunFile;
 use volar_io::run::tables::UnitNames;
 
@@ -90,6 +94,20 @@ fn printed_modes(text: &str) -> Vec<[(f64, String); 2]> {
 /// its system (APPMAT's when `approximate`) with the rate terms; and the
 /// short period of that system.
 fn in_process(approximate: bool) -> (Vec<volar_dyn::eigen::Mode>, usize) {
+    let (_, with, inp) = systems(approximate);
+    let vee = inp.parval[ip::VEE];
+    let modes = eigenmodes(&with.a, vee, inp.bref, inp.unitl).unwrap();
+    let infos = mode_infos(&modes, vee);
+    let sp = (0..modes.len())
+        .filter(|&k| infos[k].name == ModeName::ShortPeriod && modes[k].value.im > 0.0)
+        .max_by(|&a, &b| modes[a].value.im.total_cmp(&modes[b].value.im))
+        .expect("a short period");
+    (modes, sp)
+}
+
+/// Plane's run case 1 trimmed as MODE trims it: its system (APPMAT's when
+/// `approximate`), that system with the rate terms, and SYSMAT's inputs.
+fn systems(approximate: bool) -> (StateSpace, StateSpace, SysInputs) {
     let (case, mesh) = common::load_case("plane");
     let RunFile::Read { tables, .. } = &case.run else {
         panic!("plane has a .run file");
@@ -120,14 +138,7 @@ fn in_process(approximate: bool) -> (Vec<volar_dyn::eigen::Mode>, usize) {
     let prep = Prepared::new(&case.avl, &mesh, p.mach, p.xyz_ref, p.xyz_ref).unwrap();
     let terms = rate_terms(&prep, &case.avl, &mesh, p, &deldes).unwrap();
     let with = with_rate_terms(&base, &inp, &terms).unwrap();
-    let vee = inp.parval[ip::VEE];
-    let modes = eigenmodes(&with.a, vee, inp.bref, inp.unitl).unwrap();
-    let infos = mode_infos(&modes, vee);
-    let sp = (0..modes.len())
-        .filter(|&k| infos[k].name == ModeName::ShortPeriod && modes[k].value.im > 0.0)
-        .max_by(|&a, &b| modes[a].value.im.total_cmp(&modes[b].value.im))
-        .expect("a short period");
-    (modes, sp)
+    (base, with, inp)
 }
 
 /// Every printed eigenvalue equals one of `modes` to its printed digits,
@@ -181,6 +192,66 @@ fn on_n_and_c_list_the_system_with_rate_terms() {
     // The note stands before each listing's first mode line.
     for (k, _) in text.match_indices(RATE_TERMS_NOTE) {
         assert!(text[k..].find("  mode 1:").is_some());
+    }
+}
+
+/// The system texts `S` or `SC` printed in `text`, in order.
+fn printed_systems(text: &str) -> Vec<SysText> {
+    let head = "     u         w         q        the";
+    text.match_indices(head)
+        .map(|(k, _)| read_sys_text(&text[text[..k].rfind('\n').unwrap()..]).unwrap())
+        .collect()
+}
+
+#[test]
+fn on_s_and_sc_print_the_system_with_rate_terms() {
+    let plain = session("\n", "s\n\nsc\n\n\n");
+    assert!(!plain.contains("VOLAR"), "{plain}");
+    let text = session("o\nrt\n\n\n", "s\n\nsc\n\n\n");
+    assert_eq!(text.matches(RATE_TERMS_NOTE).count(), 2, "{text}");
+    // Off again: AVL's text.
+    assert_eq!(session("o\nrt\nrt\n\n\n", "s\n\nsc\n\n\n"), plain);
+    let (with, without) = (printed_systems(&text), printed_systems(&plain));
+    assert_eq!((with.len(), without.len()), (2, 2), "{text}");
+    for (k, approximate) in [false, true].into_iter().enumerate() {
+        let (base, rated, _) = systems(approximate);
+        let names: Vec<&[u8]> = with[k].controls.iter().map(|c| c.as_bytes()).collect();
+        assert!(!names.is_empty());
+        for (sys, printed) in [(&base, &without[k]), (&rated, &with[k])] {
+            // The in-process system through SYSSHO's format.
+            let want = read_sys_text(&sys_text(&sys.a, &sys.b, &names)).unwrap();
+            let entries = |s: &SysText| -> Vec<f64> {
+                let a = s.a.iter().flatten().copied();
+                a.chain(s.b.iter().flatten().copied()).collect()
+            };
+            let (p, w) = (entries(printed), entries(&want));
+            assert_eq!(p.len(), 12 * (12 + names.len()));
+            let peak = w.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+            for (n, (x, y)) in p.iter().zip(&w).enumerate() {
+                // One unit of the fourth digit, or round-off about zero.
+                let unit = 1.001e-3 * y.abs().max(x.abs());
+                assert!(
+                    (x - y).abs() <= unit.max(1e-12 * peak),
+                    "{approximate} entry {n}: {x} {y}"
+                );
+            }
+        }
+        // The lag moves the force and moment rows; the rows of the angles
+        // and positions print as before.
+        let moved: Vec<usize> = (0..12)
+            .filter(|&i| with[k].a[i] != without[k].a[i])
+            .collect();
+        let force = [je::U, je::W, je::Q, je::V, je::P, je::R];
+        assert!(moved.iter().all(|i| force.contains(i)), "{moved:?}");
+        assert!(
+            moved.contains(&je::W) && moved.contains(&je::Q),
+            "{moved:?}"
+        );
+    }
+    // The note stands before each system.
+    for (k, _) in text.match_indices(RATE_TERMS_NOTE) {
+        let rest = &text[k + RATE_TERMS_NOTE.len()..];
+        assert!(rest.starts_with("\n      u         w"), "{rest:.80}");
     }
 }
 

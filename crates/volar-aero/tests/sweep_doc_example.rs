@@ -557,7 +557,7 @@ fn with_sweep_table(fragment: &str) -> String {
 fn every_fragment_parses_and_a_misspelled_key_fails() {
     let page = page();
     let frags = fragments(&page);
-    assert_eq!(frags.len(), 7, "{frags:#?}");
+    assert_eq!(frags.len(), 8, "{frags:#?}");
     let mut keys_checked = 0;
     for frag in &frags {
         let text = with_sweep_table(frag);
@@ -572,6 +572,10 @@ fn every_fragment_parses_and_a_misspelled_key_fails() {
                 "{text}"
             );
         }
+        if frag.contains("lag_pairs") {
+            let pair = |b: &str| ("Wing".to_string(), b.to_string());
+            assert_eq!(file.mode_system.lag_pairs, [pair("Stab"), pair("Fin")]);
+        }
         for key in [
             "path",
             "values",
@@ -581,6 +585,7 @@ fn every_fragment_parses_and_a_misspelled_key_fails() {
             "hq_class",
             "rate_terms",
             "lag",
+            "lag_pairs",
             "sensitivities",
             "sensitivity_steps",
             "sensitivity_tol",
@@ -597,7 +602,8 @@ fn every_fragment_parses_and_a_misspelled_key_fails() {
         }
     }
     // path and values three times (T1560: the trim target's too), columns
-    // four times, expr, (T1905) hq_category and hq_class, (T1603) rate_terms
-    // and lag, and (T1559) sensitivities with their steps and tolerance.
-    assert_eq!(keys_checked, 18);
+    // five times, expr, (T1905) hq_category and hq_class, (T1603) rate_terms
+    // twice and lag, (T2764) lag_pairs, and (T1559) sensitivities with their
+    // steps and tolerance.
+    assert_eq!(keys_checked, 21);
 }

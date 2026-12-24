@@ -35,6 +35,7 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
             .warnings
             .iter()
             .map(|w| diagnostic(text, w.line, 1, DiagnosticSeverity::WARNING, &w.message))
+            .chain(wake_lag_hint(text, &bytes, &file, dir))
             .collect(),
         Err(e) => vec![diagnostic(
             text,
@@ -44,6 +45,29 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
             &e.message,
         )],
     }
+}
+
+/// T2763: `volar check`'s note on a model whose surfaces all share one
+/// `COMPONENT` though one lies behind another
+/// (`volar_geom::mesh::NoWakeLag`), on the first `COMPONENT` number. A hint:
+/// AVL reads such a file as it should, only the rate terms find no wake lag.
+fn wake_lag_hint(
+    text: &str,
+    bytes: &[u8],
+    file: &volar_io::avl::AvlFile,
+    dir: &Path,
+) -> Option<Diagnostic> {
+    use crate::layout::{Data, Role, roles};
+    let latin1 = volar_io::text::decode(bytes).latin1;
+    let mesh = volar_geom::mesh::Mesh::from_avl(file, dir, latin1).ok()?;
+    let note = mesh.no_wake_lag()?.to_string();
+    let rows = roles(text);
+    let row = rows
+        .iter()
+        .find(|r| r.role == Role::Data(Data::Component))?;
+    let column = row.line.column;
+    let hint = DiagnosticSeverity::HINT;
+    Some(diagnostic(text, row.line.number, column, hint, &note))
 }
 
 /// Diagnostics for the text of a `.mass` file at `path` (if it has one on

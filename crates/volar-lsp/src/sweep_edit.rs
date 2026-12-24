@@ -147,6 +147,10 @@ pub enum Change {
         rate_terms: Option<bool>,
         /// How those take the wake lag (`x` or `along`), or null.
         lag: Option<String>,
+        /// T2764: the surfaces that lag (`UPSTREAM:DOWNSTREAM` names, one
+        /// per entry); empty or missing removes the key.
+        #[serde(default)]
+        lag_pairs: Vec<String>,
     },
     /// Change derived value `index`'s `path` and `expr` (when given).
     SetDerived {
@@ -214,11 +218,14 @@ pub fn apply(text: &str, change: &Change) -> Result<String, String> {
             approximate,
             rate_terms,
             lag,
+            lag_pairs,
         } => {
-            let new: [(&str, Option<toml_edit::Value>); 3] = [
+            let pairs: toml_edit::Array = lag_pairs.iter().map(String::as_str).collect();
+            let new: [(&str, Option<toml_edit::Value>); 4] = [
                 ("approximate", approximate.map(Into::into)),
                 ("rate_terms", rate_terms.map(Into::into)),
                 ("lag", lag.as_deref().map(Into::into)),
+                ("lag_pairs", (!pairs.is_empty()).then(|| pairs.into())),
             ];
             if doc.get("output").is_none() && new.iter().any(|(_, v)| v.is_some()) {
                 doc.insert("output", Item::Table(Table::new()));

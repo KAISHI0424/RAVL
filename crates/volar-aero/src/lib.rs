@@ -202,6 +202,9 @@ pub mod modeanim;
 pub mod modeinputs;
 pub mod modesolve;
 pub mod mrf;
+pub mod obmenu;
+pub mod offbody;
+pub mod oml;
 pub mod oper;
 pub mod operx;
 pub mod options;
@@ -277,6 +280,10 @@ pub use mrf::{
     hinge_moments_mrf, shear_bending_mrf, spanload_mrf, stability_derivatives_mrf,
     strip_forces_mrf, surface_forces_mrf, total_forces_mrf,
 };
+pub use offbody::{
+    MAX_POINTS, OffBodyMatrices, OffBodyVelocity, SurveyState, off_body_listing, off_body_matrices,
+    off_body_velocities,
+};
 pub use outbody::{BodyForceHeader, BodyForceRow, body_force_row, body_forces_text};
 pub use outele::{ElementRow, ElementStrip, ElementSurface, element_blocks, element_forces_text};
 pub use outhinge::{HingeRow, hinge_moment_dimensional, hinge_table};
@@ -291,11 +298,12 @@ pub use outtot::{
     TotalForceHeader, TotalForceValues, axis_type, total_force_values, total_forces_text,
 };
 pub use sfforc::{
-    Derivs, Loads, LoadsDeriv, NearField, References, StabilityForce, StripDeriv, StripForce,
-    StripLocal, StripViscous, SurfaceLocal, VortexForce, VortexState, add_viscous, derivs_totals,
-    stability_force, strip_derivs, strip_force, strip_forces, strip_local, strip_viscous,
-    strips_derivs, strips_local, strips_viscous, surface_derivs, surface_loads, surface_local,
-    surface_totals, surfaces_derivs, surfaces_loads, surfaces_local, vortex_force, vortex_forces,
+    Derivs, ForceOptions, LegForce, Loads, LoadsDeriv, NearField, References, StabilityForce,
+    StripDeriv, StripForce, StripLocal, StripViscous, SurfaceLocal, VortexForce, VortexState,
+    add_trailing_legs, add_viscous, derivs_totals, stability_force, strip_derivs, strip_force,
+    strip_forces, strip_local, strip_viscous, strips_derivs, strips_local, strips_viscous,
+    surface_derivs, surface_loads, surface_local, surface_totals, surfaces_derivs, surfaces_loads,
+    surfaces_local, trailing_leg_force, trailing_leg_forces, vortex_force, vortex_forces,
     vortex_forces_with,
 };
 pub use totals::{Totals, aero_totals, surface_viscous_drag};

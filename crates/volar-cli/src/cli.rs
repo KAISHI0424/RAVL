@@ -580,7 +580,7 @@ pub enum Command {
     /// Trim every run case of a configuration as AVL's session does before
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
     /// AVL's eigenvalue file (eig.txt) holds them
-    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus"])))]
+    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus", "system"])))]
     #[command(group(clap::ArgGroup::new("listed").multiple(true).args(["json", "table"])))]
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
@@ -611,9 +611,17 @@ pub enum Command {
         /// Also write the root-locus points the MODE menu's plot draws
         /// after N into this file, as CSV (case, sigma, omega): each case's
         /// eigenvalues with omega >= -1e-4, in the listing's order (a VOLAR
-        /// addition, for plotting elsewhere)
+        /// addition, for plotting elsewhere); with --approximate or
+        /// --rate-terms a fourth column, system, names whose roots they are
         #[arg(long, value_name = "FILE")]
         locus: Option<PathBuf>,
+        /// Also write each case's state-space matrices A and B into this
+        /// file, as the MODE menu's S command prints them (its SC command
+        /// with --approximate), after a "Run case N..." line when there are
+        /// several cases; with --json each case holds them at full
+        /// precision too (matrices)
+        #[arg(long, value_name = "FILE")]
+        system: Option<PathBuf>,
         /// Print each case's modes as a table instead: name, eigenvalue,
         /// natural frequency, damping ratio, period and time to half or
         /// double amplitude (a VOLAR addition); with --polars a footer names
@@ -709,7 +717,7 @@ pub enum Command {
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a VOLAR addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
@@ -739,8 +747,8 @@ pub enum Command {
         /// standard output; an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output, --eig or --locus file (AVL's W
-        /// command asks before it overwrites one)
+        /// Replace an existing --output, --eig, --locus or --system file
+        /// (AVL's W and S commands ask before they overwrite one)
         #[arg(long, requires = "written")]
         force: bool,
     },
@@ -1080,6 +1088,86 @@ pub enum Command {
         #[arg(short, long, value_name = "FILE|DIR")]
         output: Option<PathBuf>,
         /// Replace an existing --output file (or case files in the folder)
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Print the flow's velocity at points off the configuration for a run
+    /// case's solved (or trimmed) state, as AVL's OB menu lists its
+    /// off-body flow survey: the velocity over the freestream speed, its
+    /// size, the Mach number, the flow angles and the pressure coefficient
+    Survey {
+        /// The .avl file (with the .run file beside it)
+        file: PathBuf,
+        /// The run case, from 1
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// Read the points from this file: x y z on each line, apart by
+        /// blanks or commas (`!` and `#` start a comment); may be given
+        /// more than once
+        #[arg(
+            long,
+            value_name = "FILE",
+            required_unless_present_any = ["line", "grid"]
+        )]
+        points: Vec<PathBuf>,
+        /// COUNT points evenly from one point to another; may be given
+        /// more than once
+        #[arg(
+            long,
+            value_name = "X,Y,Z:X,Y,Z:COUNT",
+            value_parser = crate::survey::line_arg,
+            allow_hyphen_values = true
+        )]
+        line: Vec<crate::survey::Line>,
+        /// A patch of points with these four corners, in order around it:
+        /// N from corner 1 to 2 by M from corner 2 to 3; may be given more
+        /// than once
+        #[arg(
+            long,
+            value_name = "P1:P2:P3:P4:N:M",
+            value_parser = crate::survey::grid_arg,
+            allow_hyphen_values = true
+        )]
+        grid: Vec<crate::survey::Patch>,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
+        /// Set alpha directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale); may be given once per design variable
+        /// (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// Print the points as CSV with every digit instead of AVL's
+        /// listing
+        #[arg(long)]
+        csv: bool,
+        /// Write the listing (or CSV) to this file instead of stdout; an
+        /// existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
         #[arg(long, requires = "output")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
@@ -1724,10 +1812,16 @@ pub enum Command {
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
         /// Compare the text with AVL's terminal log of the same keystrokes
-        /// (from its first top-level prompt) and report the first
-        /// difference (exit code 1)
+        /// (from its first top-level prompt; from its first line with
+        /// --start-up) and report the first difference (exit code 1)
         #[arg(long, value_name = "LOG")]
         check: Option<PathBuf>,
+        /// Print AVL's own start-up text first: its banner, what it says as
+        /// it loads the .avl, .mass and .run files, and its top-level menu.
+        /// Where AVL stops at a limit VOLAR does not have, or writes past
+        /// its arrays, this stops with exit code 2
+        #[arg(long)]
+        start_up: bool,
         /// With --check: let a line differ in round-off numbers (below 1e-9
         /// on both sides, one unit in AVL's last printed digit, or 15-digit
         /// numbers within 1e-12 relative); everything else stays exact
@@ -2212,6 +2306,7 @@ impl Command {
             | Self::Trim { mass, .. }
             | Self::Shear { mass, .. }
             | Self::Loads { mass, .. }
+            | Self::Survey { mass, .. }
             | Self::Grid { mass, .. }
             | Self::Polars { mass, .. }
             | Self::Stall { mass, .. } => mass.as_ref(),
@@ -2237,6 +2332,7 @@ impl Command {
             | Command::Response { .. }
             | Command::Run { .. }
             | Command::Loads { .. }
+            | Command::Survey { .. }
             | Command::Locus { .. }
             | Command::Polars { .. }
             | Command::Stall { .. }
@@ -2323,6 +2419,7 @@ mod tests {
                 "shear",
                 "run",
                 "loads",
+                "survey",
                 "grid",
                 "response",
                 "locus",

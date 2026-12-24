@@ -33,6 +33,7 @@ pub mod shear_json;
 pub mod solve_json;
 pub mod stall_table;
 pub mod strip_polars;
+pub mod survey;
 pub mod sweep_best;
 #[cfg(feature = "parquet")]
 pub mod sweep_parquet;

@@ -34,6 +34,17 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   (`23012`, or `2412 11.5` for 11.5 % thickness) and writes its coordinates
   beside the model, for an `AFILE` line. It never writes over a file.
 
+**Surfaces:**
+
+- Hovering a surface's name says which surfaces its wake lag is with
+  (`--rate-terms`, for the modes): the ones ahead of it and behind it in
+  another `COMPONENT`, and the ones that share its component and so have
+  none.
+- A model whose surfaces all share one `COMPONENT`, though one lies behind
+  another, gets a hint (three dots, not a warning) on its first `COMPONENT`
+  number: the rate terms find no wake lag in it, with the `--lag-pairs` to
+  add.
+
 **Mass files:**
 
 - The last row of a `.mass` file's table shows the total mass and the CG
@@ -170,7 +181,9 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   `sampling = "`, `hq_category = "` and `hq_class = "` the names they take,
   each with its meaning. Hovering a key or a table header says what it
   sets or holds, and a misspelt key or table name gets a quick fix to the
-  nearest one the file accepts. Inside `lag = "`, completion offers the two
+  nearest one the file accepts. A `rate_terms = true` that finds no wake lag
+  in the model gets a note, and a quick fix that adds the `lag_pairs` naming
+  the surfaces that lag. Inside `lag = "`, completion offers the two
   ways `volar modes --lag` takes the wake lag. The Outline view lists the file's tables,
   each parameter and derived value by its path; each table folds, and the
   model, mass, run and CSV names open their files with Ctrl+click; the
@@ -507,6 +520,7 @@ The line under each field while it has no note (T1981):
 | Approximate modes | the mode columns by Etkin's approximate expressions, as volar modes --approximate (default no) |
 | Rate terms | the alpha-dot and beta-dot terms in the mode columns' system, as volar modes --rate-terms (default no) |
 | Wake lag | how the rate terms take the wake lag: x, along the x axis (the default), or along the freestream |
+| Lag pairs | the surfaces that lag, as upstream:downstream names such as Wing:Stab, Wing:Fin; empty: every surface behind one of another COMPONENT |
 | Technology factor | Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, 0.95 for a supercritical one; a larger factor raises every strip's critical Mach number |
 | CSV file | where volar sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one |
 

@@ -25,5 +25,17 @@ The `.sys` files are what AVL left in the folder, renamed:
   `S` with `   plane.sys  ` answered `y` ("File  plane.sys  exists."):
   `STRIP` drops the blanks (`plane-sblank.sys`).
 
+- `plane-sfail` (T1184): OPER, the controls fixed at 0 and alpha trimmed
+  to Cm -1.41 (which it can't reach, `tests/data/operxfail`), then MODE,
+  `S` into `fail.sys` (`plane-sfail-s.sys`) and `SC` into `fail2.sys`
+  (`plane-sfail-sc.sys`): ten steps, "Trim convergence failed" and the
+  system at the state they left.
+- `bd2-s` (T1196): MODE, then for each of the seven run cases `S` and `SC`
+  with blank names. The cases move the CG aft; the body keeps the first
+  case's setup.
+
+`oper/` holds `S` and `SC` files after OPER's trims (T2767), with its own
+README.
+
 `crates/volar-aero/tests/mode_s.rs` replays them with
 `mode_session_with_files` and OPER's solver.

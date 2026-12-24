@@ -195,6 +195,33 @@
           "description": "Only with --polars and --wave-drag (T1418): Lock's wave drag's share of CD at the trimmed state, as volar trim --json gives it (T1412)",
           "type": "number"
         },
+        "matrices": {
+          "description": "Only with --system (T2767): the case's state-space matrices of x' = A x + B d, rows and columns in the order of states, in the axes of the modes' vector (the --system text changes the sign of u, w, p, r, x and z as AVL prints them)",
+          "type": "object",
+          "properties": {
+            "states": {
+              "const": ["u", "w", "q", "the", "v", "p", "r", "phi", "x", "y", "z", "psi"]
+            },
+            "controls": {
+              "type": "array",
+              "items": {"type": "string"}
+            },
+            "a": {
+              "type": "array",
+              "items": {"type": "array", "items": {"$ref": "#/$defs/float"}, "minItems": 12, "maxItems": 12},
+              "minItems": 12,
+              "maxItems": 12
+            },
+            "b": {
+              "type": "array",
+              "items": {"type": "array", "items": {"$ref": "#/$defs/float"}},
+              "minItems": 12,
+              "maxItems": 12
+            }
+          },
+          "required": ["states", "controls", "a", "b"],
+          "additionalProperties": false
+        },
         "critical_mach_strips": {
           "description": "Only with --polars --karman-tsien (T1385): the strips (from 1) past Korn's critical Mach number at the case's trimmed state, as volar solve --json names them",
           "type": "array",

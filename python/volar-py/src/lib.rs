@@ -1092,7 +1092,10 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// wake, `lag="along"` measuring the lags along the freestream instead of x
 /// and `lag_pairs=[("WING", "STAB")]` between those surfaces, and
 /// `approximate=True` takes Etkin's approximate equations, as `volar modes`'
-/// options do; neither goes with `polars`.
+/// options do; neither goes with `polars`. `matrices=True` adds the
+/// system's `matrices`, as `volar modes --system FILE --json` gives them:
+/// `states` and `controls` name the rows and columns of the lists `a` and
+/// `b` of `x' = A x + B d` (deflections in degrees).
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
@@ -1100,7 +1103,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// or has no modes (the message `volar modes` prints).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1121,6 +1124,7 @@ fn modes<'py>(
     lag: Option<&str>,
     lag_pairs: Option<Vec<(String, String)>>,
     approximate: bool,
+    matrices: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::dynamics::LagModel;
     let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
@@ -1198,6 +1202,7 @@ fn modes<'py>(
         zero_moments,
         approximate,
         rate_terms: rate_terms.then_some(lag),
+        matrices,
     };
     let cases = py
         .detach(|| volar_cli::modes_json::file_cases_json_with(&path, &wanted, &o, &setup))
@@ -1442,6 +1447,21 @@ fn levels_item(
     Ok(())
 }
 
+/// The sweep's `no_wake_lag` item (T2766), when its rate terms find no wake
+/// lag in the model, as the program's JSON has it.
+fn no_wake_lag_item(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    sweep: &volar_io::sweep::SweepFile,
+    model: &std::path::Path,
+) -> PyResult<()> {
+    if let Some(n) = volar_cli::sweep_trims::no_wake_lag_json(sweep, model) {
+        let loads = py.import("json")?.getattr("loads")?;
+        d.set_item("no_wake_lag", loads.call1((n.to_string(),))?)?;
+    }
+    Ok(())
+}
+
 /// A sweep file's checks before solving, as `volar check --json FILE.toml`
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
@@ -1451,7 +1471,9 @@ fn levels_item(
 /// and `dropped_trims` (a dict with `path` and `message` for each swept
 /// variable whose trim in the base run case the sweep drops), and
 /// `levels` (a dict with `category` and `class`) only when a sweep that
-/// passes has `hq_category` and `hq_class`.
+/// passes has `hq_category` and `hq_class`, and `no_wake_lag` (a dict with
+/// `component`, `surfaces`, the `lag_pairs` to give and the `message`) only
+/// when its `rate_terms` find no wake lag in the model.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
@@ -1476,9 +1498,10 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
     };
     let checked = volar_aero::sweep::checked_sweep_file(&path)
         .map_err(|e| e.to_string())
-        .and_then(|(s, model, _, run)| match s.derived_error() {
-            Some(e) => Err(format!("line {}: {}", e.line, e.message)),
-            None => Ok((s, model, run)),
+        .and_then(|(s, model, _, run)| {
+            // T2780: whatever else the run refuses before its first point.
+            volar_aero::sweep::sweep_file_refusal(&path).map_err(|e| e.to_string())?;
+            Ok((s, model, run))
         });
     match checked {
         Ok((s, model, run)) => {
@@ -1508,6 +1531,7 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
             }
             d.set_item("dropped_trims", dropped)?;
             levels_item(py, &d, &s)?;
+            no_wake_lag_item(py, &d, &s, &model)?;
         }
         Err(message) => {
             d.set_item("status", "error")?;
@@ -1729,7 +1753,8 @@ fn sweep<'py>(
 /// with `category` and `class`) only when `[output]` has `hq_category`
 /// and `hq_class`, and `derived` (a dict with `paths` and `points`, a
 /// float64 array with one row per point and one column per path) only when
-/// the sweep has `[[derived]]` tables.
+/// the sweep has `[[derived]]` tables, and `no_wake_lag` as
+/// `volar.check_sweep` gives it.
 /// Raises ValueError with
 /// `volar sweep`'s message for a sweep it would refuse before solving
 /// (also a `[[derived]]` expression that divides by zero at a point,
@@ -1811,6 +1836,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     // T2435: the level columns' category and class, when given, as the
     // dry run's JSON has them (T1921).
     levels_item(py, &d, &sweep)?;
+    no_wake_lag_item(py, &d, &sweep, &model)?;
     Ok(d)
 }
 

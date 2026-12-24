@@ -128,6 +128,8 @@ pub fn sweep_fixes(
     out.extend(mass_fixes(&s, path, uri, &published, &in_range));
     // T1951: a level column without the levels: add a common category and class.
     out.extend(levels_fixes(&s, &lines, uri, &published, &in_range));
+    // T2770: rate terms without a wake lag: name the surfaces that lag.
+    out.extend(lag_fixes(&s, text, path, uri, &published, &in_range));
     // T2220: refused Mach values in a list: remove them.
     out.extend(mach_fixes(&s, &lines, uri, &published, &in_range));
     // T1948: sensitivity and derived paths that name no value of the model,
@@ -609,6 +611,9 @@ pub fn key_detail(table: &str, key: &str) -> &'static str {
         }
         (_, "lag") => {
             "how rate_terms takes the wake lag: \"x\" (default) or \"along\" (the freestream)"
+        }
+        (_, "lag_pairs") => {
+            "the surfaces that lag, as \"UPSTREAM:DOWNSTREAM\" names, whatever their COMPONENTs (with rate_terms, not with lag)"
         }
         (_, "kappa") => {
             "Korn's technology factor for past_mcr: 0.87 (default) or 0.95 for supercritical sections"
@@ -2261,6 +2266,95 @@ fn levels_fixes(
         .collect()
 }
 
+/// The file `name` of the sweep file at `path`: beside it, or as given when
+/// it is absolute.
+fn beside(path: &std::path::Path, name: &str) -> std::path::PathBuf {
+    path.parent().unwrap_or(std::path::Path::new("")).join(name)
+}
+
+/// The first line (0-based) of `text` that sets the TOML key `key`.
+fn key_row(text: &str, key: &str) -> Option<usize> {
+    text.lines().position(|l| {
+        l.trim_start()
+            .strip_prefix(key)
+            .is_some_and(|r| r.trim_start().starts_with('='))
+    })
+}
+
+/// T2770: for the `rate_terms` line in range whose rate terms find no wake
+/// lag in the model (the information of T2765), the preferred quick fix
+/// that writes the `lag_pairs = [...]` line it names: after the
+/// `rate_terms` line, or over the `lag` key, which a sweep file can't have
+/// beside it. None when a surface's name can't stand in the list.
+fn lag_fixes(
+    s: &SweepFile,
+    text: &str,
+    path: Option<&std::path::Path>,
+    uri: &lsp_types::Uri,
+    published: &[Diagnostic],
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let Some(row) = key_row(text, "rate_terms").filter(|&r| in_range(r)) else {
+        return Vec::new();
+    };
+    let key = path
+        .and_then(|p| volar_geom::mesh::sweep_no_wake_lag(s, &beside(p, &s.model)))
+        .and_then(|n| n.sweep_key());
+    let Some(key) = key else {
+        return Vec::new();
+    };
+    let utf16 = |s: &str| s.encode_utf16().count() as u32;
+    let lines: Vec<&str> = text.lines().collect();
+    let (title, edit) = match key_row(text, "lag") {
+        // The key and its value; its indent and comment stay (neither value
+        // `lag` takes holds a `#`).
+        Some(at) => {
+            let line = lines[at];
+            let start = line.len() - line.trim_start().len();
+            let end = line.split('#').next().unwrap_or(line).trim_end().len();
+            let at = at as u32;
+            let range = lsp_types::Range::new(
+                lsp_types::Position::new(at, utf16(&line[..start])),
+                lsp_types::Position::new(at, utf16(&line[..end])),
+            );
+            (
+                format!("Replace `lag` with `{key}`"),
+                lsp_types::TextEdit::new(range, key),
+            )
+        }
+        None => {
+            let line = lines[row];
+            let indent = &line[..line.len() - line.trim_start().len()];
+            let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+            // At the end of the line, which the file may end without a break.
+            let at = lsp_types::Position::new(row as u32, utf16(line));
+            (
+                format!("Add `{key}`"),
+                lsp_types::TextEdit::new(
+                    lsp_types::Range::new(at, at),
+                    format!("{end}{indent}{key}"),
+                ),
+            )
+        }
+    };
+    let fixes: Vec<Diagnostic> = published
+        .iter()
+        .filter(|d| d.range.start.line as usize == row && d.message.contains("no wake lag"))
+        .cloned()
+        .collect();
+    vec![lsp_types::CodeAction {
+        title,
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..lsp_types::WorkspaceEdit::default()
+        }),
+        diagnostics: (!fixes.is_empty()).then_some(fixes),
+        is_preferred: Some(true),
+        ..lsp_types::CodeAction::default()
+    }]
+}
+
 /// T1950: when a mode column needs a mass file, no mass file reads and the
 /// sweep names none, one quick fix per `.mass` file beside the sweep file
 /// (by name, at most 3) adding `mass = "NAME"` after the `model` line; each
@@ -2761,7 +2855,13 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
             };
             Some((p.line, message))
         });
-    model.chain(derived).chain(plain).collect()
+    // T2764: the lag pairs' surface names.
+    let lagged = s.mode_system.lag_pairs.iter().zip(&s.lag_pair_lines);
+    let lagged = lagged.filter_map(|(pair, &line)| {
+        let message = volar_io::sweep::lag_pair_error(&avl, pair)?;
+        Some((line, message))
+    });
+    model.chain(derived).chain(plain).chain(lagged).collect()
 }
 
 /// The mass and run files `volar sweep` reads for the sweep at `path`
@@ -3338,6 +3438,19 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     ));
                 }
             }
+            // T2765: rate terms that find no wake lag in the model, on
+            // the `rate_terms` line.
+            let model = path.map(|p| beside(p, &s.model));
+            if let Some(note) = model.and_then(|m| volar_geom::mesh::sweep_lag_note(&s, &m))
+                && let Some(row) = key_row(text, "rate_terms")
+            {
+                d.push(diagnostics::line_diagnostic(
+                    text,
+                    row + 1,
+                    DiagnosticSeverity::INFORMATION,
+                    &note,
+                ));
+            }
             // T2340: a run case the run file the sweep reads does not have.
             if let Some((line, message)) = case_error(&s, text, path) {
                 d.push(diagnostics::line_diagnostic(
@@ -3669,6 +3782,9 @@ fn form(s: &SweepFile) -> Value {
                 "approximate": s.mode_system.approximate,
                 "rate_terms": s.mode_system.rate_terms,
                 "lag": s.mode_system.lag,
+                // T2764: as the file writes them, empty when not given.
+                "lag_pairs": s.mode_system.lag_pairs.iter()
+                    .map(|(a, b)| format!("{a}:{b}")).collect::<Vec<_>>(),
             })
         }),
         // T2680: the past_mcr column's technology factor, or null.

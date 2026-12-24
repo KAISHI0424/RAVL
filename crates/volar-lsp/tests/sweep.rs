@@ -141,7 +141,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "max_points": 100,
             "fast": true,
             "hq": {"category": "A", "class": "IIL"},
-            "mode_system": {"approximate": false, "rate_terms": true, "lag": "along"},
+            "mode_system": {"approximate": false, "rate_terms": true, "lag": "along",
+                            "lag_pairs": []},
             "kappa": 0.95,
         },
         // T1740: each named file's error, as the diagnostics give it.
@@ -4368,4 +4369,232 @@ fn named_files_beside_a_companion_get_a_note() {
     assert!(notes(&gone, Some(&here)).is_empty());
     assert!(notes(text, None).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2764: a `lag_pairs` name the model has no surface for is an error on
+/// its own line, in `volar sweep`'s words; known names are none.
+#[test]
+fn lag_pair_names_are_checked_against_the_model() {
+    let beside = volar_testdata::runs_dir().join("lag.sweep.toml");
+    let text = |pairs: &str| {
+        format!(
+            "[sweep]\nmodel = \"b737.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n\
+             [output]\ncolumns = [\"roll.re\"]\nrate_terms = true\nlag_pairs = [{pairs}]\n"
+        )
+    };
+    let marks = |t: &str| -> Vec<(u32, String)> {
+        volar_lsp::sweep::sweep_diagnostics_at(t, Some(&beside))
+            .into_iter()
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    assert_eq!(marks(&text("\"Wing:Stab\", \"Wing (YDUP):Fin\"")), []);
+    let has =
+        "(the model has Wing, Stab, Fin, Fuselage H, Fuselage V Bottom, Fuselage V Top, Nacelle)";
+    assert_eq!(
+        marks(&text("\"Wing:Stab\",\n \"Wing:Tail\",\n \"wing:Fin\"")),
+        [
+            (
+                11,
+                format!("lag pair `Wing:Tail`: no surface is named `Tail` {has}")
+            ),
+            (
+                12,
+                format!("lag pair `wing:Fin`: no surface is named `wing` {has}")
+            ),
+        ]
+    );
+    // The parser's own refusal comes alone.
+    assert_eq!(
+        marks(&text("\"Wing\"")),
+        [(
+            10,
+            "a lag pair is \"UPSTREAM:DOWNSTREAM\" surface names, not `Wing`".to_string()
+        )]
+    );
+}
+
+/// T2765: `rate_terms = true` on a model without a wake lag (b737, one
+/// `COMPONENT`) is marked on its line; not with `lag_pairs`, on plane, or
+/// with the rate terms off.
+#[test]
+fn rate_terms_without_a_wake_lag_are_noted() {
+    let beside = volar_testdata::runs_dir().join("lag.sweep.toml");
+    let marks = |model: &str, options: &str| -> Vec<(u32, String)> {
+        let text = format!(
+            "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n\
+             [output]\ncolumns = [\"roll.re\"]\n{options}"
+        );
+        volar_lsp::sweep::sweep_diagnostics_at(&text, Some(&beside))
+            .into_iter()
+            .map(|d| {
+                assert_eq!(d.severity, Some(lsp_types::DiagnosticSeverity::INFORMATION));
+                (d.range.start.line, d.message)
+            })
+            .collect()
+    };
+    let note = "all 11 surfaces of the model share COMPONENT 1, so rate_terms finds no wake lag \
+                between them; add lag_pairs = [\"Wing:Stab\", \"Wing:Fin\"]";
+    // T2770: with `lag`, which can't stand beside `lag_pairs`.
+    let instead = note.replace("add lag_pairs", "give lag_pairs") + " in place of lag";
+    for (options, line, note) in [
+        ("rate_terms = true\n", 9, note),
+        ("approximate = true\n  rate_terms=true\n", 10, note),
+        ("lag = \"along\"\nrate_terms = true\n", 10, &instead),
+    ] {
+        assert_eq!(
+            marks("b737.avl", options),
+            [(line, note.to_string())],
+            "{options}"
+        );
+    }
+    for (model, options) in [
+        (
+            "b737.avl",
+            "rate_terms = true\nlag_pairs = [\"Wing:Stab\"]\n",
+        ),
+        ("b737.avl", "rate_terms = false\n"),
+        ("b737.avl", ""),
+        ("plane.avl", "rate_terms = true\n"),
+        ("hershey.avl", "rate_terms = true\n"),
+    ] {
+        let d = marks_of(&beside, model, options);
+        assert!(
+            d.iter().all(|m| !m.contains("wake lag")),
+            "{model} {options}: {d:?}"
+        );
+    }
+}
+
+/// `text` with the one edit of `action`.
+fn applied(text: &str, action: &lsp_types::CodeAction) -> String {
+    let v = serde_json::to_value(action).unwrap();
+    let changes = v["edit"]["changes"].as_object().unwrap();
+    let edits: Vec<lsp_types::TextEdit> = changes
+        .values()
+        .flat_map(|e| serde_json::from_value::<Vec<lsp_types::TextEdit>>(e.clone()).unwrap())
+        .collect();
+    assert_eq!(edits.len(), 1);
+    let at = |p: lsp_types::Position| -> usize {
+        let row: usize = text
+            .split_inclusive('\n')
+            .take(p.line as usize)
+            .map(str::len)
+            .sum();
+        // The texts here are ASCII on the edited lines.
+        row + p.character as usize
+    };
+    let (a, b) = (at(edits[0].range.start), at(edits[0].range.end));
+    format!("{}{}{}", &text[..a], edits[0].new_text, &text[b..])
+}
+
+/// T2770: the mark's quick fix adds the `lag_pairs` line it names (in place
+/// of `lag`, which it can't stand beside), names the mark and takes it away;
+/// the rest of the file stays, CRLF line ends and an end without a break
+/// too. None off the line, without the mark, or for a name the list can't
+/// hold.
+#[test]
+fn a_missing_wake_lag_has_a_quick_fix() {
+    let here = volar_testdata::runs_dir().join("lag.sweep.toml");
+    let uri: lsp_types::Uri = "file:///w/lag.sweep.toml".parse().unwrap();
+    let head = "[sweep]\nmodel = \"b737.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n\
+                [output]\ncolumns = [\"roll.re\"]\n";
+    let key = "lag_pairs = [\"Wing:Stab\", \"Wing:Fin\"]";
+    let add = format!("Add `{key}`");
+    let replace = format!("Replace `lag` with `{key}`");
+    let fixes =
+        |text: &str, line: u32| volar_lsp::sweep::sweep_fixes(text, &uri, Some(&here), line, line);
+    for (options, row, title, want) in [
+        (
+            "rate_terms = true\napproximate = true\n",
+            9,
+            &add,
+            format!("rate_terms = true\n{key}\napproximate = true\n"),
+        ),
+        (
+            "  rate_terms = true # why",
+            9,
+            &add,
+            format!("  rate_terms = true # why\n  {key}"),
+        ),
+        (
+            "  lag = \"along\"  # was x\nrate_terms = true\n",
+            10,
+            &replace,
+            format!("  {key}  # was x\nrate_terms = true\n"),
+        ),
+        (
+            "rate_terms = true\nlag = \"x\"\n",
+            9,
+            &replace,
+            format!("rate_terms = true\n{key}\n"),
+        ),
+    ] {
+        for end in ["\n", "\r\n"] {
+            let text = format!("{head}{options}").replace('\n', end);
+            let got = fixes(&text, row);
+            assert_eq!(got.len(), 1, "{text}");
+            assert_eq!(&got[0].title, title);
+            assert_eq!(got[0].is_preferred, Some(true));
+            assert_eq!(got[0].kind, Some(lsp_types::CodeActionKind::QUICKFIX));
+            let marks = sweep_diagnostics_at(&text, Some(&here));
+            assert_eq!(marks.len(), 1, "{marks:?}");
+            assert_eq!(got[0].diagnostics.as_ref(), Some(&marks));
+            let fixed = applied(&text, &got[0]);
+            assert_eq!(fixed, format!("{head}{want}").replace('\n', end));
+            assert_eq!(sweep_diagnostics_at(&fixed, Some(&here)), []);
+            assert!(fixes(&fixed, row).is_empty());
+            // Only on the marked line.
+            for line in (0..11).filter(|&l| l != row) {
+                assert!(fixes(&text, line).is_empty(), "line {line}");
+            }
+        }
+    }
+    // No mark, no fix.
+    let plane = format!("{head}rate_terms = true\n").replace("b737", "plane");
+    assert!(fixes(&plane, 9).is_empty());
+    assert!(fixes(&format!("{head}rate_terms = false\n"), 9).is_empty());
+    // A surface name with a colon: the mark says it in words, without a fix.
+    let dir = std::env::temp_dir().join(format!("volar-lsp-lag-fix-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let surface = |name: &str, x: f64, tip: f64| {
+        format!(
+            "SURFACE\n{name}\n4 1. 6 1.\nCOMPONENT\n1\nSECTION\n{x} -{tip} 0. 1. 0.\nSECTION\n{x} {tip} 0. 1. 0.\n"
+        )
+    };
+    let avl = format!(
+        "M\n0.0\n0 0 0.0\n10. 1. 10.\n0. 0. 0.\n0.\n{}{}",
+        surface("Wing", 0.0, 5.0),
+        surface("Tail:left", 6.0, 2.0)
+    );
+    std::fs::write(dir.join("b737.avl"), avl).unwrap();
+    std::fs::copy(
+        volar_testdata::runs_dir().join("b737.mass"),
+        dir.join("b737.mass"),
+    )
+    .unwrap();
+    let there = dir.join("s.toml");
+    let text = format!("{head}rate_terms = true\n");
+    let marks = sweep_diagnostics_at(&text, Some(&there));
+    assert!(
+        marks
+            .iter()
+            .any(|m| m.message.contains("COMPONENT of their own")),
+        "{marks:?}"
+    );
+    assert!(volar_lsp::sweep::sweep_fixes(&text, &uri, Some(&there), 9, 9).is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The messages of a one-point Mach sweep of `model` with `options`.
+fn marks_of(beside: &std::path::Path, model: &str, options: &str) -> Vec<String> {
+    let text = format!(
+        "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n\
+         [output]\ncolumns = [\"CL\"]\n{options}"
+    );
+    volar_lsp::sweep::sweep_diagnostics_at(&text, Some(beside))
+        .into_iter()
+        .map(|d| d.message)
+        .collect()
 }

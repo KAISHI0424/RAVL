@@ -48,6 +48,12 @@ pub struct Surface {
     /// True if the surface was built from the full airfoil x range
     /// (`LRANGE(N)`).
     pub full_airfoil_range: bool,
+    /// The strip edge each `SECTION` sits on, counted from 0 at the first
+    /// section (`ICNTSEC`, minus 1): edge `k` is strip `k`'s first edge and
+    /// strip `k - 1`'s second one. An interval without strips puts two
+    /// sections on one edge; an image has its parent's.
+    #[cfg_attr(feature = "json", serde(default))]
+    pub section_edges: Vec<usize>,
     /// Surface area (`SSURF(N)`).
     pub area: f64,
     /// Average chord (`CAVESURF(N)`).
@@ -124,6 +130,25 @@ pub struct Strip {
     pub edge_is_section: [bool; 2],
     /// Hinge data per control variable (`VHINGE`, `PHINGE`, `VREFL`).
     pub hinges: Vec<StripHinge>,
+}
+
+impl Strip {
+    /// The left and right ends of the bound leg of the strip's first vortex
+    /// element in `mesh`, the strip's own mesh. A strip without vortex
+    /// elements (`Nchordwise` 0) has none: its leading edge's ends stand in.
+    /// AVL reads its vortex tables there at the entry after the strips
+    /// before, a later surface's vortex or an entry no vortex set (T1312).
+    ///
+    /// # Panics
+    /// If the strip has vortex elements that `mesh` doesn't hold.
+    #[must_use]
+    pub fn first_leg(&self, mesh: &Mesh) -> (Vec3, Vec3) {
+        if self.n_vortices == 0 {
+            return (self.le_left, self.le_right);
+        }
+        let v = &mesh.vortices[self.first_vortex];
+        (v.left, v.right)
+    }
 }
 
 /// Aft node of one edge of a vortex element, with the airfoil's real
@@ -421,7 +446,218 @@ impl fmt::Display for MeshError {
 
 impl std::error::Error for MeshError {}
 
+/// Why a model has no wake lag for the rate terms though one of its surfaces
+/// lies behind another (T2761; [`Mesh::no_wake_lag`]): they all share one
+/// component. Its text is the note `volar check` and the editor show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoWakeLag {
+    /// The surfaces' component (`COMPONENT`).
+    pub component: i32,
+    /// How many surfaces share it, images included.
+    pub surfaces: usize,
+    /// The (upstream, downstream) surface names of
+    /// [`Mesh::unlagged_pairs`], each once.
+    pub pairs: Vec<(String, String)>,
+}
+
+impl NoWakeLag {
+    /// The pairs as `UPSTREAM:DOWNSTREAM`, or `None` when a name holds a
+    /// character that would split or end the option's text.
+    fn options(&self) -> Option<Vec<String>> {
+        let plain = |s: &str| !s.is_empty() && !s.contains([':', ',', '"', '\\']);
+        let given = |(a, b): &(String, String)| (plain(a) && plain(b)).then(|| format!("{a}:{b}"));
+        self.pairs.iter().map(given).collect()
+    }
+
+    /// The advice when [`NoWakeLag::options`] can't hold the names.
+    fn own_components(&self) -> String {
+        let behind = |(a, b): &(String, String)| format!("\"{b}\" behind \"{a}\"");
+        let list: Vec<String> = self.pairs.iter().map(behind).collect();
+        format!(
+            "give the surfaces behind others a COMPONENT of their own ({})",
+            list.join(", ")
+        )
+    }
+
+    /// The sweep file's `lag_pairs = [...]` line that names the pairs (T2770),
+    /// or `None` when a name holds a character it can't take.
+    #[must_use]
+    pub fn sweep_key(&self) -> Option<String> {
+        let list: Vec<String> = self.options()?.iter().map(|p| format!("\"{p}\"")).collect();
+        Some(format!("lag_pairs = [{}]", list.join(", ")))
+    }
+
+    /// The note for a sweep file with `rate_terms = true` (T2765), whose
+    /// `lag_pairs` key takes the pairs; in place of its `lag` key when it
+    /// has one (`with_lag`), as a sweep file takes only one of them (T2770).
+    #[must_use]
+    pub fn sweep_note(&self, with_lag: bool) -> String {
+        let advice = match self.sweep_key() {
+            Some(key) if with_lag => format!("give {key} in place of lag"),
+            Some(key) => format!("add {key}"),
+            None => self.own_components(),
+        };
+        format!(
+            "all {} surfaces of the model share COMPONENT {}, so rate_terms finds no wake lag between them; {advice}",
+            self.surfaces, self.component
+        )
+    }
+}
+
+/// T2765: [`NoWakeLag::sweep_note`] for a sweep file that asks for the rate
+/// terms without naming lag pairs, whose model file `model` has no wake lag
+/// between its surfaces; `None` also for a model that doesn't load.
+#[must_use]
+pub fn sweep_lag_note(
+    sweep: &volar_io::sweep::SweepFile,
+    model: &std::path::Path,
+) -> Option<String> {
+    sweep_no_wake_lag(sweep, model).map(|n| n.sweep_note(sweep.mode_system.lag.is_some()))
+}
+
+/// What [`sweep_lag_note`] writes out (T2766): the surfaces of a sweep's
+/// model that `rate_terms = true` finds no wake lag between.
+#[must_use]
+pub fn sweep_no_wake_lag(
+    sweep: &volar_io::sweep::SweepFile,
+    model: &std::path::Path,
+) -> Option<NoWakeLag> {
+    let options = &sweep.mode_system;
+    if options.rate_terms != Some(true) || !options.lag_pairs.is_empty() {
+        return None;
+    }
+    let bytes = std::fs::read(model).ok()?;
+    let dir = model.parent().unwrap_or(std::path::Path::new(""));
+    let file = crate::input::load_avl_bytes(&bytes, dir).ok()?;
+    let latin1 = volar_io::text::decode(&bytes).latin1;
+    let mesh = Mesh::from_avl(&file, dir, latin1).ok()?;
+    mesh.no_wake_lag()
+}
+
+impl std::fmt::Display for NoWakeLag {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "all {} surfaces share COMPONENT {}, so --rate-terms finds no wake lag between them; ",
+            self.surfaces, self.component
+        )?;
+        match self.options() {
+            Some(list) => {
+                let list = list.join(",");
+                let quote = if list.contains(' ') { "\"" } else { "" };
+                write!(f, "add --lag-pairs {quote}{list}{quote}")
+            }
+            None => f.write_str(&self.own_components()),
+        }
+    }
+}
+
 impl Mesh {
+    /// The `(upstream, downstream)` surface pairs whose downwash arrives
+    /// late (T1337; VOLAR's own, not in AVL): surfaces of different
+    /// components with a control point of the second behind a bound vortex
+    /// of the first in x, by upstream then downstream index. They are the
+    /// pairs `volar_aero::lag::lag_distances` gives distances for.
+    #[must_use]
+    pub fn lagging_surfaces(&self) -> Vec<(usize, usize)> {
+        // Each surface's foremost bound vortex and aftmost control point.
+        let ends: Vec<(f64, f64)> = self
+            .surfaces
+            .iter()
+            .map(|s| {
+                let own = s.first_vortex..s.first_vortex + s.n_span * s.n_chord;
+                self.vortices[own]
+                    .iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                        (lo.min(v.center.x), hi.max(v.control_point.x))
+                    })
+            })
+            .collect();
+        let mut out = Vec::new();
+        for (i, si) in self.surfaces.iter().enumerate() {
+            for (j, sj) in self.surfaces.iter().enumerate() {
+                if i != j && si.component != sj.component && ends[j].1 > ends[i].0 {
+                    out.push((i, j));
+                }
+            }
+        }
+        out
+    }
+
+    /// For a model whose surfaces all share one component, the
+    /// `(upstream, downstream)` pairs one would name to give it a wake lag
+    /// (T2761; VOLAR's own, not in AVL): the downstream surface starts
+    /// behind the upstream one's last control point and their spans, each
+    /// with its `YDUPLICATE` image, meet in y. Each downstream surface is
+    /// paired with the widest such surface ahead of it (a wing, not the
+    /// fuselage strips), by downstream index; images are not listed. Empty when the model has several
+    /// components ([`Mesh::lagging_surfaces`] finds its pairs then).
+    #[must_use]
+    pub fn unlagged_pairs(&self) -> Vec<(usize, usize)> {
+        let one = |w: &[Surface]| w[0].component == w[1].component;
+        if !self.surfaces.windows(2).all(one) {
+            return Vec::new();
+        }
+        struct Extent {
+            surface: usize,
+            front: f64,
+            back: f64,
+            y: [f64; 2],
+        }
+        impl Extent {
+            fn width(&self) -> f64 {
+                self.y[1] - self.y[0]
+            }
+        }
+        let mut whole: Vec<Extent> = Vec::new();
+        for (s, surface) in self.surfaces.iter().enumerate() {
+            if !surface.reflected || whole.is_empty() {
+                whole.push(Extent {
+                    surface: s,
+                    front: f64::INFINITY,
+                    back: f64::NEG_INFINITY,
+                    y: [f64::INFINITY, f64::NEG_INFINITY],
+                });
+            }
+            let e = whole.last_mut().expect("one was just pushed");
+            for v in &self.vortices[self.surface_vortices(s)] {
+                e.front = e.front.min(v.center.x);
+                e.back = e.back.max(v.control_point.x);
+                e.y = [e.y[0].min(v.center.y), e.y[1].max(v.center.y)];
+            }
+        }
+        whole
+            .iter()
+            .filter_map(|down| {
+                whole
+                    .iter()
+                    .filter(|up| {
+                        down.front > up.back && up.y[0] <= down.y[1] && down.y[0] <= up.y[1]
+                    })
+                    .reduce(|a, b| if b.width() > a.width() { b } else { a })
+                    .map(|up| (up.surface, down.surface))
+            })
+            .collect()
+    }
+
+    /// The model's [`NoWakeLag`], if any: [`Mesh::unlagged_pairs`] by name.
+    #[must_use]
+    pub fn no_wake_lag(&self) -> Option<NoWakeLag> {
+        let name = |s: usize| self.surfaces[s].name.trim_end_matches(' ').to_string();
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        for (up, down) in self.unlagged_pairs() {
+            let pair = (name(up), name(down));
+            if !pairs.contains(&pair) {
+                pairs.push(pair);
+            }
+        }
+        (!pairs.is_empty()).then(|| NoWakeLag {
+            component: self.surfaces[0].component,
+            surfaces: self.surfaces.len(),
+            pairs,
+        })
+    }
+
     /// Strips of surface `s`, as indices into [`Mesh::strips`].
     pub fn surface_strips(&self, s: usize) -> Range<usize> {
         let surf = &self.surfaces[s];
@@ -591,6 +827,7 @@ mod tests {
             sees_freestream: true,
             in_total_loads: true,
             full_airfoil_range: true,
+            section_edges: vec![0, n_span],
             area: 1.0,
             mean_chord: 1.0,
         }

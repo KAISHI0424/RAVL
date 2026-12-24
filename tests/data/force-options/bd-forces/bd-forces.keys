@@ -1,0 +1,71 @@
+oper
+a a 4
+b b 3
+r r 0.04
+p p 0.01
+y y -0.02
+d1 d1 3
+d2 d2 -2
+d3 d3 4
+x
+ft d-ft.lst
+o
+n
+
+x
+st n-st.lst
+sb n-sb.lst
+sm n-sm.lst
+ft n-ft.lst
+fn n-fn.lst
+fs n-fs.lst
+hm n-hm.lst
+vm n-vm.lst
+mrf
+ft n-ft.mrf
+fs n-fs.mrf
+st n-st.mrf
+mrf
+o
+t
+
+x
+st nt-st.lst
+sb nt-sb.lst
+sm nt-sm.lst
+ft nt-ft.lst
+fn nt-fn.lst
+fs nt-fs.lst
+hm nt-hm.lst
+vm nt-vm.lst
+mrf
+ft nt-ft.mrf
+fs nt-fs.mrf
+st nt-st.mrf
+mrf
+fe nt-fe.lst
+o
+v
+n
+
+x
+st tv-st.lst
+sb tv-sb.lst
+sm tv-sm.lst
+ft tv-ft.lst
+fn tv-fn.lst
+fs tv-fs.lst
+hm tv-hm.lst
+vm tv-vm.lst
+mrf
+ft tv-ft.mrf
+fs tv-fs.mrf
+st tv-st.mrf
+mrf
+o
+b
+
+x
+ft tvb-ft.lst
+
+quit

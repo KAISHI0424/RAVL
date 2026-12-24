@@ -134,6 +134,46 @@
         "class"
       ],
       "additionalProperties": false
+    },
+    "no_wake_lag": {
+      "type": "object",
+      "description": "T2766: only when a sweep that passes has rate_terms = true and no lag_pairs, and every surface of its model shares one COMPONENT though one lies behind another: the rate terms find no wake lag.",
+      "properties": {
+        "component": {
+          "type": "integer",
+          "description": "The surfaces' COMPONENT"
+        },
+        "surfaces": {
+          "type": "integer",
+          "minimum": 2,
+          "description": "How many surfaces share it, YDUPLICATE images included"
+        },
+        "lag_pairs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "description": "[upstream, downstream] surface names the sweep file's lag_pairs can lag instead: each surface behind another with the widest surface ahead of it"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The note the text output gives."
+        }
+      },
+      "required": [
+        "component",
+        "surfaces",
+        "lag_pairs",
+        "message"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

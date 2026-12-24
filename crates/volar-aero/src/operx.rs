@@ -10,6 +10,7 @@ use crate::exec::{
     references, store_converged, trim_listing,
 };
 use crate::listings::{Listing, SolvedState};
+use crate::offbody::Survey;
 use crate::options::OperOptions;
 use crate::refmenu::References;
 use volar_geom::mesh::Mesh;
@@ -44,6 +45,16 @@ pub struct OperSolver {
     /// `DELDES`: the design-variable changes OPER's `DE` sets and `X`
     /// solves with (zeroed by `I`).
     pub deldes: Vec<f64>,
+    /// The points and velocities of OPER's `OB` (T2791).
+    pub survey: Survey,
+    /// `DCP` as the last `EXEC` left it (also a failed one, OPER's or
+    /// MODE's), which `CPOM` writes whether or not that solution is still
+    /// valid: each vortex element's load, all zero before the first.
+    pub dcp: Vec<f64>,
+    /// `LNASA_SA` and `LSA_RATES` as OPER's `O` menu left them: MODE's trims
+    /// take them (T2783), as they take the menu's symmetry plane, core
+    /// sizes, spanwise axis and force options, also without an `X` between.
+    pub axes: AxisOptions,
     /// VOLAR's own (T1065): MODE's `N` and `C` add the alpha-dot and
     /// beta-dot terms to the system; OPER copies
     /// [`OperOptions::rate_terms`] here.
@@ -60,9 +71,11 @@ pub struct OperSolver {
 
 impl OperSolver {
     /// A fresh session on `case` and its mesh.
+    // Ported from AVL 3.52 avl.f: VARINI (DELDES)
     #[must_use]
     pub fn new(case: Case, mesh: Mesh) -> Self {
         let deldes = vec![0.0; mesh.n_designs];
+        let dcp = vec![0.0; mesh.vortices.len()];
         Self {
             case,
             mesh,
@@ -72,6 +85,9 @@ impl OperSolver {
             last_setup: None,
             rsys: [0.0; volar_dyn::sysmat::NSYS],
             deldes,
+            survey: Survey::default(),
+            dcp,
+            axes: AxisOptions::default(),
             rate_terms: false,
             lag_along: false,
             lag_pairs: Vec::new(),
@@ -136,11 +152,17 @@ pub(crate) fn follow(s: &mut OperSolver, tables: &RunTables, refs: Option<&Refer
         report,
     };
     if let Some(r) = refs {
-        let h = &mut s.case.avl.header;
-        h.sref = r.sref;
-        h.cref = r.cref;
-        h.bref = r.bref;
+        set_references(s, r);
     }
+}
+
+/// `RE`'s `S`, `C` and `B` for the solver's next `EXEC`, also MODE's
+/// (T2783).
+pub(crate) fn set_references(s: &mut OperSolver, r: &References) {
+    let h = &mut s.case.avl.header;
+    h.sref = r.sref;
+    h.cref = r.cref;
+    h.bref = r.bref;
 }
 
 /// OPER's `X` on run case `irun` (from 1): the reference point and `CDo`
@@ -226,6 +248,11 @@ pub fn exec_with_text(
     let r = s
         .session
         .exec(&s.case.avl, &s.mesh, run, &s.deldes, iterations, axes);
+    s.survey.executed(
+        run.mach,
+        run.xyz_ref,
+        matches!(r, Ok(_) | Err(TrimError::NotConverged { .. })),
+    );
     let after = s.session.kept_setup();
     let rebuilt = match (&s.last_setup, &after) {
         (Some(a), Some(b)) if Arc::ptr_eq(a, b) => [false; 3],
@@ -235,6 +262,17 @@ pub fn exec_with_text(
     if after.is_some() {
         out.extend_from_slice(setup_messages(rebuilt).as_bytes());
         s.last_setup = after;
+    }
+    // AERO ran at the state each step ended with.
+    match &r {
+        Ok(t) => s.dcp.clone_from(&t.solution.dcp),
+        Err(e) => {
+            if let (Some(p), Some(f)) = (e.point(), &s.last_setup) {
+                let f = Arc::clone(f);
+                let solved = f.solve(&s.case.avl, &s.mesh, p, &s.deldes);
+                s.dcp = solved.map_or_else(|_| vec![f64::NAN; s.dcp.len()], |x| x.dcp);
+            }
+        }
     }
     let t = match r {
         Ok(t) => t,
@@ -253,6 +291,59 @@ pub fn exec_with_text(
     Ok(t)
 }
 
+/// What OPER's `O` menu changes for the solver's next `EXEC`: the symmetry
+/// plane and the core sizes (a change builds a new setup), the spanwise axis
+/// (the mesh is built again, the setup kept) and what the forces include
+/// (T991).
+// Ported from AVL 3.52 aoper.f: OPTGET (Z, CC, CW, CS, S, T, V, N)
+fn apply_options(s: &mut OperSolver, o: &OperOptions) {
+    let h = &mut s.case.avl.header;
+    h.izsym = o.izsym;
+    h.zsym = o.zsym;
+    h.core = Some(VortexCore {
+        chord_factor: o.cores[0],
+        width_factor: o.cores[1],
+        source_factor: o.cores[2],
+    });
+    // S: ENCALC again with the moved axis; the setup is kept.
+    if o.span_axis.to_bits() != s.span_axis.to_bits() {
+        let path = &s.case.avl_path;
+        let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        let latin1 = std::fs::read(path).is_ok_and(|b| volar_io::text::decode(&b).latin1);
+        let mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
+            .expect("the mesh built before builds again");
+        s.session.keep_setup_for(&mesh);
+        s.mesh = mesh;
+        s.span_axis = o.span_axis;
+    }
+    s.session.set_force_options(o.force_options());
+}
+
+/// OPER's `O` menu left with `o`: the solver takes its options for the next
+/// `EXEC`, of `X` or of MODE. The solution already found is listed in the
+/// menu's axes from now on, and `S` computed its forces again (AVL's `AERO`:
+/// the same circulation with the moved strip axes and the force options of
+/// that moment, T2784).
+// Ported from AVL 3.52 aoper.f: OPTGET (S: ENCALC and AERO; A, R)
+pub(crate) fn leave_options(s: &mut OperSolver, o: &mut OperOptions) {
+    let again = o.axis_forces.take();
+    apply_options(s, o);
+    s.axes = o.axis_options();
+    let Some((t, axes)) = &mut s.last else {
+        return;
+    };
+    *axes = s.axes;
+    if let Some(forces) = again
+        && let Some(setup) = &s.last_setup
+        && setup.serves(&t.point)
+    {
+        let setup = (**setup).clone().with_force_options(forces);
+        if let Ok(solution) = setup.solve(&s.case.avl, &s.mesh, &t.point, &s.deldes) {
+            t.solution = solution;
+        }
+    }
+}
+
 /// `EXEC` on run case `ir` and the outputs, which show run case `shown`.
 fn execute_case(
     s: &mut OperSolver,
@@ -266,27 +357,7 @@ fn execute_case(
     let irun = ir;
     follow(s, tables, refs);
     if let Some(o) = options {
-        // OPTGET's Z, CC, CW, CS: the image plane and core sizes the
-        // next setup is built with (a change builds a new one).
-        let h = &mut s.case.avl.header;
-        h.izsym = o.izsym;
-        h.zsym = o.zsym;
-        h.core = Some(VortexCore {
-            chord_factor: o.cores[0],
-            width_factor: o.cores[1],
-            source_factor: o.cores[2],
-        });
-        // S: ENCALC again with the moved axis; the setup is kept.
-        if o.span_axis.to_bits() != s.span_axis.to_bits() {
-            let path = &s.case.avl_path;
-            let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
-            let latin1 = std::fs::read(path).is_ok_and(|b| volar_io::text::decode(&b).latin1);
-            let mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
-                .expect("the mesh built before builds again");
-            s.session.keep_setup_for(&mesh);
-            s.mesh = mesh;
-            s.span_axis = o.span_axis;
-        }
+        apply_options(s, o);
     }
     s.last = None;
     let axes = options.map_or_else(AxisOptions::default, OperOptions::axis_options);
@@ -337,7 +408,8 @@ pub fn alpha_dot_listing(s: &OperSolver) -> Option<String> {
     let prep: &Prepared = match &s.last_setup {
         Some(a) if a.serves(p) => a,
         _ => {
-            fresh = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref);
+            fresh = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref)
+                .map(|f| f.with_force_options(s.session.force_options()));
             match &fresh {
                 Ok(f) => f,
                 Err(e) => return Some(fail(e)),

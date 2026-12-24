@@ -17,6 +17,10 @@
         "sees_freestream": true,
         "in_total_loads": true,
         "full_airfoil_range": true,
+        "section_edges": [
+          0,
+          12
+        ],
         "area": 4.079215610874227,
         "mean_chord": 0.7999999999999999
       },
@@ -32,6 +36,10 @@
         "sees_freestream": true,
         "in_total_loads": true,
         "full_airfoil_range": true,
+        "section_edges": [
+          0,
+          12
+        ],
         "area": 4.079215610874227,
         "mean_chord": 0.7999999999999999
       },
@@ -47,6 +55,10 @@
         "sees_freestream": true,
         "in_total_loads": true,
         "full_airfoil_range": true,
+        "section_edges": [
+          0,
+          6
+        ],
         "area": 0.7,
         "mean_chord": 0.5599999999999999
       },
@@ -62,6 +74,10 @@
         "sees_freestream": true,
         "in_total_loads": true,
         "full_airfoil_range": true,
+        "section_edges": [
+          0,
+          6
+        ],
         "area": 0.7,
         "mean_chord": 0.5599999999999999
       },
@@ -77,6 +93,10 @@
         "sees_freestream": true,
         "in_total_loads": true,
         "full_airfoil_range": true,
+        "section_edges": [
+          0,
+          5
+        ],
         "area": 0.5599999999999999,
         "mean_chord": 0.5599999999999999
       }

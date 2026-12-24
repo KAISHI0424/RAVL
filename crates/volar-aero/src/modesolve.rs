@@ -3,7 +3,7 @@
 //! (10 `EXEC` iterations from the session's state), builds `SYSMAT`'s or
 //! `APPMAT`'s system at the state `EXEC` left and computes its eigenmodes.
 
-use crate::exec::{AxisOptions, TrimError, case_constraints, references, solve, store_converged};
+use crate::exec::{Prepared, TrimError, case_constraints, references, store_converged};
 use crate::modeanim::MODE_ITERATIONS;
 use crate::modeinputs::sys_inputs;
 use crate::operx::{OperSolver, exec_with_text, follow};
@@ -48,7 +48,8 @@ impl OperSolver {
                     point.xyz_ref,
                     point.xyz_ref,
                 )
-                .map_err(|e| format!("VOLAR: no rate terms: {e}"))?;
+                .map_err(|e| format!("VOLAR: no rate terms: {e}"))?
+                .with_force_options(self.session.force_options());
                 &fresh
             }
         };
@@ -66,6 +67,28 @@ impl OperSolver {
         volar_dyn::lagterms::with_rate_terms(system, inp, &terms)
             .map_err(|e| format!("VOLAR: no rate terms: {e}"))
     }
+
+    /// With the options' `RT` on (T1065; T1294 for `S`), the note on `out`
+    /// and [`OperSolver::with_rate_terms`]' system; else `system` as it is.
+    fn listed_system(
+        &self,
+        system: StateSpace,
+        inp: &SysInputs,
+        point: &crate::exec::OperatingPoint,
+        out: &mut String,
+    ) -> Result<StateSpace, String> {
+        if !self.rate_terms {
+            return Ok(system);
+        }
+        out.push_str(if !self.lag_pairs.is_empty() {
+            RATE_TERMS_PAIRS_NOTE
+        } else if self.lag_along {
+            RATE_TERMS_ALONG_NOTE
+        } else {
+            RATE_TERMS_NOTE
+        });
+        self.with_rate_terms(&system, inp, point)
+    }
 }
 
 impl ModeSolver for OperSolver {
@@ -82,18 +105,7 @@ impl ModeSolver for OperSolver {
         out: &mut String,
     ) -> Result<Vec<Mode>, String> {
         let (system, inp, point) = trimmed_system(self, tables, ir, approximate, out)?;
-        let system = if self.rate_terms {
-            out.push_str(if !self.lag_pairs.is_empty() {
-                RATE_TERMS_PAIRS_NOTE
-            } else if self.lag_along {
-                RATE_TERMS_ALONG_NOTE
-            } else {
-                RATE_TERMS_NOTE
-            });
-            self.with_rate_terms(&system, &inp, &point)?
-        } else {
-            system
-        };
+        let system = self.listed_system(system, &inp, &point, out)?;
         // T1018: in EISPACK RG's order, as AVL's N lists them.
         eigenmodes_rg_order(&system.a, inp.parval[ip::VEE], inp.bref, inp.unitl).map_err(|e| e.0)
     }
@@ -118,14 +130,17 @@ impl ModeSolver for OperSolver {
                 p[ip::ROTX + 2] * 2.0 / h.bref,
             ],
         );
-        let (system, _, _) = trimmed_system(self, tables, ir, approximate, out)?;
+        let (system, inp, point) = trimmed_system(self, tables, ir, approximate, out)?;
+        // T1294: VOLAR's own, as N lists its modes.
+        let system = self.listed_system(system, &inp, &point, out)?;
         let controls = self.case.avl.control_name_bytes();
         Ok(sys_text(&system.a, &system.b, &controls))
     }
 }
 
 /// MODE's trim and system on run case `ir` (from 1): `EXEC` with MODE's
-/// 10 iterations from the session's state (its text to `out`, the
+/// 10 iterations from the session's state, with the axes and the solver
+/// options OPER's `O` menu was left with (its text to `out`, the
 /// converged values stored in the run case), then `SYSMAT` or `APPMAT`
 /// at the state `EXEC` left (also when it did not converge), keeping
 /// `RSYS`.
@@ -141,7 +156,7 @@ fn trimmed_system(
     let run = case_constraints(&s.case.run, &s.case.avl.header, s.mesh.n_controls, ir - 1)
         .map_err(|e| e.to_string())?;
     let mut text = Vec::new();
-    let r = exec_with_text(s, &run, MODE_ITERATIONS, AxisOptions::default(), &mut text);
+    let r = exec_with_text(s, &run, MODE_ITERATIONS, s.axes, &mut text);
     out.push_str(&String::from_utf8_lossy(&text));
     // MODE builds the system whether EXEC converged or not.
     let (point, solution) = match r {
@@ -156,8 +171,10 @@ fn trimmed_system(
         }
         Err(e @ (TrimError::TooLarge { .. } | TrimError::NotConverged { .. })) => {
             let p = e.point().expect("a failed trim carries its state");
-            let solution =
-                solve(&s.case.avl, &s.mesh, p, &s.deldes).map_err(|e| format!("{e:?}"))?;
+            let solution = Prepared::new(&s.case.avl, &s.mesh, p.mach, p.xyz_ref, p.xyz_ref)
+                .map(|f| f.with_force_options(s.session.force_options()))
+                .and_then(|f| f.solve(&s.case.avl, &s.mesh, p, &s.deldes))
+                .map_err(|e| format!("{e:?}"))?;
             (p.clone(), solution)
         }
         Err(e) => return Err(format!("{e}")),

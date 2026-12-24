@@ -1,0 +1,47 @@
+oper
+a a 4
+p p 0.1
+o
+v
+
+x
+st off-st.lst
+ft off-ft.lst
+fn off-fn.lst
+fs off-fs.lst
+vm off-vm.lst
+mrf
+ft off-ft.mrf
+fs off-fs.mrf
+st off-st.mrf
+mrf
+o
+t
+
+x
+st offt-st.lst
+ft offt-ft.lst
+fn offt-fn.lst
+fs offt-fs.lst
+vm offt-vm.lst
+mrf
+ft offt-ft.mrf
+fs offt-fs.mrf
+st offt-st.mrf
+mrf
+o
+v
+
+x
+st t-st.lst
+ft t-ft.lst
+fn t-fn.lst
+fs t-fs.lst
+vm t-vm.lst
+mrf
+ft t-ft.mrf
+fs t-fs.mrf
+st t-st.mrf
+mrf
+
+quit

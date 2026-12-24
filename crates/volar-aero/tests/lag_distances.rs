@@ -169,3 +169,39 @@ fn along_the_flow_at_ten_degrees() {
             .all(|p| !low.surfaces[p.downstream].name.starts_with("Tail"))
     );
 }
+
+/// T1337: `Mesh::lagging_surfaces` lists exactly the pairs of
+/// `lag_distances`, in order, on the generated models and every sample
+/// that builds.
+#[test]
+fn lagging_surfaces_are_the_pairs() {
+    let indices = |mesh: &Mesh| -> Vec<(usize, usize)> {
+        let pairs = lag_distances(mesh);
+        pairs.iter().map(|p| (p.upstream, p.downstream)).collect()
+    };
+    for (tail_x, n) in [(4.0, 4), (-3.0, 4), (0.25, 8)] {
+        let mesh = wing_tail(tail_x, 2);
+        assert_eq!(mesh.lagging_surfaces(), indices(&mesh), "{tail_x}");
+        assert_eq!(mesh.lagging_surfaces().len(), n, "{tail_x}");
+    }
+    let (mut built, mut some) = (0, 0);
+    for f in std::fs::read_dir(runs_dir()).unwrap() {
+        let path = f.unwrap().path();
+        if path.extension().is_none_or(|e| e != "avl") {
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let latin1 = volar_io::text::decode(&bytes).latin1;
+        let Ok(file) = volar_geom::input::load_avl_bytes(&bytes, &runs_dir()) else {
+            continue;
+        };
+        let Ok(mesh) = Mesh::from_avl(&file, &runs_dir(), latin1) else {
+            continue;
+        };
+        built += 1;
+        let pairs = mesh.lagging_surfaces();
+        assert_eq!(pairs, indices(&mesh), "{}", path.display());
+        some += usize::from(!pairs.is_empty());
+    }
+    assert!(built >= 20 && some >= 5 && some < built, "{built} {some}");
+}

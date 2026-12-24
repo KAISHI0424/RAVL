@@ -148,7 +148,8 @@ the system's own message, which differs between systems.
 6. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
 7. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
 
-After these the run loads the model and refuses, with their lines, an
+After these the run and the check (T2780, which solves nothing; the dry run
+stops here) load the model and refuse, with their lines, an
 output column it does not know, a mode column without a mass file, a
 sensitivity path, parameter path or derived path the model does not
 have, and a name that is no run-case, control or design variable. The
@@ -192,6 +193,11 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
 - `approximate` and `rate_terms` (T1603) are `true` or `false`; `lag` is
   `"x"` or `"along"` and needs `rate_terms = true`, as `volar modes --lag`
   needs `--rate-terms`.
+- `lag_pairs` (T2764) is an array of `"UPSTREAM:DOWNSTREAM"` surface names,
+  each pair once, as `volar modes --lag-pairs` takes them; it needs
+  `rate_terms = true` and can't go with `lag`. A name no surface of the model
+  has (its own or its `YDUPLICATE` image's, `Wing (YDUP)`) is refused before
+  any point runs.
 - `kappa` (T2680), a positive number, is the `past_mcr` column's
   technology factor (0.87 without it).
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
@@ -471,6 +477,32 @@ rate_terms = true
 lag = "along"
 ```
 
+A model whose surfaces all share one `COMPONENT` (b737) has no wake lag for
+the rate terms; `lag_pairs` names the surfaces that lag instead (T2764, as
+`--lag-pairs`; `volar check b737.avl` says which to name):
+
+```toml
+[output]
+columns = ["short_period.zeta", "dutch_roll.zeta"]
+rate_terms = true
+lag_pairs = ["Wing:Stab", "Wing:Fin"]
+```
+
+Without `lag_pairs` on such a model, `volar sweep`, its `--dry-run` and
+`volar check FILE.toml` say so once on stderr (T2765; not with `--quiet`),
+and the VS Code editor marks the `rate_terms` line:
+
+```text
+volar sweep: note: all 11 surfaces of the model share COMPONENT 1, so rate_terms finds no wake lag between them; add lag_pairs = ["Wing:Stab", "Wing:Fin"]
+```
+
+With a `lag` key, which can't stand beside `lag_pairs`, it says to give them in
+its place. The editor's quick fix on the line writes them (T2770).
+
+The `--json` of the dry run, of `volar check FILE.toml` and of a rerun hold it
+as `no_wake_lag` (T2766), and so do the dicts of the Python `volar.sweep_points`
+and `volar.check_sweep`.
+
 Every point then goes through EXEC as `volar modes` takes a run file
 holding that case alone (also when the base case needs no trim): OPER's
 `X` (the trim above, which gives the other columns), MODE's own EXEC
@@ -542,7 +574,7 @@ it. The paths, with names as written in the file:
 
 | Path | Keys |
 |---|---|
-| `KEY` | `Mach`, `Sref`, `Cref`, `Bref`, `Xref`, `Yref`, `Zref`, `Zsym`, `CDp` (only with a CDp line) |
+| `KEY` | `Mach`, `Sref`, `Cref`, `Bref`, `Xref`, `Yref`, `Zref`, `Zsym` (only with a nonzero `iZsym`), `CDp` (only with a CDp line) |
 | `SURFACE.KEY` | `angle`, `cspace`, `ydup` (only with `YDUPLICATE`), `scale_x`, `scale_y`, `scale_z`, `translate_x`, `translate_y`, `translate_z` |
 | `SURFACE.sectionK.KEY` | `xle`, `yle`, `zle`, `chord`, `ainc`, `claf` (only with a CLAF line); K from 1 in file order |
 | `SURFACE.sectionK.CONTROL.KEY` | `gain`, `xhinge`, `hinge_x`, `hinge_y`, `hinge_z`, `sgndup` (that section's own `CONTROL` line) |
@@ -758,8 +790,9 @@ helps write sweep files in its text editor:
   model paths, columns, samplings, categories and classes, and the model,
   mass, run and CSV files beside the sweep file.
 - **Quick fixes** change a misspelt key, table, path, column or file name
-  to the nearest one, add a missing mass file or levels, and remove Mach
-  values the solve refuses.
+  to the nearest one, add a missing mass file, levels or the
+  `lag_pairs` of a model without a wake lag, and remove Mach values the solve
+  refuses.
 - **Hints** count the sweep's points and each parameter's values, and show
   each derived value at the first point; the `model` and `case` lines show
   the model's and run case's titles, and the `mass` and `run` lines count

@@ -275,8 +275,8 @@ fn at(path: &Path, e: DataError) -> DataError {
 /// Words split further where a `+` or `-` follows a digit or a point, as
 /// where two of AVL's fixed-width numbers touch (`-0.558E-01-0.335E-14`
 /// is `-0.558E-01` and `-0.335E-14`); an exponent's sign (after `E`) and
-/// words of text (`d(alpha)`, `x-y`) stay whole. Replay comparisons use
-/// it when the two sides split into different numbers of words.
+/// words of text (`d(alpha)`, `x-y`) stay whole. Replay comparisons split
+/// both sides with it.
 #[must_use]
 pub fn split_touching<'a>(words: &[&'a str]) -> Vec<&'a str> {
     let mut out = Vec::new();

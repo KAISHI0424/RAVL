@@ -1,0 +1,70 @@
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: SWEPT HERSEY BAR Wing with Design Variables                 
+     # Surfaces =   1
+     # Strips   =  16
+     # Vortices = 128
+
+  Sref =  3.8940       Cref = 0.70800       Bref =  5.5000    
+  Xref = 0.17700       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case:  -unnamed-                              
+
+  Alpha =   4.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.00523     Cltot =  -0.02885     Cl'tot =  -0.02890
+  CYtot =   0.00190     Cmtot =  -0.07933
+  CZtot =  -0.10967     Cntot =  -0.00159     Cn'tot =   0.00043
+
+  CLtot =   0.10977
+  CDtot =   0.00243
+  CDvis =   0.00000     CDind = 0.0024290
+  CLff  =   0.10994     CDff  = 0.0024594    | Trefftz
+  CYff  =   0.00000         e =    0.2014    | Plane  
+
+
+   Des1            =   0.00000
+   Des2            =   0.00000
+   Des3            =   0.00000
+   Des4            =   0.00000
+   Des5            =   0.00000
+ ---------------------------------------------------------------
+
+ Derivatives...
+                             alpha                beta
+                  ----------------    ----------------
+ z force     |    CLa =   1.564892    CLb =   0.039880
+ y force     |    CYa =   0.054436    CYb =  -0.000000
+ x force     |    CDa =   0.069302    CDb =   0.002789
+ roll  x mom.|    Cla =  -0.410619    Clb =  -0.010518
+ pitch y mom.|    Cma =  -1.128931    Cmb =  -0.028918
+ yaw   z mom.|    Cna =  -0.045501    Cnb =   0.000000
+
+                      roll rate  p       pitch rate  q         yaw rate  r
+                  ----------------    ----------------    ----------------
+ z force     |    CLp =   0.795991    CLq =   3.900912    CLr =  -0.120956
+ y force     |    CYp =   0.028418    CYq =   0.093866    CYr =  -0.001987
+ x force     |    CDp =  -0.022678    CDq =   0.014016    CDr =  -0.002980
+ roll  x mom.|    Clp =  -0.245224    Clq =  -1.129300    Clr =   0.038265
+ pitch y mom.|    Cmp =  -0.679018    Cmq =  -3.462295    Cmr =   0.106188
+ yaw   z mom.|    Cnp =  -0.027764    Cnq =  -0.091097    Cnr =   0.001941
+
+                  Des1         g01     Des2         g02     Des3         g03     Des4         g04     Des5         g05 
+                  ----------------    ----------------    ----------------    ----------------    ----------------
+ z force     |   CLg01 =   0.005611   CLg02 =   0.012792   CLg03 =   0.006737   CLg04 =   0.001975   CLg05 =   0.000240
+ y force     |   CYg01 =   0.000047   CYg02 =   0.000129   CYg03 =   0.000063   CYg04 =   0.000014   CYg05 =   0.000002
+ x force     |   CDg01 =   0.000264   CDg02 =   0.000539   CDg03 =   0.000297   CDg04 =   0.000100   CDg05 =   0.000012
+ roll  x mom.|   Clg01 =  -0.000840   Clg02 =  -0.003088   Clg03 =  -0.002360   Clg04 =  -0.000810   Clg05 =  -0.000104
+ pitch y mom.|   Cmg01 =  -0.002182   Cmg02 =  -0.008543   Cmg03 =  -0.006567   Cmg04 =  -0.002227   Cmg05 =  -0.000282
+ yaw   z mom.|   Cng01 =  -0.000039   Cng02 =  -0.000113   Cng03 =  -0.000060   Cng04 =  -0.000012   Cng05 =  -0.000001
+ Trefftz drag| CDffg01 =   0.000260 CDffg02 =   0.000543 CDffg03 =   0.000307 CDffg04 =   0.000104 CDffg05 =   0.000013
+ span eff.   |    eg01 =  -0.000705    eg02 =   0.002546    eg03 =  -0.000364    eg04 =  -0.001277    eg05 =  -0.000201
+
+
+
+ Neutral point  Xnp =   0.687759

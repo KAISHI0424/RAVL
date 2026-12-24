@@ -2376,6 +2376,100 @@ fn check_designs_output() {
     }
 }
 
+/// T2761: `volar check --json` of a model whose surfaces share one
+/// COMPONENT validates with its `no_wake_lag`; each wrong value fails.
+#[test]
+fn check_no_wake_lag_output() {
+    let s = schema("check.schema.json");
+    let v = volar(&runs_dir(), &["check", "--json", "ellip2.avl"]);
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(
+        v["no_wake_lag"],
+        json!({"component": 1, "surfaces": 3, "lag_pairs": [["WING 1a", "Rear WING"]]})
+    );
+    for (key, wrong) in [
+        ("component", json!("1")),
+        ("surfaces", json!(1)),
+        ("lag_pairs", json!([])),
+        ("lag_pairs", json!([["Wing"]])),
+        ("lag_pairs", json!([["Wing", 2]])),
+        ("other", json!(true)),
+    ] {
+        let mut m = v.clone();
+        m["no_wake_lag"][key] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "{key} {wrong}");
+        if key != "other" {
+            m["no_wake_lag"].as_object_mut().unwrap().remove(key);
+            assert!(check_against(&m, &s).is_some(), "without {key}");
+        }
+    }
+}
+
+/// T2766: the sweep outputs' `no_wake_lag` (a check's, a dry run's and a
+/// rerun's) validates; each wrong value fails.
+#[test]
+fn sweep_no_wake_lag_output() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-json-sweep-lag-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let model = runs_dir().join("b737.avl").display().to_string();
+    std::fs::write(
+        dir.join("s.toml"),
+        format!(
+            "[sweep]\nmodel = '{model}'\n[[parameter]]\npath = \"alpha\"\nvalues = [1]\n\
+             [output]\ncolumns = [\"short_period.zeta\"]\nrate_terms = true\n"
+        ),
+    )
+    .unwrap();
+    let csv = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["sweep", "s.toml", "-q"])
+        .output()
+        .unwrap();
+    std::fs::write(dir.join("old.csv"), csv.stdout).unwrap();
+    for (name, args) in [
+        ("check-sweep", &["check", "s.toml", "--json"][..]),
+        ("sweep-dry-run", &["sweep", "s.toml", "--dry-run", "--json"]),
+        (
+            "sweep-rerun",
+            &[
+                "sweep",
+                "s.toml",
+                "--rerun-failed",
+                "old.csv",
+                "--json",
+                "-o",
+                "new.csv",
+            ],
+        ),
+    ] {
+        let s = schema(&format!("{name}.schema.json"));
+        let v = volar(&dir, args);
+        assert_eq!(check_against(&v, &s), None, "{name}");
+        assert!(v["no_wake_lag"].is_object(), "{name}");
+        for (key, wrong) in [
+            ("component", json!("1")),
+            ("surfaces", json!(1)),
+            ("lag_pairs", json!([["Wing"]])),
+            ("message", json!("")),
+            ("other", json!(true)),
+        ] {
+            let mut m = v.clone();
+            m["no_wake_lag"][key] = wrong.clone();
+            assert!(check_against(&m, &s).is_some(), "{name} {key} {wrong}");
+            if key != "other" {
+                m["no_wake_lag"].as_object_mut().unwrap().remove(key);
+                assert!(check_against(&m, &s).is_some(), "{name} without {key}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// T2582: `volar check --airfoils --json` validates, flat sections and
 /// cambered ones; wrong types, places and extra keys fail the schema.
 #[test]

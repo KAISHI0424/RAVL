@@ -166,3 +166,41 @@ fn refused_cases() {
         "volar shear: --control flap=1: testdes.avl has no control named \"flap\" (it has none)\n"
     );
 }
+
+/// T1312: a surface without vortex elements (`Nchordwise` 0) before the
+/// wing. `volar shear` gives it zero curves between its strips' edges, and
+/// the wing's curves are the ones without it. A control on it used to stop
+/// every solve.
+#[test]
+fn surface_without_vortices() {
+    let head = "T\n0.0\n0 0 0.0\n4.0 1.0 4.0\n0.0 0.0 0.0\n";
+    let tail = "SURFACE\nTail\n0 1.0 4 1.0\nSECTION\n3.0 0.0 0 1 0\nCONTROL\nelevator 1 0.6 0 1 0 1\nSECTION\n3.0 1.0 0 1 0\nCONTROL\nelevator 1 0.6 0 1 0 1\n";
+    let wing = "SURFACE\nWing\n4 1.0 6 1.0\nSECTION\n0.0 0.0 0 1 0\nSECTION\n0.1 2.0 0 0.6 0\n";
+    let dir = std::env::temp_dir().join(format!("volar-shear-empty-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("both.avl"), format!("{head}{tail}{wing}")).unwrap();
+    std::fs::write(dir.join("wing.avl"), format!("{head}{wing}")).unwrap();
+    let shear = |file: &str| {
+        let out = volar(&dir, &["shear", file, "--alpha", "3"]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        text(&out.stdout)
+    };
+    let (both, wing) = (shear("both.avl"), shear("wing.avl"));
+    let (a, b) = (
+        both.find(" Surface:   2").unwrap(),
+        wing.find(" Surface:   1").unwrap(),
+    );
+    let curves = |t: &str| t.lines().skip(1).map(String::from).collect::<Vec<_>>();
+    assert_eq!(curves(&both[a..]), curves(&wing[b..]));
+    let empty = &both[both.find(" Surface:   1").unwrap()..a];
+    let limit = |name: &str| -> f64 {
+        let line = empty.lines().find(|l| l.contains(name)).unwrap();
+        line.split_whitespace().last().unwrap().parse().unwrap()
+    };
+    assert_eq!((limit("2Ymin"), limit("2Ymax")), (0.0, 0.5));
+    let rows: Vec<[f64; 3]> = empty.lines().filter_map(data).collect();
+    assert_eq!(rows.len(), 6);
+    assert!(rows.iter().all(|r| r[1] == 0.0 && r[2] == 0.0), "{empty}");
+    let _ = std::fs::remove_dir_all(dir);
+}

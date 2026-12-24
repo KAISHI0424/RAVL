@@ -2,16 +2,18 @@
 //! table (`CONLST`) and the command list printed before each command
 //! (label 800), and the prompt.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use volar_geom::input::{NoConstraint, constraint_table, control_rows};
 use volar_io::avl::AvlFile;
 use volar_io::fortran_fmt::fortran_g;
 
 use crate::exec::TrimError;
 use crate::listings::Listing;
+use crate::obmenu::survey_menu;
+use crate::oml::{OML_FILE, oml_surfaces, oml_text};
 use crate::operx::{
-    OperSolver, alpha_dot_listing, execute, execute_all, last_listing_as, symmetry_lines,
-    with_symmetry,
+    OperSolver, alpha_dot_listing, execute, execute_all, follow, last_listing_as, leave_options,
+    set_references, symmetry_lines, with_symmetry,
 };
 use crate::options::{OperOptions, options_menu};
 use crate::refmenu::{References, reference_menu};
@@ -171,15 +173,16 @@ pub enum OperStop {
 /// context ([`RunFiles`], [`OperOptions`], [`References`],
 /// [`OperSolver`]). Any other unknown command prints "* Option not
 /// recognized" as AVL does.
-pub const NOT_PORTED: [&str; 4] = ["G   ", "T   ", "OB  ", "CPOM"];
+pub const NOT_PORTED: [&str; 2] = ["G   ", "T   "];
 
 /// OPER's commands this replay handles only with their context:
 /// [`RunFiles`] (`S`, `F`), [`OperOptions`] (`O`), [`References`] (`RE`)
 /// and an [`OperSolver`] (`X`, `XX` and the listings of [`LISTINGS`]);
 /// `W` needs both [`RunFiles`] and an [`OperSolver`]; `DE` an
-/// [`OperSolver`] (which keeps `DELDES`).
-pub const NEEDS_CONTEXT: [&str; 8] = [
-    "S   ", "F   ", "O   ", "RE  ", "X   ", "XX  ", "W   ", "DE  ",
+/// [`OperSolver`] (which keeps `DELDES`), and `OB` too (its files need
+/// [`RunFiles`]); `CPOM` needs both.
+pub const NEEDS_CONTEXT: [&str; 10] = [
+    "S   ", "F   ", "O   ", "RE  ", "X   ", "XX  ", "W   ", "DE  ", "OB  ", "CPOM",
 ];
 
 /// OPER's listing commands of the last solution and what they print.
@@ -409,6 +412,10 @@ fn run<'i>(
                 r.solution_stale = false;
                 let mut text = String::new();
                 let res = reference_menu(r, cx.tables, *cx.irun, lines, &mut text);
+                if let Some(s) = cx.solver.as_deref_mut() {
+                    set_references(s, r);
+                    s.survey.xyz_ref = case_reference(&cx.tables.parval[*cx.irun - 1]);
+                }
                 // X, Y, Z set LSRD false: the solver's bodies' setup is
                 // built again about the new point at the next X (without a
                 // solver the flag stays for the caller).
@@ -433,9 +440,10 @@ fn run<'i>(
                 let mut text = String::new();
                 let r = options_menu(o, lines, &mut text);
                 out.extend(text_bytes(&text, cx.latin1));
-                // VOLAR's own (T1065): MODE reads the rate-terms switch
-                // from the solver.
+                // MODE reads the menu from the solver (T2783), with VOLAR's
+                // own rate-terms switch (T1065).
                 if let Some(s) = cx.solver.as_deref_mut() {
+                    leave_options(s, o);
                     s.rate_terms = o.rate_terms;
                     s.lag_along = o.lag_along;
                     s.lag_pairs.clone_from(&o.lag_pairs);
@@ -446,6 +454,7 @@ fn run<'i>(
                     && let Some(s) = cx.solver.as_deref_mut()
                 {
                     s.last = None;
+                    s.survey.reset();
                 }
                 r.map_err(|_| OperStop::InputEnded)?;
             }
@@ -576,6 +585,17 @@ fn run<'i>(
                 let s = cx.solver.as_deref_mut().expect("checked");
                 design_menu(s, &names, &mut rinp, lines, out)?;
             }
+            "OB  " if cx.solver.is_some() => {
+                let s = cx.solver.as_deref_mut().expect("checked");
+                follow(s, cx.tables, cx.references.as_deref());
+                let dir = cx.files.as_deref().map(|f| f.dir.as_path());
+                survey_menu(s, dir, lines, out)?;
+            }
+            "CPOM" if cx.solver.is_some() && cx.files.is_some() => {
+                let s = cx.solver.as_deref().expect("checked");
+                let dir = &cx.files.as_deref().expect("checked").dir;
+                surface_pressures(s, dir, cx.latin1, out)?;
+            }
             "M   " => {
                 let mut st = ParmodState {
                     tables: cx.tables,
@@ -614,6 +634,27 @@ fn run<'i>(
             }
         }
     }
+}
+
+/// `CPOM`: the pressures on the outer surface with the last loads, written
+/// to `cpoml.dat` in `dir` (over an older one); or AVL's refusal.
+// Ported from AVL 3.52 aoml.f: CPOML
+fn surface_pressures(
+    s: &OperSolver,
+    dir: &Path,
+    latin1: bool,
+    out: &mut Vec<u8>,
+) -> Result<(), OperStop> {
+    let surfaces = match oml_surfaces(&s.mesh, &s.dcp) {
+        Ok(v) => v,
+        Err(e) => {
+            out.extend_from_slice(e.to_string().as_bytes());
+            return Ok(());
+        }
+    };
+    let path = dir.join(OML_FILE);
+    std::fs::write(&path, text_bytes(&oml_text(&surfaces), latin1))
+        .map_err(|e| OperStop::WriteFailed(format!("{}: {e}", path.display())))
 }
 
 /// `TRMSET`'s `CNUM = COMARG(1:2)`: 1 for `C1`, 2 for `C2` (the
@@ -680,7 +721,13 @@ pub fn case_command<'i>(
     (out, r)
 }
 
-fn stripped(s: &str) -> &str {
+/// A run case's reference point, `PARVAL(IPXCG..IPZCG)`.
+fn case_reference(parval: &[f64]) -> [f64; 3] {
+    use volar_io::run::tables::Parameter::{XCg, YCg, ZCg};
+    [XCg, YCg, ZCg].map(|p| parval[p as usize])
+}
+
+pub(crate) fn stripped(s: &str) -> &str {
     s.trim_matches(' ')
 }
 
@@ -773,7 +820,7 @@ fn mrftot_note(which: Listing, use_mrf: bool) -> String {
 /// overwrites, any other answer prints "* Data not written"); a new file
 /// is created; a name that cannot be opened prints "* Filename error *".
 // Ported from AVL 3.52 aoper.f: GETFILE
-fn write_listing<'l>(
+pub(crate) fn write_listing<'l>(
     path: &std::path::Path,
     bytes: &[u8],
     note: &str,
@@ -885,16 +932,49 @@ fn fetch(
     out: &mut Vec<u8>,
     top: bool,
 ) -> Result<bool, OperStop> {
-    let file = cx.file;
+    let read = run_file(cx.file, cx.tables, cx.latin1, (name, path), out, top)?;
+    if read && !top {
+        *cx.irun = (*cx.irun).min(cx.tables.nrun);
+    }
+    Ok(read)
+}
+
+/// The text AVL's start-up prints as it reads the run case file `path`,
+/// shown as `name` (T1056): RUNGET's messages, then the titles, and
+/// whether the file was read (otherwise AVL goes on with its default case).
+///
+/// # Errors
+/// [`OperStop::RunCrash`] where AVL's RUNGET crashes.
+pub fn start_up_run_file(
+    file: &AvlFile,
+    latin1: bool,
+    name: &str,
+    path: &std::path::Path,
+) -> Result<(Vec<u8>, bool), OperStop> {
+    let mut tables = RunTables::zeroed(file.control_name_bytes().len());
+    let mut out = Vec::new();
+    let read = run_file(file, &mut tables, latin1, (name, path), &mut out, true)?;
+    Ok((out, read))
+}
+
+/// RUNGET and the list of titles, for [`fetch`] and [`start_up_run_file`].
+fn run_file(
+    file: &AvlFile,
+    tables: &mut RunTables,
+    latin1: bool,
+    (name, path): (&str, &std::path::Path),
+    out: &mut Vec<u8>,
+    top: bool,
+) -> Result<bool, OperStop> {
     let controls = file.control_name_bytes();
     let shown = stripped(name).to_string();
     let Ok(bytes) = std::fs::read(path) else {
         out.extend_from_slice(b"\n Run case file  ");
-        out.extend(text_bytes(&shown, cx.latin1));
+        out.extend(text_bytes(&shown, latin1));
         out.extend_from_slice(b"  open error\n");
         return Ok(false);
     };
-    let report = read_run_bytes(&bytes, &RunNames::new(&controls), cx.tables);
+    let report = read_run_bytes(&bytes, &RunNames::new(&controls), tables);
     for m in &report.messages {
         out.extend(text_bytes(m, report.latin1));
         out.push(b'\n');
@@ -917,17 +997,14 @@ fn fetch(
             } else {
                 b" Run cases read in ...\n".as_slice()
             });
-            for ir in 1..=cx.tables.nrun {
-                let title = cx.tables.titles[ir - 1].as_deref().unwrap_or("");
+            for ir in 1..=tables.nrun {
+                let title = tables.titles[ir - 1].as_deref().unwrap_or("");
                 let title: String = title.chars().take(40).collect();
                 out.extend_from_slice(format!(" {ir:>4}: ").as_bytes());
                 out.extend(text_bytes(&format!("{title:<40}"), report.latin1));
                 out.push(b'\n');
             }
             out.push(b'\n');
-            if !top {
-                *cx.irun = (*cx.irun).min(cx.tables.nrun);
-            }
             Ok(true)
         }
     }

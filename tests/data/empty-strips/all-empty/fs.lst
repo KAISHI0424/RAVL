@@ -1,0 +1,27 @@
+ ---------------------------------------------------------------
+ Surface and Strip Forces by surface
+
+  Sref =  4.0000       Cref =  1.0000       Bref =  4.0000    
+  Xref =  0.0000       Yref =  0.0000       Zref =  0.0000    
+
+  Surface # 1     Tail                                    
+     # Chordwise =  0   # Spanwise =  4     First strip =  1
+     Surface area Ssurf =    1.000000     Ave. chord Cave =    1.000000
+
+ Forces referred to Sref, Cref, Bref about Xref, Yref, Zref
+ Standard axis orientation,  X fwd, Z down         
+     CLsurf  =   0.00000     Clsurf  =  -0.00000
+     CYsurf  =   0.00000     Cmsurf  =   0.00000
+     CDsurf  =   0.00000     Cnsurf  =  -0.00000
+     CDisurf =   0.00000     CDvsurf =   0.00000
+
+ Forces referred to Ssurf, Cave 
+     CLsurf  =       NaN     CDsurf  =   0.00000
+
+ Strip Forces referred to Strip Area, Chord
+    j     Xle      Yle      Zle      Chord    Area     c_cl     ai     cl_norm    cl       cd       cdv    cm_c/4     cm_LE   C.P.x/c
+     1   3.0000   0.0381   0.0000   1.0000   0.1464   0.0000      NaN      NaN      NaN   0.0000   0.0000      NaN   0.0000  999.000
+     2   3.0000   0.3087   0.0000   1.0000   0.3536   0.0000      NaN      NaN      NaN   0.0000   0.0000      NaN   0.0000  999.000
+     3   3.0000   0.6913   0.0000   1.0000   0.3536   0.0000      NaN      NaN      NaN   0.0000   0.0000      NaN   0.0000  999.000
+     4   3.0000   0.9619   0.0000   1.0000   0.1464   0.0000      NaN      NaN      NaN   0.0000   0.0000      NaN   0.0000  999.000
+ ---------------------------------------------------------------

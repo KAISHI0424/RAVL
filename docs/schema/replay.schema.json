@@ -87,8 +87,8 @@
         },
         "command": {
           "type": "integer",
-          "minimum": 1,
-          "description": "The top-level command's number."
+          "minimum": 0,
+          "description": "The top-level command's number, or 0 for AVL's start-up text (--start-up)."
         },
         "avl": {
           "type": "string",

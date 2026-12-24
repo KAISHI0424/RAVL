@@ -202,6 +202,8 @@ export interface SweepForm {
     readonly approximate: boolean | null;
     readonly rate_terms: boolean | null;
     readonly lag: string | null;
+    /** T2764: UPSTREAM:DOWNSTREAM names (absent from an older server). */
+    readonly lag_pairs?: readonly string[];
   } | null;
   /** T2680: the past_mcr column's technology factor (absent from an older server). */
   readonly kappa?: number | null;
@@ -296,6 +298,9 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
       }
       if (modes.lag !== null) {
         out.push(`lag = ${str(modes.lag)}`);
+      }
+      if (modes.lag_pairs !== undefined && modes.lag_pairs.length > 0) {
+        out.push(`lag_pairs = [${modes.lag_pairs.map(str).join(", ")}]`);
       }
     }
     if (kappa !== null) {

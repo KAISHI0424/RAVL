@@ -1,0 +1,807 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ Reading file: vanilla.avl  ...
+
+ Configuration: Plane Vanilla                                               
+
+   Building surface: Wing                                    
+     Reading airfoil from file: sd7037.dat
+     Reading airfoil from file: sd7037.dat
+  
+   Building duplicate image-surface: Wing (YDUP)                             
+
+   Building surface: H-stab                                  
+  
+   Building duplicate image-surface: H-stab (YDUP)                           
+
+   Building surface: V-stab                                  
+
+ Mach =    0.0000
+
+    0 Bodies
+    5 Solid surfaces
+   41 Strips
+  294 Vortices
+
+    4 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: vanilla.mass  ...
+
+ Mass file  vanilla.mass  open error
+ Internal mass defaults used
+
+ ---------------------------------------------------------------
+ Trying to read file: vanilla.run  ...
+
+
+ Run cases read  ...
+    1: -unnamed-                               
+    2: -unnamed-                               
+    3: -unnamed-                               
+    4: -unnamed-                               
+    5: -unnamed-                               
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Operation of run case 1/5:  -unnamed-                               
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  CL          =   1.166         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+   ======================================
+    # off-body points:    0 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter first x,y,z point of line:   s>  
+ Enter last x,y,z point of line:   s>  
+ Enter # of points on line:   i>  
+   ======================================
+    # off-body points:    0 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter first x,y,z point of line:   s>  
+ Enter last x,y,z point of line:   s>  
+ Enter # of points on line:   i>    
+   I        X             Y             Z
+   1      1.00000       2.00000       3.00000    
+   2      4.00000       5.00000       6.00000    
+
+   ======================================
+    # off-body points:    2 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter first x,y,z point of line:   s>  
+ Enter last x,y,z point of line:   s>  
+ Enter # of points on line:   i>    
+   I        X             Y             Z
+   1      1.00000       2.00000       3.00000    
+   2      4.00000       5.00000       6.00000    
+   3      1.00000       2.00000       3.00000    
+   4      1.00000       2.00000       6.00000    
+   5      1.00000       2.00000       9.00000    
+
+   ======================================
+    # off-body points:    5 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter first x,y,z point of line:   s>  
+   ======================================
+    # off-body points:    5 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter first x,y,z point of line:   s>  
+ Enter last x,y,z point of line:   s>  
+   ======================================
+    # off-body points:    5 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter first x,y,z point of line:   s>  
+ Enter last x,y,z point of line:   s>  
+ Enter # of points on line:   i>  
+ Enter # of points on line:   i>    
+   I        X             Y             Z
+   1      1.00000       2.00000       3.00000    
+   2      4.00000       5.00000       6.00000    
+   3      1.00000       2.00000       3.00000    
+   4      1.00000       2.00000       6.00000    
+   5      1.00000       2.00000       9.00000    
+   6      0.00000       0.00000       0.00000    
+   7     0.500000      0.500000      0.500000    
+   8      1.00000       1.00000       1.00000    
+
+   ======================================
+    # off-body points:    8 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter first x,y,z point of line:   s>  
+ Enter last x,y,z point of line:   s>  
+ Enter # of points on line:   i>  
+   ======================================
+    # off-body points:    8 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter first x,y,z point of line:   s>  
+ Enter last x,y,z point of line:   s>  
+ Enter # of points on line:   i>  
+   ======================================
+    # off-body points:    8 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter first x,y,z point of line:   s>  
+ Enter last x,y,z point of line:   s>  
+ Enter # of points on line:   i>  
+   ======================================
+    # off-body points:    8 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>    Mesh points - define 4 points around perimeter
+
+ Enter x,y,z of 1st grid corner point:   s>  
+   ======================================
+    # off-body points:    8 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>    Mesh points - define 4 points around perimeter
+
+ Enter x,y,z of 1st grid corner point:   s>  
+ Enter x,y,z of 2nd grid corner point:   s>  
+   ======================================
+    # off-body points:    8 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>    Mesh points - define 4 points around perimeter
+
+ Enter x,y,z of 1st grid corner point:   s>  
+ Enter x,y,z of 2nd grid corner point:   s>  
+ Enter x,y,z of 3rd grid corner point:   s>  
+ Enter x,y,z of 4th grid corner point:   s>  
+ Enter # of points between pts 1/2 and 3/4:   i>  
+ Enter # of points between pts 2/3 and 4/1:   i>    
+   I        X             Y             Z
+   1      1.00000       2.00000       3.00000    
+   2      4.00000       5.00000       6.00000    
+   3      1.00000       2.00000       3.00000    
+   4      1.00000       2.00000       6.00000    
+   5      1.00000       2.00000       9.00000    
+   6      0.00000       0.00000       0.00000    
+   7     0.500000      0.500000      0.500000    
+   8      1.00000       1.00000       1.00000    
+   9      0.00000       0.00000       0.00000    
+  10      0.00000       1.00000       0.00000    
+  11      1.00000       0.00000       0.00000    
+  12      1.00000       1.00000       0.00000    
+
+   ======================================
+    # off-body points:   12 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>    Mesh points - define 4 points around perimeter
+
+ Enter x,y,z of 1st grid corner point:   s>  
+ Enter x,y,z of 2nd grid corner point:   s>  
+ Enter x,y,z of 3rd grid corner point:   s>  
+ Enter x,y,z of 4th grid corner point:   s>  
+ Enter # of points between pts 1/2 and 3/4:   i>  
+ Enter # of points between pts 2/3 and 4/1:   i>    
+   I        X             Y             Z
+   1      1.00000       2.00000       3.00000    
+   2      4.00000       5.00000       6.00000    
+   3      1.00000       2.00000       3.00000    
+   4      1.00000       2.00000       6.00000    
+   5      1.00000       2.00000       9.00000    
+   6      0.00000       0.00000       0.00000    
+   7     0.500000      0.500000      0.500000    
+   8      1.00000       1.00000       1.00000    
+   9      0.00000       0.00000       0.00000    
+  10      0.00000       1.00000       0.00000    
+  11      1.00000       0.00000       0.00000    
+  12      1.00000       1.00000       0.00000    
+  13      0.00000       1.00000       1.00000    
+  14      4.00000       4.00000       4.00000    
+  15      1.00000       0.00000       0.00000    
+  16      1.00000       1.00000       0.00000    
+
+   ======================================
+    # off-body points:   16 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>    Mesh points - define 4 points around perimeter
+
+ Enter x,y,z of 1st grid corner point:   s>  
+ Enter x,y,z of 2nd grid corner point:   s>  
+ Enter x,y,z of 3rd grid corner point:   s>  
+ Enter x,y,z of 4th grid corner point:   s>  
+ Enter # of points between pts 1/2 and 3/4:   i>  
+ Enter # of points between pts 2/3 and 4/1:   i>  
+   ======================================
+    # off-body points:   16 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>    Mesh points - define 4 points around perimeter
+
+ Enter x,y,z of 1st grid corner point:   s>  
+ Enter x,y,z of 2nd grid corner point:   s>  
+ Enter x,y,z of 3rd grid corner point:   s>  
+ Enter x,y,z of 4th grid corner point:   s>  
+ Enter # of points between pts 1/2 and 3/4:   i>  
+ Enter # of points between pts 2/3 and 4/1:   i>    
+   I        X             Y             Z
+   1      1.00000       2.00000       3.00000    
+   2      4.00000       5.00000       6.00000    
+   3      1.00000       2.00000       3.00000    
+   4      1.00000       2.00000       6.00000    
+   5      1.00000       2.00000       9.00000    
+   6      0.00000       0.00000       0.00000    
+   7     0.500000      0.500000      0.500000    
+   8      1.00000       1.00000       1.00000    
+   9      0.00000       0.00000       0.00000    
+  10      0.00000       1.00000       0.00000    
+  11      1.00000       0.00000       0.00000    
+  12      1.00000       1.00000       0.00000    
+  13      0.00000       1.00000       1.00000    
+  14      4.00000       4.00000       4.00000    
+  15      1.00000       0.00000       0.00000    
+  16      1.00000       1.00000       0.00000    
+  17              NaN           NaN           NaN
+  18              NaN           NaN           NaN
+
+   ======================================
+    # off-body points:   18 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter x,y,z point :   s>  
+ Enter x,y,z point :   s>    
+   I        X             Y             Z
+   1      1.00000       2.00000       3.00000    
+   2      4.00000       5.00000       6.00000    
+   3      1.00000       2.00000       3.00000    
+   4      1.00000       2.00000       6.00000    
+   5      1.00000       2.00000       9.00000    
+   6      0.00000       0.00000       0.00000    
+   7     0.500000      0.500000      0.500000    
+   8      1.00000       1.00000       1.00000    
+   9      0.00000       0.00000       0.00000    
+  10      0.00000       1.00000       0.00000    
+  11      1.00000       0.00000       0.00000    
+  12      1.00000       1.00000       0.00000    
+  13      0.00000       1.00000       1.00000    
+  14      4.00000       4.00000       4.00000    
+  15      1.00000       0.00000       0.00000    
+  16      1.00000       1.00000       0.00000    
+  17              NaN           NaN           NaN
+  18              NaN           NaN           NaN
+  19      1.00000       1.00000       3.00000    
+
+   ======================================
+    # off-body points:   19 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>   Option not recognized
+
+   ======================================
+    # off-body points:   19 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>   Option not recognized
+
+   ======================================
+    # off-body points:   19 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter dx,dy,dz translation :   s>  
+   ======================================
+    # off-body points:   19 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>    
+   I        X             Y             Z
+   1      2.00000       7.00000       4.00000    
+   2      5.00000       10.0000       7.00000    
+   3      2.00000       7.00000       4.00000    
+   4      2.00000       7.00000       7.00000    
+   5      2.00000       7.00000       10.0000    
+   6      1.00000       5.00000       1.00000    
+   7      1.50000       5.50000       1.50000    
+   8      2.00000       6.00000       2.00000    
+   9      1.00000       5.00000       1.00000    
+  10      1.00000       6.00000       1.00000    
+  11      2.00000       5.00000       1.00000    
+  12      2.00000       6.00000       1.00000    
+  13      1.00000       6.00000       2.00000    
+  14      5.00000       9.00000       5.00000    
+  15      2.00000       5.00000       1.00000    
+  16      2.00000       6.00000       1.00000    
+  17              NaN           NaN           NaN
+  18              NaN           NaN           NaN
+  19      2.00000       6.00000       4.00000    
+
+   ======================================
+    # off-body points:   19 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+   ======================================
+    # off-body points:    0 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter x,y,z point :   s>  
+ Enter x,y,z point :   s>    
+   I        X             Y             Z
+   1      4.00000       5.00000       6.00000    
+
+   ======================================
+    # off-body points:    1 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter dx,dy,dz translation :   s>  
+   ======================================
+    # off-body points:    1 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Enter first x,y,z point of line:   s>  
+ Enter last x,y,z point of line:   s>  
+ Enter # of points on line:   i>  
+ Enter # of points on line:   i>  
+ Enter # of points on line:   i>  
+ Enter # of points on line:   i>  
+ Enter # of points on line:   i>    
+   I        X             Y             Z
+   1      4.00100      -99995.0      0.100000E+13
+   2      0.00000       0.00000       0.00000    
+   3     0.909091E-01   0.00000       0.00000    
+   4     0.181818       0.00000       0.00000    
+   5     0.272727       0.00000       0.00000    
+   6     0.363636       0.00000       0.00000    
+   7     0.454545       0.00000       0.00000    
+   8     0.545455       0.00000       0.00000    
+   9     0.636364       0.00000       0.00000    
+  10     0.727273       0.00000       0.00000    
+  11     0.818182       0.00000       0.00000    
+  12     0.909091       0.00000       0.00000    
+  13      1.00000       0.00000       0.00000    
+
+   ======================================
+    # off-body points:   13 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+   ======================================
+    # off-body points:    0 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+   ======================================
+    # off-body points:    0 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+   ======================================
+    # off-body points:    0 max: 1000
+
+    I nput off-body xyz points
+    L ine of off-body points
+    G rid of off-body points
+    R ead  off-body xyz points
+    W rite off-body xyz points
+    S how  off-body points 
+    C lear off-body points 
+    T ranslate off-body points 
+    P lot flow survey velocities
+    F low survey output
+    X execute flow survey
+
+ ..Select action   c>  
+ Operation of run case 1/5:  -unnamed-                               
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  CL          =   1.166         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+ AVL   c>  Note: The following floating-point exceptions are signalling: IEEE_INVALID_FLAG

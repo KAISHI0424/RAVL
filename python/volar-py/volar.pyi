@@ -269,9 +269,19 @@ class _ModeState(TypedDict):
     velocity: float
     mass: float
 
-# The CLI's polar keys (`cdw`, `clamped`, ...) are left out on purpose:
-# volar.modes has no polar options, so its case dicts never hold them.
-class _ModesCase(TypedDict):
+class _SystemMatrices(TypedDict):
+    # x' = a x + b d: rows (and a's columns) in the order of states, b's columns of controls.
+    states: list[Literal["u", "w", "q", "the", "v", "p", "r", "phi", "x", "y", "z", "psi"]]
+    controls: list[str]
+    a: list[list[float]]
+    b: list[list[float]]
+
+class _MatricesKey(TypedDict, total=False):
+    # Only with matrices=True.
+    matrices: _SystemMatrices
+
+# The polar keys (`clamped`, ...) are _PolarModesCase's.
+class _ModesCase(_MatricesKey):
     case: int
     state: _ModeState
     eigenvalues: list[_Complex]
@@ -323,6 +333,15 @@ class _SweepPoints(_SweepPointsBase, total=False):
     levels: _SweepLevels
     # Only when the sweep has [[derived]] tables.
     derived: _SweepDerived
+    # Only when rate_terms finds no wake lag in the model.
+    no_wake_lag: _NoWakeLag
+
+# lag_pairs: [upstream, downstream] surface names for the sweep file's key.
+class _NoWakeLag(TypedDict):
+    component: int
+    surfaces: int
+    lag_pairs: list[list[str]]
+    message: str
 
 class _SweepDerived(TypedDict):
     paths: list[str]
@@ -351,6 +370,8 @@ class _CheckSweepBase(TypedDict):
 class _CheckSweep(_CheckSweepBase, total=False):
     # Only when a sweep that passes has hq_category and hq_class.
     levels: _SweepLevels
+    # Only when a passing sweep's rate_terms finds no wake lag in the model.
+    no_wake_lag: _NoWakeLag
 
 class _PathSensitivity(TypedDict):
     path: str
@@ -1062,6 +1083,7 @@ def modes(
     lag: Optional[Literal["x", "along"]] = None,
     lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
     approximate: bool = False,
+    matrices: bool = False,
 ) -> _ModesCase: ...
 @overload
 def modes(
@@ -1080,6 +1102,7 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    matrices: bool = False,
 ) -> _PolarModesCase: ...
 @overload
 def modes(
@@ -1100,6 +1123,7 @@ def modes(
     lag: Optional[Literal["x", "along"]] = None,
     lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
     approximate: bool = False,
+    matrices: bool = False,
 ) -> list[_ModesCase]: ...
 @overload
 def modes(
@@ -1118,6 +1142,7 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    matrices: bool = False,
 ) -> list[_PolarModesCase]: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...

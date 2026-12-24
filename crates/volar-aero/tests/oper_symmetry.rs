@@ -3,6 +3,9 @@
 //! `X`, `FT` to the screen, `FT` to a file and `W` (the lines alone on
 //! the screen, none in the files). AVL's text and files apart from
 //! round-off numbers. The Z forms are checked by hand.
+//! T1293: every listing command to a file (`ST`, `SB`, `SM`, `FT`, `FN`,
+//! `FS`, `FB`, `VM`, `HM`) on testdes and on hers-zsym05 (Z ground plane):
+//! the lines go to the screen only, for the commands AVL prints them for.
 
 mod common;
 
@@ -11,6 +14,8 @@ use std::path::PathBuf;
 use volar_aero::oper::{OperContext, RunFiles, oper_session};
 use volar_aero::operx::{OperSolver, symmetry_lines, with_symmetry};
 use volar_aero::options::OperOptions;
+use volar_geom::mesh::Mesh;
+use volar_io::case::Case;
 use volar_io::run::tables::UnitNames;
 use volar_testdata::workspace_root;
 
@@ -28,17 +33,20 @@ fn scratch(tag: &str) -> PathBuf {
     dir
 }
 
-#[test]
-fn testdes_symmetry_lines() {
-    let keys = String::from_utf8(data("testdes-sym.keys")).unwrap();
-    let (case, mesh) = common::load_case("testdes");
+/// Replays `keys` on `sample` with its files in `dir`; the terminal text.
+fn replay(sample: &str, keys: &str, dir: PathBuf) -> Vec<u8> {
+    let (case, mesh) = common::load_case(sample);
+    replay_case(sample, case, mesh, keys, dir)
+}
+
+/// [`replay`] on a loaded case.
+fn replay_case(sample: &str, case: Case, mesh: Mesh, keys: &str, dir: PathBuf) -> Vec<u8> {
     let mut tables = common::runini_tables(&case.avl, mesh.n_controls);
     let units = UnitNames::default();
     let mut options = OperOptions::new(&case.avl);
-    let dir = scratch("testdes");
     let mut files = RunFiles {
-        dir: dir.clone(),
-        default_name: "testdes.run".into(),
+        dir,
+        default_name: format!("{sample}.run"),
     };
     let (mut irun, mut irune) = (1, 0);
     let mut solver = OperSolver::new(case.clone(), mesh);
@@ -62,6 +70,14 @@ fn testdes_symmetry_lines() {
     };
     assert_eq!(end, Ok(()));
     assert_eq!(lines.collect::<Vec<_>>(), ["quit"]);
+    text
+}
+
+#[test]
+fn testdes_symmetry_lines() {
+    let keys = String::from_utf8(data("testdes-sym.keys")).unwrap();
+    let dir = scratch("testdes");
+    let text = replay("testdes", &keys, dir.clone());
     let noise = common::compare_replay(&data("testdes-sym.log"), &text);
     let file = std::fs::read(dir.join("f.txt")).unwrap();
     let n = common::compare_file(&data("ft.txt"), &file);
@@ -79,6 +95,109 @@ fn testdes_symmetry_lines() {
     );
     assert!(!String::from_utf8(file).unwrap().contains("Symmetry"));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2776: the same nine listings with free surfaces (a symmetry flag of -1),
+/// at alpha 4 degrees: every value and line as AVL's, and the image of the
+/// other sign changes the lift.
+#[test]
+fn free_surfaces() {
+    for (sample, line, wall) in [
+        (
+            "testdes",
+            " Y Symmetry: Free surface at Ysym =    0.0000\n",
+            (1, 0),
+        ),
+        (
+            "hers-zsym05",
+            " Z Symmetry: Free surface at Zsym =   -0.2500\n",
+            (0, 1),
+        ),
+    ] {
+        let name = format!("{sample}-free");
+        let read = |f: &str| data(&format!("{name}/{f}"));
+        let keys = String::from_utf8(read(&format!("{name}.keys"))).unwrap();
+        let lift = |text: &str| -> f64 {
+            let at = text.find("CLtot =").unwrap() + 7;
+            text[at..]
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap()
+        };
+        let mut lifts = Vec::new();
+        for free in [true, false] {
+            let (mut case, mut mesh) = common::load_case(sample);
+            let h = &mut case.avl.header;
+            assert_eq!((h.iysym, h.izsym), wall, "{sample}");
+            if free {
+                (h.iysym, h.izsym) = (-wall.0, -wall.1);
+                mesh = Mesh::from_avl(&case.avl, &volar_testdata::runs_dir(), false).unwrap();
+            }
+            let dir = scratch(&format!("{name}-{free}"));
+            let text = replay_case(sample, case, mesh, &keys, dir.clone());
+            let ft = std::fs::read_to_string(dir.join("ft.lst")).unwrap();
+            lifts.push(lift(&ft));
+            if free {
+                let mut noise = common::compare_replay(&read(&format!("{name}.log")), &text);
+                for command in ["st", "sb", "sm", "ft", "fn", "fs", "fb", "vm", "hm"] {
+                    let file = format!("{command}.lst");
+                    let ours = std::fs::read(dir.join(&file)).unwrap();
+                    noise += common::compare_file(&read(&file), &ours);
+                    let ours = String::from_utf8(ours).unwrap();
+                    assert!(!ours.contains("Symmetry"), "{name} {file}");
+                }
+                eprintln!("{name}: {noise} round-off numbers differ");
+                let text = String::from_utf8(text).unwrap();
+                assert_eq!(text.matches(line).count(), 5, "{name}");
+                assert_eq!(text.matches("Symmetry").count(), 5, "{name}");
+            }
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        // A ground adds lift, a free surface takes it away.
+        assert!(lifts[0] < 0.95 * lifts[1], "{name}: {lifts:?}");
+    }
+}
+
+/// T1293: nine listings to files, on a Y wall plane and a Z ground plane.
+#[test]
+fn every_listing_file_leaves_the_lines_on_the_screen() {
+    for (sample, line) in [
+        ("testdes", " Y Symmetry: Wall plane   at Ysym =    0.0000\n"),
+        (
+            "hers-zsym05",
+            " Z Symmetry: Ground plane at Zsym =   -0.2500\n",
+        ),
+    ] {
+        let read = |f: &str| data(&format!("{sample}/{f}"));
+        let keys = String::from_utf8(read(&format!("{sample}.keys"))).unwrap();
+        let dir = scratch(sample);
+        let text = replay(sample, &keys, dir.clone());
+        let mut noise = common::compare_replay(&read(&format!("{sample}.log")), &text);
+        let text = String::from_utf8(text).unwrap();
+        for command in ["st", "sb", "sm", "ft", "fn", "fs", "fb", "vm", "hm"] {
+            let name = format!("{command}.lst");
+            let ours = std::fs::read(dir.join(&name)).unwrap();
+            noise += common::compare_file(&read(&name), &ours);
+            let ours = String::from_utf8(ours).unwrap();
+            assert!(!ours.contains("Symmetry"), "{sample} {name}");
+        }
+        eprintln!("{sample}: {noise} round-off numbers differ");
+        // With X's listing, and alone on the prompt's line of the four
+        // commands that head their listing with the totals.
+        assert_eq!(text.matches(line).count(), 5, "{sample}");
+        assert_eq!(text.matches("Symmetry").count(), 5, "{sample}");
+        let alone: Vec<&str> = keys
+            .lines()
+            .filter(|k| k.ends_with(".lst"))
+            .zip(text.split(".OPER (case 1/1)   c>  ").skip(2))
+            .filter(|(_, answer)| answer.starts_with(line))
+            .map(|(k, _)| &k[..2])
+            .collect();
+        assert_eq!(alone, ["st", "sb", "sm", "ft"], "{sample}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 /// Every sign of the two symmetry flags, and no lines without symmetry

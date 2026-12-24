@@ -492,3 +492,60 @@ fn afile_name_hover_gives_thickness_and_camber() {
     assert_eq!(hover("BFILE", "ag35.dat"), "`ag35.dat`: AG 35, 180 points.");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T1337: a surface name's hover says which surfaces its wake lag is with.
+#[test]
+fn surface_name_hover_lists_its_lag_pairs() {
+    let hover = |text: &str, path: Option<&Path>, name: &str| {
+        let line = text.lines().position(|l| l.trim() == name).unwrap() as u32;
+        let h = volar_lsp::hover::avl_hover_at(text, path, Position::new(line, 0)).unwrap();
+        text_of(&h).to_string()
+    };
+    let name = "**Surface name**";
+    let lag =
+        |words: &str| format!("{name}\n\nWake lag with other surfaces (`--rate-terms`): {words}.");
+    let plane = runs_dir().join("plane.avl");
+    let read = |p: &Path| read(p).replace("\r\n", "\n");
+    let text = read(&plane);
+    let at = Some(plane.as_path());
+    assert_eq!(hover(&text, at, "WING"), lag("ahead of `STAB` and `FIN`"));
+    let both = lag("behind `WING` and `FIN`, ahead of `FIN`");
+    assert_eq!(hover(&text, at, "STAB"), both);
+    let both = lag("behind `WING` and `STAB`, ahead of `STAB`");
+    assert_eq!(hover(&text, at, "FIN"), both);
+    let bd = runs_dir().join("bd.avl");
+    let tail = hover(&read(&bd), Some(&bd), "Vertical tail");
+    assert_eq!(tail, lag("behind `WING` and `Horizontal tail`"));
+    // Every surface of b737 is in component 1.
+    let b737 = runs_dir().join("b737.avl");
+    let b737_text = read(&b737);
+    let shares = |k: i32, others: &str| {
+        format!(
+            " It shares `COMPONENT` {k} with {others}, and surfaces of one component have no lag \
+             between them unless `--lag-pairs` names them."
+        )
+    };
+    let others = "`Stab`, `Fin`, `Fuselage H`, `Fuselage V Bottom`, `Fuselage V Top` and `Nacelle`";
+    let wing = hover(&b737_text, Some(&b737), "Wing");
+    assert_eq!(wing, lag("none") + &shares(1, others));
+    // As typed, not as saved: the wing in component 5 has lags with the
+    // others, which share theirs.
+    let moved = b737_text.replacen("COMPONENT \n1", "COMPONENT\n5", 1);
+    assert_ne!(moved, b737_text);
+    let rest = "`Fin`, `Fuselage H`, `Fuselage V Bottom`, `Fuselage V Top` and `Nacelle`";
+    let stab = hover(&moved, Some(&b737), "Stab");
+    assert_eq!(stab, lag("behind `Wing`") + &shares(1, rest));
+    let wing = hover(&moved, Some(&b737), "Wing");
+    assert!(wing.contains("ahead of `Stab`, `Fin`, "), "{wing}");
+    assert!(!wing.contains("COMPONENT"), "{wing}");
+    // Without a path, one surface alone, a file that does not load: the name only.
+    assert_eq!(hover(&text, None, "WING"), name);
+    let alone = "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nW\n4 1 4 1\nYDUP\n0\nSECTION\n0 0 0 1 0\nSECTION\n0 1 0 1 0\n";
+    assert_eq!(hover(alone, at, "W"), name);
+    let broken = text.replacen("12.0     1.0     15.0", "x", 1);
+    assert_ne!(broken, text);
+    assert_eq!(hover(&broken, at, "WING"), name);
+    // A body's name keeps its own words.
+    let body = hover(&read(&bd), Some(&bd), "Fuse pod");
+    assert_eq!(body, "**Body name**");
+}

@@ -123,7 +123,7 @@ fn every_recipe_runs() {
         .unwrap()
         .replace("\r\n", "\n");
     let list = recipes(&page);
-    assert_eq!(list.len(), 107);
+    assert_eq!(list.len(), 111);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(

@@ -14,6 +14,8 @@
 //! - T959: `--check LOG`: supra's S/F session matches its log; a changed
 //!   byte is reported at its line with both texts; a log without a prompt
 //!   is refused; `check_log`'s rules on small logs.
+//! - T1056: `--start-up`: AVL's text from its banner to its first prompt,
+//!   for odd files, for every recorded session, and where VOLAR lacks it.
 //! - T956: `--dir` names the menus' files from a folder: supra's recorded
 //!   `S`/`F` session prints AVL's text and saves AVL's files there.
 //! - T1525: MODE's `W` from the CLI: the recorded `tests/data/modew`
@@ -552,6 +554,187 @@ fn check_against_avls_log() {
     assert_eq!(out.status.code(), Some(1));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("differs at line"), "{err}");
+}
+
+/// T1056: `--start-up` on files of odd lines (`tests/data/startup/files`,
+/// recorded as `avl odd`: Latin-1 names, misplaced and unknown lines, files
+/// that can't be opened, bad quotes, a `CLAF` out of range, a polar per
+/// surface and per section, a bad mass row, unknown run case names) equals
+/// AVL's log from its first byte, as does the `TIME` command.
+#[test]
+fn start_up_text_of_odd_files_equals_avls() {
+    let cwd = scratch("start-up");
+    let data = workspace_root().join("tests/data/startup/files");
+    let run = |args: &[&str], file: &Path| {
+        Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&cwd)
+            .arg("replay")
+            .arg(file)
+            .arg(data.join("odd.keys"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let log_path = data.join("odd.log");
+    let log = std::fs::read(&log_path).unwrap();
+    let first = log.windows(11).position(|w| w == b" AVL   c>  ").unwrap();
+    let out = run(&["--start-up"], &data.join("odd"));
+    assert_eq!(out.status.code(), Some(0));
+    if volar_testdata::GLIBC_MATH {
+        // The log's prompt starts on a new line.
+        assert_eq!(&out.stdout[..first - 1], &log[..first - 1]);
+        let out = run(
+            &["--start-up", "--check", log_path.to_str().unwrap()],
+            &data.join("odd"),
+        );
+        assert_eq!(out.status.code(), Some(0));
+    }
+    // The commands' text is what the replay prints without the option.
+    let bare = run(&[], &data.join("odd"));
+    assert_eq!(&out.stdout[first - 1..], &bare.stdout[..]);
+    // Given with its .avl, AVL opens it at once: line 12 of the log is not
+    // printed, and the check names the start-up text.
+    let out = run(
+        &[
+            "--start-up",
+            "--round-off",
+            "--json",
+            "--check",
+            log_path.to_str().unwrap(),
+        ],
+        &data.join("odd.avl"),
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (&v["line"], &v["command"], &v["avl"], &v["volar"]),
+        (
+            &12.into(),
+            &0.into(),
+            &" ** Open error on file: odd".into(),
+            &" Reading file: odd.avl  ...".into()
+        )
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).lines().next().unwrap(),
+        format!(
+            "volar replay: --check {}: differs at line 12 of the log (AVL's start-up text):",
+            log_path.display()
+        )
+    );
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+/// T1056: every sample's own AVL log (`reference/outputs`) starts with
+/// `--start-up`'s text: the `.avl` file's, the masses', the run cases' and
+/// the menu.
+#[test]
+fn start_up_text_of_every_sample_equals_avls() {
+    let cwd = scratch("start-up-samples");
+    std::fs::write(cwd.join("k.keys"), "").unwrap();
+    let mut n = 0;
+    for entry in std::fs::read_dir(workspace_root().join("reference/outputs")).unwrap() {
+        let folder = entry.unwrap().path();
+        let log = folder.join("avl.log");
+        if !log.exists() {
+            continue;
+        }
+        let sample = folder.file_name().unwrap().to_str().unwrap().to_string();
+        let mut run = Command::cargo_bin("volar").unwrap();
+        run.current_dir(&cwd)
+            .arg("replay")
+            .arg(runs_dir().join(format!("{sample}.avl")))
+            .args(["k.keys", "--start-up", "--check"])
+            .arg(&log);
+        if !volar_testdata::GLIBC_MATH {
+            // The apparent mass's round-off numbers.
+            run.arg("--round-off");
+        }
+        let out = run.output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{sample}: {err}");
+        assert!(out.stdout.len() > 1500, "{sample}");
+        n += 1;
+    }
+    assert_eq!(n, 55);
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+/// T1056: where AVL prints something VOLAR does not repeat, `--start-up`
+/// stops with exit code 2 and the reason, before any text.
+#[test]
+fn start_up_text_volar_does_not_have_exits_2() {
+    let cwd = scratch("start-up-2");
+    std::fs::write(cwd.join("k.keys"), "quit\n").unwrap();
+    let run = |file: &Path, args: &[&str]| {
+        Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&cwd)
+            .arg("replay")
+            .arg(file)
+            .arg("k.keys")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let file = workspace_root().join("tests/data/avl-quirks/point-limits/p_airfoil_300.avl");
+    let out = run(&file, &["--start-up"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.stdout, b"");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.starts_with(&format!(
+            "volar replay: {}: AVL's start-up text is not printed by VOLAR here: line 11: \
+             AIRFOIL has 300 points; AVL 3.52 stops on 300 or more",
+            file.display()
+        )),
+        "{err}"
+    );
+    // Without the option the replay runs as before.
+    assert_eq!(run(&file, &[]).status.code(), Some(0));
+    // Neither NAME nor NAME.avl.
+    let out = run(&cwd.join("missing"), &["--start-up"]);
+    assert_eq!(out.status.code(), Some(1));
+    let _ = std::fs::remove_dir_all(&cwd);
+}
+
+/// T1056: the start-up text in `check_log_from_start`: compared from the
+/// log's first byte, as command 0.
+#[test]
+fn check_log_with_the_start_up_text() {
+    use volar_cli::logcheck::{CheckError, Rules, check_log_from_start};
+    let log = b"ban\xe9\r\nmenu\n AVL   c>  one\n AVL   c>  ";
+    let segs = vec![b"one".to_vec()];
+    let check = |start: &[u8], segs: &[Vec<u8>]| {
+        check_log_from_start(log, Some(start), segs, Rules::default())
+    };
+    assert_eq!(check(b"ban\xe9\nmenu", &segs), Ok(0));
+    assert_eq!(
+        check(b"ban\xe8\nmenu", &segs),
+        Err(CheckError::Differs {
+            line: 1,
+            command: 0,
+            avl: "ban\u{fffd}".into(),
+            volar: "ban\u{fffd}".into(),
+        })
+    );
+    assert!(matches!(
+        check(b"ban\xe9\nmenu\n", &segs),
+        Err(CheckError::Differs { command: 0, .. })
+    ));
+    assert!(matches!(
+        check(b"ban\xe9\nmenu", &[b"two".to_vec()]),
+        Err(CheckError::Differs {
+            line: 3,
+            command: 1,
+            ..
+        })
+    ));
+    assert_eq!(
+        check_log_from_start(b"ban", Some(b"ban"), &segs, Rules::default()),
+        Err(CheckError::NoPrompt)
+    );
 }
 
 /// The comparison itself on small logs.
@@ -1442,12 +1625,21 @@ fn every_recorded_session_matches_or_is_known() {
     }
     sessions.sort();
     let root = scratch("every-session");
+    let mut without_avl = 0;
     let mut failed: Vec<(String, Option<usize>)> = Vec::new();
     for (k, (name, sample, keys)) in sessions.iter().enumerate() {
         let cwd = root.join(k.to_string());
         let files = cwd.join("a/b/c");
         std::fs::create_dir_all(&cwd).unwrap();
-        let avl = set_up(name, sample, &cwd, &files);
+        // T1056: most sessions were started as `avl plane`, which AVL says
+        // it can't open before it tries plane.avl.
+        let mut avl = set_up(name, sample, &cwd, &files);
+        let log = std::fs::read(keys.with_extension("log")).unwrap();
+        let typed = b"\n ** Open error on file: ";
+        if log.windows(typed.len()).any(|w| w == typed) {
+            avl.set_extension("");
+            without_avl += 1;
+        }
         let out = Command::cargo_bin("volar")
             .unwrap()
             .current_dir(&cwd)
@@ -1458,7 +1650,7 @@ fn every_recorded_session_matches_or_is_known() {
             .arg(&files)
             .arg("--check")
             .arg(keys.with_extension("log"))
-            .args(["--json", "--round-off", "--skip-mode-shapes"])
+            .args(["--start-up", "--json", "--round-off", "--skip-mode-shapes"])
             .output()
             .unwrap();
         if out.stdout.is_empty() {
@@ -1489,7 +1681,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!(sessions.len(), 104);
+        assert_eq!((sessions.len(), without_avl), (138, 106));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -1498,6 +1690,98 @@ fn every_recorded_session_matches_or_is_known() {
             assert!(f.contains(&n), "{n} matches off glibc");
         }
     }
+}
+
+/// T2791: the files `OB` reads and writes (points, and `OUTOB`'s listings),
+/// byte for byte AVL's.
+#[test]
+fn the_survey_files_are_avls() {
+    let data = workspace_root().join("tests/data/offbody/files");
+    let dir = scratch("survey-files");
+    let read = |p: std::path::PathBuf| String::from_utf8(std::fs::read(p).unwrap()).unwrap();
+    std::fs::copy(data.join("pts.txt"), dir.join("pts.txt")).unwrap();
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .arg("replay")
+        .arg(runs_dir().join("vanilla.avl"))
+        .arg(data.join("vanilla-files.keys"))
+        .arg("--check")
+        .arg(data.join("vanilla-files.log"))
+        .args(["--start-up", "--round-off"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    for name in ["new.txt", "out.txt", "two.txt"] {
+        let (ours, avl) = (read(dir.join(name)), read(data.join(name)));
+        if volar_testdata::GLIBC_MATH || name == "new.txt" {
+            assert_eq!(ours, avl, "{name}");
+        } else {
+            assert_eq!(ours.lines().count(), avl.lines().count(), "{name}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2791: running the survey sets the body's strengths about the reference
+/// point of that moment (`OBAIC` calls `SRDSET`): the next `X` has the body
+/// forces AVL recorded, and others without the survey.
+#[test]
+fn a_survey_sets_the_body_strengths_again() {
+    let keys = workspace_root().join("tests/data/offbody/bd-sources.keys");
+    let dir = scratch("survey-sources");
+    let typed = std::fs::read_to_string(&keys).unwrap().replace('\r', "");
+    let survey = "ob\nx\nf\n\n\n";
+    assert_eq!(typed.matches(survey).count(), 1);
+    std::fs::write(dir.join("without.keys"), typed.replace(survey, "")).unwrap();
+    let body = |keys: &Path| -> Vec<String> {
+        let out = replay(&dir, &runs_dir().join("bd.avl"), keys);
+        assert!(out.status.success());
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        text.lines()
+            .filter(|l| l.ends_with("Fuse pod") && l.starts_with("    1 "))
+            .map(|l| l.split_whitespace().nth(6).unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(body(&keys), ["-0.013005", "-0.017219"]);
+    assert_eq!(body(Path::new("without.keys")), ["-0.013005", "-0.017220"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2783: what OPER's `O` and `RE` menus were left with reaches MODE's trims,
+/// also without an `X` in between: each recorded session (all replayed by
+/// [`every_recorded_session_matches_or_is_known`]) has its own eigenvalues.
+#[test]
+fn mode_follows_the_oper_menus() {
+    let data = workspace_root().join("tests/data/modeoptions");
+    let dir = scratch("mode-options");
+    let modes = |text: &[u8]| -> Vec<String> {
+        String::from_utf8_lossy(text)
+            .lines()
+            .filter(|l| l.starts_with("  mode "))
+            .map(|l| l.trim_end().to_string())
+            .collect()
+    };
+    let mut seen: Vec<(&str, Vec<String>)> = Vec::new();
+    for name in [
+        "std", "rates", "geom", "both", "bref", "refs", "core", "ground",
+    ] {
+        let keys = data.join(format!("plane-{name}.keys"));
+        let out = replay(&dir, &runs_dir().join("plane.avl"), &keys);
+        assert!(out.status.success(), "{name}");
+        let ours = modes(&out.stdout);
+        assert_eq!(ours.len(), 8, "{name}");
+        if volar_testdata::GLIBC_MATH {
+            let avl = std::fs::read(keys.with_extension("log")).unwrap();
+            assert_eq!(ours, modes(&avl), "{name}");
+        }
+        for (other, theirs) in &seen {
+            assert_ne!(theirs, &ours, "{other} and {name}");
+        }
+        seen.push((name, ours));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// T1540: `MSET i` at the top level.
@@ -1919,4 +2203,126 @@ fn same_or_only_noise(code: Option<i32>, err: &str) {
     };
     assert!(avl.contains('|'), "{err}");
     assert_eq!(label(&avl), label(&volar), "{err}");
+}
+
+/// The numbers of a `cpoml.dat` line of 23-column fields.
+fn oml_numbers(line: &str) -> Option<Vec<f64>> {
+    let n = line.len() / 23;
+    if 23 * n != line.len() || n < 6 {
+        return None;
+    }
+    (0..n)
+        .map(|k| line[23 * k..23 * (k + 1)].trim().parse().ok())
+        .collect()
+}
+
+/// T2797: OPER's `CPOM`: before the first solution, twice with the loads of
+/// a run case since changed, after a trim that failed (the loads of the
+/// state it stopped at), after MODE's trims (the last case's loads), on a
+/// wing with nine sections, and refused for a part of an airfoil. Text and
+/// `cpoml.dat` as AVL 3.52 recorded them.
+#[test]
+fn cpom_writes_avls_file() {
+    let data = workspace_root().join("tests/data/cpoml");
+    let mut seen = 0;
+    for (sample, name) in [
+        ("vanilla", "before"),
+        ("bd", "stale"),
+        ("plane", "failed"),
+        ("plane", "mode"),
+        ("many", "image"),
+        ("part-range", "refused"),
+    ] {
+        let id = format!("{sample}-{name}");
+        let dir = scratch(&format!("cpom-{id}"));
+        let own = data.join(format!("files/{sample}.avl"));
+        let avl = if own.is_file() {
+            own
+        } else {
+            runs_dir().join(format!("{sample}.avl"))
+        };
+        let of = |ext: &str| data.join(format!("sessions/{id}.{ext}"));
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .arg("replay")
+            .args([&avl, &of("keys")])
+            .arg("--check")
+            .arg(of("log"))
+            .args(["--start-up", "--round-off", "--skip-mode-shapes"])
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{id}: {err}");
+        let ours = std::fs::read_to_string(dir.join("cpoml.dat"));
+        if !of("dat").is_file() {
+            assert_eq!(id, "part-range-refused");
+            assert!(ours.is_err(), "{id} wrote a file");
+            continue;
+        }
+        let (ours, avl) = (ours.unwrap(), std::fs::read_to_string(of("dat")).unwrap());
+        assert_eq!(ours.lines().count(), avl.lines().count(), "{id}");
+        for (k, (g, w)) in ours.lines().zip(avl.lines()).enumerate() {
+            let at = format!("{id}, line {}", k + 1);
+            let Some(w) = oml_numbers(w) else {
+                assert_eq!(g, w, "{at}");
+                continue;
+            };
+            let g = oml_numbers(g).expect(&at);
+            assert_eq!(g.len(), w.len(), "{at}");
+            for (g, w) in g.iter().zip(&w) {
+                assert!((g - w).abs() <= 1e-12 * w.abs().max(1.0), "{at}: {g} {w}");
+            }
+            seen += usize::from(w.len() == 8);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert_eq!(seen, 1070);
+}
+
+/// T2798: AVL's solutions after a `CPOM` use spoiled pivots
+/// (docs/avl-session-state.md); VOLAR's are those AVL gives without it. The
+/// page's table is the recorded logs'.
+#[test]
+fn cpom_leaves_later_solutions_alone() {
+    let data = workspace_root().join("tests/data/cpoml/pivots");
+    let page = std::fs::read_to_string(workspace_root().join("docs/avl-session-state.md"));
+    // Windows checks the page out with CRLF line ends.
+    let page = page.unwrap().replace("\r\n", "\n");
+    let dir = scratch("cpom-pivots");
+    // The last FT block's CLtot, CYtot, Cmtot, CDind and e, as printed.
+    let values = |text: &str| -> Vec<String> {
+        let last = |label: &str| {
+            let (_, rest) = text.rsplit_once(label).unwrap();
+            let v = rest.split_whitespace().next().unwrap();
+            let zero = v.trim_start_matches(['-', '0', '.']).is_empty();
+            v.trim_start_matches(if zero { "-" } else { "" })
+                .to_string()
+        };
+        ["CLtot =", "CYtot =", "Cmtot =", "CDind =", " e ="]
+            .map(last)
+            .to_vec()
+    };
+    for sample in ["d81", "b737"] {
+        let avl = |kind: &str| {
+            let log = std::fs::read_to_string(data.join(format!("{sample}-{kind}.log"))).unwrap();
+            values(&log)
+        };
+        let (with, without) = (avl("with"), avl("without"));
+        assert_ne!(with, without, "{sample}");
+        for (kind, v) in [("without", &without), ("after", &with)] {
+            let row = format!("| {sample}, AVL {kind} `CPOM` | {} |\n", v.join(" | "));
+            assert!(page.contains(&row), "want {row}");
+        }
+        for kind in ["with", "without"] {
+            let keys = data.join(format!("{sample}-{kind}.keys"));
+            let avl_file = runs_dir().join(format!("{sample}.avl"));
+            let out = replay(&dir, &avl_file, &keys);
+            assert!(out.status.success(), "{sample}-{kind}");
+            let ours = String::from_utf8(out.stdout).unwrap();
+            assert_eq!(ours.matches("CLtot =").count(), 3, "{sample}-{kind}");
+            assert_eq!(values(&ours), without, "{sample}-{kind}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -625,6 +625,47 @@ fn set_mode_system_writes_exactly_the_asked_options() {
     // 27 combinations, 12 of them with a lag but no rate_terms = true.
     assert_eq!((written, refused), (15 * 15, 15 * 12));
 
+    // T2764: the lag pairs, in the same way; not with a lag.
+    let pairs = |r: Option<bool>, l: Option<&str>, p: &[&str]| {
+        ch(
+            json!({"op": "setModeSystem", "approximate": null, "rate_terms": r, "lag": l, "lag_pairs": p}),
+        )
+    };
+    let two = apply(
+        base,
+        &pairs(Some(true), None, &["Wing:Stab", "Main wing:Fin"]),
+    )
+    .unwrap();
+    assert_eq!(
+        two,
+        format!("{base}rate_terms = true\nlag_pairs = [\"Wing:Stab\", \"Main wing:Fin\"]\n")
+    );
+    assert_eq!(
+        apply(&two, &pairs(Some(true), None, &["Wing:Fin"])).unwrap(),
+        format!("{base}rate_terms = true\nlag_pairs = [\"Wing:Fin\"]\n")
+    );
+    // Empty or missing removes them.
+    let rates = format!("{base}rate_terms = true\n");
+    assert_eq!(apply(&two, &pairs(Some(true), None, &[])).unwrap(), rates);
+    assert_eq!(apply(&two, &set((None, Some(true), None))).unwrap(), rates);
+    for (change, why) in [
+        (
+            pairs(None, None, &["a:b"]),
+            "`lag_pairs` needs `rate_terms = true`",
+        ),
+        (
+            pairs(Some(true), Some("x"), &["a:b"]),
+            "give `lag` or `lag_pairs`, not both",
+        ),
+        (
+            pairs(Some(true), None, &["ab"]),
+            "a lag pair is \"UPSTREAM:DOWNSTREAM\" surface names, not `ab`",
+        ),
+    ] {
+        let e = apply(base, &change).unwrap_err();
+        assert!(e.ends_with(&format!(": {why}")), "{e}");
+    }
+
     // In place, with their spacing and comments; the last option goes
     // with its line only, and a missing key is a null.
     let noted = format!("{base}rate_terms  =  true   # with lag\nlag = \"x\" # tail\n");

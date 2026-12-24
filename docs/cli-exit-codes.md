@@ -121,6 +121,12 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar loads polar.avl --json --polars missing.polars` | The side file can't be read | 1 |
 | `volar loads polar.avl --design twist=1` | polar.avl has no design variables | 1 |
 | `volar loads design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:6` | Prints the flow survey at six points above vanilla | 0 |
+| `volar survey vanilla.avl --points missing.txt` | The points file can't be read | 1 |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 --case 9` | vanilla.run has no run case 9 | 1 |
+| `volar survey vanilla.avl` | No points are given | 2 |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:1` | A line has at least two points | 2 |
+| `volar survey design.avl --line=0,0,1:1,0,1:2 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar run polar.run --design twist=1` | polar.avl has no design variables | 1 |
 | `volar run design.run --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar solve polar.avl --design twist=1` | polar.avl has no design variables | 1 |
@@ -169,6 +175,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar replay plane.avl w.keys --dir wfiles --check w.log --round-off --skip-mode-shapes` | The same log with MODE's eigenvector numbers left out too | 0 |
 | `volar replay plane.avl oper.keys --skip-mode-shapes` | `--skip-mode-shapes` without `--check` | 2 |
 | `volar replay plane.avl oper.keys --json` | `--json` without `--check` | 2 |
+| `volar replay plane oper.keys --start-up` | AVL's start-up text first; plane.avl is found without its `.avl` | 0 |
+| `volar replay limits.avl oper.keys --start-up` | AVL stops at an airfoil of 300 points, which VOLAR reads | 2 |
 | `volar airfoil 23012` | Prints NACA 23012's coordinates | 0 |
 | `volar airfoil 4012` | No such section: a camber without its position | 1 |
 | `volar airfoil 23012 -o plane.avl` | `plane.avl` exists and there is no `--force` | 1 |
@@ -208,6 +216,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar trim vanilla.avl -q` | Trims without the files' warnings | 0 |
 | `volar shear vanilla.avl -q` | Prints the shear and bending moments without the files' warnings | 0 |
 | `volar run vanilla.run -q` | Runs every case without the files' warnings | 0 |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 -q` | Prints the flow survey without the files' warnings | 0 |
 | `volar grid vanilla.avl --vary alpha=0:2:2 -q` | Solves the grid without the files' warnings | 0 |
 | `volar response vanilla.avl --control elevator --step 1 -q` | Prints the time response without the files' warnings | 0 |
 | `volar locus vanilla.avl --speed 10:20:5 -q` | Prints the root locus without the files' warnings | 0 |

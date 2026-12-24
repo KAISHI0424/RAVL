@@ -7,7 +7,8 @@
 //! The paths (names as written in the file, case-sensitive):
 //!
 //! - header values: `Mach`, `Sref`, `Cref`, `Bref`, `Xref`, `Yref`,
-//!   `Zref`, `Zsym`, `CDp`;
+//!   `Zref`, `Zsym` (only with a nonzero `iZsym`, T2775), `CDp` (only with
+//!   a `CDp` line);
 //! - `SURFACE.key` with key `angle`, `cspace`, `ydup` (only for a surface
 //!   with `YDUPLICATE`), `scale_x`, `scale_y`, `scale_z`, `translate_x`,
 //!   `translate_y`, `translate_z`;
@@ -124,7 +125,7 @@ fn header_meaning(key: &str) -> Option<&'static str> {
 }
 
 /// Every model path `avl` has (T1751), in file order: the header values
-/// (`CDp` only with a `CDp` line), then each surface's keys (`ydup` only
+/// (`Zsym` only with a nonzero `iZsym`, `CDp` only with a `CDp` line), then each surface's keys (`ydup` only
 /// with `YDUPLICATE`), its sections' keys (`claf` only with a `CLAF`
 /// line) and their `CONTROL` keys, then each body's keys. A path that
 /// [`model_value`] refuses (an ambiguous name) is left out, so each one
@@ -214,6 +215,11 @@ fn slot<'a>(avl: &'a mut AvlFile, path: &str) -> Result<&'a mut f64, String> {
             2 => &mut h.cref,
             3 => &mut h.bref,
             4..=6 => &mut h.xyz_ref[k - 4],
+            7 if h.izsym == 0 => {
+                return Err(format!(
+                    "`{path}`: the file has no ground plane (its iZsym is 0)"
+                ));
+            }
             7 => &mut h.zsym,
             _ => h
                 .cdp

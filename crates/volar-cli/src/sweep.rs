@@ -129,6 +129,10 @@ pub fn run(
         for (_, note) in volar_cli::sweep_trims::dropped_trims(&s, &model, &run) {
             eprintln!("volar sweep: note: {note}");
         }
+        // T2765: rate terms that find no wake lag in the model.
+        if let Some(note) = volar_geom::mesh::sweep_lag_note(&s, &model) {
+            eprintln!("volar sweep: note: {note}");
+        }
     }
     // The csv key (beside the sweep file) when no --output is given.
     let target: Option<PathBuf> = match output {
@@ -204,19 +208,27 @@ pub fn run(
             Ok(s) => {
                 let before = failed_before.unwrap_or(0);
                 // T2370: the base case's trims the sweep drops.
-                let dropped: Vec<serde_json::Value> = volar_aero::sweep::checked_sweep_file(path)
+                let checked = volar_aero::sweep::checked_sweep_file(path).ok();
+                let checked = checked.as_ref();
+                let dropped: Vec<serde_json::Value> = checked
                     .map(|(sw, model, _, run)| {
-                        volar_cli::sweep_trims::dropped_trims(&sw, &model, &run)
+                        volar_cli::sweep_trims::dropped_trims(sw, model, run)
                     })
                     .unwrap_or_default()
                     .into_iter()
                     .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
                     .collect();
-                let v = serde_json::json!({
+                let mut v = serde_json::json!({
                     "rerun": {"before": before, "after": s.failed},
                     "summary": s,
                     "dropped_trims": dropped,
                 });
+                // T2766: rate terms that find no wake lag in the model.
+                if let Some(n) = checked
+                    .and_then(|(sw, model, ..)| volar_cli::sweep_trims::no_wake_lag_json(sw, model))
+                {
+                    v["no_wake_lag"] = n;
+                }
                 println!("{v}");
                 ExitCode::SUCCESS
             }
@@ -321,8 +333,11 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// when it passes), `mach_warnings` (`{point, message}` each) and
 /// `dropped_trims` (T2364: `{path, message}` each, as the dry run's), with
 /// `levels` (T2437: `{category, class}`) when a sweep that passes has
-/// `hq_category` and `hq_class`, and stderr nothing. Without `json` each dropped trim is a
+/// `hq_category` and `hq_class` and `no_wake_lag` (T2766) when its rate
+/// terms find no wake lag, and stderr nothing. Without `json` each dropped trim is a
 /// `volar check: note: ...` line on stderr after the warnings.
+/// T2780: also refused is what the run refuses once the model is loaded
+/// ([`volar_aero::sweep::sweep_file_refusal`]); nothing is solved.
 pub fn check(path: &Path, json: bool) -> ExitCode {
     let name = path.display().to_string();
     let refuse = |message: String| {
@@ -352,8 +367,9 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         Ok(c) => c,
         Err(e) => return refuse(e.to_string()),
     };
-    if let Some(e) = sweep.derived_error() {
-        return refuse(format!("line {}: {}", e.line, e.message));
+    // T2780: whatever else the run refuses before its first point.
+    if let Err(e) = volar_aero::sweep::sweep_file_refusal(path) {
+        return refuse(e.to_string());
     }
     let points = sweep.points();
     // T2364: the base case's trims the sweep drops (T2354).
@@ -374,6 +390,10 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         if let Some((a, b)) = &sweep.hq {
             v["levels"] = serde_json::json!({"category": a, "class": b});
         }
+        // T2766: what the text notes about the rate terms.
+        if let Some(n) = volar_cli::sweep_trims::no_wake_lag_json(&sweep, &model) {
+            v["no_wake_lag"] = n;
+        }
         println!("{v}");
         return ExitCode::SUCCESS;
     }
@@ -385,6 +405,9 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     );
     print_mach_warnings("volar check", &sweep, &points);
     for (_, note) in &dropped {
+        eprintln!("volar check: note: {note}");
+    }
+    if let Some(note) = volar_geom::mesh::sweep_lag_note(&sweep, &model) {
         eprintln!("volar check: note: {note}");
     }
     ExitCode::SUCCESS
@@ -493,6 +516,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
             .iter()
             .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
             .collect();
+        // T2766: what the text notes about the rate terms.
+        if let Some(n) = volar_cli::sweep_trims::no_wake_lag_json(&sweep, &model) {
+            v["no_wake_lag"] = n;
+        }
         println!("{v}");
         return ExitCode::SUCCESS;
     }
@@ -540,6 +567,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     print_mach_warnings("volar sweep", &sweep, &points);
     // T2354: the base case's trims the sweep drops.
     for (_, note) in volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run) {
+        eprintln!("volar sweep: note: {note}");
+    }
+    // T2765: rate terms that find no wake lag in the model.
+    if let Some(note) = volar_geom::mesh::sweep_lag_note(&sweep, &model) {
         eprintln!("volar sweep: note: {note}");
     }
     if let Some(g) = groups {

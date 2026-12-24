@@ -6,6 +6,7 @@ use crate::strips::Vortex;
 
 /// AVL's default chordwise fraction of the strip axis (`SAXFR`, set to 0.25
 /// by AVL's main program; `OPER`'s option can move it within 0..1).
+// Ported from AVL 3.52 avl.f: DEFINI (SAXFR)
 pub const SAXFR: f64 = 0.25;
 
 /// What OPER's `O` menu `S` item stores for a typed `x`: `MAX(0, MIN(1,

@@ -27,3 +27,29 @@ All at alpha 3 degrees with the elevator at 10 degrees (OPER `X`, then
 `FT`). In the two-load session the elevator also deflects the wing as
 a's flap, so the lift doubles. `crates/volar-aero/tests/second_load.rs`
 replays the `b.avl` session through VOLAR's OPER and pins all three rows.
+
+## Solutions after `CPOM` (T2798)
+
+OPER's `CPOM` solves a small panel system in each strip and keeps its
+pivots in the array that holds the pivots of the factored influence matrix
+(`IAPIV`, in `CPTHK` of `aoml.f`). AVL doesn't factor the influence matrix
+again until the Mach number, the symmetry plane or the core sizes change,
+so what it still solves for swaps the wrong rows from then on: each `X`
+solves for the effect of the control and design variables (`GDCALC`). On
+`plane`, `bd`, `supra` and `allegro` the pivots happen to be the same and
+nothing changes; on others the results are wrong, without a message.
+
+Recorded in `tests/data/cpoml/pivots`: OPER `X`, then `A A 3` and `X`
+again, with and without a `CPOM` in between:
+
+| Session | CLtot | CYtot | Cmtot | CDind | e |
+|---|---|---|---|---|---|
+| d81, AVL without `CPOM` | 0.86579 | 0.00000 | 0.03956 | 0.0161809 | 0.9759 |
+| d81, AVL after `CPOM` | 0.86112 | -0.00155 | 0.03695 | 0.0160776 | 0.9699 |
+| b737, AVL without `CPOM` | 0.67436 | 0.00000 | 0.00000 | 0.0161776 | 0.9256 |
+| b737, AVL after `CPOM` | 0.67444 | 0.00000 | 0.00000 | 0.0161779 | 0.9255 |
+
+The aircraft and the flow are symmetric, so d81's side force shows the
+error by itself. VOLAR's replay of the sessions with `CPOM` gives the rows
+without it. `crates/volar-cli/tests/replay.rs` pins the table. In AVL,
+quit and start again after a `CPOM`, or run it last.

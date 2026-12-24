@@ -185,7 +185,8 @@ fn stall_options_complete() {
 #[test]
 fn design_completes_on_every_subcommand_that_takes_it() {
     let want = [
-        "solve", "derivs", "hinge", "trim", "shear", "run", "loads", "grid", "polars", "stall",
+        "solve", "derivs", "hinge", "trim", "shear", "run", "loads", "survey", "grid", "polars",
+        "stall",
     ];
     let cmd = Cli::command();
     let mut have: Vec<&str> = cmd

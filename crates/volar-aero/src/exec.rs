@@ -28,7 +28,7 @@ use crate::linsolve::{Lu, LuError};
 use crate::mach::{MachError, prandtl_glauert};
 use crate::sfforc::{
     Loads, References, StabilityForce, StripForce, stability_force, strip_forces, strips_derivs,
-    strips_viscous, surfaces_derivs, surfaces_loads, vortex_forces,
+    strips_viscous, surfaces_derivs, surfaces_loads, vortex_forces_with,
 };
 use crate::totals::{Totals, aero_totals, surface_viscous_drag};
 use crate::tpforc::{FarField, far_field, strip_circulations, trace_velocities, trefftz_trace};
@@ -49,6 +49,7 @@ pub struct AxisOptions {
 
 impl Default for AxisOptions {
     /// AVL's start-up values (`DEFINI`): both on.
+    // Ported from AVL 3.52 avl.f: DEFINI (LNASA_SA, LSA_RATES)
     fn default() -> Self {
         Self {
             standard_axes: true,
@@ -571,6 +572,7 @@ pub const TRIM_EPS: f64 = 0.00002;
 #[allow(clippy::approx_constant)] // AVL's rounded value, not pi/2
 pub const TRIM_DMAX: f64 = 1.5708;
 /// `NITMAX`: the iterations `X` allows.
+// Ported from AVL 3.52 avl.f: DEFINI (NITMAX)
 pub const TRIM_ITERATIONS: usize = 20;
 
 /// One Newton iteration of [`exec`]: the state its system was built at
@@ -1350,6 +1352,9 @@ pub struct Session {
     /// The solver setup of the last case executed, reused by the next one
     /// at the same Mach number and points (T768).
     kept: KeptSetup,
+    /// The point the bodies' strengths are set about when an off-body
+    /// survey set them again ([`Session::survey_bodies`]).
+    sources_ref: Option<[f64; 3]>,
     /// AVL's operating state between run cases (`ALFA`, `BETA`, `WROT`,
     /// `DELCON`): where the next [`Session::exec`] starts. Zero at
     /// start-up; an empty `delcon` means every deflection is zero.
@@ -1357,6 +1362,9 @@ pub struct Session {
     beta: f64,
     wrot: [f64; 3],
     delcon: Vec<f64>,
+    /// The `O` menu's `T`, `V` and `N` (AVL's globals `LTRFORCE`, `LVISC`,
+    /// `LNFLD_WV`).
+    forces: crate::sfforc::ForceOptions,
 }
 
 /// A kept [`Prepared`]. It only saves work: a setup is rebuilt exactly
@@ -1393,6 +1401,20 @@ impl Session {
     pub fn reset_body_setup(&mut self) {
         self.held = None;
         self.kept = KeptSetup::default();
+        self.sources_ref = None;
+    }
+
+    /// What building an off-body survey's matrices does to the session:
+    /// `OBAIC` calls `SRDSET` again, about the reference point `xyz_ref` of
+    /// that moment, and `BDFORC` uses those strengths from then on, while
+    /// the velocities the bodies induce on the vortices keep the setup's
+    /// point until the setup is built again.
+    // Ported from AVL 3.52 obsetup.f: OBAIC (the SRDSET call)
+    pub fn survey_bodies(&mut self, header: &Header, mesh: &Mesh, xyz_ref: [f64; 3]) {
+        self.sources_ref = Some(xyz_ref);
+        if let Some(kept) = self.kept.0.as_mut() {
+            kept.set_sources_about(header, mesh, xyz_ref);
+        }
     }
 
     /// OPER's `RE` menu's `X`, `Y` and `Z` items: move the run case's
@@ -1433,6 +1455,25 @@ impl Session {
             self.reset_body_setup();
         }
         self.options = Some(now);
+    }
+
+    /// The `O` menu's `T`, `V` and `N` items (T991): what the forces of the
+    /// next cases include. They reset nothing, so the setup is kept, and a
+    /// solution found before stays as it is until the next `X`, as in AVL.
+    // Ported from AVL 3.52 aoper.f: OPTGET (T, V, N)
+    pub fn set_force_options(&mut self, forces: crate::sfforc::ForceOptions) {
+        self.forces = forces;
+        if let Some(kept) = self.kept.0.as_mut()
+            && kept.forces != forces
+        {
+            std::sync::Arc::make_mut(kept).forces = forces;
+        }
+    }
+
+    /// The force options of [`Session::set_force_options`].
+    #[must_use]
+    pub fn force_options(&self) -> crate::sfforc::ForceOptions {
+        self.forces
     }
 
     /// The solver setup kept for the next case, if any. The next
@@ -1476,6 +1517,22 @@ impl Session {
         self.wrot = wrot;
     }
 
+    /// `ALFA`, `BETA` (radians) and `WROT` (per unit length) as the last
+    /// case left them, or [`Session::set_flight_state`]: zero in a new
+    /// session, as AVL's `VARINI` sets them.
+    // Ported from AVL 3.52 avl.f: VARINI
+    #[must_use]
+    pub fn flight_state(&self) -> (f64, f64, [f64; 3]) {
+        (self.alpha, self.beta, self.wrot)
+    }
+
+    /// `DELCON`: the deflections (the file's units) as the last case left
+    /// them; empty in a new session, where every one is zero.
+    #[must_use]
+    pub fn deflections(&self) -> &[f64] {
+        &self.delcon
+    }
+
     /// OPER's `I` command: clear the operating state (alpha, beta, the body
     /// rates and the deflections) to zero, so the next case starts as a new
     /// session does. The solver setup is kept. (AVL also zeroes `DELDES`,
@@ -1497,6 +1554,7 @@ impl Session {
             Some((at, r)) if at == mach => r,
             _ => {
                 self.held = Some((mach, xyz_ref));
+                self.sources_ref = None;
                 xyz_ref
             }
         }
@@ -1546,13 +1604,17 @@ impl Session {
                 .0
                 .as_ref()
                 .filter(|k| k.is_for(file, mesh, p.mach, p.xyz_ref, body_ref));
-            let prepared = match kept {
+            let mut prepared = match kept {
                 Some(k) => std::sync::Arc::clone(k),
                 None => std::sync::Arc::new(
                     Prepared::new(file, mesh, p.mach, p.xyz_ref, body_ref)
-                        .map_err(TrimError::Solve)?,
+                        .map_err(TrimError::Solve)?
+                        .with_force_options(self.forces),
                 ),
             };
+            if let Some(r) = self.sources_ref {
+                prepared.set_sources_about(&file.header, mesh, r);
+            }
             self.kept = KeptSetup(Some(std::sync::Arc::clone(&prepared)));
             newton_loop(
                 file,
@@ -1631,7 +1693,10 @@ impl Session {
     ) -> Result<Solution, SolveError> {
         self.check_options(&file.header);
         let body_ref = self.enter(point.mach, point.xyz_ref);
-        solve_with_body_setup(file, mesh, point, deldes, body_ref)
+        check_deflections(mesh, point, deldes)?;
+        Prepared::new(file, mesh, point.mach, point.xyz_ref, body_ref)?
+            .with_force_options(self.forces)
+            .solve(file, mesh, point, deldes)
     }
 }
 
@@ -1660,6 +1725,21 @@ pub fn session_body_reference(run: &RunFile, header: &Header, case: usize) -> Op
     }
 }
 
+/// Refuses deflections that don't fit the mesh.
+fn check_deflections(
+    mesh: &Mesh,
+    point: &OperatingPoint,
+    deldes: &[f64],
+) -> Result<(), SolveError> {
+    if point.delcon.len() != mesh.n_controls || deldes.len() != mesh.n_designs {
+        return Err(SolveError::Deflections {
+            controls: (point.delcon.len(), mesh.n_controls),
+            designs: (deldes.len(), mesh.n_designs),
+        });
+    }
+    Ok(())
+}
+
 /// [`solve`] with the body setup built about `body_ref` instead of the
 /// point's own reference point: what AVL computes for a run case executed
 /// after others in one session (see [`body_setup_reference`]).
@@ -1671,12 +1751,7 @@ pub fn solve_with_body_setup(
     deldes: &[f64],
     body_ref: [f64; 3],
 ) -> Result<Solution, SolveError> {
-    if point.delcon.len() != mesh.n_controls || deldes.len() != mesh.n_designs {
-        return Err(SolveError::Deflections {
-            controls: (point.delcon.len(), mesh.n_controls),
-            designs: (deldes.len(), mesh.n_designs),
-        });
-    }
+    check_deflections(mesh, point, deldes)?;
     Prepared::new(file, mesh, point.mach, point.xyz_ref, body_ref)?.solve(file, mesh, point, deldes)
 }
 
@@ -1804,7 +1879,12 @@ pub struct Prepared {
     /// moved setup ([`Prepared::with_moved_fast`]), which has none.
     lu: std::sync::Arc<std::sync::OnceLock<crate::linsolve::Lu>>,
     lines: Vec<crate::body::BodyLine>,
+    /// The point `lines`' strengths are set about: `body_ref`, or an
+    /// off-body survey's ([`Session::survey_bodies`]).
+    lines_ref: [f64; 3],
     trace: Vec<crate::tpforc::TraceStrip>,
+    /// What the forces include ([`Prepared::with_force_options`]).
+    forces: crate::sfforc::ForceOptions,
 }
 
 impl Prepared {
@@ -1828,6 +1908,22 @@ impl Prepared {
         let aic = normalwash_aic(mesh, beta, &planes, &core);
         let mats = velocity_matrices(mesh, beta, &planes, &core);
         Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, None)
+    }
+
+    /// This setup with OPER's force options `forces` (its menu's `T`, `V` and
+    /// `N`, T991): every solve, load and trim from it includes what they
+    /// say, and so do the setups moved from it. [`Prepared::new`] starts
+    /// with AVL's defaults. No matrix depends on them.
+    #[must_use]
+    pub fn with_force_options(mut self, forces: crate::sfforc::ForceOptions) -> Self {
+        self.forces = forces;
+        self
+    }
+
+    /// The force options of [`Prepared::with_force_options`].
+    #[must_use]
+    pub fn force_options(&self) -> crate::sfforc::ForceOptions {
+        self.forces
     }
 
     /// [`Prepared::new`] for `mesh`, a moved copy of `old` (the mesh this
@@ -1858,6 +1954,7 @@ impl Prepared {
             ),
             None => Self::new(file, mesh, self.mach, self.xyz_ref, self.body_ref),
         }
+        .map(|p| p.with_force_options(self.forces))
     }
 
     /// The factors of this setup's AIC matrix with the vortices `moving`
@@ -1894,7 +1991,8 @@ impl Prepared {
         mesh: &Mesh,
     ) -> Result<Self, SolveError> {
         let Some((aic, mats, changed)) = self.moved_matrices(old, file, mesh) else {
-            return Self::new(file, mesh, self.mach, self.xyz_ref, self.body_ref);
+            return Self::new(file, mesh, self.mach, self.xyz_ref, self.body_ref)
+                .map(|p| p.with_force_options(self.forces));
         };
         if bordered.dim() != aic.n {
             return self.with_moved(old, file, mesh);
@@ -1919,6 +2017,7 @@ impl Prepared {
             mats,
             Some(&solver),
         )
+        .map(|p| p.with_force_options(self.forces))
     }
 
     /// [`Prepared::with_moved`] taking this setup by value (T1606): its AIC
@@ -1930,12 +2029,14 @@ impl Prepared {
     /// As [`Prepared::new`].
     pub fn into_moved(self, old: &Mesh, file: &AvlFile, mesh: &Mesh) -> Result<Self, SolveError> {
         let (mach, xyz_ref, body_ref) = (self.mach, self.xyz_ref, self.body_ref);
+        let forces = self.forces;
         match self.into_moved_matrices(old, file, mesh) {
             Some((aic, mats, _)) => {
                 Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, None)
             }
             None => Self::new(file, mesh, mach, xyz_ref, body_ref),
         }
+        .map(|p| p.with_force_options(forces))
     }
 
     /// [`Prepared::with_moved_fast`] taking this setup by value (T1609),
@@ -1954,10 +2055,13 @@ impl Prepared {
         mesh: &Mesh,
     ) -> Result<Self, SolveError> {
         let (mach, xyz_ref, body_ref) = (self.mach, self.xyz_ref, self.body_ref);
+        let forces = self.forces;
+        let kept = move |p: Self| p.with_force_options(forces);
         let Some((aic, mats, changed)) = self.into_moved_matrices(old, file, mesh) else {
-            return Self::new(file, mesh, mach, xyz_ref, body_ref);
+            return Self::new(file, mesh, mach, xyz_ref, body_ref).map(kept);
         };
-        let exact = |aic, mats| Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, None);
+        let exact =
+            |aic, mats| Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, None).map(kept);
         if bordered.dim() != mesh.vortices.len() {
             return exact(aic, mats);
         }
@@ -1978,7 +2082,8 @@ impl Prepared {
                 aic,
                 mats,
                 Some(&solver),
-            ),
+            )
+            .map(kept),
             Err(_) => exact(aic, mats),
         }
     }
@@ -2113,7 +2218,9 @@ impl Prepared {
             aic: std::sync::Arc::new(aic),
             lu: std::sync::Arc::new(lu),
             lines,
+            lines_ref: body_ref,
             trace,
+            forces: crate::sfforc::ForceOptions::default(),
         })
     }
 
@@ -2243,7 +2350,8 @@ impl Prepared {
             && (self.body_v.is_none()
                 || self.body_ref.map(f64::to_bits) != self.xyz_ref.map(f64::to_bits))
         {
-            return Prepared::new(file, mesh, self.mach, xyz_ref, xyz_ref);
+            return Prepared::new(file, mesh, self.mach, xyz_ref, xyz_ref)
+                .map(|p| p.with_force_options(self.forces));
         }
         let dr = [
             xyz_ref[0] - self.xyz_ref[0],
@@ -2342,8 +2450,31 @@ impl Prepared {
             aic: self.aic.clone(),
             lu: self.lu.clone(),
             lines,
+            lines_ref: xyz_ref,
             trace: self.trace.clone(),
+            forces: self.forces,
         })
+    }
+
+    /// Set the bodies' strengths about `xyz_ref`, everything else kept
+    /// ([`Session::survey_bodies`]); nothing without bodies or when they
+    /// are already.
+    fn set_sources_about(
+        self: &mut std::sync::Arc<Self>,
+        header: &Header,
+        mesh: &Mesh,
+        xyz_ref: [f64; 3],
+    ) {
+        let bits = |v: [f64; 3]| v.map(f64::to_bits);
+        if mesh.bodies.is_empty() || bits(self.lines_ref) == bits(xyz_ref) {
+            return;
+        }
+        let r = Vec3::new(xyz_ref[0], xyz_ref[1], xyz_ref[2]);
+        let iysym = image_planes(header).iysym;
+        let lines = body_lines(mesh, self.beta, r, iysym);
+        let own = std::sync::Arc::make_mut(self);
+        own.lines = lines;
+        own.lines_ref = xyz_ref;
     }
 
     /// Whether this setup serves `point` (its Mach number and reference
@@ -2535,8 +2666,8 @@ impl Prepared {
     }
 
     /// Each vortex's force at `point` (SFFORC's `FGAM`, `DCP` and their
-    /// unit, control and design sensitivities, `LNFLD_WV` off), from this
-    /// setup: what [`Prepared::solve`] sums into its [`Solution`], for
+    /// unit, control and design sensitivities, with this setup's
+    /// [`Prepared::force_options`]), from this setup: what [`Prepared::solve`] sums into its [`Solution`], for
     /// callers that need the per-vortex values. Bit for bit the forces of
     /// a fresh chain at the same state.
     ///
@@ -2598,6 +2729,51 @@ impl Prepared {
             wrot: point.wrot,
         };
         Ok(gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow).gam)
+    }
+
+    /// The influence matrices of an off-body survey at `points`
+    /// ([`crate::offbody::off_body_matrices`]) at this setup's Mach number,
+    /// image planes and vortex cores. The bodies' rotational part is about
+    /// `xyz_ref`, as AVL builds it when the survey is run.
+    // Ported from AVL 3.52 obsetup.f: OBAIC
+    #[must_use]
+    pub fn off_body_matrices(
+        &self,
+        header: &Header,
+        mesh: &Mesh,
+        xyz_ref: [f64; 3],
+        points: &[Vec3],
+    ) -> crate::offbody::OffBodyMatrices {
+        let r = Vec3::new(xyz_ref[0], xyz_ref[1], xyz_ref[2]);
+        crate::offbody::off_body_matrices(
+            mesh,
+            self.beta,
+            &self.planes,
+            &self.core,
+            source_core(header),
+            &body_lines(mesh, self.beta, r, self.planes.iysym),
+            points,
+        )
+    }
+
+    /// The velocities of the solution at `point` at the points of an
+    /// off-body survey ([`crate::offbody::off_body_velocities`]).
+    ///
+    /// # Errors
+    /// As [`Prepared::vortex_forces`].
+    pub fn off_body_velocities(
+        &self,
+        mesh: &Mesh,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        matrices: &crate::offbody::OffBodyMatrices,
+    ) -> Result<Vec<crate::offbody::OffBodyVelocity>, SolveError> {
+        let gam = self.circulations(mesh, point, deldes)?;
+        let flow = Flow {
+            vinf: vinfab(point.alpha, point.beta).v,
+            wrot: point.wrot,
+        };
+        Ok(crate::offbody::off_body_velocities(matrices, &gam, &flow))
     }
 
     /// Each body segment's force at `point` per unit dynamic pressure,
@@ -2662,8 +2838,10 @@ impl Prepared {
             .into_iter()
             .map(Load::Surface)
             .collect();
-        let visc = viscous_loads(mesh, &forces, point).map_err(SolveError::Polar)?;
-        out.extend(visc.into_iter().map(Load::Viscous));
+        if self.forces.viscous {
+            let visc = viscous_loads(mesh, &forces, point).map_err(SolveError::Polar)?;
+            out.extend(visc.into_iter().map(Load::Viscous));
+        }
         out.extend(self.body_loads(point).into_iter().map(Load::Body));
         Ok(out)
     }
@@ -2690,8 +2868,10 @@ impl Prepared {
             .into_iter()
             .map(Load::Surface)
             .collect();
-        let visc = viscous_loads_with(mesh, &forces, point, polar);
-        out.extend(visc.into_iter().map(Load::Viscous));
+        if self.forces.viscous {
+            let visc = viscous_loads_with(mesh, &forces, point, polar);
+            out.extend(visc.into_iter().map(Load::Viscous));
+        }
         out.extend(self.body_loads(point).into_iter().map(Load::Body));
         Ok(out)
     }
@@ -2724,8 +2904,10 @@ impl Prepared {
             .into_iter()
             .map(Load::Surface)
             .collect();
-        let visc = viscous_loads_with(mesh, &forces, point, drag);
-        out.extend(visc.into_iter().map(Load::Viscous));
+        if self.forces.viscous {
+            let visc = viscous_loads_with(mesh, &forces, point, drag);
+            out.extend(visc.into_iter().map(Load::Viscous));
+        }
         out.extend(self.body_loads(point).into_iter().map(Load::Body));
         let r = point.xyz_ref;
         let strips = crate::sfforc::strip_forces(mesh, &forces, r);
@@ -2792,13 +2974,7 @@ impl Prepared {
             self.serves(point),
             "the setup is for another Mach number or reference point"
         );
-        if point.delcon.len() != mesh.n_controls || deldes.len() != mesh.n_designs {
-            return Err(SolveError::Deflections {
-                controls: (point.delcon.len(), mesh.n_controls),
-                designs: (deldes.len(), mesh.n_designs),
-            });
-        }
-        Ok(())
+        check_deflections(mesh, point, deldes)
     }
 
     /// `GAM_U` at `point`'s control and design deflections: the unit
@@ -2821,8 +2997,10 @@ impl Prepared {
     /// coefficients a circulation change `dgam` adds at `point`, to first
     /// order: per vortex `2 dgam (V x g) + 2 gam (dV x g)`, with `V` the
     /// onset plus the horseshoes' velocity at the bound-leg midpoint
-    /// (SFFORC's default near field), `gam` the state's circulation, `g`
-    /// the bound leg and `dV` what `dgam` induces there. AVL's geometry
+    /// (SFFORC's default near field, or the total one as
+    /// [`Prepared::force_options`] say), `gam` the state's circulation, `g`
+    /// the bound leg and `dV` what `dgam` induces there; the trailing legs'
+    /// `2 dgam (V x g)` too when the options have them. AVL's geometry
     /// axes, moments about `point.xyz_ref`, normalized as `CFTOT` and
     /// `CMTOT` (forces by `Sref`, roll and yaw by `Sref Bref`, pitch by
     /// `Sref Cref`).
@@ -2848,6 +3026,10 @@ impl Prepared {
         };
         let circ = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow);
         let vel = velsum(&self.mats, &circ, self.body_v.as_ref(), &flow);
+        let near = match self.forces.near_field {
+            crate::sfforc::NearField::Horseshoes => &vel.horseshoes.bound,
+            crate::sfforc::NearField::Total => &vel.total.bound,
+        };
         let r0 = point.xyz_ref;
         let (mut f, mut m) = ([0.0; 3], [0.0; 3]);
         for (i, v) in mesh.vortices.iter().enumerate() {
@@ -2860,7 +3042,7 @@ impl Prepared {
             }
             let rr = [v.center.x - r0[0], v.center.y - r0[1], v.center.z - r0[2]];
             let w = point.wrot;
-            let vv = vel.horseshoes.bound[i];
+            let vv = near[i];
             let veff = [
                 flow.vinf.x + (rr[1] * w.z - rr[2] * w.y) + vv.x,
                 flow.vinf.y + (rr[2] * w.x - rr[0] * w.z) + vv.y,
@@ -2885,6 +3067,38 @@ impl Prepared {
             for k in 0..3 {
                 f[k] += df[k];
                 m[k] += dm[k];
+            }
+        }
+        if self.forces.trailing_legs {
+            // `dgam`'s own share alone: the legs see no induced velocity.
+            let change = crate::sfforc::VortexState {
+                gam: 0.0,
+                gam_u: [0.0; crate::unit::UNITS],
+                gam_d: &[],
+                gam_g: &[],
+                induced: Vec3::new(0.0, 0.0, 0.0),
+                induced_u: [Vec3::new(0.0, 0.0, 0.0); crate::unit::UNITS],
+                induced_d: &[],
+                induced_g: &[],
+            };
+            for s in &mesh.strips {
+                let k = s.first_vortex..s.first_vortex + s.n_vortices;
+                for (v, &gam) in mesh.vortices[k.clone()].iter().zip(&dgam[k]) {
+                    let state = crate::sfforc::VortexState { gam, ..change };
+                    for l in crate::sfforc::trailing_leg_forces(v, s, &flow, r0, &state) {
+                        let rr = [l.point.x - r0[0], l.point.y - r0[1], l.point.z - r0[2]];
+                        let df = [l.force.x, l.force.y, l.force.z];
+                        let dm = [
+                            rr[1] * df[2] - rr[2] * df[1],
+                            rr[2] * df[0] - rr[0] * df[2],
+                            rr[0] * df[1] - rr[1] * df[0],
+                        ];
+                        for k in 0..3 {
+                            f[k] += df[k];
+                            m[k] += dm[k];
+                        }
+                    }
+                }
             }
         }
         let cf = f.map(|x| x / refs.sref);
@@ -2925,7 +3139,11 @@ impl Prepared {
         } else {
             velsum(&self.mats, &circ, self.body_v.as_ref(), &flow)
         };
-        let forces = vortex_forces(mesh, &circ, &vel, &flow, point.xyz_ref);
+        let (r, near) = (point.xyz_ref, self.forces.near_field);
+        let mut forces = vortex_forces_with(mesh, &circ, &vel, &flow, r, near);
+        if self.forces.trailing_legs {
+            crate::sfforc::add_trailing_legs(mesh, &mut forces, &circ, &flow, r);
+        }
         (flow, forces, circ)
     }
 
@@ -2950,8 +3168,9 @@ impl Prepared {
         let dcp: Vec<f64> = forces.iter().map(|f| f.dcp).collect();
         let mut strips = strip_forces(mesh, &forces, r);
         let mut strip_d = strips_derivs(mesh, &forces, r, alpha);
+        let lvisc = self.forces.viscous;
         let cdv = match polar {
-            None => strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, true)
+            None => strips_viscous(mesh, &mut strips, &mut strip_d, &flow, r, alpha, lvisc)
                 .map_err(SolveError::Polar)?,
             Some((polar, moment)) => crate::sfforc::strips_viscous_with(
                 mesh,
@@ -2960,7 +3179,8 @@ impl Prepared {
                 &flow,
                 r,
                 alpha,
-                polar,
+                // Without profile drag the polars' moments stay.
+                if lvisc { polar } else { &|_, _| None },
                 moment,
             ),
         };

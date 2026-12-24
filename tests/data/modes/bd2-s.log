@@ -1,0 +1,1257 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: bd2
+    Trying alternative: bd2.avl
+
+ Reading file: bd2.avl  ...
+
+ Configuration: Bubble Dancer RES                                           
+
+   Building body: Fuse pod                                
+     Reading body shape from file: fuseBD.dat
+
+   Building surface: WING                                    
+     Reading airfoil from file: ag35.dat
+     Reading airfoil from file: ag35.dat
+     Reading airfoil from file: ag36.dat
+     Reading airfoil from file: ag37.dat
+     Reading airfoil from file: ag37.dat
+     Reading airfoil from file: ag37.dat
+  
+   Building duplicate image-surface: WING (YDUP)                             
+
+   Building surface: Horizontal tail                         
+  
+   Building duplicate image-surface: Horizontal tail (YDUP)                  
+
+   Building surface: Vertical tail                           
+
+ Mach =    0.0000
+
+    1 Bodies
+    5 Solid surfaces
+  101 Strips
+  574 Vortices
+
+    2 Control variables
+    0 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: bd2.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =    919.5      Munit
+ Mass        =   0.9195      kg
+
+ Ref. x,y,z  =    3.400       0.000      0.5000      Lunit
+ C.G. x,y,z  =    3.506       0.000      0.8009      Lunit
+ C.G. x,y,z  =   0.8904E-01   0.000      0.2034E-01  m
+
+ Ixx -Ixy -Ixz   |   0.2052      -0.000     -0.1702E-02  |
+      Iyy -Iyz = |               0.7758E-01  -0.000      |  kg-m^2
+           Izz   |                           0.2790      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.1107E-01 -0.7191E-18  |  kg
+           mzz   |                           0.1472      |
+
+ Ixx -Ixy -Ixz   |   0.7459E-01  0.2777E-17 -0.2609E-02  |
+      Iyy -Iyz = |               0.1005E-01 -0.9620E-20  |  kg-m^2
+           Izz   |                           0.9158E-02  |
+
+ ---------------------------------------------------------------
+ Trying to read file: bd2.run  ...
+
+
+ Run cases read  ...
+    1: 0 deg. bank                             
+    2: 0 deg. bank                             
+    3: 0 deg. bank                             
+    4: 0 deg. bank                             
+    5: 0 deg. bank                             
+    6: 0 deg. bank                             
+    7: 0 deg. bank                             
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>             3 Ixx         kg-m^2                          
+
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+ >  1  -0.623E-01 0.296E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  2  -0.170    -0.644E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  3  -0.278     0.310E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+ >  1  -0.623E-01 0.296E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  2  -0.170    -0.644E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  3  -0.278     0.310E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+ >  1  -0.623E-01 0.296E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.170    -0.644E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.278     0.310E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  1...
+  Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.644E-02 -0.349E-14  0.333E-33  0.360E-54  0.190E-36 -0.573E-01  0.151E-14
+   2  0.189E-07 -0.693E-14 -0.432E-32 -0.165E-52  0.826E-35 -0.195E-06  0.575E-14
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1387       1.237     -0.6859E-01  -9.810     -0.1490E-15 -0.2706E-15 -0.6312E-15   0.000       0.000      -0.000       0.000       0.000        -0.3856E-02 -0.4888E-17
+   -2.941      -12.04       2.968      -0.000      0.4425E-18  0.1741E-14 -0.1815E-15  -0.000       0.000      -0.000       0.000       0.000        -0.9728E-01  0.1227E-18
+  -0.5186E-02  -5.323      -10.08       0.000      0.4585E-16 -0.7208E-15  0.6739E-16   0.000      -0.000       0.000      -0.000       0.000         -1.019      0.3680E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000      0.3222E-34  -0.000       0.000      -0.000       0.000          0.000       0.000    
+  -0.3132E-16  0.4504E-16 -0.8509E-17  -0.000     -0.9607      -1.570      -4.533       9.810      -0.000       0.000      -0.000      -0.000        -0.1825E-17 -0.4554E-01
+   0.6492E-15  0.2527E-14 -0.4162E-15  -0.000      -5.503      -22.45       6.379      -0.000       0.000      -0.000       0.000      -0.000        -0.3056E-16 -0.7498E-02
+   0.2355E-15  0.1027E-14  0.6320E-16  -0.000       1.176      -2.526      -2.127      -0.000       0.000      -0.000       0.000      -0.000         0.7494E-17  0.1602    
+   -0.000      -0.000       0.000     -0.3222E-34   0.000       1.000       0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.5502E-02  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000      0.7350E-15     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.5502E-02  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000     -0.7350E-15   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000      -0.000       0.000      -0.000       1.000     -0.7183E-51  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+ >  1  -0.558E-01-0.746E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.170    -0.644E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.278     0.310E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  1...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1 -0.364E-17 -0.339E-14  0.916E-33  0.325E-53 -0.654E-36  0.442E-16  0.952E-15
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1387       1.237     -0.6947E-01  -9.810      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.3856E-02 -0.6169E-17
+   -3.412      -13.96       3.443      -0.000      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.1129      0.9818E-19
+  -0.5858E-02  -6.013      -11.39       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000         -1.151      0.6986E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+   -0.000      -0.000       0.000       0.000     -0.9723      -1.588      -4.588       9.810      -0.000       0.000      -0.000       0.000        -0.1806E-17 -0.4609E-01
+    0.000       0.000      -0.000      -0.000      -7.529      -30.56       8.743      -0.000       0.000      -0.000       0.000      -0.000        -0.2790E-16 -0.1359E-01
+    0.000       0.000      -0.000      -0.000       1.300      -2.263      -2.295      -0.000       0.000      -0.000       0.000      -0.000         0.7765E-17  0.1656    
+   -0.000      -0.000       0.000       0.000       0.000       1.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.5502E-02  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000      0.1069E-14     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.5502E-02  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000     -0.1069E-14   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000       0.000       0.000      -0.000       1.000      0.1445E-51  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+ >  1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.170    -0.644E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.278     0.310E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  2  -0.170    -0.644E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.278     0.310E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  2...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.642E-02  0.347E-14 -0.193E-32 -0.423E-52  0.737E-35  0.131E+01 -0.599E-14
+   2 -0.157E-04  0.347E-14  0.424E-32 -0.284E-53 -0.118E-34  0.180E-03 -0.322E-14
+   3 -0.131E-12 -0.412E-16 -0.350E-32  0.600E-53  0.103E-34  0.165E-12  0.176E-14
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1431       1.204     -0.6410E-01  -9.810      0.1018E-17  0.1079E-15  0.3195E-16   0.000       0.000      -0.000       0.000       0.000        -0.5094E-02  0.2451E-18
+   -2.963      -12.03       3.121      -0.000     -0.3001E-17 -0.6643E-16 -0.1777E-15  -0.000       0.000      -0.000       0.000       0.000        -0.9729E-01  0.7172E-20
+  -0.9845E-02  -3.443      -9.726       0.000     -0.7929E-16 -0.1511E-14  0.1074E-15   0.000      -0.000       0.000      -0.000       0.000         -1.003     -0.5201E-18
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000      0.2242E-34  -0.000       0.000      -0.000       0.000          0.000       0.000    
+  -0.5229E-17  0.1785E-15 -0.9756E-17  -0.000     -0.9614      -1.583      -4.548       9.810      -0.000       0.000      -0.000      -0.000        -0.1920E-17 -0.4558E-01
+   0.6487E-15  0.2500E-14 -0.2882E-15  -0.000      -5.503      -22.45       6.269      -0.000       0.000      -0.000       0.000      -0.000        -0.3056E-16 -0.7514E-02
+   0.2500E-16 -0.5663E-15  0.4054E-17  -0.000       1.156      -2.526      -2.075      -0.000       0.000      -0.000       0.000      -0.000         0.6942E-17  0.1585    
+   -0.000      -0.000       0.000     -0.2242E-34   0.000       1.000       0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.1615E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000     -0.4543E-16     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.1615E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000      0.4543E-16   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000      -0.000       0.000      -0.000       1.000     -0.1742E-50  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  2  -0.164     0.461E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.278     0.310E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  2...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.113E-14 -0.694E-14 -0.234E-34  0.582E-54 -0.325E-36 -0.287E-15  0.481E-14
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1431       1.204     -0.6669E-01  -9.810      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.5094E-02 -0.3733E-17
+   -3.438      -13.96       3.621      -0.000      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.1129      0.1742E-19
+  -0.1112E-01  -3.889      -10.99       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000         -1.133      0.3492E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+   -0.000      -0.000       0.000       0.000     -0.9730      -1.599      -4.603       9.810      -0.000       0.000      -0.000       0.000        -0.1932E-17 -0.4613E-01
+    0.000       0.000      -0.000      -0.000      -7.528      -30.56       8.592      -0.000       0.000      -0.000       0.000      -0.000        -0.2803E-16 -0.1358E-01
+    0.000       0.000      -0.000      -0.000       1.279      -2.262      -2.240      -0.000       0.000      -0.000       0.000      -0.000         0.8651E-17  0.1638    
+   -0.000      -0.000       0.000       0.000       0.000       1.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.1615E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000      0.6386E-15     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.1615E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000     -0.6386E-15   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000       0.000       0.000      -0.000       1.000      0.2588E-52  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.278     0.310E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  3  -0.278     0.310E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  3...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.638E-02 -0.114E-15 -0.312E-35  0.463E-52  0.297E-34  0.131E+01 -0.748E-14
+   2 -0.167E-04 -0.121E-15 -0.149E-33 -0.518E-52 -0.280E-34  0.180E-03  0.489E-15
+   3 -0.198E-12 -0.354E-14  0.539E-33 -0.335E-52 -0.966E-35  0.791E-13  0.231E-14
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1481       1.171     -0.5874E-01  -9.810     -0.2952E-17  0.1634E-15 -0.5368E-16   0.000       0.000      -0.000       0.000       0.000        -0.6332E-02 -0.6938E-19
+   -2.986      -12.03       3.274      -0.000      0.2297E-15  0.1536E-14 -0.1786E-15  -0.000       0.000      -0.000       0.000       0.000        -0.9729E-01  0.6802E-19
+  -0.7419E-02  -1.564      -9.416       0.000     -0.6652E-16 -0.1294E-14 -0.1399E-16   0.000      -0.000       0.000      -0.000       0.000        -0.9880     -0.1048E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000     -0.3062E-34  -0.000       0.000      -0.000       0.000          0.000       0.000    
+  -0.6372E-16 -0.8770E-16  0.4471E-17  -0.000     -0.9621      -1.596      -4.562       9.810      -0.000       0.000      -0.000      -0.000        -0.2076E-17 -0.4561E-01
+  -0.6685E-15 -0.2724E-14 -0.2472E-15  -0.000      -5.503      -22.45       6.160      -0.000       0.000      -0.000       0.000      -0.000        -0.2672E-16 -0.7531E-02
+   0.1811E-17 -0.3238E-15 -0.1010E-16  -0.000       1.136      -2.525      -2.024      -0.000       0.000      -0.000       0.000      -0.000         0.8430E-17  0.1567    
+   -0.000      -0.000       0.000      0.3062E-34   0.000       1.000       0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.2680E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000      0.6684E-16     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.2680E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000     -0.6684E-16   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000       0.000       0.000      -0.000       1.000     -0.1732E-50  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  3  -0.272    -0.678E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  3...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1 -0.223E-14  0.342E-14  0.178E-32  0.608E-53 -0.109E-34  0.104E-15 -0.256E-14
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1481       1.171     -0.6303E-01  -9.810      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.6332E-02  0.2018E-17
+   -3.464      -13.96       3.798      -0.000      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.1129     -0.4385E-19
+  -0.8381E-02  -1.766      -10.64       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000         -1.116     -0.2939E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+   -0.000      -0.000       0.000       0.000     -0.9737      -1.611      -4.617       9.810      -0.000       0.000      -0.000       0.000        -0.2249E-17 -0.4616E-01
+    0.000       0.000      -0.000      -0.000      -7.527      -30.55       8.442      -0.000       0.000      -0.000       0.000      -0.000        -0.2333E-16 -0.1356E-01
+    0.000       0.000      -0.000      -0.000       1.259      -2.261      -2.186      -0.000       0.000      -0.000       0.000      -0.000         0.8421E-17  0.1620    
+   -0.000      -0.000       0.000       0.000       0.000       1.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.2680E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000     -0.2701E-15     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.2680E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000      0.2701E-15   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000       0.000       0.000      -0.000       1.000      0.2703E-51  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  4  -0.386     0.305E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  4...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.634E-02 -0.359E-14  0.931E-33  0.454E-53 -0.159E-34  0.131E+01  0.155E-14
+   2 -0.175E-04 -0.353E-14 -0.206E-32 -0.757E-22  0.507E-34  0.179E-03  0.307E-14
+   3 -0.285E-12 -0.795E-16  0.994E-33  0.757E-22 -0.332E-34 -0.216E-13  0.351E-15
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1537       1.139     -0.5250E-01  -9.810     -0.7751E-16 -0.1644E-15 -0.3581E-15   0.000       0.000      -0.000       0.000       0.000        -0.7570E-02 -0.1976E-17
+   -3.008      -12.03       3.427      -0.000      0.1156E-15  0.7006E-15  0.9141E-17  -0.000       0.000      -0.000       0.000       0.000        -0.9730E-01  0.2438E-18
+   0.2087E-02  0.3147      -9.154       0.000     -0.1403E-15 -0.5339E-15  0.1732E-15   0.000      -0.000       0.000      -0.000       0.000        -0.9728      0.3723E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000      0.6309E-35  -0.000       0.000      -0.000       0.000          0.000       0.000    
+   0.3003E-16  0.3106E-15  0.2431E-17  -0.000     -0.9628      -1.609      -4.577       9.810      -0.000       0.000      -0.000      -0.000        -0.1993E-17 -0.4565E-01
+  -0.6687E-15 -0.2054E-16 -0.4113E-15  -0.000      -5.502      -22.44       6.050      -0.000       0.000      -0.000       0.000      -0.000        -0.3733E-16 -0.7548E-02
+   0.7543E-16  0.1001E-14 -0.6684E-17  -0.000       1.116      -2.524      -1.974      -0.000       0.000      -0.000       0.000      -0.000         0.9163E-17  0.1550    
+   -0.000      -0.000       0.000     -0.6309E-35   0.000       1.000       0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.3745E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000      0.4081E-15     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.3745E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000     -0.4081E-15   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000       0.000       0.000      -0.000       1.000      0.1259E-30  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  4  -0.380    -0.414E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  4...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1 -0.207E-14 -0.348E-14  0.323E-32 -0.239E-55 -0.797E-35 -0.188E-14  0.279E-14
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1537       1.139     -0.5849E-01  -9.810      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.7570E-02 -0.4030E-17
+   -3.490      -13.95       3.976      -0.000      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.1129      0.1389E-18
+   0.2357E-02  0.3555      -10.34       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000         -1.099      0.6831E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+   -0.000      -0.000       0.000       0.000     -0.9744      -1.622      -4.632       9.810      -0.000       0.000      -0.000       0.000        -0.2095E-17 -0.4620E-01
+    0.000       0.000      -0.000      -0.000      -7.526      -30.55       8.291      -0.000       0.000      -0.000       0.000      -0.000        -0.2798E-16 -0.1355E-01
+    0.000       0.000      -0.000      -0.000       1.238      -2.261      -2.132      -0.000       0.000      -0.000       0.000      -0.000         0.1068E-16  0.1602    
+   -0.000      -0.000       0.000       0.000       0.000       1.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.3745E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000      0.7512E-15     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.3745E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000     -0.7512E-15   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000       0.000       0.000      -0.000       1.000     -0.1063E-53  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  4  -0.380    -0.762E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.380    -0.762E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  5  -0.494     0.629E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  5...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.629E-02 -0.708E-14 -0.154E-32  0.620E-18  0.292E-35  0.131E+01 -0.617E-14
+   2 -0.184E-04 -0.359E-14  0.239E-32 -0.620E-18 -0.158E-34  0.177E-03  0.392E-14
+   3 -0.399E-12  0.687E-14 -0.769E-32  0.351E-22  0.764E-34 -0.153E-12 -0.501E-14
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1599       1.106     -0.4540E-01  -9.810      0.6734E-16  0.2710E-15  0.2300E-15   0.000       0.000      -0.000       0.000       0.000        -0.8809E-02  0.5802E-18
+   -3.031      -12.03       3.580      -0.000     -0.1198E-15  0.5142E-15  0.2042E-15  -0.000       0.000      -0.000       0.000       0.000        -0.9730E-01  0.1232E-18
+   0.1867E-01   2.192      -8.939       0.000     -0.3137E-15 -0.1619E-14 -0.7601E-16   0.000      -0.000       0.000      -0.000       0.000        -0.9575     -0.3950E-18
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000      0.2425E-33  -0.000       0.000      -0.000       0.000          0.000       0.000    
+  -0.3076E-16 -0.2221E-15 -0.8040E-17  -0.000     -0.9635      -1.621      -4.591       9.810      -0.000       0.000      -0.000      -0.000        -0.2093E-17 -0.4568E-01
+  -0.6721E-15  0.2613E-14  0.1789E-16  -0.000      -5.502      -22.44       5.941      -0.000       0.000      -0.000       0.000      -0.000        -0.2649E-16 -0.7565E-02
+  -0.3677E-16 -0.8755E-15  0.8385E-16  -0.000       1.096      -2.524      -1.924      -0.000       0.000      -0.000       0.000      -0.000         0.7897E-17  0.1532    
+   -0.000      -0.000       0.000     -0.2425E-33   0.000       1.000       0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.4810E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000     -0.2458E-15     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.4810E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000      0.2458E-15   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000      -0.000       0.000      -0.000       1.000     -0.5534E-31  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.380    -0.762E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  5  -0.488     0.249E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  5...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1 -0.922E-15 -0.191E-15 -0.116E-34 -0.110E-32  0.208E-36 -0.229E-14 -0.641E-16
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1599       1.106     -0.5309E-01  -9.810      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.8809E-02  0.5212E-18
+   -3.516      -13.95       4.153      -0.000      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.1129      0.2528E-18
+   0.2109E-01   2.476      -10.10       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000         -1.082      0.2330E-18
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+   -0.000      -0.000       0.000       0.000     -0.9751      -1.633      -4.646       9.810      -0.000       0.000      -0.000       0.000        -0.2161E-17 -0.4623E-01
+    0.000       0.000      -0.000      -0.000      -7.525      -30.55       8.141      -0.000       0.000      -0.000       0.000      -0.000        -0.2331E-16 -0.1353E-01
+    0.000       0.000      -0.000      -0.000       1.217      -2.260      -2.079      -0.000       0.000      -0.000       0.000      -0.000         0.8950E-17  0.1584    
+   -0.000      -0.000       0.000       0.000       0.000       1.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.4810E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000     -0.2269E-15     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.4810E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000      0.2269E-15   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000      -0.000       0.000      -0.000       1.000     -0.4909E-31  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.380    -0.762E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  5  -0.488     0.230E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.380    -0.762E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.488     0.230E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  6  -0.602     0.645E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  6...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.625E-02 -0.710E-14  0.601E-33 -0.621E-18  0.755E-35  0.131E+01  0.227E-14
+   2 -0.192E-04 -0.129E-15 -0.108E-32  0.621E-18  0.181E-36  0.176E-03 -0.360E-15
+   3 -0.536E-12 -0.357E-14 -0.167E-32  0.378E-22  0.660E-35 -0.333E-12  0.197E-14
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1666       1.073     -0.3742E-01  -9.810     -0.7578E-16 -0.2166E-15 -0.3789E-15   0.000       0.000      -0.000       0.000       0.000        -0.1005E-01 -0.2152E-17
+   -3.053      -12.02       3.733      -0.000     -0.4696E-18  0.3470E-15 -0.2654E-15  -0.000       0.000      -0.000       0.000       0.000        -0.9731E-01  0.2462E-18
+   0.4233E-01   4.069      -8.773       0.000     -0.4152E-16 -0.1374E-14  0.1801E-15   0.000      -0.000       0.000      -0.000       0.000        -0.9422      0.5272E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000      0.5464E-34  -0.000       0.000      -0.000       0.000          0.000       0.000    
+   0.7396E-16  0.3095E-15  0.1946E-16  -0.000     -0.9641      -1.634      -4.605       9.810      -0.000       0.000      -0.000      -0.000        -0.2045E-17 -0.4572E-01
+   0.6320E-15  0.2611E-14 -0.2007E-15  -0.000      -5.502      -22.44       5.831      -0.000       0.000      -0.000       0.000      -0.000        -0.2616E-16 -0.7582E-02
+   0.7861E-16  0.4170E-15 -0.6164E-16  -0.000       1.076      -2.523      -1.875      -0.000       0.000      -0.000       0.000      -0.000         0.8031E-17  0.1514    
+   -0.000      -0.000       0.000     -0.5464E-34   0.000       1.000       0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.5875E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000      0.4288E-15     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.5875E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000     -0.4288E-15   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000      -0.000       0.000      -0.000       1.000     -0.4738E-29  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.380    -0.762E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.488     0.230E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  6  -0.596    -0.435E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  6...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.145E-14  0.331E-14 -0.188E-34 -0.111E-32 -0.230E-35 -0.413E-14 -0.196E-14
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1666       1.073     -0.4682E-01  -9.810      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.1005E-01 -0.2533E-18
+   -3.542      -13.95       4.331      -0.000      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.1129      0.2460E-18
+   0.4781E-01   4.596      -9.910       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000         -1.064      0.2783E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+   -0.000      -0.000       0.000       0.000     -0.9757      -1.644      -4.661       9.810      -0.000       0.000      -0.000       0.000        -0.2137E-17 -0.4627E-01
+    0.000       0.000      -0.000      -0.000      -7.524      -30.54       7.990      -0.000       0.000      -0.000       0.000      -0.000        -0.2320E-16 -0.1352E-01
+    0.000       0.000      -0.000      -0.000       1.197      -2.259      -2.027      -0.000       0.000      -0.000       0.000      -0.000         0.1030E-16  0.1565    
+   -0.000      -0.000       0.000       0.000       0.000       1.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.5875E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000      0.1030E-15     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.5875E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000     -0.1030E-15   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000       0.000       0.000      -0.000       1.000     -0.4917E-31  -0.000       0.000      -0.000      -0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.380    -0.762E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.488     0.230E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+ >  6  -0.596    -0.104E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+    7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.380    -0.762E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.488     0.230E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.596    -0.104E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  7  -0.710     0.387E-15 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  7...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.620E-02 -0.709E-14 -0.597E-33 -0.122E-51 -0.549E-34  0.131E+01  0.466E-14
+   2 -0.200E-04  0.677E-14  0.304E-32  0.457E-53  0.112E-34  0.174E-03 -0.498E-14
+   3 -0.703E-12  0.683E-14 -0.150E-32 -0.284E-30 -0.160E-34 -0.589E-12 -0.565E-14
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1739       1.041     -0.2858E-01  -9.810      0.1667E-15  0.3217E-15  0.6165E-15   0.000       0.000      -0.000       0.000       0.000        -0.1129E-01  0.4366E-17
+   -3.076      -12.02       3.886      -0.000     -0.5778E-17 -0.2478E-15 -0.1703E-15  -0.000       0.000      -0.000       0.000       0.000        -0.9731E-01  0.3142E-19
+   0.7306E-01   5.945      -8.654       0.000     -0.2927E-15 -0.2523E-14 -0.1181E-16   0.000      -0.000       0.000      -0.000       0.000        -0.9269     -0.4903E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000     -0.2279E-33  -0.000       0.000      -0.000       0.000          0.000       0.000    
+  -0.7640E-16 -0.8790E-16 -0.1100E-16  -0.000     -0.9648      -1.647      -4.620       9.810      -0.000       0.000      -0.000      -0.000        -0.2217E-17 -0.4575E-01
+  -0.2009E-14  0.2597E-14 -0.1390E-15  -0.000      -5.501      -22.43       5.721      -0.000       0.000      -0.000       0.000      -0.000        -0.1898E-16 -0.7599E-02
+  -0.1689E-15 -0.1668E-14  0.1664E-15  -0.000       1.056      -2.523      -1.827      -0.000       0.000      -0.000       0.000      -0.000         0.9641E-17  0.1497    
+   -0.000      -0.000       0.000      0.2279E-33   0.000       1.000       0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.6940E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000     -0.6800E-15     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.6940E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000      0.6800E-15   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000       0.000       0.000      -0.000       1.000     -0.1261E-28  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.380    -0.762E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.488     0.230E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.596    -0.104E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  7  -0.704     0.690E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ Run case  7...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   elevator   rudder     
+   1  0.916E-15 -0.107E-13 -0.868E-33 -0.111E-32  0.778E-34  0.236E-14  0.867E-14
+
+      u         w         q        the        v         p         r        phi        x         y         z        psi    |  elevator    rudder      
+  -0.1739       1.041     -0.3968E-01  -9.810      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.1129E-01 -0.2437E-17
+   -3.568      -13.95       4.508      -0.000      -0.000       0.000       0.000      -0.000       0.000      -0.000       0.000      -0.000        -0.1129      0.1575E-18
+   0.8253E-01   6.715      -9.776       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000         -1.047      0.4450E-17
+   -0.000      -0.000       1.000       0.000       0.000      -0.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+   -0.000      -0.000       0.000       0.000     -0.9764      -1.656      -4.675       9.810      -0.000       0.000      -0.000       0.000        -0.2114E-17 -0.4630E-01
+    0.000       0.000      -0.000      -0.000      -7.523      -30.54       7.840      -0.000       0.000      -0.000       0.000      -0.000        -0.1327E-16 -0.1351E-01
+    0.000       0.000      -0.000      -0.000       1.176      -2.259      -1.976      -0.000       0.000      -0.000       0.000      -0.000         0.1000E-16  0.1547    
+   -0.000      -0.000       0.000       0.000       0.000       1.000      -0.000       0.000      -0.000       0.000      -0.000       0.000          0.000       0.000    
+    1.000       0.000      -0.000     -0.6940E-01  -0.000       0.000       0.000       0.000       0.000      -0.000       0.000      0.3761E-15     -0.000      -0.000    
+    0.000      -0.000       0.000      -0.000       1.000      -0.000      -0.000      0.6940E-01  -0.000       0.000      -0.000       5.648          0.000       0.000    
+   -0.000       1.000      -0.000      -5.648       0.000       0.000       0.000     -0.3761E-15   0.000      -0.000       0.000       0.000         -0.000      -0.000    
+   -0.000      -0.000       0.000      -0.000       0.000      -0.000       1.000     -0.4926E-31  -0.000       0.000      -0.000       0.000          0.000       0.000    
+
+ Enter output filename (or <Return>): 
+  Run-case parameters for eigenmode analyses ... 
+  
+   run   alpha     beta      CL        CDo       bank      velocity  density   turn_rad. load_fac. X_cg      Z_cg      mass      Ixx       Iyy       Izz      
+         deg       deg                           deg       m/s       kg/m^3    m                   Lunit     Lunit     kg        kg-m^2    kg-m^2    kg-m^2   
+    1  -0.558E-01-0.108E-13 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      3.50     0.500     0.919     0.205     0.776E-01 0.279    
+    2  -0.164    -0.648E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.00     0.500     0.919     0.205     0.776E-01 0.279    
+    3  -0.272     0.274E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      4.50     0.500     0.919     0.205     0.776E-01 0.279    
+    4  -0.380    -0.762E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.00     0.500     0.919     0.205     0.776E-01 0.279    
+    5  -0.488     0.230E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      5.50     0.500     0.919     0.205     0.776E-01 0.279    
+    6  -0.596    -0.104E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.00     0.500     0.919     0.205     0.776E-01 0.279    
+ >  7  -0.704    -0.382E-14 0.700     0.170E-01  0.00      5.65      1.23      0.00      1.00      6.50     0.500     0.919     0.205     0.776E-01 0.279    
+ ==========================================================
+
+ "#" select run case for eigenmode analysis (0 = all)
+
+  M odify parameters
+
+  N ew eigenmode calculation
+
+  P lot root locus
+  B lowup window
+  R eset to normal size
+ eX amine selected eigenmode
+
+  A nnotate current plot
+  H ardcopy current plot
+  T ime-integration parameters
+  G enerate hardcopy movie toggle  F
+
+  S ystem matrix output
+  W rite eigenvalues to file
+  D ata file overlay toggle
+
+  Z oom
+  U nzoom
+
+ .MODE   c>  
+ AVL   c>  

@@ -75,6 +75,8 @@ pub struct SweepFile {
     pub hq: Option<(String, String)>,
     /// T1603: how the mode columns' system is built.
     pub mode_system: ModeSystem,
+    /// T2764: the line of each of [`ModeSystem::lag_pairs`], from 1.
+    pub lag_pair_lines: Vec<usize>,
     /// T2680: Korn's technology factor of the [`PAST_MCR`] column
     /// (`[output]` `kappa`), if given.
     pub kappa: Option<f64>,
@@ -105,7 +107,7 @@ pub fn level_needs_hq(column: &str) -> String {
 pub const PAST_MCR: &str = "past_mcr";
 
 /// T1603: how a sweep's mode columns build each point's system
-/// (`[output]` `approximate`, `rate_terms` and `lag`), as `volar modes`'
+/// (`[output]` `approximate`, `rate_terms`, `lag` and `lag_pairs`), as `volar modes`'
 /// options of those names; `None` is a key the file doesn't have.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModeSystem {
@@ -116,10 +118,43 @@ pub struct ModeSystem {
     /// How the rate terms take the wake lag (`--lag`), one of
     /// [`LAG_AXES`]; only with `rate_terms = true`.
     pub lag: Option<String>,
+    /// T2764: the (upstream, downstream) surface names that lag, whatever
+    /// their `COMPONENT`s (`--lag-pairs`); only with `rate_terms = true`
+    /// and without `lag`.
+    pub lag_pairs: Vec<(String, String)>,
 }
 
 /// T1603: the values `[output]` `lag` takes, as `volar modes --lag` names them.
 pub const LAG_AXES: [&str; 2] = ["x", "along"];
+
+/// T2764: the surface names of a `lag_pairs` entry
+/// (`UPSTREAM:DOWNSTREAM`, as `volar modes --lag-pairs` takes them), or
+/// `None` when it isn't two names.
+#[must_use]
+pub fn parse_lag_pair(text: &str) -> Option<(String, String)> {
+    let (a, b) = text.split_once(':')?;
+    (!a.is_empty() && !b.is_empty() && !b.contains(':')).then(|| (a.to_string(), b.to_string()))
+}
+
+/// T2764: why the model `file` has no surfaces for the lag pair `pair`: the
+/// first name of it that no surface has, its `YDUPLICATE` image included.
+#[must_use]
+pub fn lag_pair_error(file: &crate::avl::AvlFile, pair: &(String, String)) -> Option<String> {
+    let has = |name: &str| {
+        file.surfaces.iter().any(|s| {
+            let own = s.name.trim_end_matches(' ');
+            own == name || (s.y_duplicate.is_some() && format!("{own} (YDUP)") == name)
+        })
+    };
+    let missing = [&pair.0, &pair.1].into_iter().find(|n| !has(n))?;
+    let names: Vec<&str> = file.surfaces.iter().map(|s| s.name.trim()).collect();
+    Some(format!(
+        "lag pair `{}:{}`: no surface is named `{missing}` (the model has {})",
+        pair.0,
+        pair.1,
+        names.join(", ")
+    ))
+}
 
 /// T1905: the categories `[output]` `hq_category` takes, as `volar modes --levels` names them.
 pub const HQ_CATEGORIES: [&str; 3] = ["A", "B", "C"];
@@ -364,7 +399,7 @@ pub struct SensitivityControl {
 }
 
 /// The keys the `[output]` table may hold (T2287).
-pub const OUTPUT_KEYS: [&str; 11] = [
+pub const OUTPUT_KEYS: [&str; 12] = [
     "columns",
     "csv",
     "sensitivities",
@@ -375,6 +410,7 @@ pub const OUTPUT_KEYS: [&str; 11] = [
     "approximate",
     "rate_terms",
     "lag",
+    "lag_pairs",
     "kappa",
 ];
 
@@ -568,6 +604,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         derived: Vec::new(),
         hq: None,
         mode_system: ModeSystem::default(),
+        lag_pair_lines: Vec::new(),
         kappa: None,
     };
     let (mut sampling, mut samples, mut seed) = (None, None, None);
@@ -814,7 +851,7 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
             return cx.err(ok.span().start, "`output` must be a table");
         };
         let (mut category, mut class) = (None, None);
-        let mut lag_at = None;
+        let (mut lag_at, mut pairs_at) = (None, None);
         let mut control_at: Option<(String, usize)> = None;
         let mut steps_at = None;
         for (k, v) in cx.items(t, "[output]", &OUTPUT_KEYS)? {
@@ -865,6 +902,33 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
                 }
                 file.mode_system.lag = Some(s);
                 lag_at = Some(k.span().start);
+                continue;
+            }
+            // T2764: the surfaces that lag, by name.
+            if key == "lag_pairs" {
+                let DeValue::Array(a) = v.get_ref() else {
+                    return cx.err(v.span().start, "`lag_pairs` must be an array of strings");
+                };
+                if a.is_empty() {
+                    return cx.err(v.span().start, "`lag_pairs` must hold at least one pair");
+                }
+                for c in a {
+                    let s = cx.string(key, c)?;
+                    let Some(pair) = parse_lag_pair(&s) else {
+                        return cx.err(
+                            c.span().start,
+                            format!(
+                                "a lag pair is \"UPSTREAM:DOWNSTREAM\" surface names, not `{s}`"
+                            ),
+                        );
+                    };
+                    if file.mode_system.lag_pairs.contains(&pair) {
+                        return cx.err(c.span().start, format!("lag pair `{s}` is listed twice"));
+                    }
+                    file.mode_system.lag_pairs.push(pair);
+                    file.lag_pair_lines.push(cx.line(c.span().start));
+                }
+                pairs_at = Some(k.span().start);
                 continue;
             }
             // T2680: the technology factor of `past_mcr`.
@@ -938,6 +1002,15 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
             && file.mode_system.rate_terms != Some(true)
         {
             return cx.err(at, "`lag` needs `rate_terms = true`");
+        }
+        // T2764: and its --lag-pairs, which can't go with --lag.
+        if let Some(at) = pairs_at {
+            if file.mode_system.rate_terms != Some(true) {
+                return cx.err(at, "`lag_pairs` needs `rate_terms = true`");
+            }
+            if lag_at.is_some() {
+                return cx.err(at, "give `lag` or `lag_pairs`, not both");
+            }
         }
         // T1559: a step for every path.
         let n = file.sensitivities.len();
@@ -1086,6 +1159,13 @@ pub fn write_sweep(file: &SweepFile) -> String {
         }
         if let Some(l) = &file.mode_system.lag {
             let _ = writeln!(out, "lag = {}", toml_string(l));
+        }
+        if !file.mode_system.lag_pairs.is_empty() {
+            let pairs = file.mode_system.lag_pairs.iter();
+            let list: Vec<String> = pairs
+                .map(|(a, b)| toml_string(&format!("{a}:{b}")))
+                .collect();
+            let _ = writeln!(out, "lag_pairs = [{}]", list.join(", "));
         }
         if let Some(k) = file.kappa {
             let _ = writeln!(out, "kappa = {}", toml_float(k));

@@ -403,6 +403,40 @@
               "additionalProperties": false
             }
           ]
+        },
+        "no_wake_lag": {
+          "type": "object",
+          "description": "Only when every surface shares one COMPONENT though one lies behind another (T2761): the rate terms (volar modes --rate-terms) find no wake lag in the model.",
+          "properties": {
+            "component": {
+              "type": "integer",
+              "description": "The surfaces' COMPONENT"
+            },
+            "surfaces": {
+              "type": "integer",
+              "minimum": 2,
+              "description": "How many surfaces share it, YDUPLICATE images included"
+            },
+            "lag_pairs": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "description": "[upstream, downstream] surface names --lag-pairs can lag instead: each surface behind another with the widest surface ahead of it"
+            }
+          },
+          "required": [
+            "component",
+            "surfaces",
+            "lag_pairs"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

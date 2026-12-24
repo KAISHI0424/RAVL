@@ -101,6 +101,29 @@ pub fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
         .collect()
 }
 
+/// `volar modes --system --json`'s `matrices` of a case (T2767): the state
+/// and control names, and A and B row by row at full precision, in the axes
+/// of the modes' `vector` (the `--system` text's u, w, p, r, x and z change
+/// sign).
+pub fn matrices_json(system: &volar_dyn::sysmat::StateSpace, controls: &[&str]) -> Value {
+    let row = |r: &mut dyn Iterator<Item = f64>| -> Vec<Value> { r.map(number).collect() };
+    let (a, b): (Vec<_>, Vec<_>) = STATE_NAMES
+        .iter()
+        .map(|&(_, i)| {
+            (
+                row(&mut STATE_NAMES.iter().map(|&(_, j)| system.a[i][j])),
+                row(&mut system.b[i][..controls.len()].iter().copied()),
+            )
+        })
+        .unzip();
+    serde_json::json!({
+        "states": STATE_NAMES.map(|(n, _)| n),
+        "controls": controls,
+        "a": a,
+        "b": b,
+    })
+}
+
 /// The JSON key of a mass property (`--mass-sensitivities`, T1906).
 pub fn mass_key(p: volar_dyn::eigen::MassParameter) -> &'static str {
     use volar_dyn::eigen::MassParameter as P;
@@ -479,6 +502,9 @@ pub struct CaseSetup {
     /// The alpha-dot and beta-dot terms (`--rate-terms`, T2685) with these
     /// wake lags; not with `polars`.
     pub rate_terms: Option<crate::dynamics::LagModel>,
+    /// The object also holds the system built, `matrices` (`--system`,
+    /// T2768; [`matrices_json`]).
+    pub matrices: bool,
 }
 
 /// [`file_cases_json`] with the section polars of `setup`
@@ -567,6 +593,9 @@ pub fn file_cases_json_with(
             crate::dynamics::Outcome::System(cs) => {
                 let mut v = case_json(&cs, refs.bref, loaded.unitl, o)
                     .map_err(|e| format!("run case {k} of {}: {e}", loaded.run_name))?;
+                if setup.matrices {
+                    v["matrices"] = matrices_json(&cs.system, &loaded.file.control_names());
+                }
                 let mut notes = Vec::new();
                 if let (Some(p), Some(clamps)) = (&polars, &cs.clamped) {
                     add_state_json(&mut v, clamps, &cs.re_range);

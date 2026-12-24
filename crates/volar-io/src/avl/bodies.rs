@@ -68,12 +68,20 @@ pub fn body_shapes(
             for f in &body.files {
                 match check_body_file(body, f, &mut read) {
                     Ok(c) => shape = BodyShape::Shape(c),
-                    Err(w) => return BodyShape::Dropped(w),
+                    Err(u) => return BodyShape::Dropped(u.warning),
                 }
             }
             shape
         })
         .collect()
+}
+
+/// A shape file AVL can't use: VOLAR's warning, and what READBL says about
+/// the file (nothing when it is read but has too few points).
+pub(super) struct Unusable {
+    pub(super) warning: Warning,
+    /// `OPEN` or `READ`, for READBL's ` File OPEN error:` message.
+    pub(super) readbl: Option<&'static str>,
 }
 
 /// Read one `BFILE` file of `body`: its shape, or the warning for dropping
@@ -82,20 +90,26 @@ pub(super) fn check_body_file(
     body: &Body,
     f: &BodyFile,
     read: &mut dyn FnMut(&str) -> Result<String, String>,
-) -> Result<CoordinateFile, Warning> {
-    let problem = match read(&f.path) {
-        Err(e) => format!("can't read {}: {e}", f.path),
+) -> Result<CoordinateFile, Unusable> {
+    let (problem, readbl) = match read(&f.path) {
+        Err(e) => (format!("can't read {}: {e}", f.path), Some("OPEN")),
         Ok(text) => match read_body_shape(&text) {
             Ok(c) => return Ok(c),
-            Err(e) => format!("{}: {e}", f.path),
+            Err(e) => (
+                format!("{}: {e}", f.path),
+                crate::coords::is_file_read_error(&e).then_some("READ"),
+            ),
         },
     };
-    Err(Warning {
-        line: f.line,
-        message: format!(
-            "body \"{}\" dropped, as AVL 3.52 drops it: {problem}",
-            body.name
-        ),
+    Err(Unusable {
+        warning: Warning {
+            line: f.line,
+            message: format!(
+                "body \"{}\" dropped, as AVL 3.52 drops it: {problem}",
+                body.name
+            ),
+        },
+        readbl,
     })
 }
 

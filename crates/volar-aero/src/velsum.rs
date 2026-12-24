@@ -132,7 +132,7 @@ pub struct Velocities {
 
 /// `sum_j W(i, j) * g(j)` per field point `i`, component by component from
 /// zero in `j` order.
-fn sum_rows(w: &[Vec3], n: usize, g: &[f64]) -> Vec<Vec3> {
+pub(crate) fn sum_rows(w: &[Vec3], n: usize, g: &[f64]) -> Vec<Vec3> {
     assert_eq!(g.len(), n, "one circulation per vortex");
     if n == 0 {
         return Vec::new();
@@ -151,7 +151,7 @@ fn sum_rows(w: &[Vec3], n: usize, g: &[f64]) -> Vec<Vec3> {
 }
 
 /// `WCSRD_U(K,I,1)*VINF(1) + ... + WCSRD_U(K,I,6)*WROT(3)`, left to right.
-fn at_state(units: &[Vec3], flow: &Flow) -> Vec3 {
+pub(crate) fn at_state(units: &[Vec3], flow: &Flow) -> Vec3 {
     let w = [
         flow.vinf.x,
         flow.vinf.y,

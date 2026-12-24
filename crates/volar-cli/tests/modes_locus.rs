@@ -10,6 +10,11 @@
 //! - A case without modes writes no rows (supra-skip's ill-posed case 2).
 //! - An existing file is refused without --force; --force replaces it;
 //!   --locus can't go with --animate.
+//! - T1578: with `--approximate` the rows are the roots of the MODE menu's
+//!   `C` listing (tests/data/modenc/plane-nc.log), and with `--approximate`
+//!   or `--rate-terms` a fourth column `system` names the system; plane's
+//!   and supra's roots are the text output's of the same options, and the
+//!   file without either option has three columns.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -228,4 +233,129 @@ fn existing_file_needs_force_and_animate_is_refused() {
     ]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("cannot be used with"));
+}
+
+/// A `--locus` file's `(case, sigma, omega, system)` rows with `options`,
+/// and the eigenvalues of the JSON the same run prints.
+#[allow(clippy::type_complexity)]
+fn with_system(
+    name: &str,
+    options: &[&str],
+) -> (Vec<(usize, f64, f64, String)>, Vec<(usize, f64, f64)>) {
+    let d = temp(&format!("system-{name}{}", options.concat()));
+    let f = d.join("locus.csv");
+    let p = runs_dir().join(name);
+    let mut args = vec!["modes", p.to_str().unwrap(), "-q", "--json", "--locus"];
+    args.push(f.to_str().unwrap());
+    args.extend_from_slice(options);
+    let out = volar(&args);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let csv = std::fs::read_to_string(&f).unwrap();
+    let mut lines = csv.lines();
+    assert_eq!(lines.next(), Some("case,sigma,omega,system"));
+    let ours = lines
+        .map(|l| {
+            let t: Vec<&str> = l.split(',').collect();
+            assert_eq!(t.len(), 4, "{l}");
+            (
+                t[0].parse().unwrap(),
+                t[1].parse().unwrap(),
+                t[2].parse().unwrap(),
+                t[3].to_string(),
+            )
+        })
+        .collect();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let mut json = Vec::new();
+    for c in v["cases"].as_array().unwrap() {
+        let k = usize::try_from(c["case"].as_u64().unwrap()).unwrap();
+        for e in c["eigenvalues"].as_array().unwrap() {
+            json.push((k, e["re"].as_f64().unwrap(), e["im"].as_f64().unwrap()));
+        }
+    }
+    (ours, json)
+}
+
+/// T1578: the approximate system's rows are the roots MODE's `C` lists.
+#[test]
+fn approximate_rows_are_avls_c_listing() {
+    let log =
+        std::fs::read_to_string(workspace_root().join("tests/data/modenc/plane-nc.log")).unwrap();
+    // The mode lines come in listings of N, then C.
+    let mut all: Vec<Vec<(String, String)>> = Vec::new();
+    for l in log.lines().filter(|l| l.starts_with("  mode")) {
+        let (head, rest) = l.split_at(9);
+        if head.contains(" 1:") {
+            all.push(Vec::new());
+        }
+        let v: Vec<&str> = rest.split_whitespace().collect();
+        all.last_mut()
+            .unwrap()
+            .push((v[0].to_string(), v[1].to_string()));
+    }
+    let drawn: Vec<&(String, String)> = all[1]
+        .iter()
+        .filter(|(_, im)| im.parse::<f64>().unwrap() >= -1.0e-4)
+        .collect();
+    assert_eq!((all[1].len(), drawn.len()), (8, 5));
+    let near = |a: f64, b: f64, (re, im): &(String, String)| {
+        (a - re.parse::<f64>().unwrap()).abs() <= 1.0001 * half_unit(re)
+            && (b - im.parse::<f64>().unwrap()).abs() <= 1.0001 * half_unit(im)
+    };
+    let (ours, _) = with_system("plane.avl", &["--approximate"]);
+    assert_eq!(ours.len(), drawn.len());
+    for e in &drawn {
+        let hits = ours
+            .iter()
+            .filter(|(k, a, b, s)| *k == 1 && s == "approximate" && near(*a, *b, e))
+            .count();
+        assert_eq!(hits, 1, "{e:?} in {ours:?}");
+    }
+    // N's roots are others: the C listing isn't met by the full system.
+    let d = temp("full-is-other");
+    let f = d.join("locus.csv");
+    let p = runs_dir().join("plane.avl");
+    let out = volar(&[
+        "modes",
+        p.to_str().unwrap(),
+        "-q",
+        "--locus",
+        f.to_str().unwrap(),
+    ]);
+    assert!(out.status.success());
+    let full = rows(&std::fs::read_to_string(&f).unwrap());
+    assert!(
+        drawn
+            .iter()
+            .any(|e| !full[&1].iter().any(|&(a, b)| near(a, b, e)))
+    );
+}
+
+/// T1578: each system's rows are that system's upper eigenvalues, bit for
+/// bit, under its own name.
+#[test]
+fn each_system_has_its_own_rows_and_name() {
+    for name in ["plane.avl", "supra.avl"] {
+        let mut seen: Vec<Vec<(usize, f64, f64)>> = Vec::new();
+        for (options, system) in [
+            (&["--approximate"][..], "approximate"),
+            (&["--rate-terms"], "full+rate-terms"),
+            (&["--approximate", "--rate-terms"], "approximate+rate-terms"),
+        ] {
+            let (ours, json) = with_system(name, options);
+            assert!(ours.iter().all(|r| r.3 == system), "{name} {options:?}");
+            let ours: Vec<(usize, f64, f64)> =
+                ours.into_iter().map(|(k, a, b, _)| (k, a, b)).collect();
+            let want: Vec<(usize, f64, f64)> =
+                json.into_iter().filter(|r| r.2 >= -1.0e-4).collect();
+            assert!(!want.is_empty());
+            assert_eq!(ours, want, "{name} {options:?}");
+            assert!(!seen.contains(&ours), "{name} {options:?}");
+            seen.push(ours);
+        }
+    }
 }

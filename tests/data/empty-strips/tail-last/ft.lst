@@ -1,0 +1,32 @@
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: T                                                           
+     # Surfaces =   3
+     # Strips   =  16
+     # Vortices =  48
+
+  Sref =  4.0000       Cref =  1.0000       Bref =  4.0000    
+  Xref =  0.0000       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case:  -unnamed-                              
+
+  Alpha =   4.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   3.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.01164     Cltot =  -0.00001     Cl'tot =  -0.00001
+  CYtot =   0.00000     Cmtot =  -0.05391
+  CZtot =  -0.22488     Cntot =  -0.00000     Cn'tot =   0.00000
+
+  CLtot =   0.22514
+  CDtot =   0.00408
+  CDvis =   0.00000     CDind = 0.0040797
+  CLff  =   0.22574     CDff  = 0.0040654    | Trefftz
+  CYff  =   0.00000         e =    0.9974    | Plane  
+
+   elevator        =   5.00000
+
+ ---------------------------------------------------------------

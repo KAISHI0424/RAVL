@@ -57,6 +57,8 @@ The terms need a fine mesh when the tail lies near the wing's wake, because of t
 
 Beta-dot on the samples with a fin, the wing's surfaces paired with the fin by name: Cn per beta-hat is 3 % (plane), 11 % (b737) and 8 % (supra) above the fin-lag estimate from the same lattice, the fin's yawing moment times the wing's sidewash per unit sideslip (1.7 %, 1.9 % and 2.1 %) times one lag between the mean quarter chords. It adds 1.3 % to 2.2 % to the airplane's yaw damping (`crates/volar-aero/tests/beta_dot_samples.rs`).
 
+On the Dutch roll of the same samples (run case 1, trimmed) these beta-dot terms raise the damping by 1.2 % (plane), 1.4 % (b737) and 1.0 % (supra) of its own size: the damping ratio goes from 0.1231 to 0.1245, 0.1542 to 0.1564 and 0.3932 to 0.3976. The one-line estimate `Δσ = Cn_β̇ q S b² / (4 V Izz)`, which only lets the airplane yaw against its sideslip, is 0.06 % under, 7.0 % over and 3.1 % over the change; the air's apparent yaw inertia explains the b737's gap (`crates/volar-aero/tests/dutch_roll_beta_dot.rs`, T2674).
+
 On three samples at beta 0 (the .avl file's Mach number and reference point, controls at zero; `crates/volar-aero/tests/lag_axis_table.rs`). b737 puts every surface in one `COMPONENT`, so the lattice already couples them and no lag pair exists:
 
 | Sample | Alpha (deg) | Cm per alpha-hat, x lags | Cm per alpha-hat, along | Cn per beta-hat, x lags | Cn per beta-hat, along |

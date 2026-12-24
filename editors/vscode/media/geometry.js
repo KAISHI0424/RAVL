@@ -209,7 +209,15 @@ function framed(bounds) {
   return frame(bounds, FOV, w / h);
 }
 
+/** The toolbar's height the drawing was last fitted under. */
+let headHeight = head.offsetHeight;
+
 function render() {
+  // T2859: a run's controls can make the toolbar a line higher, which leaves the drawing less room.
+  if (head.offsetHeight !== headHeight) {
+    headHeight = head.offsetHeight;
+    keepFraming();
+  }
   // T1714: keys, the wheel and a restored state zoom only so far from the framed model.
   if (current !== null && current.scene !== null) {
     view.distance = clampedDistance(view.distance, fitDistance ?? framed(current.scene.bounds).distance);
@@ -1239,8 +1247,8 @@ target.addEventListener("dblclick", () => {
   clearTimeout(turning);
   frameAll();
 });
-// T2834: a panel made narrower or wider keeps the model as large against it as it was.
-window.addEventListener("resize", () => {
+/** T2834: a panel made narrower or wider keeps the model as large against it as it was. */
+function keepFraming() {
   if (current !== null && current.scene !== null) {
     const now = framed(current.scene.bounds).distance;
     if (JSON.stringify(view) === fitted) {
@@ -1250,8 +1258,16 @@ window.addEventListener("resize", () => {
     }
     framedAt = now;
   }
+}
+window.addEventListener("resize", () => {
+  keepFraming();
   render();
 });
+new ResizeObserver(() => {
+  if (head.offsetHeight !== headHeight) {
+    render();
+  }
+}).observe(head);
 // T1688: Escape clears the selection (not while typing in the range box).
 // T1689: 1 to 4 turn to the toolbar's views, 0 frames the whole model (not
 // in the range box or the quantity picker, nor with a modifier).

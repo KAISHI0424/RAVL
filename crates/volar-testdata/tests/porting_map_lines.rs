@@ -710,5 +710,5 @@ fn rows_are_unique_and_todo_rows_name_a_task() {
     }
     assert!(dups.is_empty(), "rows twice: {dups:?}");
     assert!(bare.is_empty(), "todo rows naming no task: {bare:?}");
-    assert_eq!(todo, 4);
+    assert_eq!(todo, 2);
 }

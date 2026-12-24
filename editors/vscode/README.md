@@ -296,7 +296,8 @@ arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
   scrolls to its row.
 - A row click also charts that strip's Delta Cp against x/c under the table
   (up to 4 strips, one colour each; **Copy data** copies the numbers,
-  **Flip** draws Delta Cp negative up, Escape clears the chart), and a click
+  **Flip** draws Delta Cp negative up, **Save SVG** writes the chart as an
+  `.svg` file in the panel's colours, Escape clears the chart), and a click
   on a chart's dot opens its strip's row and outlines the strip.
 
 **Commands:**

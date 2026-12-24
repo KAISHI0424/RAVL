@@ -36,7 +36,7 @@ import {
   stateOf,
   notedLines,
 } from "./results-state.js";
-import { addedLine, chartText, chartTitle, dotTarget, linesSvg } from "./chart.js";
+import { addedLine, chartText, chartTitle, dotTarget, linesSvg, standaloneSvg } from "./chart.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -750,7 +750,26 @@ function renderChart(table, columns) {
     saveState();
     vscode.postMessage({ type: "chart-flipped", flip: chartFlip });
   });
-  tr.firstChild.prepend(copy, flip, el("br"));
+  // T1736: the chart as an .svg file, in the panel's colours.
+  const save = el("button", "Save SVG");
+  save.className = "chart-save";
+  save.title = "Save the chart as an .svg file (NAME-case-N.delta-cp.svg)";
+  save.addEventListener("click", () =>
+    vscode.postMessage({ type: "save-chart", svg: standaloneSvg(lines, title, panelColours(), undefined, chartFlip) }),
+  );
+  tr.firstChild.prepend(copy, flip, save, el("br"));
+}
+
+/** T1736: the colours the chart is drawn in (results.ts's styles), read from the VS Code theme. */
+function panelColours() {
+  const css = getComputedStyle(document.body);
+  const of = (name) => css.getPropertyValue(`--vscode-${name}`);
+  return {
+    background: of("editor-background"),
+    text: of("descriptionForeground"),
+    frame: of("panel-border"),
+    lines: ["blue", "orange", "green", "purple"].map((c) => of(`charts-${c}`)),
+  };
 }
 
 /** T1729: tell the extension the sorted tables' row orders. */
@@ -870,7 +889,7 @@ window.addEventListener("message", (e) => {
       e.data.button,
     )
       ? document.getElementById(e.data.button)
-      : e.data.button === "chart-copy" || e.data.button === "chart-flip"
+      : ["chart-copy", "chart-flip", "chart-save"].includes(e.data.button)
         ? document.querySelector(`button.${e.data.button}`)
         : e.data.button === "sort"
           ? // T1729: a sortable table's column heading (row: the column, from 0).

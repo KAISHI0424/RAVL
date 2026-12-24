@@ -246,3 +246,81 @@ test("T1735: the chart's title says when Delta Cp is negative up", async () => {
   assert.strictEqual(c.chartTitle([], true), "Delta Cp (negative up) against x/c");
   assert.strictEqual(c.chartTitle(undefined), "Delta Cp against x/c");
 });
+
+test("T1736: the chart as a standalone SVG file, exact", async () => {
+  const c = (await chart()) as Chart & {
+    CHART_COLOURS: { background: string; text: string; frame: string; lines: string[] };
+    linesSvg(lines: unknown, title: string, size?: unknown, flip?: boolean): string;
+    standaloneSvg(lines: unknown, title: string, colours?: unknown, size?: unknown, flip?: boolean): string;
+  };
+  const lines = [
+    {
+      label: 'A "B" & <C>',
+      points: [
+        [0, 1],
+        [1, 0],
+      ],
+    },
+  ];
+  const colours = {
+    background: " #1e1e1e",
+    text: "rgba(204, 204, 204, 0.7)",
+    frame: "#80808059",
+    lines: ["#3794ff", "#d18616", "#89d185", "rgb(177 128 215 / 50%)"],
+  };
+  const want = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<svg xmlns="http://www.w3.org/2000/svg" class="chart" width="360" height="160" viewBox="0 0 360 160" role="img" aria-label="one &quot;t&quot;"><title>one &quot;t&quot;</title>',
+    "<style>",
+    "svg { font: 10px sans-serif; fill: rgba(204, 204, 204, 0.7); }",
+    ".frame { fill: none; stroke: #80808059; }",
+    ".zero { stroke: rgba(204, 204, 204, 0.7); stroke-dasharray: 3 3; }",
+    ".line { fill: none; stroke-width: 1.5; }",
+    ".line-0 .line { stroke: #3794ff; }",
+    ".line-0 .dots, text.line-0 { fill: #3794ff; }",
+    ".line-1 .line { stroke: #d18616; }",
+    ".line-1 .dots, text.line-1 { fill: #d18616; }",
+    ".line-2 .line { stroke: #89d185; }",
+    ".line-2 .dots, text.line-2 { fill: #89d185; }",
+    ".line-3 .line { stroke: rgb(177 128 215 / 50%); }",
+    ".line-3 .dots, text.line-3 { fill: rgb(177 128 215 / 50%); }",
+    "</style>",
+    '<rect width="360" height="160" fill="#1e1e1e"/>',
+    '<rect class="frame" x="30" y="30" width="300" height="100"/>' +
+      '<line class="zero" x1="30" y1="130" x2="330" y2="130"/>' +
+      '<g class="line-0"><path class="line" d="M 30 30 L 330 130"/><g class="dots">' +
+      '<circle cx="30" cy="30" r="2"><title>A &quot;B&quot; &amp; &lt;C&gt;: x/c 0.000, Delta Cp 1</title></circle>' +
+      '<circle cx="330" cy="130" r="2"><title>A &quot;B&quot; &amp; &lt;C&gt;: x/c 1.000, Delta Cp 0</title></circle></g></g>' +
+      '<text x="30" y="144">0</text><text x="330" y="144" text-anchor="end">1</text>' +
+      '<text x="180" y="156" text-anchor="middle">x/c</text>' +
+      '<text x="26" y="34" text-anchor="end">1</text><text x="26" y="130" text-anchor="end">0</text>' +
+      '<text x="30" y="22">one &quot;t&quot;</text></svg>',
+    "",
+  ].join("\n");
+  assert.strictEqual(c.standaloneSvg(lines, 'one "t"', colours), want);
+  // Every drawn line of the panel's chart is in the file, flipped too, with its legend.
+  const four = ["a", "b", "c", "d"].map((label, k) => ({
+    label,
+    points: [
+      [0, k + 1],
+      [1, -k],
+    ],
+  }));
+  const body = (svg: string) => svg.slice(svg.indexOf('<rect class="frame"')).trim();
+  const flipped = c.standaloneSvg(four, "t", colours, undefined, true);
+  assert.strictEqual(body(flipped), body(c.linesSvg(four, "t", undefined, true)));
+  assert.strictEqual(flipped.match(/<text class="line-/g)?.length, 4);
+  // A colour a theme doesn't have, or that isn't one, is the light page's.
+  const plain = c.standaloneSvg(lines, "t");
+  for (const odd of [undefined, "", "  ", "red; } </style><script>", 'x"', 7]) {
+    const all = { background: odd, text: odd, frame: odd, lines: [odd, odd, odd, odd] };
+    assert.strictEqual(c.standaloneSvg(lines, "t", all), plain, String(odd));
+  }
+  const { background, text, frame } = c.CHART_COLOURS;
+  assert.deepStrictEqual([background, text, frame], ["#ffffff", "#616161", "#c8c8c8"]);
+  for (const colour of [background, text, frame, ...c.CHART_COLOURS.lines]) {
+    assert.ok(plain.includes(colour), colour);
+  }
+  assert.ok(!plain.includes("var("));
+  assert.strictEqual(c.standaloneSvg([{ label: "a", points: [] }], "t"), "");
+});

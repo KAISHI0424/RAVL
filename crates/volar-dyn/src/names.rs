@@ -51,6 +51,10 @@ pub struct ModeInfo {
     pub time_to_half: Option<f64>,
     /// Time to double amplitude ln 2 / Re(lambda) of a growing mode, s.
     pub time_to_double: Option<f64>,
+    /// The Dutch roll's roll-to-sideslip ratio `|phi/beta|`
+    /// ([`roll_sideslip_ratio`]), which raises its damping limits (T1612);
+    /// `None` for the other modes.
+    pub roll_sideslip: Option<f64>,
 }
 
 /// Names `mode` from its eigenvector and gives its time scales. The
@@ -76,7 +80,7 @@ pub fn mode_info(mode: &Mode, vee: f64) -> ModeInfo {
     } else {
         ModeName::Spiral
     };
-    info(mode, name)
+    info(mode, name, vee)
 }
 
 /// [`mode_info`] for all the modes of one run case, which names them
@@ -105,7 +109,7 @@ pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
             } else {
                 ModeName::ShortPeriod
             };
-            out[k] = info(&modes[k], name);
+            out[k] = info(&modes[k], name, vee);
         }
     }
     let lat_real = by_size(
@@ -114,8 +118,8 @@ pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
             .collect(),
     );
     if lat_real.len() == 2 {
-        out[lat_real[0]] = info(&modes[lat_real[0]], ModeName::Spiral);
-        out[lat_real[1]] = info(&modes[lat_real[1]], ModeName::Roll);
+        out[lat_real[0]] = info(&modes[lat_real[0]], ModeName::Spiral, vee);
+        out[lat_real[1]] = info(&modes[lat_real[1]], ModeName::Roll, vee);
     }
     out
 }
@@ -241,7 +245,7 @@ impl Shares {
 }
 
 /// `mode`'s time scales under `name`.
-fn info(mode: &Mode, name: ModeName) -> ModeInfo {
+fn info(mode: &Mode, name: ModeName, vee: f64) -> ModeInfo {
     let (re, im) = (mode.value.re, mode.value.im);
     let size = re.hypot(im);
     let ln2 = std::f64::consts::LN_2;
@@ -252,6 +256,7 @@ fn info(mode: &Mode, name: ModeName) -> ModeInfo {
         period: (im != 0.0).then(|| 2.0 * std::f64::consts::PI / im.abs()),
         time_to_half: (re < 0.0).then(|| ln2 / -re),
         time_to_double: (re > 0.0).then(|| ln2 / re),
+        roll_sideslip: (name == ModeName::DutchRoll).then(|| roll_sideslip_ratio(mode, vee)),
     }
 }
 

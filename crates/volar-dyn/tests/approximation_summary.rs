@@ -102,6 +102,7 @@ fn a_pair_takes_its_nearest_root() {
         period: None,
         time_to_half: None,
         time_to_double: None,
+        roll_sideslip: None,
     };
     let modes = [mode(-2.2, -3.3), mode(-4.0, 0.0), mode(0.025, 0.0)];
     let infos = [

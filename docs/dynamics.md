@@ -77,6 +77,32 @@ On three samples at beta 0 (the .avl file's Mach number and reference point, con
 
 The trimmed state that `SysInputs` needs comes from `crates/volar-aero` (see `docs/trim.md`); `crates/volar-aero/tests/modes_end_to_end.rs` runs the whole chain from the `.avl`, `.mass` and `.run` files to AVL's matrices and eigenvalues, and `volar_aero::mode_animation` returns a run case's modes, names and animation frames in one call (`crates/volar-aero/tests/mode_animation.rs`).
 
+### The air's apparent inertia
+
+AVL adds the apparent inertia of the air around the surfaces to the
+airplane's, but takes it about the .avl file's origin (`APPGET`), not about
+the CG as the airplane's own (T2818). Its modes therefore depend a little on
+where the file puts its origin: about the CG, the modes of the samples' run case 1
+change by this much (the inertia is the air's in pitch over the airplane's
+`Iyy`; a mode's change is over its eigenvalue's size):
+
+| Sample | Inertia, about the origin | Inertia, about the CG | Short period | Dutch roll |
+|---|---|---|---|---|
+| plane | 1.2 % | 1.1 % | 0.01 % | 0.00 % |
+| b737 | 13.8 % | 0.6 % | 6.40 % | 4.65 % |
+| bd | 13.0 % | 8.7 % | 1.89 % | 0.28 % |
+| bd2 | 13.0 % | 8.7 % | 1.94 % | 0.26 % |
+| bdc | 13.0 % | 8.7 % | 1.94 % | 0.26 % |
+| supergee | 9.4 % | 5.6 % | 1.92 % | 0.31 % |
+| supra | 6.8 % | 4.0 % | 1.33 % | 0.14 % |
+| supra0 | 6.8 % | 4.0 % | 1.40 % | 0.38 % |
+| suprad | 6.8 % | 4.0 % | 1.33 % | 0.38 % |
+
+The b737's origin is 65 ft ahead of its CG, so AVL makes it 13 %
+heavier to pitch than it is. The other modes change by at most 0.7 %.
+VOLAR's modes are AVL's, about the origin
+(`crates/volar-cli/tests/apparent_about_cg.rs`).
+
 ### Names in a banked turn
 
 `volar_dyn::names::mode_infos` names a run case's modes together only

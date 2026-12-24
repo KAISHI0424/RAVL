@@ -315,7 +315,8 @@ a PNG picture (the root locus plot too).
 **Notes on a plot:** press **Note**, click where the note goes and type it
 (AVL's `A nnotate`). Drag a note to move it, double-click it to change it, and
 click it and press Delete to take it off. Each view of a file keeps its own
-notes while the panel is open, and a saved plot has them.
+notes while the panel is open, and a saved plot has them. The 3D view's **Note**
+is the same: a note stays at its place on the screen when the model turns.
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with

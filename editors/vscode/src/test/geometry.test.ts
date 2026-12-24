@@ -16,7 +16,7 @@ import type {
   SelectedReport,
 } from "../panels/geometry";
 import * as fs from "fs";
-import { png } from "./png";
+import { png, type Picture } from "./png";
 import { STRIPS_TABLE } from "../panels/results-tables";
 
 function sample(name: string): vscode.Uri {
@@ -291,6 +291,86 @@ suite("3D geometry panel", () => {
       }
     }
     assert.ok(colours.size > 10, `${colours.size} colours`);
+  });
+
+  test("T2889: a note on the view, in its picture, that a turn leaves where it is", async () => {
+    const uri = sample("bd.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    let count = 0;
+    const picture = async () => {
+      const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-note-${process.pid}-${count++}.png`));
+      const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+      geometry.savePicture(target);
+      await saved;
+      const file = Buffer.from(await vscode.workspace.fs.readFile(target));
+      await vscode.workspace.fs.delete(target);
+      return png(file);
+    };
+    const turned = async (angles: string) => {
+      const there = next<ItemsReport>(geometry.onDidShowItems, angles, (r) => r.angles === angles);
+      geometry.setAngles(angles);
+      await there;
+    };
+    const notesAfter = async (what: string, act: () => void) => {
+      const changed = next(geometry.onDidChangeNotes, what);
+      act();
+      return changed;
+    };
+    /** The box of the pixels in which `a` and `b` differ, as fractions of the picture, or null. */
+    const difference = (a: Picture, b: Picture) => {
+      assert.deepStrictEqual([a.width, a.height], [b.width, b.height]);
+      const at = Array.from({ length: a.width * a.height }, (_, k) => k).filter(
+        (k) => a.pixels.readUInt32BE(4 * k) !== b.pixels.readUInt32BE(4 * k),
+      );
+      const of = (vs: number[], size: number) => [
+        vs.reduce((m, v) => Math.min(m, v), Infinity) / size,
+        vs.reduce((m, v) => Math.max(m, v), 0) / size,
+      ];
+      return at.length === 0
+        ? null
+        : {
+            x: of(
+              at.map((k) => k % a.width),
+              a.width,
+            ),
+            y: of(
+              at.map((k) => Math.floor(k / a.width)),
+              a.height,
+            ),
+          };
+    };
+    await turned("-45 20");
+    const iso = await picture();
+    await turned("0 0");
+    const side = await picture();
+    const [note] = await notesAfter("the note", () =>
+      geometry.note({ action: "put", x: 0.25, y: 0.125, text: "CG range" }),
+    );
+    assert.ok(note.text === "CG range" && Math.abs(note.x - 0.25) < 0.01 && Math.abs(note.y - 0.125) < 0.01);
+    // The note's 8 letters of 12 pixels, from its place to the right and up.
+    const noted = (before: Picture, after: Picture) => {
+      const box = difference(before, after);
+      assert.ok(box !== null, "the picture has the note");
+      const [w, h] = [before.width / 2, before.height / 2];
+      const near = (v: number, want: number, within: number) =>
+        assert.ok(Math.abs(v - want) <= within, `${v}, not ${want}: ${JSON.stringify(box)}`);
+      near(w * (box.x[0] - note.x), 0, 4);
+      near(w * (box.x[1] - note.x), 55, 25);
+      near(h * (note.y - box.y[1]), 0, 6);
+      near(h * (note.y - box.y[0]), 11, 6);
+    };
+    noted(side, await picture());
+    await turned("-45 20");
+    noted(iso, await picture());
+    geometry.note({ action: "click", note: 0 });
+    assert.deepStrictEqual(await notesAfter("none", () => geometry.note({ action: "key", key: "Delete" })), []);
+    assert.strictEqual(difference(iso, await picture()), null);
   });
 
   test("T2853: surfaces and bodies hide from the tree, and all show again in another file", async () => {

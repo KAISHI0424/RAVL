@@ -20,7 +20,7 @@ export interface PlotPage {
 
 /** T2887: the styles of media/plot-notes.js. */
 export const NOTE_STYLE = `  .placing { cursor: crosshair; }
-  svg .note { font-size: 12px; cursor: move; user-select: none; }
+  svg .note { font-size: 12px; fill: currentColor; cursor: move; user-select: none; }
   svg .note.picked { text-decoration: underline; }
   .note-text { position: absolute; width: 14em; }`;
 

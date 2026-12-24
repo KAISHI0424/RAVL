@@ -9,7 +9,7 @@ const within = (v) => Math.min(1, Math.max(0, v));
 
 export class Notes {
   /**
-   * Notes on the plot in `plot`, whose toolbar's `add` makes the button;
+   * Notes on the plot in `plot` (an SVG in it), whose toolbar's `add` makes the button;
    * `all` holds the notes saved before by the plots' keys (see `show`), and
    * `changed(all)` is called with them after each change.
    */
@@ -31,12 +31,15 @@ export class Notes {
       // A press from the keyboard has no place on the plot: the middle.
       (e) => (e.detail === 0 ? this.type(-1, { x: 0.5, y: 0.5, text: "" }) : this.place(!this.placing)),
     );
+    this.button.hidden = true;
     this.place(false);
     // Before the plot's own clicks, which pick its points.
     plot.addEventListener("click", (e) => this.click(e), true);
     plot.addEventListener("dblclick", (e) => this.open(e), true);
     plot.addEventListener("mousedown", (e) => this.drag(e), true);
     window.addEventListener("keydown", (e) => this.press(e), true);
+    // A click anywhere else.
+    window.addEventListener("click", () => this.selected >= 0 && this.select(-1));
   }
 
   /** The notes of the plot shown: `[{x, y, text}]`. */
@@ -115,7 +118,6 @@ export class Notes {
     } else if (k >= 0) {
       this.select(k);
     } else {
-      this.select(-1);
       return; // the plot's own click
     }
     e.stopImmediatePropagation();

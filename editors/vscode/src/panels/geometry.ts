@@ -13,7 +13,7 @@ import type { RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
 import { firstFrameName, frameNames } from "./file-names";
-import { fileName } from "./plot";
+import { NOTE_STYLE, fileName, type NoteAct, type PlotNote } from "./plot";
 import { RanFiles } from "./ran-files";
 import { runNotes } from "./run-notes";
 import { selectionOf, type Selection } from "./selection";
@@ -221,6 +221,9 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly items = new vscode.EventEmitter<ItemsReport>();
   /** T2847: fires after the Show menu's items are drawn. */
   readonly onDidShowItems = this.items.event;
+  private readonly noted = new vscode.EventEmitter<readonly PlotNote[]>();
+  /** T2889: fires with the view's notes when they change. */
+  readonly onDidChangeNotes = this.noted.event;
   private readonly animated = new vscode.EventEmitter<AnimatedReport | null>();
   /** T1640: fires with a mode's frame, five times a second while it plays, and with null when it stops. */
   readonly onDidAnimate = this.animated.event;
@@ -437,6 +440,11 @@ export class GeometryPanel implements vscode.Disposable {
   /** T2847, for tests: tick item `item` of the Show menu, or untick it; onDidShowItems answers. */
   showItem(item: string, on: boolean): void {
     this.post({ type: "show", item, on });
+  }
+
+  /** T2889, for tests: work on the view's notes with the mouse and the keys. */
+  note(act: NoteAct): void {
+    this.post({ type: "note", ...act });
   }
 
   /** T2850, for tests: type `text` in the Show menu's scale box of `item`; onDidShowItems answers. */
@@ -664,6 +672,8 @@ export class GeometryPanel implements vscode.Disposable {
         survey: String(m.survey ?? ""),
         surveyError: (m.surveyError as string | null) ?? null,
       });
+    } else if (m.type === "notes") {
+      this.noted.fire(m.notes as PlotNote[]);
     } else if (m.type === "picture") {
       void this.writePicture(String(m.data), Number(m.width), Number(m.height));
     } else if (m.type === "save-frames") {
@@ -805,6 +815,11 @@ export class GeometryPanel implements vscode.Disposable {
   #show-menu .error { max-width: 22em; color: var(--vscode-errorForeground); overflow-wrap: anywhere; }
   .scale.bad, #angles.bad, #survey.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #labels { position: absolute; left: 0; top: var(--head, 28px); width: 100%; height: calc(100% - var(--head, 28px)); overflow: hidden; pointer-events: none; }
+  #notes { position: absolute; left: 0; top: var(--head, 28px); pointer-events: none; }
+  #notes .note { pointer-events: all; paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 2.5px; stroke-linejoin: round; }
+  #notes.placing svg { pointer-events: all; }
+${NOTE_STYLE}
+  .note-text { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; font-size: 12px; z-index: 2; }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
   #motion { position: absolute; left: 8px; top: calc(var(--head, 28px) + 4px); pointer-events: none; font-variant-numeric: tabular-nums; }
   #motion text { fill: currentColor; }
@@ -823,6 +838,7 @@ export class GeometryPanel implements vscode.Disposable {
 <div id="keys-help" hidden></div>
 <div id="show-menu" role="group" aria-label="Show" hidden></div>
 <svg id="labels" text-anchor="middle" dominant-baseline="central"></svg>
+<div id="notes"></div>
 <svg id="motion" width="260" height="260" font-size="12"></svg>
 <div id="player" role="toolbar" aria-label="Animation of the mode" hidden></div>
 <div id="legend" hidden></div>
@@ -838,6 +854,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.subscriptions.forEach((s) => s.dispose());
     this.coloured.dispose();
     this.items.dispose();
+    this.noted.dispose();
     this.picture.dispose();
     this.marked.dispose();
     this.under.dispose();

@@ -9,9 +9,7 @@ AVL's plot menus, in AVL's own words, and where VOLAR has it.
 The curves, arrows, axes and numbers are AVL's: the tests compare them with
 AVL's own plot files (`tests/data/plots`, made by `tools/run_avl_plots.sh`).
 The layout is VS Code's: buttons and boxes in place of menus, the theme's
-colours, and a plot as large as its panel. One thing of AVL's plots has no
-VOLAR counterpart yet, and the tables say so: adding text to the 3D view by
-hand.
+colours, and a plot as large as its panel.
 
 ## The Trefftz plane plot: OPER, `T`
 
@@ -42,7 +40,7 @@ The 3D view, **VOLAR: Show 3D Geometry**.
 |---|---|
 | `K eystroke mode` | None needed: the mouse and the keys always work (**?** lists them) |
 | `V iewpoint` | **Azimuth, elevation** in the **Show** menu; **Front**, **Top**, **Side** and **Iso** |
-| `A nnotate plot` | Not in VOLAR: add text to the saved picture in a drawing program |
+| `A nnotate plot` | **Note**, then a click where it goes |
 | `O ptions` | The table below |
 | `H ardcopy plot` | **Save PNG** |
 | `S elect surfaces` | The list at the end of the **Show** menu, or the eye button in the model tree |
@@ -81,7 +79,7 @@ AVL's keys in the graphics window:
 | `O utgress` | The mouse wheel with **Perspective** on |
 | `N ormal size` | Key 0, or a double-click |
 | `H ardcopy` | **Save PNG** |
-| `A nnotate plot` | Not in VOLAR |
+| `A nnotate plot` | **Note**, then a click where it goes |
 
 Its options (`O`):
 
@@ -158,7 +156,7 @@ root of the root locus.
 | `I ngress` | The mouse wheel with **Perspective** on |
 | `O utgress` | The mouse wheel with **Perspective** on |
 | `H ardcopy` | **Save PNG**, or **Save frames** for a whole period |
-| `A nnotate` | Not in VOLAR |
+| `A nnotate` | **Note**, then a click where it goes |
 | `P anning camera toggle` | **Follow**, or P |
 | `W ait-for-clock toggle` | None needed: it always keeps the clock's time, slowed or sped up by **Speed** |
 | `< > 0 mode play` | The play and step buttons, or space, < and > |

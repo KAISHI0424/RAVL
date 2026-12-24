@@ -104,6 +104,7 @@ import {
 } from "./geometry-items.js";
 import { airplaneLines, endPoints } from "./animation.js";
 import { Player, PLAYER_KEYS } from "./player.js";
+import { Notes } from "./plot-notes.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
@@ -177,6 +178,38 @@ if (saved !== null) {
   show = saved.show;
 }
 
+/** T2889: the notes typed on each file's view, in a layer over the drawing. */
+const noteLayer = document.getElementById("notes");
+const notes = new Notes(
+  noteLayer,
+  (_group, _key, label, title, press) => {
+    const b = document.createElement("button");
+    b.title = title.replace("on the plot", "on the view");
+    b.append(label);
+    b.addEventListener("click", press);
+    document.getElementById("keys").before(b);
+    return b;
+  },
+  vscode.getState()?.notes,
+  () => {
+    keepState();
+    vscode.postMessage({ type: "notes", notes: notes.list });
+  },
+);
+const keepState = () =>
+  vscode.setState({ ...viewStateOf(model.uri, view, selection, range, quantity, show), notes: notes.all });
+
+/** Lays the notes' layer over the drawing, `w` by `h` pixels, for the file shown. */
+let laid = "";
+function layNotes(w, h) {
+  const now = `${w} ${h} ${model?.uri}`;
+  if (now !== laid) {
+    laid = now;
+    noteLayer.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" id="note-layer" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"></svg>`;
+    notes.show(model?.uri ?? null);
+  }
+}
+
 function background() {
   const css = getComputedStyle(document.body).getPropertyValue("--vscode-editor-background").trim();
   return css === "" ? 0x1e1e1e : new THREE.Color(css);
@@ -247,7 +280,7 @@ function render() {
     }
   }
   if (model !== null) {
-    vscode.setState(viewStateOf(model.uri, view, selection, range, quantity, show));
+    keepState();
   }
   showCamera();
   if (renderer === null) {
@@ -257,6 +290,7 @@ function render() {
   const { w, h } = area();
   document.body.style.setProperty("--head", `${head.offsetHeight}px`);
   renderer.setSize(w, h);
+  layNotes(w, h);
   drawTriad();
   placeCamera();
   dashSteady(h);
@@ -863,7 +897,7 @@ async function pictureNow() {
   const css = getComputedStyle(document.body);
   const own = (id) => new XMLSerializer().serializeToString(document.getElementById(id));
   const legend = document.getElementById("legend");
-  const over = [{ x: 0, y: 0, svg: own("labels") }];
+  const over = ["labels", "note-layer"].map((id) => ({ x: 0, y: 0, svg: own(id) }));
   // T1640: a mode's numbers.
   if (player.on) {
     const box = document.getElementById("motion").getBoundingClientRect();
@@ -1025,6 +1059,9 @@ window.addEventListener("message", (e) => {
     } else {
       applyAngles(String(msg.angles));
     }
+  } else if (msg.type === "note") {
+    // T2889: the extension's tests work on the notes.
+    notes.act(msg);
   } else if (msg.type === "show") {
     // T2847: the extension's tests tick an item or type a scale.
     if (msg.survey !== undefined) {

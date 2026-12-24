@@ -82,7 +82,7 @@ const svgNow = () =>
     cases,
     size,
     axes,
-    { overlay: overlay?.roots, selected, notes: notes.list, moved: message.moved },
+    { overlay: overlay?.roots, selected, notes: notes.visible, moved: message.moved },
     headingText(),
     themeColours(),
   );
@@ -94,10 +94,16 @@ const copyButton = add("options", "copy", "Copy picture", COPY_TITLE, async () =
   vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
 });
 /** T2887: the notes on each file's plot. */
-const notes = new Notes(plot, add, saved.notes, () => {
-  keep();
-  vscode.postMessage({ type: "notes", notes: notes.list });
-});
+const notes = new Notes(
+  plot,
+  add,
+  saved.notes,
+  () => {
+    keep();
+    vscode.postMessage({ type: "notes", notes: notes.list });
+  },
+  () => area,
+);
 const keep = () => vscode.setState({ message, limits, overlay, notes: notes.all });
 const boxes = { x: element("x"), y: element("y") };
 for (const [name, box] of Object.entries(boxes)) {

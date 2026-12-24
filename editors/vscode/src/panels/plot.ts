@@ -82,6 +82,8 @@ export interface PlotNote {
   readonly x: number;
   readonly y: number;
   readonly text: string;
+  /** T2914: the values it was put at, on a plot with axes. */
+  readonly at?: { readonly x: number; readonly y: number };
 }
 
 /** T2887, for tests: what the mouse and the keys do to the notes (media/plot-notes.js `act`). */

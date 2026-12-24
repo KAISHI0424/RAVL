@@ -326,7 +326,9 @@ up the box, and a double-click shows the whole plot again.
 (AVL's `A nnotate`). Drag a note to move it, double-click it to change it, and
 click it and press Delete to take it off. Each view of a file keeps its own
 notes while the panel is open, and a saved plot has them. The 3D view's **Note**
-is the same: a note stays at its place on the screen when the model turns.
+is the same: a note stays at its place on the screen when the model turns. On
+the Trefftz plane and root locus plots a note keeps the values it was put at
+when the limits change, and hides while they are off the plot.
 
 **Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
 draws AVL's root map: every run case's eigenvalues in the case's colour, with

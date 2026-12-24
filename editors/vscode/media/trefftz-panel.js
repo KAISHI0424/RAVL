@@ -69,7 +69,7 @@ const svgNow = () =>
     view,
     shown,
     size,
-    { numbers, limits, notes: notes.list, other },
+    { numbers, limits, notes: notes.visible, other },
     // T2863: with the note that the file has changed.
     [headingText(), ...(message.changed === true ? [note.textContent] : [])].join(". "),
     headingNumbers(message.run),
@@ -83,10 +83,16 @@ const copyButton = button("options", "copy", "Copy picture", COPY_TITLE, async (
   vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
 });
 /** T2887: the notes on each file's views. */
-const notes = new Notes(plot, button, saved.notes, () => {
-  keep();
-  vscode.postMessage({ type: "notes", notes: notes.list });
-});
+const notes = new Notes(
+  plot,
+  button,
+  saved.notes,
+  () => {
+    keep();
+    vscode.postMessage({ type: "notes", notes: notes.list });
+  },
+  () => area,
+);
 const keep = () => vscode.setState({ message, view, shown, numbers, limits, notes: notes.all });
 const boxes = { across: element("across"), load: element("load") };
 for (const [name, box] of Object.entries(boxes)) {

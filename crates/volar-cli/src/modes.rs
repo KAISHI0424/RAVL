@@ -659,19 +659,18 @@ fn levels_text(
             // T2732: the footnote's ratio, and what it raised.
             let w = info.natural_frequency;
             let rise = volar_dyn::hq::dutch_roll_product_rise(w, ratio);
+            let product = volar_dyn::hq::omega2_phi_beta(w, ratio);
+            // T2743: the product on every line, also where it raises nothing.
             let raised = if rise[0] > 0.0 {
                 format!(
-                    ", omega^2 |phi/beta| {:.4e} (rad/s)^2 over 20 raises the damping times frequency limits of Levels 1, 2 and 3 by {:.4e}, {:.4e} and {:.4e} rad/s",
-                    volar_dyn::hq::omega2_phi_beta(w, ratio),
-                    rise[0],
-                    rise[1],
-                    rise[2]
+                    "over 20 raises the damping times frequency limits of Levels 1, 2 and 3 by {:.4e}, {:.4e} and {:.4e} rad/s",
+                    rise[0], rise[1], rise[2]
                 )
             } else {
-                String::new()
+                "up to 20 raises no limit".to_string()
             };
             out.push_str(&format!(
-                "   {name:<14}  level {level}; |phi/beta| {ratio:.4e}{raised} (level by {req})\n"
+                "   {name:<14}  level {level}; |phi/beta| {ratio:.4e}, omega^2 |phi/beta| {product:.4e} (rad/s)^2 {raised} (level by {req})\n"
             ));
         } else {
             out.push_str(&format!("   {name:<14}  level {level} (by {req})\n"));

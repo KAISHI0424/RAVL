@@ -237,8 +237,13 @@ fn levels_equal_the_library() {
                 } else if info.0.name == ModeName::DutchRoll {
                     // T2732: the ratio before it; both samples are under 20.
                     let ratio = info.0.roll_sideslip.unwrap();
-                    assert!(ratio * info.0.natural_frequency.powi(2) < 20.0);
-                    format!("; |phi/beta| {ratio:.4e} (level by {req})")
+                    let product = info.0.natural_frequency.powi(2) * ratio;
+                    assert!(product < 20.0);
+                    // T2743: the product, which raises nothing here.
+                    format!(
+                        "; |phi/beta| {ratio:.4e}, omega^2 |phi/beta| {product:.4e} (rad/s)^2 \
+                         up to 20 raises no limit (level by {req})"
+                    )
                 } else {
                     format!(" (by {req})")
                 };

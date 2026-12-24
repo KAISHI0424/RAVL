@@ -109,7 +109,8 @@ A Dutch roll whose frequency squared times its roll-to-sideslip ratio
 0.009 and 0.004 of what it is over 20, for Levels 1, 2 and 3, on top of the
 table's (its last footnote, T1612). Of the samples only suprad's run case 5
 passes 20, at 28.6, and stays Level 1. `volar modes --levels` prints the
-ratio and, past 20, how much the three limits rose (T2732).
+ratio, the product and, past 20, how much the three limits rose (T2732,
+T2743).
 
 `crates/volar-dyn/tests/handling_levels.rs::requirement_names` checks the
 requirement column against the function.
@@ -123,7 +124,7 @@ requirement each level was judged by.
    MIL-F-8785C levels, category A, class I:
    roll            level 1 (satisfactory) (by MIL-F-8785C 3.3.1.2, Table VII: roll mode time constant)
    short period    level 1 (satisfactory); CAP 5.9313e0 (rad/s)^2/g, n/alpha 1.6042e1 g/rad, pair level 2 (acceptable) (level by MIL-F-8785C 3.2.2.1.2, Table IV: short-period damping ratio)
-   Dutch roll      level 2 (acceptable); |phi/beta| 4.8750e-1 (level by MIL-F-8785C 3.3.1.1, Table VI: Dutch roll damping ratio, damping times frequency and frequency)
+   Dutch roll      level 2 (acceptable); |phi/beta| 4.8750e-1, omega^2 |phi/beta| 1.9997e0 (rad/s)^2 up to 20 raises no limit (level by MIL-F-8785C 3.3.1.1, Table VI: Dutch roll damping ratio, damping times frequency and frequency)
    phugoid         level 2 (acceptable) (by MIL-F-8785C 3.2.1.2: phugoid damping ratio (unstable: time to double))
    spiral          level 1 (satisfactory) (by MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude)
 ```

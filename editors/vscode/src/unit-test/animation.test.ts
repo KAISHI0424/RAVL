@@ -8,7 +8,7 @@ import { pathToFileURL } from "url";
 import { test } from "node:test";
 import { avlPlot, distanceTo } from "./avl-plot";
 import { COLOURS, length, pieces, PLOTS, STROKES, TOL, viewed, type Flat, type Piece, type Point } from "./avl-paper";
-import { firstFrameName, frameNames } from "../panels/frame-files";
+import { firstFrameName, frameNames } from "../panels/file-names";
 
 type Triple = number[];
 type Complex = [number, number];

@@ -3,7 +3,8 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotLines, plotNote, plotSvg, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
+import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
+import { themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -369,7 +370,21 @@ function showResults(reply) {
     lines = plotLines(table, columns, x, y);
     box.append(el("p", { class: "plot-columns" },
       columnPicker("Plot", "up", names(offered.up), table.header[y]), " ",
-      columnPicker("against", "across", names(offered.across), table.header[x])));
+      columnPicker("against", "across", names(offered.across), table.header[x]), " ",
+      el("button", {
+        class: "save-plot",
+        title: "Save the plot as an SVG file",
+        onclick: () => {
+          const name = String(reply.csv).split(/[\\/]/).pop();
+          const heading = `${name}: ${table.header[y]} against ${table.header[x]}`;
+          vscode.postMessage({
+            type: "save-plot",
+            csv: reply.csv,
+            column: table.header[y],
+            svg: plotFile(lines, table.header[x], table.header[y], heading, themeColours()),
+          });
+        },
+      }, "Save plot")));
     const plot = el("div", {});
     plot.innerHTML = plotSvg(lines, table.header[x], table.header[y]);
     plot.addEventListener("click", (e) => {
@@ -523,6 +538,9 @@ window.addEventListener("message", (e) => {
     showSummary(m.reply);
   } else if (m.type === "results") {
     showResults(m.reply);
+  } else if (m.type === "press-save-plot") {
+    // For the tests.
+    document.querySelector("#results button.save-plot")?.click();
   } else if (m.type === "points") {
     showPreview(m.points);
   } else if (m.type === "error") {

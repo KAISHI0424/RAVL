@@ -13,6 +13,7 @@ import * as vscode from "vscode";
 import { FOLDER_FILES } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
+import { plotFileName } from "./file-names";
 import {
   PICKED_FILES,
   RERUN_CHOICES,
@@ -54,6 +55,7 @@ export type SweepReport =
       readonly lines: number;
       readonly caption: string;
     }
+  | { readonly type: "plot-saved"; readonly uri: string; readonly file: string; readonly svg: string }
   | { readonly type: "copied"; readonly uri: string; readonly text: string }
   | { readonly type: "row-shown"; readonly uri: string; readonly file: string; readonly row: number };
 
@@ -74,6 +76,15 @@ const MAX_RESULTS_BYTES = 20e6;
 export const LINE_COLOURS = ["blue", "orange", "green", "purple", "red", "yellow"].map(
   (c) => `var(--vscode-charts-${c})`,
 );
+
+/** T2832: where the plot of `column` of the CSV file `csv` goes, offered beside the CSV. */
+function askPlotFile(csv: string, column: string): Thenable<vscode.Uri | undefined> {
+  return vscode.window.showSaveDialog({
+    defaultUri: vscode.Uri.joinPath(vscode.Uri.file(csv), "..", plotFileName(path.basename(csv), column)),
+    filters: { SVG: ["svg"] },
+    title: "Save the plot as SVG",
+  });
+}
 
 /** T1772, T1617: calls `again` whenever the CSV a reply names is written, replaced or deleted. */
 class CsvFollower implements vscode.Disposable {
@@ -120,7 +131,10 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   /** T1772: "Show summary" of each open sweep editor, by document URI. */
   private readonly summarisers = new Map<string, () => Promise<void>>();
   /** T1617: "Show results" of each open sweep editor, by document URI; `shown` once it was pressed. */
-  private readonly resultShowers = new Map<string, { send: () => Promise<void>; shown: boolean }>();
+  private readonly resultShowers = new Map<
+    string,
+    { send: () => Promise<void>; shown: boolean; savePlot: (target: vscode.Uri) => void }
+  >();
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -154,7 +168,16 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     this.summarisers.set(uri, sendSummary);
     const resultsFollow = new CsvFollower(() => void sendResults());
     let asked = 0;
-    const showResults = { send: () => sendResults(), shown: false };
+    // T2832: where the tests save the plot instead of asking.
+    let plotTarget: vscode.Uri | undefined;
+    const showResults = {
+      send: () => sendResults(),
+      shown: false,
+      savePlot: (target: vscode.Uri) => {
+        plotTarget = target;
+        void panel.webview.postMessage({ type: "press-save-plot" });
+      },
+    };
     const sendResults = async (): Promise<void> => {
       showResults.shown = true;
       const turn = ++asked;
@@ -269,6 +292,15 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           // T1750: the points preview as tab-separated text.
           await vscode.env.clipboard.writeText(String(m.text));
           this.reports.fire({ type: "copied", uri, text: String(m.text) });
+        } else if (m.type === "save-plot") {
+          const target = plotTarget;
+          plotTarget = undefined;
+          const svg = String(m.svg);
+          const file = target ?? (await askPlotFile(String(m.csv), String(m.column)));
+          if (file !== undefined) {
+            await vscode.workspace.fs.writeFile(file, Buffer.from(svg, "utf8"));
+            this.reports.fire({ type: "plot-saved", uri, file: file.toString(), svg });
+          }
         } else if (m.type === "previewed") {
           this.reports.fire({ type: "previewed", uri, rows: Number(m.rows) });
         } else if (m.type === "results-shown") {
@@ -578,6 +610,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
     await show.send();
     return true;
+  }
+
+  /** T2832, for tests: press "Save plot" in the open sweep editor of `document`, saving at `target` without asking. */
+  savePlot(document: vscode.TextDocument, target: vscode.Uri): boolean {
+    const show = this.resultShowers.get(document.uri.toString());
+    show?.savePlot(target);
+    return show !== undefined;
   }
 
   /** T1617: a run of the sweep file `uri` has ended: an open editor that shows results reads them again. */

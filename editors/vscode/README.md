@@ -558,8 +558,9 @@ its buttons:
   one parameter (a line for each set of the other parameters' values; pick
   both above the plot) and a table that sorts by any column (click its
   name: up, down, the file's order). A dot or a row number opens that row of
-  the CSV, **Copy** copies the table. **Run sweep** shows them too, and both
-  redraw when a run writes the CSV.
+  the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
+  file. **Run sweep** shows them too, and both redraw when a run writes the
+  CSV.
 - **Show summary** reads the written CSV (`volar sweep --summary`): **Copy**
   copies the table, **Open CSV** opens the file, and when points failed,
   **Rerun failed** writes a sweep file of the failed points (or reruns them

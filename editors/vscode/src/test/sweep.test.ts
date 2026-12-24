@@ -268,6 +268,17 @@ suite("sweep editor", () => {
     const caption = "out.csv: 6 rows, 0 failed";
     assert.deepStrictEqual(await done, { type: "results-shown", uri, rows: 6, lines: 2, caption });
     assert.strictEqual((await editor.sweepResults(doc)).text, fs.readFileSync(path.join(dir, "out.csv"), "utf8"));
+    // T2832: Save plot writes the text the page sent.
+    const target = vscode.Uri.file(path.join(dir, "out-CL.svg"));
+    const saved = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the saved plot");
+    assert.strictEqual(editor.savePlot(doc, target), true);
+    const plot = await saved;
+    assert.ok(plot.type === "plot-saved" && plot.uri === uri && plot.file === target.toString());
+    assert.strictEqual(fs.readFileSync(target.fsPath, "utf8"), plot.svg);
+    for (const part of ["<?xml", "out.csv: CL against alpha", "● Mach 0<", "● Mach 0.3<"]) {
+      assert.ok(plot.svg.includes(part), part);
+    }
+    assert.strictEqual((plot.svg.match(/<circle /g) ?? []).length, 6);
   });
   test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
     const a = await api();

@@ -12,7 +12,7 @@ import { revealLine, type ModelTreeProvider } from "../tree/provider";
 import type { RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
-import { firstFrameName, frameNames } from "./frame-files";
+import { firstFrameName, frameNames } from "./file-names";
 import { fileName } from "./plot";
 import { RanFiles } from "./ran-files";
 import { runNotes } from "./run-notes";

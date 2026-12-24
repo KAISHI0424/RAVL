@@ -21,6 +21,7 @@ import {
   withTargets,
   formatNumber,
   levelLabel,
+  judgedNumber,
   levelNote,
   LEVEL_MEANINGS,
   MODE_REQUIREMENTS,
@@ -1375,6 +1376,13 @@ test("T1832: the All cases table's Save JSON is one solve document of its runs",
   assert.strictEqual(allCasesSolveJson([]), undefined);
 });
 
+/** T2747: what bd-modes' notes hold of each mode's number: its roll time constant, a spiral that decays, its phugoid. */
+const BD_NUMBERS: Readonly<Record<string, string>> = {
+  roll: ", time constant 0.0451 s,",
+  spiral: ", no time to double (it does not grow),",
+  phugoid: ", damping ratio 0.1100,",
+};
+
 // T1917: with levels, a hover on a named mode's row names the MIL-F-8785C
 // requirement its level was judged by, the words of volar_dyn::hq::requirement.
 test("modes table rows name their level's requirement on hover", () => {
@@ -1386,7 +1394,9 @@ test("modes table rows name their level's requirement on hover", () => {
   assert.deepStrictEqual(
     t.notes,
     modes.map((m) =>
-      MODE_REQUIREMENTS[m.name] === undefined ? null : `level 2 (acceptable) by ${MODE_REQUIREMENTS[m.name]}`,
+      MODE_REQUIREMENTS[m.name] === undefined
+        ? null
+        : `level 2 (acceptable)${BD_NUMBERS[m.name] ?? ""} by ${MODE_REQUIREMENTS[m.name]}`,
     ),
   );
   assert.ok(t.notes.some((n) => n?.includes("Table VI: Dutch roll")));
@@ -1409,7 +1419,7 @@ test("modes table rows name their level's requirement on hover", () => {
   const b = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: withReq }] } } as unknown as RunAnswer;
   assert.deepStrictEqual(
     resultTables(b, 1).tables.find((x) => x.title === MODES_TABLE)?.notes,
-    withReq.map((m) => `level 1 (satisfactory) by R ${m.name}`),
+    withReq.map((m) => `level 1 (satisfactory)${BD_NUMBERS[m.name] ?? ""} by R ${m.name}`),
   );
   // Without levels, no hovers.
   const before = resultTables({ ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer, 1);
@@ -1421,6 +1431,43 @@ test("modes table rows name their level's requirement on hover", () => {
   );
   for (const req of Object.values(MODE_REQUIREMENTS)) {
     assert.ok(rust.replace(/"\s*\n\s*"/g, "").includes(`"${req}"`), req);
+  }
+});
+
+// T2747: a roll, spiral or phugoid mode's number, in the command's words.
+test("the number a level is judged by, exact", () => {
+  const text = (x: number) => avlNumber(x, 4);
+  for (const [mode, want] of [
+    [{ name: "roll", time_to_half: Math.LN2 / 4, time_to_double: null }, "time constant 0.2500 s"],
+    [{ name: "roll", time_to_half: null, time_to_double: 3 }, "no time constant (it does not decay)"],
+    [{ name: "spiral", time_to_half: null, time_to_double: 12 }, "time to double 12.0000 s"],
+    [{ name: "spiral", time_to_half: 9, time_to_double: null }, "no time to double (it does not grow)"],
+    [{ name: "phugoid", damping_ratio: 0.04, time_to_double: null }, "damping ratio 0.0400"],
+    [{ name: "phugoid", damping_ratio: -0.02, time_to_double: 55 }, "damping ratio -0.0200, time to double 55.0000 s"],
+    [{ name: "phugoid" }, null],
+    [{ name: "short_period", damping_ratio: 0.5 }, null],
+    [{ name: "dutch_roll", damping_ratio: 0.5, time_to_double: 3 }, null],
+    [{ name: "mode 3", time_to_double: 3 }, null],
+  ] as const) {
+    assert.strictEqual(judgedNumber(mode, text), want, JSON.stringify(mode));
+  }
+  assert.strictEqual(
+    levelNote("roll", "one", "R", "words", "time constant 0.2500 s"),
+    "level 1 (words), time constant 0.2500 s, by R",
+  );
+  // The words of `volar modes --table --levels` (crates/volar-cli/src/modes.rs).
+  const rust = fs.readFileSync(
+    path.join(__dirname, "..", "..", "..", "..", "crates", "volar-cli", "src", "modes.rs"),
+    "utf8",
+  );
+  for (const words of [
+    "time constant {",
+    "no time constant (it does not decay)",
+    "time to double {",
+    "no time to double (it does not grow)",
+    "damping ratio {",
+  ]) {
+    assert.ok(rust.includes(`"${words}`), words);
   }
 });
 
@@ -1437,7 +1484,7 @@ test("copies and the report list the levels' requirements", () => {
   const label = (n: string) => t.rows[modes.findIndex((m) => m.name === n)][0];
   const want = [
     "Levels judged by:",
-    ...named.map((n) => `${label(n)}: level 1 (satisfactory) by ${MODE_REQUIREMENTS[n]}`),
+    ...named.map((n) => `${label(n)}: level 1 (satisfactory)${BD_NUMBERS[n] ?? ""} by ${MODE_REQUIREMENTS[n]}`),
   ];
   const text = tableText(t).trimEnd().split("\n");
   assert.deepStrictEqual(text.slice(text.length - want.length), want);

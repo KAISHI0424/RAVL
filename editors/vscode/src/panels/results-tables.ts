@@ -276,9 +276,16 @@ export const MODE_REQUIREMENTS: Readonly<Record<string, string>> = {
  * T1917: a modes table row's hover with levels: "level 2 (acceptable) by MIL-F-8785C ...";
  * null for an unnamed mode. T1994: the mode's own `requirement` (the modes
  * JSON's, T1993) wins; the table serves an older volar. T2356: so do its
- * `level_words` (T2238) over LEVEL_MEANINGS.
+ * `level_words` (T2238) over LEVEL_MEANINGS. T2747: `judged`, the number the
+ * level was judged by ([`judgedNumber`]), stands before the requirement.
  */
-export function levelNote(name: unknown, level: unknown, requirement?: unknown, levelWords?: unknown): string | null {
+export function levelNote(
+  name: unknown,
+  level: unknown,
+  requirement?: unknown,
+  levelWords?: unknown,
+  judged: string | null = null,
+): string | null {
   const req =
     typeof requirement === "string" && requirement !== ""
       ? requirement
@@ -291,7 +298,34 @@ export function levelNote(name: unknown, level: unknown, requirement?: unknown, 
   // T1989: and what the level means: "level 2 (acceptable) by ...".
   const label = levelLabel(level);
   const meaning = typeof levelWords === "string" && levelWords !== "" ? levelWords : LEVEL_MEANINGS[label];
-  return `level ${label}${meaning === undefined ? "" : ` (${meaning})`} by ${req}`;
+  const number = judged === null ? "" : `, ${judged},`;
+  return `level ${label}${meaning === undefined ? "" : ` (${meaning})`}${number} by ${req}`;
+}
+
+/**
+ * T2747: the number a roll, spiral or phugoid mode's level is judged by, in
+ * the words of `volar modes --table --levels` (T2746), the numbers as `text`
+ * writes them; null for the other modes, whose notes stand under the table.
+ */
+export function judgedNumber(mode: Json, text: (x: number) => string): string | null {
+  const double = typeof mode.time_to_double === "number" ? `time to double ${text(mode.time_to_double)} s` : null;
+  switch (mode.name) {
+    case "roll":
+      return typeof mode.time_to_half === "number"
+        ? `time constant ${text(mode.time_to_half / Math.LN2)} s`
+        : "no time constant (it does not decay)";
+    case "spiral":
+      return double ?? "no time to double (it does not grow)";
+    case "phugoid": {
+      if (typeof mode.damping_ratio !== "number") {
+        return null;
+      }
+      const zeta = `damping ratio ${text(mode.damping_ratio)}`;
+      return double === null ? zeta : `${zeta}, ${double}`;
+    }
+    default:
+      return null;
+  }
 }
 
 /**
@@ -720,7 +754,15 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       // T1917: with levels, each named mode's row names the requirement on hover.
       ...(levels
         ? {
-            notes: (m.modes as Json[]).map((k) => levelNote(k.name, k.level, k.requirement, k.level_words)),
+            notes: (m.modes as Json[]).map((k) =>
+              levelNote(
+                k.name,
+                k.level,
+                k.requirement,
+                k.level_words,
+                judgedNumber(k, (x) => v(x, 4)),
+              ),
+            ),
             // T1995: the copies and the report list them.
             notesHeading: "Levels judged by",
           }

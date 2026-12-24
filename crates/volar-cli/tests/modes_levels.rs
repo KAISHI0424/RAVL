@@ -429,3 +429,62 @@ fn the_docs_example_is_the_output() {
     assert_eq!(gw, dw);
     assert_eq!(gn.len(), dn.len());
 }
+
+/// T2755: plane with its reference point 0.60 to 1.00 ft aft (it is
+/// unstable there): in every case two modes are the short period and two the
+/// phugoid, both halves of an oscillation have one name, and from 0.70 on,
+/// where the slow short period root and a phugoid root have met and
+/// oscillate, that oscillation is the phugoid at every step and the short
+/// period, one of its roots growing, is below Level 3.
+#[test]
+fn an_aft_center_of_gravity_names_whole_oscillations() {
+    let dir = std::env::temp_dir().join(format!("volar-aft-cg-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(sample("plane.avl"), dir.join("aft.avl")).unwrap();
+    for x in ["0.60", "0.70", "0.75", "0.80", "0.90", "1.00"] {
+        for (end, from) in [("run", "0.246300E-01"), ("mass", "0.02463")] {
+            let text = std::fs::read_to_string(sample(&format!("plane.{end}"))).unwrap();
+            assert_eq!(text.matches(from).count(), 1);
+            std::fs::write(dir.join(format!("aft.{end}")), text.replace(from, x)).unwrap();
+        }
+        let model = dir.join("aft.avl");
+        let args = [
+            "modes",
+            model.to_str().unwrap(),
+            "--json",
+            "-q",
+            "--levels",
+            "A,I",
+        ];
+        let out = volar(&args);
+        assert_eq!(out.status.code(), Some(0), "{x}");
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let modes = v["cases"][0]["modes"].as_array().unwrap();
+        let of = |name: &str| -> Vec<(f64, f64)> {
+            (modes.iter())
+                .filter(|m| m["name"] == name)
+                .map(|m| (m["re"].as_f64().unwrap(), m["im"].as_f64().unwrap()))
+                .collect()
+        };
+        let (short, phugoid) = (of("short_period"), of("phugoid"));
+        assert_eq!(
+            (short.len(), phugoid.len()),
+            (2, 2),
+            "{x}: {short:?} {phugoid:?}"
+        );
+        assert!(short.iter().all(|r| r.1 == 0.0), "{x}: {short:?}");
+        let split = x == "0.60";
+        assert_eq!(phugoid[0].1 == 0.0, split, "{x}: {phugoid:?}");
+        assert_eq!(phugoid[0].1, -phugoid[1].1, "{x}: {phugoid:?}");
+        assert_eq!(short.iter().any(|r| r.0 > 0.0), !split, "{x}: {short:?}");
+        let pair: Vec<&serde_json::Value> = (modes.iter())
+            .filter(|m| m["name"] == "short_period")
+            .map(|m| &m["pair_level"])
+            .collect();
+        assert_eq!(pair, [if split { "one" } else { "worse" }; 2], "{x}");
+        let cap = modes.iter().find(|m| m["name"] == "short_period").unwrap();
+        assert_eq!(cap["cap"] == "NaN", !split, "{x}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

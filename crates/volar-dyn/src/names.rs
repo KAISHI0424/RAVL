@@ -87,7 +87,10 @@ pub fn mode_info(mode: &Mode, vee: f64) -> ModeInfo {
 /// better when their motions are clear: when exactly four modes are
 /// longitudinal, the two fastest (largest |lambda|) are the short period
 /// and the two slowest the phugoid, whether they oscillate or not (an
-/// overdamped short period is two real modes); when exactly two real modes
+/// overdamped short period is two real modes) - or, when the middle two are
+/// the halves of one oscillation (T2755: a center of gravity far aft), that
+/// oscillation is the phugoid and the two real modes about it are the short
+/// period, so that both halves have one name; when exactly two real modes
 /// are lateral, the faster is the roll mode and the slower the spiral.
 /// Otherwise each mode is named alone, as [`mode_info`] does.
 pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
@@ -103,8 +106,11 @@ pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
             .collect(),
     );
     if lon.len() == 4 {
+        let (b, c) = (modes[lon[1]].value, modes[lon[2]].value);
+        let middle_pair = b.im != 0.0 && b.im == -c.im && b.re == c.re;
         for (n, &k) in lon.iter().enumerate() {
-            let name = if n < 2 {
+            let slow = if middle_pair { n == 1 || n == 2 } else { n < 2 };
+            let name = if slow {
                 ModeName::Phugoid
             } else {
                 ModeName::ShortPeriod

@@ -7,6 +7,7 @@
 //! b737 and supra are pinned with their values. In banked turns the motions
 //! couple and the names are the nearest classical ones.
 
+use proptest::strategy::Strategy;
 use volar_dyn::eigen::{Complex, Eigenvalue, Mode, eigenmodes};
 use volar_dyn::names::{ModeName, mode_info, mode_infos};
 use volar_dyn::sysmat::{NSYS, SysInputs, ip, je, sysmat};
@@ -228,4 +229,85 @@ fn frequencies_damping_and_time_scales() {
     let dr = mode_info(&mode(-0.3, 2.0, &[(je::V, 2.0), (je::R, 0.5)]), 20.0);
     assert_eq!(dr.name, ModeName::DutchRoll);
     assert_eq!(ModeName::DutchRoll.label(), "Dutch roll");
+}
+
+/// Longitudinal modes with eigenvalues `values` (their motion speed and
+/// angle of attack by turns, which must not matter), among a Dutch roll, a
+/// roll and a spiral mode.
+fn with_lateral(values: &[(f64, f64)]) -> Vec<Mode> {
+    let states = [(je::U, 5.0), (je::W, 5.0)];
+    let mut out: Vec<Mode> = (values.iter().enumerate())
+        .map(|(n, &(re, im))| mode(re, im, &[states[n % 2]]))
+        .collect();
+    out.push(mode(-0.3, 2.0, &[(je::V, 5.0)]));
+    out.push(mode(-0.3, -2.0, &[(je::V, 5.0)]));
+    out.push(mode(-9.0, 0.0, &[(je::PH, 1.0)]));
+    out.push(mode(0.01, 0.0, &[(je::R, 1.0)]));
+    out
+}
+
+/// T2755: an oscillation between two real roots is the phugoid, whole, and
+/// the two real roots the short period, in any order; two oscillations and
+/// four real roots are split by size as before.
+#[test]
+fn a_middle_oscillation_keeps_one_name() {
+    use ModeName::{Phugoid as P, ShortPeriod as S};
+    let names = |values: &[(f64, f64)]| -> Vec<ModeName> {
+        let infos = mode_infos(&with_lateral(values), 20.0);
+        let lateral: Vec<ModeName> = infos[4..].iter().map(|i| i.name).collect();
+        assert_eq!(
+            lateral,
+            [
+                ModeName::DutchRoll,
+                ModeName::DutchRoll,
+                ModeName::Roll,
+                ModeName::Spiral
+            ]
+        );
+        infos[..4].iter().map(|i| i.name).collect()
+    };
+    let (up, down) = ((-0.654, 1.061), (-0.654, -1.061));
+    assert_eq!(names(&[(-12.8, 0.0), up, down, (0.96, 0.0)]), [S, P, P, S]);
+    assert_eq!(names(&[up, (0.96, 0.0), down, (-12.8, 0.0)]), [P, S, P, S]);
+    assert_eq!(names(&[down, up, (-0.5, 0.0), (-12.8, 0.0)]), [P, P, S, S]);
+    // The oscillation slowest or fastest: by size.
+    assert_eq!(names(&[(-12.8, 0.0), up, down, (1.3, 0.0)]), [S, P, P, S]);
+    assert_eq!(names(&[(-0.2, 0.0), up, down, (0.1, 0.0)]), [P, S, S, P]);
+    assert_eq!(names(&[(-7.0, 6.0), up, (-7.0, -6.0), down]), [S, P, S, P]);
+    let real = [(-10.6, 0.0), (0.4, 0.0), (-2.4, 0.0), (-0.7, 0.0)];
+    assert_eq!(names(&real), [S, P, S, P]);
+    // Two real roots of opposite sign and like size are no oscillation.
+    let real = [(-10.6, 0.0), (0.7, 0.0), (-0.7, 0.0), (0.1, 0.0)];
+    assert_eq!(names(&real), [S, P, S, P]);
+}
+
+proptest::proptest! {
+    /// T2755: whatever the four longitudinal eigenvalues, two modes are the
+    /// phugoid and two the short period, and both halves of an oscillation
+    /// have one name.
+    #[test]
+    fn halves_of_an_oscillation_are_named_alike(
+        kind in 0_usize..3,
+        x in proptest::array::uniform4(-20.0_f64..20.0),
+        order in proptest::sample::subsequence(vec![0_usize, 1, 2, 3], 4).prop_shuffle(),
+    ) {
+        let real = |r: f64| (r, 0.0);
+        let values = match kind {
+            0 => [real(x[0]), real(x[1]), real(x[2]), real(x[3])],
+            1 => [real(x[0]), (x[1], x[2]), (x[1], -x[2]), real(x[3])],
+            _ => [(x[0], x[1]), (x[0], -x[1]), (x[2], x[3]), (x[2], -x[3])],
+        };
+        let values: Vec<(f64, f64)> = order.iter().map(|&k| values[k]).collect();
+        let infos = mode_infos(&with_lateral(&values), 20.0);
+        let count = |n| infos.iter().filter(|i| i.name == n).count();
+        proptest::prop_assert_eq!(count(ModeName::Phugoid), 2);
+        proptest::prop_assert_eq!(count(ModeName::ShortPeriod), 2);
+        for (i, a) in values.iter().enumerate() {
+            for (j, b) in values.iter().enumerate() {
+                if a.1 != 0.0 && *a == (b.0, -b.1) {
+                    proptest::prop_assert_eq!(infos[i].name, infos[j].name);
+                }
+            }
+        }
+    }
 }

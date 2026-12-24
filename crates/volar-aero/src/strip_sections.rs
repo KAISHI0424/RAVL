@@ -27,6 +27,10 @@ pub enum StripSectionsProblem {
     /// The sets its polar is blended from share fewer than two angles of
     /// attack between them.
     NoCommonAlphas,
+    /// With [`SpanPolars::karman_tsien`]: a table's lift or moment is too
+    /// negative for the rule at the strip's Mach number
+    /// ([`crate::compress::karman_tsien_polar`]).
+    KarmanTsien,
     /// The blended polar has no lift curve.
     Polar(DecamberError),
 }
@@ -34,9 +38,6 @@ pub enum StripSectionsProblem {
 /// Why the strips have no sections.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum StripSectionsError {
-    /// [`SpanPolars::karman_tsien`] is set: the rule corrects drag and
-    /// moment at a lift coefficient, not lift at an angle.
-    KarmanTsien,
     /// A strip (from 0) and what is wrong with its polar.
     Strip {
         /// The strip, from 0.
@@ -49,15 +50,15 @@ pub enum StripSectionsError {
 impl fmt::Display for StripSectionsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::KarmanTsien => {
-                f.write_str("decambering can't read section polars with the Karman-Tsien rule")
-            }
             Self::Strip { strip, problem } => {
                 write!(f, "strip {}: ", strip + 1)?;
                 match problem {
                     StripSectionsProblem::NoCommonAlphas => {
                         f.write_str("its section polars share no range of alpha")
                     }
+                    StripSectionsProblem::KarmanTsien => f.write_str(
+                        "its section polar's lift or moment is too negative for the Karman-Tsien rule at its Mach number",
+                    ),
                     StripSectionsProblem::Polar(e) => e.fmt(f),
                 }
             }
@@ -145,7 +146,11 @@ pub fn table_polar(table: &[PolarSet], reynolds: f64, mach: f64) -> Option<(Pola
 /// With [`SpanPolars::sweep_cos`] (simple sweep theory) strip `j`, whose
 /// cosine of sweep is `c`, reads its tables at Mach `c` times `mach`; its
 /// polar's angles are the tables' times `c` and its lift, drag and moment
-/// theirs times `c^2`. [`SpanPolars::wave_drag`] adds no lift and is left
+/// theirs times `c^2`. With [`SpanPolars::karman_tsien`] the tables are
+/// measured at Mach 0: each is read there, its Reynolds number alone
+/// clamped, and taken to the strip's Mach number row by row
+/// ([`crate::compress::karman_tsien_polar`]) before the blend (T2711), as
+/// the lookups do ([`crate::compress::lookup_karman_tsien`]). [`SpanPolars::wave_drag`] adds no lift and is left
 /// out.
 ///
 /// # Errors
@@ -161,9 +166,6 @@ pub fn strip_sections(
     mach: f64,
 ) -> Result<StripSections, StripSectionsError> {
     assert_eq!(weights.len(), reynolds.len(), "one Reynolds number a strip");
-    if polars.karman_tsien {
-        return Err(StripSectionsError::KarmanTsien);
-    }
     let mut out = StripSections {
         sections: Vec::with_capacity(weights.len()),
         clamped: Vec::new(),
@@ -173,12 +175,18 @@ pub fn strip_sections(
         let none = StripSectionsProblem::NoCommonAlphas;
         let cos = polars.sweep_cos.as_ref().map(|c| c[strip]);
         let secs = &polars.sections[w.surface];
-        let at = |table: Option<usize>| {
-            table
-                .map(|k| table_polar(&polars.tables[k], re, mach * cos.unwrap_or(1.0)))
-                .map(|p| p.ok_or(refuse(none)))
-                .transpose()
+        let here = mach * cos.unwrap_or(1.0);
+        let read = |k: usize| {
+            let table = &polars.tables[k];
+            if !polars.karman_tsien {
+                return table_polar(table, re, here).ok_or(refuse(none));
+            }
+            let (set, past) = table_polar(table, re, 0.0).ok_or(refuse(none))?;
+            let set = crate::compress::karman_tsien_polar(&set, here);
+            let set = set.ok_or(refuse(StripSectionsProblem::KarmanTsien))?;
+            Ok((set, past))
         };
+        let at = |table: Option<usize>| table.map(read).transpose();
         let (l, r) = (secs[w.section], secs[w.section + 1]);
         let (mut set, past) = match (at(l)?, at(r.filter(|_| l != r))?) {
             (None, None) => {

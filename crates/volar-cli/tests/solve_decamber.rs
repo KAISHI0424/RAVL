@@ -366,16 +366,11 @@ fn strips_without_a_polar_and_refusals() {
         "{last}"
     );
 
-    for (extra, named) in [
-        (&["--decamber"][..], "--polars"),
-        (
-            &["--decamber", "--polars", "full.polars", "--karman-tsien"],
-            "--karman-tsien",
-        ),
-    ] {
-        let (code, out, err) = run(&dir, extra);
-        assert_eq!((code, out.as_str()), (Some(2), ""), "{extra:?}");
-        assert!(err.contains(named) && err.contains("--decamber"), "{err}");
-    }
+    let (code, out, err) = run(&dir, &["--decamber"]);
+    assert_eq!((code, out.as_str()), (Some(2), ""));
+    assert!(
+        err.contains("--polars") && err.contains("--decamber"),
+        "{err}"
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }

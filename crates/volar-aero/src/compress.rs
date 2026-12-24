@@ -258,6 +258,27 @@ pub fn karman_tsien_inverse(c: f64, mach: f64) -> f64 {
     c * beta / (1.0 - c * k / 2.0)
 }
 
+/// A section polar measured at Mach 0 at Mach `mach` by the Karman-Tsien
+/// rule, row by row (T2711): lift and moment by [`karman_tsien`], drag and
+/// the angles as they are, as [`lookup_karman_tsien`] reads it. At Mach 0
+/// its numbers bit for bit. `None` when a row's lift or moment is so
+/// negative that the rule turns its sign (`c0 <= -2 beta / k`, about -5.0 at
+/// Mach 0.7).
+#[must_use]
+pub fn karman_tsien_polar(set: &PolarSet, mach: f64) -> Option<PolarSet> {
+    let (beta, k) = kt_factors(mach);
+    let rule = |v: &[f64]| -> Option<Vec<f64>> {
+        let at = |&c: &f64| (beta + k * c / 2.0 > 0.0).then(|| karman_tsien(c, mach));
+        v.iter().map(at).collect()
+    };
+    Some(PolarSet {
+        mach,
+        cl: rule(&set.cl)?,
+        cm: rule(&set.cm)?,
+        ..set.clone()
+    })
+}
+
 /// [`crate::polar::lookup`] of section polars measured at Mach 0, with
 /// the Karman-Tsien rule (plan C1, VOLAR's own option): the lookup is at
 /// the Mach-0 lift `cl0 = karman_tsien_inverse(cl, mach)` and Mach 0 of

@@ -241,6 +241,49 @@ fn the_page_shows_the_commands_output() {
     assert_eq!(block, shown);
 }
 
+/// T2711: with `--karman-tsien` the tables are measured at Mach 0: each strip
+/// lies on its table's rows taken to the case's Mach number by the rule, the
+/// flap table's too; at Mach 0 the option changes no strip.
+#[test]
+fn mach_zero_tables_with_the_karman_tsien_rule() {
+    use volar_aero::compress::karman_tsien;
+    let d = scratch("karman");
+    let (_, mesh) = mesh();
+    let outer = outer(&mesh);
+    let solve = |args: &[&str]| -> Value {
+        let base = ["solve", "wing.avl", "--polars=wing.polars", "--decamber"];
+        let (code, out, err) = volar(&d, &[&base[..], &["--json", "-q"], args].concat());
+        assert_eq!(code, Some(0), "{args:?}: {err}");
+        let mut v: Value = serde_json::from_str(&out).unwrap();
+        v["cases"][0]["decambered"].take()
+    };
+    for (alpha, flap) in [(4.0, 0.0), (4.0, 10.0), (13.5, 0.0)] {
+        let at = format!("alpha {alpha}, flap {flap}");
+        let state = [format!("--alpha={alpha}"), format!("--control=flap={flap}")];
+        let with = |more: &[&str]| solve(&[&[&*state[0], &*state[1]], more].concat());
+        let got = with(&["--mach=0.5", "--karman-tsien"]);
+        let mut most = 0.0_f64;
+        for (j, s) in got["strips"].as_array().unwrap().iter().enumerate() {
+            let mut here = polar_at(if outer[j] { flap } else { 0.0 });
+            let raw = here.clone();
+            here.cl.iter_mut().for_each(|c| *c = karman_tsien(*c, 0.5));
+            let num = |key: &str| s[key].as_f64().unwrap();
+            let on = |p: &PolarSet| p.at_alpha(num("alpha_eff")).unwrap().cl;
+            let off = num("cl") - on(&here);
+            assert!(off.abs() <= 1e-9, "{at}: strip {}: {off:e} off", j + 1);
+            most = most.max((num("cl") - on(&raw)).abs());
+        }
+        assert!(most > 0.02, "{at}: the rule moves the polars by {most}");
+        assert_ne!(got, with(&["--mach=0.5"]), "{at}");
+        assert_eq!(
+            with(&["--mach=0", "--karman-tsien"]),
+            with(&["--mach=0"]),
+            "{at}"
+        );
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 #[test]
 fn a_deflection_outside_the_table() {
     let d = scratch("outside");

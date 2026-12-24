@@ -5,9 +5,10 @@
 //! listing or as JSON (T2714).
 
 use serde_json::{Value, json};
+use volar_aero::compress::karman_tsien_polar;
 use volar_aero::decamber::{
-    DecamberOptions, Decambered, StallPoint, StripCamber, StripSection, flapped_sections,
-    stall_alpha, stall_listing, stall_margins, stall_sweep_while,
+    DecamberOptions, Decambered, FlapTable, StallPoint, StripCamber, StripSection,
+    flapped_sections, stall_alpha, stall_listing, stall_margins, stall_sweep_while,
 };
 use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::side_flaps::SideFlap;
@@ -72,11 +73,30 @@ pub fn strips(
         strip_sections(polars, &weights, reynolds, mach).map_err(|e| e.to_string())?;
     for flap in flaps {
         let SideFlap { control, table } = flap;
+        let corrected = polars
+            .karman_tsien
+            .then(|| at_mach(table, mach))
+            .transpose()?;
+        let table = corrected.as_ref().unwrap_or(table);
         sections.sections = flapped_sections(mesh, &sections.sections, *control, table, delcon)
             .map_err(|e| e.to_string())?;
     }
     let camber = prep.strip_camber(mesh).map_err(|e| e.to_string())?;
     Ok((sections, camber))
+}
+
+/// A flap table measured at Mach 0 at Mach `mach` by the Karman-Tsien rule
+/// (T2711), as `strip_sections` takes the sections' own.
+fn at_mach(table: &FlapTable, mach: f64) -> Result<FlapTable, String> {
+    let deflections = table.deflections().to_vec();
+    let polars: Option<Vec<_>> = deflections
+        .iter()
+        .map(|&d| karman_tsien_polar(&table.polar_at(d)?, mach))
+        .collect();
+    let polars = polars.ok_or(
+        "a flap table's lift or moment is too negative for the Karman-Tsien rule at its Mach number",
+    )?;
+    FlapTable::new(deflections, polars).map_err(|e| e.to_string())
 }
 
 /// `point` with every strip decambered onto its section polar at the

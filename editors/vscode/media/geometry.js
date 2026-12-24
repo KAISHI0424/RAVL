@@ -182,6 +182,8 @@ if (saved !== null) {
   range = saved.range;
   quantity = saved.quantity;
   show = saved.show;
+  change = saved.change.on;
+  changeRange = saved.change.range;
 }
 
 /** T2889: the notes typed on each file's view, in a layer over the drawing. */
@@ -203,7 +205,10 @@ const notes = new Notes(
   },
 );
 const keepState = () =>
-  vscode.setState({ ...viewStateOf(model.uri, view, selection, range, quantity, show), notes: notes.all });
+  vscode.setState({
+    ...viewStateOf(model.uri, view, selection, range, quantity, show, { on: change, range: changeRange }),
+    notes: notes.all,
+  });
 
 /** Lays the notes' layer over the drawing, `w` by `h` pixels, for the file shown. */
 let laid = "";

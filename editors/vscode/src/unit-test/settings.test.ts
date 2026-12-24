@@ -173,6 +173,7 @@ interface ViewState {
     range?: unknown,
     quantity?: unknown,
     show?: unknown,
+    change?: unknown,
   ): unknown;
   restoredView(s: unknown): unknown;
 }
@@ -203,6 +204,7 @@ test("the 3D panel's state round trip", async () => {
   const auto = { mode: "auto" };
   const quantity = "cl";
   const show = { items: [], scales: { normals: 1, loading: 1, flow: 1 }, hidden: [], perspective: false, survey: "" };
+  const change = { on: false, range: auto };
   assert.deepStrictEqual(m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel)))), {
     uri: "file:///a.avl",
     view,
@@ -210,6 +212,7 @@ test("the 3D panel's state round trip", async () => {
     range: auto,
     quantity,
     show,
+    change,
   });
   assert.deepStrictEqual(m.restoredView(m.viewStateOf("file:///a.avl", view, { kind: "surface", index: 1.5 })), {
     uri: "file:///a.avl",
@@ -218,6 +221,7 @@ test("the 3D panel's state round trip", async () => {
     range: auto,
     quantity,
     show,
+    change,
   });
   // T1686: a strip selection comes back with its strip; a bad strip or
   // index drops the selection.
@@ -247,7 +251,7 @@ test("the 3D panel's state round trip", async () => {
   // T1623: the legend's range is kept; a bad one is "auto".
   for (const range of [{ mode: "symmetric" }, { mode: "fixed", min: -0.5, max: 2 }]) {
     const back = m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel, range))));
-    assert.deepStrictEqual(back, { uri: "file:///a.avl", view, selection: sel, range, quantity, show });
+    assert.deepStrictEqual(back, { uri: "file:///a.avl", view, selection: sel, range, quantity, show, change });
   }
   for (const bad of [{ mode: "fixed", min: 2, max: 1 }, { mode: "fixed" }, "symmetric", null]) {
     assert.deepStrictEqual(
@@ -272,6 +276,25 @@ test("the 3D panel's state round trip", async () => {
   for (const bad of ["cp", "", null, 3, "toString", "__proto__"]) {
     const back = m.restoredView(m.viewStateOf("file:///a.avl", view, sel, auto, bad));
     assert.strictEqual((back as { quantity: unknown }).quantity, "cl", String(bad));
+  }
+  // T2909: the Change button and its range are kept; a state without them, or with bad ones, is off and "auto".
+  const changeOf = (state: unknown) =>
+    (m.restoredView(JSON.parse(JSON.stringify(state))) as { change: unknown }).change;
+  const changing = (value: unknown) =>
+    changeOf(m.viewStateOf("file:///a.avl", view, sel, auto, "cl", undefined, value));
+  for (const value of [
+    { on: true, range: { mode: "fixed", min: -0.2, max: 0.2 } },
+    { on: false, range: { mode: "symmetric" } },
+    { on: true, range: auto },
+  ]) {
+    assert.deepStrictEqual(changing(value), value);
+  }
+  assert.deepStrictEqual(
+    changeOf({ ...(m.viewStateOf("file:///a.avl", view, sel) as object), change: undefined }),
+    change,
+  );
+  for (const bad of [null, 3, {}, { on: "true", range: { mode: "fixed", min: 2, max: 1 } }, { on: 1, range: "auto" }]) {
+    assert.deepStrictEqual(changing(bad), change, JSON.stringify(bad));
   }
   // T2847: the Show menu's items and scale are kept, in the menu's order; unknown ones and bad scales go.
   const shown = (value: unknown) =>

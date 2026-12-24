@@ -995,4 +995,66 @@ suite("3D geometry panel", () => {
     const c = await coloured;
     assert.deepStrictEqual([c.quantity, c.panels, c.max], ["cl", 294, 1.3234354070366574]);
   });
+
+  test("T2909: the Change button and its range come back with a restored panel", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const runs = path.resolve(__dirname, ...Array<string>(4).fill(".."), "crates", "volar-lsp", "tests", "run");
+    const result = JSON.parse(fs.readFileSync(path.join(runs, "vanilla-strips.json"), "utf8"));
+    const answer = { schema: 1, ok: true, result, error: null, stale: false };
+    const before = structuredClone(result);
+    before.cases[0].surfaces[2].strips[2].cl += 0.5;
+    const compare = (on: boolean) =>
+      geometry.compare(
+        on
+          ? { uri: uri.toString(), case: 1, label: "case 5", own: null, answer: { ...answer, result: before } }
+          : undefined,
+      );
+    const colouredAfter = async (what: string, act: () => unknown, ok: (r: ColouredReport) => boolean) => {
+      const c = next<ColouredReport>(geometry.onDidColour, what, ok);
+      await act();
+      return c;
+    };
+    await vscode.commands.executeCommand("volar.showGeometry");
+    geometry.colour({ uri: uri.toString(), case: 1, answer });
+    await colouredAfter(
+      "the comparison",
+      () => compare(true),
+      (r) => r.comparable,
+    );
+    await colouredAfter(
+      "the Change button",
+      () => geometry.pressChange(),
+      (r) => r.change,
+    );
+    await colouredAfter(
+      "its range",
+      () => geometry.setRange("-0.2 0.2"),
+      (r) => r.range === "-0.2 0.2",
+    );
+    await colouredAfter(
+      "the comparison over",
+      () => compare(false),
+      (r) => !r.comparable && r.range === "auto",
+    );
+    // The page loaded anew, as after a restart: its state is all it has.
+    const { panel } = geometry as unknown as { panel: vscode.WebviewPanel };
+    const own = await colouredAfter(
+      "the restored panel",
+      () => geometry.restore(panel),
+      (r) => r.panels > 0,
+    );
+    assert.deepStrictEqual([own.comparable, own.change, own.range], [false, false, "auto"], "the run's own colours");
+    const again = await colouredAfter(
+      "the comparison made again",
+      () => compare(true),
+      (r) => r.comparable,
+    );
+    assert.deepStrictEqual([again.change, again.min, again.max, again.range], [true, -0.2, 0.2, "-0.2 0.2"]);
+    compare(false);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
 });

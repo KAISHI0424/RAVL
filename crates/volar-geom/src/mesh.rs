@@ -480,6 +480,16 @@ pub fn sweep_lag_note(
     sweep: &volar_io::sweep::SweepFile,
     model: &std::path::Path,
 ) -> Option<String> {
+    sweep_no_wake_lag(sweep, model).map(|n| n.sweep_note())
+}
+
+/// What [`sweep_lag_note`] writes out (T2766): the surfaces of a sweep's
+/// model that `rate_terms = true` finds no wake lag between.
+#[must_use]
+pub fn sweep_no_wake_lag(
+    sweep: &volar_io::sweep::SweepFile,
+    model: &std::path::Path,
+) -> Option<NoWakeLag> {
     let options = &sweep.mode_system;
     if options.rate_terms != Some(true) || !options.lag_pairs.is_empty() {
         return None;
@@ -489,7 +499,7 @@ pub fn sweep_lag_note(
     let file = crate::input::load_avl_bytes(&bytes, dir).ok()?;
     let latin1 = volar_io::text::decode(&bytes).latin1;
     let mesh = Mesh::from_avl(&file, dir, latin1).ok()?;
-    Some(mesh.no_wake_lag()?.sweep_note())
+    mesh.no_wake_lag()
 }
 
 impl std::fmt::Display for NoWakeLag {

@@ -170,3 +170,69 @@ fn which_surfaces_make_a_pair() {
     let twin = ("Tail", 1, 7.0, 1.0, [-1.0, 1.0]);
     assert_eq!(advice("twin", &[wing, tail, twin]), some("Wing:Tail"));
 }
+
+/// T2766: the JSON of a sweep file's check, dry run and rerun hold what the
+/// text notes about its rate terms, and only when it notes it.
+#[test]
+fn sweep_json_holds_the_note() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-check-lag-{}-sweep",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let sweep = |model: &str, output: &str| {
+        let model = runs_dir().join(model).display().to_string();
+        let text = format!(
+            "[sweep]\nmodel = '{model}'\n[[parameter]]\npath = \"alpha\"\nvalues = [1]\n[output]\n\
+             columns = [\"short_period.zeta\"]\n{output}\n"
+        );
+        std::fs::write(dir.join("s.toml"), text).unwrap();
+    };
+    sweep("b737.avl", "rate_terms = true");
+    let want = json!({
+        "component": 1,
+        "surfaces": 11,
+        "lag_pairs": [["Wing", "Stab"], ["Wing", "Fin"]],
+        "message": "all 11 surfaces of the model share COMPONENT 1, so rate_terms finds no wake lag \
+                    between them; add lag_pairs = [\"Wing:Stab\", \"Wing:Fin\"]",
+    });
+    let read = |args: &[&str]| -> Value { serde_json::from_str(&volar(&dir, args)).unwrap() };
+    let check = ["check", "s.toml", "--json"];
+    let dry = ["sweep", "s.toml", "--dry-run", "--json"];
+    assert_eq!(read(&check)["no_wake_lag"], want);
+    assert_eq!(read(&dry)["no_wake_lag"], want);
+    // The text's own words.
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["check", "s.toml"])
+        .output()
+        .unwrap();
+    let note = format!("volar check: note: {}\n", want["message"].as_str().unwrap());
+    assert!(String::from_utf8(out.stderr).unwrap().contains(&note));
+    let csv = volar(&dir, &["sweep", "s.toml", "-q"]);
+    std::fs::write(dir.join("old.csv"), csv).unwrap();
+    let rerun = [
+        "sweep",
+        "s.toml",
+        "--rerun-failed",
+        "old.csv",
+        "--json",
+        "-o",
+        "new.csv",
+        "--force",
+    ];
+    assert_eq!(read(&rerun)["no_wake_lag"], want);
+    for (model, output) in [
+        ("b737.avl", "rate_terms = true\nlag_pairs = [\"Wing:Stab\"]"),
+        ("b737.avl", "rate_terms = false"),
+        ("b737.avl", ""),
+        ("plane.avl", "rate_terms = true"),
+    ] {
+        sweep(model, output);
+        assert_eq!(read(&check).get("no_wake_lag"), None, "{model} {output}");
+        assert_eq!(read(&dry).get("no_wake_lag"), None, "{model} {output}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

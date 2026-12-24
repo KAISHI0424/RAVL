@@ -495,6 +495,10 @@ and the VS Code editor marks the `rate_terms` line:
 volar sweep: note: all 11 surfaces of the model share COMPONENT 1, so rate_terms finds no wake lag between them; add lag_pairs = ["Wing:Stab", "Wing:Fin"]
 ```
 
+The `--json` of the dry run, of `volar check FILE.toml` and of a rerun hold it
+as `no_wake_lag` (T2766), and so do the dicts of the Python `volar.sweep_points`
+and `volar.check_sweep`.
+
 Every point then goes through EXEC as `volar modes` takes a run file
 holding that case alone (also when the base case needs no trim): OPER's
 `X` (the trim above, which gives the other columns), MODE's own EXEC

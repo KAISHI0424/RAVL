@@ -200,6 +200,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
+| `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 
 ## `volar mass --json <file.mass>` (T296)
 
@@ -870,7 +871,9 @@ since T2231 it is always there, empty when no point is, as in `volar check
 swept path that the base run case trims: the sweep sets that variable
 directly at each point, so its trim is dropped (the text `--dry-run`
 notes it on stderr, and the VS Code editor marks the path's line); it is
-always there, empty when none is. A
+always there, empty when none is. `no_wake_lag` (T2766) is there only when
+`rate_terms = true` finds no wake lag in the model, as in `volar check
+--json` above (the text `--dry-run` notes it on stderr). A
 sweep the checks refuse (since T1921 also a level column without
 the levels, when the mass file reads) prints its
 message on standard error, nothing on standard output, and exits 1.
@@ -907,7 +910,8 @@ csv key (`--json` refuses standard output), and `--json` prints one JSON
 object instead of the text lines on standard error: `rerun`, the failed
 rows before and after the rerun, and `summary`, the merged table's summary
 as `--summary --json` prints it, and `dropped_trims` (T2370), the base
-run case's trims the sweep drops, as the dry run lists them (schema
+run case's trims the sweep drops, as the dry run lists them, with the dry
+run's `no_wake_lag` (T2766) when there is one (schema
 `docs/schema/sweep-rerun.schema.json`). For the `tests/data/sweepfile`
 sweep with rows 2 and 5 failed:
 

@@ -1447,6 +1447,21 @@ fn levels_item(
     Ok(())
 }
 
+/// The sweep's `no_wake_lag` item (T2766), when its rate terms find no wake
+/// lag in the model, as the program's JSON has it.
+fn no_wake_lag_item(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    sweep: &volar_io::sweep::SweepFile,
+    model: &std::path::Path,
+) -> PyResult<()> {
+    if let Some(n) = volar_cli::sweep_trims::no_wake_lag_json(sweep, model) {
+        let loads = py.import("json")?.getattr("loads")?;
+        d.set_item("no_wake_lag", loads.call1((n.to_string(),))?)?;
+    }
+    Ok(())
+}
+
 /// A sweep file's checks before solving, as `volar check --json FILE.toml`
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
@@ -1456,7 +1471,9 @@ fn levels_item(
 /// and `dropped_trims` (a dict with `path` and `message` for each swept
 /// variable whose trim in the base run case the sweep drops), and
 /// `levels` (a dict with `category` and `class`) only when a sweep that
-/// passes has `hq_category` and `hq_class`.
+/// passes has `hq_category` and `hq_class`, and `no_wake_lag` (a dict with
+/// `component`, `surfaces`, the `lag_pairs` to give and the `message`) only
+/// when its `rate_terms` find no wake lag in the model.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
@@ -1513,6 +1530,7 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
             }
             d.set_item("dropped_trims", dropped)?;
             levels_item(py, &d, &s)?;
+            no_wake_lag_item(py, &d, &s, &model)?;
         }
         Err(message) => {
             d.set_item("status", "error")?;
@@ -1734,7 +1752,8 @@ fn sweep<'py>(
 /// with `category` and `class`) only when `[output]` has `hq_category`
 /// and `hq_class`, and `derived` (a dict with `paths` and `points`, a
 /// float64 array with one row per point and one column per path) only when
-/// the sweep has `[[derived]]` tables.
+/// the sweep has `[[derived]]` tables, and `no_wake_lag` as
+/// `volar.check_sweep` gives it.
 /// Raises ValueError with
 /// `volar sweep`'s message for a sweep it would refuse before solving
 /// (also a `[[derived]]` expression that divides by zero at a point,
@@ -1816,6 +1835,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     // T2435: the level columns' category and class, when given, as the
     // dry run's JSON has them (T1921).
     levels_item(py, &d, &sweep)?;
+    no_wake_lag_item(py, &d, &sweep, &model)?;
     Ok(d)
 }
 

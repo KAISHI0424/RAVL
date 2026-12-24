@@ -215,6 +215,19 @@ a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`,
 and `levels` when the sweep has `hq_category` and `hq_class`) without raising
 for a refused one.
 
+A sweep's mode columns take the rate terms with `rate_terms = true` in
+`[output]`. When every surface of the model shares one `COMPONENT` they find no
+wake lag and change nothing; `volar.sweep_points` and `volar.check_sweep` then
+have `no_wake_lag` (T2766): `component`, `surfaces`, the note as `message` and
+the `lag_pairs` to put in the sweep file:
+
+```python
+check = volar.check_sweep("lag.sweep.toml")  # b737.avl, rate_terms = true
+if "no_wake_lag" in check:
+    pairs = [":".join(p) for p in check["no_wake_lag"]["lag_pairs"]]  # ["Wing:Stab", "Wing:Fin"]
+    print("lag_pairs =", pairs)
+```
+
 With pandas installed, `summary=True` also turns an `sp_level` (T1905),
 `dutch_roll_level` (T2733), `phugoid_level`, `roll_level` or `spiral_level` (T2750) column into an ordered categorical of the levels 1 to 4 (T1920), and
 `volar.LEVELS` (T1987) names them (`volar.REQUIREMENTS` names the

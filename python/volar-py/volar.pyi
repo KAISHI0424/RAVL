@@ -333,6 +333,15 @@ class _SweepPoints(_SweepPointsBase, total=False):
     levels: _SweepLevels
     # Only when the sweep has [[derived]] tables.
     derived: _SweepDerived
+    # Only when rate_terms finds no wake lag in the model.
+    no_wake_lag: _NoWakeLag
+
+# lag_pairs: [upstream, downstream] surface names for the sweep file's key.
+class _NoWakeLag(TypedDict):
+    component: int
+    surfaces: int
+    lag_pairs: list[list[str]]
+    message: str
 
 class _SweepDerived(TypedDict):
     paths: list[str]
@@ -361,6 +370,8 @@ class _CheckSweepBase(TypedDict):
 class _CheckSweep(_CheckSweepBase, total=False):
     # Only when a sweep that passes has hq_category and hq_class.
     levels: _SweepLevels
+    # Only when a passing sweep's rate_terms finds no wake lag in the model.
+    no_wake_lag: _NoWakeLag
 
 class _PathSensitivity(TypedDict):
     path: str

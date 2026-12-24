@@ -1,5 +1,6 @@
-//! The base run case's trims a sweep drops (T2354, T2362): shared by
-//! `volar sweep --dry-run` and the Python `volar.sweep_points`.
+//! What a sweep file's checks note: the base run case's trims a sweep drops
+//! (T2354, T2362) and rate terms without a wake lag (T2766); shared by
+//! `volar sweep --dry-run`, `volar check` and the Python module.
 
 use std::path::Path;
 
@@ -43,6 +44,21 @@ pub fn case_trims(avl: &Path, run: &Path, case: usize) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// The `no_wake_lag` of a sweep's JSON (T2766), when its rate terms find no
+/// wake lag in the model (`volar_geom::mesh::sweep_no_wake_lag`): the
+/// surfaces' `component`, how many `surfaces` share it, the `lag_pairs` to
+/// name instead and the note as `message`.
+#[must_use]
+pub fn no_wake_lag_json(sweep: &SweepFile, model: &Path) -> Option<serde_json::Value> {
+    let n = volar_geom::mesh::sweep_no_wake_lag(sweep, model)?;
+    Some(serde_json::json!({
+        "component": n.component,
+        "surfaces": n.surfaces,
+        "lag_pairs": n.pairs,
+        "message": n.sweep_note(),
+    }))
 }
 
 /// The swept paths whose trim in the base run case (the sweep's `case`,

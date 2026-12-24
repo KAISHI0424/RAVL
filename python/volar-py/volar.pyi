@@ -874,6 +874,7 @@ def grid(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     wave_drag: Optional[float] = None,
+    progress: Optional[_Progress] = None,
 ) -> dict[str, object]: ...
 @overload
 def hinge_moments(

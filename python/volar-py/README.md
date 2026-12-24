@@ -209,7 +209,7 @@ rest is taken from; `derivatives=True`, `printed_moments=True`,
 options, `polars="test.polars"` (T2681) solves each state with a side
 file's section polars (with `karman_tsien=True` and `wave_drag=0.87` as the
 program's options, T2684), and `states="table.csv"` solves the states of a table `volar grid`
-wrote instead.
+wrote instead; `progress=callable` (T2813) is `volar.sweep`'s.
 `volar.sensitivities("sweep.toml", "all", sort="CD", top=5)` (T2616) returns
 the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a

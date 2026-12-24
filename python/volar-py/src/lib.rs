@@ -2607,8 +2607,10 @@ fn solve<'py>(
 /// tables as measured at Mach 0 and `wave_drag` adds Lock's wave drag with
 /// that technology factor (which `critical_mach` then uses too), as the
 /// options of those names. The numbers equal the CSV's bit for bit.
+/// `progress` is that of `sweep_csv`, called with the states done so far
+/// and their total.
 #[pyfunction]
-#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None))]
+#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None, progress = None))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn grid<'py>(
     py: Python<'py>,
@@ -2624,6 +2626,7 @@ fn grid<'py>(
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     wave_drag: Option<f64>,
+    progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_cli::grid_table::{
         Columns, critical_lists, polar_grid, rows, table_states, vary_states,
@@ -2697,27 +2700,31 @@ fn grid<'py>(
     };
     let deldes = base.setup.deldes();
     let (file, mesh) = (&m.case.avl, &m.mesh);
+    let total = points.len();
     let results = if let Some(side) = &base.side {
         let (span, reynolds) = (&side.polars.span, &side.reynolds);
-        let (results, _, clamps, ..) = py
-            .detach(|| {
-                polar_grid(
-                    file,
-                    mesh,
-                    &points,
-                    &deldes,
-                    span,
-                    reynolds,
-                    false,
-                    &mut |_| (),
-                )
-            })
-            .map_err(|e| refuse(format!("can't solve run case {case} of {name}: {e}")))?;
+        let (results, _, clamps, ..) = with_progress(py, progress, |report| {
+            let mut report = |done| report(done, total);
+            polar_grid(
+                file,
+                mesh,
+                &points,
+                &deldes,
+                span,
+                reynolds,
+                false,
+                &mut report,
+            )
+        })?
+        .map_err(|e| refuse(format!("can't solve run case {case} of {name}: {e}")))?;
         warn_clamped(py, m, case, &clamps)?;
         results
     } else {
-        py.detach(|| volar_aero::sweep::solve_grid(file, mesh, &points, &deldes, fast))
-            .0
+        with_progress(py, progress, |report| {
+            let mut report = |done| report(done, total);
+            volar_aero::sweep::solve_grid_with(file, mesh, &points, &deldes, fast, &mut report)
+        })?
+        .0
     };
     let critical = if critical_mach {
         let t = volar_cli::critical::thickness_ratios(&m.case.avl, &path)

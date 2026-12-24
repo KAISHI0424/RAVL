@@ -4556,6 +4556,46 @@ def test_sweep_progress_stops_the_sweep(tmp_path, capfd):
         volar.sweep(path, progress=lambda: None)
 
 
+def test_grid_progress(tmp_path):
+    """T2813: `volar.grid`'s `progress=` counts as `volar grid --progress`,
+    with section polars too, and leaves the table alone; an exception out of
+    it stops the grid."""
+    import shutil
+
+    for name in ["testcdcl-section.run", "section.polars", "root.csv", "tip.csv"]:
+        source = "section.run" if name.endswith(".run") else name
+        shutil.copy(ROOT / "tests/data/polars" / source, tmp_path / name)
+    shutil.copy(RUNS / "testcdcl-section.avl", tmp_path)
+    path = tmp_path / "testcdcl-section.avl"
+    vary = {"mach": [0, 0.2], "alpha": [0, 2, 4]}
+    line = ["--vary", "mach=0:0.2:2", "--vary", "alpha=0:4:3", "--progress"]
+    side = tmp_path / "section.polars"
+    for options, more in [({}, []), ({"fast": True}, ["--fast"]), ({"polars": side}, ["--polars", str(side)])]:
+        calls = []
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            table = volar.grid(path, vary, **options, progress=lambda *n: calls.append(n))
+            plain = volar.grid(path, vary, **options)
+        assert table.keys() == plain.keys()
+        assert table["CL"].tobytes() == plain["CL"].tobytes()
+        out = subprocess.run([VOLAR, "grid", str(path), *line, *more], capture_output=True, text=True)
+        lines = [text for text in out.stderr.splitlines() if text.endswith(" points")]
+        assert lines == [f"volar grid: {done} of {total} points" for done, total in calls]
+        assert calls[-1] == (6, 6)
+
+    class Enough(Exception):
+        pass
+
+    def stop(done, total):
+        raise Enough
+
+    for options in [{}, {"polars": side}]:
+        with pytest.raises(Enough):
+            volar.grid(path, vary, **options, progress=stop)
+    with pytest.raises(TypeError, match=r"progress must be a callable of \(done, total\)"):
+        volar.grid(path, vary, progress=3)
+
+
 def test_ctrl_c_stops_a_sweep(tmp_path):
     """T1583: Ctrl-C between two points raises KeyboardInterrupt, without a
     `progress` too, long before the sweep would end."""

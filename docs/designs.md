@@ -22,6 +22,7 @@ These subcommands take `--design`:
 - `volar loads`
 - `volar grid`
 - `volar polars`
+- `volar stall`
 
 The design variables apply to every state the command solves. When a run
 case needs trim, the trim is done with them too, so the trimmed controls

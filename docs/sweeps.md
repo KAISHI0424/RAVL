@@ -180,7 +180,7 @@ unit) builds each point's system as `volar modes` does (docs/sweep.md,
 without their category and class, and `LEVEL_WORDS` says what each number 1 to 4
 means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
 (T1987). `PAST_MCR` and the `MESH_ERRORS` columns (`CL_mesh_error`,
-`CDind_mesh_error`; T2828, `convergence::check_solved` at each point) go this
+`CDind_mesh_error`; T2828, `convergence::Doubled`, set up once for the points that share a setup, T2829) go this
 way too (docs/sweep.md). A `RunSweepError`
 names an unreadable file by its resolved path and a run case that does
 not exist. A sweep with more points than its `max_points`

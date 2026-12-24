@@ -1793,8 +1793,8 @@ pub(crate) fn run_file_value(
 /// `kappa`, 0.87 without it), comes after those, before the mode columns.
 /// Between them stand the [`MESH_ERRORS`] columns (T2828): each point's
 /// state solved again at twice the vortex counts
-/// ([`crate::convergence::check_solved`]), so such a sweep takes many times
-/// as long; a point whose mesh can't have them fails.
+/// ([`crate::convergence::Doubled`], set up once for the points that share a
+/// setup, T2829), so such a sweep takes several times as long; a point whose mesh can't have them fails.
 ///
 /// With `[output]` `sensitivities` (T2602) each path adds, after the
 /// outputs, [`sensitivity_column`] of every output column, and at the end
@@ -1986,14 +1986,27 @@ pub fn sweep_file_csv_trimmed(
         }
         (c, deldes)
     };
+    // T2828: why a point has no mesh errors, on one line.
+    let mesh_error = |e: crate::convergence::ConvergenceError| {
+        let text = e.to_string();
+        let text = text.strip_prefix("mesh: ").unwrap_or(&text);
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        format!("mesh error: {}", lines.join(" "))
+    };
     // What the rows of one geometry share: the edited file, its mesh, the
     // strips' thickness ratios and the setups by Mach number and reference
-    // point (bits).
+    // point (bits), each with the doubled mesh's when mesh errors are asked
+    // for (T2829).
+    type Setup = (
+        [u64; 4],
+        Result<crate::Prepared, String>,
+        Option<Result<crate::convergence::Doubled, String>>,
+    );
     struct Shared<'a> {
         edited: volar_io::avl::AvlFile,
         mesh: Result<std::borrow::Cow<'a, volar_geom::mesh::Mesh>, String>,
         thickness: Option<Result<Vec<f64>, String>>,
-        setups: Vec<([u64; 4], Result<crate::Prepared, String>)>,
+        setups: Vec<Setup>,
     }
     let setup_key = |c: &crate::exec::RunConstraints| {
         let r = c.xyz_ref;
@@ -2017,15 +2030,20 @@ pub fn sweep_file_csv_trimmed(
             crate::compress::strip_thickness_ratios(&edited, model_dir)
                 .map_err(|e| format!("past_mcr: {e}"))
         });
-        let mut setups: Vec<([u64; 4], Result<crate::Prepared, String>)> = Vec::new();
+        let mut setups: Vec<Setup> = Vec::new();
         if let Ok(mesh) = &mesh {
             for &i in members {
                 let (c, _) = row_case(i);
                 let key = setup_key(&c);
-                if setups.iter().all(|(k, _)| *k != key) {
+                if setups.iter().all(|(k, ..)| *k != key) {
                     let p = crate::Prepared::new(&edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
                         .map_err(|e| e.to_string());
-                    setups.push((key, p));
+                    let doubled = (!mesh_errors.is_empty()).then(|| {
+                        let dir = (model_dir, latin1);
+                        crate::convergence::Doubled::new(&edited, dir, c.mach, c.xyz_ref)
+                            .map_err(mesh_error)
+                    });
+                    setups.push((key, p, doubled));
                 }
             }
         }
@@ -2052,8 +2070,9 @@ pub fn sweep_file_csv_trimmed(
             Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
         };
         let key = setup_key(&c);
-        let found = setups.iter().find(|(k, _)| *k == key);
-        let prepared = match &found.expect("a setup per key").1 {
+        let found = setups.iter().find(|(k, ..)| *k == key);
+        let (_, prepared, doubled) = found.expect("a setup per key");
+        let prepared = match prepared {
             Ok(p) => p,
             Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
         };
@@ -2124,26 +2143,17 @@ pub fn sweep_file_csv_trimmed(
                     }
                     None => {}
                 }
-                if !mesh_errors.is_empty() {
-                    let checked = crate::convergence::check_solved(
-                        edited,
-                        (model_dir, latin1),
-                        &t.point,
-                        &deldes,
-                        &t.solution.totals,
-                    );
+                if let Some(doubled) = doubled {
+                    let checked = doubled.as_ref().map_err(Clone::clone).and_then(|d| {
+                        d.check(&t.point, &deldes, &t.solution.totals)
+                            .map_err(mesh_error)
+                    });
                     match checked {
                         Ok(e) => {
                             let both = [e.cl.coarse_error(), e.cdi.coarse_error()];
                             cells.extend(mesh_errors.iter().map(|&k| both[k].to_string()));
                         }
-                        Err(e) => {
-                            let text = e.to_string();
-                            let text = text.strip_prefix("mesh: ").unwrap_or(&text);
-                            let lines: Vec<&str> = text.lines().map(str::trim).collect();
-                            let e = format!("mesh error: {}", lines.join(" "));
-                            return (t.point, Err(e), refs, empty.clone());
-                        }
+                        Err(e) => return (t.point, Err(e), refs, empty.clone()),
                     }
                 }
                 if let Some(m) = modes.filter(|_| !wanted_modes.is_empty()) {

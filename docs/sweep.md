@@ -439,7 +439,8 @@ how far each point's lift and induced drag are from an endlessly fine mesh's:
 point's geometry and state. They show where in a sweep the vortex counts are
 too coarse, such as at high wing sweep. Every point is solved again with twice
 the vortices along the chord and the span, which takes several times the
-first solve and its memory, as many points at a time as there are cores. A
+first solve and its memory; the points of one geometry, Mach number and
+reference point share that mesh's setup (T2829). A
 point whose counts AVL can't double fails with `mesh error: ...` naming the
 surface. They stand after `past_mcr` in the file's order, the table also has
 the `iterations` column, and they have no sensitivity columns.

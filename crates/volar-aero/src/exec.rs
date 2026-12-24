@@ -1938,8 +1938,9 @@ impl Prepared {
     /// [`Prepared::new`] without the velocity matrices, two thirds of its
     /// memory (T2826): for [`Prepared::solve`] of one state, which then sums
     /// them row by row ([`crate::velsum::velsum_once`]) with the same bits.
-    /// Nothing else may be asked of it, so it stays in this module.
-    fn for_one_state(
+    /// Nothing else may be asked of it, so it stays in this crate (T2829:
+    /// [`crate::convergence::Doubled`] solves several states from one).
+    pub(crate) fn for_one_state(
         file: &AvlFile,
         mesh: &Mesh,
         mach: f64,

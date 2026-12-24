@@ -117,26 +117,80 @@ pub fn check_solved(
     deldes: &[f64],
     totals: &crate::totals::Totals,
 ) -> Result<Convergence, ConvergenceError> {
-    let f = refined(file, 2);
-    // AVL cuts Nchordwise to 50 without a word, which would leave this
-    // surface's chord as it is.
-    let limit = volar_io::avl::CHORD_VORTEX_LIMIT;
-    if let Some(s) = f.surfaces.iter().find(|s| s.n_chord > limit) {
-        return Err(ConvergenceError::Mesh(format!(
-            "surface '{}': twice its Nchordwise is {}, over AVL's {limit}",
-            s.name, s.n_chord
-        )));
+    Doubled::new(file, (dir, latin1), point.mach, point.xyz_ref)?.check(point, deldes, totals)
+}
+
+/// A model at twice its vortex counts ([`refined`]), set up for one Mach
+/// number and reference point (T2829): each state there then costs a solve
+/// and no setup. It holds no velocity matrices, as [`solve`]'s setup doesn't,
+/// so it is small and gives the same bits.
+#[derive(Debug, Clone)]
+pub struct Doubled {
+    file: AvlFile,
+    mesh: volar_geom::mesh::Mesh,
+    prepared: crate::Prepared,
+}
+
+impl Doubled {
+    /// The setup of `file` at twice its counts, its airfoil files read from
+    /// `dir`; `latin1` as in [`check_solved`].
+    ///
+    /// # Errors
+    /// As [`check`].
+    pub fn new(
+        file: &AvlFile,
+        (dir, latin1): (&Path, bool),
+        mach: f64,
+        xyz_ref: [f64; 3],
+    ) -> Result<Self, ConvergenceError> {
+        let file = refined(file, 2);
+        // AVL cuts Nchordwise to 50 without a word, which would leave this
+        // surface's chord as it is.
+        let limit = volar_io::avl::CHORD_VORTEX_LIMIT;
+        if let Some(s) = file.surfaces.iter().find(|s| s.n_chord > limit) {
+            return Err(ConvergenceError::Mesh(format!(
+                "surface '{}': twice its Nchordwise is {}, over AVL's {limit}",
+                s.name, s.n_chord
+            )));
+        }
+        let mesh = volar_geom::mesh::Mesh::from_avl_past_limits(&file, dir, latin1)
+            .map_err(|e| ConvergenceError::Mesh(e.to_string()))?;
+        let prepared = crate::Prepared::for_one_state(&file, &mesh, mach, xyz_ref, xyz_ref)
+            .map_err(ConvergenceError::Solve)?;
+        Ok(Self {
+            file,
+            mesh,
+            prepared,
+        })
     }
-    let mesh = volar_geom::mesh::Mesh::from_avl_past_limits(&f, dir, latin1)
-        .map_err(|e| ConvergenceError::Mesh(e.to_string()))?;
-    let fine = solve(&f, &mesh, point, deldes)
-        .map_err(ConvergenceError::Solve)?
-        .totals;
-    let cdi = |t: &crate::totals::Totals| t.loads.cd - t.cdv;
-    Ok(Convergence {
-        cl: Estimate::new(totals.loads.cl, fine.loads.cl),
-        cdi: Estimate::new(cdi(totals), cdi(&fine)),
-    })
+
+    /// The estimates at `point` (of this setup's Mach number and reference
+    /// point), whose solution at the file's own counts has `totals`, with
+    /// the design deflections `deldes`.
+    ///
+    /// # Errors
+    /// [`ConvergenceError::Solve`]: the solve's own.
+    ///
+    /// # Panics
+    /// When `point` has another Mach number or reference point than this
+    /// setup, as [`crate::Prepared::solve`] does.
+    pub fn check(
+        &self,
+        point: &OperatingPoint,
+        deldes: &[f64],
+        totals: &crate::totals::Totals,
+    ) -> Result<Convergence, ConvergenceError> {
+        let fine = self
+            .prepared
+            .solve(&self.file, &self.mesh, point, deldes)
+            .map_err(ConvergenceError::Solve)?
+            .totals;
+        let cdi = |t: &crate::totals::Totals| t.loads.cd - t.cdv;
+        Ok(Convergence {
+            cl: Estimate::new(totals.loads.cl, fine.loads.cl),
+            cdi: Estimate::new(cdi(totals), cdi(&fine)),
+        })
+    }
 }
 
 /// Why [`check`] failed.

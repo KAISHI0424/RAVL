@@ -90,13 +90,13 @@ suite("Trefftz plane panel", () => {
 
     // T2899: a narrow panel's plot stays in view: its limits, options and tables are under it.
     const thin = drawn("the narrow panel", (d) => d.place.width <= 400);
-    await layout(0.8, 0.2);
+    await layout(0.75, 0.25);
     const { place } = await thin;
     assert.deepStrictEqual([...place.under].sort(), ["limits", "options", "tables"]);
     assert.ok(place.content <= place.width, `${place.content} wide in ${place.width}`);
     assert.ok(place.top < 250, `the plot starts ${place.top} pixels down`);
     const wide = drawn("the wide panel", (d) => d.place.width > 480);
-    await layout(0.2, 0.8);
+    await layout(0.3, 0.7);
     assert.deepStrictEqual((await wide).place.under, []);
 
     // AVL's D switch: without the induced angle.

@@ -1045,14 +1045,16 @@ export class ResultsPanel implements vscode.Disposable {
       return undefined;
     }
     const { text, offered } = json;
+    // On Windows an editor and its file have the text's lines end in CR LF.
+    const same = (t: string | undefined) => t?.replace(/\r\n/g, "\n") === text;
     const show = (d: vscode.TextDocument) => vscode.window.showTextDocument(d, { preview: false });
-    if (this.savedJson !== undefined && (await fileText(this.savedJson)) === text) {
+    if (this.savedJson !== undefined && same(await fileText(this.savedJson))) {
       return show(await vscode.workspace.openTextDocument(this.savedJson));
     }
     for (let k = 1; ; k++) {
       const file = k === 1 ? offered : offered.with({ path: numberedPath(offered.path, k) });
       const there = await fileText(file);
-      if (there === text) {
+      if (same(there)) {
         return show(await vscode.workspace.openTextDocument(file));
       }
       if (there !== undefined) {
@@ -1060,11 +1062,11 @@ export class ResultsPanel implements vscode.Disposable {
       }
       const uri = file.with({ scheme: "untitled" });
       const open = vscode.workspace.textDocuments.find((d) => !d.isClosed && d.uri.toString() === uri.toString());
-      if (open !== undefined && open.getText() !== "" && open.getText() !== text) {
+      if (open !== undefined && open.getText() !== "" && !same(open.getText())) {
         continue;
       }
       const doc = await vscode.workspace.openTextDocument(uri);
-      if (doc.getText() !== text) {
+      if (!same(doc.getText())) {
         const edit = new vscode.WorkspaceEdit();
         edit.insert(uri, new vscode.Position(0, 0), text);
         await vscode.workspace.applyEdit(edit);

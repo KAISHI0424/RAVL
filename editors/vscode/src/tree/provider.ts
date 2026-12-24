@@ -177,11 +177,15 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
         runCases = rc !== null && rc.schema === SCHEMA ? rc : undefined;
       }
     }
+    const sweeps = this.uri === undefined || model === undefined ? [] : await sweepFilesOf(this.uri);
+    const sweepDescriptions = await this.describeSweeps(sweeps);
+    // T2760: all at once after the last wait, so `current` and the nodes
+    // never tell of two versions of the file.
     this.model = model;
     this.runCases = runCases;
-    this.sweeps = this.uri === undefined || model === undefined ? [] : await sweepFilesOf(this.uri);
+    this.sweeps = sweeps;
+    this.sweepDescriptions = sweepDescriptions;
     this.watchSweeps();
-    this.sweepDescriptions = await this.describeSweeps(this.sweeps);
     this.nodes = model === undefined ? [] : buildNodes(model, runCases, this.runs, this.sweeps, this.sweepDescriptions);
     if (this.view !== undefined) {
       const count = model === undefined ? 0 : badgeCount(model);

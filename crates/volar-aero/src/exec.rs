@@ -1867,7 +1867,8 @@ pub struct Prepared {
     /// The AIC factorization's condition warning (`None` when well
     /// conditioned).
     warning: Option<crate::linsolve::ConditionWarning>,
-    mats: crate::velsum::VelocityMatrices,
+    /// Shared by the setups moved to other reference points (T1062).
+    mats: std::sync::Arc<crate::velsum::VelocityMatrices>,
     /// The unit solutions' velocities ([`crate::velsum::unit_velocities`]),
     /// built on the first [`Prepared::solve_fast`]: the AVL-compatible
     /// path never pays for them.
@@ -1885,6 +1886,29 @@ pub struct Prepared {
     trace: Vec<crate::tpforc::TraceStrip>,
     /// What the forces include ([`Prepared::with_force_options`]).
     forces: crate::sfforc::ForceOptions,
+}
+
+/// The bytes a [`Prepared`] holds in its matrices, which grow with the
+/// square of the vortex count ([`Prepared::memory`], T1062); everything else
+/// in it grows with the count itself. Setups moved to another reference
+/// point ([`Prepared::moved_to`]) share all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetupMemory {
+    /// `WC_GAM` and `WV_GAM`: three numbers per pair of vortices, twice.
+    pub velocities: usize,
+    /// `AICN`: one number per pair.
+    pub aic: usize,
+    /// The factors, L and U each stored in full: two numbers per pair (0
+    /// for a fast moved setup that has not needed them).
+    pub lu: usize,
+}
+
+impl SetupMemory {
+    /// All of them.
+    #[must_use]
+    pub fn total(&self) -> usize {
+        self.velocities + self.aic + self.lu
+    }
 }
 
 impl Prepared {
@@ -2108,7 +2132,7 @@ impl Prepared {
             &self.core,
             &changed,
         );
-        let mut mats = self.mats;
+        let mut mats = std::sync::Arc::try_unwrap(self.mats).unwrap_or_else(|m| (*m).clone());
         crate::velsum::update_velocity_matrices(
             &mut mats,
             mesh,
@@ -2141,7 +2165,7 @@ impl Prepared {
             &self.core,
             &changed,
         );
-        let mut mats = self.mats.clone();
+        let mut mats = (*self.mats).clone();
         crate::velsum::update_velocity_matrices(
             &mut mats,
             mesh,
@@ -2213,7 +2237,7 @@ impl Prepared {
             gd,
             gg,
             warning,
-            mats,
+            mats: std::sync::Arc::new(mats),
             unit_v: std::sync::OnceLock::new(),
             aic: std::sync::Arc::new(aic),
             lu: std::sync::Arc::new(lu),
@@ -2280,6 +2304,17 @@ impl Prepared {
         };
         let gam = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow).gam;
         crate::decamber::strip_cl_gamma(mesh, &gam)
+    }
+
+    /// The bytes this setup's matrices hold (T1062).
+    #[must_use]
+    pub fn memory(&self) -> SetupMemory {
+        let vec3 = |v: &[Vec3]| std::mem::size_of_val(v);
+        SetupMemory {
+            velocities: vec3(&self.mats.at_control) + vec3(&self.mats.at_bound),
+            aic: std::mem::size_of_val(&self.aic.matrix[..]),
+            lu: self.lu.get().map_or(0, crate::linsolve::Lu::bytes),
+        }
     }
 
     /// The normalwash AIC matrix this setup was factored from.

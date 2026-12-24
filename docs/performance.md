@@ -78,5 +78,15 @@ What the table shows:
   block: a 20-point fast sweep of b737's fin position takes 2.3 s
   against 7.6 s for 20 fresh setups (`moved_sweep_vs_fresh` 0.31 in the
   budget); exact, 3.6 s against 6.2 s.
+- **Memory** (T1062, `Prepared::memory`): b737's setup holds 163 MB, 72
+  bytes per pair of vortices: 109 MB of velocity matrices, 18 MB of AIC
+  and 36 MB of LU factors (faer stores L and U each in full). A setup
+  moved to another reference point shares all of them, so a fast grid
+  over many reference points holds one setup's matrices per Mach number,
+  at most a thread's worth of Mach numbers at a time (eight reference
+  points: 204 MB at the peak; 920 MB when each copied the velocities). The AIC matrix is an
+  eighth of a setup and moved surfaces start from it, so it is kept.
+  Measured with a counting allocator in
+  `crates/volar-aero/tests/setup_memory.rs`.
 - **Velocity matrices** serial are slower in VOLAR than AVL's VVOR; VOLAR
   builds them in parallel, which brings them level.

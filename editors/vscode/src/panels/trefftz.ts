@@ -94,6 +94,11 @@ export class TrefftzPanel extends PlotPanel {
     return this.plots.get(uri.toString())?.case;
   }
 
+  /** The case drawn last, for tests. */
+  get shownCase(): number | undefined {
+    return this.shown?.case;
+  }
+
   /** Keeps run `e` for its file; an open panel turns to it. */
   async ran(e: RunEvent): Promise<void> {
     const run = caseOf(e);

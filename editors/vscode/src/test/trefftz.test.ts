@@ -50,8 +50,10 @@ suite("Trefftz plane panel", () => {
     const before = drawn("case 2's plot", (d) => d.title === "vanilla.avl, case 2: beta 5");
     assert.strictEqual(await vscode.commands.executeCommand("volar.showTrefftz", uri, 2), true);
     await before;
-    const first = drawn("the plot", (d) => d.surfaces > 0);
+    // (The page draws case 2 again when the panel's size changes: wait for case 1's drawing.)
+    const first = drawn("the plot", (d) => d.title === "vanilla.avl, case 1: beta 0");
     assert.strictEqual(await vscode.commands.executeCommand("volar.showTrefftz", uri, 1), true);
+    assert.strictEqual(panel.shownCase, 1, "the new run's plot was sent");
     const plot = await first;
     // 5 surfaces (3 with images): 4 curves each, a point per strip and curve.
     const strips = plot.points / 4;

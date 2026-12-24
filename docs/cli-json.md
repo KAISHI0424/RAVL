@@ -198,6 +198,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `error` | object or null | The first refusal: `line` (from the message's `line N: `, or null) and `message` (the rest); null when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
+| `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 
 ## `volar mass --json <file.mass>` (T296)
 

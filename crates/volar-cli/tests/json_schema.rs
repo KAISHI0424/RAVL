@@ -4214,6 +4214,41 @@ fn check_sweep_output() {
     let (code, parse) = run("p.toml", "[sweep]\nnope = 1\n");
     assert_eq!(code, Some(1));
     assert_eq!(parse["error"]["line"], 2);
+    // T2437: the levels, only when the sweep has them and passes.
+    let levels = "\nhq_category = \"C\"\nhq_class = \"IIC\"\n";
+    assert_eq!(base.matches("[output]\n").count(), 1);
+    let with = base.replace("[output]\n", &format!("[output]{levels}"));
+    let (code, hq) = run("hq.toml", &with);
+    assert_eq!(code, Some(0));
+    let want = serde_json::json!({"category": "C", "class": "IIC"});
+    assert_eq!(hq["levels"], want);
+    for (bad, why) in [
+        (
+            serde_json::json!({"category": "D", "class": "IIC"}),
+            "no category D",
+        ),
+        (
+            serde_json::json!({"category": "C", "class": "II-C"}),
+            "the file's class names",
+        ),
+        (serde_json::json!({"category": "C"}), "both keys"),
+        (
+            serde_json::json!({"category": "C", "class": "IIC", "x": 1}),
+            "no other key",
+        ),
+        (Value::Null, "left out, not null"),
+    ] {
+        let mut v = hq.clone();
+        v["levels"] = bad;
+        assert!(check_against(&v, &s).is_some(), "{why}");
+    }
+    let mut same = hq.clone();
+    same.as_object_mut().unwrap().remove("levels");
+    same["file"] = serde_json::json!("sweep.toml");
+    assert_eq!(same, ok);
+    let (code, gone) = run("hqg.toml", &with.replace("sub.avl", "gone.avl"));
+    assert_eq!(code, Some(1));
+    assert!(gone.get("levels").is_none());
     // T2364: a refused sweep lists no dropped trim; base case 2 lists alpha.
     assert_eq!(parse["dropped_trims"], serde_json::json!([]));
     let (code, trim) = run("t.toml", &base.replace("case = 1", "case = 2"));

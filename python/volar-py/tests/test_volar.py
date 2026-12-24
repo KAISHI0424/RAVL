@@ -1908,6 +1908,11 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
         "mach.toml": '[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [0.5, 1.2]\n',
         "gone.toml": base.replace("sub.avl", "gone.avl"),
         "parse.toml": "[sweep]\nnope = 1\n",
+        # T2437: the levels, in a sweep that passes only.
+        "hq.toml": base.replace("[output]\n", '[output]\nhq_category = "A"\nhq_class = "IIL"\n'),
+        "hqgone.toml": base.replace("[output]\n", '[output]\nhq_category = "A"\nhq_class = "IIL"\n').replace(
+            "sub.avl", "gone.avl"
+        ),
         "derived.toml": base + '\n[[derived]]\npath = "Cref"\nexpr = "1 / 0"\n',
     }
     seen = set()
@@ -1922,6 +1927,8 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
         assert (cli.returncode == 0) == (got["status"] == "ok"), name
         seen.add(got["status"])
     assert seen == {"ok", "error"}
+    assert volar.check_sweep("hq.toml")["levels"] == {"category": "A", "class": "IIL"}
+    assert "levels" not in volar.check_sweep("ok.toml") and "levels" not in volar.check_sweep("hqgone.toml")
     mach = volar.check_sweep(path.parent / "mach.toml")
     assert [w["point"] for w in mach["mach_warnings"]] == [2]
     # T2364: base case 2 trims alpha: listed as the CLI lists it.
@@ -1963,13 +1970,13 @@ def test_check_sweep_stub_keys(tmp_path):
     mach = path.parent / "m.toml"
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
-    assert set(ok) == keys("_CheckSweep")
+    assert set(ok) == keys("_CheckSweepBase") and keys("_CheckSweep") == {"levels"}
     assert ok["status"] == "ok"
     assert set(ok["mach_warnings"][0]) == keys("_MachWarning")
     bad = path.parent / "b.toml"
     bad.write_text("[sweep]\nnope = 1\n")
     refused = volar.check_sweep(bad)
-    assert set(refused) == keys("_CheckSweep")
+    assert set(refused) == keys("_CheckSweepBase")
     assert set(refused["error"]) == keys("_CheckError")
 
 
@@ -2508,8 +2515,10 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
         return prop["items"] if prop.get("type") == "array" else prop
 
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
+    dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) == set(check["properties"]) and not opt
+    assert req == set(check["required"]) and opt == {"levels"} == set(check["properties"]) - req
+    assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]

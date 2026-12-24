@@ -319,8 +319,9 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// `status` (`ok` or `error`), `points` (null when refused), `error`
 /// (`{line, message}`, `line` from the message's `line N: ` or null; null
 /// when it passes), `mach_warnings` (`{point, message}` each) and
-/// `dropped_trims` (T2364: `{path, message}` each, as the dry run's), and
-/// stderr nothing. Without `json` each dropped trim is a
+/// `dropped_trims` (T2364: `{path, message}` each, as the dry run's), with
+/// `levels` (T2437: `{category, class}`) when a sweep that passes has
+/// `hq_category` and `hq_class`, and stderr nothing. Without `json` each dropped trim is a
 /// `volar check: note: ...` line on stderr after the warnings.
 pub fn check(path: &Path, json: bool) -> ExitCode {
     let name = path.display().to_string();
@@ -358,7 +359,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     // T2364: the base case's trims the sweep drops (T2354).
     let dropped = volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run);
     if json {
-        let v = serde_json::json!({
+        let mut v = serde_json::json!({
             "file": name, "status": "ok", "points": points.len(), "error": null,
             "mach_warnings": mach_warnings(&sweep, &points)
                 .iter()
@@ -369,6 +370,10 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
                 .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
                 .collect::<Vec<_>>(),
         });
+        // T2437: the level columns' category and class, as the dry run's.
+        if let Some((a, b)) = &sweep.hq {
+            v["levels"] = serde_json::json!({"category": a, "class": b});
+        }
         println!("{v}");
         return ExitCode::SUCCESS;
     }

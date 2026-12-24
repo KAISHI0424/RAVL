@@ -207,8 +207,9 @@ sp["damping_ratio"], sp["level"], sp["level_words"]  # (0.7233..., "one", "satis
 ```
 
 `volar.check_sweep("sweep.toml")` returns `volar check --json`'s object for
-a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`) without
-raising for a refused one.
+a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`,
+and `levels` when the sweep has `hq_category` and `hq_class`) without raising
+for a refused one.
 
 With pandas installed, `summary=True` also turns an `sp_level` (T1905),
 `dutch_roll_level` (T2733), `phugoid_level`, `roll_level` or `spiral_level` (T2750) column into an ordered categorical of the levels 1 to 4 (T1920), and

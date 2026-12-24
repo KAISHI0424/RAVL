@@ -340,13 +340,17 @@ class _MachWarning(TypedDict):
     point: int
     message: str
 
-class _CheckSweep(TypedDict):
+class _CheckSweepBase(TypedDict):
     file: str
     status: Literal["ok", "error"]
     points: Optional[int]
     error: Optional[_CheckError]
     mach_warnings: list[_MachWarning]
     dropped_trims: list[_DroppedTrim]
+
+class _CheckSweep(_CheckSweepBase, total=False):
+    # Only when a sweep that passes has hq_category and hq_class.
+    levels: _SweepLevels
 
 class _PathSensitivity(TypedDict):
     path: str

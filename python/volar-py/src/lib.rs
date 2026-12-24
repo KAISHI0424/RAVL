@@ -1426,6 +1426,22 @@ fn strip_polars<'py>(
     Ok(d)
 }
 
+/// T2437: `levels` (`category` and `class`) in `d` when `sweep` has
+/// `hq_category` and `hq_class`.
+fn levels_item(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    sweep: &volar_io::sweep::SweepFile,
+) -> PyResult<()> {
+    if let Some((category, class)) = &sweep.hq {
+        let l = PyDict::new(py);
+        l.set_item("category", category)?;
+        l.set_item("class", class)?;
+        d.set_item("levels", l)?;
+    }
+    Ok(())
+}
+
 /// A sweep file's checks before solving, as `volar check --json FILE.toml`
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
@@ -1433,7 +1449,9 @@ fn strip_polars<'py>(
 /// and `message`, the rest), `mach_warnings` (a dict with `point` and
 /// `message` for each point whose Mach value lies outside 0 <= Mach < 1)
 /// and `dropped_trims` (a dict with `path` and `message` for each swept
-/// variable whose trim in the base run case the sweep drops).
+/// variable whose trim in the base run case the sweep drops), and
+/// `levels` (a dict with `category` and `class`) only when a sweep that
+/// passes has `hq_category` and `hq_class`.
 /// Never raises for a refused file; the dict says why.
 #[pyfunction]
 fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, PyDict>> {
@@ -1489,6 +1507,7 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
                 dropped.append(w)?;
             }
             d.set_item("dropped_trims", dropped)?;
+            levels_item(py, &d, &s)?;
         }
         Err(message) => {
             d.set_item("status", "error")?;
@@ -1791,12 +1810,7 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     d.set_item("dropped_trims", dropped)?;
     // T2435: the level columns' category and class, when given, as the
     // dry run's JSON has them (T1921).
-    if let Some((category, class)) = &sweep.hq {
-        let l = PyDict::new(py);
-        l.set_item("category", category)?;
-        l.set_item("class", class)?;
-        d.set_item("levels", l)?;
-    }
+    levels_item(py, &d, &sweep)?;
     Ok(d)
 }
 

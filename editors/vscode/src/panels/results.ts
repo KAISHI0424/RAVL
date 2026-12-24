@@ -404,6 +404,7 @@ export class ResultsPanel implements vscode.Disposable {
         orders?: Record<string, unknown> | null;
         flip?: boolean;
         svg?: string;
+        label?: string;
         kind?: string;
         down?: number;
         further?: number;
@@ -522,6 +523,8 @@ export class ResultsPanel implements vscode.Disposable {
             // T1707: the pinned filters, first in the list.
             pinned: Array.isArray(m.pinned) ? m.pinned.map(String) : [],
           });
+        } else if (m.type === "rename-pin") {
+          void this.renamePin(String(m.filter), String(m.label ?? ""));
         } else if (m.type === "copy-chart") {
           const lines = Number(m.lines);
           const rows = Number(m.rows);
@@ -718,6 +721,25 @@ export class ResultsPanel implements vscode.Disposable {
     void this.panel?.webview.postMessage({ type: "pick-recent", value });
   }
 
+  /** T1709, for tests: what the next Rename pin answers, without asking. */
+  pinLabel: string | undefined;
+
+  /** T1709: ask for the label of pinned filter `filter` (now `label`, or "" for none) and show it in the Recent list. */
+  private async renamePin(filter: string, label: string): Promise<void> {
+    const given = this.pinLabel;
+    this.pinLabel = undefined;
+    const text =
+      given ??
+      (await vscode.window.showInputBox({
+        title: `Name for the pinned filter "${filter}"`,
+        prompt: "Shown in the Recent list in place of the filter's text (up to 40 characters); empty shows the text",
+        value: label === "" ? filter : label,
+      }));
+    if (text !== undefined) {
+      void this.panel?.webview.postMessage({ type: "label-pin", filter, label: text });
+    }
+  }
+
   /** T1657, for tests: click row `row` (from 0) of the table titled `title` as the mouse does. */
   clickRow(title: string, row: number): void {
     void this.panel?.webview.postMessage({ type: "click-row", title, row });
@@ -764,6 +786,17 @@ export class ResultsPanel implements vscode.Disposable {
     }
     this.post();
     return true;
+  }
+
+  /**
+   * T1653: compare the run shown with case `n` again once its `answer`
+   * comes. T2892: false, and nothing changes, when the panel moved on
+   * meanwhile: another run is shown, or Clear ended the comparison.
+   */
+  async compareAgain(n: number, answer: Promise<RunEvent["answer"]>): Promise<boolean> {
+    const run = this.last;
+    const other = await answer;
+    return this.last === run && this.history.comparing === n && this.compareWith(n, other);
   }
 
   /** T1621: show the tables without the differences (the Clear button); false when none are shown. */

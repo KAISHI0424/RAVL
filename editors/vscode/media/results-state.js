@@ -12,7 +12,8 @@ export const STATE_SCHEMA = 1;
  * T1685: and the title of the table at the top of the view, if any;
  * T1702: and the Delta Cp chart, `{table, lines}`, when one is shown;
  * T1706: and the difference mode, when it is "relative"; T1707: and the
- * pinned filters, when there are any).
+ * pinned filters, when there are any; T1709: and their labels, [filter,
+ * label] pairs).
  */
 export function stateOf(
   r,
@@ -24,6 +25,7 @@ export function stateOf(
   differences = "absolute",
   pinned = [],
   sorts = [],
+  labels = [],
 ) {
   return {
     schema: STATE_SCHEMA,
@@ -36,6 +38,7 @@ export function stateOf(
     ...(differences === "relative" ? { differences } : {}),
     ...(pinned.length > 0 ? { pinned } : {}),
     ...(sorts.length > 0 ? { sorts } : {}),
+    ...(labels.length > 0 ? { labels } : {}),
   };
 }
 
@@ -156,6 +159,29 @@ export function restoredPinned(state) {
     : [];
 }
 
+/** T1709: how long a pinned filter's label can be. */
+export const MAX_LABEL = 40;
+
+/**
+ * T1709: the pinned filters' labels ([filter, label] pairs, for those that
+ * have one) after `filter` is given `label`: trimmed and at most MAX_LABEL
+ * characters; a blank one, or the filter's own text, takes the label off.
+ */
+export function labelledPins(labels, filter, label) {
+  const l = [...String(label).trim()].slice(0, MAX_LABEL).join("").trim();
+  const kept = labels.filter(([f]) => f !== filter);
+  return l === "" || l === filter ? kept : [...kept, [filter, l]];
+}
+
+/** T1709: the pinned filters' labels in a restored `state` (those of its pins; others are dropped). */
+export function restoredLabels(state) {
+  const l = state?.schema === STATE_SCHEMA ? state.labels : undefined;
+  const pins = restoredPinned(state);
+  return (Array.isArray(l) ? l : [])
+    .filter((x) => Array.isArray(x) && pins.includes(x[0]) && typeof x[1] === "string")
+    .reduce((all, [f, label]) => labelledPins(all, f, label), []);
+}
+
 /**
  * T1668: the recent filters in a restored `state` ([] when it has none or
  * they aren't strings; T1707: MAX_RECENT unpinned ones, and the pinned).
@@ -215,6 +241,8 @@ export const CLEAR_RECENT = "\u0000clear";
 /** T1707: the Recent dropdown's "Pin" and "Unpin" items' values (no filter can be them). */
 export const PIN_FILTER = "\u0000pin";
 export const UNPIN_FILTER = "\u0000unpin";
+/** T1709: the Recent dropdown's "Rename pin" item's value. */
+export const RENAME_PIN = "\u0000rename";
 
 /**
  * T1682: the Recent dropdown's items for the recent filters `recent`
@@ -223,9 +251,10 @@ export const UNPIN_FILTER = "\u0000unpin";
  * first (group "pinned"), the other recent ones after them (group
  * "recent"); with filter `current` in the box, a "Pin" item (or "Unpin"
  * when it is pinned) comes before "Clear recent", which clears only the
- * filters not pinned.
+ * filters not pinned. T1709: a pinned filter with a label in `labels` shows
+ * that, its text as the item's `title`, and "Rename pin" comes with "Unpin".
  */
-export function recentOptions(recent, pinned = [], current = "") {
+export function recentOptions(recent, pinned = [], current = "", labels = []) {
   const ok = (f) => typeof f === "string" && f !== "";
   const pins = (Array.isArray(pinned) ? pinned : []).filter(ok);
   const items = (Array.isArray(recent) ? recent : []).filter((f) => ok(f) && !pins.includes(f));
@@ -234,13 +263,19 @@ export function recentOptions(recent, pinned = [], current = "") {
     c === ""
       ? []
       : pins.includes(c)
-        ? [{ value: UNPIN_FILTER, label: `Unpin "${c}"` }]
+        ? [
+            { value: UNPIN_FILTER, label: `Unpin "${c}"` },
+            { value: RENAME_PIN, label: `Rename pin "${c}"...` },
+          ]
         : pins.length < MAX_PINNED
           ? [{ value: PIN_FILTER, label: `Pin "${c}"` }]
           : [];
   return [
     { value: "", label: "Recent" },
-    ...pins.map((f) => ({ value: f, label: f, group: "pinned" })),
+    ...pins.map((f) => {
+      const label = labels.find(([x]) => x === f)?.[1];
+      return { value: f, label: label ?? f, group: "pinned", ...(label === undefined ? {} : { title: f }) };
+    }),
     ...items.map((f) => ({ value: f, label: f, group: "recent" })),
     ...pin,
     ...(items.length > 0 ? [{ value: CLEAR_RECENT, label: "Clear recent" }] : []),

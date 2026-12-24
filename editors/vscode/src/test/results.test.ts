@@ -342,6 +342,20 @@ suite("results panel", () => {
     const pinnedNow = next("recent");
     results.pickRecent("\u0000pin");
     assert.deepStrictEqual((await pinnedNow).pinned, ["gamma>0"]);
+    // T1709: Rename pin shows its label in the list, which still filters by
+    // the filter's text.
+    const labelled = next("recent");
+    results.pinLabel = " climbing ";
+    results.pickRecent("\u0000rename");
+    const renamed = await labelled;
+    assert.deepStrictEqual([renamed.items[0], ...renamed.pinned], ["climbing", "gamma>0"]);
+    const byLabel = next("filtered");
+    results.pickRecent("gamma>0");
+    assert.strictEqual((await byLabel).filter, "gamma>0");
+    const unlabelled = next("recent");
+    results.pinLabel = "";
+    results.pickRecent("\u0000rename");
+    assert.strictEqual((await unlabelled).items[0], "gamma>0");
     let last: readonly string[] = [];
     for (let i = 0; i < 11; i++) {
       const used = next("recent");
@@ -540,6 +554,38 @@ suite("results panel", () => {
     await next;
     sub.dispose();
     assert.strictEqual(asked, 0);
+    // T2892: Clear, or another run, while case 2 is still being solved: its
+    // late answer changes nothing.
+    let solvedLate: (a: RunEvent["answer"]) => void = () => undefined;
+    const late = () => new Promise<RunEvent["answer"]>((resolve) => (solvedLate = resolve));
+    assert.strictEqual(results.compareWith(2, two), true);
+    let again = results.compareAgain(2, late());
+    assert.strictEqual(results.clearDifferences(), true);
+    solvedLate(two);
+    assert.strictEqual(await again, false);
+    assert.strictEqual(results.current?.comparedWith, undefined);
+    assert.strictEqual(results.compareWith(2, two), true);
+    again = results.compareAgain(2, late());
+    results.show({ uri, case: 4, answer: answer(), trimCl: 0.7 });
+    const newer = results.current;
+    solvedLate(two);
+    assert.strictEqual(await again, false);
+    assert.strictEqual(results.current, newer);
+    // Nothing happened meanwhile: compared.
+    assert.strictEqual(await results.compareAgain(2, Promise.resolve(two)), true);
+    assert.strictEqual(results.current?.comparedWith, 2);
+    assert.strictEqual(results.clearDifferences(), true);
+    // Every redraw above is over once this run's is.
+    const settled = new Promise<void>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "drawn" && r.heading.endsWith(" (trimmed to CL 0.9)")) {
+          d.dispose();
+          resolve();
+        }
+      });
+    });
+    results.show({ uri, case: 4, answer: answer(), trimCl: 0.9 });
+    await settled;
     // T1675: a trimmed run's comparison names its targets (the other case
     // is run trimmed alike; its answer is given here).
     next = drawn();

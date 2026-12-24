@@ -276,7 +276,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   list beside it holds them too (pick one to filter by it; Clear recent
   empties the list).
 - **Pin** in that list keeps the filter in the box at the top, under Pinned,
-  outside the limit of 10 and through Clear recent; Unpin lets it go.
+  outside the limit of 10 and through Clear recent; Unpin lets it go, and
+  Rename pin gives it a short name that the list shows in place of its text.
 
 **Results in the tree:** a case that has run shows Forces, Derivatives,
 Strips and Modes under it. Forces and Derivatives show their table in the

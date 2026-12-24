@@ -27,7 +27,10 @@ import {
   PIN_FILTER,
   UNPIN_FILTER,
   limitedFilters,
+  labelledPins,
   pinnedFilters,
+  RENAME_PIN,
+  restoredLabels,
   restoredPinned,
   restoredSorts,
   restoredRecent,
@@ -79,6 +82,7 @@ function saveState() {
         differenceMode,
         pinned,
         [...sorts].map(([table, x]) => ({ table, ...x })),
+        pinLabels,
       ),
     );
   }
@@ -504,6 +508,8 @@ function applyFilter(report) {
 let recent = [];
 // T1707: the pinned filters (first in the Recent dropdown, outside its limit).
 let pinned = [];
+// T1709: their labels, [filter, label] pairs.
+let pinLabels = [];
 let recallAt = -1;
 let typed = "";
 /** T1668: remember the box's text as used (Enter, leaving the box). */
@@ -519,7 +525,7 @@ function remember() {
 const recentBox = document.getElementById("recent");
 let recentReported = "";
 function showRecent() {
-  const items = recentOptions(recent, pinned, filterBox.value);
+  const items = recentOptions(recent, pinned, filterBox.value, pinLabels);
   recentBox.replaceChildren(
     ...items
       .filter((o) => o.group === undefined)
@@ -558,6 +564,7 @@ function showRecent() {
 function option(o) {
   const opt = el("option", o.label);
   opt.value = o.value;
+  opt.title = o.title ?? "";
   return opt;
 }
 recentBox.addEventListener("change", () => {
@@ -569,9 +576,19 @@ recentBox.addEventListener("change", () => {
   } else if (v === PIN_FILTER || v === UNPIN_FILTER) {
     const f = filterBox.value.trim();
     pinned = v === PIN_FILTER ? pinnedFilters(pinned, f) : pinned.filter((x) => x !== f);
+    pinLabels = pinLabels.filter(([x]) => pinned.includes(x));
     recent = limitedFilters(rememberedFilters(recent, f, pinned), pinned);
     saveState();
     showRecent();
+  } else if (v === RENAME_PIN) {
+    // T1709: the extension asks for the label and sends it back ("label-pin").
+    const filter = filterBox.value.trim();
+    recentBox.value = "";
+    vscode.postMessage({
+      type: "rename-pin",
+      filter,
+      label: pinLabels.find(([x]) => x === filter)?.[1] ?? "",
+    });
   } else if (v !== "") {
     filterBox.value = v;
     recallAt = -1;
@@ -1110,6 +1127,13 @@ window.addEventListener("message", (e) => {
     (td ?? document.getElementById("tables")).dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
   } else if (e.data?.type === "under") {
     markUnder(e.data.at);
+  } else if (e.data?.type === "label-pin") {
+    // T1709: unpinned meanwhile, there is nothing to label.
+    if (pinned.includes(e.data.filter)) {
+      pinLabels = labelledPins(pinLabels, e.data.filter, e.data.label);
+      saveState();
+      showRecent();
+    }
   } else if (e.data?.type === "pick-recent") {
     // T1682: the extension's tests pick an item of the Recent dropdown.
     recentBox.value = String(e.data.value);
@@ -1146,6 +1170,7 @@ window.addEventListener("resize", fitRoom);
 const saved = restoredResults(vscode.getState());
 filterBox.value = restoredFilter(vscode.getState());
 pinned = restoredPinned(vscode.getState());
+pinLabels = restoredLabels(vscode.getState());
 recent = restoredRecent(vscode.getState());
 showRecent();
 for (const t of restoredOpened(vscode.getState())) {

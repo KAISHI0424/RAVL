@@ -112,6 +112,7 @@
     "mode_system": {
       "approximate": false,
       "lag": "along",
+      "lag_pairs": [],
       "rate_terms": true
     },
     "model": "plane.avl",

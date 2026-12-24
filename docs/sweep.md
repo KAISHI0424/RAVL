@@ -192,6 +192,11 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
 - `approximate` and `rate_terms` (T1603) are `true` or `false`; `lag` is
   `"x"` or `"along"` and needs `rate_terms = true`, as `volar modes --lag`
   needs `--rate-terms`.
+- `lag_pairs` (T2764) is an array of `"UPSTREAM:DOWNSTREAM"` surface names,
+  each pair once, as `volar modes --lag-pairs` takes them; it needs
+  `rate_terms = true` and can't go with `lag`. A name no surface of the model
+  has (its own or its `YDUPLICATE` image's, `Wing (YDUP)`) is refused before
+  any point runs.
 - `kappa` (T2680), a positive number, is the `past_mcr` column's
   technology factor (0.87 without it).
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
@@ -469,6 +474,17 @@ Without them the full system is used, as before:
 columns = ["short_period.zeta", "dutch_roll.zeta"]
 rate_terms = true
 lag = "along"
+```
+
+A model whose surfaces all share one `COMPONENT` (b737) has no wake lag for
+the rate terms; `lag_pairs` names the surfaces that lag instead (T2764, as
+`--lag-pairs`; `volar check b737.avl` says which to name):
+
+```toml
+[output]
+columns = ["short_period.zeta", "dutch_roll.zeta"]
+rate_terms = true
+lag_pairs = ["Wing:Stab", "Wing:Fin"]
 ```
 
 Every point then goes through EXEC as `volar modes` takes a run file

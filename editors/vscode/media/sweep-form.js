@@ -191,7 +191,7 @@ export function refusedNote(id, message) {
   // and the sensitivities' steps and tolerance; T2687: and the factor;
   // T2597: and the mode columns' options.
   const fields =
-    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|sensitivity_(steps|tol)|approximate|rate_terms|lag|kappa|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
+    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|sensitivity_(steps|tol)|approximate|rate_terms|lag|lag_pairs|kappa|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
   if (typeof id !== "string" || !fields.test(id)) {
     return null;
   }
@@ -283,10 +283,13 @@ export function isModeColumn(name) {
   return /^(\w+\.(re|im|zeta|wn|cond)|n_alpha|cap|dutch_roll\.(omega2_)?phi_beta|(sp|dutch_roll|phugoid|roll|spiral)_level)$/.test(name);
 }
 
-/** T2597: the mode columns' options (T1603) the file has, each null when it doesn't (or from an older server). */
+/**
+ * T2597: the mode columns' options (T1603) the file has, each null when it
+ * doesn't (or from an older server), and its lag pairs (T2764).
+ */
 function modeSystemOf(answer) {
   const m = answer?.sweep?.mode_system ?? {};
-  return { approximate: m.approximate ?? null, rate_terms: m.rate_terms ?? null, lag: m.lag ?? null };
+  return { approximate: m.approximate ?? null, rate_terms: m.rate_terms ?? null, lag: m.lag ?? null, lag_pairs: m.lag_pairs ?? [] };
 }
 
 /**
@@ -551,6 +554,10 @@ export const FIELD_HINTS = {
   approximate: "the mode columns by Etkin's approximate expressions, as volar modes --approximate (default no)",
   rate_terms: "the alpha-dot and beta-dot terms in the mode columns' system, as volar modes --rate-terms (default no)",
   lag: "how the rate terms take the wake lag: x, along the x axis (the default), or along the freestream",
+  // T2764: for a model whose surfaces share one COMPONENT.
+  lag_pairs:
+    "the surfaces that lag, as upstream:downstream names such as Wing:Stab, Wing:Fin; " +
+    "empty: every surface behind one of another COMPONENT",
   // T2687: the past_mcr column's technology factor.
   kappa:
     "Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, " +
@@ -710,12 +717,16 @@ export function fieldsOf(answer) {
   // T2597: with a mode column (or an option left without one); the lag
   // goes with the rate terms.
   const m = modeSystemOf(answer);
-  if (s.columns.some((c) => isModeColumn(c.name)) || Object.values(m).some((v) => v !== null)) {
+  if (s.columns.some((c) => isModeColumn(c.name)) || [m.approximate, m.rate_terms, m.lag].some((v) => v !== null)) {
     const flag = (v) => (v === null ? "" : String(v));
     add("output.approximate", "Approximate modes", "bool", flag(m.approximate), 0, { hint: FIELD_HINTS.approximate });
     add("output.rate_terms", "Rate terms", "bool", flag(m.rate_terms), 0, { hint: FIELD_HINTS.rate_terms });
     if (m.rate_terms === true) {
       add("output.lag", "Wake lag", "choice", m.lag ?? "", 0, { choices: ["", "x", "along"], hint: FIELD_HINTS.lag });
+      // T2764: the parser takes one of the two.
+      if (m.lag === null) {
+        add("output.lag_pairs", "Lag pairs", "text", m.lag_pairs.join(", "), 0, { hint: FIELD_HINTS.lag_pairs });
+      }
     }
   }
   // T2687: with the past_mcr column (or a factor left without it).
@@ -908,7 +919,17 @@ export function changeOf(answer, id, text) {
     case "output.rate_terms":
     case "output.lag": {
       const m = { ...modeSystemOf(answer), [key]: t === "" ? null : key === "lag" ? t : t === "true" };
-      return { change: { op: "setModeSystem", ...m, lag: m.rate_terms === true ? m.lag : null } };
+      const rates = m.rate_terms === true;
+      const pairs = rates && m.lag === null ? m.lag_pairs : [];
+      return { change: { op: "setModeSystem", ...m, lag: rates ? m.lag : null, lag_pairs: pairs } };
+    }
+    // T2764: with the options as they are.
+    case "output.lag_pairs": {
+      const pairs = t.split(",").map((p) => p.trim()).filter((p) => p !== "");
+      const bad = pairs.find((p) => !/^[^:]+:[^:]+$/.test(p));
+      return bad !== undefined
+        ? { error: `Lag pairs: "${bad}" is not UPSTREAM:DOWNSTREAM surface names` }
+        : { change: { op: "setModeSystem", ...modeSystemOf(answer), lag_pairs: pairs } };
     }
     case "output.sensitivity_steps": {
       if (t === "") {

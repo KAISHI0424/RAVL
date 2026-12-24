@@ -279,6 +279,71 @@ fn b737_rows_equal_volar_modes() {
     );
 }
 
+/// T2764: `lag_pairs` lags the named surfaces, as `volar modes
+/// --rate-terms --lag-pairs`: b737's surfaces share one `COMPONENT`, so the
+/// rate terms alone change nothing.
+#[test]
+fn lag_pairs_equal_volar_modes() {
+    let params: [Param<'_>; 1] = [("Mach", &[0.5, 0.7], "Mach      =", &|x| {
+        format!(" Mach      =   {x}")
+    })];
+    let run =
+        |output: &str, flags: &[&str]| check_with("b737", &["a1.dat"], &params, output, flags);
+    let plain = run("", &[]);
+    assert_eq!(run("rate_terms = true\n", &["--rate-terms"]), plain);
+    let texts = [
+        plain,
+        run(
+            "rate_terms = true\nlag_pairs = [\"Wing:Stab\"]\n",
+            &["--rate-terms", "--lag-pairs", "Wing:Stab"],
+        ),
+        run(
+            "lag_pairs = [\"Wing:Stab\",\n  \"Wing:Fin\"]\nrate_terms = true\n",
+            &["--rate-terms", "--lag-pairs", "Wing:Stab,Wing:Fin"],
+        ),
+        run(
+            "rate_terms = true\nlag_pairs = [\"Wing (YDUP):Stab\"]\n",
+            &["--rate-terms", "--lag-pairs", "Wing (YDUP):Stab"],
+        ),
+        run(
+            "approximate = true\nrate_terms = true\nlag_pairs = [\"Wing:Stab\"]\n",
+            &["--approximate", "--rate-terms", "--lag-pairs", "Wing:Stab"],
+        ),
+    ];
+    for (i, a) in texts.iter().enumerate() {
+        for (j, b) in texts.iter().enumerate().skip(i + 1) {
+            assert_ne!(a, b, "{i} {j}");
+        }
+    }
+}
+
+/// T2764: a name no surface has is refused with its line, with mode columns
+/// or without.
+#[test]
+fn an_unknown_lag_pair_is_refused() {
+    let dir = folder("lagname", "b737", &["a1.dat"], &[]);
+    for columns in ["\"CL\", \"roll.re\"", "\"CL\""] {
+        std::fs::write(
+            dir.join("s.toml"),
+            format!(
+                "[sweep]\nmodel = \"b737.avl\"\ncase = 1\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n\
+                 [output]\ncolumns = [{columns}]\nrate_terms = true\nlag_pairs = [\"Wing:Stab\",\n  \"Wing:Tail\"]\n"
+            ),
+        )
+        .unwrap();
+        let out = volar(&dir, &["sweep", "s.toml"]);
+        assert_eq!(out.status.code(), Some(1), "{columns}");
+        assert!(out.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(out.stderr).unwrap(),
+            "volar sweep: line 13: lag pair `Wing:Tail`: no surface is named `Tail` (the model \
+             has Wing, Stab, Fin, Fuselage H, Fuselage V Bottom, Fuselage V Top, Nacelle)\n",
+            "{columns}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn mode_columns_need_a_mass_file() {
     let dir = folder("nomass", "plane", &[], &[]);

@@ -1408,6 +1408,10 @@ test("T1757: the explained fields carry their hints", async () => {
     ],
     ["output.lag", "how the rate terms take the wake lag: x, along the x axis (the default), or along the freestream"],
     [
+      "output.lag_pairs",
+      "the surfaces that lag, as upstream:downstream names such as Wing:Stab, Wing:Fin; empty: every surface behind one of another COMPONENT",
+    ],
+    [
       "output.kappa",
       "Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, 0.95 for a supercritical one; a larger factor raises every strip's critical Mach number",
     ],
@@ -1705,6 +1709,13 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
     rerunSweepText(full.sweep, points, "plane.sweep.toml"),
     fs.readFileSync(path.join(SNAPS, "rerun.sweep.toml"), "utf8").replace(/\r\n/g, "\n"),
   );
+  // T2764: with lag pairs, which the parser takes without a lag axis.
+  const lagged = { approximate: null, rate_terms: true, lag: null, lag_pairs: ["Wing:Stab", 'Main "wing":Fin'] };
+  assert.ok(
+    rerunSweepText({ ...full.sweep, mode_system: lagged }, points, "plane.sweep.toml").includes(
+      '\nrate_terms = true\nlag_pairs = ["Wing:Stab", "Main \\"wing\\":Fin"]\nkappa = 0.95\n',
+    ),
+  );
   // T1800: Copy as parameters copies the same tables.
   assert.ok(rerunSweepText(full.sweep, points, "plane.sweep.toml").includes(parameterBlocks(full.sweep, points)));
   // Without the optional keys.
@@ -1969,7 +1980,7 @@ test("T2687: the technology factor goes with the past_mcr column", async () => {
 test("T2597: the mode columns' options go with a mode column", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown>; columns: string[] };
-  type Options = Record<string, boolean | string | null> | null | undefined;
+  type Options = Record<string, boolean | string | string[] | null> | null | undefined;
   const at = (columns: string[], mode_system: Options) => ({
     ...full,
     sweep: { ...full.sweep, columns: columns.map((name) => ({ name, line: 28 })), mode_system },
@@ -1977,7 +1988,7 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   const fields = (columns: string[], options: Options) =>
     f
       .fieldsOf(at(columns, options))
-      .fields.filter((x) => /^output\.(approximate|rate_terms|lag)$/.test(x.id))
+      .fields.filter((x) => /^output\.(approximate|rate_terms|lag|lag_pairs)$/.test(x.id))
       .map((x) => [x.label, x.kind, x.value]);
   const none = [
     ["Approximate modes", "bool", ""],
@@ -1992,7 +2003,12 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   }
   // The lag shows only with the rate terms, whose own default is x.
   const rates = { approximate: null, rate_terms: true, lag: null };
-  assert.deepStrictEqual(fields(["cap"], rates), [none[0], ["Rate terms", "bool", "true"], ["Wake lag", "choice", ""]]);
+  assert.deepStrictEqual(fields(["cap"], rates), [
+    none[0],
+    ["Rate terms", "bool", "true"],
+    ["Wake lag", "choice", ""],
+    ["Lag pairs", "text", ""],
+  ]);
   assert.deepStrictEqual(f.fieldsOf(at(["cap"], rates)).fields.find((x) => x.id === "output.lag")?.choices, [
     "",
     "x",
@@ -2000,10 +2016,15 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   ]);
   assert.deepStrictEqual(fields(["cap"], { ...rates, rate_terms: false }), [none[0], ["Rate terms", "bool", "false"]]);
   // Options the file holds show without a mode column too, so they can be removed.
-  assert.strictEqual(fields(["CL"], rates).length, 3);
+  assert.strictEqual(fields(["CL"], rates).length, 4);
   // Each change sends all three; the lag goes when the rate terms do.
-  const set = (approximate: boolean | null, rate_terms: boolean | null, lag: string | null) => ({
-    change: { op: "setModeSystem", approximate, rate_terms, lag },
+  const set = (
+    approximate: boolean | null,
+    rate_terms: boolean | null,
+    lag: string | null,
+    lag_pairs: string[] = [],
+  ) => ({
+    change: { op: "setModeSystem", approximate, rate_terms, lag, lag_pairs },
   });
   const along = at(["cap"], { approximate: false, rate_terms: true, lag: "along" });
   assert.deepStrictEqual(f.changeOf(along, "output.approximate", "true"), set(true, true, "along"));
@@ -2015,9 +2036,30 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   for (const options of [null, undefined]) {
     assert.deepStrictEqual(f.changeOf(at(["cap"], options), "output.rate_terms", "true"), set(null, true, null));
   }
+  // T2764: the lag pairs go with the rate terms and without a lag axis.
+  const pairs = ["Wing:Stab", "Wing:Fin"];
+  const paired = at(["cap"], { ...rates, lag_pairs: pairs });
+  assert.deepStrictEqual(fields(["cap"], { ...rates, lag_pairs: pairs }).slice(2), [
+    ["Wake lag", "choice", ""],
+    ["Lag pairs", "text", "Wing:Stab, Wing:Fin"],
+  ]);
+  assert.deepStrictEqual(fields(["cap"], { ...rates, lag: "x" }).slice(2), [["Wake lag", "choice", "x"]]);
+  assert.deepStrictEqual(f.changeOf(paired, "output.approximate", "true"), set(true, true, null, pairs));
+  assert.deepStrictEqual(f.changeOf(paired, "output.lag", "along"), set(null, true, "along"));
+  assert.deepStrictEqual(f.changeOf(paired, "output.rate_terms", ""), set(null, null, null));
+  assert.deepStrictEqual(f.changeOf(paired, "output.lag_pairs", ""), set(null, true, null));
+  assert.deepStrictEqual(
+    f.changeOf(paired, "output.lag_pairs", " Main wing:Tail ,Wing:Fin, "),
+    set(null, true, null, ["Main wing:Tail", "Wing:Fin"]),
+  );
+  for (const bad of ["Wing", "Wing:", ":Fin", "a:b:c"]) {
+    assert.deepStrictEqual(f.changeOf(paired, "output.lag_pairs", `Wing:Stab, ${bad}`), {
+      error: `Lag pairs: "${bad}" is not UPSTREAM:DOWNSTREAM surface names`,
+    });
+  }
   // The server's refusal is that field's note.
   const msg = "line 13: `lag` needs `rate_terms = true`";
-  for (const id of ["output.approximate", "output.rate_terms", "output.lag"]) {
+  for (const id of ["output.approximate", "output.rate_terms", "output.lag", "output.lag_pairs"]) {
     assert.strictEqual(f.refusedNote(id, msg), msg);
     assert.strictEqual(f.refusedNote(`${id}s`, msg), null);
   }

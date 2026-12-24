@@ -610,6 +610,9 @@ pub fn key_detail(table: &str, key: &str) -> &'static str {
         (_, "lag") => {
             "how rate_terms takes the wake lag: \"x\" (default) or \"along\" (the freestream)"
         }
+        (_, "lag_pairs") => {
+            "the surfaces that lag, as \"UPSTREAM:DOWNSTREAM\" names, whatever their COMPONENTs (with rate_terms, not with lag)"
+        }
         (_, "kappa") => {
             "Korn's technology factor for past_mcr: 0.87 (default) or 0.95 for supercritical sections"
         }
@@ -2761,7 +2764,13 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
             };
             Some((p.line, message))
         });
-    model.chain(derived).chain(plain).collect()
+    // T2764: the lag pairs' surface names.
+    let lagged = s.mode_system.lag_pairs.iter().zip(&s.lag_pair_lines);
+    let lagged = lagged.filter_map(|(pair, &line)| {
+        let message = volar_io::sweep::lag_pair_error(&avl, pair)?;
+        Some((line, message))
+    });
+    model.chain(derived).chain(plain).chain(lagged).collect()
 }
 
 /// The mass and run files `volar sweep` reads for the sweep at `path`
@@ -3669,6 +3678,9 @@ fn form(s: &SweepFile) -> Value {
                 "approximate": s.mode_system.approximate,
                 "rate_terms": s.mode_system.rate_terms,
                 "lag": s.mode_system.lag,
+                // T2764: as the file writes them, empty when not given.
+                "lag_pairs": s.mode_system.lag_pairs.iter()
+                    .map(|(a, b)| format!("{a}:{b}")).collect::<Vec<_>>(),
             })
         }),
         // T2680: the past_mcr column's technology factor, or null.

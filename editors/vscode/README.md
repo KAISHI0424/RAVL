@@ -518,6 +518,7 @@ The line under each field while it has no note (T1981):
 | Approximate modes | the mode columns by Etkin's approximate expressions, as volar modes --approximate (default no) |
 | Rate terms | the alpha-dot and beta-dot terms in the mode columns' system, as volar modes --rate-terms (default no) |
 | Wake lag | how the rate terms take the wake lag: x, along the x axis (the default), or along the freestream |
+| Lag pairs | the surfaces that lag, as upstream:downstream names such as Wing:Stab, Wing:Fin; empty: every surface behind one of another COMPONENT |
 | Technology factor | Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, 0.95 for a supercritical one; a larger factor raises every strip's critical Mach number |
 | CSV file | where volar sweep writes the CSV, beside the sweep file; empty: standard output unless --output names one |
 

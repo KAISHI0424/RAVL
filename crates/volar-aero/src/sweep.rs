@@ -1197,6 +1197,21 @@ pub fn sweep_file_csv_models_with(
     ))
 }
 
+/// T2764: refuses a `lag_pairs` name the model `file` has no surface for,
+/// with the pair's line.
+fn check_lag_pairs(
+    sweep: &volar_io::sweep::SweepFile,
+    file: &volar_io::avl::AvlFile,
+) -> Result<(), SweepFileError> {
+    let pairs = sweep.mode_system.lag_pairs.iter();
+    for (pair, &line) in pairs.zip(&sweep.lag_pair_lines) {
+        if let Some(message) = volar_io::sweep::lag_pair_error(file, pair) {
+            return Err(SweepFileError::Bind(BindError { line, message }));
+        }
+    }
+    Ok(())
+}
+
 /// The `[output]` sensitivity paths with the default step, after checking
 /// that each names a value of `file`.
 fn sensitivity_paths(
@@ -1480,7 +1495,14 @@ fn mode_cells(
             format!("modes: {}", lines.join(" "))
         })?;
     if options.rate_terms == Some(true) {
-        let terms = if options.lag.as_deref() == Some("along") {
+        // T2764: the pairs by name, on the point's own mesh.
+        let terms = if !options.lag_pairs.is_empty() {
+            let names = options.lag_pairs.iter();
+            let names: Vec<(&str, &str)> = names.map(|(a, b)| (&**a, &**b)).collect();
+            let pairs = crate::lag::lag_distances_named(mesh, &names)
+                .map_err(|e| format!("modes: no rate terms: {e}"))?;
+            crate::lag::rate_terms_with(prepared, file, mesh, &t.point, deldes, &pairs)
+        } else if options.lag.as_deref() == Some("along") {
             crate::lag::rate_terms_along(prepared, file, mesh, &t.point, deldes)
         } else {
             crate::lag::rate_terms(prepared, file, mesh, &t.point, deldes)
@@ -1725,6 +1747,7 @@ pub fn sweep_file_csv_trimmed(
     use rayon::prelude::*;
     use volar_io::run::tables::IVTOT;
     let sens_paths = sensitivity_paths(sweep, file)?;
+    check_lag_pairs(sweep, file)?;
     // T1905: the category and class of the level columns.
     let hq = sweep.hq.as_ref().map(|(a, b)| hq_names(a, b));
     // T1554: the mode columns, apart from the other outputs.
@@ -3569,6 +3592,7 @@ fn run_parsed(
         })));
     }
     let (case, latin1) = load_model(&model, &mass, &run)?;
+    check_lag_pairs(&sweep, &case.avl).map_err(RunSweepError::Sweep)?;
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
     let mesh = volar_geom::mesh::Mesh::from_avl(&case.avl, model_dir, latin1).map_err(|e| {
         RunSweepError::Mesh {

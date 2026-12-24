@@ -85,6 +85,7 @@ fn full_file() {
             derived: Vec::new(),
             hq: None,
             mode_system: volar_io::sweep::ModeSystem::default(),
+            lag_pair_lines: Vec::new(),
             kappa: None,
         }
     );
@@ -531,6 +532,7 @@ fn mode_system_keys() {
         approximate,
         rate_terms,
         lag: lag.map(str::to_string),
+        lag_pairs: Vec::new(),
     };
     for (extra, want) in [
         ("", ModeSystem::default()),
@@ -584,6 +586,108 @@ fn mode_system_keys() {
             parse_sweep(&text(extra)).unwrap_err().to_string(),
             msg,
             "{extra}"
+        );
+    }
+}
+
+/// T2764: `[output]` `lag_pairs`, the surfaces that lag by name, as `volar
+/// modes --lag-pairs`: with `rate_terms = true`, not with `lag`; each pair
+/// has its line and a round trip keeps them.
+#[test]
+fn lag_pairs_key() {
+    use volar_io::sweep::{lag_pair_error, parse_lag_pair, write_sweep};
+    let text = |extra: &str| {
+        format!(
+            "[sweep]\nmodel = 'a.avl'\n[[parameter]]\npath = 'alpha'\nvalues = [1]\n[output]\ncolumns = ['roll.re']\n{extra}"
+        )
+    };
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    let f = parse_sweep(&text(
+        "lag_pairs = ['Wing:Stab',\n 'Main \"wing\":Fin']\nrate_terms = true\n",
+    ))
+    .unwrap();
+    assert_eq!(
+        f.mode_system.lag_pairs,
+        [pair("Wing", "Stab"), pair("Main \"wing\"", "Fin")]
+    );
+    assert_eq!(f.lag_pair_lines, [8, 9]);
+    let written = write_sweep(&f);
+    assert!(
+        written.contains("lag_pairs = [\"Wing:Stab\", \"Main \\\"wing\\\":Fin\"]\n"),
+        "{written}"
+    );
+    let back = parse_sweep(&written).unwrap();
+    assert_eq!(back.mode_system, f.mode_system);
+    for (extra, msg) in [
+        (
+            "rate_terms = true\nlag_pairs = 'Wing:Stab'\n",
+            "line 9: `lag_pairs` must be an array of strings",
+        ),
+        (
+            "rate_terms = true\nlag_pairs = []\n",
+            "line 9: `lag_pairs` must hold at least one pair",
+        ),
+        (
+            "rate_terms = true\nlag_pairs = ['Wing:Stab',\n 'Wing']\n",
+            "line 10: a lag pair is \"UPSTREAM:DOWNSTREAM\" surface names, not `Wing`",
+        ),
+        (
+            "rate_terms = true\nlag_pairs = [':Stab']\n",
+            "line 9: a lag pair is \"UPSTREAM:DOWNSTREAM\" surface names, not `:Stab`",
+        ),
+        (
+            "rate_terms = true\nlag_pairs = ['Wing:']\n",
+            "line 9: a lag pair is \"UPSTREAM:DOWNSTREAM\" surface names, not `Wing:`",
+        ),
+        (
+            "rate_terms = true\nlag_pairs = ['a:b:c']\n",
+            "line 9: a lag pair is \"UPSTREAM:DOWNSTREAM\" surface names, not `a:b:c`",
+        ),
+        (
+            "rate_terms = true\nlag_pairs = ['a:b', 'a:b']\n",
+            "line 9: lag pair `a:b` is listed twice",
+        ),
+        (
+            "rate_terms = true\nlag_pairs = [1]\n",
+            "line 9: `lag_pairs` must be a non-empty string",
+        ),
+        (
+            "lag_pairs = ['a:b']\n",
+            "line 8: `lag_pairs` needs `rate_terms = true`",
+        ),
+        (
+            "rate_terms = false\nlag_pairs = ['a:b']\n",
+            "line 9: `lag_pairs` needs `rate_terms = true`",
+        ),
+        (
+            "rate_terms = true\nlag = 'x'\nlag_pairs = ['a:b']\n",
+            "line 10: give `lag` or `lag_pairs`, not both",
+        ),
+    ] {
+        let e = parse_sweep(&text(extra)).unwrap_err();
+        assert_eq!(e.to_string(), msg, "{extra}");
+    }
+    assert_eq!(parse_lag_pair("a:b"), Some(pair("a", "b")));
+    assert_eq!(parse_lag_pair("ab"), None);
+    // The names: a surface's own and its image's, blanks at the end aside.
+    let avl = volar_io::avl::parse_avl(
+        "T\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nMain wing  \n4 1 4 1\nYDUPLICATE\n0\nSECTION\n0 0 0 1 0\n\
+         SECTION\n0 1 0 1 0\nSURFACE\nFin\n4 1 4 1\nSECTION\n2 0 0 1 0\nSECTION\n2 0 1 1 0\n",
+    )
+    .unwrap();
+    for (a, b, missing) in [
+        ("Main wing", "Fin", None),
+        ("Main wing (YDUP)", "Fin", None),
+        ("Main wing", "Fin (YDUP)", Some("Fin (YDUP)")),
+        ("main wing", "Tail", Some("main wing")),
+        ("Fin", "Tail", Some("Tail")),
+    ] {
+        assert_eq!(
+            lag_pair_error(&avl, &pair(a, b)),
+            missing.map(|m| format!(
+                "lag pair `{a}:{b}`: no surface is named `{m}` (the model has Main wing, Fin)"
+            )),
+            "{a}:{b}"
         );
     }
 }

@@ -141,7 +141,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "max_points": 100,
             "fast": true,
             "hq": {"category": "A", "class": "IIL"},
-            "mode_system": {"approximate": false, "rate_terms": true, "lag": "along"},
+            "mode_system": {"approximate": false, "rate_terms": true, "lag": "along",
+                            "lag_pairs": []},
             "kappa": 0.95,
         },
         // T1740: each named file's error, as the diagnostics give it.
@@ -4368,4 +4369,47 @@ fn named_files_beside_a_companion_get_a_note() {
     assert!(notes(&gone, Some(&here)).is_empty());
     assert!(notes(text, None).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2764: a `lag_pairs` name the model has no surface for is an error on
+/// its own line, in `volar sweep`'s words; known names are none.
+#[test]
+fn lag_pair_names_are_checked_against_the_model() {
+    let beside = volar_testdata::runs_dir().join("lag.sweep.toml");
+    let text = |pairs: &str| {
+        format!(
+            "[sweep]\nmodel = \"b737.avl\"\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n\
+             [output]\ncolumns = [\"roll.re\"]\nrate_terms = true\nlag_pairs = [{pairs}]\n"
+        )
+    };
+    let marks = |t: &str| -> Vec<(u32, String)> {
+        volar_lsp::sweep::sweep_diagnostics_at(t, Some(&beside))
+            .into_iter()
+            .map(|d| (d.range.start.line, d.message))
+            .collect()
+    };
+    assert_eq!(marks(&text("\"Wing:Stab\", \"Wing (YDUP):Fin\"")), []);
+    let has =
+        "(the model has Wing, Stab, Fin, Fuselage H, Fuselage V Bottom, Fuselage V Top, Nacelle)";
+    assert_eq!(
+        marks(&text("\"Wing:Stab\",\n \"Wing:Tail\",\n \"wing:Fin\"")),
+        [
+            (
+                11,
+                format!("lag pair `Wing:Tail`: no surface is named `Tail` {has}")
+            ),
+            (
+                12,
+                format!("lag pair `wing:Fin`: no surface is named `wing` {has}")
+            ),
+        ]
+    );
+    // The parser's own refusal comes alone.
+    assert_eq!(
+        marks(&text("\"Wing\"")),
+        [(
+            10,
+            "a lag pair is \"UPSTREAM:DOWNSTREAM\" surface names, not `Wing`".to_string()
+        )]
+    );
 }

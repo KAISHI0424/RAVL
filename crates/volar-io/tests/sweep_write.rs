@@ -49,6 +49,11 @@ fn with_written_lines(f: &SweepFile, text: &str) -> SweepFile {
         .position(|l| l.starts_with("sensitivities = "))
         .map_or(0, |i| i + 1);
     g.sensitivity_lines = vec![sens; g.sensitivities.len()];
+    let pairs = text
+        .lines()
+        .position(|l| l.starts_with("lag_pairs = "))
+        .map_or(0, |i| i + 1);
+    g.lag_pair_lines = vec![pairs; g.mode_system.lag_pairs.len()];
     // T1737: the mass and run keys' lines.
     for (key, line) in [
         ("model = ", &mut g.model_line),
@@ -164,6 +169,7 @@ fn small_files_exact() {
         derived: Vec::new(),
         hq: None,
         mode_system: volar_io::sweep::ModeSystem::default(),
+        lag_pair_lines: Vec::new(),
         kappa: None,
     };
     assert_eq!(
@@ -362,6 +368,7 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     derived: Vec::new(),
                     hq: None,
                     mode_system: volar_io::sweep::ModeSystem::default(),
+                    lag_pair_lines: Vec::new(),
                     kappa: None,
                 }
             },
@@ -387,13 +394,20 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                 prop::option::of(any::<bool>()),
                 prop::option::of(any::<bool>()),
                 prop::option::of(prop::sample::select(volar_io::sweep::LAG_AXES.to_vec())),
+                // T2764: or lag pairs, each once.
+                prop::collection::btree_set(("[^:]{1,8}", "[^:]{1,8}"), 0..4),
             )
         })
-        .prop_map(|(mut f, approximate, rate_terms, lag)| {
+        .prop_map(|(mut f, approximate, rate_terms, lag, pairs)| {
             f.mode_system = volar_io::sweep::ModeSystem {
                 approximate,
                 rate_terms,
                 lag: lag.filter(|_| rate_terms == Some(true)).map(str::to_string),
+                lag_pairs: if rate_terms == Some(true) && lag.is_none() {
+                    pairs.into_iter().collect()
+                } else {
+                    Vec::new()
+                },
             };
             f
         })

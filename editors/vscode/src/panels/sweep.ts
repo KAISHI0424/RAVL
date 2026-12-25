@@ -310,9 +310,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           const reply = await this.ask(document, "volar/sweepFirst", { column, value, per });
           void panel.webview.postMessage({ type: "first", reply });
         } else if (m.type === "strongest") {
+          console.log(`DIAG ${new Date().toISOString()} asked`);
           const reply = await this.strongest(document, String(m.column));
           void panel.webview.postMessage({ type: "strongest", reply });
         } else if (m.type === "strongest-shown") {
+          console.log(`DIAG ${new Date().toISOString()} shown`);
           this.reports.fire({
             type: "strongest-shown",
             uri,
@@ -537,7 +539,9 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       cancel.onCancellationRequested(() => abort.abort());
       return new Promise((resolve) => {
         const more = { cwd: path.dirname(file), signal: abort.signal, maxBuffer: 1 << 26, windowsHide: true };
+        console.log(`DIAG ${new Date().toISOString()} volar starts`);
         execFile(this.program(), strongestArgs(file, column), more, (e, stdout, stderr) => {
+          console.log(`DIAG ${new Date().toISOString()} volar ended`);
           resolve({ column, ...strongestAnswer(e, stdout, stderr) });
         });
       });

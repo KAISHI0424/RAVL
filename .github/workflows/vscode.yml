@@ -1,54 +1,61 @@
 name: VS Code extension
 
-# Diagnostics only, not for merging: why the sensitivities of a small model
-# take Windows many times longer than Linux.
+# Diagnostics only, not for merging: what a Windows machine does while the
+# sweep editor's strongest dimensions are worked out.
 on:
   workflow_dispatch:
 
 jobs:
   time:
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        k: [1, 2, 3]
+        grep: ["sweep editor", "."]
+    defaults:
+      run:
+        working-directory: editors/vscode
+        shell: bash
     steps:
       - uses: actions/checkout@v5
-      - name: build
-        shell: bash
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - name: Build
+        working-directory: .
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cargo build --release -p volar-cli
-          mkdir -p w && cp target/release/volar w/ 2>/dev/null || cp target/release/volar.exe w/
-      - name: times
+          cargo build --release -p volar-lsp -p volar-cli
+          mkdir -p editors/vscode/server
+          cp target/release/volar{-lsp,}.exe editors/vscode/server/
+      - run: npm ci && npm run compile
+      - name: Sample the processes
         shell: pwsh
         run: |
-          cd w
-          $runs = "../reference/avl-3.52/runs"
-          Copy-Item "$runs/sd7037.dat" .
-          $t = Get-Content -Raw "$runs/vanilla.avl"
-          [IO.File]::WriteAllText("$PWD/vanilla.avl", ($t -replace '(?m)^(#Nchordwise.*\r?\n *)\d+', '${1}2'))
-          [IO.File]::WriteAllText("$PWD/t.sweep.toml", "[sweep]`nmodel = `"vanilla.avl`"`n`n[[parameter]]`npath = `"alpha`"`nvalues = [0, 2, 4]`n")
-          $exe = if ($IsWindows) { "$PWD/volar.exe" } else { "$PWD/volar" }
-          function run($threads, $label, $cmd) {
-            $env:RAYON_NUM_THREADS = $threads
-            foreach ($k in 1..2) {
-              $w = [Diagnostics.Stopwatch]::StartNew()
-              $p = Start-Process -FilePath $exe -ArgumentList $cmd -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
-              $h = $p.Handle
-              $peak = 0
-              $p.WaitForExit()
-              $w.Stop()
-              "{0,-28} threads {1} wall {2,7:n2} user {3,7:n2} kernel {4,7:n2} exit {5}" -f $label, $threads, $w.Elapsed.TotalSeconds, $p.UserProcessorTime.TotalSeconds, $p.PrivilegedProcessorTime.TotalSeconds, $p.ExitCode
+          @'
+          $last = @{}
+          while ($true) {
+            $now = [DateTime]::UtcNow
+            $rows = foreach ($p in Get-Process) {
+              $c = $p.TotalProcessorTime.TotalSeconds
+              if ($null -eq $c) { continue }
+              $d = if ($last.ContainsKey($p.Id)) { $c - $last[$p.Id] } else { $c }
+              $last[$p.Id] = $c
+              if ($d -gt 0.15) { "{0}:{1}={2:n1}" -f $p.ProcessName, $p.Id, $d }
             }
+            $mem = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024
+            "$($now.ToString('HH:mm:ss.f')) free $([int]$mem) MB  $($rows -join ' ')" | Add-Content D:\sample.txt
+            Start-Sleep -Milliseconds 1000
           }
-          $sens = "sweep t.sweep.toml --sensitivities shape --sort CL --top 10 --columns CL --json"
-          "cores $([Environment]::ProcessorCount)"
-          foreach ($n in 1,2,3,4) { run $n "sensitivities" $sens }
-          foreach ($n in 1,2,4) { run $n "solve b737" "solve $runs/b737.avl --json" }
-          foreach ($n in 1,2,4) { run $n "modes bd" "modes $runs/bd.avl --json" }
-          "beside two busy programs"
-          $busy = 1..2 | ForEach-Object { Start-Process -FilePath node -ArgumentList '-e "for(;;){}"' -NoNewWindow -PassThru }
-          foreach ($n in 1,2,3,4) { run $n "sensitivities, busy" $sens }
-          foreach ($n in 1,2,4) { run $n "solve b737, busy" "solve $runs/b737.avl --json" }
-          $busy | Stop-Process
+          '@ | Set-Content D:\sample.ps1
+          Start-Process pwsh -ArgumentList '-NoProfile','-File','D:\sample.ps1' -WindowStyle Hidden
+      - name: Test
+        run: npx vscode-test --label main --grep "${{ matrix.grep }}"
+        env:
+          VOLAR_EXPECT_BUNDLED: "1"
+      - name: What ran
+        if: always()
+        run: cat /d/sample.txt

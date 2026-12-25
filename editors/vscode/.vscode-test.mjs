@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // the 3D view's pictures, and a CI machine may have no graphics driver.
 // VS Code doesn't know these flags and would take the folder after the last one
 // for its value, so a flag it knows comes after them.
-const softwareWebgl = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+const softwareWebgl = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", ...(process.env.EXTRA ?? "").split(" ").filter(Boolean)];
 
 export default defineConfig([
   {

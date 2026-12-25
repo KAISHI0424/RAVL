@@ -95,6 +95,7 @@ import {
   keptSelection,
   SHOW_NOTHING,
 } from "./geometry-scene.js";
+const BEATS = false;
 import { framePacer, glFence, nextFrame } from "./frame-pacer.js";
 import {
   defaultSurvey,
@@ -1369,7 +1370,9 @@ function turnTo(centre, near, report) {
   // T1659: ease the turn over a few frames; the report follows the last, and
   // a later pick or a double-click ends the turn without one.
   const steps = easedTargets([...view.target, Math.log(view.distance)], [...centre, Math.log(near)]);
+  trace(`turn starts, focus ${document.hasFocus()} ${document.visibilityState}`);
   const next = () => {
+    trace(`step, ${steps.length} left`);
     const at = steps.shift();
     view.target = at.slice(0, 3);
     view.distance = steps.length > 0 ? Math.exp(at[3]) : near;
@@ -1381,6 +1384,28 @@ function turnTo(centre, near, report) {
     }
   };
   endTurn = nextFrame(next);
+}
+function trace(what) {
+  vscode.postMessage({ type: "trace", what: `${performance.now().toFixed(0)} ${what}` });
+}
+{
+  // Which of the page's clocks go on while nothing arrives from outside.
+  const beat = (name, again) => {
+    let last = performance.now();
+    const run = () => {
+      const t = performance.now();
+      if (t - last > 1000) {
+        trace(`${name} stood still for ${(t - last).toFixed(0)}`);
+      }
+      last = t;
+      again(run);
+    };
+    again(run);
+  };
+  if (BEATS) {
+    beat("frames", (run) => requestAnimationFrame(run));
+    beat("timers", (run) => setTimeout(run, 100));
+  }
 }
 /** Ends the camera's turn, if it is turning. */
 let endTurn = () => {};

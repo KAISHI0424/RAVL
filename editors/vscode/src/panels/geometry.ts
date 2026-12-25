@@ -826,6 +826,8 @@ export class GeometryPanel implements vscode.Disposable {
         selection: (m.selection as Selection | null) ?? null,
         highlighted: Number(m.highlighted),
       });
+    } else if ((m.type as string) === "trace") {
+      console.log("TRACE", new Date().toISOString(), String((m as unknown as { what: string }).what));
     } else if (m.type === "pick") {
       const sel = m.selection as Selection | null;
       this.selection = sel;

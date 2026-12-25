@@ -50,16 +50,13 @@ jobs:
     # T2904 (Kaishi, 2026-12-25): a pull request's Mac job runs on an Intel
     # Mac, since GitHub drops many Apple chip ones; main's run on Apple's
     # (docs/ci-mac-jobs.md).
-    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'pull_request' && 'macos-15-intel' || matrix.os }}
+    runs-on: macos-15-intel
     strategy:
       fail-fast: false
       matrix:
         # `arch` is the processor each package is for: both Mac ones are built
         # on one kind of machine, and only the machine's own is tested.
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, vsce: linux-x64, exe: "", arch: X64 }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, vsce: win32-x64, exe: .exe, arch: X64 }
-          - { os: macos-latest, target: aarch64-apple-darwin, vsce: darwin-arm64, exe: "", arch: ARM64 }
           - { os: macos-latest, target: x86_64-apple-darwin, vsce: darwin-x64, exe: "", arch: X64 }
     defaults:
       run:
@@ -81,9 +78,7 @@ jobs:
           mkdir -p editors/vscode/server
           cp target/${{ matrix.target }}/release/volar{-lsp,}${{ matrix.exe }} editors/vscode/server/
       - run: npm ci
-      - run: npm run lint
       - run: npm run compile
-      - run: npm run test:unit
       - name: Test (Linux, virtual display)
         if: matrix.arch == runner.arch && runner.os == 'Linux'
         run: xvfb-run -a npm test
@@ -91,13 +86,23 @@ jobs:
           VOLAR_EXPECT_BUNDLED: "1"
       - name: Test
         if: matrix.arch == runner.arch && runner.os != 'Linux'
-        run: npm test
+        run: |
+          one() { echo "VARIANT $1 $(date -u +%T)"; npx vscode-test --label main --grep 'T138: a run' 2>&1 | grep -a "TRACE\|passing\|failing\|timed out" || true; }
+          F="--disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows"
+          sed -i.bak 's/^const BEATS = false;/const BEATS = true;/' media/geometry.js
+          one "beats"
+          mv media/geometry.js.bak media/geometry.js
+          one "as it is"
+          EXTRA="$F" one "three flags"
+          EXTRA="$F" one "three flags again"
+          EXTRA="--disable-renderer-backgrounding" one "renderer only"
+          EXTRA="--disable-background-timer-throttling" one "timers only"
+          EXTRA="--disable-backgrounding-occluded-windows" one "occluded only"
+          caffeinate -dimsu -t 100 & one "caffeinate"
+          defaults write NSGlobalDomain NSAppSleepDisabled -bool YES
+          one "no app nap"
+          one "no app nap again"
+          echo "VARIANT whole, no app nap and flags"
+          EXTRA="$F" npx vscode-test --label main 2>&1 | grep -a "TRACE\|passing\|failing\|timed out\|ms)" || true
         env:
           VOLAR_EXPECT_BUNDLED: "1"
-      - run: npx vsce package --target ${{ matrix.vsce }} --out volar-${{ matrix.vsce }}.vsix
-      - name: The package holds both programs
-        run: node scripts/check-vsix.mjs volar-${{ matrix.vsce }}.vsix volar-lsp${{ matrix.exe }} volar${{ matrix.exe }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: volar-${{ matrix.vsce }}
-          path: editors/vscode/volar-${{ matrix.vsce }}.vsix

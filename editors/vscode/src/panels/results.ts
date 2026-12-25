@@ -100,10 +100,15 @@ export type ResultsReport =
       /** T1669: the table at the top of the view after it. */
       readonly topTitle: string | null;
     }
-  /** T2836: how far down the page is and how much further it goes (pixels), and the last table's title and top edge. */
+  /**
+   * T2836: how far down the page is and how much further it goes (pixels),
+   * and the last table's title and top edge. T2926: how far to the right it
+   * is.
+   */
   | {
       readonly type: "view";
       readonly down: number;
+      readonly left: number;
       readonly further: number;
       readonly lastTitle: string | null;
       readonly lastTop: number | null;
@@ -478,6 +483,7 @@ export class ResultsPanel implements vscode.Disposable {
         label?: string;
         kind?: string;
         down?: number;
+        left?: number;
         further?: number;
         lastTitle?: string | null;
         lastTop?: number | null;
@@ -522,6 +528,7 @@ export class ResultsPanel implements vscode.Disposable {
           this.reports.fire({
             type: "view",
             down: Number(m.down),
+            left: Number(m.left),
             further: Number(m.further),
             lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
             lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
@@ -733,14 +740,15 @@ export class ResultsPanel implements vscode.Disposable {
 
   /**
    * T136: bring the panel forward and scroll to the table titled `title`
-   * (does nothing before a run has opened the panel).
+   * (does nothing before a run has opened the panel), or T2926 to its row
+   * `row`.
    */
-  reveal(title: string): boolean {
+  reveal(title: string, row?: number): boolean {
     if (this.panel === undefined) {
       return false;
     }
     this.panel.reveal(undefined, true);
-    this.scroll(title);
+    this.scroll(title, row);
     return true;
   }
 

@@ -508,8 +508,9 @@ or a file with x y z on each line (`volar survey` takes the same).
 
 The results and 3D panels come back after a reload, with their tables,
 camera, selection and colours; the results panel then runs its case (or the
-cases of its All cases table) again, so that its buttons and its comparison with another run case work as before (its
-tables stay as they were when the run fails). The gear button on the VOLAR Model tree (or **VOLAR:
+cases of its All cases table) again, so that its buttons and its comparison
+with another run case work as before (its tables stay as they were when the
+run fails). The gear button on the VOLAR Model tree (or **VOLAR:
 Open Settings**) opens the settings in the Settings editor.
 
 **Restricted Mode:** the extension also works in folders you have not
@@ -573,7 +574,8 @@ applies):
   one of that name); hover a field for what it is, its unit and its sign.
 - **Export CSV**: every table in one CSV file.
 - **Trefftz plane**: AVL's Trefftz plane plot of the run.
-- **Pin** (then **Unpin**): compare later runs of the case with this run.
+- **Pin** (then **Unpin**): compare later runs of the case with this run
+  (on a run, not on the All cases table; **Compare...** too).
 - **Compare...**: each number's difference from another run case of the file.
 - **Clear differences**: hide the differences.
 - **Percent** (or **Absolute**): show the differences as percentages (or

@@ -14,7 +14,14 @@ import { solved } from "./bundled";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { ResultsReport } from "../panels/results";
-import { resultTables, resultsCsv, resultsMarkdown, tableMarkdown, tableText } from "../panels/results-tables";
+import {
+  allCasesTables,
+  resultTables,
+  resultsCsv,
+  resultsMarkdown,
+  tableMarkdown,
+  tableText,
+} from "../panels/results-tables";
 
 suite("results panel", () => {
   teardown(async () => {
@@ -1088,6 +1095,49 @@ suite("results panel", () => {
     const cleared = next("filtered");
     results.filter("");
     await cleared;
+  });
+  test("T2926: the All cases table has no Pin or Compare..., and a picked row doesn't move the page sideways", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.results);
+    const results = a.results;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    const view = () => {
+      const v = next("view");
+      results.view();
+      return v;
+    };
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
+    const answer = JSON.parse(fs.readFileSync(fixture, "utf8")) as RunEvent["answer"];
+    const uri = "file:///r/bd.avl";
+    let drawn = next("drawn");
+    results.show({ uri, case: 1, answer });
+    const both = (ids: readonly string[]) => ids.filter((id) => id === "pin" || id === "compare");
+    assert.deepStrictEqual(both((await drawn).buttons), ["pin", "compare"]);
+    // A table wider than any panel.
+    const wide = new Map([[2, "a long way of telling it from the others, ".repeat(20)]]);
+    const runs = [1, 2, 3].map((n) => ({ n, answer }));
+    drawn = next("drawn");
+    results.showTables((format) => allCasesTables(runs, format, uri, [], undefined, "", wide), runs);
+    const { buttons } = await drawn;
+    assert.deepStrictEqual(both(buttons), []);
+    assert.ok(buttons.includes("export") && buttons.includes("report"), buttons.join(" "));
+    assert.strictEqual((await view()).left, 0);
+    const scrolled = next("scrolled");
+    assert.ok(results.reveal("All cases", 1));
+    assert.strictEqual((await scrolled).found, true);
+    assert.strictEqual((await view()).left, 0);
+    // A run again: both are back.
+    drawn = next("drawn");
+    results.show({ uri, case: 2, answer });
+    assert.deepStrictEqual(both((await drawn).buttons), ["pin", "compare"]);
   });
   test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];

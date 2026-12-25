@@ -136,7 +136,7 @@ function draw(r) {
   document.getElementById("save-json").hidden = r.json !== true;
   document.getElementById("open-json").hidden = r.json !== true;
   // T1646: the toolbar's separator, between the export and comparison buttons.
-  document.getElementById("sep").hidden = r.tables.length === 0;
+  document.getElementById("sep").hidden = r.tables.length === 0 || r.allCasesOf !== undefined;
   // T2842: one run's plot, not the All cases table's.
   document.getElementById("trefftz").hidden = r.tables.length === 0 || r.allCasesOf !== undefined;
   // T2893: a comparison still being solved is one to clear too.
@@ -147,7 +147,9 @@ function draw(r) {
   diffMode.textContent = differenceMode === "relative" ? "Absolute" : "Percent";
   diffMode.dataset.mode = differenceMode === "relative" ? "absolute" : "relative";
   // T1642: compare with another run case, and which case the differences are from.
-  document.getElementById("compare").hidden = r.tables.length === 0;
+  // T2926: not on the All cases table, which is no single run.
+  const oneRun = r.tables.length > 0 && r.allCasesOf === undefined;
+  document.getElementById("compare").hidden = !oneRun;
   document.getElementById("keys").hidden = r.tables.length === 0;
   const compared = document.getElementById("compared");
   const other = typeof r.comparedWith === "number" ? r.comparedWith : null;
@@ -161,7 +163,7 @@ function draw(r) {
   compared.hidden = compared.textContent === "";
   // T1636: pin this run as the baseline, or unpin it.
   const pin = document.getElementById("pin");
-  pin.hidden = r.tables.length === 0;
+  pin.hidden = !oneRun;
   pin.textContent = r.pinned === true ? "Unpin" : "Pin";
   let parent;
   for (const t of r.tables) {
@@ -961,7 +963,10 @@ function scrollTo(title, row) {
   const tr = typeof row === "number" ? (table?.querySelector(`tr[data-row="${row}"]`) ?? undefined) : undefined;
   if (tr !== undefined) {
     tr.classList.add("picked");
+    // T2926: down to the row only, not sideways along a table wider than the panel.
+    const left = window.scrollX;
     tr.scrollIntoView({ block: "center" });
+    window.scrollTo(left, window.scrollY);
   } else {
     h?.scrollIntoView({ block: "start" });
   }
@@ -1191,6 +1196,7 @@ window.addEventListener("message", (e) => {
     vscode.postMessage({
       type: "view",
       down: page.scrollTop,
+      left: page.scrollLeft,
       further: page.scrollHeight - page.clientHeight - page.scrollTop,
       lastTitle: last?.dataset.title ?? null,
       lastTop: last?.getBoundingClientRect().top ?? null,

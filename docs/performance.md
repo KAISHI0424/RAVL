@@ -87,6 +87,11 @@ What the table shows:
   model from the unedited one's setup. Every dimension of the shape, 4 cores:
   vanilla 4.5 s before and 2.3 s after, bd 10.1 and 5.8, supra 51 and 25;
   two of b737's 4.0 and 2.4.
+- **An exact state** (T3040, 2026-12-25): `velsum` sums the velocities of the
+  state's circulation and its slopes (seven and one per control and design
+  variable) eight at a time too, in AVL's order: 45 ms before and 15 ms
+  after on b737, where a 25-alpha sweep with section polars takes 0.34 s
+  instead of 1.15 s; the two b737 dimensions above 1.6 s.
 - **Bordered LU** (T1607): `BorderedLu` factors the AIC's fixed block
   once; after a move it solves through the Schur complement of the
   moved vortices (`m` fixed-block solves and an `m` x `m` factorization

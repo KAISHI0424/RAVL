@@ -3,7 +3,10 @@
 Some `volar` commands can print their result as JSON for scripts (and later
 the GUI). The output is one JSON object on one line, followed by a newline,
 on standard output. Keys are in alphabetical order. Nothing is printed on
-standard error, and the exit code is the same as without `--json`.
+standard error, and the exit code is the same as without `--json`. A command
+that has no result to give prints its message on standard error and nothing
+on standard output, as without `--json`; for a run case that can't be trimmed
+see [the last section](#when-a-run-case-cant-be-trimmed).
 Each command's schema is in `docs/schema/`; the numbers follow the
 rules of VOLAR's geometry JSON (`volar_geom::json`, schema
 [`schema/geometry.schema.json`](schema/geometry.schema.json)).
@@ -1128,3 +1131,18 @@ which prints the usual message there, nothing on standard output, and exits 1.
 | `airfoils` | array | Each section's airfoil, as `volar check --airfoils --json` gives it, without the surfaces that `--skip` leaves out |
 | `overlaps` | array | The names of each two solids whose insides overlap: an empty list is what a CFD mesher wants |
 | `warnings` | array | The `.avl` file's warnings, `line` and `message`, also with `--quiet` |
+
+## When a run case can't be trimmed
+
+A trim that finds no state ends in AVL's own message, `Cannot trim` or `Trim
+convergence failed` (see [polars.md](polars.md#when-a-case-cannot-be-trimmed)).
+The commands whose JSON has a `cases` list still print their object: the case
+is missing in `cases`, and `skipped` holds its number and the message. The
+others are about one case's state, so without it there is no object: standard
+output stays empty and the message is on standard error. The exit code is 1
+either way.
+
+| Command | Standard output | Standard error |
+|---------|-----------------|----------------|
+| `volar solve`, `trim`, `run`, `derivs`, `hinge`, `shear`, `modes` | the object, with the case in `skipped` | empty |
+| `volar loads`, `survey`, `pressures`, `response`, `locus`, `grid`, `polars`, `stall` | empty | the message |

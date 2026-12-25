@@ -372,8 +372,9 @@ volar stall: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519
 skipped ones. `volar polars` and `volar stall` trim without the polars (they
 look their strips up at the trimmed state), so their last angle differs;
 `--trim-with-polars` makes either trim with them. With `--json`,
-`volar solve`, `trim`, `run` and `modes` put the message in the `skipped`
-list instead (see [docs/cli-json.md](cli-json.md)). A trim that runs out
+the commands with a `cases` list (`volar solve`, `trim`, `run`, `derivs`,
+`hinge`, `shear` and `modes`) put the message in the `skipped` list instead
+(see [docs/cli-json.md](cli-json.md#when-a-run-case-cant-be-trimmed)). A trim that runs out
 of steps says `Trim convergence failed` in the same place.
 
 ## From XFOIL to a side file

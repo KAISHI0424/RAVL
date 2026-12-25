@@ -1,5 +1,5 @@
-//! T468: the short period of the wing-tail pair of T416 against its static
-//! margin.
+//! T468 and T2673: the short period and the phugoid of the wing-tail pair of
+//! T416 against its static margin.
 //!
 //! T416's wing (AR 6, span 2 m, chord c = 1/3 m) and tail (chord 0.45 c, AR
 //! 5.3) at tail arm 4 c, 0.6 c above the wing, with an all-moving tail and a
@@ -19,18 +19,35 @@
 //!   in the formula it is 0.3% to 0.4% low, more at the smaller margins,
 //!   where the mode is slow enough for the speed and the pitch angle to
 //!   take a small part.
+//!
+//! The phugoid of the same three trims (T2673), with a parasite drag `CDp`
+//! of 0, 0.02 and 0.05, against Lanchester's `ω = √2 g/V` and Etkin and
+//! Reid's two degrees of freedom of speed and pitch angle at a fixed angle
+//! of attack, which has the same `ω` and `ζ = CD/(√2 CL)`:
+//! - The mode is slower than Lanchester's 0.694 rad/s by 22%, 28% and 40%,
+//!   more as the margin shrinks: 0.544, 0.500 and 0.418 rad/s at `CDp` 0
+//!   and at most 0.4% slower at 0.05.
+//! - The fixed angle of attack is what fails. On the curved path the
+//!   airplane pitches, and `Cm_q`'s moment takes a change of alpha to
+//!   balance. That multiplies `ω²` by the static margin over the manoeuvre
+//!   margin (`static margin - Cm_q ρ S c/(4m)`: 53.3%, 42.0% and 31.0%).
+//!   With it the frequency is 0.4% to 2.4% low.
+//! - The damping ratio follows the drag, but is not the formula's: -0.010,
+//!   -0.009 and 0.003 at `CDp` 0 (0.016 by the formula, so the mode grows
+//!   slowly at the two larger margins), 0.031 to 0.057 at 0.02 (0.049) and
+//!   0.094 to 0.138 at 0.05 (0.098).
 
 use std::path::Path;
 
 use volar_aero::{
-    OperatingPoint, Solution, force_derivatives, moment_derivatives, references, solve,
+    OperatingPoint, References, Solution, force_derivatives, moment_derivatives, references, solve,
     stability_rates, vinfab,
 };
-use volar_dyn::names::short_period;
-use volar_dyn::sysmat::ip;
+use volar_dyn::names::{phugoid, short_period};
+use volar_dyn::sysmat::{NSYS, ip};
 use volar_dyn::{SysInputs, eigenmodes, sysmat};
 use volar_geom::Vec3;
-use volar_geom::apparent::apparent_mass;
+use volar_geom::apparent::{ApparentMass, apparent_mass};
 use volar_geom::mesh::Mesh;
 use volar_io::avl::{AvlFile, parse_avl};
 use volar_io::mass::parse_mass;
@@ -85,7 +102,7 @@ fn pair(cg: [f64; 3]) -> (AvlFile, Mesh) {
 
 /// The pair trimmed to `cl` with no pitching moment, by Newton steps in
 /// `(alpha, elevator)`.
-fn trimmed(f: &AvlFile, mesh: &Mesh, cl: f64) -> (OperatingPoint, Solution) {
+fn trimmed(f: &AvlFile, mesh: &Mesh, cl: f64, cdref: f64) -> (OperatingPoint, Solution) {
     let mut op = OperatingPoint {
         alpha: 0.0,
         beta: 0.0,
@@ -93,7 +110,7 @@ fn trimmed(f: &AvlFile, mesh: &Mesh, cl: f64) -> (OperatingPoint, Solution) {
         delcon: vec![0.0],
         mach: 0.0,
         xyz_ref: f.header.xyz_ref,
-        cdref: 0.0,
+        cdref,
     };
     let residual = |s: &Solution| [s.totals.loads.cl - cl, s.totals.loads.cm.y];
     for _ in 0..8 {
@@ -125,6 +142,84 @@ fn pair_of(trace: f64, det: f64) -> [f64; 2] {
     [det.sqrt(), -trace / (2.0 * det.sqrt())]
 }
 
+/// Level flight at `VEE`: the masses, the trimmed solution and SYSMAT's
+/// 12-state system.
+struct Level {
+    m: f64,
+    inertia: [[f64; 3]; 3],
+    rho: f64,
+    g: f64,
+    qs: f64,
+    refs: References,
+    op: OperatingPoint,
+    s: Solution,
+    app: ApparentMass,
+    a: [[f64; NSYS]; NSYS],
+}
+
+/// The pair with its nose weight at `x_nose` and the parasite drag `cdref`.
+fn level(x_nose: f64, cdref: f64) -> Level {
+    let file = parse_mass(&mass_table(x_nose));
+    assert!(file.warnings.is_empty(), "{:?}", file.warnings);
+    let p = file.properties().unwrap();
+    let (m, inertia) = (p.mass, p.tensor());
+    let (rho, g) = (file.density.value, file.gravity.value);
+    let (f, mesh) = pair(p.cg);
+    let refs = references(&f.header);
+    let qs = 0.5 * rho * VEE * VEE * refs.sref;
+    let cl = m * g / qs;
+    let (op, s) = trimmed(&f, &mesh, cl, cdref);
+    let app = apparent_mass(&mesh, 1.0);
+
+    // VOLAR's full mode: SYSMAT's 12-state system in level flight.
+    let mut parval = [0.0; ip::TOT];
+    parval[ip::ALFA] = op.alpha.to_degrees();
+    parval[ip::THE] = op.alpha.to_degrees();
+    parval[ip::VEE] = VEE;
+    parval[ip::RHO] = rho;
+    parval[ip::GEE] = g;
+    parval[ip::MASS] = m;
+    for (k, (i, j)) in [(0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (2, 0)]
+        .into_iter()
+        .enumerate()
+    {
+        parval[ip::IXX + k] = inertia[i][j];
+    }
+    parval[ip::XCG..ip::XCG + 3].copy_from_slice(&p.cg);
+    let v3 = |x: Vec3| [x.x, x.y, x.z];
+    let t = &s.totals;
+    let inputs = SysInputs {
+        parval,
+        unitl: 1.0,
+        sref: refs.sref,
+        cref: refs.cref,
+        bref: refs.bref,
+        amass: app.mass,
+        ainer: app.inertia,
+        vinf: v3(s.flow.vinf),
+        wrot: v3(s.flow.wrot),
+        cftot: v3(t.loads.cf),
+        cmtot: v3(t.loads.cm),
+        cftot_u: std::array::from_fn(|u| v3(t.derivs.u[u].cf)),
+        cmtot_u: std::array::from_fn(|u| v3(t.derivs.u[u].cm)),
+        cftot_d: t.derivs.d.iter().map(|d| v3(d.cf)).collect(),
+        cmtot_d: t.derivs.d.iter().map(|d| v3(d.cm)).collect(),
+    };
+    let a = sysmat(&inputs).unwrap().a;
+    Level {
+        m,
+        inertia,
+        rho,
+        g,
+        qs,
+        refs,
+        op,
+        s,
+        app,
+        a,
+    }
+}
+
 #[test]
 fn short_period_against_the_static_margin() {
     // (nose weight x, [static margin, ωn rad/s and ζ of the full mode, of the
@@ -146,54 +241,20 @@ fn short_period_against_the_static_margin() {
     println!("margin   mode wn, zeta     two DOF wn, zeta   with apparent mass");
     let mut last: Option<[f64; 2]> = None;
     for (x_nose, want) in cases {
-        let file = parse_mass(&mass_table(x_nose));
-        assert!(file.warnings.is_empty(), "{:?}", file.warnings);
-        let p = file.properties().unwrap();
-        let (m, inertia) = (p.mass, p.tensor());
-        let (rho, g) = (file.density.value, file.gravity.value);
-        let (f, mesh) = pair(p.cg);
-        let refs = references(&f.header);
-        let qs = 0.5 * rho * VEE * VEE * refs.sref;
-        let cl = m * g / qs;
-        let (op, s) = trimmed(&f, &mesh, cl);
-        let app = apparent_mass(&mesh, 1.0);
-
-        // VOLAR's full mode: SYSMAT's 12-state system in level flight.
-        let mut parval = [0.0; ip::TOT];
-        parval[ip::ALFA] = op.alpha.to_degrees();
-        parval[ip::THE] = op.alpha.to_degrees();
-        parval[ip::VEE] = VEE;
-        parval[ip::RHO] = rho;
-        parval[ip::GEE] = g;
-        parval[ip::MASS] = m;
-        for (k, (i, j)) in [(0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (2, 0)]
-            .into_iter()
-            .enumerate()
-        {
-            parval[ip::IXX + k] = inertia[i][j];
-        }
-        parval[ip::XCG..ip::XCG + 3].copy_from_slice(&p.cg);
-        let v3 = |x: Vec3| [x.x, x.y, x.z];
+        let Level {
+            m,
+            inertia,
+            rho,
+            qs,
+            refs,
+            op,
+            s,
+            app,
+            a,
+            ..
+        } = level(x_nose, 0.0);
         let t = &s.totals;
-        let inputs = SysInputs {
-            parval,
-            unitl: 1.0,
-            sref: refs.sref,
-            cref: refs.cref,
-            bref: refs.bref,
-            amass: app.mass,
-            ainer: app.inertia,
-            vinf: v3(s.flow.vinf),
-            wrot: v3(s.flow.wrot),
-            cftot: v3(t.loads.cf),
-            cmtot: v3(t.loads.cm),
-            cftot_u: std::array::from_fn(|u| v3(t.derivs.u[u].cf)),
-            cmtot_u: std::array::from_fn(|u| v3(t.derivs.u[u].cm)),
-            cftot_d: t.derivs.d.iter().map(|d| v3(d.cf)).collect(),
-            cmtot_d: t.derivs.d.iter().map(|d| v3(d.cm)).collect(),
-        };
-        let sys = sysmat(&inputs).unwrap();
-        let modes = eigenmodes(&sys.a, VEE, refs.bref, 1.0).unwrap();
+        let modes = eigenmodes(&a, VEE, refs.bref, 1.0).unwrap();
         let k = short_period(&modes, VEE).expect("a short period");
         let l = modes[k].value;
         let wn = l.re.hypot(l.im);
@@ -249,5 +310,85 @@ fn short_period_against_the_static_margin() {
         assert!((rho * app.mass[2][2] - 0.23112).abs() < 1e-5);
         assert!((rho * app.inertia[1][1] - 0.04294).abs() < 1e-5);
         assert!((m - 7.2).abs() < 1e-12);
+    }
+}
+
+/// T2673: the slow mode of the same three trims.
+#[test]
+fn phugoid_against_the_static_margin() {
+    // (CDp, nose weight x, [ωn rad/s and ζ of the full mode, ζ of speed and
+    // pitch angle alone, manoeuvre margin])
+    let cases = [
+        (0.0, -0.12, [0.54359, -0.01038, 0.01628, 0.53265]),
+        (0.0, -0.04, [0.49990, -0.00918, 0.01621, 0.42037]),
+        (0.0, 0.04, [0.41765, 0.00254, 0.01626, 0.30992]),
+        (0.02, -0.12, [0.54303, 0.03119, 0.04899, 0.53265]),
+        (0.02, -0.04, [0.49930, 0.03598, 0.04892, 0.42037]),
+        (0.02, 0.04, [0.41702, 0.05660, 0.04897, 0.30992]),
+        (0.05, -0.12, [0.54220, 0.09371, 0.09804, 0.53265]),
+        (0.05, -0.04, [0.49840, 0.10393, 0.09797, 0.42037]),
+        (0.05, 0.04, [0.41608, 0.13798, 0.09802, 0.30992]),
+    ];
+    println!("CDp    margin   mode wn, zeta      Lanchester wn, zeta   with the margins wn");
+    let mut last = f64::INFINITY;
+    for (cdref, x_nose, want) in cases {
+        let Level {
+            m,
+            rho,
+            g,
+            qs,
+            refs,
+            op,
+            s,
+            a,
+            ..
+        } = level(x_nose, cdref);
+        let t = &s.totals;
+        let modes = eigenmodes(&a, VEE, refs.bref, 1.0).unwrap();
+        let l = modes[phugoid(&modes, VEE).expect("a phugoid")].value;
+        let wn = l.re.hypot(l.im);
+        let full = [wn, -l.re / wn];
+
+        // Etkin and Reid's speed and pitch angle at a fixed angle of attack:
+        // the lift balances the weight's turn, the drag alone damps.
+        let xu = -2.0 * qs * t.loads.cd / (m * VEE);
+        let zu = -2.0 * qs * t.loads.cl / (m * VEE);
+        let two = pair_of(xu, -g * zu / VEE);
+        let lanchester = 2f64.sqrt() * g / VEE;
+        assert!((two[0] / lanchester - 1.0).abs() < 1e-12);
+        assert!((two[1] / (t.loads.cd / (2f64.sqrt() * t.loads.cl)) - 1.0).abs() < 1e-12);
+
+        // Pitching along the path takes `Cm_q`'s moment, which only a change
+        // of alpha balances: the smaller the margin, the larger the change.
+        let rates = stability_rates(Vec3::ZERO, op.alpha, -1.0);
+        let v = vinfab(op.alpha, 0.0);
+        let fd = force_derivatives(t, &v, &rates, refs);
+        let md = moment_derivatives(t, &v, &rates, op.alpha, -1.0, refs);
+        let margin = -md.cm.alpha / fd.cl.alpha;
+        let manoeuvre = margin - md.cm.q * rho * refs.sref * refs.cref / (4.0 * m);
+        let with_margins = lanchester * (margin / manoeuvre).sqrt();
+        println!(
+            "{cdref:.2}   {margin:.4}   {:.5} {:.5}   {:.5} {:.5}   {with_margins:.5}",
+            full[0], full[1], two[0], two[1]
+        );
+        let got = [full[0], full[1], two[1], manoeuvre];
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 1e-4, "{cdref} {x_nose}: {got:?}");
+        }
+        // The gap to Lanchester falls as the margin grows (each CDp starts
+        // with the largest), and the drag hardly moves the frequency.
+        let gap = 1.0 - full[0] / lanchester;
+        assert!((0.21..0.41).contains(&gap), "{cdref} {x_nose}: {gap}");
+        if x_nose > -0.12 {
+            assert!(gap > last + 0.05, "{cdref} {x_nose}: {gap} after {last}");
+        }
+        last = gap;
+        // The two margins account for all but 2.5% of the frequency.
+        let left = full[0] / with_margins - 1.0;
+        assert!((0.0..0.025).contains(&left), "{cdref} {x_nose}: {left}");
+        // Without parasite drag the mode of the two larger margins grows,
+        // which the formula cannot show.
+        assert!(two[1] > 0.0);
+        assert_eq!(full[1] < 0.0, cdref == 0.0 && x_nose < 0.0, "{got:?}");
     }
 }

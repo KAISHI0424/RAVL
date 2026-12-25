@@ -1772,6 +1772,12 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        /// Add the roll damping Clp and each control's rolling moment per
+        /// degree, Cl_d(NAME), at every angle, in the stability axes of
+        /// volar derivs: past stall both fall as strips stall. For a whole
+        /// airplane (iYsym 0)
+        #[arg(long)]
+        damping: bool,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE")]

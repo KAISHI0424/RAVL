@@ -786,7 +786,11 @@ impl Prepared {
     /// 1) past their Korn critical Mach number, `critical_mach_strips`, and
     /// near it, `near_critical_strips`, with a UserWarning naming each kind
     /// (`kappa=` sets the technology factor, 0.87 when left out).
-    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None))]
+    /// `damping=True` adds per angle the roll damping `Clp` about the
+    /// stability axis and each control's rolling moment per degree,
+    /// `Cl_d(NAME)`, NaN without a solution; a control with a flap table has
+    /// none, and a UserWarning says so.
+    #[pyo3(signature = (alpha, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, polars, karman_tsien = false, kappa = None, damping = false))]
     #[allow(clippy::too_many_arguments)]
     fn stall<'py>(
         &self,
@@ -798,15 +802,18 @@ impl Prepared {
         polars: std::path::PathBuf,
         karman_tsien: bool,
         kappa: Option<f64>,
+        damping: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let args = SideArgs::new(Some(polars.clone()), karman_tsien, (kappa, None), None)?;
         let alphas = alpha.list()?;
         let m = &self.model;
         let point = self.point(0.0, beta, wrot, delcon)?;
         let prep = &self.prepared;
-        let (table, critical) =
-            stall_table(py, m, prep, self.case, &point, &alphas, &polars, &args)?;
+        let (table, critical) = stall_table(
+            py, m, prep, self.case, &point, &alphas, &polars, &args, damping,
+        )?;
         let d = stall_dict(py, &table)?;
+        roll_items(py, &d, &table)?;
         if let Some(v) = critical {
             for (key, v) in v.as_object().into_iter().flatten() {
                 d.set_item(key, json_loads(py, v)?)?;
@@ -1016,6 +1023,7 @@ fn stall_table(
     alphas: &[f64],
     side: &std::path::Path,
     args: &SideArgs,
+    damping: bool,
 ) -> PyResult<(
     volar_cli::stall_table::StallTable,
     Option<serde_json::Value>,
@@ -1035,10 +1043,14 @@ fn stall_table(
                 &reynolds,
                 point,
                 alphas,
+                damping,
             )
         })
         .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
-    if let Some(note) = table.clamp_note() {
+    for note in [table.clamp_note(), table.roll_note()]
+        .into_iter()
+        .flatten()
+    {
         warn(py, format!("{head}: {note}"))?;
     }
     if !args.karman_tsien {
@@ -1055,6 +1067,29 @@ fn stall_table(
         warn(py, format!("{head}: at the largest CL, {note}"))?;
     }
     Ok((table, Some(v)))
+}
+
+/// With `damping`, the arrays `Clp` and `Cl_d(NAME)` per control in `d`: NaN
+/// for a state without them.
+fn roll_items(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    table: &volar_cli::stall_table::StallTable,
+) -> PyResult<()> {
+    use numpy::PyArray1;
+    use volar_cli::stall_table::{DAMPING, RollDerivatives, control_column};
+    let Some(roll) = &table.roll else {
+        return Ok(());
+    };
+    let column = |of: &dyn Fn(&RollDerivatives) -> f64| {
+        let cell = |s: &Option<RollDerivatives>| s.as_ref().map_or(f64::NAN, of);
+        PyArray1::from_vec(py, roll.states.iter().map(cell).collect())
+    };
+    d.set_item(DAMPING, column(&|s| s.clp))?;
+    for (i, name) in roll.names.iter().enumerate() {
+        d.set_item(control_column(name), column(&|s| s.controls[i]))?;
+    }
+    Ok(())
 }
 
 /// `Prepared.stall`'s dict.
@@ -1685,12 +1720,14 @@ fn strip_polars<'py>(
 /// `volar stall --trim-with-polars` does. `karman_tsien=True` and `kappa` are `Prepared.stall`'s, which also
 /// gives each strip's numbers and where stall starts; the strips past or near
 /// their critical Mach number are named in a UserWarning only, as those read
-/// past a table's edge are. Raises OSError when a file is missing, and
+/// past a table's edge are. `damping=True` adds `volar stall --damping`'s
+/// columns: the roll damping `Clp` and each control's rolling moment per
+/// degree, `Cl_d(NAME)`. Raises OSError when a file is missing, and
 /// ValueError with `volar stall`'s message when a file, the run case or a
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false, damping = false))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1704,6 +1741,7 @@ fn stall_polar<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     trim_with_polars: bool,
+    damping: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{no_side_file, session, stall_state};
@@ -1796,7 +1834,9 @@ fn stall_polar<'py>(
     .map_err(|e| PyValueError::new_err(format!("run case {case} of {name}: {e}")))?
     .twisted(&m.deldes);
     let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
-    let (table, _) = stall_table(py, m, &prepared, case, &point, &radians, &side, &args)?;
+    let (table, _) = stall_table(
+        py, m, &prepared, case, &point, &radians, &side, &args, damping,
+    )?;
     let points = &table.sweep.points;
     let d = PyDict::new(py);
     let lift = table.cl.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
@@ -1815,6 +1855,7 @@ fn stall_polar<'py>(
     }
     let on = points.iter().map(|p| p.solution.is_ok() && p.on_branch);
     d.set_item("on_branch", PyArray1::from_iter(py, on))?;
+    roll_items(py, &d, &table)?;
     let why = points
         .iter()
         .map(|p| p.solution.as_ref().err().map(ToString::to_string));

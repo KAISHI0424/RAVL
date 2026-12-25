@@ -153,6 +153,7 @@ fn stall_options_complete() {
         "beta",
         "control",
         "design",
+        "damping",
         "output",
         "force",
         "json",

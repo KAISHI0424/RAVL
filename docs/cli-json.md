@@ -811,7 +811,10 @@ the file's `Sref`, T2999), `CL_lattice` (the lattice's own, `volar solve`'s `CLf
 the angle each section sees, T2736), `stalled` (the strips past their polar's largest lift,
 from 1), `on_branch` (whether the state continues the one before it, or is
 the nearest solution found), `warning` (past a strip's largest lift, which of
-several possible solutions this is, else null) and `message`. A state without a solution has its
+several possible solutions this is, else null) and `message`. With `--damping`
+(T3010) also `Clp`, the roll damping about the stability axis, and `Cl_d`, an
+object of each control's rolling moment per degree (without the controls that
+have a flap table); null and an object of nulls without a solution. A state without a solution has its
 reason in `message` and null for the others but `alpha` and `CL_lattice`; the
 exit code is then 1, with the object still written.
 

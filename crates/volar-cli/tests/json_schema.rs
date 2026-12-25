@@ -2033,6 +2033,22 @@ fn stall_output() {
     assert!(stall("60", 1)["CLmax"].is_null());
     assert!(stall("0,4", 0)["onset"].is_null());
     assert!(stall("14", 0)["onset"]["below"].is_null());
+    // T3010: the two keys of --damping.
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
+        .args(["--alpha", "0,24", "--damping"])
+        .output()
+        .unwrap();
+    let rolling: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&rolling, &s), None);
+    assert!(rolling["points"][0]["Clp"].is_number() && rolling["points"][1]["Clp"].is_null());
+    for (key, wrong) in [("Clp", json!("-0.5")), ("Cl_d", json!({"flap": "0"}))] {
+        let mut bad = rolling.clone();
+        bad["points"][0][key] = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+    }
     // T2734: the rule's three keys.
     let mut rule = v.clone();
     rule["trim_with_polars"] = json!(true);

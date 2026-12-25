@@ -42,6 +42,9 @@ pub struct State<'a> {
     pub karman_tsien: bool,
     /// `--kappa`: the technology factor of the critical Mach check then.
     pub kappa: Option<f64>,
+    /// `--damping` (T3010): the roll damping and the controls' rolling
+    /// moments at every angle.
+    pub damping: bool,
 }
 
 /// Runs `volar stall`: the table (or JSON) on stdout or into `output`, the
@@ -154,6 +157,7 @@ fn table(
         reynolds,
         &point,
         &radians,
+        state.damping,
     )
     .map_err(in_case)?;
     // T2734: the critical Mach numbers at the largest lift.
@@ -190,6 +194,9 @@ fn table(
     };
     emit(&text, output)?;
     if let Some(note) = table.clamp_note() {
+        eprintln!("volar stall: warning: {note}");
+    }
+    if let Some(note) = table.roll_note() {
         eprintln!("volar stall: warning: {note}");
     }
     let machs: Vec<f64> = critical.iter().map(|r| r.mach).collect();

@@ -4765,6 +4765,47 @@ def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
     assert one["CL"].tolist() == [float(rows[0]["CL"])] and one["message"] == [None]
 
 
+def test_roll_damping_past_stall(tmp_path, monkeypatch):
+    """T3010: `damping=True` of `volar.stall_polar` and `Prepared.stall`: every
+    cell of `volar stall --damping`'s columns, NaN for the angle without a
+    solution, no key without it, and the flap table's warning."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    degrees = [0.0, 10.0, 16.0, 60.0]
+    args = ["--alpha=0,10,16,60", "--polars=stall.polars"]
+    case = "--control=elevator=0"
+    rows, _, _ = stall_csv("test.avl", *args, case, "--damping", code=1)
+    names = ["Clp", "Cl_d(flap)", "Cl_d(aileron)", "Cl_d(elevator)", "Cl_d(rudder)"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        side = {"polars": "stall.polars"}
+        got = volar.stall_polar("test.avl", degrees, controls={"elevator": 0}, damping=True, **side)
+        plain = volar.stall_polar("test.avl", degrees, controls={"elevator": 0}, **side)
+        setup = volar.load("test.avl").prepare(1)
+        whole = setup.stall([math.radians(a) for a in degrees], damping=True, **side)
+        without = setup.stall([math.radians(a) for a in degrees], **side)
+    assert list(got) == list(rows[0]) and list(got)[6:11] == names
+    assert [n for n in got if n not in names] == list(plain)
+    assert [n for n in whole if n not in names] == list(without)
+    for name in names:
+        want = [float(r[name] or "nan") for r in rows]
+        assert np.array_equal(got[name], want, equal_nan=True), name
+        assert np.array_equal(whole[name], want, equal_nan=True), name
+        assert np.isnan(want).tolist() == [False, False, False, True]
+    assert got["Clp"][0] < -0.4 and got["Clp"][2] > 0
+
+    monkeypatch.chdir(ROOT / "tests/data/flap-tables")
+    _, notes, _ = stall_csv("wing.avl", "--alpha=0", "--damping")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        got = volar.stall_polar("wing.avl", 0, damping=True)
+    said = [str(w.message) for w in caught]
+    assert said == [f"run case 1 of wing.avl: {n}" for n in notes]
+    assert "no Cl_d(flap) column" in said[-1] and "Cl_d(flap)" not in got and "Clp" in got
+
+
 def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):
     """T2984: `designs=` of `volar.stall_polar` and `volar.strip_polars` is the
     programs' `--design`, in the trim and at every angle; a name the model

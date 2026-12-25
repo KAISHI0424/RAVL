@@ -39,6 +39,8 @@ New options:
   `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`.
 - `wave_drag=KAPPA`: Lock's wave drag with section polars, in the functions
   above that take them but the stall ones.
+- `damping=True`: the roll damping and the controls' rolling moments past
+  stall, in `volar.stall_polar` and `Prepared.stall`.
 - `designs=`: values for the model's design variables, in the functions above
   that solve a run case.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,

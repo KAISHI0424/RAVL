@@ -907,6 +907,7 @@ class Prepared:
         kappa: Optional[float] = None,
         wave_drag: Optional[float] = None,
     ) -> list[_BodyDerivatives]: ...
+    @overload
     def stall(
         self,
         alpha: Union[float, Sequence[float], _Floats],
@@ -917,7 +918,21 @@ class Prepared:
         polars: _Path,
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
+        damping: Literal[False] = False,
     ) -> _Stall: ...
+    @overload
+    def stall(
+        self,
+        alpha: Union[float, Sequence[float], _Floats],
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+        damping: bool,
+    ) -> dict[str, Any]: ...
     @overload
     def trim(
         self,
@@ -1408,6 +1423,7 @@ def strip_polars(
     designs: Optional[dict[str, float]] = None,
     trim_with_polars: bool = False,
 ) -> _StripPolars: ...
+@overload
 def stall_polar(
     path: _Path,
     alpha: Union[float, Sequence[float], _Floats],
@@ -1421,7 +1437,24 @@ def stall_polar(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
+    damping: Literal[False] = False,
 ) -> _StallPolar: ...
+@overload
+def stall_polar(
+    path: _Path,
+    alpha: Union[float, Sequence[float], _Floats],
+    case: int = 1,
+    *,
+    polars: Optional[_Path] = None,
+    mach: Optional[float] = None,
+    beta: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    trim_with_polars: bool = False,
+    damping: bool,
+) -> dict[str, Any]: ...
 @overload
 def modes(
     path: _Path,

@@ -73,7 +73,9 @@ angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
 `decambering`, `alpha_eff` and `stalled` per angle and strip; and
 `alpha_stall` per strip. `CLmax` and `onset` say where the lift peaks and where
 stall starts. An angle without a solution has NaN and its reason in `message`.
-`karman_tsien=True` and `kappa=` are for polars measured at Mach 0.
+`karman_tsien=True` and `kappa=` are for polars measured at Mach 0, and
+`damping=True` adds the roll damping `Clp` and each control's rolling moment
+per degree, `Cl_d(NAME)`, per angle.
 
 When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
 large.  a = ...` or `Trim convergence failed`) comes back like this:
@@ -229,7 +231,8 @@ coefficient `CL` of the strips held to their polars, the lattice's own
 `CL_lattice`, their profile drag `CDvis`, and how many strips are `stalled`, at the run case's trimmed
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
-`trim_with_polars=True` trims the run case with the polars here as well.
+`trim_with_polars=True` trims the run case with the polars here as well, and
+`damping=True` adds `volar stall --damping`'s columns `Clp` and `Cl_d(NAME)`.
 `Prepared.stall`, above, also gives each strip's numbers.
 `derivatives`, `solve`, `hinge_moments`, `shear`, `loads`, `survey` and
 `pressures` take several run

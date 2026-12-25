@@ -51,7 +51,9 @@ jobs:
           cargo llvm-cov report --html --output-dir coverage
           cargo llvm-cov report --summary-only | tee coverage-summary.txt
           {
-            echo '### Test coverage (llvm-cov, lines)'
+            echo '### Test coverage (llvm-cov)'
+            python3 tools/coverage_by_crate.py coverage-summary.txt
+            echo
             echo '```'
             cat coverage-summary.txt
             echo '```'

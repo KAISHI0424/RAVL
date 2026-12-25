@@ -657,6 +657,8 @@ impl Server {
                         items =
                             sweep::sweep_file_completion(doc.text(), path.as_deref(), tp.position);
                     }
+                    // T2612: each of these takes the place of the whole quoted value.
+                    sweep::replace_quoted(doc.text(), tp.position, &mut items);
                     // T2338: or a run case.
                     if items.is_empty() {
                         items =

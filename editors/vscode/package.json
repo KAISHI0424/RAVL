@@ -783,7 +783,7 @@
   "scripts": {
     "compile": "tsc -p ./ && node scripts/copy-vendor.mjs",
     "watch": "tsc -watch -p ./",
-    "lint": "eslint src",
+    "lint": "eslint src media",
     "pretest": "npm run compile",
     "test": "vscode-test",
     "package": "vsce package --out volar.vsix",

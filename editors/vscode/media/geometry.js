@@ -644,7 +644,7 @@ function colourSurfaces(report) {
 /** T2865: the colour scale, no higher than the panel. */
 function drawScale() {
   scaleRoom = area().h - 16;
-  legend.innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: scaleRoom });
+  document.getElementById("legend").innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: scaleRoom });
 }
 
 /** T138: the orientation triad, turned with the camera. */

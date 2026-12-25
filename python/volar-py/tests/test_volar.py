@@ -2059,6 +2059,112 @@ def test_ci_fails_on_unasserted_warnings():
     assert steps and all("-W error::UserWarning" in s for s in steps), steps
 
 
+def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
+    """Every function that takes a run case, on a file whose second case asks
+    for a CL of 50: what the README's table says, with the program's message."""
+    for f in [*RUNS.glob("*.dat"), *(ROOT / "tests" / "data" / "polars").glob("*.csv")]:
+        shutil.copy(f, tmp_path)
+    shutil.copy(RUNS / "test.avl", tmp_path / "two.avl")
+    shutil.copy(ROOT / "tests" / "data" / "polars" / "test.polars", tmp_path / "two.polars")
+    run = (ROOT / "tests" / "data" / "polars" / "test.run").read_text(encoding="utf-8")
+    alpha, lift = " alpha        ->  alpha       =   4.00000", " alpha        ->  CL          =   50.0000"
+    assert run.count(alpha) == run.count("Run case  1") == 1
+    second = run[run.index(" ---") :].replace(alpha, lift).replace("Run case  1", "Run case  2")
+    (tmp_path / "two.run").write_text(run.rstrip() + "\n\n" + second, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "s.toml").write_text(
+        '[sweep]\nmodel = "two.avl"\ncase = 2\n\n[[parameter]]\npath = "Mach"\nvalues = [0.0, 0.1]\n\n[output]\ncolumns = ["CL"]\n'
+    )
+
+    def says(*args):
+        got = subprocess.run([VOLAR, *args], capture_output=True, text=True)
+        assert got.returncode == 1 and got.stdout == "", got
+        [line] = got.stderr.splitlines()
+        return line.split(": ", 1)[1]
+
+    def skipped(command):
+        got = json.loads(subprocess.run([VOLAR, command, "two.avl", "--case", "2", "--json"], capture_output=True).stdout)
+        assert got["cases"] == []
+        [s] = got["skipped"]
+        return s["message"]
+
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    table = readme[readme.index("| Functions | What you get |") :].split("\n\n")[0].splitlines()[2:]
+    rows = [re.findall(r"`([\w.]+)`", line.split("|")[1]) for line in table]
+    assert len(rows) == 5
+    raising, prepared_trim, sweeps, sens, untrimmed = rows
+
+    # The first row: each function's call and the program's message.
+    alphas = ["--alpha", "0,2"]
+    points = [[1.0, 0.0, 0.5]]
+    (tmp_path / "points.csv").write_text("x,y,z\n1,0,0.5\n")
+    calls = {
+        "solve": (lambda **k: volar.solve("two.avl", **k), lambda: skipped("solve")),
+        "solve_table": (lambda **k: volar.solve_table("two.avl", **k), lambda: skipped("solve")),
+        "derivatives": (lambda **k: volar.derivatives("two.avl", **k), lambda: skipped("derivs")),
+        "modes": (lambda **k: volar.modes("two.avl", **k), lambda: skipped("modes")),
+        "hinge_moments": (lambda **k: volar.hinge_moments("two.avl", **k), lambda: skipped("hinge")),
+        "shear": (lambda **k: volar.shear("two.avl", **k), lambda: skipped("shear")),
+        "loads": (lambda **k: volar.loads("two.avl", **k), lambda: says("loads", "two.avl", "--case=2")),
+        "survey": (lambda **k: volar.survey("two.avl", points, **k), lambda: says("survey", "two.avl", "--case=2", "--points=points.csv")),
+        "pressures": (lambda **k: volar.pressures("two.avl", **k), lambda: says("pressures", "two.avl", "--case=2")),
+        "strip_polars": (lambda **k: volar.strip_polars("two.avl", [0.0, 2.0], **k), lambda: says("polars", "two.avl", "--case=2", *alphas)),
+        "stall_polar": (lambda **k: volar.stall_polar("two.avl", [0.0, 2.0], polars="two.polars", **k), lambda: says("stall", "two.avl", "--case=2", *alphas)),
+        "grid": (lambda **k: volar.grid("two.avl", {"alpha": [0.0]}, **k), lambda: says("grid", "two.avl", "--case=2", "--vary=alpha=0:1:2")),
+    }
+    assert raising == list(calls)
+    lists = ["solve", "solve_table", "derivatives", "modes", "hinge_moments", "shear", "loads"]
+    for name, (call, message) in calls.items():
+        want = message()
+        assert want.startswith("run case 2 of two.run: Cannot trim.  Alpha too large.  a = "), (name, want)
+        for case in [2, None, [1, 2]] if name in lists else [2]:
+            with pytest.raises(ValueError) as e:
+                call(case=case)
+            assert str(e.value) == want, (name, case)
+        # The first case alone is no trouble.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            call(case=1)
+
+    # Prepared.trim, and what trims nothing.
+    model = volar.load("two.avl")
+    setup = model.prepare(case=2)
+    with pytest.raises(ValueError, match=r"^run case 2: Cannot trim.  Alpha too large.  a = "):
+        setup.trim()
+    assert prepared_trim == ["Prepared.trim"]
+    state = {
+        "Prepared.evaluate": lambda: setup.evaluate(0.1),
+        "Prepared.evaluate_batch": lambda: setup.evaluate_batch([{"alpha": 0.1}]),
+        "Prepared.evaluate_arrays": lambda: setup.evaluate_arrays(0.1),
+        "Prepared.derivatives": lambda: setup.derivatives(0.1),
+        "Prepared.derivatives_batch": lambda: setup.derivatives_batch([{"alpha": 0.1}]),
+        "Prepared.stall": lambda: setup.stall([0.0], polars="two.polars"),
+    }
+    assert untrimmed == ["Model.prepare", *state]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for call in state.values():
+            call()
+
+    # The sweeps' rows and the sensitivities' path.
+    assert sweeps == ["sweep", "sweep_csv", "rerun_failed"] and sens == ["sensitivities"]
+    text = volar.sweep_csv("s.toml")
+    (tmp_path / "s.csv").write_text(text)
+    assert volar.rerun_failed("s.toml", "s.csv") == text
+    columns = volar.sweep("s.toml")
+    assert all(math.isnan(x) for x in columns["CL"]) and len(columns["CL"]) == 2
+    assert all(e.startswith("Cannot trim.  Alpha too large.  a = ") for e in columns["error"])
+    [path] = volar.sensitivities("s.toml", ["Mach"])["paths"]
+    assert path["derivatives"] is None and path["error"] == columns["error"][0].rstrip()
+
+    # Every other public function solves no run case.
+    others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
+    others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
+    assert others - {n for row in rows for n in row} == {
+        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_summary", "sweep_best", "sweep_first", "failed_parameters",
+    }
+
+
 def test_check_equals_the_cli(tmp_path, monkeypatch):
     """`volar.check` is `volar check --json FILE.avl`'s object: every sample,
     a refused and a missing file, a side file given, beside the model and

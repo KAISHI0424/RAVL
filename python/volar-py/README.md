@@ -75,8 +75,20 @@ angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
 stall starts. An angle without a solution has NaN and its reason in `message`.
 `karman_tsien=True` and `kappa=` are for polars measured at Mach 0.
 
-A trim that stops raises `ValueError` with AVL's message, such as `run case
-1: Cannot trim.  Alpha too large.  a = ...`.
+When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
+large.  a = ...` or `Trim convergence failed`) comes back like this:
+
+| Functions | What you get |
+|-----------|--------------|
+| `solve`, `solve_table`, `derivatives`, `modes`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
+| `Prepared.trim` | `ValueError` with the message, `run case 2: Cannot trim. ...` |
+| `sweep`, `sweep_csv`, `rerun_failed` | the point's row without outputs, the reason in `error` |
+| `sensitivities` | the path's `derivatives` None, the reason in its `error` |
+| `Model.prepare`, `Prepared.evaluate`, `Prepared.evaluate_batch`, `Prepared.evaluate_arrays`, `Prepared.derivatives`, `Prepared.derivatives_batch`, `Prepared.stall` | no error: they trim nothing |
+
+With several cases (`case=None` or a list) one such case ends the whole call,
+where the program's `--json` leaves it out and lists it in `skipped`. To keep
+the others, ask for one case at a time.
 
 Sweep files (docs/sweep.md) run from Python too:
 `volar.sweep_csv("sweep.toml")` is the CSV `volar sweep` writes, byte for

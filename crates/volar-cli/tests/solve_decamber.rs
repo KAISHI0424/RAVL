@@ -88,7 +88,7 @@ fn pinned(deg: u32) -> String {
 /// row at `deg` degrees, swept a degree at a time.
 fn totals_line(dir: &Path, deg: u32) -> String {
     let (cl, cd) = stall_row(dir, "full.polars", deg);
-    format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5} over the area of all strips\n")
+    format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5} from the strips\n")
 }
 
 /// `CL` and `CDvis` of `volar stall`'s row at `deg` degrees.
@@ -136,7 +136,7 @@ fn the_block_follows_unchanged_listings() {
             let block = with.strip_prefix(&plain).expect("the listings unchanged");
             let block = block.strip_prefix(DASHES).expect("a line of dashes");
             let want = pinned(deg);
-            // T2997: a line with the wing's lift and drag ends it.
+            // T2997: a line with the airplane's lift and drag ends it.
             let at = block.trim_end().rfind('\n').unwrap() + 1;
             let (block, totals) = block.split_at(at);
             assert_eq!(totals, totals_line(&dir, deg));

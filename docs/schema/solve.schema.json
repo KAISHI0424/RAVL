@@ -692,15 +692,15 @@
           }
         },
         "decambered": {
-          "description": "Only with --decamber (T2714): the state with its strips decambered onto their section polars: the wing's lift coefficient CL from the strips', the strips (from 1, increasing) past their polar's largest lift, the note on the branch past stall (null before it), and every strip's numbers",
+          "description": "Only with --decamber (T2714): the state with its strips decambered onto their section polars: the airplane's lift coefficient CL from the strips', the strips (from 1, increasing) past their polar's largest lift, the note on the branch past stall (null before it), and every strip's numbers",
           "type": "object",
           "properties": {
             "CL": {
-              "description": "The wing's lift coefficient from the decambered strips'",
+              "description": "The airplane's lift coefficient from the decambered strips, on the file's Sref (T2999)",
               "$ref": "#/$defs/float"
             },
             "CDvis": {
-              "description": "The wing's profile drag coefficient from the strips' cd (T2997)",
+              "description": "The airplane's profile drag coefficient from the strips' cd, on the file's Sref (T2997)",
               "$ref": "#/$defs/float"
             },
             "stalled": {

@@ -766,8 +766,8 @@ impl Prepared {
     /// of section polars, read at the Reynolds numbers of the setup's run
     /// case; with its flap tables the strips a control moves stall on their
     /// deflection's polar. Returns a dict of numpy arrays, angles in radians: per angle
-    /// `alpha`, `CL` (from the decambered strips), `CL_lattice` (the
-    /// lattice's own), `CDvis` (the strips' profile drag) and `on_branch` (False for the nearest solution found,
+    /// `alpha`, `CL` (the airplane's from the decambered strips, on `Sref`),
+    /// `CL_lattice` (the lattice's own, a solve's `CLff`), `CDvis` (the strips' profile drag) and `on_branch` (False for the nearest solution found,
     /// off the branch of the state before); per angle and strip `cl`, `cd`
     /// (its polar's at the angle its section sees, or its `CDCL`'s; NaN with
     /// neither), `decambering`, `alpha_eff` (the angle the section sees) and `stalled`;
@@ -1100,7 +1100,7 @@ fn stall_dict<'py>(
         PyArray2::from_vec2(py, rows).map_err(|e| PyValueError::new_err(e.to_string()))
     };
     d.set_item("alpha", column(points.iter().map(|p| p.alpha).collect()))?;
-    let lift = points.iter().map(|p| p.cl.unwrap_or(f64::NAN)).collect();
+    let lift = table.cl.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     d.set_item("CL", column(lift))?;
     d.set_item("CL_lattice", column(table.lattice.clone()))?;
     let drag = table.cdvis.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
@@ -1127,7 +1127,7 @@ fn stall_dict<'py>(
     d.set_item("message", points.iter().map(why).collect::<Vec<_>>())?;
     let warnings: Vec<_> = points.iter().map(|p| p.warning.clone()).collect();
     d.set_item("warning", warnings)?;
-    let clmax = table.sweep.clmax.map(|(cl, alpha)| {
+    let clmax = table.clmax.map(|(cl, alpha)| {
         let d = PyDict::new(py);
         d.set_item("CL", cl)?;
         d.set_item("alpha", alpha)?;
@@ -1665,8 +1665,9 @@ fn strip_polars<'py>(
 /// the table `volar stall FILE --alpha A,B,... --case N` prints, as a dict of
 /// numpy arrays ready for pandas.DataFrame: one row per angle of attack of
 /// `alpha` (degrees, one or several, solved in the order given, so begin
-/// below stall). `alpha`, `CL` (from the strips held to their section
-/// polars), `CL_lattice` (the lattice's own), `CDvis` (the strips' profile
+/// below stall). `alpha`, `CL` (the airplane's from the strips held to their
+/// section polars, on `Sref`), `CL_lattice` (the lattice's own, a solve's
+/// `CLff`), `CDvis` (the strips' profile
 /// drag, from their polars) and `stalled` (how many strips are past their polar's largest lift) are float64; `on_branch` is False for
 /// the nearest solution found, off the branch of the row before. An angle
 /// without a solution has NaN and False, and its reason in the list
@@ -1778,7 +1779,7 @@ fn stall_polar<'py>(
     let (table, _) = stall_table(py, m, &prepared, case, &point, &radians, &side, &args)?;
     let points = &table.sweep.points;
     let d = PyDict::new(py);
-    let lift = points.iter().map(|p| p.cl.unwrap_or(f64::NAN)).collect();
+    let lift = table.cl.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     let drag = table.cdvis.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     let stalled = (0..points.len())
         .map(|k| table.stalled(k).map_or(f64::NAN, |s| s.len() as f64))

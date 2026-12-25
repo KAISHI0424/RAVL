@@ -195,7 +195,7 @@
           "$ref": "#/$defs/number"
         },
         "CL": {
-          "description": "The wing's lift coefficient from the decambered strips",
+          "description": "The airplane's lift coefficient from the decambered strips, on the file's Sref (T2999)",
           "oneOf": [
             {
               "$ref": "#/$defs/number"
@@ -206,11 +206,11 @@
           ]
         },
         "CL_lattice": {
-          "description": "The lattice's own lift coefficient at the angle",
+          "description": "The lattice's own lift coefficient at the angle, volar solve's CLff",
           "$ref": "#/$defs/number"
         },
         "CDvis": {
-          "description": "The wing's profile drag coefficient from the strips' section polars at the angle each section sees (T2736); null without a solution",
+          "description": "The airplane's profile drag coefficient, on the file's Sref, from the strips' section polars at the angle each section sees (T2736); null without a solution",
           "oneOf": [
             {
               "$ref": "#/$defs/number"

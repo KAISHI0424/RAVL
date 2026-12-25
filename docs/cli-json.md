@@ -386,7 +386,7 @@ Each case holds:
   `CDvis` over the same solve without `--wave-drag`;
 - `decambered` (T2714), only with `--decamber`: the state with its strips
   decambered onto their section polars ([decambering.md](decambering.md)):
-  `CL`, the wing's lift coefficient from the strips', and `CDvis`, its
+  `CL`, the airplane's lift coefficient from the strips, and `CDvis`, its
   profile drag coefficient (T2997), as `volar stall` gives them; `stalled`,
   the strips
   (from 1) past their polar's largest lift; `warning`, which branch the
@@ -777,7 +777,7 @@ with a side file whose polar stalls at 19 degrees, `--alpha 0:20:3`,
 shortened (`...`):
 
 ```text
-{"CLmax":{"CL":0.9822453153821368,"alpha":10.0},"Mach":0.0,"beta":0.0,"case":1,"designs":{},"file":"test.avl","onset":{"alpha":9.775390624999998,"at":{"strip":6,"surface":"Wing","y":2.173684519347863},"below":9.765624999999998,"message":null},"points":[{"CDvis":0.015081105914373736,"CL":0.5981825444437253,"CL_lattice":0.6507761053270738,"alpha":0.0,"message":null,"on_branch":true,"stalled":[],"warning":null},...],"polars":"test.polars","run":"test.run"}
+{"CLmax":{"CL":1.219144849282893,"alpha":10.0},"Mach":0.0,"beta":0.0,"case":1,"designs":{},"file":"test.avl","onset":{"alpha":9.775390624999998,"at":{"strip":6,"surface":"Wing","y":2.173684519347863},"below":9.765624999999998,"message":null},"points":[{"CDvis":0.019074641617811815,"CL":0.740995390743048,"CL_lattice":0.8061249063438991,"alpha":0.0,"message":null,"on_branch":true,"stalled":[],"warning":null},...],"polars":"test.polars","run":"test.run"}
 ```
 
 | Key | Type | Meaning |
@@ -796,8 +796,8 @@ shortened (`...`):
 | `CLmax` | object or null | The largest `CL` of the solved states and its `alpha`; null when none solved |
 | `onset` | object or null | Where stall starts: `alpha`, the smallest angle found with a stalled strip; `below`, the largest found with none, 0.01 degrees away or less (null when the first solved state is stalled already); `at`, the strip furthest past its polar's largest lift there (`strip` from 1, its `surface`, and `y` of its leading edge); and `message`, null, or why no state nearer than the sweep's own solves (`alpha` is then the sweep's first stalled angle, and `below` null). Null when no strip is stalled at any angle |
 
-Each point holds `alpha`, `CL` (from the decambered strips), `CL_lattice`
-(the lattice's own), `CDvis` (the strips' profile drag, from their polars at
+Each point holds `alpha`, `CL` (the airplane's from the decambered strips, on
+the file's `Sref`, T2999), `CL_lattice` (the lattice's own, `volar solve`'s `CLff`), `CDvis` (the strips' profile drag, from their polars at
 the angle each section sees, T2736), `stalled` (the strips past their polar's largest lift,
 from 1), `on_branch` (whether the state continues the one before it, or is
 the nearest solution found), `warning` (past a strip's largest lift, which of

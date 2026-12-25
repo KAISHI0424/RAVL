@@ -14,7 +14,7 @@ use volar_aero::polar::{SpanPolars, StripWeight, strip_weights};
 use volar_aero::side_flaps::SideFlap;
 use volar_aero::strip_sections::{StripSections, strip_sections};
 use volar_aero::{OperatingPoint, Prepared};
-use volar_geom::mesh::Mesh;
+use volar_geom::mesh::{Mesh, Strip};
 use volar_io::avl::AvlFile;
 
 use crate::modes_json::number;
@@ -27,11 +27,11 @@ pub struct DecamberedState {
     pub sections: Vec<Option<StripSection>>,
     /// The strips' lift and decambering.
     pub solution: Decambered,
-    /// The wing's lift coefficient from the strips' (area-weighted).
+    /// The airplane's lift coefficient from the strips' ([`airplane_lift`]).
     pub cl: f64,
     /// Every strip's profile drag coefficient ([`strip_drag`], T2997).
     pub cd: Vec<Option<f64>>,
-    /// The wing's from them ([`wing_drag`]).
+    /// The airplane's from them ([`airplane_drag`]).
     pub cdvis: f64,
     /// Past a section's CLmax: which branch the solution follows
     /// (`volar_aero::decamber::branch_warning`).
@@ -63,15 +63,33 @@ pub fn strip_drag(
     sections.iter().enumerate().map(strip).collect()
 }
 
-/// The wing's profile drag coefficient from its strips' `cd`, area-weighted
-/// over all the strips as a decambered state's lift is; a strip without a
-/// drag adds none.
+/// The strips' coefficients `c` summed over their areas `area` and referred
+/// to the file's `Sref`, a half model (`iYsym` 1) counted twice as AVL does.
+fn over_sref(
+    (file, mesh): (&AvlFile, &Mesh),
+    c: impl Iterator<Item = f64>,
+    area: impl Fn(&Strip) -> f64,
+) -> f64 {
+    let sum: f64 = c.zip(&mesh.strips).map(|(c, s)| c * area(s)).sum();
+    let image = if file.header.iysym == 1 { 2.0 } else { 1.0 };
+    image * sum / file.header.sref_used()
+}
+
+/// The airplane's lift coefficient from its strips' `cl` (T2999), each over
+/// its strip's area seen from above, on the file's `Sref`: of the lattice's
+/// own strips it is the solve's `CLff`, AVL's lift in the Trefftz plane.
 #[must_use]
-pub fn wing_drag(mesh: &Mesh, cd: &[Option<f64>]) -> f64 {
-    let area = |s: &volar_geom::mesh::Strip| s.chord * s.width;
-    let total: f64 = mesh.strips.iter().map(area).sum();
-    let sum = cd.iter().zip(&mesh.strips);
-    sum.map(|(c, s)| c.unwrap_or(0.0) * area(s)).sum::<f64>() / total
+pub fn airplane_lift(at: (&AvlFile, &Mesh), cl: &[f64]) -> f64 {
+    let above = |s: &Strip| s.chord * s.width * s.trefftz_normal_z;
+    over_sref(at, cl.iter().copied(), above)
+}
+
+/// The airplane's profile drag coefficient from its strips' `cd` on the
+/// file's `Sref`; a strip without a drag adds none.
+#[must_use]
+pub fn airplane_drag(at: (&AvlFile, &Mesh), cd: &[Option<f64>]) -> f64 {
+    let cd = cd.iter().map(|c| c.unwrap_or(0.0));
+    over_sref(at, cd, |s| s.chord * s.width)
 }
 
 /// The angles of attack (radians) on the way to `alpha`: 0, then every whole
@@ -179,10 +197,10 @@ pub fn decambered_state(
     let cd = strip_drag(&sections, &weights, &solution);
     Ok(DecamberedState {
         sections,
-        solution,
-        cdvis: wing_drag(mesh, &cd),
+        cl: airplane_lift((file, mesh), &solution.cl),
+        cdvis: airplane_drag((file, mesh), &cd),
         cd,
-        cl: last.cl.expect("a solved state has a lift"),
+        solution,
         warning: last.warning,
     })
 }
@@ -190,16 +208,15 @@ pub fn decambered_state(
 impl DecamberedState {
     /// The listing's block for the state at angle of attack `alpha`
     /// (radians): `volar_aero::decamber::stall_listing`, then a line with
-    /// the wing's lift and profile drag (T2997), referred to the area of all
-    /// the strips, not to the file's `Sref`.
+    /// the airplane's lift and profile drag from the strips (T2997).
     #[must_use]
     pub fn listing(&self, mesh: &Mesh, alpha: f64) -> String {
         let block = stall_listing(mesh, &self.sections, &self.solution, alpha);
         let (cl, cd) = (self.cl, self.cdvis);
-        format!("{block} VOLAR: CL {cl:.5}, CDvis {cd:.5} over the area of all strips\n")
+        format!("{block} VOLAR: CL {cl:.5}, CDvis {cd:.5} from the strips\n")
     }
 
-    /// The state as a case's `decambered` object (T2714): the wing's lift
+    /// The state as a case's `decambered` object (T2714): the airplane's lift
     /// `CL` and profile drag `CDvis`, the `stalled` strips (from 1), the
     /// `warning` past stall, and each strip's `cl`, `cd`, its `decambering`, and by its section polar the
     /// effective angle `alpha_eff`, the stall angle `alpha_stall` and the

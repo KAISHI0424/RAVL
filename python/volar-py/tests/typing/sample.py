@@ -138,6 +138,10 @@ def main(folder: pathlib.Path) -> None:
     print(volar.hinge_moments(folder / "bd.avl", None)[0]["Sref"])
     print(volar.loads(folder / "bd.avl", [1])[0]["q"])
     print(volar.derivatives(folder / "bd.avl", None, axes="body")[0]["listing"])
+    versions = volar.compare(volar.solve("a.avl"), volar.solve("b.avl"))
+    print(versions["totals"]["CL"]["change"], versions["surfaces"][0]["CL"]["first"], versions["only_first"])
+    for one in volar.compare("a.json", volar.solve("b.avl", None), 1, strips=True):
+        print(one["controls"][0]["name"], one["surfaces"][0]["strips"][0]["cl"]["second"], one["first"]["case"])
     table = volar.solve_table(folder / "bd.avl")
     print(float(table["CL"].max()), volar.solve_table(folder / "bd.avl", [1, 2])["case"].size)
     turned = volar.solve(folder / "plane.avl", alpha=2, mach=0.1, controls={"elevator": -1.5})

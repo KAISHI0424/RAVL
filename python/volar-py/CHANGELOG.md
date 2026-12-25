@@ -7,6 +7,8 @@ New functions:
 - `volar.solve` and `volar.solve_table`: a run case's forces, moments and
   strips, or several cases as one table. `solve(convergence=True)` compares
   them with a finer mesh.
+- `volar.compare`: two results of `volar.solve`, such as two versions of an
+  airplane's, beside each other with the change of each number.
 - `volar.derivatives`: the stability derivatives of a run case.
 - `volar.grid`: every combination of angles, rates, controls and Mach
   numbers, or the states of a table.

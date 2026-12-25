@@ -214,6 +214,57 @@ class _BodyLoading(TypedDict):
 class _BodiesKey(TypedDict, total=False):
     bodies: list[_BodyLoading]
 
+class _Pair(TypedDict):
+    first: Union[float, Literal["NaN", "Infinity", "-Infinity"], None]
+    second: Union[float, Literal["NaN", "Infinity", "-Infinity"], None]
+    change: Optional[float]
+
+class _NamedPair(_Pair):
+    name: str
+
+class _ComparedCase(TypedDict):
+    case: int
+    configuration: str
+    title: str
+
+class _StripCounts(TypedDict):
+    first: int
+    second: int
+
+class _ComparedStrip(TypedDict):
+    Yle: float
+    cl: _Pair
+    c_cl: _Pair
+    cd: _Pair
+    cm_c4: _Pair
+
+# Only with `strips=True`, and as many strips in both.
+class _ComparedStrips(TypedDict, total=False):
+    strips: list[_ComparedStrip]
+
+class _ComparedSurface(_ComparedStrips):
+    name: str
+    area: _Pair
+    CL: _Pair
+    CD: _Pair
+    CY: _Pair
+    Cl: _Pair
+    Cm: _Pair
+    Cn: _Pair
+    CL_surface: _Pair
+    strip_counts: _StripCounts
+
+class _Compared(TypedDict):
+    first: _ComparedCase
+    second: _ComparedCase
+    state: dict[str, _Pair]
+    totals: dict[str, _Pair]
+    controls: list[_NamedPair]
+    designs: list[_NamedPair]
+    surfaces: list[_ComparedSurface]
+    only_first: list[str]
+    only_second: list[str]
+
 class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _BodiesKey):
     case: int
     title: str
@@ -903,6 +954,20 @@ def solve(
     kappa: Optional[float] = None,
     convergence: bool = False,
 ) -> list[_Solved]: ...
+@overload
+def compare(first: _Solved, second: _Solved, case: Optional[int] = None, *, strips: bool = False) -> _Compared: ...
+@overload
+def compare(
+    first: Union[list[_Solved], _Path],
+    second: Union[_Solved, list[_Solved], _Path],
+    case: Optional[int] = None,
+    *,
+    strips: bool = False,
+) -> list[_Compared]: ...
+@overload
+def compare(
+    first: _Solved, second: Union[list[_Solved], _Path], case: Optional[int] = None, *, strips: bool = False
+) -> list[_Compared]: ...
 def solve_table(
     path: _Path,
     case: Union[int,

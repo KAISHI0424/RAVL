@@ -2632,6 +2632,85 @@ fn solve<'py>(
     })
 }
 
+/// One side of `compare`: a case's dict or a list of them (as `solve` gives
+/// them), or the path of a `volar solve --json` file; and whether it is one
+/// dict. `name` is the argument's, for the errors.
+fn compared_cases(
+    py: Python<'_>,
+    name: &str,
+    side: &Bound<'_, PyAny>,
+) -> PyResult<(Vec<serde_json::Value>, bool)> {
+    let one = side.is_instance_of::<PyDict>();
+    if !one && !side.is_instance_of::<pyo3::types::PyList>() {
+        let path: std::path::PathBuf = side.extract()?;
+        let name = path.display().to_string();
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| pyo3::exceptions::PyOSError::new_err(format!("can't read {name}: {e}")))?;
+        let cases = volar_cli::compare::cases_of(&name, &text).map_err(PyValueError::new_err)?;
+        return Ok((cases, false));
+    }
+    let text: String = py
+        .import("json")?
+        .getattr("dumps")?
+        .call1((side,))?
+        .extract()?;
+    let not = || PyValueError::new_err(format!("{name} is not what volar.solve gives"));
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|_| not())?;
+    let cases = match value {
+        serde_json::Value::Array(cases) => cases,
+        case => vec![case],
+    };
+    if cases.is_empty() {
+        return Err(PyValueError::new_err(format!(
+            "{name} holds no solved run case"
+        )));
+    }
+    if !volar_cli::compare::are_solved(&cases) {
+        return Err(not());
+    }
+    Ok((cases, one))
+}
+
+// T2965.
+/// The differences of two results, such as two versions of an airplane's, as
+/// `volar compare --json` gives them: each number of the first, the second's
+/// and the change from the second to the first. `first` and `second` are what
+/// `volar.solve` returns (a run case's dict, or a list of them) or the path of
+/// a `volar solve --json` file. Two dicts give one comparison, a dict, whatever
+/// their case numbers; otherwise a list holds one for each pair of cases of
+/// the same number, or of the one case each side has. `case` picks that run
+/// case of both (from 1). A comparison holds `first` and `second` (`case`,
+/// `configuration` and `title`), `state` and `totals` (dicts by name),
+/// `controls` and `designs` (lists with each `name`), `surfaces` (those of
+/// both, matched by name, with `strip_counts`), and `only_first` and
+/// `only_second`, the names of the others. Each number is a dict of `first`,
+/// `second` and `change`, None where there is none. `strips=True` adds each
+/// strip's `cl`, `c_cl`, `cd` and `cm_c4` to the surfaces with as many strips
+/// in both. Raises OSError when a file can't be read, and ValueError when a
+/// side is no such result or the two have no case in common.
+#[pyfunction]
+#[pyo3(signature = (first, second, case = None, *, strips = false))]
+fn compare<'py>(
+    py: Python<'py>,
+    first: &Bound<'py, PyAny>,
+    second: &Bound<'py, PyAny>,
+    case: Option<usize>,
+    strips: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    use volar_cli::compare::{compared, pairs};
+    let (a, one) = compared_cases(py, "first", first)?;
+    let (b, other) = compared_cases(py, "second", second)?;
+    let mut found: Vec<serde_json::Value> = pairs(&a, &b, case)
+        .map_err(PyValueError::new_err)?
+        .into_iter()
+        .map(|(i, j)| compared(&a[i], &b[j], strips))
+        .collect();
+    if one && other {
+        return json_loads(py, &found.remove(0));
+    }
+    json_loads(py, &found.into())
+}
+
 // T2599.
 /// What `volar grid` writes for run case `case` of the configuration at
 /// `path`, as columns (as `volar.sweep` gives a sweep file's): the states,
@@ -3415,6 +3494,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_function(wrap_pyfunction!(solve_table, m)?)?;
+    m.add_function(wrap_pyfunction!(compare, m)?)?;
     m.add_function(wrap_pyfunction!(grid, m)?)?;
     m.add_function(wrap_pyfunction!(hinge_moments, m)?)?;
     m.add_function(wrap_pyfunction!(shear, m)?)?;

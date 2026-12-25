@@ -20,21 +20,23 @@ const STRIP_KEYS: [&str; 4] = ["cl", "c_cl", "cd", "cm_c4"];
 pub fn cases_of(name: &str, text: &str) -> Result<Vec<Value>, String> {
     let whole: Value =
         serde_json::from_str(text).map_err(|e| format!("{name} is not a JSON file: {e}"))?;
-    let cases = match whole.get("cases") {
-        Some(Value::Array(c)) if !c.is_empty() => c.clone(),
-        Some(Value::Array(_)) => return Err(format!("{name} holds no solved run case")),
-        _ => return Err(format!("{name} is not a `volar solve --json` file")),
-    };
+    let wrong = format!("{name} is not a `volar solve --json` file");
+    match whole.get("cases") {
+        Some(Value::Array(c)) if c.is_empty() => Err(format!("{name} holds no solved run case")),
+        Some(Value::Array(c)) if are_solved(c) => Ok(c.clone()),
+        _ => Err(wrong),
+    }
+}
+
+/// Whether each of `cases` is a run case as `volar solve --json` gives it.
+pub fn are_solved(cases: &[Value]) -> bool {
     // The keys that only a solve's cases have together.
     let solved = |c: &Value| {
         c["case"].is_u64()
             && ["state", "totals"].iter().all(|k| c[*k].is_object())
             && ["controls", "surfaces"].iter().all(|k| c[*k].is_array())
     };
-    if !cases.iter().all(solved) {
-        return Err(format!("{name} is not a `volar solve --json` file"));
-    }
-    Ok(cases)
+    cases.iter().all(solved)
 }
 
 /// The cases to compare, by their places in the two files: the one case of

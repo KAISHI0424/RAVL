@@ -17,6 +17,7 @@ import os
 import pathlib
 import re
 import shlex
+import shutil
 import subprocess
 import warnings
 
@@ -1507,7 +1508,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 37  # survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 38  # compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -4678,3 +4679,73 @@ def test_ctrl_c_stops_a_sweep(tmp_path):
     finally:
         timer.cancel()
     assert time.perf_counter() - start < 5
+
+
+def two_versions(tmp_path):
+    """vanilla.avl, and v2.avl beside it with a wider wing tip."""
+    for name in ["vanilla.avl", "vanilla.run", "sd7037.dat"]:
+        shutil.copy(RUNS / name, tmp_path / name)
+    text = (tmp_path / "vanilla.avl").read_text()
+    tip = "0.2     5.0    1.0     0.6 "
+    assert text.count(tip) == 1
+    (tmp_path / "v2.avl").write_text(text.replace(tip, "0.2     5.0    1.0     0.75"))
+    shutil.copy(tmp_path / "vanilla.run", tmp_path / "v2.run")
+    return tmp_path / "v2.avl", tmp_path / "vanilla.avl"
+
+
+def test_compare_equals_the_cli(tmp_path):
+    """T2965: compare gives volar compare --json's comparisons, from the
+    results of solve, from the files, and from one of each."""
+    new, old = two_versions(tmp_path)
+    files = []
+    for avl in (new, old):
+        files.append(avl.with_suffix(".json"))
+        args = [VOLAR, "solve", str(avl), "--json", "--case", "all", "-q", "--output", str(files[-1])]
+        subprocess.run(args, check=True)
+    cases = json.loads(files[0].read_text())["cases"]
+    assert len(cases) > 1
+    results = [volar.solve(avl, None) for avl in (new, old)]
+    for strips in (False, True):
+        args = [VOLAR, "compare", str(files[0]), str(files[1]), "--json"] + ["--strips"] * strips
+        want = json.loads(subprocess.run(args, check=True, capture_output=True, text=True).stdout)["cases"]
+        assert len(want) == len(cases)
+        for first in (files[0], str(files[0]), results[0]):
+            for second in (files[1], results[1]):
+                assert volar.compare(first, second, strips=strips) == want
+        for k, one in enumerate(want):
+            assert volar.compare(files[0], results[1], k + 1, strips=strips) == [one]
+            assert volar.compare(results[0][k], results[1][k], strips=strips) == one
+    pair = volar.compare(results[0][0], results[1][0])["totals"]["CDind"]
+    first, second = (r[0]["totals"]["CDind"] for r in results)
+    assert pair == {"first": first, "second": second, "change": first - second}
+    assert first != second
+    # Two dicts are compared whatever their cases; a dict and a list by number.
+    mixed = volar.compare(results[0][0], results[1][1])
+    assert (mixed["first"]["case"], mixed["second"]["case"]) == (1, 2)
+    assert volar.compare(results[0][1], results[1]) == volar.compare(files[0], files[1], 2)
+
+
+def test_compare_errors(tmp_path):
+    """T2965: what can't be compared raises, with the reason."""
+    new, old = two_versions(tmp_path)
+    a, b = volar.solve(new, None), volar.solve(old, None)
+    for case, side in [(99, "first"), (0, "first")]:
+        with pytest.raises(ValueError, match=f"^the {side} file has no run case {case}$"):
+            volar.compare(a, b, case)
+    with pytest.raises(ValueError, match="^the second file has no run case 2$"):
+        volar.compare(a, b[:1], 2)
+    with pytest.raises(ValueError, match="^the two files have no run case of the same number$"):
+        volar.compare(a[:2], b[2:4])
+    with pytest.raises(ValueError, match="^second holds no solved run case$"):
+        volar.compare(a, [])
+    for wrong in ({}, {"case": 1}, [1], volar.modes(RUNS / "bd.avl")):
+        with pytest.raises(ValueError, match="^first is not what volar.solve gives$"):
+            volar.compare(wrong, b)
+    missing, other = tmp_path / "missing.json", tmp_path / "other.json"
+    with pytest.raises(OSError, match="can't read .*missing.json: "):
+        volar.compare(missing, b)
+    other.write_text("[]")
+    with pytest.raises(ValueError, match="other.json is not a `volar solve --json` file$"):
+        volar.compare(b, other)
+    with pytest.raises(TypeError):
+        volar.compare(1, b)

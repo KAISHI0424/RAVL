@@ -1595,7 +1595,8 @@ fn critical_mach_gives_each_strip_its_critical_mach_number() {
         assert!(c["surfaces"][0]["strips"][0].get("mcr").is_none());
     }
     // The fixture: the case's Mach number and lists, and per strip what the
-    // panel's critical columns read.
+    // panel's critical columns read (not `sweep`, which they don't: its last
+    // bit is glibc's own on each processor).
     let c = &got["cases"][0];
     let surfaces: Vec<Value> = c["surfaces"]
         .as_array()
@@ -1606,7 +1607,7 @@ fn critical_mach_gives_each_strip_its_critical_mach_number() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|t| json!({"number": t["number"], "cl": t["cl"], "t_c": t["t_c"], "sweep": t["sweep"], "mcr": t["mcr"]}))
+                .map(|t| json!({"number": t["number"], "cl": t["cl"], "t_c": t["t_c"], "mcr": t["mcr"]}))
                 .collect();
             json!({"name": f["name"], "strips": strips})
         })

@@ -1315,6 +1315,33 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
+        if r.method == sweep::FIRST_METHOD {
+            let text = |key: &str| r.params.get(key).and_then(|v| v.as_str());
+            let (Ok(p), Some(column), Some(value)) = (
+                serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                    r.params.get("textDocument").cloned().unwrap_or_default(),
+                ),
+                text("column"),
+                text("value"),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/sweepFirst parameters".to_string(),
+                );
+            };
+            let asked = (column, value, text("per"));
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    Response::new_ok(
+                        r.id,
+                        sweep::sweep_first(cli.as_deref(), doc.text(), &path, asked),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
         if r.method == sweep::SUMMARY_METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
                 r.params.get("textDocument").cloned().unwrap_or_default(),

@@ -1148,3 +1148,54 @@ export function summaryCsv(reply) {
   const waiting = typeof reply.error === "string" && reply.error.endsWith(" is not written yet: run the sweep");
   return waiting ? null : reply.csv;
 }
+
+/**
+ * T2702: what "Reaches" asks: the outputs of the summary, the parameters
+ * one of which "for each" may name (none for a sweep of one), and the
+ * second parameter as the first choice, since `volar sweep --between` needs
+ * one that varies alone.
+ */
+export function reachChoices(reply, answer) {
+  const columns = (reply?.summary?.columns ?? []).map((c) => c.name);
+  const paths = (answer?.sweep?.parameters ?? []).map((p) => p.path);
+  return { columns, per: paths.length > 1 ? paths : [], chosen: paths.length > 1 ? paths[1] : "" };
+}
+
+/** A number as the sweep editor's sentences write it: six digits at most. */
+function shortNumber(v) {
+  return String(Number(v.toPrecision(6)));
+}
+
+/**
+ * T2702: a `volar/sweepFirst` answer as lines `{text, row}`: where the
+ * output meets the value on the line between two rows of the CSV, with the
+ * row found (from 1) to open, or null for a line without one. What never
+ * reaches the value, and what the program refuses, is in its own words.
+ */
+export function reachLines(reply) {
+  if (reply === null || reply === undefined) {
+    return [{ text: "No answer from the language server.", row: null }];
+  }
+  if (reply.first === null || reply.first === undefined) {
+    return [{ text: String(reply.error), row: null }];
+  }
+  const { column, value, per, rows, unreached } = reply.first;
+  const at = (v) => (per === null ? "" : `at ${per} = ${v}, `);
+  return [
+    ...rows.map((r) => {
+      const b = r.between;
+      const where = b.before === null ? `in row ${r.row}` : `between rows ${b.before} and ${r.row}`;
+      const place = b.at === null ? "" : `at ${b.parameter} = ${shortNumber(b.at)}, `;
+      return { text: `${at(r.parameters[per])}${column} reaches ${value} ${place}${where}`, row: r.row };
+    }),
+    ...unreached.map((u) => {
+      const range =
+        u.least === null
+          ? "no solved row has a value"
+          : u.least === u.greatest
+            ? `it stays ${u.least}`
+            : `it goes from ${u.least} to ${u.greatest}`;
+      return { text: `${at(u.at)}${column} never reaches ${value} (${range})`, row: null };
+    }),
+  ];
+}

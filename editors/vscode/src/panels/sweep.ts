@@ -66,6 +66,7 @@ export type SweepReport =
       readonly beyond: number;
       readonly farRight: readonly [number, number];
     }
+  | { readonly type: "reached"; readonly uri: string; readonly lines: readonly string[] }
   | {
       readonly type: "results-shown";
       readonly uri: string;
@@ -291,6 +292,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         } else if (m.type === "summary") {
           // T1771: the summary of the CSV the sweep wrote.
           await sendSummary();
+        } else if (m.type === "first") {
+          // T2702: where an output of that CSV reaches a value.
+          const { column, value, per } = m;
+          const reply = await this.ask(document, "volar/sweepFirst", { column, value, per });
+          void panel.webview.postMessage({ type: "first", reply });
+        } else if (m.type === "reached") {
+          this.reports.fire({ type: "reached", uri, lines: (m.lines as unknown[]).map(String) });
         } else if (m.type === "rerun-failed") {
           // T1788: complete the CSV in place, or a new sweep file (T1786).
           const pick = await vscode.window.showQuickPick(RERUN_CHOICES, { title: "Rerun failed points" });
@@ -479,6 +487,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     return true;
   }
 
+  /** T2702: fill in and press "Find" under the summary of `document`'s sweep editor (for the tests). */
+  findReach(document: vscode.TextDocument, column: string, value: string, per?: string): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "ask-first", column, value, per });
+  }
+
   /**
    * T2928: press "Preview points" in the open sweep editor of `document`
    * (false when none is open).
@@ -605,10 +618,16 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   }
 
   /** T1771: the `volar/sweepSummary` answer for `document` (null on failure). */
-  async sweepSummary(document: vscode.TextDocument): Promise<unknown> {
+  sweepSummary(document: vscode.TextDocument): Promise<unknown> {
+    return this.ask(document, "volar/sweepSummary");
+  }
+
+  /** The server's answer to `method` for `document`, with `more` asked (null on failure). */
+  private async ask(document: vscode.TextDocument, method: string, more: object = {}): Promise<unknown> {
     try {
-      return await this.client.sendRequest<unknown>("volar/sweepSummary", {
+      return await this.client.sendRequest<unknown>(method, {
         textDocument: { uri: document.uri.toString() },
+        ...more,
       });
     } catch {
       return null;
@@ -751,6 +770,9 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
 ${NOTE_STYLE}
   .plot circle { cursor: pointer; }
 ${LINE_COLOURS.map((c, k) => `  .plot .line-${k} path { stroke: ${c}; } .plot .line-${k} circle { fill: ${c}; } .plot-legend .line-${k}::before { color: ${c}; }`).join("\n")}
+  .reaches { margin-top: 8px; }
+  .reach-value { width: 8em; }
+  .reached p { margin: 4px 0; white-space: pre-line; }
   .plot-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 0; padding: 0; }
   .plot-legend li::before { content: "●"; margin-right: 4px; }
   .plot-note { color: var(--vscode-descriptionForeground); }

@@ -412,6 +412,28 @@ suite("sweep editor", () => {
       summary.join("\n"),
     );
 
+    // T2702: where CL reaches the middle of its first two rows, for each Mach number, from the CSV itself.
+    const reached = async (value: string, per?: string) => {
+      const found = next(editor.onDidReport, (r) => r.type === "reached" && r.uri === uri, 30_000, "where CL reaches");
+      editor.findReach(doc, "CL", value, per);
+      const r = await found;
+      assert.ok(r.type === "reached");
+      return r.lines;
+    };
+    const cl = (k: number) => Number(lines[k][head.indexOf("CL")]);
+    const middle = (cl(0) + cl(2)) / 2;
+    const answers = await reached(String(middle), "Mach");
+    assert.deepStrictEqual([lines[0][1], lines[1][1], lines[2][0]], ["0", "0.3", "2"]);
+    assert.strictEqual(answers[0], `at Mach = 0, CL reaches ${middle} at alpha = 1, between rows 1 and 3`);
+    assert.match(
+      answers[1],
+      new RegExp(`^at Mach = 0\\.3, CL reaches ${middle} at alpha = 0\\.\\d+, between rows 2 and 4$`),
+    );
+    assert.strictEqual(answers.length, 2);
+    // Without "for each" both parameters vary: the program's refusal.
+    const [refused] = await reached(String(middle), "");
+    assert.ok(refused.endsWith("needs one varying parameter (--per takes one)"), refused);
+
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {
       const changed = next(editor.onDidReport, (r) => r.type === "notes" && r.uri === uri, 30_000, what);

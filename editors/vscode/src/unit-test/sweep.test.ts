@@ -87,6 +87,8 @@ interface FormModule {
   LEVEL_CHOICES: string[];
   summaryState(a: unknown): { disabled: boolean; title: string };
   summaryCsv(r: unknown): string | null;
+  reachChoices(r: unknown, a: unknown): { columns: string[]; per: string[]; chosen: string };
+  reachLines(r: unknown): { text: string; row: number | null }[];
   captionLinks(r: unknown): { before: string; rows: number[]; after: string } | null;
 }
 
@@ -2236,4 +2238,57 @@ test("T2611: a path whose surface name holds a space stays one name", async () =
   assert.deepStrictEqual(f.changeOf(withModel, "output.columns", "CL CD,Cmm  Cm"), {
     change: { op: "set", table: "output", key: "columns", value: ["CL", "CD", "Cmm", "Cm"] },
   });
+});
+
+test("T2702: where an output reaches a value, in sentences", async () => {
+  const f = await form();
+  const columns = [{ name: "CL" }, { name: "CD" }];
+  const two = { sweep: { parameters: [{ path: "alpha" }, { path: "Mach" }] } };
+  assert.deepStrictEqual(f.reachChoices({ summary: { columns } }, two), {
+    columns: ["CL", "CD"],
+    per: ["alpha", "Mach"],
+    chosen: "Mach",
+  });
+  const one = { sweep: { parameters: [{ path: "alpha" }] } };
+  assert.deepStrictEqual(f.reachChoices({ summary: { columns } }, one), { columns: ["CL", "CD"], per: [], chosen: "" });
+  assert.deepStrictEqual(f.reachChoices(null, null), { columns: [], per: [], chosen: "" });
+
+  const row = (n: number, at: number | null, before: number | null, Mach = 0) => ({
+    row: n,
+    parameters: { alpha: 1, Mach },
+    outputs: {},
+    between: { parameter: "alpha", at, before },
+  });
+  const first = (more: object) => ({
+    csv: "/w/out.csv",
+    first: { column: "CL", value: 0.1, per: null, rows: [], unreached: [], ...more },
+    error: null,
+  });
+  // Between two rows, in a row itself, and between rows without a finite value.
+  assert.deepStrictEqual(f.reachLines(first({ rows: [row(3, 2.170212345678, 2)] })), [
+    { text: "CL reaches 0.1 at alpha = 2.17021, between rows 2 and 3", row: 3 },
+  ]);
+  assert.deepStrictEqual(f.reachLines(first({ rows: [row(1, 0, null)] })), [
+    { text: "CL reaches 0.1 at alpha = 0, in row 1", row: 1 },
+  ]);
+  assert.deepStrictEqual(f.reachLines(first({ rows: [row(4, null, 1)] })), [
+    { text: "CL reaches 0.1 between rows 1 and 4", row: 4 },
+  ]);
+  // For each Mach number: the ones that never get there in the program's words.
+  const unreached = [
+    { at: 0.5, least: -0.25, greatest: 0.05 },
+    { at: 0.6, least: 0.3, greatest: 0.3 },
+    { at: 0.7, least: null, greatest: null },
+  ];
+  assert.deepStrictEqual(f.reachLines(first({ per: "Mach", rows: [row(3, 2.5, 2, 0.3)], unreached })), [
+    { text: "at Mach = 0.3, CL reaches 0.1 at alpha = 2.5, between rows 2 and 3", row: 3 },
+    { text: "at Mach = 0.5, CL never reaches 0.1 (it goes from -0.25 to 0.05)", row: null },
+    { text: "at Mach = 0.6, CL never reaches 0.1 (it stays 0.3)", row: null },
+    { text: "at Mach = 0.7, CL never reaches 0.1 (no solved row has a value)", row: null },
+  ]);
+  const refused = "volar sweep: out.csv: `CL` never reaches 9 (it goes from 0 to 1)";
+  assert.deepStrictEqual(f.reachLines({ csv: "/w/out.csv", first: null, error: refused }), [
+    { text: refused, row: null },
+  ]);
+  assert.deepStrictEqual(f.reachLines(null), [{ text: "No answer from the language server.", row: null }]);
 });

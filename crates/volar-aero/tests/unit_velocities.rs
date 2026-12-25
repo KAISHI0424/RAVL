@@ -7,7 +7,9 @@
 //!   the unit velocities exactly;
 //! - at a state with every control and design variable deflected, the
 //!   per-unit, per-control, per-design and total horseshoe velocities equal
-//!   the sums of the unit velocities to 1e-13 of the compared array's peak.
+//!   the sums of the unit velocities to 1e-13 of the compared array's peak;
+//! - (T3039) every unit velocity is its row's sum in vortex order, bit for
+//!   bit, though several are summed side by side.
 
 use volar_aero::{
     Flow, PointVelocities, UNITS, UnitVelocities, all_unit_solutions, core_size, gamsum,
@@ -115,6 +117,23 @@ fn unit_velocities_sum_to_velsums_horseshoe_velocities() {
             flow.wrot.y,
             flow.wrot.z,
         ];
+
+        // T3039: row by row, one vector at a time (two units of each set).
+        let plain = |w: &[Vec3], g: &[f64]| -> Vec<Vec3> {
+            let rows = w.chunks(n.max(1));
+            rows.map(|r| r.iter().zip(g).fold(Vec3::ZERO, |s, (a, g)| s + *a * *g))
+                .collect()
+        };
+        let sets = std::iter::once((&sol.g0, &uv.unit))
+            .chain(sol.gd.iter().zip(&uv.control))
+            .chain(sol.gg.iter().zip(&uv.design));
+        for (k, (g, v)) in sets.enumerate() {
+            for u in [k % UNITS, (k + 3) % UNITS] {
+                let want = (plain(&vm.at_control, &g[u]), plain(&vm.at_bound, &g[u]));
+                assert_eq!(v[u].control, want.0, "{case}: set {k}, unit {u}");
+                assert_eq!(v[u].bound, want.1, "{case}: set {k}, unit {u}");
+            }
+        }
 
         // Zero deflection: the per-unit velocities are the unit velocities.
         let zc = vec![0.0; m.n_controls];

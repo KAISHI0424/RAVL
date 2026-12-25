@@ -87,15 +87,27 @@ pub fn full_assemblies() -> usize {
 }
 
 fn assemble(mesh: &Mesh, beta: f64, planes: &ImagePlanes, core: &CoreSize, par: bool) -> Aic {
-    FULL_ASSEMBLIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let hs = horseshoes(mesh);
     let cps = control_points(mesh);
-    let n = hs.len();
     let wc = if par {
         vvor_par(beta, planes, core, &hs, &cps, false)
     } else {
         vvor(beta, planes, core, &hs, &cps, false)
     };
+    normalwash_aic_from(mesh, &wc)
+}
+
+/// [`normalwash_aic`] from `wc`, the velocities at the control points that
+/// [`crate::velsum::velocity_matrices`] holds (`WC_GAM`): AVL computes them
+/// twice, for the AIC matrix and for the forces, with the same arguments
+/// (T3039).
+///
+/// # Panics
+/// When `wc` is not `mesh`'s size.
+pub(crate) fn normalwash_aic_from(mesh: &Mesh, wc: &[volar_geom::Vec3]) -> Aic {
+    FULL_ASSEMBLIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let n = mesh.vortices.len();
+    assert_eq!(wc.len(), n * n, "normalwash_aic_from: matrix size");
     // AICN(I,J) = WC_GAM(1,I,J)*ENC(1,I) + WC_GAM(2,I,J)*ENC(2,I)
     //           + WC_GAM(3,I,J)*ENC(3,I), added left to right.
     let mut matrix = Vec::with_capacity(n * n);
@@ -107,23 +119,33 @@ fn assemble(mesh: &Mesh, beta: f64, planes: &ImagePlanes, core: &CoreSize, par: 
                 .map(|w| w.x * e.x + w.y * e.y + w.z * e.z),
         );
     }
-    let mut lvnc = vec![true; n];
+    let mut aic = Aic {
+        n,
+        matrix,
+        lvnc: vec![true; n],
+    };
+    zero_sum_rows(&mut aic, mesh);
+    aic
+}
+
+/// The `sum(Gamma) = 0` rows of the surfaces that shed no wake.
+fn zero_sum_rows(aic: &mut Aic, mesh: &Mesh) {
+    let n = aic.n;
     for s in mesh.surfaces.iter().filter(|s| !s.sheds_wake) {
         for st in &mesh.strips[s.first_strip..s.first_strip + s.n_span] {
             let first = st.first_vortex;
             let te = first + st.n_vortices - 1;
-            let row = &mut matrix[te * n..(te + 1) * n];
+            let row = &mut aic.matrix[te * n..(te + 1) * n];
             row.fill(0.0);
             row[first..=te].fill(1.0);
-            lvnc[te] = false;
+            aic.lvnc[te] = false;
         }
     }
-    Aic { n, matrix, lvnc }
 }
 
 /// The vortices whose AIC rows and columns differ between `old` and `new`
-/// (T1604, plan B8a): those whose bound leg, strip chord, component,
-/// control point or normal differs (bitwise). `None` when the two
+/// (T1604, plan B8a): those whose bound leg or its midpoint, strip chord,
+/// component, control point or normal differs (bitwise). `None` when the two
 /// meshes do not have the same vortices, strips and surfaces in the same
 /// places (another count, another strip or surface layout, another wake
 /// flag), so only a full [`normalwash_aic`] fits.
@@ -143,23 +165,40 @@ pub fn changed_vortices(old: &Mesh, new: &Mesh) -> Option<Vec<usize>> {
     if !same_layout {
         return None;
     }
-    let bits = |v: volar_geom::Vec3| [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()];
     Some(
         old.vortices
             .iter()
             .zip(&new.vortices)
             .enumerate()
             .filter(|(_, (a, b))| {
-                bits(a.left) != bits(b.left)
-                    || bits(a.right) != bits(b.right)
-                    || bits(a.control_point) != bits(b.control_point)
-                    || bits(a.normal_control) != bits(b.normal_control)
-                    || a.strip_chord.to_bits() != b.strip_chord.to_bits()
-                    || a.component != b.component
+                displaced(a, b) || bits(a.normal_control) != bits(b.normal_control)
             })
             .map(|(k, _)| k)
             .collect(),
     )
+}
+
+/// Those of `changed` (from [`changed_vortices`]) whose induced velocities
+/// differ: more than their normal changed (T3039). A twist turns only the
+/// normals.
+pub(crate) fn displaced_vortices(old: &Mesh, new: &Mesh, changed: &[usize]) -> Vec<usize> {
+    let moved = |k: &usize| displaced(&old.vortices[*k], &new.vortices[*k]);
+    changed.iter().copied().filter(moved).collect()
+}
+
+/// Whether the bound leg or its midpoint, control point, strip chord or component of a
+/// vortex differs (bitwise).
+fn displaced(a: &volar_geom::mesh::VortexElement, b: &volar_geom::mesh::VortexElement) -> bool {
+    bits(a.left) != bits(b.left)
+        || bits(a.right) != bits(b.right)
+        || bits(a.center) != bits(b.center)
+        || bits(a.control_point) != bits(b.control_point)
+        || a.strip_chord.to_bits() != b.strip_chord.to_bits()
+        || a.component != b.component
+}
+
+fn bits(v: volar_geom::Vec3) -> [u64; 3] {
+    [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()]
 }
 
 /// `aic`, the AIC matrix of another mesh with the layout of `mesh`,
@@ -205,14 +244,41 @@ pub fn update_aic(
             }
         }
     }
-    for s in mesh.surfaces.iter().filter(|s| !s.sheds_wake) {
-        for st in &mesh.strips[s.first_strip..s.first_strip + s.n_span] {
-            let first = st.first_vortex;
-            let te = first + st.n_vortices - 1;
-            let row = &mut aic.matrix[te * n..(te + 1) * n];
-            row.fill(0.0);
-            row[first..=te].fill(1.0);
-            aic.lvnc[te] = false;
+    zero_sum_rows(aic, mesh);
+}
+
+/// [`update_aic`] from `wc`, the velocities at the control points already
+/// brought up to `mesh` ([`crate::velsum::update_velocity_matrices`]).
+pub(crate) fn update_aic_from(
+    aic: &mut Aic,
+    mesh: &Mesh,
+    wc: &[volar_geom::Vec3],
+    changed: &[usize],
+) {
+    let n = aic.n;
+    assert_eq!(n, mesh.vortices.len(), "update_aic_from: matrix size");
+    assert_eq!(wc.len(), n * n, "update_aic_from: velocities' size");
+    if changed.is_empty() {
+        return;
+    }
+    let mut whole = vec![false; n];
+    for &i in changed {
+        whole[i] = true;
+    }
+    for (i, v) in mesh.vortices.iter().enumerate() {
+        let e = v.normal_control;
+        let at = i * n..(i + 1) * n;
+        let (row, wc) = (&mut aic.matrix[at.clone()], &wc[at]);
+        let dot = |w: &volar_geom::Vec3| w.x * e.x + w.y * e.y + w.z * e.z;
+        if whole[i] {
+            for (slot, w) in row.iter_mut().zip(wc) {
+                *slot = dot(w);
+            }
+        } else {
+            for &j in changed {
+                row[j] = dot(&wc[j]);
+            }
         }
     }
+    zero_sum_rows(aic, mesh);
 }

@@ -300,9 +300,50 @@ pub fn all_unit_solutions_from_lu(
     xyzref: [f64; 3],
     bodies: Option<&[Vec3]>,
 ) -> Result<UnitSolutions, LuError> {
-    let mut s = all_unit_solutions_with(mesh, aic, xyzref, bodies, |b| solve_refined(lu, aic, b))?;
+    use rayon::prelude::*;
+    // `solve_refined` of every right-hand side, the residuals together.
+    let solve = |b: &Vec<f64>| lu.solve(b);
+    let rhs = all_rhs(mesh, aic, xyzref, bodies);
+    let mut x: Vec<Vec<f64>> = rhs.par_iter().map(solve).collect::<Result<_, _>>()?;
+    let r = residuals(aic, &rhs, &x);
+    let dx: Vec<Vec<f64>> = r.par_iter().map(solve).collect::<Result<_, _>>()?;
+    for (x, d) in x.iter_mut().flatten().zip(dx.iter().flatten()) {
+        *x += d;
+    }
+    let mut s = split_solutions(mesh, x);
     s.warning = lu.warning();
     Ok(s)
+}
+
+/// `rhs[k] - A x[k]` for every `k`, `A` the matrix of `aic`: each number
+/// bit for bit the one [`solve_refined`] computes, its terms added in the
+/// same order, for [`LANES`] right-hand sides at a time (T3039: one alone
+/// waits for every addition to end before the next begins).
+fn residuals(aic: &Aic, rhs: &[Vec<f64>], x: &[Vec<f64>]) -> Vec<Vec<f64>> {
+    use crate::velsum::{LANES, lanes};
+    use rayon::prelude::*;
+    let n = aic.n;
+    let solved: Vec<Vec<Vec<f64>>> = rhs
+        .par_chunks(LANES)
+        .zip(x.par_chunks(LANES))
+        .map(|(rhs, x)| {
+            let lanes = lanes(&x.iter().map(|x| &x[..]).collect::<Vec<_>>(), n);
+            let mut out: Vec<Vec<f64>> = rhs.iter().map(|_| Vec::with_capacity(n)).collect();
+            for i in 0..n {
+                let mut ax = [0.0; LANES];
+                for (a, g) in aic.row(i).iter().zip(&lanes) {
+                    for k in 0..LANES {
+                        ax[k] += a * g[k];
+                    }
+                }
+                for ((out, b), ax) in out.iter_mut().zip(rhs).zip(ax) {
+                    out.push(b[i] - ax);
+                }
+            }
+            out
+        })
+        .collect();
+    solved.into_iter().flatten().collect()
 }
 
 /// [`all_unit_solutions`] solved through a [`crate::linsolve::BorderedSolve`]
@@ -320,28 +361,12 @@ pub fn all_unit_solutions_bordered(
     xyzref: [f64; 3],
     bodies: Option<&[Vec3]>,
 ) -> Result<UnitSolutions, LuError> {
-    use rayon::prelude::*;
     let rhs = all_rhs(mesh, aic, xyzref, bodies);
     // All right-hand sides in one blocked solve, then one step of
     // iterative refinement against `aic`, also blocked.
     let mut x = rhs.clone();
     solver.solve_many_in_place(&mut x)?;
-    let mut r: Vec<Vec<f64>> = rhs
-        .par_iter()
-        .zip(&x)
-        .map(|(b, x)| {
-            (0..aic.n)
-                .map(|i| {
-                    let ax = aic
-                        .row(i)
-                        .iter()
-                        .zip(x.iter())
-                        .fold(0.0, |s, (a, g)| s + a * g);
-                    b[i] - ax
-                })
-                .collect()
-        })
-        .collect();
+    let mut r = residuals(aic, &rhs, &x);
     solver.solve_many_in_place(&mut r)?;
     for (x, d) in x.iter_mut().zip(&r) {
         for (g, d) in x.iter_mut().zip(d) {
@@ -381,23 +406,6 @@ fn split_solutions(mesh: &Mesh, solved: Vec<Vec<f64>>) -> UnitSolutions {
         gg,
         warning: None,
     }
-}
-
-/// Every unit, control and design right-hand side of `mesh` solved with
-/// `solve`, in parallel (`warning` left `None`).
-fn all_unit_solutions_with(
-    mesh: &Mesh,
-    aic: &Aic,
-    xyzref: [f64; 3],
-    bodies: Option<&[Vec3]>,
-    solve: impl Fn(&[f64]) -> Result<Vec<f64>, LuError> + Sync,
-) -> Result<UnitSolutions, LuError> {
-    use rayon::prelude::*;
-    let solved: Vec<Vec<f64>> = all_rhs(mesh, aic, xyzref, bodies)
-        .par_iter()
-        .map(|b| solve(b))
-        .collect::<Result<_, _>>()?;
-    Ok(split_solutions(mesh, solved))
 }
 
 /// Solve each right-hand side with `lu`, then one step of iterative

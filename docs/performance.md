@@ -61,6 +61,19 @@ What the table shows:
   of 51 ms (`aic_update_vs_full` in the budget). `Prepared::with_moved`
   builds the moved mesh's setup that way; the LU factorization and unit
   solutions are still built in full there (see `with_moved_fast` below).
+  When no vortex moves at all (a hinge line, a section's lift slope), it
+  shares the first setup's matrices and factors (T3039): 0.03 s on b737
+  instead of 0.21 s (`hinge_setup_vs_fresh` in the budget).
+- **Setups and shape sensitivities** (T3039, 2026-12-25, bit for bit the
+  numbers before): AVL's `SETUP` computes the velocities at the control
+  points twice, for the AIC matrix and for the forces; VOLAR takes the
+  matrix from the forces' ones, which saves a quarter of a setup. The unit
+  solutions' residuals and their velocities (`unit_velocities`) are summed
+  for eight right-hand sides side by side, each in AVL's order: b737's take
+  0.03 s instead of 0.12 s. `volar sweep --sensitivities` starts each edited
+  model from the unedited one's setup. Every dimension of the shape, 4 cores:
+  vanilla 4.5 s before and 2.3 s after, bd 10.1 and 5.8, supra 51 and 25;
+  two of b737's 4.0 and 2.4.
 - **Bordered LU** (T1607): `BorderedLu` factors the AIC's fixed block
   once; after a move it solves through the Schur complement of the
   moved vortices (`m` fixed-block solves and an `m` x `m` factorization

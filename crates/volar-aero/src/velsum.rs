@@ -151,6 +151,55 @@ fn sum_row(row: &[Vec3], g: &[f64]) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
+/// Right-hand sides (or circulations) summed side by side: their additions
+/// don't wait for each other, and the matrix is read once for all.
+pub(crate) const LANES: usize = 8;
+
+/// `cols`, [`LANES`] vectors of length `n` at most, as one array per entry
+/// (the unused lanes zero).
+pub(crate) fn lanes(cols: &[&[f64]], n: usize) -> Vec<[f64; LANES]> {
+    let mut out = vec![[0.0; LANES]; n];
+    for (k, col) in cols.iter().enumerate() {
+        assert_eq!(col.len(), n, "one circulation per vortex");
+        for (l, v) in out.iter_mut().zip(*col) {
+            l[k] = *v;
+        }
+    }
+    out
+}
+
+/// [`sum_rows`] of each of `gs`, bit for bit (T3039).
+fn sum_rows_many(w: &[Vec3], n: usize, gs: &[&[f64]]) -> Vec<Vec<Vec3>> {
+    let blocks: Vec<_> = gs.chunks(LANES).map(|b| lanes(b, n)).collect();
+    if n == 0 {
+        return vec![Vec::new(); gs.len()];
+    }
+    // Per field point, one velocity per vector.
+    let rows: Vec<Vec<Vec3>> = w
+        .par_chunks(n)
+        .map(|row| {
+            let sums = blocks.iter().flat_map(|g| sum_row_lanes(row, g));
+            sums.take(gs.len()).collect()
+        })
+        .collect();
+    (0..gs.len())
+        .map(|k| rows.iter().map(|r| r[k]).collect())
+        .collect()
+}
+
+/// [`sum_row`] of every lane of `g`.
+fn sum_row_lanes(row: &[Vec3], g: &[[f64; LANES]]) -> [Vec3; LANES] {
+    let (mut x, mut y, mut z) = ([0.0; LANES], [0.0; LANES], [0.0; LANES]);
+    for (a, c) in row.iter().zip(g) {
+        for k in 0..LANES {
+            x[k] += a.x * c[k];
+            y[k] += a.y * c[k];
+            z[k] += a.z * c[k];
+        }
+    }
+    std::array::from_fn(|k| Vec3::new(x[k], y[k], z[k]))
+}
+
 /// `WCSRD_U(K,I,1)*VINF(1) + ... + WCSRD_U(K,I,6)*WROT(3)`, left to right.
 pub(crate) fn at_state(units: &[Vec3], flow: &Flow) -> Vec3 {
     let w = [
@@ -326,17 +375,19 @@ pub struct UnitVelocities {
 /// If the matrices and the solutions disagree on the vortex count.
 #[must_use]
 pub fn unit_velocities(m: &VelocityMatrices, sol: &UnitSolutions) -> UnitVelocities {
-    let n = m.n;
-    let hv = |g: &[f64]| PointVelocities {
-        control: sum_rows(&m.at_control, n, g),
-        bound: sum_rows(&m.at_bound, n, g),
+    let all = std::iter::once(&sol.g0).chain(&sol.gd).chain(&sol.gg);
+    let gs: Vec<&[f64]> = all.flatten().map(|g| &g[..]).collect();
+    let mut at = sum_rows_many(&m.at_control, m.n, &gs)
+        .into_iter()
+        .zip(sum_rows_many(&m.at_bound, m.n, &gs))
+        .map(|(control, bound)| PointVelocities { control, bound });
+    let mut per_unit = || -> [PointVelocities; UNITS] {
+        std::array::from_fn(|_| at.next().expect("one per unit solution"))
     };
-    let per_unit =
-        |g: &[Vec<f64>; UNITS]| -> [PointVelocities; UNITS] { std::array::from_fn(|u| hv(&g[u])) };
     UnitVelocities {
-        unit: per_unit(&sol.g0),
-        control: sol.gd.iter().map(per_unit).collect(),
-        design: sol.gg.iter().map(per_unit).collect(),
+        unit: per_unit(),
+        control: sol.gd.iter().map(|_| per_unit()).collect(),
+        design: sol.gg.iter().map(|_| per_unit()).collect(),
     }
 }
 

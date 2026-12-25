@@ -136,6 +136,53 @@ suite("sweep quick fixes", () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
+  // T3014: vanilla's tail lies inside the cores of the wing's wake: the hint
+  // on its name offers the CORE line, and goes once it is there.
+  test("vanilla.avl: the hint on H-stab offers a CORE line", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { client } = await ext.activate();
+    assert.ok(client, "volar-lsp was not started (build it with cargo build -p volar-lsp)");
+    const runs = path.resolve(__dirname, "..", "..", "..", "..", "reference", "avl-3.52", "runs");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-fix-core-"));
+    fs.copyFileSync(path.join(runs, "sd7037.dat"), path.join(dir, "sd7037.dat"));
+    const text = fs.readFileSync(path.join(runs, "vanilla.avl"), "utf8").replace(/\r\n/g, "\n");
+    const uri = vscode.Uri.file(path.join(dir, "vanilla.avl"));
+    fs.writeFileSync(uri.fsPath, text);
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const row = text.split("\n").findIndex((l) => l.trim() === "H-stab");
+    const hints = () => vscode.languages.getDiagnostics(uri).filter((d) => d.message.startsWith("the wake of "));
+    const until = async (what: string, ok: () => boolean) => {
+      const end = Date.now() + 20000;
+      while (!ok()) {
+        assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    };
+    await until("the hint", () => hints().length === 1);
+    const [hint] = hints();
+    assert.deepStrictEqual(
+      [hint?.range.start.line, hint?.severity],
+      [row, vscode.DiagnosticSeverity.Hint],
+    );
+    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      "vscode.executeCodeActionProvider",
+      uri,
+      new vscode.Range(row, 0, row, 0),
+      vscode.CodeActionKind.QuickFix.value,
+    );
+    const fix = actions.find((a) => a.title === "Add `CORE` 0 0.22 1");
+    assert.ok(fix?.edit, actions.map((a) => a.title).join("; "));
+    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    const now = doc.getText().replace(/\r\n/g, "\n");
+    assert.strictEqual(now.replace("CORE\n0 0.22 1\nSURFACE", "SURFACE"), text);
+    assert.notStrictEqual(now, text);
+    await until("no hint", () => hints().length === 0);
+    await vscode.window.showTextDocument(doc);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
   // T2577: NACA 23012, which AVL misreads (T2572), becomes an AFILE of the
   // real section, written beside the model; the warnings go away.
   test("NACA 23012 becomes the real section's file", async () => {

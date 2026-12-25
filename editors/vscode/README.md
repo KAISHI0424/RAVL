@@ -45,6 +45,10 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   another, gets a hint (three dots, not a warning) on its first `COMPONENT`
   number: the rate terms find no wake lag in it, with the `--lag-pairs` to
   add.
+- A tail so close to the wing's wake that it lies inside the wake's vortex
+  cores gets a hint on its name, since the downwash there depends on the
+  mesh. The quick fix (`Ctrl+.`) adds the `CORE` line the hint names, or
+  changes the one the file has; finer strips on the wing are the other way.
 
 **Mass files:**
 

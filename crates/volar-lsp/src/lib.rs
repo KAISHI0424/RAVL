@@ -18,6 +18,7 @@ const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; der
 
 pub mod airfoil;
 pub mod completion;
+pub mod cores;
 pub mod diagnostics;
 pub mod document;
 pub mod geometry;
@@ -600,6 +601,14 @@ impl Server {
                                 doc.text(),
                                 uri,
                                 dir,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
+                            // T3014: the CORE line that a wake's note names.
+                            .chain(cores::core_fix(
+                                doc.text(),
+                                uri,
+                                &path,
                                 (p.range.start.line, p.range.end.line),
                                 &published,
                             ))

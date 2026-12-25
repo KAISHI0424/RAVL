@@ -102,6 +102,29 @@ fn lag_hint(path: &Path, text: &str, f: &volar_io::avl::AvlFile, latin1: bool) -
     Some((row as u32, start as u32, DiagnosticSeverity::HINT, note))
 }
 
+/// T3014: `volar check`'s notes on wakes whose vortex cores reach a surface,
+/// as hints on the line after its `SURFACE` that is not a comment.
+fn wake_hints(path: &Path, text: &str, f: &volar_io::avl::AvlFile, latin1: bool) -> Vec<Key> {
+    let dir = path.parent().unwrap();
+    let Ok(mesh) = volar_geom::mesh::Mesh::from_avl(f, dir, latin1) else {
+        return Vec::new();
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let cores = mesh.wake_cores(f.header.core_used());
+    let hint = |c: &volar_geom::wake_cores::WakeCore| {
+        let comment = |l: &str| l.trim().is_empty() || l.starts_with(['#', '!']);
+        let row = (0..lines.len())
+            .filter(|&k| lines[k].trim().to_uppercase().starts_with("SURF"))
+            .filter_map(|k| (k + 1..lines.len()).find(|&i| !comment(lines[i])))
+            .find(|&i| lines[i].trim() == c.downstream)
+            .unwrap_or_else(|| panic!("{}", path.display()));
+        let start = lines[row].len() - lines[row].trim_start().len();
+        let note = c.to_string();
+        (row as u32, start as u32, DiagnosticSeverity::HINT, note)
+    };
+    cores.iter().map(hint).collect()
+}
+
 fn expected(path: &Path) -> Vec<Key> {
     let bytes = std::fs::read(path).unwrap();
     let text = volar_io::text::decode(&bytes).text.into_owned();
@@ -125,6 +148,12 @@ fn expected(path: &Path) -> Vec<Key> {
                 )
             })
             .chain(lag_hint(
+                path,
+                &text,
+                &f,
+                volar_io::text::decode(&bytes).latin1,
+            ))
+            .chain(wake_hints(
                 path,
                 &text,
                 &f,
@@ -199,7 +228,7 @@ fn surfaces_of_one_component_get_a_hint() {
             .count(),
         0
     );
-    // The fin's own number.
+    // The fin's own number. (plane has T3014's hint, on its tail's name.)
     let fin = text.find("\nFin").unwrap();
     let own = text[..fin].to_string() + &text[fin..].replacen("COMPONENT\n1", "COMPONENT\n2", 1);
     assert_ne!(own, text);
@@ -216,8 +245,9 @@ fn surfaces_of_one_component_get_a_hint() {
     ] {
         let d = volar_lsp::diagnostics::avl_diagnostics(&t, Some(&p));
         assert!(
-            d.iter()
-                .all(|d| d.severity != Some(DiagnosticSeverity::HINT)),
+            !d.iter().any(|d| d.message.contains("share COMPONENT")
+                || (d.severity == Some(DiagnosticSeverity::HINT)
+                    && !d.message.starts_with("the wake of "))),
             "{}: {d:?}",
             p.display()
         );

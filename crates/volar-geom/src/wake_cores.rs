@@ -49,14 +49,41 @@ impl std::fmt::Display for WakeCore {
             let up = &self.upstream;
             write!(f, "strips of {up} no wider than {} or ", floor(w))?;
         }
-        let c = self.clear;
-        let (chord, width) = (floor(c.chord_factor), floor(c.width_factor));
-        write!(
-            f,
-            "`CORE` {chord} {width} {} keep them apart",
-            c.source_factor
-        )
+        write!(f, "`CORE` {} keep them apart", core_numbers(self.advised()))
     }
+}
+
+impl WakeCore {
+    /// [`WakeCore::clear`] as the note names it: its chord and width factors
+    /// cut down to two digits.
+    #[must_use]
+    pub fn advised(&self) -> VortexCore {
+        VortexCore {
+            chord_factor: floor(self.clear.chord_factor),
+            width_factor: floor(self.clear.width_factor),
+            ..self.clear
+        }
+    }
+}
+
+/// The numbers of a `CORE` line.
+#[must_use]
+pub fn core_numbers(c: VortexCore) -> String {
+    format!("{} {} {}", c.chord_factor, c.width_factor, c.source_factor)
+}
+
+/// The factors that end the notes of all of `cores`: the least of each one's
+/// [`WakeCore::advised`]. `None` when there are no notes.
+#[must_use]
+pub fn advised_core(cores: &[WakeCore]) -> Option<VortexCore> {
+    cores
+        .iter()
+        .map(WakeCore::advised)
+        .reduce(|a, b| VortexCore {
+            chord_factor: a.chord_factor.min(b.chord_factor),
+            width_factor: a.width_factor.min(b.width_factor),
+            ..a
+        })
 }
 
 /// `x` to `n` significant digits, without trailing zeros.
@@ -122,10 +149,11 @@ impl Mesh {
                 if up.component == down.component {
                     continue;
                 }
-                // An image is named as its surface, `NAME (YDUP)`.
-                let pair = [&up.name, &down.name].map(|n| {
-                    let n = n.trim_end_matches(' ');
-                    n.strip_suffix(" (YDUP)").unwrap_or(n).to_string()
+                // An image is named as its surface, which comes right before
+                // it (AVL cuts the image's own `NAME (YDUP)` to 40 bytes).
+                let pair = [u, d].map(|s| {
+                    let own = s - usize::from(self.surfaces[s].reflected && s > 0);
+                    self.surfaces[own].name.trim_end_matches(' ').to_string()
                 });
                 for k in self.surface_strips(d) {
                     let along = |s: &Strip| {

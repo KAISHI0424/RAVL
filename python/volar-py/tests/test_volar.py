@@ -2229,7 +2229,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     # The sweeps' rows and the sensitivities' path.
     assert sweeps == ["sweep", "sweep_csv", "rerun_failed"] and sens == ["sensitivities"]
     text = volar.sweep_csv("s.toml")
-    (tmp_path / "s.csv").write_text(text)
+    (tmp_path / "s.csv").write_bytes(text.encode())  # not CR LF on Windows: the answer keeps the file's
     assert volar.rerun_failed("s.toml", "s.csv") == text
     columns = volar.sweep("s.toml")
     assert all(math.isnan(x) for x in columns["CL"]) and len(columns["CL"]) == 2

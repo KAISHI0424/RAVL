@@ -119,14 +119,14 @@ pub fn stability_roll(
     alpha: f64,
     reference: [f64; 3],
 ) -> f64 {
-    let (sa, ca) = alpha.sin_cos();
+    let wind = volar_aero::vinfab(alpha, 0.0).v;
     let moment: f64 = cl
         .iter()
         .zip(&mesh.strips)
         .map(|(c, s)| {
             let x = s.le.x + 0.25 * s.chord - reference[0];
             let (y, z) = (s.le.y - reference[1], s.le.z - reference[2]);
-            let up = z * ca - x * sa;
+            let up = z * wind.x - x * wind.z;
             c * s.chord * s.width * (y * s.trefftz_normal_z - up * s.trefftz_normal_y)
         })
         .sum();
@@ -153,13 +153,13 @@ pub fn roll_derivatives(
     };
     // AVL's x axis points aft, so a positive roll turns the other way.
     let per_rate = -2.0 / file.header.bref_used();
-    let (sa, ca) = point.alpha.sin_cos();
+    let wind = volar_aero::vinfab(point.alpha, 0.0).v;
     let (x, z) = (
         along(StateVariable::RotationX)?,
         along(StateVariable::RotationZ)?,
     );
     Some(RollDerivatives {
-        clp: per_rate * (ca * x + sa * z),
+        clp: per_rate * (wind.x * x + wind.z * z),
         controls: controls
             .iter()
             .map(|&k| along(StateVariable::Control(k)))

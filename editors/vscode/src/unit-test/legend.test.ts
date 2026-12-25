@@ -119,7 +119,7 @@ test("the notes under the legend", async () => {
   );
   assert.strictEqual(size(svg), 292);
   // T2962: ends too long for one line take two, and the notes move down.
-  const texts = (min: number, max: number, notes: string[]) => {
+  const texts = (min: number, max: number, notes: string[]): [number, [number, string][]] => {
     const s = l.legendSvg({ title: "Change: strip cl", min, max, notes });
     const all = [...s.matchAll(/<text x="4" y="(\d+)" fill="currentColor">([^<]*)<\/text>/g)];
     return [size(s), all.map((m) => [Number(m[1]), m[2]])];

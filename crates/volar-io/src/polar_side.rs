@@ -496,7 +496,6 @@ impl<'a> SideReader<'a> {
                 first: self.section_lines[s][k],
             });
         }
-        self.section_lines[s][k] = line;
         let files: Vec<PathBuf> = csv
             .split(';')
             .map(str::trim)
@@ -534,6 +533,8 @@ impl<'a> SideReader<'a> {
                 self.tables.len() - 1
             }
         };
+        // T3069: only a line that is read claims its section.
+        self.section_lines[s][k] = line;
         Ok(SideLine::Section {
             surface: s,
             section: k,
@@ -561,7 +562,6 @@ impl<'a> SideReader<'a> {
         if self.flap_lines[control] != 0 {
             return Err(refuse(FlapLineProblem::Repeated(self.flap_lines[control])));
         }
-        self.flap_lines[control] = line;
         let (mut deflections, mut polars) = (Vec::new(), Vec::new());
         for entry in entries.split(';') {
             let (degrees, polar) = entry.split_once('=').ok_or_else(syntax)?;
@@ -589,6 +589,7 @@ impl<'a> SideReader<'a> {
         }
         FlapTableProblem::check(&deflections, &polars)
             .map_err(|p| refuse(FlapLineProblem::Table(p)))?;
+        self.flap_lines[control] = line;
         Ok(SideLine::Flap {
             control,
             deflections,
@@ -598,8 +599,9 @@ impl<'a> SideReader<'a> {
 }
 
 /// Every line of the side file `text` for the model `file` that is refused,
-/// in the file's order; none when [`SideReader`] reads them all. A line that
-/// names the section or the control of a refused one is refused as well.
+/// in the file's order; none when [`SideReader`] reads them all. A refused
+/// line does not claim its section or control, so a good one after it is read
+/// (T3069).
 #[must_use]
 pub fn refused_lines(
     text: &str,

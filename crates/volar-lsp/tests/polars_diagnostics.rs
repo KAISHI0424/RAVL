@@ -82,7 +82,7 @@ fn every_refused_line_has_the_programs_words() {
         "flap elevator",
         "flap elevatr, 0 = a.csv",
         "flap elevator, ten = a.csv",
-        "flap rudder, 10 = a.csv; 0 = a.csv",
+        "flap elevator, 10 = a.csv; 0 = a.csv",
     ];
     let mut want = Vec::new();
     for (k, line) in refused.iter().enumerate() {

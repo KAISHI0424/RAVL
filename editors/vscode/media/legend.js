@@ -100,7 +100,12 @@ const LEAST_BAR = 40;
  */
 export function legendSvg({ title, min, max, map = "rainbow", height: tallest = 200, notes = [], room = Infinity }) {
   const top = 24;
-  const under = (count) => 22 + (count === 0 ? 0 : 4 + 14 * count);
+  const scale = Math.max(Math.abs(min), Math.abs(max));
+  // T2962: the ends on a line each when they don't fit on one.
+  const both = `min ${endLabel(min, scale)}  max ${endLabel(max, scale)}`;
+  const ends = both.length <= NOTE_WIDTH ? [both] : both.split("  ");
+  const low = 14 * (ends.length - 1);
+  const under = (count) => 22 + low + (count === 0 ? 0 : 4 + 14 * count);
   // T2837: under the numbers, the run the colours are from.
   const lines = notes.flatMap((n) => wrapped(n, NOTE_WIDTH, 3));
   while (lines.length > 0 && room - top - under(lines.length) < LEAST_BAR) {
@@ -125,10 +130,9 @@ export function legendSvg({ title, min, max, map = "rainbow", height: tallest = 
       `<line x1="${bar.x + bar.w}" x2="${bar.x + bar.w + 4}" y1="${y(k.value)}" y2="${y(k.value)}" stroke="currentColor"/>` +
       `<text x="${tx}" y="${y(k.value)}" dominant-baseline="middle" fill="currentColor">${k.label}</text>`,
   );
-  const scale = Math.max(Math.abs(min), Math.abs(max));
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const noteLines = lines.map(
-    (s, i) => `<text x="${bar.x}" y="${top + height + 34 + 14 * i}" fill="currentColor">${esc(s)}</text>`,
+    (s, i) => `<text x="${bar.x}" y="${top + height + low + 34 + 14 * i}" fill="currentColor">${esc(s)}</text>`,
   );
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" class="volar-legend" width="150" height="${top + height + under(lines.length)}" font-size="11">` +
@@ -138,7 +142,9 @@ export function legendSvg({ title, min, max, map = "rainbow", height: tallest = 
       ? `<rect x="${bar.x}" y="${top}" width="${bar.w}" height="${height}" fill="none" stroke="currentColor" stroke-opacity="0.5"/>`
       : "") +
     tickMarks.join("") +
-    `<text x="${bar.x}" y="${top + height + 16}" fill="currentColor">min ${esc(endLabel(min, scale))}  max ${esc(endLabel(max, scale))}</text>` +
+    ends
+      .map((s, i) => `<text x="${bar.x}" y="${top + height + 16 + 14 * i}" fill="currentColor">${esc(s)}</text>`)
+      .join("") +
     noteLines.join("") +
     `</svg>`
   );

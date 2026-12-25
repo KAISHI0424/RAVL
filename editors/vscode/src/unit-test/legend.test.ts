@@ -118,6 +118,34 @@ test("the notes under the legend", async () => {
     ],
   );
   assert.strictEqual(size(svg), 292);
+  // T2962: ends too long for one line take two, and the notes move down.
+  const texts = (min: number, max: number, notes: string[]) => {
+    const s = l.legendSvg({ title: "Change: strip cl", min, max, notes });
+    const all = [...s.matchAll(/<text x="4" y="(\d+)" fill="currentColor">([^<]*)<\/text>/g)];
+    return [size(s), all.map((m) => [Number(m[1]), m[2]])];
+  };
+  const [low, high] = ["min -0.0001791", "max 0.0001791"];
+  assert.deepStrictEqual(texts(-0.0001791, 0.0001791, ["Run case 2: a"]), [
+    278,
+    [
+      [240, low],
+      [254, high],
+      [272, "Run case 2: a"],
+    ],
+  ]);
+  assert.deepStrictEqual(texts(-0.0001791, 0.0001791, [])[0], 260);
+  // 24 characters still share a line, 25 don't.
+  assert.deepStrictEqual(texts(-0.0918, 11.323, [])[1], [[240, "min -0.0918  max 11.32"]]);
+  assert.deepStrictEqual(texts(-0.09181, 11.323, [])[1], [[240, "min -0.09181  max 11.32"]]);
+  assert.deepStrictEqual(texts(-0.09181, -0.012, [])[1], [[240, "min -0.09181  max -0.012"]]);
+  assert.strictEqual(texts(-0.09181, -0.0123, [])[1].length, 2);
+  // In a low panel nothing is lower than the drawing, whatever room it has.
+  for (let room = 60; room <= 300; room++) {
+    const s = l.legendSvg({ title: "Strip cl", min: -0.0001791, max: 0.0001791, notes: ["Run case 2: a", "b"], room });
+    const ys = [...s.matchAll(/<text x="4" y="([\d.]+)"/g)].map((m) => Number(m[1]));
+    assert.ok(size(s) <= room && Math.max(...ys) + 3 <= size(s), String(room));
+    assert.ok(s.includes(low) && s.includes(high), String(room));
+  }
 });
 
 // T2865: a low panel's legend: shorter, then with fewer notes, then without its bar.

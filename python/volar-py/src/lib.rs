@@ -2487,6 +2487,38 @@ fn sweep_first<'py>(
         .call1((json.to_string(),))
 }
 
+/// Writes the columns that `volar.sweep` or `volar.grid` returned, as their
+/// dict or a pandas DataFrame of it, into a CSV file at `path`: the text
+/// `volar sweep` and `volar grid` write, every digit kept, so that
+/// `volar sweep --summary`, `volar.sweep_best` and a spreadsheet read it. A
+/// file there already is kept (FileExistsError) unless `force=True`. Raises
+/// OSError when the file can't be written and ValueError when `columns` is no
+/// sweep's table.
+#[pyfunction]
+#[pyo3(signature = (columns, path, *, force = false))]
+fn write_csv(columns: &Bound<'_, PyAny>, path: std::path::PathBuf, force: bool) -> PyResult<()> {
+    use pyo3::exceptions::{PyFileExistsError, PyOSError};
+    let text = columns_text(columns)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true);
+    if force {
+        options.create(true).truncate(true);
+    } else {
+        options.create_new(true);
+    }
+    options
+        .open(&path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
+        .map_err(|e| {
+            let name = path.display();
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                PyFileExistsError::new_err(format!("{name} exists; give force=True to replace it"))
+            } else {
+                PyOSError::new_err(format!("can't write {name}: {e}"))
+            }
+        })
+}
+
 /// Where a sweep's table comes from: its CSV's path, or the columns that
 /// `volar.sweep` and `volar.grid` return, as their dict or a pandas
 /// DataFrame of it.
@@ -2541,12 +2573,19 @@ fn columns_text(columns: &Bound<'_, PyAny>) -> PyResult<String> {
     let table = volar_aero::sweep::read_sweep_file_csv(&format!("{head},error\n"))
         .map_err(|e| refuse(e.message))?;
     let inputs = table.parameters.len();
+    // `volar grid` writes a whole number as 2.0 but for its count, `volar
+    // sweep` as 2.
+    let grid = head.starts_with("alpha,beta,wx,wy,wz,");
+    let cell = |k: usize, x: f64| match grid && names[k] != volar_aero::sweep::PAST_MCR {
+        true => format!("{x:?}"),
+        false => x.to_string(),
+    };
     let mut text = format!("{head},error\n");
     for (row, error) in errors.iter().enumerate() {
         for (k, column) in values.iter().enumerate() {
             // A failed row's outputs are empty in the CSV, NaN in the dict.
             if error.is_none() || k < inputs {
-                text += &column[row].to_string();
+                text += &cell(k, column[row]);
             }
             text.push(',');
         }
@@ -4178,6 +4217,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_best, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_first, m)?)?;
+    m.add_function(wrap_pyfunction!(write_csv, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;
     m.add_class::<Model>()?;

@@ -126,7 +126,10 @@ gives the row with the least CD for each CL, as `volar sweep --summary CSV
 `volar.grid` returned, in place of the path), `volar.sweep_first("out.csv", "past_mcr", 0)` the first
 row where an output reaches a value, as `--first past_mcr=0` does (with
 `between=True` also the parameter's value on the straight line from
-the row before, as `--between`), and
+the row before, as `--between`),
+`volar.write_csv(columns, "out.csv")` writes those columns (or a DataFrame of
+them) as the CSV the programs write, keeping a file that is there unless
+`force=True`, and
 `volar.sweep(path, summary=True)` returns the
 pair `(columns, summary)`. `volar.sweep_csv(path, points=[[...], ...])`
 runs only the given points, and `volar.rerun_failed(path, csv)`

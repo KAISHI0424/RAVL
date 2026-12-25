@@ -1654,7 +1654,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 42  # Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 43  # write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2161,7 +2161,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
     others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
     assert others - {n for row in rows for n in row} == {
-        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_summary", "sweep_best", "sweep_first", "failed_parameters",
+        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "failed_parameters",
     }
 
 
@@ -3272,6 +3272,43 @@ def test_a_grids_columns_equal_its_csv(tmp_path):
     odd = {"p": [1.0, 2.0, 3.0], "CL": [math.inf, math.nan, -0.0], "error": [None, None, "a, b\nc"]}
     s = volar.sweep_summary(odd)
     assert (s["solved"], s["failed_rows"]) == (2, [3]) and s == volar.sweep_summary(text="p,CL,error\n1,inf,\n2,NaN,\n3,,a, b c\n")
+
+
+def test_write_csv_is_the_programs_file(tmp_path):
+    """T3017: `volar.write_csv` on what `volar.grid` and `volar.sweep` return,
+    or a DataFrame of it, is the CSV the program writes, byte for byte, with
+    failed states, infinite and empty cells; a file there is kept."""
+    pd = pytest.importorskip("pandas")
+    vary = {"alpha": [0.0, 2.0, 4.0], "mach": [0.0, 0.75, 1.5]}
+    grid = volar.grid(RUNS / "b737.avl", vary, derivatives=True, critical_mach=True)
+    args = ["--vary=alpha=0:4:3", "--vary=mach=0:1.5:3", "--derivatives", "--critical-mach"]
+    want = subprocess.run([VOLAR, "grid", str(RUNS / "b737.avl"), "-q", *args], capture_output=True).stdout
+    assert sum(e is not None for e in grid["error"]) == 3 and want.count(b"\n") == 10
+    swept = volar.sweep(sweep_folder(tmp_path))
+    sweep_text = volar.sweep_csv(sweep_folder(tmp_path / "again")).encode()
+    out = tmp_path / "out.csv"
+    for table, text in [(grid, want), (pd.DataFrame(grid), want), (swept, sweep_text)]:
+        assert volar.write_csv(table, out, force=True) is None
+        assert out.read_bytes() == text
+    # The program reads it back.
+    assert cli_best(out, "--best=CL")["rows"] == volar.sweep_best(swept, "CL")["rows"]
+    # A file there is kept, whatever it holds.
+    out.write_text("mine")
+    with pytest.raises(FileExistsError) as e:
+        volar.write_csv(grid, out)
+    assert str(e.value) == f"{out} exists; give force=True to replace it" and out.read_text() == "mine"
+    fresh = tmp_path / "fresh.csv"
+    volar.write_csv(grid, fresh)
+    assert fresh.read_bytes() == want
+    # A table that is refused leaves the file as it was, or no file.
+    for path in [out, tmp_path / "none.csv"]:
+        with pytest.raises(ValueError, match="^the column `CL` has 1 rows and `p` has 2$"):
+            volar.write_csv({"p": [1.0, 2.0], "CL": [0.1]}, path, force=True)
+    assert out.read_text() == "mine" and not (tmp_path / "none.csv").exists()
+    with pytest.raises(TypeError, match="the columns of a sweep"):
+        volar.write_csv("out.csv", out, force=True)
+    with pytest.raises(OSError, match="^can't write "):
+        volar.write_csv(grid, tmp_path / "nowhere" / "x.csv")
 
 
 def test_refused_columns(tmp_path):

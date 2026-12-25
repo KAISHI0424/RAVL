@@ -154,7 +154,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       sweepEditor,
       vscode.window.registerCustomEditorProvider(SWEEP_EDITOR_VIEW_TYPE, sweepEditor),
     );
-    tree = new ModelTreeProvider(client);
+    tree = new ModelTreeProvider(client, () => settings().stlFlatThickness);
     const view = vscode.window.createTreeView("volar.model", { treeDataProvider: tree, showCollapseAll: true });
     tree.view = view;
     const t = tree;
@@ -166,6 +166,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       tree,
       view,
       vscode.window.onDidChangeActiveTextEditor(() => t.schedule()),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration("volar.stlFlatThickness")) {
+          t.rebuild();
+        }
+      }),
       // A saved .run file changes the run cases.
       vscode.workspace.onDidSaveTextDocument((d) => {
         if (d.languageId === LANGUAGE_IDS.run) {
@@ -216,7 +221,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       // T1653: a re-run of a case compared with another runs that one too.
       rp.onDidNeedComparison((c) =>
         // T1675: trimmed to the shown run's targets.
-        rp.compareWhen(c.case, r.answer(vscode.Uri.parse(c.uri), c.case, compareOptions(rp.last ?? {}))),
+        rp.compareWhen(
+          c.case,
+          r.answer(vscode.Uri.parse(c.file ?? c.uri), c.case, compareOptions(rp.last ?? {}), undefined, c.file && c.uri),
+          // T2901: and of another file, when it was compared with one.
+          c.file,
+        ),
       ),
       vscode.commands.registerCommand(SHOW_RESULTS_COMMAND, (title: string) => rp.reveal(title)),
       // T1626: a strip node also scrolls the results panel to its row.
@@ -587,7 +597,13 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
     } catch {
       // The .avl file is not open in the server: its own files still count.
     }
-    if (affects(doc.uri.fsPath, vscode.Uri.parse(last.uri).fsPath, links, process.platform === "win32")) {
+    // T2901: and those of the file it is compared with.
+    const other = panel.comparingFile;
+    const windows = process.platform === "win32";
+    if (
+      affects(doc.uri.fsPath, vscode.Uri.parse(last.uri).fsPath, links, windows) ||
+      (other !== undefined && affects(doc.uri.fsPath, vscode.Uri.parse(other).fsPath, [], windows))
+    ) {
       rerun.trigger();
     }
   });

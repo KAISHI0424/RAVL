@@ -224,12 +224,12 @@ fn bad_designs_get_exact_messages() {
         (
             vec!["solve", "supra.avl", "--design", "twst=1"],
             "volar solve: --design twst=1: supra.avl has no design variable named \"twst\" \
-             (its design variables: twist)\n",
+             (its design variables: twist); did you mean `twist`?\n",
         ),
         (
             vec!["derivs", "testdes.avl", "--design", "des1=1"],
             "volar derivs: --design des1=1: testdes.avl has no design variable named \"des1\" \
-             (its design variables: Des1, Des2, Des3, Des4, Des5)\n",
+             (its design variables: Des1, Des2, Des3, Des4, Des5); did you mean `Des1`?\n",
         ),
         (
             vec!["hinge", "vanilla.avl", "--design", "twist=1"],

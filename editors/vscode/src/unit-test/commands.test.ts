@@ -215,6 +215,32 @@ test("terminal command lines and messages, exact", () => {
   assert.strictEqual(stlDone("C:\\My Planes\\bd.stl", 0, false), "VOLAR: wrote bd.stl.");
   // T2574: a file that was there before.
   assert.strictEqual(stlDone("/r/bd.stl", 0, true), "VOLAR: replaced bd.stl.");
+  // T2970: what the server says about the mesh.
+  const flat = (name: string) => ({ kind: "surface", name, reason: "section at line 72: section has no thickness" });
+  const done = (facts: unknown) => stlDone("/r/bd.stl", 0, false, facts).replace("VOLAR: wrote bd.stl.", "");
+  assert.strictEqual(done({ skipped: [], overlaps: [] }), "");
+  assert.strictEqual(done(null), "", "no volar program");
+  assert.strictEqual(
+    done({ skipped: [flat("Fin")], overlaps: [["STAB", "FIN"]] }),
+    " Left out, with no thickness: Fin (see the setting volar.stlFlatThickness). Solids that overlap: STAB with FIN.",
+  );
+  // T2982: the thinnest wing section; a model of bodies only has none.
+  const thin = (thickness: number) => done({ thinnest: { name: "Outer_Wing", section: 5, thickness } });
+  assert.strictEqual(thin(0.1505), " Thinnest wing section: 0.15 in the model's units (Outer_Wing, section 5).");
+  assert.strictEqual(thin(1234), " Thinnest wing section: 1230 in the model's units (Outer_Wing, section 5).");
+  assert.strictEqual(thin(0), " Thinnest wing section: 0 in the model's units (Outer_Wing, section 5).");
+  assert.strictEqual(done({ skipped: [], overlaps: [], thinnest: null }), "");
+  const pod = { kind: "body", name: "Pod", reason: "a radius of 0" };
+  assert.strictEqual(
+    done({ skipped: [..."abcdef"].map(flat).concat([pod]), overlaps: [..."abcde"].map((c) => [c, "Fin"]) }),
+    " Left out, with no thickness: a, b, c, d and 2 more (see the setting volar.stlFlatThickness)." +
+      " Left out: Pod (a radius of 0)." +
+      " Solids that overlap: a with Fin, b with Fin, c with Fin and 2 more.",
+  );
+  assert.strictEqual(
+    stlDone("/r/bd.stl", 1, true, { skipped: [flat("Fin")] }),
+    "VOLAR: Export STL failed (exit code 1); its terminal says why.",
+  );
   assert.strictEqual(stlDone("/r/bd.stl", 1, true), "VOLAR: Export STL failed (exit code 1); its terminal says why.");
   assert.strictEqual(
     stlDone("/r/bd.stl", 127, false),

@@ -3,7 +3,7 @@
 // them, and its stability and control derivatives as the ST listing does.
 // Free of the vscode module so unit tests can load it.
 
-import { runDescription, type RunAnswer, type RunOptions } from "../commands/report";
+import { runDescription, USUAL_FACTOR, type RunAnswer, type RunOptions } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { avlNumber } from "../numbers";
 import { caseName, titleApart } from "../tree/nodes";
@@ -44,6 +44,11 @@ export interface Table {
   readonly diffs?: readonly (readonly string[])[];
   /** T1632: the panel shows the table folded until it is opened (each surface's strips). */
   readonly folded?: boolean;
+  /**
+   * T2958: the rows are a surface's strips. AVL numbers strips through the
+   * whole airplane, so two runs' are compared by their place on the surface.
+   */
+  readonly strips?: true;
   /** T1640: each row has a button that animates its mode in the 3D view (the modes table). */
   readonly animated?: true;
   /** T1637: per row, the title of the table its first cell opens (the Strips and modes tables). */
@@ -56,6 +61,12 @@ export interface Table {
   readonly points?: readonly (readonly (readonly [number, number])[] | null)[];
   /** T2906: per row, the points of the same row of the run compared with, or null for none. */
   readonly was?: Table["points"];
+  /**
+   * T2974: the rows (by their index in `rows`) that differ from the run
+   * compared with beyond what `diffs` holds: it has no such row, or a cell
+   * that is a number in one run only or other text; only when there are any.
+   */
+  readonly unlike?: readonly number[];
   /** T2671: per row, what its chart's line is when it isn't a strip's Delta Cp against x/c. */
   readonly charts?: readonly ChartLine[];
   /** T1726: a click on a column heading sorts the rows by that column's numbers (the All cases table). */
@@ -83,13 +94,21 @@ export interface Table {
   readonly footer?: readonly string[];
   /**
    * T2739: per cell of the footer, the rows its lowest and highest number
-   * stand in (by their index in `rows`), which a click on the cell marks,
-   * and the text a hover on it shows; null where the cell names no spread.
+   * stand in (by their index in `rows`), which a click on the cell marks
+   * (T2745: ▼ at the lowest numbers, ▲ at the highest), and the text a
+   * hover on it shows; null where the cell names no spread.
    */
-  readonly footerRows?: readonly ({ readonly rows: readonly number[]; readonly note: string } | null)[];
+  readonly footerRows?: readonly RangeCases[];
   /** T1904: lines the panel shows under the table (the modes table's missing names; T1910: the short period's pair level). */
   readonly caption?: string;
 }
+
+/** T2739: the rows of a range's lowest and highest number, and the text naming their cases; null for no spread. */
+export type RangeCases = {
+  readonly low: readonly number[];
+  readonly high: readonly number[];
+  readonly note: string;
+} | null;
 
 /** What the panel shows for one answer. */
 export interface Results {
@@ -102,10 +121,14 @@ export interface Results {
   readonly stale: boolean;
   /** T1642: the differences are from this other run case of the file (not the previous run). */
   readonly comparedWith?: number;
+  /** T2901: that case's file, by its name, when it isn't the shown run's; T2961: "b.avl with a.run" flies a.avl's case. */
+  readonly comparedFile?: string;
   /** T1675: that case was trimmed to the shown run's targets ("trimmed to CL 0.5"). */
   readonly comparedAs?: string;
   /** T2893: that a comparison is still being solved, or why there is none ({@link comparingLine}, {@link notComparedLine}). */
   readonly comparing?: string;
+  /** T2952: the technology factor of the strip tables' critical Mach numbers, when they have them. */
+  readonly technologyFactor?: number;
   /** T1621: the tables carry differences from the previous run. */
   readonly compared?: boolean;
   /** T1636: the differences are from a pinned baseline run. */
@@ -281,6 +304,17 @@ function criticalStrips(c: Json): { past: ReadonlySet<unknown>; near: ReadonlySe
   return typeof mach === "number" && mach > 0 && Array.isArray(past) && Array.isArray(near)
     ? { past: new Set(past), near: new Set(near) }
     : null;
+}
+
+/**
+ * T2944: the caption of a table with critical Mach numbers, when a run's
+ * technology factor (`kappa`s, one per run) isn't the usual 0.87.
+ */
+function factorCaption(kappas: readonly unknown[]): { caption?: string } {
+  const all = [...new Set(kappas.filter((k): k is number => typeof k === "number"))].sort((a, b) => a - b);
+  return all.every((k) => k === USUAL_FACTOR)
+    ? {}
+    : { caption: `Critical Mach numbers for technology factor ${all.join(" and ")} (volar.technologyFactor)` };
 }
 
 /** T1632: the title of the table with a row per surface, above the folded strip tables. */
@@ -631,9 +665,13 @@ export const ALL_CASES_TABLE = "All cases";
 /** T1732: the quantity columns by default (the `volar.allCasesColumns` setting). */
 const ALL_CASES_QUANTITIES = ["alpha", "CL", "CD", "Cm", "e"];
 
+/** T2943: the count of a case's strips past their critical Mach number, in the All cases table. */
+const PAST_MCR = "past Mcr";
+
 /**
  * T1732: quantity `name` of a run: from its flight state, its totals, or
- * its derivatives (Xnp: the neutral point; spiral).
+ * its derivatives (Xnp: the neutral point; spiral); T2943: or from its
+ * strips (none at Mach 0).
  */
 function quantityOf(c: Json, d: Json, name: string): unknown {
   const state = obj(c.state);
@@ -643,6 +681,9 @@ function quantityOf(c: Json, d: Json, name: string): unknown {
   }
   if (name in totals) {
     return totals[name];
+  }
+  if (name === PAST_MCR) {
+    return criticalStrips(c)?.past.size;
   }
   return name === "Xnp" ? d.neutral_point : name === "spiral" ? d.spiral : undefined;
 }
@@ -671,7 +712,7 @@ export function rangeText(values: readonly unknown[], text: (v: number) => strin
 export function rangeCases(
   solved: readonly { readonly n: number; readonly row: number; readonly value: unknown }[],
   text: (v: number) => string,
-): { rows: number[]; note: string } | null {
+): RangeCases {
   const seen = solved.flatMap(({ n, row, value }) =>
     typeof value === "number" && Number.isFinite(value) ? [{ n, row, value, shown: Number(text(value)) }] : [],
   );
@@ -687,7 +728,11 @@ export function rangeCases(
     const n = of.map((s) => String(s.n));
     return n.length === 1 ? `case ${n[0]}` : `cases ${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
   };
-  return { rows: [...lows, ...highs].map((s) => s.row), note: `low: ${cases(lows)}, high: ${cases(highs)}` };
+  return {
+    low: lows.map((s) => s.row),
+    high: highs.map((s) => s.row),
+    note: `low: ${cases(lows)}, high: ${cases(highs)}`,
+  };
 }
 
 /**
@@ -709,7 +754,11 @@ export function allCasesTables(
   note = "",
   apart: ReadonlyMap<number, string> = new Map(),
 ): Results {
-  const num = (v: unknown) => (v === undefined || v === null ? "" : formatNumber(v, 5, format));
+  // Counts have no decimals.
+  const texts = quantities.map(
+    (q) => (v: unknown) =>
+      v === undefined || v === null ? "" : q === PAST_MCR ? avlNumber(v, 0) : formatNumber(v, 5, format),
+  );
   const blank = quantities.map(() => "");
   let config = "";
   // T1797: a failed case's whole error, shown on hover over its row.
@@ -732,18 +781,18 @@ export function allCasesTables(
     const title = typeof c.title === "string" ? c.title.trim() : "";
     const values = quantities.map((q) => quantityOf(c, d, q));
     solved.push({ n, row, values });
-    return [String(n), titleApart(title, apart.get(n) ?? ""), ...values.map(num)];
+    return [String(n), titleApart(title, apart.get(n) ?? ""), ...values.map((v, j) => texts[j](v))];
   });
   const ranges = quantities.map((_, j) =>
     rangeText(
       solved.map((s) => s.values[j]),
-      num,
+      texts[j],
     ),
   );
   const cases = quantities.map((_, j) =>
     rangeCases(
       solved.map(({ n, row, values }) => ({ n, row, value: values[j] })),
-      num,
+      texts[j],
     ),
   );
   // T1730: the cases still to run, while Run All Cases runs.
@@ -767,6 +816,14 @@ export function allCasesTables(
         ...(ranges.some((t) => t !== "") ? { footer: ["range", "", ...ranges] } : {}),
         ...(cases.some((c) => c !== null) ? { footerRows: [null, null, ...cases] } : {}),
         ...(notes.some((t) => t !== null) ? { notes } : {}),
+        // T2944: of the cases that have a count.
+        ...(quantities.includes(PAST_MCR)
+          ? factorCaption(
+              runs
+                .filter(({ answer }) => criticalStrips(obj((obj(answer?.result).cases as unknown[] | undefined)?.[0])))
+                .map(({ answer }) => obj(answer?.result).kappa),
+            )
+          : {}),
       },
     ],
     error: null,
@@ -1021,6 +1078,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
             ]),
       ]),
       links: surfaces.map((f) => stripTableTitle(String(f.name))),
+      ...(critical === null ? {} : factorCaption([obj(a.result).kappa])),
     });
   }
   for (const f of surfaces) {
@@ -1036,6 +1094,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
           : [num(t.mcr, 4), critical.past.has(t.number) ? "past" : critical.near.has(t.number) ? "near" : ""]),
       ]),
       folded: true,
+      strips: true,
+      ...(critical === null ? {} : factorCaption([obj(a.result).kappa])),
     });
   }
   // T1694: each surface's Delta Cp (the run's `dcp`, `--elements`), one
@@ -1056,10 +1116,13 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         ...Array.from({ length: n }, (_, i) => num(Array.isArray(t.dcp) ? t.dcp[i] : undefined, 5)),
       ]),
       folded: true,
+      strips: true,
       ...(strips.some((t) => Array.isArray(t.x_c)) ? { points: strips.map(dcpPoints) } : {}),
     });
   }
-  return { heading, tables, error: a.error, stale: a.stale };
+  const kappa = obj(a.result).kappa;
+  const factor = critical !== null && typeof kappa === "number" ? { technologyFactor: kappa } : {};
+  return { heading, tables, error: a.error, stale: a.stale, ...factor };
 }
 
 /**
@@ -1114,7 +1177,12 @@ export function tableText(t: Table): string {
  * caption's lines follow as paragraphs of their own.
  */
 export function tableMarkdown(t: Table): string {
-  const cell = (s: string) => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
+  // T2990: a line end inside a cell would end the table's row.
+  const cell = (s: string) =>
+    s
+      .replace(/\\/g, "\\\\")
+      .replace(/\|/g, "\\|")
+      .replace(/\s*[\r\n]+\s*/g, " ");
   const line = (cells: readonly string[]) => `| ${cells.map(cell).join(" | ")} |\n`;
   const rule = `|${t.columns.map((_, j) => (j === 0 ? " --- " : " ---: ")).join("|")}|\n`;
   const notes = captionLines(t).map((l) => `\n${l}\n`);
@@ -1128,7 +1196,8 @@ export function tableMarkdown(t: Table): string {
  */
 export function comparisonLine(r: Results): string | null {
   if (typeof r.comparedWith === "number") {
-    return `Differences from run case ${r.comparedWith}${r.comparedAs === undefined ? "" : `, ${r.comparedAs}`}`;
+    const as = r.comparedAs === undefined ? "" : `, ${r.comparedAs}`;
+    return `Differences from run case ${caseOf(r.comparedWith, r.comparedFile)}${as}`;
   }
   if (r.compared !== true) {
     return null;
@@ -1136,13 +1205,26 @@ export function comparisonLine(r: Results): string | null {
   return r.pinned === true ? "Differences from the pinned run" : "Differences from the previous run";
 }
 
-/** T2893: the line shown while run case `n` is solved for a comparison. */
-export const comparingLine = (n: number): string => `Comparing with run case ${n}...`;
+/** T2901: the name of the file `uri`. */
+export function fileNameOf(uri: string): string {
+  const name = uri.slice(uri.lastIndexOf("/") + 1);
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
+/** T2901: run case `n`, and of which file when that isn't the shown run's: "2", "2 of glider.avl". */
+export const caseOf = (n: number, file?: string): string => (file === undefined ? String(n) : `${n} of ${file}`);
+
+/** T2893: the line shown while run case `n` (T2901: of `file`, a name) is solved for a comparison. */
+export const comparingLine = (n: number, file?: string): string => `Comparing with run case ${caseOf(n, file)}...`;
 
 /** T2893: the line shown when run case `n` gave no tables to compare with, by its run's `error` (its first line). */
-export function notComparedLine(n: number, error: string | null | undefined): string {
+export function notComparedLine(n: number, error: string | null | undefined, file?: string): string {
   const why = (error ?? "").trim().split("\n")[0].trim();
-  return `Not compared with run case ${n}: ${why === "" ? "no answer" : why}`;
+  return `Not compared with run case ${caseOf(n, file)}: ${why === "" ? "no answer" : why}`;
 }
 
 /**
@@ -1339,6 +1421,7 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
         return t;
       }
       const diffs = pick(t.diffs, o);
+      const unlike = t.unlike === undefined ? undefined : o.flatMap((i, k) => (t.unlike?.includes(i) ? [k] : []));
       const links = pick(t.links, o);
       const points = pick(t.points, o);
       const charts = pick(t.charts, o);
@@ -1347,6 +1430,7 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
         ...t,
         rows: o.map((i) => t.rows[i]),
         ...(diffs === undefined ? {} : { diffs }),
+        ...(unlike === undefined ? {} : { unlike }),
         ...(links === undefined ? {} : { links }),
         ...(points === undefined ? {} : { points }),
         ...(charts === undefined ? {} : { charts }),
@@ -1359,7 +1443,8 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
 /**
  * T1621: the change from cell `before` to cell `now` as the panel shows
  * it: signed, with `now`'s decimals ("+0.01234", "-0.00100"), or 3
- * significant digits when `now` is not fixed point; blank when either is
+ * significant digits when `now` is not fixed point (T2901: whole for two
+ * whole numbers, such as counts); blank when either is
  * not a number or the change rounds to zero.
  */
 export function cellDifference(now: string, before: string, mode: DifferenceMode = "absolute"): string {
@@ -1370,7 +1455,9 @@ export function cellDifference(now: string, before: string, mode: DifferenceMode
   }
   const fixed = /^\s*-?\d+\.(\d+)\s*$/.exec(now);
   const d = a - b;
-  const text = fixed !== null ? Math.abs(d).toFixed(fixed[1].length) : Math.abs(d).toPrecision(3);
+  const whole = [now, before].every((x) => /^\s*-?\d+\s*$/.test(x));
+  const decimals = fixed !== null ? fixed[1].length : whole ? 0 : undefined;
+  const text = decimals !== undefined ? Math.abs(d).toFixed(decimals) : Math.abs(d).toPrecision(3);
   if (Number(text) === 0) {
     return "";
   }
@@ -1379,6 +1466,13 @@ export function cellDifference(now: string, before: string, mode: DifferenceMode
     return b === 0 ? "n/a" : `${d < 0 ? "-" : "+"}${Math.abs((d / b) * 100).toPrecision(3)}%`;
   }
   return `${d < 0 ? "-" : "+"}${text}`;
+}
+
+/** T2974: whether two cells differ in a way {@link cellDifference} has no number for: other text, or a number in one only. */
+function textDiffers(now: string, before: string): boolean {
+  const [a, b] = [now.trim(), before.trim()];
+  const number = (x: string) => x !== "" && Number.isFinite(Number(x));
+  return a !== b && !(number(a) && number(b));
 }
 
 /**
@@ -1438,7 +1532,10 @@ export function movedRoots(own: unknown, other: unknown): Move[] {
  * title in `before`, cells matched by row name (first cell) and column
  * heading; a table, row or column that `before` lacks gets blank ones.
  * T2906: a row's charted points have those of its row in `before` beside them (`was`).
+ * T2952: tables with critical Mach numbers name both runs' technology factors when these differ.
  * T2895: rows of one name match in order; T2896: a mode's by {@link sameModes}, and its shape's table with it.
+ * T2958: a surface's strips match in order, whatever their numbers; with another count of them there are no
+ * differences, since they stand at other places, and the caption says so.
  */
 export function withDifferences(now: Results, before: Results, mode: DifferenceMode = "absolute"): Results {
   const modesOf = (r: Results) => r.tables.find((t) => t.title === MODES_TABLE)?.rows ?? [];
@@ -1451,6 +1548,25 @@ export function withDifferences(now: Results, before: Results, mode: DifferenceM
       const at = old?.columns.indexOf(t.columns[j]) ?? -1;
       return j === 0 || o === undefined || at < 1 ? "" : cellDifference(cell, o[at] ?? "", mode);
     });
+  // T2974: the rows whose differences no blank cell of theirs shows.
+  const unlike = (t: Table, old: Table | undefined, partner: (i: number) => readonly string[] | undefined) => {
+    const rows = t.rows.flatMap((r, i) => {
+      const o = partner(i);
+      const differs = r.some((cell, j) => {
+        const at = old?.columns.indexOf(t.columns[j]) ?? -1;
+        return j > 0 && at > 0 && textDiffers(cell, o?.[at] ?? "");
+      });
+      return o === undefined || differs ? [i] : [];
+    });
+    return rows.length === 0 ? {} : { unlike: rows };
+  };
+  // T2952: a change of Mcr is also the technology factor's, when that changed.
+  const [factor, oldFactor] = [now.technologyFactor, before.technologyFactor];
+  const factors =
+    factor !== undefined && oldFactor !== undefined && factor !== oldFactor
+      ? `Critical Mach numbers for technology factor ${factor}, compared with ${oldFactor} (volar.technologyFactor)`
+      : undefined;
+  const hasMcr = (t: Table) => t.columns.some((c) => c === PAST_MCR || CRITICAL_COLUMNS.some((x) => x === c));
   const tables = now.tables.map((t) => {
     if (t.title === MODES_TABLE) {
       const old = before.tables.find((x) => x.title === t.title);
@@ -1459,17 +1575,28 @@ export function withDifferences(now: Results, before: Results, mode: DifferenceM
         const d = cells(t, r, old, o);
         return o === undefined || o[0] === r[0] ? d : [`was ${o[0]}`, ...d.slice(1)];
       });
-      return { ...t, diffs };
+      return { ...t, diffs, ...unlike(t, old, (i) => oldModes[same[i] ?? -1]) };
     }
     const k = shapes.get(t.title);
     const title = shapes.has(t.title) ? (k === undefined ? undefined : modeShapeTitle(k, oldModes[k][0])) : t.title;
     const old = before.tables.find((x) => x.title === title);
     const rowsOf = new Map<string, number[]>();
     (old?.rows ?? []).forEach((r, i) => rowsOf.set(r[0], [...(rowsOf.get(r[0]) ?? []), i]));
-    const at = t.rows.map((r) => rowsOf.get(r[0])?.shift() ?? -1);
+    const uneven = t.strips === true && old !== undefined && old.rows.length !== t.rows.length;
+    const at = t.rows.map((r, i) => (t.strips !== true ? (rowsOf.get(r[0])?.shift() ?? -1) : uneven ? -1 : i));
     const diffs = t.rows.map((r, i) => cells(t, r, old, old?.rows[at[i]]));
     const was = t.points === undefined ? {} : { was: at.map((i) => old?.points?.[i] ?? null) };
-    return { ...t, diffs, ...was };
+    // T2959: the surfaces that only the other run has.
+    const left = t.title === STRIPS_TABLE ? [...rowsOf].flatMap(([name, rows]) => rows.map(() => name)) : [];
+    const caption = [
+      ...(left.length > 0 ? [`Only in the other run: ${left.join(", ")}`] : []),
+      ...(uneven ? [`Strips not compared: ${t.rows.length} here, ${old.rows.length} in the other run`] : []),
+      ...[old !== undefined && !uneven && hasMcr(t) ? (factors ?? t.caption) : t.caption].filter(
+        (x) => x !== undefined,
+      ),
+    ];
+    const others = unlike(t, old, (i) => old?.rows[at[i]]);
+    return { ...t, diffs, ...others, ...was, ...(caption.length === 0 ? {} : { caption: caption.join("\n") }) };
   });
   return { ...now, tables, compared: true };
 }

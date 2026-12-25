@@ -418,6 +418,10 @@ Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit
 code 1.
 
+`volar compare FIRST.json SECOND.json` (T2960) puts two such files side by
+side: each number of both and its change, by run case and by surface name;
+`volar compare --json` is described [below](#volar-compare---json-firstjson-secondjson-t2964).
+
 ## `volar trim --json <file.avl>` (T739)
 
 The run cases `volar trim` trims (`--case N`, default 1, or `--case all`),
@@ -1071,3 +1075,46 @@ column whose solved rows hold `NaN` (a mode column whose mode a point
 does not have) also has `missing`, how many such rows (T1898; left out
 when none); the text summary adds `; N rows NaN` to that column's line. A file that can't be read or is not a sweep CSV prints its
 message on standard error, nothing on standard output, and exits 1.
+
+## `volar compare --json <first.json> <second.json>` (T2964)
+
+What `volar compare` prints of two `volar solve --json` files (T2960), at
+full precision (the schema is `docs/schema/compare.schema.json`):
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `first`, `second` | string | The two files as given |
+| `cases` | array | A comparison for each pair of run cases: those of the same number, or the one case of each file |
+
+Each comparison:
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `first`, `second` | object | The run case in each file: `case`, `configuration`, `title` |
+| `state`, `totals` | object | Every number of `volar solve --json`'s `state` and `totals` |
+| `controls`, `designs` | array | Each control's and design variable's `name` and deflection |
+| `surfaces` | array | The surfaces of both files, matched by name: `name`, `area`, `CL`, `CD`, `CY`, `Cl`, `Cm`, `Cn`, `CL_surface`, `strip_counts` (`first` and `second`), and with `--strips`, where the two counts are equal, `strips`: each strip's `Yle` in the first file, `cl`, `c_cl`, `cd` and `cm_c4` |
+| `only_first`, `only_second` | array | The names of the surfaces that only one of the files has |
+
+Each number is an object: `first` and `second` (null in a file that doesn't
+have it) and `change`, the first minus the second (null unless both are finite
+numbers).
+
+## `volar stl --json --info <file.avl>` (T2698)
+
+`volar stl` writes its file as always; with `--info --json` it then prints
+what `--info`, the notes and the summary say as one JSON object (schema
+[`schema/stl.schema.json`](schema/stl.schema.json)), so a script can check a
+mesh before a CFD run. Standard error stays empty unless no file is written,
+which prints the usual message there, nothing on standard output, and exits 1.
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file`, `output`, `format` | string | The `.avl` file as given, the file written and its format (`stl`, `obj` or `vtk`) |
+| `replaced` | bool | Whether the output replaced a file |
+| `scale` | number | The factor of every coordinate: `--scale`'s, with `--scale m` the metres per `Lunit`, 1 without it |
+| `solids` | array | Each solid of the file, after any scaling: `name` (as in the file), `triangles`, `area`, `volume` (the enclosed one), `bounds` (`x`, `y` and `z`, each the lowest and highest), `thinnest` (a surface's thinnest section: its number `section` and its largest `thickness`, in the units of the file written; `null` for a body) and `collapsed` (its triangles that collapse in an STL's single precision; 0 for the other formats) |
+| `skipped` | array | The surfaces and bodies that can't be meshed: `kind` (`surface` or `body`), `name` and `reason`. Those that `--skip` leaves out aren't listed |
+| `airfoils` | array | Each section's airfoil, as `volar check --airfoils --json` gives it, without the surfaces that `--skip` leaves out |
+| `overlaps` | array | The names of each two solids whose insides overlap: an empty list is what a CFD mesher wants |
+| `warnings` | array | The `.avl` file's warnings, `line` and `message`, also with `--quiet` |

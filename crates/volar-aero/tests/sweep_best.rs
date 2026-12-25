@@ -68,7 +68,23 @@ fn one_row_for_each_parameter_value() {
 fn names_that_are_no_column() {
     let t = table(CSV);
     for (column, per, want) in [
-        ("cd", None, "`cd` is not an output column (CL, CD)"),
+        (
+            "cd",
+            None,
+            "`cd` is not an output column (CL, CD); did you mean `CD`?",
+        ),
+        // T2931: AVL's own label; one of a column the table lacks says nothing.
+        (
+            "CLtot",
+            None,
+            "`CLtot` is not an output column (CL, CD); did you mean `CL`?",
+        ),
+        ("CYtot", None, "`CYtot` is not an output column (CL, CD)"),
+        (
+            "CD",
+            Some("flpa"),
+            "`flpa` is not a parameter column (flap, target(CL)); did you mean `flap`?",
+        ),
         ("flap", None, "`flap` is not an output column (CL, CD)"),
         ("error", None, "`error` is not an output column (CL, CD)"),
         (

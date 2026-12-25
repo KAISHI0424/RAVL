@@ -860,7 +860,7 @@ fn run_title(run: &RunFile, k: usize) -> String {
 pub fn animate(
     path: &Path,
     (case, run_path): (CaseArg, Option<&Path>),
-    dir: &Path,
+    (dir, force): (&Path, bool),
     quiet: bool,
     (dt_frame, movie_time): (f64, f64),
 ) -> ExitCode {
@@ -912,16 +912,24 @@ pub fn animate(
             ));
         }
     };
-    if let Err(e) = std::fs::create_dir_all(dir) {
-        return fail(format!("can't make {}: {e}", dir.display()));
-    }
     let stem = path
         .file_stem()
         .map_or_else(|| "modes".into(), |s| s.to_string_lossy().into_owned());
     let mut listing = String::new();
-    for (m, (frames, info)) in anim.frames.iter().zip(&anim.infos).enumerate() {
-        let file = dir.join(format!("{stem}_mode{}.csv", m + 1));
-        if let Err(e) = std::fs::write(&file, volar_dyn::animation::frames_csv(frames)) {
+    let files: Vec<_> = (1..=anim.frames.len())
+        .map(|m| dir.join(format!("{stem}_mode{m}.csv")))
+        .collect();
+    // T2972: one that exists refuses them all.
+    for file in &files {
+        if let Some(msg) = crate::solve::refuse_existing(Some((file, force))) {
+            return fail(msg);
+        }
+    }
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        return fail(format!("can't make {}: {e}", dir.display()));
+    }
+    for ((file, frames), info) in files.iter().zip(&anim.frames).zip(&anim.infos) {
+        if let Err(e) = std::fs::write(file, volar_dyn::animation::frames_csv(frames)) {
             return fail(format!("can't write {}: {e}", file.display()));
         }
         listing.push_str(&format!("{}  {}\n", file.display(), info.name.label()));

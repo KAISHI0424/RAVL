@@ -61,6 +61,7 @@ import {
   panelLabel,
   panelOfTriangle,
   aboutZero,
+  apartNotes,
   autoRange,
   changeTitle,
   panelChanges,
@@ -74,6 +75,7 @@ import {
   KEYS_HELP,
   clampedDistance,
   clampedTarget,
+  factorNotes,
   legendTitle,
   restoredView,
   stripCentre,
@@ -638,7 +640,14 @@ function colourSurfaces(report) {
   if (rangeError === null) {
     rangeBox.value = rangeText(picked);
   }
-  const notes = values === null ? [] : [...run.notes, ...(changed ? [`Change from ${other.label}`] : [])];
+  const notes =
+    values === null
+      ? []
+      : [
+          ...run.notes,
+          ...factorNotes(quantity, run.result, changed ? other.result : undefined),
+          ...(changed ? [`Change from ${other.label}`, ...apartNotes(changes.apart)] : []),
+        ];
   const title = changed ? changeTitle(quantity) : legendTitle(quantity);
   scaleShown = values === null ? null : { title, min: values.min, max: values.max, map, notes };
   drawScale();
@@ -663,7 +672,7 @@ function colourSurfaces(report) {
 /** T2865: the colour scale, no higher than the panel. */
 function drawScale() {
   scaleRoom = area().h - 16;
-  legend.innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: scaleRoom });
+  document.getElementById("legend").innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: scaleRoom });
 }
 
 /** T138: the orientation triad, turned with the camera. */

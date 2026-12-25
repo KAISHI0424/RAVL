@@ -7,6 +7,8 @@ New functions:
 - `volar.solve` and `volar.solve_table`: a run case's forces, moments and
   strips, or several cases as one table. `solve(convergence=True)` compares
   them with a finer mesh.
+- `volar.compare`: two results of `volar.solve`, such as two versions of an
+  airplane's, beside each other with the change of each number.
 - `volar.derivatives`: the stability derivatives of a run case.
 - `volar.grid`: every combination of angles, rates, controls and Mach
   numbers, or the states of a table.
@@ -17,18 +19,24 @@ New functions:
   the model, and the pressures on the wings' two surfaces.
 - `volar.strip_polars`: each strip's section numbers from a side file's
   polars.
+- `volar.stall_polar`: the lift curve past stall as a table.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
 - `volar.sweep_best` and `volar.sweep_first`: the best row of a sweep's
   results, and the first that passes a value.
-- `Prepared.trim`, `Prepared.derivatives` and `Prepared.stall`: trimming, the
-  derivatives and the lift past stall at a prepared setup.
+- `Prepared.trim`, `Prepared.derivatives`, `Prepared.derivatives_batch` (many
+  states in parallel) and `Prepared.stall`: trimming, the derivatives and the
+  lift past stall at a prepared setup.
 
 New options:
 
 - `polars=`, `karman_tsien=` and `kappa=`: section polars and the
   compressibility corrections, in the functions above, `Prepared.evaluate`,
   `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`.
+- `wave_drag=KAPPA`: Lock's wave drag with section polars, in the functions
+  above that take them but the stall ones.
+- `designs=`: values for the model's design variables, in the functions above
+  that solve a run case.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
   `yaw_zero=`), the wake's lag (`rate_terms=`, `lag=`, `lag_pairs=`), the
   system's matrices (`matrices=`), Etkin's approximate equations of motion

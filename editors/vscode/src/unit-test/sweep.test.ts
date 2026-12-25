@@ -27,6 +27,7 @@ import {
   sweepKinds,
   summaryWatch,
 } from "../panels/sweep-files";
+import { tableMarkdown } from "../panels/results-tables";
 
 interface Field {
   id: string;
@@ -77,6 +78,7 @@ interface FormModule {
   listCompletions(text: string, names: string[]): string[];
   namesFor(a: unknown, id: string): string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
+  previewMarkdown(title: string, p: { header: string[]; rows: string[][] }): string;
   keepPreview(key: string | null, a: unknown): boolean;
   previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
   OUTSIDE_HINT: string;
@@ -643,6 +645,32 @@ test("T1750: the preview copies as tab-separated text", async () => {
   });
   assert.strictEqual(f.previewText(p), "#\talpha\tWING.section2.chord\n1\t0\t0.5\n2\t2.5\t-1e-7\n");
   assert.strictEqual(f.previewText(f.previewOf(null)), "");
+  assert.strictEqual(
+    f.previewMarkdown("Points", p),
+    "### Points\n\n| # | alpha | WING.section2.chord |\n| --- | ---: | ---: |\n| 1 | 0 | 0.5 |\n| 2 | 2.5 | -1e-7 |\n",
+  );
+  assert.strictEqual(f.previewMarkdown("Points", f.previewOf(null)), "");
+});
+
+test("T2744: a sweep editor's table as Markdown is written as the results panel's", async () => {
+  const f = await form();
+  const header = ["#", "a|b", "error"];
+  const rows = [
+    ["1", "0.5", ""],
+    ["2", "", "no | trim\\\\ found"],
+    ["3", "", "two\r\n  lines"],
+  ];
+  const text = f.previewMarkdown("out|1.csv", { header, rows });
+  assert.strictEqual(
+    text,
+    "### out|1.csv\n\n| # | a\\|b | error |\n| --- | ---: | ---: |\n" +
+      "| 1 | 0.5 |  |\n| 2 |  | no \\| trim\\\\\\\\ found |\n| 3 |  | two lines |\n",
+  );
+  // The same writing as the results panel's MD button.
+  assert.strictEqual(
+    f.previewMarkdown("Totals", { header, rows }),
+    tableMarkdown({ title: "Totals", columns: header, rows }),
+  );
 });
 
 test("T1751: the parameter path suggestions", async () => {

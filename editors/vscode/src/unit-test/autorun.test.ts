@@ -6,6 +6,7 @@ import {
   AUTORUN_DELAY_MS,
   Debouncer,
   affects,
+  otherModels,
   avlOfRun,
   caseAtLine,
   companionPath,
@@ -119,4 +120,12 @@ test("the debounce runs once, 300 ms after the last save", () => {
   d.cancel();
   advance(1000);
   assert.strictEqual(runs, 1);
+});
+
+// T2901: the files Compare... offers beside the shown one's own cases.
+test("the other .avl files of a folder", () => {
+  const names = ["b.avl", "a.run", "Z.AVL", "a.avl", "a.avl.bak", "avl", "c d.avl", "b.mass"];
+  assert.deepStrictEqual(otherModels(names, "a.avl"), ["b.avl", "c d.avl", "Z.AVL"]);
+  assert.deepStrictEqual(otherModels(["a.avl"], "a.avl"), []);
+  assert.deepStrictEqual(otherModels([], "a.avl"), []);
 });

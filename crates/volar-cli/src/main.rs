@@ -5,6 +5,7 @@
 
 mod airfoil;
 mod check;
+mod compare_cmd;
 mod diagnostic;
 mod diff_mrf;
 mod fmt;
@@ -112,6 +113,14 @@ fn run(cli: Cli) -> ExitCode {
             case,
         } => runcases::run(&file, avl.as_deref(), json, needs_trim, &case),
         Command::DiffMrf { a, b, tol } => diff_mrf::run(&a, &b, tol),
+        Command::Compare {
+            first,
+            second,
+            case,
+            strips,
+            changed,
+            json,
+        } => compare_cmd::run(&first, &second, case, strips, (changed, json)),
         Command::Solve {
             // T1671: read through volar_cli::mass_file.
             mass: _,
@@ -781,7 +790,7 @@ fn run(cli: Cli) -> ExitCode {
             Some(dir) => modes::animate(
                 &file,
                 (case, run.as_deref()),
-                &dir,
+                (&dir, force),
                 quiet,
                 (dt_frame, movie_time),
             ),
@@ -1075,6 +1084,7 @@ fn run(cli: Cli) -> ExitCode {
             body_points,
             scale,
             info,
+            json,
             quiet,
         } => stl::run(
             &file,
@@ -1089,6 +1099,7 @@ fn run(cli: Cli) -> ExitCode {
                 body_points,
                 scale,
                 info,
+                json,
                 quiet,
             },
         ),

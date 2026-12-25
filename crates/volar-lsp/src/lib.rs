@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; convergence and shear are true or false, not true with a trim)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; casesOf is the URI of a file; convergence and shear are true or false, not true with a trim)";
 
 pub mod airfoil;
 pub mod completion;
@@ -29,6 +29,7 @@ pub mod mass;
 pub mod model;
 pub mod outline;
 pub mod run;
+pub mod stl;
 pub mod sweep;
 pub mod sweep_edit;
 pub mod variables;
@@ -657,6 +658,8 @@ impl Server {
                         items =
                             sweep::sweep_file_completion(doc.text(), path.as_deref(), tp.position);
                     }
+                    // T2612: each of these takes the place of the whole quoted value.
+                    sweep::replace_quoted(doc.text(), tp.position, &mut items);
                     // T2338: or a run case.
                     if items.is_empty() {
                         items =
@@ -1028,9 +1031,25 @@ impl Server {
                 .params
                 .get("criticalMach")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T2944: `technologyFactor`, optional, is their `--kappa`.
+            let technology_factor = match r.params.get("technologyFactor") {
+                None => Some(None),
+                Some(v) => v.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(Some),
+            };
+            // T2961: `casesOf`, optional, another `.avl` file, whose run
+            // cases this one flies when it has no `.run` file of its own.
+            let cases_of = match r.params.get("casesOf") {
+                None => Some(None),
+                Some(v) => v
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .and_then(|u| diagnostics::uri_to_path(&u))
+                    .map(Some),
+            };
             let (
                 Ok(p),
                 Some(case @ 1..),
+                Some(cases_of),
                 Some(derivatives),
                 Some(modes),
                 Some(elements),
@@ -1043,9 +1062,11 @@ impl Server {
                 Some(convergence),
                 Some(shear),
                 Some(critical_mach),
+                Some(technology_factor),
             ) = (
                 doc_id,
                 case,
+                cases_of,
                 derivatives,
                 modes,
                 elements,
@@ -1058,6 +1079,7 @@ impl Server {
                 convergence,
                 shear,
                 critical_mach,
+                technology_factor,
             )
             else {
                 return Response::new_err(
@@ -1079,11 +1101,15 @@ impl Server {
                 convergence,
                 shear,
                 critical_mach,
+                technology_factor,
                 run_text: None,
                 mass_text: None,
+                run_file: None,
+                mass_file: None,
             };
             if trim_cl.is_some() && trim_velocity.is_some()
                 || forces && !elements
+                || technology_factor.is_some() && !critical_mach
                 || (convergence || shear) && opts.trim_args().is_some()
             {
                 return Response::new_err(
@@ -1096,10 +1122,31 @@ impl Server {
                 (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
                     let cli = self.cli.clone().unwrap_or_else(run::cli_path);
                     // T1639: an open `.run` editor's text, saved or not.
-                    let run_path = volar_io::case::companion_path(&path, "run");
-                    opts.run_text = self.open_text(&run_path, RUN_LANGUAGE).map(str::to_string);
+                    let mut run_path = volar_io::case::companion_path(&path, "run");
                     // T1671: and an open `.mass` editor's.
-                    let mass_path = volar_io::case::companion_path(&path, "mass");
+                    let mut mass_path = volar_io::case::companion_path(&path, "mass");
+                    // T2961: without a `.run` file, the other file's, and its
+                    // `.mass` file when there is none here either.
+                    let there = |s: &Server, p: &std::path::Path, language: &str| {
+                        p.exists() || s.open_text(p, language).is_some()
+                    };
+                    if let Some(other) = cases_of
+                        && !there(self, &run_path, RUN_LANGUAGE)
+                    {
+                        let theirs = volar_io::case::companion_path(&other, "run");
+                        if there(self, &theirs, RUN_LANGUAGE) {
+                            run_path = theirs;
+                            opts.run_file = Some(run_path.clone());
+                            let theirs = volar_io::case::companion_path(&other, "mass");
+                            if !there(self, &mass_path, MASS_LANGUAGE)
+                                && there(self, &theirs, MASS_LANGUAGE)
+                            {
+                                mass_path = theirs;
+                                opts.mass_file = Some(mass_path.clone());
+                            }
+                        }
+                    }
+                    opts.run_text = self.open_text(&run_path, RUN_LANGUAGE).map(str::to_string);
                     opts.mass_text = self
                         .open_text(&mass_path, MASS_LANGUAGE)
                         .map(str::to_string);
@@ -1262,6 +1309,28 @@ impl Server {
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
+        }
+        if r.method == stl::METHOD {
+            let doc = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let (Ok(p), Some(flat)) = (
+                doc,
+                r.params
+                    .get("flatThickness")
+                    .map_or(Some(0.0), |v| v.as_f64()),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/stlFacts parameters".to_string(),
+                );
+            };
+            let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+            let facts = diagnostics::uri_to_path(&p.uri).map_or(serde_json::Value::Null, |path| {
+                stl::stl_facts(cli.as_deref(), &path, flat)
+            });
+            return Response::new_ok(r.id, facts);
         }
         if r.method == airfoil::METHOD {
             let doc = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(

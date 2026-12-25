@@ -352,6 +352,13 @@ pub fn json_airfoils(uses: &[AirfoilUse<'_>]) -> serde_json::Value {
         .collect()
 }
 
+/// The file's warnings as JSON output lists them.
+pub fn json_warnings(file: &AvlFile) -> serde_json::Value {
+    let one =
+        |w: &volar_io::avl::Warning| serde_json::json!({"line": w.line, "message": w.message});
+    file.warnings.iter().map(one).collect()
+}
+
 /// `volar check --airfoils`' text (T2582): one line per section.
 pub fn airfoils_text(name: &str, uses: &[AirfoilUse<'_>]) -> String {
     let mut out = String::new();
@@ -381,11 +388,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             lag,
         } => {
             let (surfaces, bodies) = counts(file);
-            let warnings: Vec<_> = file
-                .warnings
-                .iter()
-                .map(|w| json!({"line": w.line, "message": w.message}))
-                .collect();
+            let warnings = json_warnings(file);
             // AVL's summary after LOAD (T271); a file that loads always has one.
             let summary = match volar_geom::input::LoadSummary::of(file) {
                 Ok(s) => json_summary(&s),

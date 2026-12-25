@@ -46,7 +46,11 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   private runs = new Map<number, RunSummary>();
   view: vscode.TreeView<Node> | undefined;
 
-  constructor(private readonly client: LanguageClient) {}
+  constructor(
+    private readonly client: LanguageClient,
+    /** T2971: `volar.stlFlatThickness`, for the flat surfaces' tooltips. */
+    private readonly flatThickness: () => number,
+  ) {}
 
   /** The model now shown, if any. */
   get current(): Model | undefined {
@@ -74,8 +78,17 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
       return;
     }
     this.runs.set(e.case, run);
+    this.rebuild();
+  }
+
+  private build(model: Model): Node[] {
+    return buildNodes(model, this.runCases, this.runs, this.sweeps, this.sweepDescriptions, this.flatThickness());
+  }
+
+  /** T2971: the nodes again, after a setting their texts depend on changed. */
+  rebuild(): void {
     if (this.model !== undefined) {
-      this.nodes = buildNodes(this.model, this.runCases, this.runs, this.sweeps, this.sweepDescriptions);
+      this.nodes = this.build(this.model);
       this.changed.fire(undefined);
     }
   }
@@ -190,7 +203,7 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     this.sweeps = sweeps;
     this.sweepDescriptions = sweepDescriptions;
     this.watchSweeps();
-    this.nodes = model === undefined ? [] : buildNodes(model, runCases, this.runs, this.sweeps, this.sweepDescriptions);
+    this.nodes = model === undefined ? [] : this.build(model);
     if (this.view !== undefined) {
       const count = model === undefined ? 0 : badgeCount(model);
       this.view.badge =

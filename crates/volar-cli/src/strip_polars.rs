@@ -647,8 +647,10 @@ pub fn with_critical_mach(
 /// (`volar_aero::polar::STRIP_POLARS_HEADER`'s columns) for the
 /// configuration at `path`, its run case `k` (from 1) and the `alphas`
 /// (degrees), and the warnings it prints for strips read past a table's
-/// edge ([`clamp_warnings`]). `karman_tsien` is `--karman-tsien` (T2705) and
-/// `critical_mach` the factor of `--critical-mach --kappa` (T2706).
+/// edge ([`clamp_warnings`]). `karman_tsien` is `--karman-tsien` (T2705),
+/// `critical_mach` the factor of `--critical-mach --kappa` (T2706) and
+/// `wave_drag` that of `--wave-drag` (T2707), which the critical Mach numbers
+/// then use too; `designs` are the design variables `--design` sets (T2984).
 ///
 /// # Errors
 /// [`Refused`], with the message `volar polars` prints.
@@ -658,7 +660,7 @@ pub fn with_critical_mach(
 /// use volar_cli::strip_polars::{Refused, file_case_csv};
 /// let root = volar_testdata::workspace_root();
 /// let plane = root.join("reference/avl-3.52/runs/plane.avl");
-/// let e = file_case_csv(&plane, &[0.0], 1, None, false, None).unwrap_err();
+/// let e = file_case_csv(&plane, &[0.0], 1, None, (false, None, None), &[]).unwrap_err();
 /// assert!(matches!(e, Refused::File(m) if m.contains(" has no side file ")));
 /// ```
 pub fn file_case_csv(
@@ -666,8 +668,8 @@ pub fn file_case_csv(
     alphas: &[f64],
     k: usize,
     side: Option<&Path>,
-    karman_tsien: bool,
-    critical_mach: Option<f64>,
+    (karman_tsien, critical_mach, wave_drag): (bool, Option<f64>, Option<f64>),
+    designs: &[(String, f64)],
 ) -> Result<(String, Vec<String>), Refused> {
     if side.is_none() && !companion_path(path, "polars").is_file() {
         return Err(Refused::File(no_side_file(path)));
@@ -711,7 +713,17 @@ pub fn file_case_csv(
     let mut session =
         session(&case, mesh, k, run_name, explicit.as_ref()).map_err(Refused::Case)?;
     session.polars.karman_tsien = karman_tsien;
-    let deldes = vec![0.0; mesh.n_designs];
+    let wave = wave_drag
+        .map(|kappa| {
+            let dir = path.parent().unwrap_or(Path::new(""));
+            volar_aero::polar::WaveDrag::new(&case.avl, mesh, dir, kappa)
+        })
+        .transpose()
+        .map_err(|e| Refused::Case(format!("--wave-drag: {e}")))?;
+    session.polars.wave_drag.clone_from(&wave);
+    let name = path.display().to_string();
+    let deldes = crate::names::design_values(&name, &case.avl.design_names(), designs)
+        .map_err(|(_, _, why)| Refused::Case(why))?;
     let (base, _) = base_state(&case, mesh, k, run_name, &deldes).map_err(Refused::Case)?;
     let points: Vec<OperatingPoint> = alphas
         .iter()
@@ -727,7 +739,9 @@ pub fn file_case_csv(
         .map_err(|e| Refused::Case(format!("run case {k} of {}: {e}", path.display())))?;
     let csv = match critical_mach {
         Some(kappa) => {
-            with_critical_mach(&csv, &case.avl, mesh, path, kappa, None).map_err(Refused::Case)?
+            let kappa = wave_drag.unwrap_or(kappa);
+            with_critical_mach(&csv, &case.avl, mesh, path, kappa, wave.as_ref())
+                .map_err(Refused::Case)?
         }
         None => csv,
     };

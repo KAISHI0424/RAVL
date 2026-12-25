@@ -148,6 +148,8 @@ control. `axes="body"` gives AVL's body axis listing (SB) and
 `setup.derivatives(alpha=0.05, beta=0.0, ...)` returns the same dict
 at a state of your own (`evaluate`'s keywords, or `**setup.trim()["state"]`),
 without a trim; `polars=FILE` solves it with section polars.
+`setup.derivatives_batch(states)` takes `evaluate_batch`'s list of states and
+returns their dicts, solved in parallel: a stability table over many angles.
 `volar.solve("plane.avl", 1)` solves run case 1 as `volar solve
 --json` does and returns the same dict: `["totals"]["CL"]`,
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the
@@ -155,7 +157,9 @@ surfaces with their strips. `elements=True` adds each vortex's Delta Cp, and
 `elements="gamma,force"` its circulation and force too.
 `alpha=5`, `beta=2` (degrees), `mach=0.3` and `controls={"elevator": -2}`
 set those directly instead of the run case's values, in
-`derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too.
+`derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too, and
+`designs={"twist": 1.5}` sets design variables (the model's `DESIGN` lines),
+in `survey`, `pressures` and `grid` as well.
 `polars="test.polars"` solves with a side file's section polars in
 all of them, as the program's `--polars` does: a case's dict then has
 `clamped` (the strips read past a table's edge, which a `UserWarning` names
@@ -203,6 +207,13 @@ at each alpha (degrees), solved with the section polars of the side file
 beside the .avl file (or `polars=FILE`), and its table's `table_cd` and
 `table_cm` (NaN for a strip without a section polar). Strips that read their
 table past an edge give a `UserWarning`.
+`volar.stall_polar("test.avl", range(0, 21, 2), polars="stall.polars")` returns
+`volar stall`'s table the same way: at each angle (degrees) the lift
+coefficient `CL` of the strips held to their polars, the lattice's own
+`CL_lattice`, and how many strips are `stalled`, at the run case's trimmed
+controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
+and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
+`Prepared.stall`, above, also gives each strip's numbers.
 `derivatives`, `solve`, `hinge_moments`, `shear`, `loads`, `survey` and
 `pressures` take several run
 cases as `modes` does: `volar.solve("bd.avl", [1, 3])` returns those
@@ -210,6 +221,11 @@ cases' dicts in a list, and `volar.solve("bd.avl", None)` every run case's.
 `volar.solve("b737.avl", mach=0.78, critical_mach=True, kappa=0.95)`
 adds each strip's critical Mach number `mcr` from Korn's equation, and lists
 the strips past it, as `volar solve --critical-mach` does.
+`volar.solve("b737.avl", mach=0.78, polars="b737.polars", wave_drag=0.87)`
+adds Lock's wave drag to the strips' drag and gives its share of `CD` as
+`cdw`. Every function that takes `karman_tsien=` but `stall` and
+`stall_polar` takes `wave_drag=` too; `volar.strip_polars` has a column `cdw`
+beside `mcr`, and `volar.solve_table` one per case.
 `volar.solve("bd.avl", convergence=True)` solves the case again on a
 mesh of twice the counts and adds how far `CL` and `CDind` are from an
 endlessly fine mesh, as `volar solve --convergence` does.
@@ -217,6 +233,12 @@ endlessly fine mesh, as `volar solve --convergence` does.
 pandas, a row per case: numpy columns `case`, `alpha`, `Mach`, `CL`, `CD` and
 the rest of `solve`'s `state` and `totals`, and `deflection(elevator)` for
 each control.
+`volar.compare(new, old)` gives every number of two results beside each
+other with its change, as `volar compare --json` does: `new` and `old` are
+what `volar.solve` returned for two versions of an airplane, or the paths of
+`volar solve --json` files. `volar.compare(new, old)["totals"]["CD"]` is a
+dict of `first`, `second` and `change`; surfaces go together by name, and
+`strips=True` adds their strips.
 `volar.grid("plane.avl", {"alpha": [0, 2, 4], "elevator": [-2, 2]})`
 solves every combination of those values (angles in degrees, the
 first name changing slowest) and returns `volar grid`'s table as numpy

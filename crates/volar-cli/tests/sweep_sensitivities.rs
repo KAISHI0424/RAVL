@@ -325,7 +325,15 @@ fn every_path_and_chosen_columns() {
         .collect();
     for (args, code, want) in [
         (
-            &["--sensitivities=Sref", "--columns=CL,Lift"][..],
+            &["--sensitivities=Sref", "--columns=CL,Cmtot"][..],
+            1,
+            format!(
+                "volar sweep: --columns: `Cmtot` is not a column ({}); did you mean `Cm`?\n",
+                known.join(", ")
+            ),
+        ),
+        (
+            &["--sensitivities=Sref", "--columns=CL,Lift"],
             1,
             format!(
                 "volar sweep: --columns: `Lift` is not a column ({})\n",
@@ -418,6 +426,16 @@ fn the_strongest_paths_first() {
         String::from_utf8_lossy(&out.stderr),
         format!(
             "volar sweep: --sort: `Lift` is not a column ({})\n",
+            known.join(", ")
+        )
+    );
+    // T2931: AVL's label of a column.
+    let out = run(&["--sort=CLtot"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!(
+            "volar sweep: --sort: `CLtot` is not a column ({}); did you mean `CL`?\n",
             known.join(", ")
         )
     );

@@ -1560,11 +1560,12 @@ const AVL_LABELS: [(&str, &str); 8] = [
 ];
 
 /// The output column of `columns` meant by `name` (T2930): the one AVL calls
-/// `name`, or the one it is in another case or a letter or two off; none when
-/// two are as near.
+/// `name`, if it is one of them, or the one it is in another case or a letter
+/// or two off; none when two are as near.
 #[must_use]
 pub fn column_meant(name: &str, columns: &[&str]) -> Option<String> {
-    let label = AVL_LABELS.iter().find(|(label, _)| *label == name);
+    let label =
+        (AVL_LABELS.iter()).find(|(label, column)| *label == name && columns.contains(column));
     match label {
         Some((_, column)) => Some((*column).to_string()),
         None => crate::avl::bind::meant_of(name, &[columns]),
@@ -1576,6 +1577,13 @@ pub fn column_meant(name: &str, columns: &[&str]) -> Option<String> {
 #[must_use]
 pub fn column_hint(name: &str, columns: &[&str]) -> String {
     crate::avl::bind::meant(column_meant(name, columns))
+}
+
+/// The one of `names` meant by `name`, in another case or a letter or two off,
+/// as the end of a refusal (T2931); empty when none is, or two are as near.
+#[must_use]
+pub fn name_hint(name: &str, names: &[&str]) -> String {
+    crate::avl::bind::meant(crate::avl::bind::meant_of(name, &[names]))
 }
 
 /// The CSV column of the parameter `path`: the path itself, or for a

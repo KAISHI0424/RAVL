@@ -22,7 +22,7 @@ All `line` and `endLine` values are 0-based (LSP convention).
 | `title` | object or `null` | The configuration header block: `name` (the title line), `line`, `endLine` |
 | `header` | object or `null` | Header values: `title`, `mach`, `iysym`, `izsym`, `zsym`, `sref`, `cref`, `bref`, `xyzRef` (3 numbers), `cdp` (number or `null`) |
 | `summary` | object or `null` | AVL's counts after `LOAD`: `bodies`, `surfaces`, `strips`, `vortices` (images included), `controls`, `designs` |
-| `surfaces` | array | Each: `name`, `detail` (Nchord, Nspan), `line` (the `SURFACE` line), `endLine`, `sections` |
+| `surfaces` | array | Each: `name`, `detail` (Nchord, Nspan), `line` (the `SURFACE` line), `endLine`, `noThickness` (T2971: the numbers of its sections without a thickness, for any of which `volar stl` leaves the surface out unless `--flat-thickness` gives it one; empty while the file has an error), `sections` |
 | `surfaces[].sections` | array | Each: `index` (1-based in its surface), `detail` (y, chord), `airfoil` (T2584: the airfoil with its largest thickness and camber, as `volar check --airfoils` prints it; `null` for a flat section or while the file has an error), `line`, `endLine`, `controls` and `designs` (each `{name, line}`) |
 | `bodies` | array | Each: `name`, `detail` (Nbody), `line`, `endLine` |
 | `controls` | array | One per AVL control variable, in order: `name`, `uses` (each `{surface, section, line}`) |
@@ -179,6 +179,15 @@ thickness in percent (`"2412"`, `"2412 11.5"`). It answers `{"name", "file",
 already. A file with other text is kept (`naca2412-2.dat` is next). For an
 airfoil that does not exist the answer is `{"error"}`. Nothing is written.
 
+`volar/stlFacts` (T2970) takes `textDocument` (an `.avl` file on disk) and
+optionally `flatThickness` (the setting `volar.stlFlatThickness`; 0 leaves
+flat surfaces out). It answers what Export STL's message says about the mesh:
+`{"skipped": [{"kind", "name", "reason"}], "overlaps": [[name, name]],
+"thinnest": {"name", "section", "thickness"}}`, from `volar stl --info --json`
+(`docs/cli-json.md`), whose own copy of the mesh is a temporary file; `null`
+without the program or a mesh. `thinnest` (T2982) is the thinnest of all the
+wing sections with its solid's name, `null` for a mesh of bodies only.
+
 `volar/sweepSummary` (T1771) takes the same parameters and answers the
 summary behind the editor's "Show summary" button: `null` for a document
 that is not a sweep file; otherwise `{"csv", "summary", "error"}`. `csv`
@@ -311,7 +320,14 @@ file's axes; it takes another solve, so the 3D panel asks for it when its
 adds `--critical-mach` to the solve or trim, so each strip also has `t_c`,
 `sweep` and `mcr`, and the case `critical_mach_strips` and
 `near_critical_strips` (docs/cli-json.md), for the results panel's strip
-tables. T1907: `"levels"`, a MIL-F-8785C
+tables. T2944: `"technologyFactor"`, a positive number, only with
+`criticalMach` true, is their `--kappa`, Korn's technology factor (the
+`volar.technologyFactor` setting). T2961: `"casesOf"`, the URI of another
+`.avl` file, which need not be open: when this file has no companion `.run`
+file, on disk or open, every command gets the other one's as `--run` (and
+its `.mass` file as `--mass` when this file has none either), so that two
+versions of an airplane fly the same case in a comparison; without a `.run`
+file there either it changes nothing. T1907: `"levels"`, a MIL-F-8785C
 category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
 `IIL`, `IIC`, `III` or `IV`; the `volar.levels` setting), adds `--levels` to
 `volar modes`, so each mode has its `level` and `requirement` (T1993, the
@@ -341,6 +357,7 @@ not an open `.avl` file.
 | `result` | object or `null` | Its JSON (also when it fails after printing some) |
 | `error` | string or `null` | Its error output, or why it could not run (`can't find the volar program: ...`, `can't run PATH: ...`) |
 | `stale` | boolean | Whether the editor's text differs from the file on disk (the disk file is what ran) |
+| `casesFrom` | string | Only when `casesOf` was used (T2961): the names of the files taken from there, such as `vanilla.run` or `bd.run and bd.mass` |
 | `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `volar derivs FILE --case N --json --quiet` once the solve succeeded (docs/cli-json.md), else `null`; a failure's output goes to `error` as `volar derivs: ...` |
 | `modes` | object or `null` | Only when the request has `"modes": true` (T1629, VOLAR: Show Modes): `volar modes FILE --case N --json --quiet` once the solve succeeded (it trims the run cases before N in order, as AVL's session does before its MODE menu), else `null`; a failure's output goes to `error` as `volar modes: ...` |
 | `convergence` | object or `null` | Only when the request has `"convergence": true` (T2827, VOLAR: Check Mesh Convergence): the `convergence` object of `volar solve FILE --case N --convergence --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output (such as a surface whose doubled count AVL can't take) goes to `error` as `volar solve --convergence: ...` |

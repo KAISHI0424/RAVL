@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, previewText, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
@@ -221,6 +221,23 @@ function beyond() {
   return page.scrollWidth - page.clientWidth;
 }
 
+/**
+ * T2929, for the tests: with the wide table in `box` at its far right, how
+ * far it went and how far its first column is from the box's left edge.
+ */
+function farRight(box) {
+  const scroll = box.querySelector(".wide");
+  if (scroll === null) {
+    return [0, 0];
+  }
+  const was = scroll.scrollLeft;
+  scroll.scrollLeft = scroll.scrollWidth;
+  const first = scroll.querySelector("td").getBoundingClientRect().left - scroll.getBoundingClientRect().left;
+  const far = [scroll.scrollLeft, Math.round(first)];
+  scroll.scrollLeft = was;
+  return far;
+}
+
 function showPreview(points) {
   const box = document.getElementById("preview");
   if (box === null) {
@@ -240,7 +257,7 @@ function showPreview(points) {
       class: "copy-preview",
       title: "Copy the points as tab-separated text",
       onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(p) }),
-    }, "Copy"));
+    }, "Copy"), " ", markdownButton("preview", "the points", () => previewMarkdown("Points", p)));
     const table = el("table", { class: "preview" });
     table.append(el("tr", {}, ...p.header.map((h) => el("th", {}, h))));
     for (const r of p.rows) {
@@ -248,7 +265,7 @@ function showPreview(points) {
     }
     box.append(wide(table));
   }
-  vscode.postMessage({ type: "previewed", rows: p.rows.length, beyond: beyond() });
+  vscode.postMessage({ type: "previewed", rows: p.rows.length, beyond: beyond(), farRight: farRight(box) });
 }
 
 // T1772: the last summary and the csv key it was taken for, kept across
@@ -323,7 +340,7 @@ function showSummary(reply) {
       class: "copy-summary",
       title: "Copy the summary as tab-separated text",
       onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(t) }),
-    }, "Copy"));
+    }, "Copy"), " ", markdownButton("summary", "the summary", () => previewMarkdown(`Summary of ${fileName(csv)}`, t)));
     const table = el("table", { class: "preview summary" });
     table.append(el("tr", {}, ...t.header.map((h) => el("th", {}, h))));
     // T1984: level values with their meaning; Copy keeps the numbers.
@@ -332,7 +349,21 @@ function showSummary(reply) {
     }
     box.append(wide(table));
   }
-  vscode.postMessage({ type: "summarised", rows: t.rows.length, caption: t.caption, beyond: beyond() });
+  vscode.postMessage({ type: "summarised", rows: t.rows.length, caption: t.caption, beyond: beyond(), farRight: farRight(box) });
+}
+
+/** The name of the file at the path `csv`, or "the sweep" without one. */
+function fileName(csv) {
+  return csv?.split(/[\\/]/).pop() ?? "the sweep";
+}
+
+/** T2744: a table's button MD: `what` as Markdown on the clipboard. */
+function markdownButton(table, what, text) {
+  return el("button", {
+    class: `markdown-${table}`,
+    title: `Copy ${what} as Markdown`,
+    onclick: () => vscode.postMessage({ type: "copy-text", text: text() }),
+  }, "MD");
 }
 
 // T1617: the last results answer and the csv key it was taken for, the
@@ -438,11 +469,12 @@ function showResults(reply) {
     box.append(el("p", { class: "plot-note" }, note));
   }
   const rows = sortedRows(table.rows, sort);
+  const every = { header: table.header, rows: rows.map((r) => r.cells) };
   head.append(" ", el("button", {
     class: "copy-results",
     title: "Copy every row as tab-separated text, in the table's order",
-    onclick: () => vscode.postMessage({ type: "copy-text", text: previewText({ header: table.header, rows: rows.map((r) => r.cells) }) }),
-  }, "Copy"));
+    onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(every) }),
+  }, "Copy"), " ", markdownButton("results", "every row, in the table's order,", () => previewMarkdown(fileName(results.csv), every)));
   const mark = (k) => (sort === null || sort.column !== k ? "" : sort.down ? " ▼" : " ▲");
   const headCell = (k, text) => {
     const order = sort === null || sort.column !== k ? "none" : sort.down ? "descending" : "ascending";
@@ -575,6 +607,9 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "press-save-plot") {
     // For the tests.
     document.querySelector("#results button.save-plot")?.click();
+  } else if (m.type === "press-markdown") {
+    // For the tests.
+    document.querySelector(`button.markdown-${m.table}`)?.click();
   } else if (m.type === "press-copy-picture") {
     // For the tests.
     document.querySelector("#results button.copy-picture")?.click();

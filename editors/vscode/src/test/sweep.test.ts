@@ -84,6 +84,48 @@ suite("sweep editor", () => {
     assert.ok(refused !== undefined && /^line 7: /.test(refused), refused);
     assert.strictEqual(doc.getText(), before);
   });
+  test("T2956: the form's tab has a name of its own, which follows the file's", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-tab-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    /** The folder's tabs: their names, and whether each is the form. */
+    const tabs = (): [string, boolean][] =>
+      vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .flatMap(({ input, label }): [string, boolean][] =>
+          (input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom) &&
+          input.uri.path.includes(path.basename(dir))
+            ? [[label, input instanceof vscode.TabInputCustom]]
+            : [],
+        );
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+    const drawnOf = (uri: vscode.Uri): Promise<unknown> =>
+      next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri.toString());
+    let drawn = drawnOf(file);
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    assert.deepStrictEqual(tabs().sort(), [
+      ["VOLAR Sweep: t.sweep.toml", true],
+      ["t.sweep.toml", false],
+    ]);
+    const renamed = vscode.Uri.file(path.join(dir, "u.sweep.toml"));
+    const edit = new vscode.WorkspaceEdit();
+    edit.renameFile(file, renamed);
+    drawn = drawnOf(renamed);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    // VS Code opens a renamed file as text.
+    drawn = drawnOf(renamed);
+    await vscode.commands.executeCommand("volar.openSweepEditor", renamed);
+    await drawn;
+    assert.deepStrictEqual(tabs().sort(), [
+      ["VOLAR Sweep: u.sweep.toml", true],
+      ["u.sweep.toml", false],
+    ]);
+  });
+
   test("T1741: a picked file sets its key, named relative to the sweep file", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
@@ -181,6 +223,9 @@ suite("sweep editor", () => {
     const r = await previewed;
     assert.ok(r.type === "previewed");
     assert.deepStrictEqual([r.rows, r.beyond], [3, 0]);
+    // T2929: at the table's far right its first column, the point's number, is still at the box's edge.
+    assert.ok(r.farRight[0] > 1000, `${r.farRight[0]} pixels to the right`);
+    assert.ok(r.farRight[1] <= 0 && r.farRight[1] >= -1, `${r.farRight[1]} pixels from the edge`);
   });
   test("T1771: Show summary says why there is none until the CSV is written", async () => {
     const a = await api();
@@ -317,6 +362,41 @@ suite("sweep editor", () => {
     const copied = await copiedTo;
     assert.ok(copied.type === "picture-copied" && copied.uri === uri);
     assertCopied(copied, fs.readFileSync(picture.fsPath));
+
+    // T2744: each table's MD button copies it as Markdown, the results with every digit of the CSV.
+    const markdown = async (table: "preview" | "summary" | "results") => {
+      const copied = next(editor.onDidReport, (r) => r.type === "copied" && r.uri === uri, 30_000, `${table} copied`);
+      editor.copyMarkdown(doc, table);
+      const r = await copied;
+      assert.ok(r.type === "copied");
+      return r.text;
+    };
+    const [head, ...lines] = fs
+      .readFileSync(path.join(dir, "out.csv"), "utf8")
+      .trimEnd()
+      .split(/\r?\n/)
+      .map((l) => l.split(","));
+    const row = (cells: string[]) => `| ${cells.join(" | ")} |\n`;
+    const rule = (n: number) => `| --- |${" ---: |".repeat(n - 1)}\n`;
+    assert.strictEqual(
+      await markdown("results"),
+      `### out.csv\n\n${row(head)}${rule(head.length)}${lines.map(row).join("")}`,
+    );
+    const previewed = next(editor.onDidReport, (r) => r.type === "previewed" && r.uri === uri, 30_000, "the points");
+    assert.strictEqual(await editor.showPoints(doc), true);
+    await previewed;
+    const points = (await markdown("preview")).split("\n");
+    assert.deepStrictEqual(points.slice(0, 4), ["### Points", "", "| # | alpha | Mach |", "| --- | ---: | ---: |"]);
+    assert.strictEqual(points.length, 4 + 6 + 1);
+    const summarised = next(editor.onDidReport, (r) => r.type === "summarised" && r.uri === uri, 30_000, "the summary");
+    assert.strictEqual(await editor.showSummary(doc), true);
+    await summarised;
+    const summary = (await markdown("summary")).split("\n");
+    assert.strictEqual(summary[0], "### Summary of out.csv");
+    assert.ok(
+      summary.some((l) => l.startsWith("| CL | ")),
+      summary.join("\n"),
+    );
 
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {

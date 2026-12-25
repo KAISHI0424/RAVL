@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use volar_cli::dynamics::{LagModel, Outcome, session_systems_model};
+use volar_cli::names::no_control;
 use volar_dyn::response::{
     doublet_response, gust_response, response_csv, response_csv_degrees, step_response,
 };
@@ -94,12 +95,7 @@ pub fn run(
         Input::Control { name: wanted, .. } => match controls.iter().position(|c| c == wanted) {
             Some(i) => Some(i),
             None => {
-                let list = if controls.is_empty() {
-                    "it has none".to_string()
-                } else {
-                    format!("its controls: {}", controls.join(", "))
-                };
-                return fail(format!("{name} has no control named {wanted:?} ({list})"));
+                return fail(no_control(&name.to_string(), wanted, &controls));
             }
         },
         Input::Gust { .. } => None,

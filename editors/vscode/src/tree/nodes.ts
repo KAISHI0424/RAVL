@@ -314,6 +314,29 @@ export function sweepsNode(
   };
 }
 
+/**
+ * T2971: a surface node's tooltip: what Export STL does with the surface
+ * when some of its `count` sections (`flat`, their numbers) have no
+ * thickness, with `volar.stlFlatThickness` set to `thickness`; undefined
+ * for a surface whose sections all have one.
+ */
+export function flatTooltip(flat: readonly number[], count: number, thickness: number): string | undefined {
+  if (flat.length === 0) {
+    return undefined;
+  }
+  const what =
+    flat.length === count
+      ? "No thickness"
+      : flat.length === 1
+        ? `Section ${flat[0]} has no thickness`
+        : `Sections ${flat.slice(0, -1).join(", ")} and ${flat[flat.length - 1]} have no thickness`;
+  const then =
+    thickness > 0
+      ? `Export STL gives ${flat.length === count ? "it" : flat.length === 1 ? "that section" : "those sections"} ${Number((100 * thickness).toPrecision(6))} % of the chord`
+      : "Export STL leaves the surface out";
+  return `${what}: ${then} (setting volar.stlFlatThickness)`;
+}
+
 /** The top-level nodes for a model, with its run cases when given (T119). */
 export function buildNodes(
   m: Model,
@@ -321,6 +344,7 @@ export function buildNodes(
   runs?: ReadonlyMap<number, RunSummary>,
   sweeps: readonly string[] = [],
   sweepDescriptions: ReadonlyMap<string, { text: string; error: boolean }> = new Map(),
+  flatThickness = 0,
 ): Node[] {
   const config: Node = (() => {
     const base = { id: "config", icon: "settings-gear", line: m.title?.line, children: [] };
@@ -356,6 +380,7 @@ export function buildNodes(
       id: `surface/${i}`,
       label: s.name,
       description: s.detail ?? undefined,
+      tooltip: flatTooltip(s.noThickness ?? [], s.sections.length, flatThickness),
       icon: "symbol-class",
       line: s.line,
       children: s.sections.map((sec) => ({

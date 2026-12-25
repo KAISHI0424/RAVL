@@ -193,7 +193,9 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   nearest one the file accepts. A `rate_terms = true` that finds no wake lag
   in the model gets a note, and a quick fix that adds the `lag_pairs` naming
   the surfaces that lag; a `lag` without `rate_terms = true` gets quick
-  fixes that write it or remove the lag. Inside `lag = "`, completion offers the two
+  fixes that write it or remove the lag, a `lag` beside `lag_pairs` ones that
+  remove either, and an `hq_category` or `hq_class` alone one that writes the
+  other for each value it takes. Inside `lag = "`, completion offers the two
   ways `volar modes --lag` takes the wake lag. The Outline view lists the file's tables,
   each parameter and derived value by its path; each table folds, and the
   model, mass, run and CSV names open their files with Ctrl+click; the
@@ -240,7 +242,7 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   only; it is off while a named file is missing or the sweep has more points
   than max_points); beside it the form says how many points the sweep runs,
   and **Preview points** lists the first 20 of them (**Copy** puts them on
-  the clipboard for a spreadsheet).
+  the clipboard for a spreadsheet, **MD** as a Markdown table).
 
 **Run cases and results:**
 
@@ -264,9 +266,10 @@ and when the model's airfoil or body files (`.dat`) change on disk.
 - When the same case runs again (after a save, for example), each changed
   number shows its change since the run before; **Percent** (or
   **Absolute**) shows the same changes as percentages (or plain changes)
-  without a re-run and keeps the choice in `volar.differences`; **Clear
-  differences** hides them, and **Pin** keeps comparing later runs with this
-  one until **Unpin**.
+  without a re-run and keeps the choice in `volar.differences`; **Only
+  changes** (then **All rows**) leaves out the rows that are the same in both
+  runs, now and after later runs; **Clear differences** hides them, and
+  **Pin** keeps comparing later runs with this one until **Unpin**.
 - A report or CSV file saved (or a table copied) while differences show
   names what they are from (for example "Differences from run case 2") and
   holds them in a "change" column beside each column that changed.
@@ -301,6 +304,8 @@ strip table also has the strip's critical Mach number (`Mcr`, by Korn's
 relation from its cl, thickness and sweep, as `volar solve --critical-mach`
 gives it) and, in words, whether the flight Mach number is `past` it (wave
 drag has begun) or `near` it (less than 0.05 below). The Strips table counts the strips past it per surface.
+The `volar.technologyFactor` setting (0.87) sets Korn's technology factor, 0.95
+for supercritical sections; the tables name a factor other than 0.87.
 
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.
@@ -316,7 +321,7 @@ over z, or the wake seen from behind with each strip's loading as an arrow
 strip's values and outlines the strip in the results and in the 3D view (a
 strip under the mouse there is marked here too), a click goes to it there, the strip clicked in any of the
 three stays marked here until Escape, and the curves' buttons hide them. A note says when the file has changed since the
-run. While the results panel compares the run with another run case (its
+run. While the results panel compares the run with another run case or file (its
 **Compare...** button) or with a pinned run, that run's curves are drawn thin behind
 its own, and the heading names it.
 
@@ -372,9 +377,12 @@ the lower-left corner shows the axes, and Front, Top, Side and Iso set the
 camera (keys 1 to 4; 0 frames the whole model, as a double-click does, and a
 view button keeps it framed until you zoom or move). The
 arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
-While the results panel compares the run with another, **Change** colours by
-the difference instead, red for more and blue for less than the other run had,
-and a hover names it.
+
+**Colours of a comparison:** while the results panel compares the run with
+another, the 3D view's **Change** button colours by the difference instead,
+red for more and blue for less than the other run had, and a hover names it.
+Surfaces are matched by name; one that the other run
+doesn't have with the same strips is grey, and a line under the scale names it.
 
 **Show menu:** the 3D view's **Show** button adds the items of AVL's geometry
 plot: chord lines, bound and trailing vortex legs, camber lines, control
@@ -452,9 +460,12 @@ either way as the strip furthest past it, at least 0.05.
   PowerShell or cmd), so a folder with spaces, `$`, `&` or accents in its
   name works.
 - Export STL leaves out surfaces that have no airfoil, such as flat tails,
-  unless `volar.stlFlatThickness` gives them a thickness.
+  unless `volar.stlFlatThickness` gives them a thickness. A hover on such a
+  surface in the VOLAR Model tree says which of the two it will do.
 - When Export STL is done, a message names the file, with a **Show in
-  Folder** button. When Run Sweep is done, a message has the number of
+  Folder** button. It also names what a CFD mesher would stumble over: the
+  surfaces that were left out, the solids that overlap and the thickness of
+  the thinnest wing section. When Run Sweep is done, a message has the number of
   points solved and failed, with an **Open CSV** button. A sweep whose CSV
   exists already asks before it replaces the file. Export STL replaces an
   existing file without asking, and its message says so. When Check Sweep
@@ -481,14 +492,20 @@ either way as the strip furthest past it, at least 0.05.
 - A run case's right-click menu also has **VOLAR: Trim to This CL...**, which
   asks for the CL starting from the case's own target.
 - **VOLAR: Compare with Case...** (also the results panel's Compare...
-  button) runs another case of the same file in the background (trimmed to
-  the same targets when the shown run is trimmed) and shows each number's
-  difference from it. A line under the heading says while the other case is
-  being solved, or why it gave nothing to compare with; Clear differences
-  removes both. A mode compares with the same mode, wherever it stands in the
+  button) runs another case of the same file, or a case of another `.avl`
+  file of the folder (two versions of an airplane; one without a `.run` file
+  flies the shown file's case, with its `.mass` file), in the background
+  (trimmed to the same targets when the shown run is trimmed) and shows each
+  number's difference from it. A line under the heading says while the other
+  case is being solved, or why it gave nothing to compare with; Clear
+  differences removes both. A mode compares with the same mode, wherever it stands in the
   table, and one whose name changed says which it was. The charts under the
   tables and the Trefftz plane plot draw the other case's curve thin behind
   the run's own, and the 3D view's **Change** button colours by the difference.
+- Two files' surfaces compare by name, and their strips one by one when both
+  have as many (a line under the table says so when they don't). A line under
+  the Strips table names the surfaces that only the other file has. Saving
+  either file compares again.
 
 **Run All Cases:**
 
@@ -496,10 +513,11 @@ either way as the strip furthest past it, at least 0.05.
 - The results panel shows an "All cases" table, filled in as the cases run,
   with each case's alpha, CL, CD, Cm and e (the `volar.allCasesColumns`
   setting picks others: beta, Mach, rates, CDind, CDvis, Cl, Cn, Xnp,
-  spiral, ...; the table's **Columns...** button picks them in a list and
+  spiral, the strips past their critical Mach number, ...; the table's **Columns...** button picks them in a list and
   redraws the table), or its failure. A last row, "range", gives the lowest
   and highest of each number over the solved cases; a hover on one names the
-  cases they come from, and a click marks their rows.
+  cases they come from, and a click marks their rows (▼ at the lowest
+  numbers, ▲ at the highest).
 - A click on a row runs that case again and shows its full results, with a
   **Back to all cases** button that shows the table again, without running
   anything, with the case just viewed picked.
@@ -525,6 +543,7 @@ either way as the strip furthest past it, at least 0.05.
 | `volar.conditionNumbers` | `false` | the Modes table adds each eigenvalue's condition number |
 | `volar.startValueHints` | `false` | in a `.run` file, AVL's starting value after each parameter that differs from it (`start 0`) |
 | `volar.stlFlatThickness` | `0` | Export STL gives flat surfaces this thickness, a fraction of the chord (0 leaves them out) |
+| `volar.technologyFactor` | `0.87` | Korn's technology factor for the strips' critical Mach numbers, from the next run on (0.95 for supercritical sections) |
 | `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
 
 The results and 3D panels come back after a reload, with their tables,
@@ -597,10 +616,13 @@ applies):
 - **Trefftz plane**: AVL's Trefftz plane plot of the run.
 - **Pin** (then **Unpin**): compare later runs of the case with this run
   (on a run, not on the All cases table; **Compare...** too).
-- **Compare...**: each number's difference from another run case of the file.
+- **Compare...**: each number's difference from another run case of the file,
+  or from a run case of another `.avl` file in its folder.
 - **Clear differences**: hide the differences.
 - **Percent** (or **Absolute**): show the differences as percentages (or
   plain changes).
+- **Only changes** (then **All rows**): leave out the rows that are the same
+  in both runs. A row that only this run has stays.
 - **Filter rows**: a row name or table title, or a bound on the numbers
   (`>0.5`, `alpha>0.5`); recent filters are in the list beside it.
 - **?**: the keyboard shortcuts.
@@ -625,7 +647,8 @@ its buttons:
 - **Run sweep** runs `volar sweep` in a terminal (trusted folders only;
   disabled while a named file is missing).
 - **Preview points** lists the first points under the form; its **Copy**
-  copies them as tab-separated text.
+  copies them as tab-separated text, its **MD** as a Markdown table (as the
+  results and the summary do).
 - **Show results** shows the written CSV as a line plot of one output against
   one parameter (a line for each set of the other parameters' values; pick
   both above the plot) and a table that sorts by any column (click its

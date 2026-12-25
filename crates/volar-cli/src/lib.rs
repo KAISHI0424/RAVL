@@ -18,6 +18,7 @@
 //! the states and rows of `volar grid`'s table ([`grid_table`]).
 
 pub mod cli;
+pub mod compare;
 pub mod critical;
 pub mod decambered;
 pub mod derivs_json;
@@ -28,6 +29,7 @@ pub mod logcheck;
 pub mod mass_file;
 pub mod modes_json;
 pub mod mrf_diff;
+pub mod names;
 pub mod progress;
 pub mod sensitivities;
 pub mod shear_json;

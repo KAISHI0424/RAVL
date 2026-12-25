@@ -75,6 +75,14 @@ pub fn avl_model(text: &str, path: Option<&Path>) -> Value {
         Some(volar_geom::section::airfoil_words(section, &shape))
     };
 
+    // T2971: whether a section has no thickness, as `volar stl` judges it.
+    let flat = |surface: usize, section: usize| {
+        outlined
+            .and_then(|f| f.surfaces.get(surface)?.sections.get(section))
+            .and_then(|s| volar_geom::section::solid_shape(s, dir).ok())
+            .is_some_and(|shape| shape.has_no_thickness())
+    };
+
     let mut surfaces = Vec::new();
     let mut bodies = Vec::new();
     let mut title = None;
@@ -99,6 +107,7 @@ pub fn avl_model(text: &str, path: Option<&Path>) -> Value {
                 .position(|x| std::ptr::eq(*x, s))
                 .unwrap_or(0);
             let mut sections = Vec::new();
+            let mut no_thickness = Vec::new();
             for (k, sec) in children(s).iter().enumerate() {
                 let mut items: [Vec<Value>; 2] = [Vec::new(), Vec::new()];
                 for c in children(sec) {
@@ -116,6 +125,9 @@ pub fn avl_model(text: &str, path: Option<&Path>) -> Value {
                     }
                 }
                 let [controls, designs] = items;
+                if flat(si, k) {
+                    no_thickness.push(k + 1);
+                }
                 sections.push(json!({
                     "index": k + 1,
                     "detail": sec.detail,
@@ -131,6 +143,7 @@ pub fn avl_model(text: &str, path: Option<&Path>) -> Value {
                 "detail": s.detail,
                 "line": line(s),
                 "endLine": end(s),
+                "noThickness": no_thickness,
                 "sections": sections,
             }));
         }

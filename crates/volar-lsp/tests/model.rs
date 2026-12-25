@@ -272,3 +272,66 @@ fn sections_name_their_airfoil() {
     assert_eq!(m["status"], "error");
     assert!(airfoils(&m).iter().all(Option::is_none));
 }
+
+/// T2971: a surface has sections without a thickness exactly where the STL
+/// solids leave it out for that, in every sample; a section with an airfoil
+/// of no thickness (a camber line) counts, and a file with an error has none.
+#[test]
+fn surfaces_without_thickness_are_those_the_stl_leaves_out() {
+    use volar_geom::solids::{SolidKind, case_solids};
+    let flat = |m: &Value| -> Vec<Vec<u64>> {
+        let numbers = |s: &Value| -> Vec<u64> {
+            let list = s["noThickness"].as_array().unwrap();
+            list.iter().map(|k| k.as_u64().unwrap()).collect()
+        };
+        let surfaces = m["surfaces"].as_array().unwrap();
+        surfaces.iter().map(numbers).collect()
+    };
+    let mut files = Vec::new();
+    avl_files(&runs_dir(), &mut files);
+    let (mut out, mut stays) = (0, 0);
+    for path in &files {
+        let what = path.display();
+        let dir = path.parent().unwrap();
+        let bytes = std::fs::read(path).unwrap();
+        let f = volar_geom::input::load_avl_bytes(&bytes, dir).unwrap();
+        let got = flat(&avl_model(&read(path), Some(path)));
+        assert_eq!(got.len(), f.surfaces.len(), "{what}");
+        let latin1 = volar_io::text::decode(&bytes).latin1;
+        let solids = case_solids(&f, dir, latin1, 24).unwrap();
+        for (i, sections) in got.iter().enumerate() {
+            let skipped = solids.skipped.iter().find(|s| {
+                s.kind == SolidKind::Surface { index: i }
+                    && s.reason.contains("section has no thickness")
+            });
+            assert_eq!(!sections.is_empty(), skipped.is_some(), "{what} {i}");
+            out += usize::from(skipped.is_some());
+            stays += usize::from(skipped.is_none());
+            // A section without an airfoil has none.
+            for (k, sec) in f.surfaces[i].sections.iter().enumerate() {
+                let listed = sections.contains(&(k as u64 + 1));
+                assert!(listed || sec.airfoil.is_some(), "{what} {i} {k}");
+            }
+        }
+    }
+    assert_eq!((out, stays), (92, 29));
+    // One section of the wing made flat; the other with a camber line only.
+    let path = runs_dir().join("vanilla.avl");
+    let text = read(&path);
+    assert_eq!(
+        flat(&avl_model(&text, Some(&path))),
+        [vec![], vec![1, 2], vec![1, 2]]
+    );
+    let first = text
+        .replacen("AFILE", "#", 1)
+        .replacen("sd7037.dat", "#", 1);
+    assert_eq!(flat(&avl_model(&first, Some(&path)))[0], [1]);
+    let line = text
+        .replacen("AFILE", "NACA", 1)
+        .replacen("sd7037.dat", "2400", 1);
+    assert_eq!(flat(&avl_model(&line, Some(&path)))[0], [1]);
+    let broken = format!("{text}\nSURFACE\nX\nnot a number\n");
+    let m = avl_model(&broken, Some(&path));
+    assert_eq!(m["status"], "error");
+    assert!(flat(&m).iter().all(Vec::is_empty));
+}

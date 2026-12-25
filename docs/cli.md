@@ -15,6 +15,7 @@ Usage: `volar <COMMAND>`
 | [`volar runcases`](#volar-runcases) | List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S) |
 | [`volar stl`](#volar-stl) | Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each |
 | [`volar diff-mrf`](#volar-diff-mrf) | Compare two MRF files (AVL's machine-readable output) as VOLAR's tests do: equal text and layout, numbers within a tolerance |
+| [`volar compare`](#volar-compare) | Compare the results of two `volar solve --json` files, such as two versions of an airplane's: each number of both and its change |
 | [`volar solve`](#volar-solve) | Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing) |
 | [`volar derivs`](#volar-derivs) | Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body |
 | [`volar hinge`](#volar-hinge) | Run one run case of a configuration and print AVL's control hinge moment table (the HM listing) |
@@ -130,7 +131,8 @@ Usage: `volar stl [OPTIONS] <FILE>`
 | `--skip` | `<NAME>` |  | Leave out the surface or body NAME (as the .avl file names it, in any case) and its YDUPLICATE image; may be given again |
 | `--body-points` | `<N>` | `24` | Points around each body ring |
 | `--scale` | `<K\|m>` |  | Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in) |
-| `--info` |  |  | Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) and each section's airfoil on stderr, and name the pairs of solids that overlap |
+| `--info` |  |  | Also print each solid's triangle count, area, enclosed volume, bounding box and thinnest section (after any scaling) and each section's airfoil on stderr, and name the pairs of solids that overlap |
+| `--json` |  |  | With --info, print it all, the notes and the warnings too, as one JSON object on standard output instead |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar diff-mrf`
@@ -147,6 +149,24 @@ Usage: `volar diff-mrf [OPTIONS] <A> <B>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--tol` | `<X>` | `0.000001` | The largest difference allowed between two numbers, relative to the largest number on B's line (at least 1) |
+
+## `volar compare`
+
+Compare the results of two `volar solve --json` files, such as two versions of an airplane's: each number of both and its change
+
+Usage: `volar compare [OPTIONS] <FIRST> <SECOND>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FIRST>` | The file whose changes are shown |
+| `<SECOND>` | The file it is compared with |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--case` | `<N>` |  | Compare this run case only (without it, every case that both files have; two files of one case each are compared whatever its number) |
+| `--strips` |  |  | Print each strip's coefficients too, strips matched by their place on the surface |
+| `--changed` |  |  | Leave out every line whose two numbers are the same as printed |
+| `--json` |  |  | Print the comparison as JSON, at full precision |
 
 ## `volar solve`
 
@@ -185,7 +205,7 @@ Usage: `volar solve [OPTIONS] <FILE>`
 | `--timing` |  |  | Print on stderr how long each stage of each run case took: the setup (AIC, LU, unit solutions, velocity matrices) and the solve at the state (GAMSUM, VELSUM, forces), or EXEC's whole trim, then the listings and the case's total |
 | `--listing` | `ft, st, sm, sb, fn, fs, fsb, fe, fb, hm, cn, vm` |  | Print this listing of each solved case instead of the default ones, as AVL's command of that name writes it (ST, SM and SB start with the totals); may be given more than once, printed in the order given |
 | `-o`, `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output file |
+| `--force` |  |  | Replace existing --output and --mrf files |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar derivs`
@@ -224,7 +244,7 @@ Usage: `volar derivs [OPTIONS] <FILE>`
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--json` |  |  | Print the derivatives of each case as one JSON object instead (see docs/cli-json.md) |
 | `-o`, `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output file |
+| `--force` |  |  | Replace existing --output and --mrf files |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar hinge`
@@ -254,7 +274,7 @@ Usage: `volar hinge [OPTIONS] <FILE>`
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
 | `--json` |  |  | Print the hinge moments of each case as one JSON object instead (see docs/cli-json.md) |
 | `-o`, `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output file |
+| `--force` |  |  | Replace existing --output and --mrf files |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar modes`
@@ -301,7 +321,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output, --eig, --locus or --system file (AVL's W and S commands ask before they overwrite one) |
+| `--force` |  |  | Replace an existing --output, --eig, --locus or --system file, or --animate's files (AVL's W and S commands ask before they overwrite one) |
 
 ## `volar trim`
 
@@ -338,7 +358,7 @@ Usage: `volar trim [OPTIONS] <FILE>`
 | `--mrf` | `<DIR>` |  | Also write AVL's machine-readable files of each trimmed case (ft-N.txt, st-N.txt, sb-N.txt, sm-N.txt, fn-N.txt and fs-N.txt for run case N) into this folder, made if missing, as `volar solve --mrf` does |
 | `--json` |  |  | Print each trimmed case (its state, Newton steps, totals and forces) as one JSON object instead, as `volar solve --json` does (see docs/cli-json.md) |
 | `-o`, `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output file |
+| `--force` |  |  | Replace existing --output and --mrf files |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar shear`
@@ -370,7 +390,7 @@ Usage: `volar shear [OPTIONS] <FILE>`
 | `--at` | `<X/C>` |  | With --torsion: the elastic axis's fraction of the chord behind the leading edge [default: 0.25] |
 | `--json` |  |  | Print each case's shear and bending-moment curves as one JSON object instead (see docs/cli-json.md) |
 | `-o`, `--output` | `<FILE>` |  | Write the listing (or JSON) to this file instead of stdout; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output file |
+| `--force` |  |  | Replace existing --output and --mrf files |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar run`

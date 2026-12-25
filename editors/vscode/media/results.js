@@ -2,6 +2,7 @@
 // (src/panels/results-tables.ts) and reports back when it has drawn them.
 
 import {
+  changedRows,
   edgeHeading,
   filterNote as filterNoteText,
   keptTitle,
@@ -31,6 +32,7 @@ import {
   pinnedFilters,
   RENAME_PIN,
   restoredLabels,
+  restoredOnlyChanged,
   restoredPinned,
   restoredSorts,
   restoredRecent,
@@ -85,6 +87,7 @@ function saveState() {
         pinned,
         [...sorts].map(([table, x]) => ({ table, ...x })),
         pinLabels,
+        onlyChanged,
       ),
     );
   }
@@ -146,6 +149,9 @@ function draw(r) {
   diffMode.hidden = r.compared !== true;
   diffMode.textContent = differenceMode === "relative" ? "Absolute" : "Percent";
   diffMode.dataset.mode = differenceMode === "relative" ? "absolute" : "relative";
+  // T2974: leave out the rows that are the same in both runs, or show them again.
+  document.getElementById("only-changed").hidden = r.compared !== true;
+  nameOnlyChanged();
   // T1642: compare with another run case, and which case the differences are from.
   // T2926: not on the All cases table, which is no single run.
   const oneRun = r.tables.length > 0 && r.allCasesOf === undefined;
@@ -157,7 +163,7 @@ function draw(r) {
   const as = typeof r.comparedAs === "string" ? `, ${r.comparedAs}` : "";
   // T2893: and that another case is still being solved for one, or why it gave none.
   compared.textContent = [
-    ...(other === null ? [] : [`Differences from run case ${other}${as}`]),
+    ...(other === null ? [] : [`Differences from ${comparedCase(r)}${as}`]),
     ...(typeof r.comparing === "string" ? [r.comparing] : []),
   ].join(". ");
   compared.hidden = compared.textContent === "";
@@ -323,7 +329,7 @@ function draw(r) {
         if (from) {
           td.title = `${from.note} (click to mark them)`;
           td.classList.add("cases");
-          td.addEventListener("click", () => markRows(table, t.title, from.rows));
+          td.addEventListener("click", () => markRange(table, t.title, j, from));
         }
         tr.append(td);
       });
@@ -466,6 +472,8 @@ let displaced = null;
 let shown;
 const filterBox = document.getElementById("filter");
 const filterNote = document.getElementById("filter-note");
+// T2974: what the note says when a comparison has no row left to show.
+const NO_CHANGES = "No row shown differs from the other run.";
 
 /**
  * T1643: hide the rows (and tables with no row left) that don't match the
@@ -477,13 +485,16 @@ function applyFilter(report) {
     return 0;
   }
   const filter = filterBox.value;
+  // T2974: only the rows that differ, while a comparison shows.
+  const changes = onlyChanged && shown.compared === true;
   let rows = 0;
   let tables = 0;
   let marked = 0;
   const heads = [...document.querySelectorAll("#tables h2")];
   shown.tables.forEach((t, k) => {
     const h = heads[k];
-    const kept = shownRows(filter, t);
+    const differ = changes ? new Set(changedRows(t)) : null;
+    const kept = shownRows(filter, t).filter((i) => differ === null || differ.has(i));
     const keep = new Set(kept);
     // T1699: the chart row (last, after a Delta Cp row click) is no table
     // row, nor is the range row (T1734).
@@ -510,7 +521,7 @@ function applyFilter(report) {
       }
     });
     // A table shows while any row of it does, and every table without a filter.
-    const any = keep.size > 0 || normalizedFilter(filter) === "";
+    const any = keep.size > 0 || (normalizedFilter(filter) === "" && !changes);
     h.classList.toggle("filtered", !any);
     h.nextElementSibling.classList.toggle("filtered", !any);
     rows += keep.size;
@@ -523,12 +534,13 @@ function applyFilter(report) {
   // T1661: a column condition whose column no table has says so (T1667:
   // and conditions past the most a filter holds).
   const unknown = unknownColumn(filter, shown.tables);
-  const note = filterNoteText(filter, shown.tables);
+  const filterSays = filterNoteText(filter, shown.tables);
+  const note = filterSays === "" && changes && rows === 0 ? NO_CHANGES : filterSays;
   filterNote.hidden = note === "";
   filterNote.textContent = note;
   saveState();
   if (report) {
-    vscode.postMessage({ type: "filtered", filter, rows, tables, marked, unknownColumn: unknown, note });
+    vscode.postMessage({ type: "filtered", filter, rows, tables, marked, unknownColumn: unknown, note, onlyChanged: changes });
   }
   return rows;
 }
@@ -770,6 +782,13 @@ function topOfView(root) {
 // T1684: the difference mode of the comparison shown ("absolute" or "relative").
 let differenceMode = "absolute";
 
+// T2974: a comparison shows only the rows that differ.
+let onlyChanged = false;
+/** T2974: the "Only changes" button says what a click on it shows. */
+function nameOnlyChanged() {
+  document.getElementById("only-changed").textContent = onlyChanged ? "All rows" : "Only changes";
+}
+
 // T1700: the strips charted, {label, points}, oldest first; T1702: the
 // title of the table that shows them, kept in the webview state.
 let chartLines = [];
@@ -805,10 +824,15 @@ function showChart(table, t, row) {
   });
 }
 
+/** T2901: the case that the results `r` are compared with: "run case 2", "run case 2 of glider.avl". */
+function comparedCase(r) {
+  return `run case ${r.comparedWith}${typeof r.comparedFile === "string" ? ` of ${r.comparedFile}` : ""}`;
+}
+
 /** T2906: the run that the differences are from: "run case 2", "the pinned run", "the previous run". */
 function comparedRun() {
   if (typeof shown.comparedWith === "number") {
-    return `run case ${shown.comparedWith}${typeof shown.comparedAs === "string" ? `, ${shown.comparedAs}` : ""}`;
+    return `${comparedCase(shown)}${typeof shown.comparedAs === "string" ? `, ${shown.comparedAs}` : ""}`;
   }
   return shown.pinned === true ? "the pinned run" : "the previous run";
 }
@@ -936,22 +960,40 @@ function sortTable(table, t, column, descending, report) {
   }
 }
 
-/** T2739: mark the rows `rows` of `table` (titled `title`) and no other, and report which. */
-function markRows(table, title, rows) {
+/**
+ * T2739: mark the rows of `table` (titled `title`) that hold the lowest and
+ * highest number of column `column`, and no other, and report which. T2745:
+ * the style sheet puts ▼ beside the lowest numbers and ▲ beside the highest,
+ * outside the cells' text, which stays the number.
+ */
+function markRange(table, title, column, { low, high }) {
+  unpick();
+  for (const [rows, end] of [
+    [low, "lowest"],
+    [high, "highest"],
+  ]) {
+    for (const i of rows) {
+      const tr = table.querySelector(`tr[data-row="${i}"]`);
+      tr?.classList.add("picked");
+      tr?.cells[column]?.classList.add(end);
+    }
+  }
+  vscode.postMessage({ type: "marked", title, column, low, high });
+}
+
+/** T1657: no row is marked, T2745: and no number as lowest or highest. */
+function unpick() {
   for (const r of document.querySelectorAll("tr.picked")) {
     r.classList.remove("picked");
   }
-  for (const i of rows) {
-    table.querySelector(`tr[data-row="${i}"]`)?.classList.add("picked");
+  for (const td of document.querySelectorAll("td.lowest, td.highest")) {
+    td.classList.remove("lowest", "highest");
   }
-  vscode.postMessage({ type: "marked", title, rows });
 }
 
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */
 function pickRow(tr, title, row) {
-  for (const r of document.querySelectorAll("tr.picked")) {
-    r.classList.remove("picked");
-  }
+  unpick();
   tr.classList.add("picked");
   vscode.postMessage({ type: "row", title, row });
 }
@@ -962,9 +1004,7 @@ function pickRow(tr, title, row) {
  */
 function scrollTo(title, row) {
   const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === title);
-  for (const r of document.querySelectorAll("tr.picked")) {
-    r.classList.remove("picked");
-  }
+  unpick();
   const table = h?.nextElementSibling;
   const unfolded = h !== undefined && table?.hidden === true;
   if (unfolded) {
@@ -1069,6 +1109,11 @@ document
   .addEventListener("click", (e) =>
     vscode.postMessage({ type: "difference-mode", mode: e.currentTarget.dataset.mode }),
   );
+document.getElementById("only-changed").addEventListener("click", () => {
+  onlyChanged = !onlyChanged;
+  nameOnlyChanged();
+  applyFilter(true);
+});
 document.getElementById("pin").addEventListener("click", () => vscode.postMessage({ type: "pin" }));
 document.getElementById("compare").addEventListener("click", () => vscode.postMessage({ type: "compare" }));
 // T1652: the ? button shows the keyboard shortcuts.
@@ -1098,6 +1143,7 @@ window.addEventListener("message", (e) => {
       "pin",
       "compare",
       "diff-mode",
+      "only-changed",
       "back",
     ].includes(e.data.button)
       ? document.getElementById(e.data.button)
@@ -1197,6 +1243,10 @@ window.addEventListener("message", (e) => {
     } else {
       tr.click();
     }
+  } else if (e.data?.type === "click-range") {
+    // T2745: the extension's tests click a cell of the range row.
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
+    h?.nextElementSibling?.querySelector("tr.range")?.cells[Number(e.data.column)]?.click();
   } else if (e.data?.type === "scroll") {
     scrollTo(e.data.title, e.data.row);
   } else if (e.data?.type === "view") {
@@ -1216,6 +1266,15 @@ window.addEventListener("message", (e) => {
         .map((x) => x.getBoundingClientRect())
         .filter((b) => b.width > 0)
         .map((b) => [b.left, b.right]),
+      firsts: [...document.querySelectorAll("#tables > table:not(.fits)")]
+        .map((t) => t.rows[1]?.cells[0].getBoundingClientRect())
+        .filter((b) => b !== undefined && b.width > 0)
+        .map((b) => b.left),
+      // T2745: the marked numbers: row, column, the mark drawn beside it and the cell's own text.
+      marks: [...document.querySelectorAll("#tables tr[data-row] td")]
+        .map((td) => ({ td, mark: getComputedStyle(td, "::before").content }))
+        .filter(({ mark }) => mark !== "none" && mark !== "normal")
+        .map(({ td, mark }) => [Number(td.parentElement.dataset.row), td.cellIndex, mark, td.textContent]),
       further: page.scrollHeight - page.clientHeight - page.scrollTop,
       lastTitle: last?.dataset.title ?? null,
       lastTop: last?.getBoundingClientRect().top ?? null,
@@ -1245,6 +1304,7 @@ for (const x of restoredSorts(vscode.getState())) {
 }
 // T1706: the Percent/Absolute button reads as before the reload.
 differenceMode = restoredDifferences(vscode.getState());
+onlyChanged = restoredOnlyChanged(vscode.getState());
 if (saved !== null) {
   // T2893: nothing is being solved after a reload.
   draw({ ...saved, comparing: undefined });

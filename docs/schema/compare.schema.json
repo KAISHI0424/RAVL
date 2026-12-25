@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/compare.schema.json",
+  "title": "volar compare --json",
+  "description": "The differences of two volar solve --json files, at full precision: each number of both and its change from the second file to the first. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "first": {
+      "type": "string",
+      "description": "The first file as given"
+    },
+    "second": {
+      "type": "string",
+      "description": "The second file as given"
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    }
+  },
+  "required": [
+    "first",
+    "second",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "float": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    "pair": {
+      "type": "object",
+      "description": "A number of both files; null in a file that does not have it",
+      "properties": {
+        "first": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/float"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "second": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/float"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "change": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "first - second; null unless both are finite numbers"
+        }
+      },
+      "required": [
+        "first",
+        "second",
+        "change"
+      ],
+      "additionalProperties": false
+    },
+    "named": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "first": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/float"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "second": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/float"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "change": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "first",
+        "second",
+        "change"
+      ],
+      "additionalProperties": false
+    },
+    "from": {
+      "type": "object",
+      "properties": {
+        "case": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "configuration": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "case",
+        "configuration",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "strip": {
+      "type": "object",
+      "properties": {
+        "Yle": {
+          "$ref": "#/$defs/float"
+        },
+        "cl": {
+          "$ref": "#/$defs/pair"
+        },
+        "c_cl": {
+          "$ref": "#/$defs/pair"
+        },
+        "cd": {
+          "$ref": "#/$defs/pair"
+        },
+        "cm_c4": {
+          "$ref": "#/$defs/pair"
+        }
+      },
+      "required": [
+        "Yle",
+        "cl",
+        "c_cl",
+        "cd",
+        "cm_c4"
+      ],
+      "additionalProperties": false
+    },
+    "surface": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "area": {
+          "$ref": "#/$defs/pair"
+        },
+        "CL": {
+          "$ref": "#/$defs/pair"
+        },
+        "CD": {
+          "$ref": "#/$defs/pair"
+        },
+        "CY": {
+          "$ref": "#/$defs/pair"
+        },
+        "Cl": {
+          "$ref": "#/$defs/pair"
+        },
+        "Cm": {
+          "$ref": "#/$defs/pair"
+        },
+        "Cn": {
+          "$ref": "#/$defs/pair"
+        },
+        "CL_surface": {
+          "$ref": "#/$defs/pair"
+        },
+        "strip_counts": {
+          "type": "object",
+          "properties": {
+            "first": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "second": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "first",
+            "second"
+          ],
+          "additionalProperties": false
+        },
+        "strips": {
+          "type": "array",
+          "description": "Only with --strips, and where the surface has as many strips in both files: strips matched by their place on the surface",
+          "items": {
+            "$ref": "#/$defs/strip"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "area",
+        "CL",
+        "CD",
+        "CY",
+        "Cl",
+        "Cm",
+        "Cn",
+        "CL_surface",
+        "strip_counts"
+      ],
+      "additionalProperties": false
+    },
+    "case": {
+      "type": "object",
+      "properties": {
+        "first": {
+          "$ref": "#/$defs/from"
+        },
+        "second": {
+          "$ref": "#/$defs/from"
+        },
+        "state": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/pair"
+          }
+        },
+        "totals": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/pair"
+          }
+        },
+        "controls": {
+          "type": "array",
+          "description": "Deflections in degrees",
+          "items": {
+            "$ref": "#/$defs/named"
+          }
+        },
+        "designs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/named"
+          }
+        },
+        "surfaces": {
+          "type": "array",
+          "description": "The surfaces of both files, matched by name",
+          "items": {
+            "$ref": "#/$defs/surface"
+          }
+        },
+        "only_first": {
+          "type": "array",
+          "description": "The surfaces that only the first file has",
+          "items": {
+            "type": "string"
+          }
+        },
+        "only_second": {
+          "type": "array",
+          "description": "The surfaces that only the second file has",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "first",
+        "second",
+        "state",
+        "totals",
+        "controls",
+        "designs",
+        "surfaces",
+        "only_first",
+        "only_second"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -113,6 +113,9 @@ test("volar/run parameters for each kind of run", () => {
   });
   assert.deepStrictEqual(runParams(u, 2, { modes: true }, { levels: "" }), runParams(u, 2, { modes: true }));
   assert.deepStrictEqual(runParams(u, 2, {}, { levels: "A,IIL" }), runParams(u, 2));
+  // T2961: the file whose run cases one without a .run file flies.
+  const casesOf = "file:///b.avl";
+  assert.deepStrictEqual(runParams(u, 2, {}, {}, casesOf), { ...runParams(u, 2), casesOf });
   // T1890: so does the condition-number setting.
   assert.deepStrictEqual(runParams(u, 2, { modes: true }, { levels: "C,IV", conditionNumbers: true }), {
     textDocument: { uri: u },
@@ -129,6 +132,12 @@ test("volar/run parameters for each kind of run", () => {
     runParams(u, 2, { modes: true }),
   );
   assert.deepStrictEqual(runParams(u, 2, {}, { conditionNumbers: true }), runParams(u, 2));
+  // T2944: a technology factor that isn't the command's own, for every run.
+  assert.deepStrictEqual(runParams(u, 2, { trimCl: 0.5 }, { technologyFactor: 0.95 }), {
+    ...runParams(u, 2, { trimCl: 0.5 }),
+    technologyFactor: 0.95,
+  });
+  assert.deepStrictEqual(runParams(u, 2, {}, { technologyFactor: 0.87 }), runParams(u, 2));
   // T2827: the mesh convergence, only when asked for.
   assert.deepStrictEqual(runParams(u, 2, { convergence: true }), {
     textDocument: { uri: u },
@@ -385,6 +394,10 @@ test("T2919: a run as the results page keeps it, without its answer", () => {
     options: asked,
     with: 2,
   });
+  // T2901: compared with another file's case, of the same number too; the file alone says nothing.
+  const file = "file:///b.avl";
+  assert.deepStrictEqual(runShown(at, 3, file), { ...at, options: {}, with: 3, withFile: file });
+  assert.deepStrictEqual(runShown(at, undefined, file), { ...at, options: {} });
   // Run again, it asks for the same.
   assert.deepStrictEqual(runParams(at.uri, 3, runShown({ ...at, ...asked }).options), runParams(at.uri, 3, asked));
 });

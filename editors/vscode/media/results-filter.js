@@ -123,6 +123,19 @@ export function shownRows(filter, t) {
 }
 
 /**
+ * T2974: the indices of the rows of table `t` that differ from the run it
+ * is compared with: those with a change beside a number (`diffs`) and those
+ * it can't give one for (`unlike`: a row only this run has, other text).
+ * A number that changed by less than its last digit shown is no change.
+ */
+export function changedRows(t) {
+  const unlike = new Set(t.unlike ?? []);
+  return t.rows.flatMap((_, i) =>
+    unlike.has(i) || (t.diffs?.[i] ?? []).some((d) => typeof d === "string" && d !== "") ? [i] : [],
+  );
+}
+
+/**
  * T1650: row `name` cut into the parts the filter matches and the rest,
  * as [{text, match}], every case-insensitive match (left to right, not
  * overlapping); one unmatched part when the filter is blank or absent.

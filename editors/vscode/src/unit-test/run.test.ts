@@ -15,6 +15,8 @@ import {
   runReport,
   TRIM_MODES_ITEMS,
   compareOptions,
+  runShown,
+  type RunEvent,
   trimOptions,
   trimTarget,
   velocityTarget,
@@ -333,4 +335,17 @@ test("a velocity whose level-flight CL needs a high alpha warns", () => {
   assert.strictEqual(levelFlightCl(level, 0), undefined);
   // The CL box's text is unchanged by the refactor.
   assert.ok(highAlphaWarning(bd, 3)?.startsWith("CL 3 needs alpha near 26.0 deg"));
+});
+
+test("T2919: a run as the results page keeps it, without its answer", () => {
+  const at = { uri: "file:///a.avl", case: 3 };
+  assert.deepStrictEqual(runShown({ ...at, answer: null, apart: "beta 0" } as RunEvent), { ...at, options: {} });
+  const asked = { modes: true, convergence: true, shear: true, trimCl: 0.5, zeroMoments: { cm: ["elevator"] } };
+  assert.deepStrictEqual(runShown({ ...at, answer: null, ...asked } as RunEvent, 2), {
+    ...at,
+    options: asked,
+    with: 2,
+  });
+  // Run again, it asks for the same.
+  assert.deepStrictEqual(runParams(at.uri, 3, runShown({ ...at, ...asked }).options), runParams(at.uri, 3, asked));
 });

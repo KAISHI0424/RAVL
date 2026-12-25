@@ -36,6 +36,7 @@ import {
   restoredRecent,
   restoredTop,
   restoredResults,
+  restoredRun,
   stateOf,
   notedLines,
 } from "./results-state.js";
@@ -1200,6 +1201,7 @@ new ResizeObserver(fitRoom).observe(document.getElementById("tables"));
 window.addEventListener("resize", fitRoom);
 // T131: after a reload, draw the tables this panel last showed.
 const saved = restoredResults(vscode.getState());
+const was = restoredRun(vscode.getState());
 filterBox.value = restoredFilter(vscode.getState());
 pinned = restoredPinned(vscode.getState());
 pinLabels = restoredLabels(vscode.getState());
@@ -1247,4 +1249,4 @@ window.addEventListener("scroll", () => {
     });
   }
 });
-vscode.postMessage({ type: "ready" });
+vscode.postMessage({ type: "ready", was });

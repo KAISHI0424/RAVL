@@ -73,8 +73,10 @@ export class CaseRunner implements vscode.Disposable {
   /**
    * Runs case `n` of the `.avl` file `uri` and shows the answer; `opts`
    * also asks for the case's modes (T1629) or trims to a CL (T1630).
+   * T2919: with `wanted`, a run that fails, or is not wanted any more when it
+   * ends, says and shows nothing.
    */
-  async run(uri: vscode.Uri, n: number, opts: RunOptions = {}): Promise<RunAnswer | null> {
+  async run(uri: vscode.Uri, n: number, opts: RunOptions = {}, wanted?: () => boolean): Promise<RunAnswer | null> {
     const name = uri.path.split("/").pop() ?? uri.toString();
     const [answer, apart] = await vscode.window.withProgress(
       {
@@ -92,6 +94,9 @@ export class CaseRunner implements vscode.Disposable {
         ]);
       },
     );
+    if (wanted !== undefined && (answer?.ok !== true || !wanted())) {
+      return answer;
+    }
     this.channel ??= vscode.window.createOutputChannel("VOLAR Results");
     this.channel.clear();
     for (const line of runReport(name, n, answer)) {

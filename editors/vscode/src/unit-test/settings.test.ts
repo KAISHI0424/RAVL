@@ -164,6 +164,7 @@ test("6 significant digits", () => {
 interface ResultsState {
   stateOf(r: unknown): unknown;
   restoredResults(s: unknown): unknown;
+  restoredRun(s: unknown): unknown;
 }
 interface ViewState {
   viewStateOf(
@@ -195,6 +196,35 @@ test("the results panel's state round trip", async () => {
   ]) {
     assert.strictEqual(m.restoredResults(bad), null, JSON.stringify(bad));
   }
+});
+
+test("T2919: the run behind the results panel's state", async () => {
+  const m = await media<ResultsState>("results-state.js");
+  const results = { heading: "h", tables: [], error: null, stale: false };
+  const run = (value: unknown) => m.restoredRun(JSON.parse(JSON.stringify(m.stateOf({ ...results, run: value }))));
+  const own = { uri: "file:///a.avl", case: 2, options: { trimCl: 0.5 } };
+  assert.deepStrictEqual(run(own), own);
+  assert.deepStrictEqual(run({ ...own, with: 1 }), { ...own, with: 1 });
+  // A comparison with no other case of the file is none.
+  for (const bad of [2, 0, -1, 1.5, "1", null]) {
+    assert.deepStrictEqual(run({ ...own, with: bad }), own, String(bad));
+  }
+  // An older state, the All cases table, and runs that are none.
+  for (const bad of [
+    undefined,
+    null,
+    3,
+    {},
+    { ...own, uri: 1 },
+    { ...own, case: 0 },
+    { ...own, case: "2" },
+    { ...own, options: null },
+    { uri: own.uri, case: 2 },
+  ]) {
+    assert.strictEqual(run(bad), null, JSON.stringify(bad));
+  }
+  assert.strictEqual(m.restoredRun({ schema: 2, results: { ...results, run: own } }), null);
+  assert.strictEqual(m.restoredRun(undefined), null);
 });
 
 test("the 3D panel's state round trip", async () => {

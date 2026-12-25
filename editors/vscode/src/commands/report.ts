@@ -208,6 +208,28 @@ export function trimOptions(t: number | null | RunOptions): RunOptions {
   };
 }
 
+/** T2919: what the run `e` asked for, without its answer: to run it again. */
+export function optionsOf(e: RunOptions): RunOptions {
+  return {
+    ...trimOptions(e),
+    ...(e.convergence === true ? { convergence: true } : {}),
+    ...(e.shear === true ? { shear: true } : {}),
+  };
+}
+
+/** T2919: a run the results page shows, as it keeps it over a restart: `with` is the run case it is compared with. */
+export interface RunShown {
+  readonly uri: string;
+  readonly case: number;
+  readonly options: RunOptions;
+  readonly with?: number;
+}
+
+/** {@link RunShown} of run `e`, compared with run case `other`. */
+export function runShown(e: { readonly uri: string; readonly case: number } & RunOptions, other?: number): RunShown {
+  return { uri: e.uri, case: e.case, options: optionsOf(e), ...(other === undefined ? {} : { with: other }) };
+}
+
 /**
  * T2906: the options of a run to compare with run `shown`: its trim and, as
  * that run has them, the modes and the shear curves.

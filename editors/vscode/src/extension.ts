@@ -143,6 +143,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       vscode.window.registerWebviewPanelSerializer(RESULTS_VIEW_TYPE, {
         deserializeWebviewPanel: async (p) => rp.restore(p),
       }),
+      // T2919: the run of a restored page again, for its buttons and comparison; a failure leaves the page as it is.
+      rp.onDidComeBack(
+        (w) => void r.run(vscode.Uri.parse(w.uri), w.case, w.options, () => rp.current === undefined && rp.isOpen),
+      ),
       ...autoRun(client, r, rp),
     );
     sweepEditor = new SweepEditorProvider(context.extensionUri, client);

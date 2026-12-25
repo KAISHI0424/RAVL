@@ -239,6 +239,22 @@ export function restoredResults(state) {
   return r;
 }
 
+/**
+ * T2919: the run behind a restored `state`'s tables, {uri, case, options,
+ * with} (`with` the run case it is compared with, left out without one), as
+ * the extension posted it; null when the state names none (an older one, the
+ * All cases table) or its results are not drawn.
+ */
+export function restoredRun(state) {
+  const run = restoredResults(state)?.run;
+  const natural = (n) => Number.isInteger(n) && n >= 1;
+  if (typeof run?.uri !== "string" || !natural(run.case) || typeof run.options !== "object" || run.options === null) {
+    return null;
+  }
+  const other = natural(run.with) && run.with !== run.case ? { with: run.with } : {};
+  return { uri: run.uri, case: run.case, options: run.options, ...other };
+}
+
 /** T1682: the Recent dropdown's "Clear recent" item's value (no filter can be it). */
 export const CLEAR_RECENT = "\u0000clear";
 

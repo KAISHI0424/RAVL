@@ -506,7 +506,9 @@ or a file with x y z on each line (`volar survey` takes the same).
 | `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
 
 The results and 3D panels come back after a reload, with their tables,
-camera, selection and colours. The gear button on the VOLAR Model tree (or **VOLAR:
+camera, selection and colours; the results panel then runs its case again, so
+that its buttons and its comparison with another run case work as before (its
+tables stay as they were when the run fails). The gear button on the VOLAR Model tree (or **VOLAR:
 Open Settings**) opens the settings in the Settings editor.
 
 **Restricted Mode:** the extension also works in folders you have not

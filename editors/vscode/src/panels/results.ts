@@ -4,7 +4,7 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
-import type { ComparedRun, RunAnswer, RunEvent } from "../commands/report";
+import { runShown, type ComparedRun, type RunAnswer, type RunEvent, type RunShown } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
 import type { AnimationWanted, ModesCase } from "./geometry";
@@ -229,6 +229,13 @@ export class ResultsPanel implements vscode.Disposable {
   private readonly needComparison = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
   /** T1653: fires when a new run of a compared case needs the other case's answer again. */
   readonly onDidNeedComparison = this.needComparison.event;
+  private readonly cameBack = new vscode.EventEmitter<RunShown>();
+  /**
+   * T2919: fires when a restart brought back a page that shows a run this
+   * session has not made: until it is made again, the page's buttons have
+   * no numbers to work on.
+   */
+  readonly onDidComeBack = this.cameBack.event;
   private readonly pickedStrip = new vscode.EventEmitter<{
     readonly uri: string;
     readonly case: number;
@@ -463,10 +470,17 @@ export class ResultsPanel implements vscode.Disposable {
         lastTitle?: string | null;
         lastTop?: number | null;
         at?: { title: string; row: number; column: number } | null;
+        was?: RunShown | null;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
           this.post();
+          if (m.was !== undefined && m.was !== null && this.shown === undefined) {
+            if (m.was.with !== undefined) {
+              this.history.resume(`${m.was.case} ${m.was.uri}`, m.was.with);
+            }
+            this.cameBack.fire(m.was);
+          }
           if (this.wanted !== undefined) {
             this.scroll(...this.wanted);
           }
@@ -1249,7 +1263,12 @@ export class ResultsPanel implements vscode.Disposable {
       void this.panel.webview.postMessage({
         type: "results",
         // T2836: with the file, so that another file's results start at the top.
-        results: { ...this.shown, file: this.last?.uri ?? this.shown.allCasesOf },
+        results: {
+          ...this.shown,
+          file: this.last?.uri ?? this.shown.allCasesOf,
+          // T2919: kept by the page, to make the run again after a restart.
+          run: this.last === undefined ? undefined : runShown(this.last, this.history.comparing),
+        },
         differences: this.shownMode,
         // T1724: the run shown came from a click on its file's All cases table.
         back: canGoBack(this.allCases?.uri, this.last?.uri),
@@ -1366,6 +1385,7 @@ export class ResultsPanel implements vscode.Disposable {
     this.reports.dispose();
     this.needComparison.dispose();
     this.compares.dispose();
+    this.cameBack.dispose();
     this.pickedStrip.dispose();
     this.hoveredVortex.dispose();
     this.strippedRow.dispose();

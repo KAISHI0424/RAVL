@@ -4,9 +4,12 @@
 // gives it to the extension once it shows, as VS Code does.
 
 import * as assert from "assert";
+import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
+import type { RunAnswer, RunShown } from "../commands/report";
 import type { VolarApi } from "../extension";
+import { ResultsPanel, type ResultsReport } from "../panels/results";
 
 async function until(what: string, ok: () => boolean): Promise<void> {
   for (const start = Date.now(); !ok(); ) {
@@ -100,6 +103,77 @@ suite("Tabs kept over a restart", () => {
     reports.dispose();
     assert.ok(given);
     one("volar.results", uri);
+  });
+
+  test("T2919: a restored results page's run is made again, and compared as before", async () => {
+    const { extensionUri } = vscode.extensions.getExtension<VolarApi>("volar.volar") ?? {};
+    assert.ok(extensionUri);
+    const uri = "file:///nowhere/bd.avl";
+    const runs = path.resolve(__dirname, ...Array<string>(4).fill(".."), "crates", "volar-lsp", "tests", "run");
+    const answer = (name: string) => JSON.parse(fs.readFileSync(path.join(runs, name), "utf8")) as RunAnswer;
+    const run = { uri, case: 1, answer: answer("bd.json"), shear: true };
+    type Drawn = Extract<ResultsReport, { type: "drawn" }>;
+    const drawnBy = (p: ResultsPanel, ok: (r: Drawn) => boolean) => {
+      let report: Drawn | undefined;
+      const d = p.onDidReport((r) => {
+        if (r.type === "drawn" && ok(r)) {
+          report = r;
+        }
+      });
+      return async () => {
+        await until("the tables are drawn", () => report !== undefined);
+        d.dispose();
+        return report as Drawn;
+      };
+    };
+    const inside = (p: ResultsPanel) => p as unknown as { panel: vscode.WebviewPanel; shown: unknown };
+    /** `p`'s page in the hands of a new session's panel object, and the run it says it shows. */
+    const restarted = async (p: ResultsPanel) => {
+      // The old session is over: it has nothing to post.
+      inside(p).shown = undefined;
+      const next = new ResultsPanel(extensionUri);
+      let back: RunShown | undefined;
+      next.onDidComeBack((w) => (back = w));
+      const drawn = drawnBy(next, () => true);
+      next.restore(inside(p).panel);
+      const report = await drawn();
+      await until("the page says what it shows", () => back !== undefined);
+      return { next, report, back };
+    };
+    const first = new ResultsPanel(extensionUri);
+    const compared = drawnBy(first, (r) => r.comparedWith === 2);
+    first.show(run);
+    assert.ok(first.compareWith(2, answer("bd-2.json")));
+    const before = await compared();
+
+    const { next, report, back } = await restarted(first);
+    assert.deepStrictEqual(back, { uri, case: 1, options: { shear: true }, with: 2 });
+    assert.deepStrictEqual([report.tables, report.differences], [before.tables, before.differences], "as it was");
+    assert.strictEqual(await next.copy("Stability"), undefined, "no numbers to work on yet");
+    // The run made again asks for the case it was compared with.
+    const again = drawnBy(next, (r) => r.comparedWith === 2);
+    const asked: number[] = [];
+    next.onDidNeedComparison((c) => {
+      asked.push(c.case);
+      void next.compareWhen(c.case, Promise.resolve(answer("bd-2.json")));
+    });
+    next.show(run);
+    const after = await again();
+    assert.deepStrictEqual([asked, after.comparedText], [[2], before.comparedText]);
+    assert.deepStrictEqual([after.tables, after.differences], [before.tables, before.differences]);
+    assert.match((await next.copy("Stability")) ?? "", /^Stability/);
+
+    // Clear ends the comparison for good.
+    const plain = drawnBy(next, (r) => r.comparedWith === null);
+    assert.ok(next.clearDifferences());
+    await plain();
+    const third = await restarted(next);
+    assert.deepStrictEqual(third.back, { uri, case: 1, options: { shear: true } });
+    third.next.onDidNeedComparison(() => assert.fail("nothing to compare with"));
+    const alone = drawnBy(third.next, (r) => r.comparedWith === null);
+    third.next.show(run);
+    assert.strictEqual((await alone()).differences, 0);
+    [first, next, third.next].forEach((p) => p.dispose());
   });
 
   test("a tab that never comes back is closed", async () => {

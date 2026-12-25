@@ -918,6 +918,62 @@ are still past at 29.7 degrees. The answer also holds only for this lift
 coefficient, Mach number and thickness: at a higher `CL` the wing needs more
 sweep.
 
+## The Mach number where the drag takes off
+
+An airplane can cruise a little past the critical Mach number of its wing,
+until each step in speed costs too much drag. A common mark for that point,
+the drag divergence Mach number, is where `CD` rises by 0.1 per unit of Mach
+number at one lift coefficient. This loop trims b737 at `CL` 0.5 at seven Mach
+numbers, with the section polars of [the drag-rise grid](#profile-drag-from-section-polars)
+and Lock's wave drag:
+
+```sh
+for m in 0.70 0.72 0.74 0.76 0.78 0.80 0.82; do
+  volar trim b737.avl --cl 0.5 --mach $m --polars b737-wing.polars --wave-drag 0.87 --json
+done | python3 drag_divergence.py
+```
+
+Each run prints one line, and this script, saved as `drag_divergence.py`,
+takes the slope between neighbours and reads off where it passes 0.1:
+
+```python
+"""One `volar trim --json` line per Mach number on stdin."""
+import json
+import sys
+
+runs = [json.loads(line)["cases"][0] for line in sys.stdin]
+points = [(c["state"]["Mach"], c["totals"]["CD"], c["cdw"]) for c in runs]
+print("Mach  CD       of it wave drag")
+for mach, cd, wave in points:
+    print(f"{mach:.2f}  {cd:.5f}  {wave:.5f}")
+# The slope between two Mach numbers stands at their middle.
+slopes = [((a[0] + b[0]) / 2, (b[1] - a[1]) / (b[0] - a[0])) for a, b in zip(points, points[1:])]
+for (m, s), (m2, s2) in zip(slopes, slopes[1:]):
+    if s < 0.1 <= s2:
+        print(f"Drag divergence at Mach {m + (0.1 - s) / (s2 - s) * (m2 - m):.3f}")
+        break
+else:
+    sys.exit("dCD/dM doesn't reach 0.1 between these Mach numbers")
+```
+
+```text
+Mach  CD       of it wave drag
+0.70  0.01735  0.00004
+0.72  0.01747  0.00018
+0.74  0.01782  0.00056
+0.76  0.01862  0.00139
+0.78  0.02014  0.00294
+0.80  0.02274  0.00557
+0.82  0.02682  0.00969
+Drag divergence at Mach 0.779
+```
+
+A grid at one alpha would not do: its lift grows with the Mach number, and
+with it the drag. With a supercritical section's `--wave-drag 0.95` the drag
+takes off at Mach 0.865 (seven runs from 0.78 to 0.90). Both numbers are
+estimates from Korn's equation, good for comparing wings and for knowing how
+far the vortex lattice can be trusted, not a transonic solution.
+
 ## Profile drag from section polars
 
 `volar solve --polars FILE` takes each strip's profile drag and section

@@ -1414,6 +1414,41 @@ suite("results panel", () => {
       const cases = (answer?.result as { cases?: { totals: Record<string, number> }[] } | null)?.cases;
       return { answer, heading: results.current?.heading ?? "", totals: cases?.[0]?.totals ?? {} };
     };
+    // T3004: saving a table that the side file names re-runs the case, with its drag; saving another doesn't.
+    const reruns = async (before: number) => {
+      const runs: RunEvent[] = [];
+      const sub = runner.onDidRun((e) => runs.push(e));
+      const save = async (name: string) => {
+        const file = path.join(dir, name);
+        const old = fs.readFileSync(path.join(data, "root.csv"), "utf8");
+        fs.writeFileSync(file, old);
+        const doc = await vscode.workspace.openTextDocument(file);
+        // Each row's cd, its fifth number, 0.01 more.
+        const more = old.replace(/^((?:[^,\n]+,){4})([\d.]+)/gm, (_, first, cd) => `${first}${Number(cd) + 0.01}`);
+        assert.notStrictEqual(more, old);
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(doc.uri, new vscode.Range(0, 0, doc.lineCount, 0), more);
+        assert.ok(await vscode.workspace.applyEdit(edit));
+        assert.ok(await doc.save());
+      };
+      try {
+        await run("test.avl");
+        runs.length = 0;
+        await save("unnamed.csv");
+        await new Promise((r) => setTimeout(r, 4 * AUTORUN_DELAY_MS));
+        assert.strictEqual(runs.length, 0, "a table that no side file names");
+        await save("root.csv");
+        const end = Date.now() + 30_000;
+        while (runs.length === 0 && Date.now() < end) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        assert.strictEqual(runs.length, 1, "one re-run");
+        const c = (runs[0].answer?.result as { cases: { totals: { CDvis: number } }[] }).cases[0];
+        assert.ok(c.totals.CDvis > before + 0.004, `CDvis ${before}, then ${c.totals.CDvis}`);
+      } finally {
+        sub.dispose();
+      }
+    };
     const config = () => vscode.workspace.getConfiguration("volar");
     const plain = await run("test.avl");
     await plot("test.avl, every run case");
@@ -1433,6 +1468,7 @@ suite("results panel", () => {
           .tables.filter((t) => t.title.startsWith("Strips: "))
           .flatMap((t) => t.rows.map((r) => r[t.columns.indexOf("drag from")]));
         await plot("test.avl, every run case, with test.polars");
+        await reruns(got.totals.CDvis);
         assert.deepStrictEqual(from, [...Array<string>(36).fill("polar"), ...Array<string>(5).fill("none")]);
       }
     } finally {

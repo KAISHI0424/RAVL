@@ -254,7 +254,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   FT listing prints them and the stability and control derivatives as its ST
   listing does.
 - Saving the `.avl`, `.run` or `.mass` file, or an airfoil or body file it
-  reads, re-runs the case shown (setting `volar.autoRun`, on by default).
+  reads, re-runs the case shown (setting `volar.autoRun`, on by default); with
+  section polars, saving `NAME.polars` or a polar file it names does too.
 - Each table's **Copy** button copies it as tab-separated text (pastes into
   a spreadsheet as columns), **MD** copies it as a Markdown table, **Copy
   report** copies every table as one Markdown report (**Save report** writes

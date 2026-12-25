@@ -7,6 +7,7 @@ import {
   Debouncer,
   affects,
   otherModels,
+  polarFiles,
   avlOfRun,
   caseAtLine,
   companionPath,
@@ -35,6 +36,29 @@ test("saves that change the case", () => {
   assert.ok(affects("c:\\dev\\VOLAR\\Vanilla.RUN", "C:\\dev\\VOLAR\\vanilla.avl", [], true));
   assert.ok(samePath("d:/x/a.dat", "D:\\x\\A.dat", true));
   assert.ok(!samePath("d:/x/a.dat", "D:\\x\\A.dat", false));
+});
+
+test("T3004: the files of a run's section polars", () => {
+  const read = (files: Record<string, string>) => (p: string) => files[p];
+  const text =
+    "# polars\r\nswept\r\nWing, 1, a.csv\r\n Wing , 2 , sub/b.csv ; ../c.txt;./a.csv\n\n#Fin, 1, no.csv\nFin, 1, /x/d.csv";
+  assert.deepStrictEqual(polarFiles("/r/p/w.avl", read({ "/r/p/w.polars": text })), [
+    "/r/p/w.polars",
+    "/r/p/a.csv",
+    "/r/p/sub/b.csv",
+    "/r/c.txt",
+    "/x/d.csv",
+  ]);
+  // On Windows, where the paths are compared without their slashes and cases.
+  assert.deepStrictEqual(
+    polarFiles("C:\\m\\w.avl", read({ "C:\\m\\w.polars": "Wing, 1, ..\\t\\a.csv; b.csv; D:\\p.csv" })),
+    ["C:\\m\\w.polars", "C:\\t\\a.csv", "C:\\m\\b.csv", "D:\\p.csv"],
+  );
+  // No side file yet, or one with nothing in it: only itself.
+  assert.deepStrictEqual(polarFiles("/r/w.avl", read({})), ["/r/w.polars"]);
+  assert.deepStrictEqual(polarFiles("/r/w.avl", read({ "/r/w.polars": "swept\nWing, 1\nWing, 2,\n" })), [
+    "/r/w.polars",
+  ]);
 });
 
 test("T2554: the .avl file of a .run file", () => {

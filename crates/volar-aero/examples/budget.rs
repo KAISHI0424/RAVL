@@ -551,11 +551,12 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 18);
+        assert_eq!(b.len(), 19);
         assert!(b.contains_key("bd.grid_vs_fresh"));
         assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
         assert!(b.contains_key("b737.unit_solutions_vs_lu"));
         assert!(b.contains_key("b737.strip_camber_vs_setup"));
+        assert!(b.contains_key("b737.follow_vs_exact"));
         for s in ["b737", "plane"] {
             for r in [
                 "fast_vs_exact",

@@ -416,6 +416,20 @@ case has eigenvalues, and `error` holds the command's message and why the
 `skipped` cases have none. `null` for a document that is not an open `.avl`
 file.
 
+# `volar/stall`: a run case's lift curve past stall (T3009)
+
+The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},
+"case": N, "alphas": TEXT}`, and optionally `"sectionPolars"`, as `volar/run`
+takes it. `alphas` is `volar stall --alpha`'s text, with spaces allowed around
+its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json
+--quiet` with the `NAME.polars` beside the file, with `--trim-with-polars` for
+`sectionPolars` (the runs then trim with them too), and with an unsaved `.run`
+or `.mass` editor's text as `volar/run` takes it. The answer has `volar/run`'s
+keys: `result` is that command's JSON ([cli-json.md](cli-json.md)), `ok` says
+that an angle was solved, and `error` holds the command's messages, the largest
+CL and the start of stall among them, or how to add the polars that are not
+there. `null` for a document that is not an open `.avl` file.
+
 # `volar/survey`: the flow at points off the model (T2855)
 
 The arrows of AVL's off-body flow survey (OPER's `OB` menu, its `P`).

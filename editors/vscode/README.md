@@ -369,6 +369,15 @@ roots crowd, only the case numbers with room are drawn; a zoom shows the rest.
 the modes of two runs, a thin line joins each root to the same mode's in the
 other run, a small circle.
 
+**Stall curve:** **VOLAR: Show Stall Curve** (also in a run case's menu) draws
+the case's lift curve past stall, as `volar stall` works it out from the
+airfoils' polars in the `NAME.polars` beside the model: CL against alpha, the
+lattice's own CL dashed, a ring at the largest CL and a line where the first
+strip stalls. The program's words above the plot name that strip. The
+**angles** box takes the angles in the order solved, `0:20:41,20:0:41` for up
+and back down; a hollow circle does not continue the angle before it. A model
+without polars gets a line on how to add them.
+
 **Mode animation:** the **Animate** button beside a mode in the results' Modes
 table, or in the root locus plot after a click on a root, moves the model in
 the 3D view as that mode does, as the `X` of AVL's MODE menu does. The dashed
@@ -601,6 +610,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Modes Options...** | yes |  |  | yes |
 | **VOLAR: Show Trefftz Plane** | yes | yes |  | yes |
 | **VOLAR: Show Root Locus** | yes | yes |  | yes |
+| **VOLAR: Show Stall Curve** | yes | yes |  | yes |
 | **VOLAR: Show Shear and Bending** | yes |  |  | yes |
 | **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
 | **VOLAR: Run All Cases** | yes |  |  | yes |

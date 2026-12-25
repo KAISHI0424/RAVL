@@ -25,7 +25,8 @@
     "onWebviewPanel:volar.results",
     "onWebviewPanel:volar.geometry",
     "onWebviewPanel:volar.trefftz",
-    "onWebviewPanel:volar.roots"
+    "onWebviewPanel:volar.roots",
+    "onWebviewPanel:volar.stall"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -254,6 +255,11 @@
         "command": "volar.showRootLocus",
         "title": "VOLAR: Show Root Locus",
         "icon": "$(graph-scatter)"
+      },
+      {
+        "command": "volar.showStallCurve",
+        "title": "VOLAR: Show Stall Curve",
+        "icon": "$(graph-line)"
       },
       {
         "command": "volar.showShear",
@@ -568,6 +574,11 @@
           "group": "1_volar"
         },
         {
+          "command": "volar.showStallCurve",
+          "when": "resourceLangId == avl || resourceLangId == avl-run",
+          "group": "1_volar"
+        },
+        {
           "command": "volar.newSweepFile",
           "when": "resourceLangId == avl",
           "group": "1_volar"
@@ -631,6 +642,10 @@
         {
           "command": "volar.showRootLocus",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results"
+        },
+        {
+          "command": "volar.showStallCurve",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
           "command": "volar.showShear",
@@ -726,6 +741,11 @@
           "command": "volar.checkConvergence",
           "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@7"
+        },
+        {
+          "command": "volar.showStallCurve",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@8"
         },
         {
           "command": "volar.runAllCases",

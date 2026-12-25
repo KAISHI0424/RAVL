@@ -1,0 +1,188 @@
+// T3009: the stall curve panel's page: draws a run case's lift curve past
+// stall (media/stall.js) with a state's numbers beside the mouse, a box for
+// the angles solved, limits and notes.
+
+import { nearest } from "./plot-frame.js";
+import { Notes } from "./plot-notes.js";
+import {
+  copyPicture,
+  COPY_TITLE,
+  follow,
+  placeOf,
+  pngOf,
+  roomFor,
+  showTip,
+  themeColours,
+  toolbar,
+} from "./plot-page.js";
+import { Zoom } from "./plot-zoom.js";
+import { stallAxes, stallCurve, stallFile, stallLines, stallSvg } from "./stall.js";
+import { typedAxis } from "./trefftz.js";
+
+const vscode = acquireVsCodeApi();
+const element = (id) => document.getElementById(id);
+const [heading, note, plot, angles] = ["heading", "note", "plot", "angles"].map(element);
+
+/** The page's state, kept over a reload. */
+const saved = vscode.getState() ?? {};
+let message = saved.message ?? null;
+let limits = { x: "auto", y: "auto", ...saved.limits };
+let curve = null;
+let axes = null;
+let size = null;
+let points = [];
+/** Where the plot's axes are and what they span (null: no plot). */
+let area = null;
+
+const { buttons, add } = toolbar();
+/** Asks for the curve at the angles typed, after an edit of the files too. */
+const again = () => vscode.postMessage({ type: "again", alphas: angles.value });
+add("options", "again", "Run again", "Solve the angles again, after an edit", again);
+angles.addEventListener("change", again);
+const svgNow = () => stallFile(curve, size, axes, { heading: message.heading, notes: notes.visible }, themeColours());
+add("options", "svg", "Save plot", "Save the plot as an SVG or PNG file", async () => {
+  const svg = svgNow();
+  vscode.postMessage({ type: "save", svg, png: await pngOf(svg) });
+});
+const copyButton = add("options", "copy", "Copy picture", COPY_TITLE, async () => {
+  vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
+});
+const notes = new Notes(
+  plot,
+  add,
+  saved.notes,
+  () => {
+    keep();
+    vscode.postMessage({ type: "notes", notes: notes.list });
+  },
+  () => area,
+);
+const keep = () => vscode.setState({ message, limits, notes: notes.all });
+const boxes = { x: element("x"), y: element("y") };
+for (const [name, box] of Object.entries(boxes)) {
+  box.addEventListener("change", () => {
+    limits = { ...limits, [name]: box.value.trim() || "auto" };
+    draw();
+  });
+}
+
+/** The axes with the typed limits, and why one was refused. */
+function limited() {
+  const own = stallAxes(curve);
+  const errors = [];
+  const typed = Object.fromEntries(
+    Object.entries(boxes).map(([name, box]) => {
+      const { axis, error } = typedAxis(own[name], limits[name]);
+      box.value = limits[name];
+      box.classList.toggle("bad", error !== null);
+      box.title =
+        error ??
+        `auto (${own[name].min} ${own[name].max} ${own[name].step}), or a minimum, a maximum and a step; a box dragged over the plot sets them`;
+      errors.push(...(error === null ? [] : [error]));
+      return [name, axis];
+    }),
+  );
+  return { typed, errors };
+}
+
+function draw() {
+  showTip(plot, null, null);
+  curve = message === null ? null : stallCurve(message.result);
+  const ready = curve !== null;
+  heading.textContent = message?.heading ?? "VOLAR: Show Stall Curve draws a run case's lift past stall here.";
+  element("toolbar").hidden = message === null;
+  angles.value = message?.alphas ?? "";
+  ["svg", "copy"].forEach((key) => (buttons.get(`options/${key}`).hidden = !ready));
+  element("limits").hidden = !ready;
+  // Above the plot, for the text's height is part of what the plot leaves.
+  note.textContent = [
+    ...(message?.error ?? "").split("\n").map((line) => line.replace(/^volar stall: /, "")),
+    message?.stale === true ? "The file has unsaved changes: the curve is the saved file's." : "",
+  ]
+    .filter((s) => s !== "")
+    .join("\n");
+  note.hidden = note.textContent === "";
+  points = [];
+  area = null;
+  let errors = [];
+  if (ready) {
+    const l = limited();
+    [axes, errors] = [l.typed, l.errors];
+    size = roomFor(plot);
+    const drawn = stallSvg(curve, size, axes);
+    plot.innerHTML = drawn.svg;
+    ({ points, area } = drawn);
+  } else {
+    plot.replaceChildren();
+  }
+  notes.show(ready ? `${message.uri}#${message.case}` : null);
+  keep();
+  const texts = (cls) => [...plot.querySelectorAll(cls)].map((t) => t.textContent);
+  vscode.postMessage({
+    type: "drawn",
+    uri: message?.uri,
+    case: message?.case,
+    alphas: angles.value,
+    states: points.map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),
+    apart: plot.querySelectorAll(".apart").length,
+    peak: texts(".peak-text").join(""),
+    onset: texts(".onset-text").join(""),
+    title: heading.textContent,
+    note: note.textContent,
+    limits,
+    errors,
+    notes: plot.querySelectorAll(".note").length,
+    place: placeOf(plot),
+  });
+}
+
+/** Shows the numbers of the state at point `k` beside it, or hides the box (k < 0). */
+function show(k) {
+  const p = points[k];
+  return showTip(plot, p, p === undefined ? null : stallLines(curve.points[p.state]), p && [p]);
+}
+follow(
+  plot,
+  (x, y) => nearest(points, x, y),
+  show,
+  () => undefined,
+);
+const zoom = new Zoom(
+  plot,
+  () => area,
+  (l) => {
+    limits = { x: l?.x ?? "auto", y: l?.y ?? "auto" };
+    draw();
+  },
+);
+
+window.addEventListener("message", ({ data: m }) => {
+  if (m.type === "plot") {
+    // Another file's or case's axes are its own.
+    if (message !== null && (message.uri !== m.uri || message.case !== m.case)) {
+      limits = { x: "auto", y: "auto" };
+    }
+    message = m;
+    draw();
+  } else if (m.type === "note") {
+    // For tests: the mouse and the keys on the notes.
+    notes.act(m);
+    vscode.postMessage({ type: "acted", keys: document.hasFocus() });
+  } else if (m.type === "zoom") {
+    // For tests: the mouse on the plot.
+    zoom.act(m);
+    vscode.postMessage({ type: "acted", keys: document.hasFocus() });
+  } else if (m.type === "press") {
+    buttons.get(m.button)?.click();
+  } else if (m.type === "type") {
+    // For tests: a text typed in the angles or a limits box.
+    element(m.box).value = m.text;
+    element(m.box).dispatchEvent(new Event("change"));
+  } else if (m.type === "hover") {
+    // For tests: the mouse on a state (from 0).
+    vscode.postMessage({ type: "hovered", lines: show(points.findIndex((p) => p.state === m.state)) });
+  }
+});
+window.addEventListener("resize", draw);
+draw();
+vscode.postMessage({ type: "ready" });

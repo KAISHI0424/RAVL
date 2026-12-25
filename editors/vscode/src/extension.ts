@@ -20,6 +20,7 @@ import {
 } from "./panels/geometry";
 import { SHOW_TREFFTZ_COMMAND, TREFFTZ_VIEW_TYPE, TrefftzPanel } from "./panels/trefftz";
 import { ROOTS_VIEW_TYPE, RootsPanel, SHOW_ROOTS_COMMAND } from "./panels/roots";
+import { STALL_VIEW_TYPE, StallPanel } from "./panels/stall";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { partOf, stripNodeOf } from "./panels/selection";
 import {
@@ -81,6 +82,8 @@ export interface VolarApi {
   readonly trefftz: TrefftzPanel | undefined;
   /** The root locus panel (T2845), if the server is running. */
   readonly roots: RootsPanel | undefined;
+  /** The stall curve panel (T3009), if the server is running. */
+  readonly stall: StallPanel | undefined;
   /** The sweep editor (T1616), if the server is running. */
   readonly sweepEditor: SweepEditorProvider | undefined;
   /** Runs run cases from the tree (T119), if the server is running. */
@@ -121,6 +124,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
   let geometry: GeometryPanel | undefined;
   let trefftz: TrefftzPanel | undefined;
   let roots: RootsPanel | undefined;
+  let stall: StallPanel | undefined;
   let sweepEditor: SweepEditorProvider | undefined;
   let runner: CaseRunner | undefined;
   let results: ResultsPanel | undefined;
@@ -212,6 +216,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         () => settings().stlFlatThickness,
         () => terminalEnv(program(), process.env, windows),
         (uri) => sweepEditor?.sweepRan(uri),
+        (uri, n) => stall?.show(uri, n) ?? Promise.resolve(null),
       ),
     );
     // T136: runs add their results nodes to the tree; those nodes show their table.
@@ -356,6 +361,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       locus.onDidAskAnimation((wanted) => void animate(wanted)),
       vscode.window.registerWebviewPanelSerializer(ROOTS_VIEW_TYPE, {
         deserializeWebviewPanel: async (p) => locus.restore(p),
+      }),
+    );
+    // T3009: a run case's lift curve past stall.
+    const curve = new StallPanel(context.extensionUri, client, () => settings().sectionPolars);
+    stall = curve;
+    context.subscriptions.push(
+      curve,
+      vscode.window.registerWebviewPanelSerializer(STALL_VIEW_TYPE, {
+        deserializeWebviewPanel: async (p) => curve.restore(p),
       }),
     );
     await tree.refresh();
@@ -524,7 +538,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       return got;
     }),
   );
-  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, roots, sweepEditor, runner, results, nuls };
+  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, roots, stall, sweepEditor, runner, results, nuls };
 }
 
 /** T2840: hides the NUL bytes of the visible AVL files, now and as they change. */

@@ -1,0 +1,268 @@
+//! T3009: the VS Code extension's stall curve plot: `volar/stall` is `volar
+//! stall --json` of the run case with the NAME.polars beside the file, and
+//! the run the extension's unit tests draw (tests/data/plots/test/stall.json,
+//! written again with `VOLAR_UPDATE_SNAPSHOTS=1`) is what it gives.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use lsp_server::{Notification, Request, RequestId};
+use serde_json::{Value, json};
+use volar_lsp::Server;
+use volar_lsp::diagnostics::path_to_uri;
+use volar_testdata::runs_dir;
+
+const VOLAR: &str = env!("CARGO_BIN_EXE_volar");
+
+/// A folder with test.avl, its run file and stall.polars as test.polars.
+struct Model(PathBuf);
+
+impl Model {
+    fn new(tag: &str) -> Model {
+        let dir = std::env::temp_dir().join(format!(
+            "volar-lsp-stall-{tag}-{}",
+            volar_testdata::test_id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/polars");
+        for (from, to) in [
+            (data.join("stall.polars"), "test.polars"),
+            (data.join("stall.csv"), "stall.csv"),
+            (data.join("test.run"), "test.run"),
+            (runs_dir().join("test.avl"), "test.avl"),
+            (runs_dir().join("sd7037.dat"), "sd7037.dat"),
+        ] {
+            std::fs::copy(from, dir.join(to)).unwrap();
+        }
+        Model(dir)
+    }
+
+    /// `volar stall test.avl --json --quiet` with `args`: its JSON, null for none, and its messages.
+    fn cli(&self, args: &[&str]) -> (Value, String) {
+        let out = Command::new(VOLAR)
+            .current_dir(&self.0)
+            .args(["stall", "test.avl", "--json", "--quiet"])
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            serde_json::from_slice(&out.stdout).unwrap_or(Value::Null),
+            String::from_utf8_lossy(&out.stderr).trim_end().to_string(),
+        )
+    }
+
+    fn open(&self, s: &mut Server, file: &str, language: &str, text: &str) -> String {
+        let uri = path_to_uri(&self.0.join(file))
+            .unwrap()
+            .as_str()
+            .to_string();
+        s.handle_notification(Notification::new(
+            "textDocument/didOpen".to_string(),
+            json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}),
+        ));
+        s.take_outbox();
+        uri
+    }
+
+    /// A server with the saved test.avl open, and its URI.
+    fn server(&self) -> (Server, String) {
+        let mut s = Server::default();
+        s.set_cli(Some(VOLAR.into()));
+        let text = std::fs::read_to_string(self.0.join("test.avl")).unwrap();
+        let uri = self.open(&mut s, "test.avl", "avl", &text);
+        (s, uri)
+    }
+}
+
+impl Drop for Model {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn request(s: &mut Server, params: Value) -> Result<Value, String> {
+    s.handle_request(Request::new(
+        RequestId::from(1),
+        volar_lsp::run::STALL_METHOD.to_string(),
+        params,
+    ))
+    .response_result
+    .map_err(|e| e.message)
+}
+
+/// The commands get the full path, which their JSON names.
+fn named(mut v: Value) -> Value {
+    for key in ["file", "run"] {
+        let name = Path::new(v[key].as_str().unwrap()).file_name().unwrap();
+        v[key] = json!(name.to_str().unwrap());
+    }
+    v
+}
+
+#[test]
+fn the_curve_is_volar_stall_json() {
+    let m = Model::new("curve");
+    let (mut s, uri) = m.server();
+    let ask = |s: &mut Server, alphas: &str, polars: bool| {
+        request(
+            s,
+            json!({"textDocument": {"uri": uri}, "case": 1, "alphas": alphas, "sectionPolars": polars}),
+        )
+        .unwrap()
+    };
+    let got = ask(&mut s, "0:12:4, 11", false);
+    let (want, said) = m.cli(&["--alpha", "0:12:4,11"]);
+    assert_eq!(
+        (&got["schema"], &got["ok"], &got["stale"]),
+        (&json!(1), &json!(true), &json!(false)),
+        "{got}"
+    );
+    assert_eq!(named(got["result"].clone()), want);
+    assert_eq!(want["points"].as_array().unwrap().len(), 5);
+    assert_eq!(want["polars"], "test.polars");
+    // The command's own words, with the three numbers.
+    assert_eq!(got["error"], json!(said));
+    for words in ["largest CL ", "stall starts at alpha ", " on strip "] {
+        assert!(said.contains(words), "{said}");
+    }
+
+    // Case 1 trimmed: with the runs' polars it is trimmed with them.
+    let run = std::fs::read_to_string(m.0.join("test.run")).unwrap();
+    let trimmed: String = run
+        .lines()
+        .map(|l| match l.trim_start().starts_with("alpha        ->") {
+            true => " alpha        ->  CL          =  0.500000    \n".to_string(),
+            false => format!("{l}\n"),
+        })
+        .collect();
+    assert_ne!(trimmed, run);
+    std::fs::write(m.0.join("test.run"), &trimmed).unwrap();
+    let alphas = "--alpha=0:4:2";
+    for (polars, args) in [
+        (false, &[alphas][..]),
+        (true, &[alphas, "--trim-with-polars"][..]),
+    ] {
+        let got = ask(&mut s, "0:4:2", polars);
+        assert_eq!(named(got["result"].clone()), m.cli(args).0);
+        assert_eq!(
+            got["result"].get("trim_with_polars").is_some(),
+            polars,
+            "{got}"
+        );
+    }
+
+    // An unsaved .run editor is read in place of the file.
+    m.open(&mut s, "test.run", "avl-run", &run);
+    let got = ask(&mut s, "0:4:2", false);
+    assert_eq!((&got["ok"], &got["stale"]), (&json!(true), &json!(true)));
+    std::fs::write(m.0.join("test.run"), &run).unwrap();
+    assert_eq!(got["result"]["points"], m.cli(&[alphas]).0["points"]);
+    assert!(!std::fs::read_dir(&m.0).unwrap().any(|e| {
+        let name = e.unwrap().file_name();
+        name.to_string_lossy().starts_with(".volar-unsaved-")
+    }));
+}
+
+#[test]
+fn without_a_curve_the_error_says_why() {
+    let m = Model::new("refused");
+    let (mut s, uri) = m.server();
+    let asked = |alphas: &str, case: usize| json!({"textDocument": {"uri": uri}, "case": case, "alphas": alphas});
+    // The option's own reason, without the usage lines.
+    let got = request(&mut s, asked("0:x:5", 1)).unwrap();
+    assert_eq!(
+        (&got["ok"], &got["result"], &got["error"]),
+        (
+            &json!(false),
+            &Value::Null,
+            &json!("must be FROM:TO:COUNT: \"x\" is not a finite number")
+        )
+    );
+    let got = request(&mut s, asked("0,5", 9)).unwrap();
+    assert_eq!(got["ok"], json!(false));
+    let error = got["error"].as_str().unwrap();
+    assert!(error.ends_with("test.run has 1 run case, not 9"), "{error}");
+    for bad in [
+        json!({"case": 1, "alphas": "0"}),
+        json!({"textDocument": {"uri": uri}, "case": 0, "alphas": "0"}),
+        json!({"textDocument": {"uri": uri}, "alphas": "0"}),
+        json!({"textDocument": {"uri": uri}, "case": 1}),
+        json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "sectionPolars": 1}),
+    ] {
+        assert_eq!(
+            request(&mut s, bad).unwrap_err(),
+            "bad volar/stall parameters"
+        );
+    }
+    let run = std::fs::read_to_string(m.0.join("test.run")).unwrap();
+    let run_uri = m.open(&mut s, "test.run", "avl-run", &run);
+    assert_eq!(
+        request(
+            &mut s,
+            json!({"textDocument": {"uri": run_uri}, "case": 1, "alphas": "0"})
+        ),
+        Ok(Value::Null)
+    );
+    // No side file: which one to write, where, and what goes in it.
+    std::fs::remove_file(m.0.join("test.polars")).unwrap();
+    let got = request(&mut s, asked("0,5", 1)).unwrap();
+    assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+    assert_eq!(
+        got["error"],
+        "The stall curve needs the airfoils' polars. Write test.polars beside test.avl, with a line \
+         \"SURFACE, SECTION, POLAR.csv\" for each section, and the polar files it names (alpha, cl, \
+         cd and cm past the largest cl; docs/polars.md in the VOLAR repository has both formats)."
+    );
+    s.set_cli(None);
+    let got = request(&mut s, asked("0,5", 1)).unwrap();
+    assert!(
+        got["error"].as_str().unwrap().contains("volar program"),
+        "{got}"
+    );
+}
+
+/// The numbers of the extension's unit tests, to 9 decimals.
+#[test]
+fn the_plots_input_is_what_volar_gives() {
+    fn same(at: &str, got: &Value, want: &Value) {
+        match (got, want) {
+            (Value::Number(a), Value::Number(b)) => {
+                let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
+                assert!((a - b).abs() <= 2e-9, "{at}: {a} now, {b} in the file");
+            }
+            (Value::Array(a), Value::Array(b)) => {
+                assert_eq!(a.len(), b.len(), "{at}");
+                for (k, (a, b)) in a.iter().zip(b).enumerate() {
+                    same(&format!("{at}[{k}]"), a, b);
+                }
+            }
+            (Value::Object(a), Value::Object(b)) => {
+                assert!(a.keys().eq(b.keys()), "{at}: {:?}", a.keys());
+                for (k, a) in a {
+                    same(&format!("{at}.{k}"), a, &b[k]);
+                }
+            }
+            _ => assert_eq!(got, want, "{at}"),
+        }
+    }
+    fn rounded(v: Value) -> Value {
+        match v {
+            Value::Number(n) if n.is_f64() => {
+                json!((n.as_f64().unwrap() * 1e9).round() / 1e9 + 0.0)
+            }
+            Value::Array(a) => a.into_iter().map(rounded).collect(),
+            Value::Object(o) => o.into_iter().map(|(k, v)| (k, rounded(v))).collect(),
+            v => v,
+        }
+    }
+    let m = Model::new("fixture");
+    let got = rounded(m.cli(&["--alpha", "0:20:5"]).0);
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/plots/test/stall.json");
+    if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(&file, format!("{got}\n")).unwrap();
+    }
+    let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    same("stall", &got, &want);
+    assert_eq!(got["points"].as_array().unwrap().len(), 5);
+}

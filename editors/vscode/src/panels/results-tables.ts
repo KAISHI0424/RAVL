@@ -271,6 +271,18 @@ const STRIP_COLUMNS = [
   ["C.P.x/c", "xcp"],
 ] as const;
 
+/** T2676: what `volar solve --critical-mach` adds to a strip table, for a run at a Mach number above 0. */
+const CRITICAL_COLUMNS = ["Mcr", "critical"] as const;
+
+/** T2676: the strips (from 1) of case `c` past their critical Mach number and those near it; null for a run that doesn't say, or at Mach 0. */
+function criticalStrips(c: Json): { past: ReadonlySet<unknown>; near: ReadonlySet<unknown> } | null {
+  const mach = (c.state as Json | undefined)?.Mach;
+  const [past, near] = [c.critical_mach_strips, c.near_critical_strips];
+  return typeof mach === "number" && mach > 0 && Array.isArray(past) && Array.isArray(near)
+    ? { past: new Set(past), near: new Set(near) }
+    : null;
+}
+
 /** T1632: the title of the table with a row per surface, above the folded strip tables. */
 export const STRIPS_TABLE = "Strips";
 
@@ -987,17 +999,26 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
   // T1626: each surface's strips as AVL's FS listing shows them (4 decimals,
   // 3 for the centre of pressure).
   const surfaces = Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [];
+  const critical = criticalStrips(c);
   if (surfaces.length > 0) {
     // T1632: one row per surface (its CL as FS prints it, on Sref and on
     // the surface's own area), then each surface's strips, folded.
     tables.push({
       title: STRIPS_TABLE,
-      columns: ["surface", "strips", "CL (Sref)", "CL (Ssurf)"],
+      columns: ["surface", "strips", "CL (Sref)", "CL (Ssurf)", ...(critical === null ? [] : ["past Mcr"])],
       rows: surfaces.map((f) => [
         String(f.name),
         String(Array.isArray(f.strips) ? f.strips.length : 0),
         num(f.CL, 5),
         num(f.CL_surface, 5),
+        // T2676: how many of its strips are past their critical Mach number.
+        ...(critical === null
+          ? []
+          : [
+              String(
+                (Array.isArray(f.strips) ? (f.strips as Json[]) : []).filter((t) => critical.past.has(t.number)).length,
+              ),
+            ]),
       ]),
       links: surfaces.map((f) => stripTableTitle(String(f.name))),
     });
@@ -1006,10 +1027,13 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const strips = Array.isArray(f.strips) ? (f.strips as Json[]) : [];
     tables.push({
       title: stripTableTitle(String(f.name)),
-      columns: ["j", ...STRIP_COLUMNS.map(([l]) => l)],
+      columns: ["j", ...STRIP_COLUMNS.map(([l]) => l), ...(critical === null ? [] : CRITICAL_COLUMNS)],
       rows: strips.map((t, k) => [
         String(t.number ?? k + 1),
         ...STRIP_COLUMNS.map(([, key]) => num(t[key], key === "xcp" ? 3 : 4)),
+        ...(critical === null
+          ? []
+          : [num(t.mcr, 4), critical.past.has(t.number) ? "past" : critical.near.has(t.number) ? "near" : ""]),
       ]),
       folded: true,
     });

@@ -296,6 +296,12 @@ time to half or double amplitude, as `volar modes --table` prints them),
 with each mode's shape folded under it (every state's magnitude and phase,
 relative to the mode's largest angle).
 
+**Critical Mach numbers:** for a case at a Mach number above 0, each surface's
+strip table also has the strip's critical Mach number (`Mcr`, by Korn's
+relation from its cl, thickness and sweep, as `volar solve --critical-mach`
+gives it) and, in words, whether the flight Mach number is `past` it (wave
+drag has begun) or `near` it (less than 0.05 below). The Strips table counts the strips past it per surface.
+
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.
 

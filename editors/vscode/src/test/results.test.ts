@@ -113,6 +113,36 @@ suite("results panel", () => {
     await vscode.commands.executeCommand("volar.runCase", uri, 2);
     assert.match(results.current?.heading ?? "", /(^|, )run case 2: beta 5$/);
   });
+  // T2676: b737 flies at Mach 0.7, so its strip tables name the strips past
+  // their critical Mach number (the numbers: src/unit-test/results.test.ts).
+  test("b737: the strip tables have the critical Mach numbers", async function () {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.results);
+    const results = a.results;
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.avl"));
+    const drawn = new Promise<void>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "drawn" && results.last?.uri === uri.toString()) {
+          d.dispose();
+          resolve();
+        }
+      });
+    });
+    await vscode.window.showTextDocument(uri);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    await drawn;
+    if (!solved(results.last?.answer)) {
+      this.skip();
+    }
+    const tables = resultTables(results.last?.answer as RunAnswer, 1).tables;
+    const wing = tables.find((t) => t.title === "Strips: Wing");
+    assert.deepStrictEqual(wing?.columns.slice(-2), ["Mcr", "critical"]);
+    assert.strictEqual(wing.rows[0].at(-1), "past");
+    const surfaces = tables.find((t) => t.title === "Strips");
+    assert.deepStrictEqual([surfaces?.columns.at(-1), surfaces?.rows[0].at(-1)], ["past Mcr", "22"]);
+  });
   // T1620: with bd's answer shown (crates/volar-lsp/tests/run/bd.json, so
   // this runs without the `volar` program), the Copy button puts its table
   // on the clipboard and Export CSV writes every table.

@@ -17,6 +17,7 @@ import type {
 } from "../panels/geometry";
 import * as fs from "fs";
 import { assertCopied, png, type Picture } from "./png";
+import { forcesParams } from "../commands/report";
 import { STRIPS_TABLE } from "../panels/results-tables";
 
 function sample(name: string): vscode.Uri {
@@ -166,19 +167,19 @@ suite("3D geometry panel", () => {
     const bad = await refused;
     assert.deepStrictEqual(
       [bad.scales, bad.scaleError],
-      [{ normals: 1, loading: 1, flow: 1 }, "The scale is a number over 0"],
+      [{ normals: 1, loading: 1, forces: 1, flow: 1 }, "The scale is a number over 0"],
     );
     const twice = shows("scale", (r) => r.scales.loading === 2);
     geometry.setScale("loading", "2");
     const good = await twice;
-    assert.deepStrictEqual([good.scales, good.scaleError], [{ normals: 1, loading: 2, flow: 1 }, null]);
+    assert.deepStrictEqual([good.scales, good.scaleError], [{ normals: 1, loading: 2, forces: 1, flow: 1 }, null]);
     // T2886: the normal vectors have a box of their own, which a bad value leaves as it was.
     const half = shows("the normals' scale", (r) => r.scales.normals === 0.5);
     geometry.setScale("normals", "0.5");
-    assert.deepStrictEqual((await half).scales, { normals: 0.5, loading: 2, flow: 1 });
+    assert.deepStrictEqual((await half).scales, { normals: 0.5, loading: 2, forces: 1, flow: 1 });
     const kept = shows("the second refusal", (r) => r.scaleError !== null);
     geometry.setScale("normals", "long");
-    assert.deepStrictEqual((await kept).scales, { normals: 0.5, loading: 2, flow: 1 });
+    assert.deepStrictEqual((await kept).scales, { normals: 0.5, loading: 2, forces: 1, flow: 1 });
     const back = shows(
       "AVL's scales",
       (r) => r.scaleError === null && r.scales.normals === 1 && r.scales.loading === 1,
@@ -261,6 +262,50 @@ suite("3D geometry panel", () => {
     }
     const off = report("no flow", (r) => !("flow" in r.shown));
     geometry.showItem("flow", false);
+    await off;
+  });
+
+  test("T2694: the vortex forces of vanilla.avl's run, asked for when they are shown", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry, client } = await api();
+    assert.ok(tree && geometry && client);
+    await tree.refresh();
+    const report = (what: string, is: (r: ItemsReport) => boolean) =>
+      next<ItemsReport>(geometry.onDidShowItems, what, is);
+    const start = report("the panel", () => true);
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await start;
+    const event = { uri: uri.toString(), case: 1 };
+    // The server's answer, or its error without a volar program.
+    const answer = await client.sendRequest<{ ok: boolean; result: unknown; error: string | null }>(
+      "volar/run",
+      forcesParams({ ...event, answer: null }),
+    );
+    const fixture = path.resolve(__dirname, "../../../../tests/data/plots/vanilla/case-1.json");
+    const result = { cases: [JSON.parse(fs.readFileSync(fixture, "utf8")).case] };
+    geometry.colour({ ...event, answer: { schema: 1, ok: true, result, error: null, stale: false } });
+    const settled = (r: ItemsReport) => r.forcesError !== null || r.shown.forces > 0;
+    const shown = report("the forces", settled);
+    geometry.showItem("forces", true);
+    // Three strokes to an arrow, one for each force that isn't nothing.
+    const solved = answer.result as { cases: { surfaces: { strips: { force: number[][] }[] }[] }[] } | null;
+    const all = solved?.cases[0].surfaces.flatMap((s) => s.strips.flatMap((t) => t.force)) ?? [];
+    assert.ok(!answer.ok || all.length === 294);
+    const some = all.filter((f) => f.some((v) => v !== 0)).length;
+    const want = answer.ok ? [3 * some, null] : [0, answer.error];
+    assert.ok(!answer.ok || some > 200);
+    const first = await shown;
+    assert.deepStrictEqual([first.shown.forces, first.forcesError], want);
+    // Another run: the last one's arrows go until its own are there.
+    const again = report("the next run's forces", settled);
+    const gone = report("no forces yet", (r) => r.shown.forces === 0 && r.forcesError === null);
+    geometry.colour({ ...event, answer: { schema: 1, ok: true, result, error: null, stale: false } });
+    await gone;
+    const second = await again;
+    assert.deepStrictEqual([second.shown.forces, second.forcesError], want);
+    const off = report("none", (r) => !("forces" in r.shown) && r.forcesError === null);
+    geometry.showItem("forces", false);
     await off;
   });
 

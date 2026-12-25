@@ -170,6 +170,8 @@ let hidden = new Set(); // T2853: the `partKey`s of the parts not drawn
 let itemsAnswer = null; // the `volar/geometryItems` answer
 let survey = null; // T2855: the flow at the points of `show.survey` for the run, or null
 let surveyError = null;
+let forces = null; // T2694: the run's result with each vortex's force, or null
+let forcesError = null;
 let itemParts = []; // the items' lines in the scene
 let labels = []; // itemLines' numbers, on points of the model
 const view = { target: [0, 0, 0], distance: 5, ...VIEWS.iso };
@@ -336,7 +338,8 @@ function drawItems() {
   const shown = {};
   const flow = needsSurvey(show.items) ? survey : null;
   for (const id of show.items) {
-    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scales[id], hidden, flow);
+    const from = ITEMS[id].solve === true && result !== null ? forces : result;
+    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, from, show.scales[id], hidden, flow);
     shown[id] = groups.length > 0 ? groups.reduce((n, g) => n + g.segments.length, 0) : numbers.length;
     for (const { colour, segments } of groups.filter((g) => g.segments.length > 0)) {
       const lines = new THREE.LineSegments(
@@ -353,7 +356,7 @@ function drawItems() {
   labels.sort((a, b) => a.size - b.size);
   for (const [id, box] of showBoxes) {
     const without =
-      ITEMS[id].survey === true
+      ITEMS[id].survey === true || ITEMS[id].solve === true
         ? result === null
         : ITEMS[id].run === true && itemLines(id, geometryAnswer, itemsAnswer, result).groups.length === 0;
     // T2854: no box for the bodies' item of a model without bodies.
@@ -363,7 +366,7 @@ function drawItems() {
     box.parentElement.title = without ? "Shown after a run of this file" : "";
   }
   showButton.hidden = itemsAnswer === null;
-  vscode.postMessage({ type: "items", shown, labels: labels.length, scales: show.scales, scaleError: Object.values(scaleErrors).find((e) => e !== null) ?? null, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError, survey: show.survey, surveyError });
+  vscode.postMessage({ type: "items", shown, labels: labels.length, scales: show.scales, scaleError: Object.values(scaleErrors).find((e) => e !== null) ?? null, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError, survey: show.survey, surveyError, forcesError });
 }
 
 /** T2855: asks for the flow at the points box's points when it is shown and the file has a run. */
@@ -380,6 +383,28 @@ function askSurvey() {
     surveyBox.value = show.survey;
   }
   vscode.postMessage({ type: "survey", text: show.survey });
+}
+
+/** T2694: asks for the vortex forces when they are shown and the file has a run; the last run's go. */
+function askForces() {
+  forces = null;
+  takeForcesError(null);
+  if (run !== null && model !== null && run.uri === model.uri && show.items.includes("forces")) {
+    vscode.postMessage({ type: "forces" });
+  }
+}
+
+function takeForcesError(error) {
+  forcesError = error;
+  forcesNote.textContent = error ?? "";
+}
+
+/** T2694: the run with its forces, or why there is none. */
+function takeForces(answer) {
+  forces = answer?.ok === true ? answer.result : null;
+  takeForcesError(forces === null ? (answer?.error ?? "The language server gave no answer") : null);
+  drawItems();
+  render();
 }
 
 /** T2855: the flow asked for, or why there is none. */
@@ -699,6 +724,7 @@ const scaleErrors = {};
 const scaleTitle = (id) => scaleErrors[id] ?? `1 is AVL's length: ${ITEMS[id].scale.length}`;
 const surveyBox = document.createElement("input");
 const surveyNote = document.createElement("div");
+const forcesNote = document.createElement("div");
 const SURVEY_TITLE =
   "The points, apart by ;\nX,Y,Z: a point\nX,Y,Z:X,Y,Z:N: a line of N\nP1:P2:P3:P4:N:M: a grid with these corners\nor a file with x y z on each line";
 const showBoxes = new Map(
@@ -720,6 +746,10 @@ const showBoxes = new Map(
       row.append(`${scale.label} `, box);
       row.className = "sub";
       showMenu.append(row);
+    }
+    if (id === "forces") {
+      forcesNote.className = "sub error";
+      showMenu.append(forcesNote);
     }
     if (id === "flow") {
       const points = document.createElement("label");
@@ -827,6 +857,9 @@ function showItem(id, on) {
   show = { ...show, items };
   if (ITEMS[id]?.survey === true && on && survey === null) {
     askSurvey();
+  }
+  if (id === "forces" && (!on || forces === null)) {
+    askForces();
   }
   if (!needsSurvey(items) && survey !== null) {
     survey = null;
@@ -1081,6 +1114,7 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "run") {
     run = { uri: msg.uri, result: msg.result, map: msg.map, notes: msg.notes ?? [], other: msg.other ?? null };
     askSurvey();
+    askForces();
     colourSurfaces(true);
     drawItems();
     paint();
@@ -1132,6 +1166,10 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "survey") {
     if (msg.uri === model?.uri && msg.text === show.survey && needsSurvey(show.items)) {
       takeSurvey(msg.answer);
+    }
+  } else if (msg.type === "forces") {
+    if (msg.uri === model?.uri && show.items.includes("forces")) {
+      takeForces(msg.answer);
     }
   } else if (msg.type === "quantity") {
     applyQuantity(String(msg.quantity));

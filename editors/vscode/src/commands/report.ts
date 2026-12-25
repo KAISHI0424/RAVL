@@ -93,6 +93,12 @@ export function zeroMomentsParam(z: ZeroMoments | undefined): ZeroMoments | unde
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
+/** T2694: the `volar/run` parameters for the vortex forces of the run `e`: its case and trim, nothing else. */
+export function forcesParams(e: RunEvent): Record<string, unknown> {
+  const { trimCl, trimVelocity, zeroMoments } = e;
+  return { ...runParams(e.uri, e.case, { trimCl, trimVelocity, zeroMoments }), derivatives: false, forces: true };
+}
+
 /** What the settings add to a run with modes: T1907's `volar.levels`, T1890's `volar.conditionNumbers`. */
 export interface ModesSettings {
   readonly levels?: string;

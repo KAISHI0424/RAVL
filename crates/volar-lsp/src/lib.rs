@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false; convergence and shear are true or false, not true with a trim)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false; convergence and shear are true or false, not true with a trim)";
 
 pub mod airfoil;
 pub mod completion;
@@ -974,6 +974,11 @@ impl Server {
                 .params
                 .get("elements")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T2694: `forces`, optional, adds each vortex's force to them.
+            let forces = r
+                .params
+                .get("forces")
+                .map_or(Some(false), serde_json::Value::as_bool);
             // T1630: `trimCl`, a finite number, trims alpha to that CL.
             let trim_cl = match r.params.get("trimCl") {
                 None => Some(None),
@@ -1023,6 +1028,7 @@ impl Server {
                 Some(derivatives),
                 Some(modes),
                 Some(elements),
+                Some(forces),
                 Some(trim_cl),
                 Some(trim_velocity),
                 Some(zero_moments),
@@ -1036,6 +1042,7 @@ impl Server {
                 derivatives,
                 modes,
                 elements,
+                forces,
                 trim_cl,
                 trim_velocity,
                 zero_moments,
@@ -1055,6 +1062,7 @@ impl Server {
                 derivatives,
                 modes,
                 elements,
+                forces,
                 trim_cl,
                 trim_velocity,
                 zero_moments,
@@ -1066,6 +1074,7 @@ impl Server {
                 mass_text: None,
             };
             if trim_cl.is_some() && trim_velocity.is_some()
+                || forces && !elements
                 || (convergence || shear) && opts.trim_args().is_some()
             {
                 return Response::new_err(

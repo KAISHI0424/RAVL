@@ -5,6 +5,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import {
+  forcesParams,
   HIGH_ALPHA_DEG,
   highAlphaWarning,
   levelFlightCl,
@@ -59,6 +60,20 @@ test("no answer", () => {
   assert.deepStrictEqual(runReport("x.avl", 1, null), [
     "x.avl, run case 1: the server gave no answer (is the file an .avl file on disk?)",
   ]);
+});
+
+// T2694: the forces of a run are those of its case and trim, without what else it asked for.
+test("volar/run parameters for a run's vortex forces", () => {
+  const uri = "file:///r/b737.avl";
+  const same = { textDocument: { uri }, case: 2, derivatives: false, elements: true, forces: true };
+  assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: null, modes: true, shear: true }), same);
+  const zeroMoments = { cm: ["elevator"], roll: [] };
+  assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: null, trimCl: 0.5, zeroMoments }), {
+    ...same,
+    trimCl: 0.5,
+    zeroMoments: { cm: ["elevator"] },
+  });
+  assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: null, trimVelocity: 90 }), { ...same, trimVelocity: 90 });
 });
 
 // T1629, T1630: the volar/run parameters a run sends, exact.

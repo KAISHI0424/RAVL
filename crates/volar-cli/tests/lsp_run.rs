@@ -1502,6 +1502,46 @@ fn elements_give_each_strip_its_delta_cp() {
         cli("bd", &["trim", "--case", "2", "--cl", "0.5", "--elements"])
     );
     assert!(got["result"]["cases"][0]["surfaces"][0]["strips"][0]["dcp"].is_array());
+    // T2694: with `forces`, each vortex's force too, of the solve and the trim.
+    for (name, asked, args) in [
+        (
+            "vanilla",
+            json!({"case": 1}),
+            &["solve", "--case", "1", "--elements=force"][..],
+        ),
+        (
+            "bd",
+            json!({"case": 2, "trimCl": 0.5}),
+            &["trim", "--case", "2", "--cl", "0.5", "--elements=force"],
+        ),
+    ] {
+        let (mut s, uri) = server_with(name);
+        let mut params = asked;
+        params["textDocument"] = json!({"uri": uri});
+        params["elements"] = json!(true);
+        params["forces"] = json!(true);
+        let got = ask(&mut s, params.clone());
+        assert_eq!(got["ok"], json!(true), "{got}");
+        assert_eq!(got["result"], cli(name, args));
+        let strips = got["result"]["cases"][0]["surfaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|f| f["strips"].as_array().unwrap());
+        let mut vortices = 0;
+        for t in strips {
+            let (dcp, force) = (t["dcp"].as_array().unwrap(), t["force"].as_array().unwrap());
+            assert_eq!(dcp.len(), force.len());
+            assert!(force.iter().all(|f| f.as_array().unwrap().len() == 3));
+            vortices += force.len();
+        }
+        assert!(vortices > 100, "{name}: {vortices}");
+        // Not asked for, no strip has them.
+        params["forces"] = json!(false);
+        let plain = ask(&mut s, params);
+        let first = &plain["result"]["cases"][0]["surfaces"][0]["strips"][0];
+        assert!(first["dcp"].is_array() && first.get("force").is_none());
+    }
 }
 
 /// T2845: `volar/roots` is `volar modes FILE --json`, every case; an unsaved

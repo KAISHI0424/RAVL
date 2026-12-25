@@ -10,8 +10,10 @@ import { axisAdjust } from "./trefftz.js";
 /**
  * The Show menu's items in its order: `{label, run, bodies}`, `run` true for
  * one that needs a run's results, `bodies` for one of a model with bodies,
- * (T1640) `still` for one that a mode's animation doesn't move, and (T2886)
- * `scale` for one of arrows: its box's label and the length at 1, AVL's.
+ * (T1640) `still` for one that a mode's animation doesn't move, (T2694)
+ * `solve` for one that needs a solve of its own, and (T2886) `scale` for one
+ * of arrows: its box's label and the length at 1, AVL's. The vortex forces
+ * are VOLAR's own: AVL prints them (FE) and draws their part along the normal.
  */
 export const ITEMS = {
   chords: { label: "Chord lines" },
@@ -27,6 +29,15 @@ export const ITEMS = {
     label: "Loading",
     run: true,
     scale: { label: "Loading arrow scale", length: "the smaller of 0.4 Cref and 0.1 Bref for a Delta Cp of 1" },
+  },
+  forces: {
+    label: "Vortex forces",
+    run: true,
+    solve: true,
+    scale: {
+      label: "Vortex force scale",
+      length: "the loading arrow's for the freestream's dynamic pressure on a panel of the mean size",
+    },
   },
   source: { label: "Body source lines", bodies: true },
   axes: { label: "Axes and reference point", still: true },
@@ -176,6 +187,30 @@ function bodyLoading(geometry, run, length, hidden) {
           return dcp === undefined ? [] : [[at, add(at, dcp.map(Number), length)]];
         }),
   );
+}
+
+/** The mean area of the panels of `surfaces`, from their strips' corners. */
+function meanPanel(surfaces) {
+  const area = ([a, b, c, d]) => {
+    const [p, q] = [add(c, a, -1), add(d, b, -1)];
+    return 0.5 * Math.hypot(p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]);
+  };
+  const total = surfaces.reduce((sum, s) => sum + s.strips.reduce((of, q) => of + area(q), 0), 0);
+  return total / surfaces.reduce((n, s) => n + s.legCentres.length, 0);
+}
+
+/** T2694: the vector `v` drawn from `at`, with a head of two strokes in its plane with the x axis. */
+function forceArrow(at, v) {
+  const size = Math.hypot(...v);
+  const across = Math.hypot(v[1], v[2]);
+  // Across the vector, towards x (towards y for one along x).
+  const side = across > 1e-6 * size ? [across, (-v[0] * v[1]) / across, (-v[0] * v[2]) / across] : [0, size, 0];
+  const [end, neck] = [add(at, v), add(at, v, 0.85)];
+  return [
+    [at, end],
+    [end, add(neck, side, 0.05)],
+    [end, add(neck, side, -0.05)],
+  ];
 }
 
 /** PLOTGEOM's place of a body's number: the middle of the segment before its middle node. */
@@ -398,6 +433,23 @@ export function itemLines(id, geometry, items, result, scale = 1, hidden = new S
           ),
         },
       );
+    }
+    case "forces": {
+      if (run === undefined || !run.surfaces.every((s) => s.strips.every((t) => Array.isArray(t.force)))) {
+        return none;
+      }
+      const length = (lengths.loading * scale) / meanPanel(surfaces);
+      const arrows = (s, n) =>
+        s.legCentres.flatMap((at, k) => {
+          const force = run.surfaces[n].strips[Math.floor(k / s.chordwise)].force[k % s.chordwise].map(Number);
+          return force.every((f) => f === 0)
+            ? []
+            : forceArrow(
+                at,
+                force.map((f) => f * length),
+              );
+        });
+      return one("purple", each(arrows));
     }
     case "source": {
       // AVL's plus sign on each node has a fixed size on the paper; here it is the points' in the model.

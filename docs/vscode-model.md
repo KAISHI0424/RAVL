@@ -303,7 +303,11 @@ those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
 (T1663). Empty lists ask for nothing. T1691: `"elements": true` (default
 `false`) adds `--elements` to the solve or trim, so each strip of `result`
 also has `dcp`, its vortices' Delta Cp front to back (docs/cli-json.md);
-the 3D panel colours each panel by it. T1907: `"levels"`, a MIL-F-8785C
+the 3D panel colours each panel by it. T2694: `"forces": true` (default
+`false`, only with `elements`) makes that `--elements=force`, so each strip
+also has `force`, each vortex's `[x, y, z]` per unit dynamic pressure in the
+file's axes; it takes another solve, so the 3D panel asks for it when its
+**Vortex forces** are shown. T1907: `"levels"`, a MIL-F-8785C
 category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
 `IIL`, `IIC`, `III` or `IV`; the `volar.levels` setting), adds `--levels` to
 `volar modes`, so each mode has its `level` and `requirement` (T1993, the

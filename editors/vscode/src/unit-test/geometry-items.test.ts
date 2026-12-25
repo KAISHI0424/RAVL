@@ -313,7 +313,7 @@ for (const sample of ["vanilla", "bd"]) {
     item("normals").forEach(({ segments }, k) =>
       doubled(segments, m.itemLines("normals", a.geometry, a.items, result, 2).groups[k].segments, 3),
     );
-    assert.deepStrictEqual(m.AVL_SCALES, { normals: 1, loading: 1, flow: 1 });
+    assert.deepStrictEqual(m.AVL_SCALES, { normals: 1, loading: 1, forces: 1, flow: 1 });
 
     // AVL draws the deflected ones of every surface; here only where a control turns them.
     const plain = { cases: [{ ...a.case, controls: a.case.controls.map((c) => ({ ...c, deflection: 0 })) }] };
@@ -553,6 +553,78 @@ test("T2853: with surfaces and the body hidden, bd's plot is AVL's", async () =>
   for (const id of Object.keys(m.ITEMS).filter((k) => k !== "axes")) {
     const { groups, numbers: left } = m.itemLines(id, a.geometry, a.items, result, 1, none);
     assert.ok(left.length === 0 && groups.every((g) => g.segments.length === 0), id);
+  }
+});
+
+/** The distance of two points. */
+const apart = (p: Point, q: Point) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+
+test("T2694: an arrow of each vortex's force, from its bound leg", async () => {
+  const m = await load();
+  for (const sample of ["vanilla", "bd"]) {
+    const a = answers(sample);
+    const of = (surfaces: unknown[], ...rest: [number?, Set<string>?]) =>
+      m.itemLines("forces", a.geometry, a.items, { cases: [{ ...a.case, surfaces }] }, ...rest).groups;
+    // The panels' mean area, by the triangles of the strips.
+    const triangle = (p: Point, q: Point, r: Point) => {
+      const [u, v, w] = [apart(p, q), apart(q, r), apart(r, p)];
+      const s = (u + v + w) / 2;
+      return Math.sqrt(Math.max(s * (s - u) * (s - v) * (s - w), 0));
+    };
+    const strips = a.geometry.surfaces.flatMap((s) => s.strips);
+    const vortices = a.case.surfaces.reduce((n, s) => n + s.strips.length * (s.strips[0].dcp?.length ?? 0), 0);
+    const area = strips.reduce((sum, [p, q, r, t]) => sum + triangle(p, q, r) + triangle(p, r, t), 0) / vortices;
+    // Forces of DCP times that area along the strips' normals draw the loading's arrows.
+    const loading = m.itemLines("loading", a.geometry, a.items, { cases: [a.case] }).groups[0].segments;
+    const long = m.scales(a.items.reference).loading;
+    let n = 0;
+    const along = a.case.surfaces.map((s) => ({
+      strips: s.strips.map((t) => ({
+        ...t,
+        force: (t.dcp ?? []).map(() => {
+          const [from, to] = loading[n++];
+          return to.map((v, k) => ((v - from[k]) / long) * area);
+        }),
+      })),
+    }));
+    assert.strictEqual(n, vortices);
+    const [{ colour, segments }] = of(along);
+    assert.strictEqual(colour, "purple");
+    // None for a vortex without a force: the fins have no sideslip.
+    const loaded = loading.slice(0, vortices).filter(([from, to]) => apart(from, to) > 0);
+    assert.strictEqual(vortices - loaded.length, sample === "vanilla" ? 30 : 54);
+    assert.strictEqual(segments.length, 3 * loaded.length);
+    const near = (p: Point, q: Point, tol = 1e-9 * long) => assert.ok(apart(p, q) <= tol, `${p} against ${q}`);
+    loaded.forEach(([from, to], k) => {
+      const [[p, q], [r, left], [t, right]] = segments.slice(3 * k, 3 * k + 3);
+      near(p, from);
+      near(q, to);
+      assert.deepStrictEqual([r, t], [q, q]);
+      // The head: as long each side, 0.15 back and 0.05 across.
+      const size = apart(p, q);
+      assert.ok(Math.abs(apart(q, left) - Math.hypot(0.15, 0.05) * size) <= 1e-9 * size);
+      assert.ok(Math.abs(apart(left, right) - 0.1 * size) <= 1e-9 * size);
+      assert.ok(Math.abs(apart(p, left) - apart(p, right)) <= 1e-9 * size);
+    });
+    // A force along the chord has its head too, none has no arrow, and the scale stretches.
+    const only = (force: Point) =>
+      a.case.surfaces.map((s, i) => ({
+        strips: s.strips.map((t, j) => ({
+          ...t,
+          force: (t.dcp ?? []).map((_, k) => (i + j + k === 0 ? force : [0, 0, 0])),
+        })),
+      }));
+    const [chord] = of(only([-2 * area, 0, 0]), 3);
+    assert.strictEqual(chord.segments.length, 3);
+    const [[p, q], [, left], [, right]] = chord.segments;
+    near(q, [p[0] - 6 * long, p[1], p[2]]);
+    assert.ok(Math.abs(apart(left, right) - 0.6 * long) <= 1e-9 * long);
+    assert.strictEqual(of(only([0, 0, 0]))[0].segments.length, 0);
+    // Not of a hidden surface, nor from a run without the forces.
+    const first = 3 * a.case.surfaces[0].strips.length * (a.case.surfaces[0].strips[0].dcp?.length ?? 0);
+    assert.strictEqual(of(along, 1, new Set(["surface/0"]))[0].segments.length, segments.length - first);
+    assert.deepStrictEqual(of(a.case.surfaces), []);
+    assert.deepStrictEqual(m.itemLines("forces", a.geometry, a.items, null).groups, []);
   }
 });
 

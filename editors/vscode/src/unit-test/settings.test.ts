@@ -259,7 +259,7 @@ test("the 3D panel's state round trip", async () => {
   const sel = { kind: "surface", index: 2 };
   const auto = { mode: "auto" };
   const quantity = "cl";
-  const show = { items: [], scales: { normals: 1, loading: 1, flow: 1 }, hidden: [], perspective: false, survey: "" };
+  const show = { items: [], scales: { normals: 1, loading: 1, forces: 1, flow: 1 }, hidden: [], perspective: false, survey: "" };
   const change = { on: false, range: auto };
   assert.deepStrictEqual(m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel)))), {
     uri: "file:///a.avl",
@@ -361,7 +361,7 @@ test("the 3D panel's state round trip", async () => {
     ).show;
   assert.deepStrictEqual(shown({ items: ["axes", "chords", "toString"], scales: { normals: 2.5, axes: 3 } }), {
     items: ["chords", "axes"],
-    scales: { normals: 2.5, loading: 1, flow: 1 },
+    scales: { normals: 2.5, loading: 1, forces: 1, flow: 1 },
     hidden: [],
     perspective: false,
     survey: "",

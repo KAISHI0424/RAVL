@@ -370,12 +370,19 @@ and a hover names it.
 
 **Show menu:** the 3D view's **Show** button adds the items of AVL's geometry
 plot: chord lines, bound and trailing vortex legs, camber lines, control
-points, normal vectors, the loading as arrows (after a run, the bodies' too), the bodies' source lines, the axes with the
-reference point and the numbers of surfaces, strips, vortices and bodies as AVL
+points, normal vectors, the loading as arrows (after a run, the bodies' too),
+the bodies' source lines, the axes with the reference point and the numbers of surfaces, strips, vortices and bodies as AVL
 counts them (those behind a surface are hidden). After a run, orange camber
 lines and normals are those with the controls deflected. The boxes under the
 normal vectors, the loading and the off-body flow stretch their arrows: 1 is
 AVL's length.
+
+**Vortex forces** in that menu is VOLAR's own: after a run, the whole force on
+each vortex as an arrow, so also its pull along the chord (the leading edge's
+suction) and across the span, which the loading leaves out. They are what
+`volar solve --elements=force` gives, from a solve of their own when ticked. At
+scale 1 an arrow is as long as the loading's when the force is the dynamic
+pressure times the mean panel area, so a larger panel's is longer.
 
 Its **View** part has the camera's azimuth and elevation as AVL's `V` takes
 them (`-45 20`, AVL's first view and the Iso button's), and **Perspective**,

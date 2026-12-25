@@ -101,6 +101,10 @@ pub struct RunOptions {
     /// T1691: the solve (or trim) with `--elements`, so each strip of the
     /// answer has its vortices' Delta Cp under `"dcp"`.
     pub elements: bool,
+    /// T2694: with `elements`, each vortex's force too (`--elements=force`),
+    /// under each strip's `"force"`; it solves for them again, so only when
+    /// the 3D view shows them.
+    pub forces: bool,
     /// T1630: trim alpha to this CL instead of the run case's alpha
     /// constraint: `volar trim FILE --case N --json --quiet --cl X` takes the
     /// solve's place (the same JSON, with the Newton steps under `trim`), and
@@ -209,7 +213,8 @@ pub fn run_case_opts(
     let run_args: Vec<String> = unsaved.iter().flat_map(Unsaved::args).collect();
     let mut solve_args = run_args.clone();
     if opts.elements {
-        solve_args.push("--elements".to_string());
+        let values = if opts.forces { "=force" } else { "" };
+        solve_args.push(format!("--elements{values}"));
     }
     let mut answer = solve_case(cli, avl, case, text, trim.as_deref(), &solve_args);
     if !unsaved.is_empty() {

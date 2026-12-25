@@ -1,7 +1,7 @@
 //! T2970: the language server's `volar/stlFacts` with this crate's `volar`
 //! program: for every sample, with and without a thickness for its flat
 //! surfaces, the answer has the `skipped` and `overlaps` lists of `volar stl
-//! --info --json`, or is null where no mesh can be written. No file appears
+//! --info --json` and the thinnest of its solids' sections (T2982), or is null where no mesh can be written. No file appears
 //! beside the model, and the temporary mesh is gone.
 
 use std::path::Path;
@@ -61,7 +61,7 @@ fn the_facts_are_the_programs() {
     let before = files(&runs_dir());
     let tmp = std::env::temp_dir().join(format!("volar-lsp-stl-{}.stl", volar_testdata::test_id()));
     let out = tmp.display().to_string();
-    let (mut meshes, mut none, mut skipped, mut overlaps) = (0, 0, 0, 0);
+    let (mut meshes, mut none, mut skipped, mut overlaps, mut wings) = (0, 0, 0, 0, 0);
     for name in before.iter().filter(|n| n.ends_with(".avl")) {
         for flat in [0.0, 0.12] {
             let mut args = vec!["stl", name, "--info", "--json", "-o", &out];
@@ -77,7 +77,20 @@ fn the_facts_are_the_programs() {
                 continue;
             }
             let v: Value = serde_json::from_slice(&printed.stdout).unwrap();
-            let want = json!({ "skipped": v["skipped"], "overlaps": v["overlaps"] });
+            let mut thinnest = Value::Null;
+            for s in v["solids"].as_array().unwrap() {
+                let t = &s["thinnest"]["thickness"];
+                if t.is_number()
+                    && (thinnest.is_null() || t.as_f64() < thinnest["thickness"].as_f64())
+                {
+                    let section = &s["thinnest"]["section"];
+                    thinnest = json!({ "name": s["name"], "section": section, "thickness": t });
+                }
+            }
+            wings += usize::from(!thinnest.is_null());
+            let want = json!({
+                "skipped": v["skipped"], "overlaps": v["overlaps"], "thinnest": thinnest
+            });
             assert_eq!(got, want, "{name} {flat}");
             if flat == 0.0 {
                 // Without the key: flat surfaces are left out.
@@ -88,11 +101,22 @@ fn the_facts_are_the_programs() {
             overlaps += v["overlaps"].as_array().unwrap().len();
         }
     }
-    assert_eq!((meshes, none, skipped, overlaps), (79, 31, 48, 27));
+    assert_eq!(
+        (meshes, none, skipped, overlaps, wings),
+        (79, 31, 48, 27, 76)
+    );
     let doc = uri(&runs_dir().join("plane.avl"));
     let plane = ask(cli, json!({ "textDocument": doc, "flatThickness": 0.12 }));
-    let want = json!({ "skipped": [], "overlaps": [["STAB", "FIN"]] });
-    assert_eq!(plane, Ok(want));
+    let plane = plane.unwrap();
+    assert_eq!(plane["skipped"], json!([]));
+    assert_eq!(plane["overlaps"], json!([["STAB", "FIN"]]));
+    // The tail's tip: a chord of 0.3 with 12 %.
+    let thin = &plane["thinnest"];
+    assert_eq!(
+        (&thin["name"], &thin["section"]),
+        (&json!("STAB"), &json!(2))
+    );
+    assert!((thin["thickness"].as_f64().unwrap() - 0.036).abs() < 1e-15);
     assert_eq!(files(&runs_dir()), before);
     assert_eq!(left_over(), Vec::<String>::new());
     std::fs::remove_file(&tmp).unwrap();

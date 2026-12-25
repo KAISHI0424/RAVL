@@ -224,6 +224,12 @@ test("terminal command lines and messages, exact", () => {
     done({ skipped: [flat("Fin")], overlaps: [["STAB", "FIN"]] }),
     " Left out, with no thickness: Fin (see the setting volar.stlFlatThickness). Solids that overlap: STAB with FIN.",
   );
+  // T2982: the thinnest wing section; a model of bodies only has none.
+  const thin = (thickness: number) => done({ thinnest: { name: "Outer_Wing", section: 5, thickness } });
+  assert.strictEqual(thin(0.1505), " Thinnest wing section: 0.15 in the model's units (Outer_Wing, section 5).");
+  assert.strictEqual(thin(1234), " Thinnest wing section: 1230 in the model's units (Outer_Wing, section 5).");
+  assert.strictEqual(thin(0), " Thinnest wing section: 0 in the model's units (Outer_Wing, section 5).");
+  assert.strictEqual(done({ skipped: [], overlaps: [], thinnest: null }), "");
   const pod = { kind: "body", name: "Pod", reason: "a radius of 0" };
   assert.strictEqual(
     done({ skipped: [..."abcdef"].map(flat).concat([pod]), overlaps: [..."abcde"].map((c) => [c, "Fin"]) }),

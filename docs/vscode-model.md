@@ -182,9 +182,11 @@ airfoil that does not exist the answer is `{"error"}`. Nothing is written.
 `volar/stlFacts` (T2970) takes `textDocument` (an `.avl` file on disk) and
 optionally `flatThickness` (the setting `volar.stlFlatThickness`; 0 leaves
 flat surfaces out). It answers what Export STL's message says about the mesh:
-`{"skipped": [{"kind", "name", "reason"}], "overlaps": [[name, name]]}`, from
-`volar stl --info --json` (`docs/cli-json.md`), whose own copy of the mesh is
-a temporary file; `null` without the program or a mesh.
+`{"skipped": [{"kind", "name", "reason"}], "overlaps": [[name, name]],
+"thinnest": {"name", "section", "thickness"}}`, from `volar stl --info --json`
+(`docs/cli-json.md`), whose own copy of the mesh is a temporary file; `null`
+without the program or a mesh. `thinnest` (T2982) is the thinnest of all the
+wing sections with its solid's name, `null` for a mesh of bodies only.
 
 `volar/sweepSummary` (T1771) takes the same parameters and answers the
 summary behind the editor's "Show summary" button: `null` for a document

@@ -300,7 +300,7 @@ suite("commands", () => {
           // T2700: one message for each checked file.
           "VOLAR: good.sweep.toml has no errors; its terminal shows any warnings.",
           // T2970: with what the mesh lacks, as the server's program says it.
-          "VOLAR: wrote vanilla.stl. Left out, with no thickness: H-stab, V-stab (see the setting volar.stlFlatThickness).",
+          "VOLAR: wrote vanilla.stl. Left out, with no thickness: H-stab, V-stab (see the setting volar.stlFlatThickness). Thinnest wing section: 0.0555 in the model's units (Wing, section 2).",
           "error: VOLAR: bad.sweep.toml can't run as it is (exit code 1); its terminal says why.",
         ]);
       }
@@ -394,11 +394,20 @@ suite("commands", () => {
         return said.splice(0);
       };
       if (process.platform === "linux") {
+        // T2982: the server's own program says it, where there is one.
+        const thinnest =
+          process.env.VOLAR_EXPECT_BUNDLED === "1"
+            ? " Thinnest wing section: 0.36 in the model's units (Horizontal_tail, section 2)."
+            : "";
         said.length = 0;
-        assert.deepStrictEqual(await tells(avl, before + 1), [["info", "VOLAR: wrote bd.stl.", "Show in Folder"]]);
+        assert.deepStrictEqual(await tells(avl, before + 1), [
+          ["info", `VOLAR: wrote bd.stl.${thinnest}`, "Show in Folder"],
+        ]);
         // T2574: with the file there already.
         fs.writeFileSync(path.join(dir, "bd.stl"), "solid old\nendsolid old\n");
-        assert.deepStrictEqual(await tells(avl, before + 2), [["info", "VOLAR: replaced bd.stl.", "Show in Folder"]]);
+        assert.deepStrictEqual(await tells(avl, before + 2), [
+          ["info", `VOLAR: replaced bd.stl.${thinnest}`, "Show in Folder"],
+        ]);
         fs.writeFileSync(program, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
         assert.deepStrictEqual(await tells(avl, before + 3), [
           ["error", "VOLAR: Export STL failed (exit code 3); its terminal says why."],

@@ -179,13 +179,18 @@ function someOf(items: readonly string[], most: number): string {
 
 /**
  * T2970: what a CFD mesher would stumble over, from the server's
- * `volar/stlFacts` answer: the surfaces and bodies left out, and the solids
- * that overlap.
+ * `volar/stlFacts` answer: the surfaces and bodies left out, the solids that
+ * overlap and (T2982) the thinnest wing section.
  */
 function stlFacts(facts: unknown): string {
-  const { skipped = [], overlaps = [] } = (facts ?? {}) as {
+  const {
+    skipped = [],
+    overlaps = [],
+    thinnest,
+  } = (facts ?? {}) as {
     skipped?: readonly { name: string; reason: string }[];
     overlaps?: readonly (readonly [string, string])[];
+    thinnest?: { name: string; section: number; thickness: number } | null;
   };
   const flat = skipped.filter((s) => s.reason.endsWith("section has no thickness")).map((s) => s.name);
   const other = skipped.filter((s) => !flat.includes(s.name)).map((s) => `${s.name} (${s.reason})`);
@@ -194,6 +199,10 @@ function stlFacts(facts: unknown): string {
     flat.length > 0 ? ` Left out, with no thickness: ${someOf(flat, 4)} (see the setting volar.stlFlatThickness).` : "",
     other.length > 0 ? ` Left out: ${someOf(other, 2)}.` : "",
     pairs.length > 0 ? ` Solids that overlap: ${someOf(pairs, 3)}.` : "",
+    thinnest
+      ? ` Thinnest wing section: ${Number(thinnest.thickness.toPrecision(3))} in the model's units` +
+        ` (${thinnest.name}, section ${thinnest.section}).`
+      : "",
   ].join("");
 }
 

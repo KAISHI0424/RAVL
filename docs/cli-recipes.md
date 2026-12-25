@@ -609,6 +609,15 @@ $ volar grid vanilla.avl --vary mach=0:0.6:4 --vary xref=0:1:2 --fast --timing
 $ volar grid plane.avl --states pitch.csv --derivatives -o pitch-derivatives.csv
 ```
 
+`volar sweep --summary` reads a grid's CSV as it does a sweep's. The range of
+every column of the carpet, then for each angle of attack (radians in the
+table) the row with the least drag:
+
+```console
+$ volar sweep --summary carpet.csv
+$ volar sweep --summary carpet.csv --best CD --per alpha
+```
+
 ## The trimmed drag polar
 
 `volar sweep` runs a sweep file (see [sweep.md](sweep.md)). This one asks

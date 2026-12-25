@@ -356,7 +356,8 @@ axes, per unit speed and length), `mach`, `xref` and the controls by name
 (degrees); `--fast` takes the fast path, `--derivatives` adds the
 derivative columns, `--states TABLE.csv` solves the states a table lists
 again (`read_table_csv`), and a state that fails keeps its error in the
-table (exit code 1). Recipes are in [cli-recipes.md](cli-recipes.md#grids-of-states).
+table (exit code 1). `volar sweep --summary CSV`, with its `--best`,
+`--first` and `--failed`, reads the table too. Recipes are in [cli-recipes.md](cli-recipes.md#grids-of-states).
 
 ## Tests
 

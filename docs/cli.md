@@ -686,7 +686,7 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it wrote (points solved and failed, each column's range) on standard output, without solving again |
+| `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it or volar grid wrote (points solved and failed, each column's range) on standard output, without solving again |
 | `--json` |  |  | With --summary, --dry-run, --sensitivities or --rerun-failed (whose CSV then goes to a file): print it as one JSON object (see docs/cli-json.md) |
 | `--failed` |  |  | With --summary: print only the CSV's failed rows (its header line and those lines, as in the file) instead of the summary |
 | `--best` | `<COLUMN>` |  | With --summary: print only the row with this output's least value (the CSV's header line and that line, as in the file) instead of the summary; the first of equal rows |

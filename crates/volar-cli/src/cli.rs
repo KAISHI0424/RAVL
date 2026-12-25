@@ -1807,8 +1807,8 @@ pub enum Command {
         /// relative to its folder
         #[arg(required_unless_present = "summary")]
         file: Option<PathBuf>,
-        /// Instead of running a sweep, print the summary of a CSV it wrote
-        /// (points solved and failed, each column's range) on standard
+        /// Instead of running a sweep, print the summary of a CSV it or
+        /// volar grid wrote (points solved and failed, each column's range) on standard
         /// output, without solving again
         #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         summary: Option<PathBuf>,

@@ -177,6 +177,9 @@ at a state of your own (`evaluate`'s keywords, or `**setup.trim()["state"]`),
 without a trim; `polars=FILE` solves it with section polars.
 `setup.derivatives_batch(states)` takes `evaluate_batch`'s list of states and
 returns their dicts, solved in parallel: a stability table over many angles.
+With `columns=["CLa", "Cma", "CL_d(elevator)"]` it returns numpy arrays
+instead, one per name with a number per state, and so does
+`evaluate_batch(states, columns=["CL", "CD"])`.
 `volar.solve("plane.avl", 1)` solves run case 1 as `volar solve
 --json` does and returns the same dict: `["totals"]["CL"]`,
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the

@@ -857,7 +857,9 @@ impl Prepared {
     /// a state that fails raises ValueError naming its index. With `polars`
     /// (and `karman_tsien` and `kappa`) each is solved with the side file's
     /// section polars as `evaluate` does, its warnings naming its index.
-    #[pyo3(signature = (states, *, fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+    /// `columns=["CL", "CD"]` returns instead a dict of those outputs, each a
+    /// numpy array with a number per state.
+    #[pyo3(signature = (states, *, fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, columns = None))]
     #[allow(clippy::too_many_arguments)]
     fn evaluate_batch<'py>(
         &self,
@@ -868,20 +870,19 @@ impl Prepared {
         karman_tsien: bool,
         kappa: Option<f64>,
         wave_drag: Option<f64>,
-    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        columns: Option<Vec<String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
         let points = self.states(py, &states)?;
         let side = self.side(args, self.case, fast)?;
-        let solved = self.solve_states(py, &points, side.as_ref(), fast)?;
-        solved
-            .iter()
-            .enumerate()
-            .map(|(k, (s, with_side))| {
-                let d = outputs(py, s)?;
+        let answer = |k: usize, (s, with_side): &SolvedState, told: bool| {
+            let d = outputs(py, s)?;
+            if told {
                 self.add_side_of(py, &d, (k, &points[k], s), side.as_ref(), with_side)?;
-                Ok(d)
-            })
-            .collect()
+            }
+            Ok(d)
+        };
+        self.batch(py, &points, side.as_ref(), fast, columns.as_deref(), answer)
     }
 
     // T2708.
@@ -892,7 +893,11 @@ impl Prepared {
     /// many angles. A state that fails raises ValueError naming its index.
     /// `axes`, `polars`, `karman_tsien`, `kappa` and `wave_drag` are
     /// `derivatives`', the warnings naming the state's index.
-    #[pyo3(signature = (states, *, axes = "stability", fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+    /// `columns=["CLa", "Cma"]` returns instead a dict of those derivatives,
+    /// each a numpy array with a number per state (NaN where the dict has
+    /// None); `neutral_point` and `spiral` are columns too, and `CL_d(NAME)`
+    /// and `CL_g(NAME)` a control's and a design variable's.
+    #[pyo3(signature = (states, *, axes = "stability", fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, columns = None))]
     #[allow(clippy::too_many_arguments)]
     fn derivatives_batch<'py>(
         &self,
@@ -904,25 +909,60 @@ impl Prepared {
         karman_tsien: bool,
         kappa: Option<f64>,
         wave_drag: Option<f64>,
-    ) -> PyResult<Vec<Bound<'py, PyAny>>> {
+        columns: Option<Vec<String>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
         use volar_cli::derivs_json::derivs_json;
         let kind = derivative_axes(axes)?;
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
         let points = self.states(py, &states)?;
         let side = self.side(args, self.case, fast)?;
-        let solved = self.solve_states(py, &points, side.as_ref(), fast)?;
-        solved
-            .iter()
-            .enumerate()
-            .map(|(k, (s, with_side))| {
-                let file = &self.model.case.avl;
-                let v = json_loads(py, &derivs_json(file, kind, self.case, &points[k], s))?;
-                let d = v.cast::<PyDict>()?;
-                self.add_side_of(py, d, (k, &points[k], s), side.as_ref(), with_side)?;
-                Ok(v)
-            })
-            .collect()
+        let answer = |k: usize, (s, with_side): &SolvedState, told: bool| {
+            let file = &self.model.case.avl;
+            let v = json_loads(py, &derivs_json(file, kind, self.case, &points[k], s))?;
+            let d = v.cast_into::<PyDict>()?;
+            if told {
+                self.add_side_of(py, &d, (k, &points[k], s), side.as_ref(), with_side)?;
+            }
+            Ok(d)
+        };
+        self.batch(py, &points, side.as_ref(), fast, columns.as_deref(), answer)
     }
+}
+
+/// The numbers of a state's dict by the names `columns=` takes: its own
+/// (None is NaN), its `derivatives`, and those of each control `NAME` as
+/// `CL_d(NAME)` and each design variable as `CL_g(NAME)`.
+fn state_numbers(d: &Bound<'_, PyDict>) -> PyResult<Vec<(String, f64)>> {
+    let mut numbers = Vec::new();
+    let mut add = |of: &Bound<'_, PyDict>, end: &str| -> PyResult<()> {
+        for (key, value) in of {
+            if value.is_none() || value.is_instance_of::<pyo3::types::PyFloat>() {
+                let value = if value.is_none() {
+                    f64::NAN
+                } else {
+                    value.extract()?
+                };
+                numbers.push((format!("{key}{end}"), value));
+            }
+        }
+        Ok(())
+    };
+    add(d, "")?;
+    if let Some(of) = d.get_item("derivatives")? {
+        add(of.cast::<PyDict>()?, "")?;
+    }
+    for (list, letter) in [("controls", 'd'), ("designs", 'g')] {
+        let Some(list) = d.get_item(list)? else {
+            continue;
+        };
+        for of in list.try_iter()? {
+            let of = of?.cast_into::<PyDict>()?;
+            let name = of.get_item("name")?;
+            let name: String = name.map_or(Ok(String::new()), |n| n.extract())?;
+            add(&of, &format!("_{letter}({name})"))?;
+        }
+    }
+    Ok(numbers)
 }
 
 /// A state's solution, and with a side file the strips read past a table's
@@ -930,6 +970,62 @@ impl Prepared {
 type SolvedState = (Solution, Option<(StripClamps, Option<f64>)>);
 
 impl Prepared {
+    // T2993.
+    /// `answer` of each state of `points` solved: a list of their dicts, or
+    /// with `columns` a dict of those numbers' arrays. `answer` takes the
+    /// state's index, its solution and whether to add the side file's keys
+    /// and give its warnings. A name that is no column is refused after the
+    /// first state, before the others are solved.
+    fn batch<'py>(
+        &self,
+        py: Python<'py>,
+        points: &[OperatingPoint],
+        side: Option<&StateSide>,
+        fast: bool,
+        columns: Option<&[String]>,
+        answer: impl Fn(usize, &SolvedState, bool) -> PyResult<Bound<'py, PyDict>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let wave = side.is_some_and(|s| s.polars.span.wave_drag.is_some());
+        if let (Some(columns), Some(first)) = (columns, points.get(..1)) {
+            let numbers = state_numbers(&answer(
+                0,
+                &self.solve_states(py, first, side, fast)?[0],
+                false,
+            )?)?;
+            let cdw = wave.then_some("cdw");
+            let known: Vec<&str> = numbers.iter().map(|(n, _)| n.as_str()).chain(cdw).collect();
+            if let Some(name) = columns.iter().find(|c| !known.contains(&c.as_str())) {
+                let hint = volar_io::sweep::name_hint(name, &known);
+                return Err(PyValueError::new_err(format!(
+                    "columns: {name:?} is none of {}{hint}",
+                    known.join(", ")
+                )));
+            }
+        }
+        let solved = self.solve_states(py, points, side, fast)?;
+        let answers = solved.iter().enumerate();
+        let Some(columns) = columns else {
+            let list = pyo3::types::PyList::empty(py);
+            for (k, s) in answers {
+                list.append(answer(k, s, true)?)?;
+            }
+            return Ok(list.into_any());
+        };
+        let mut values = vec![Vec::with_capacity(points.len()); columns.len()];
+        for (k, s) in answers {
+            let numbers: std::collections::HashMap<String, f64> =
+                state_numbers(&answer(k, s, true)?)?.into_iter().collect();
+            for (column, name) in values.iter_mut().zip(columns) {
+                column.push(numbers.get(name).copied().unwrap_or(f64::NAN));
+            }
+        }
+        let d = PyDict::new(py);
+        for (name, column) in columns.iter().zip(values) {
+            d.set_item(name, numpy::PyArray1::from_vec(py, column))?;
+        }
+        Ok(d.into_any())
+    }
+
     /// The states of `evaluate_batch`'s dicts.
     fn states(
         &self,

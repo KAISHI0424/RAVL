@@ -43,6 +43,8 @@ New options:
   above that take them but the stall ones.
 - `damping=True`: the roll damping and the controls' rolling moments past
   stall, in `volar.stall_polar` and `Prepared.stall`.
+- `columns=` in `Prepared.evaluate_batch` and `Prepared.derivatives_batch`: the
+  numbers named, each as an array over the states.
 - `skip=True`: a list of run cases leaves out those that can't be trimmed, with
   a UserWarning each, in the functions that take several.
 - `designs=`: values for the model's design variables, in the functions above

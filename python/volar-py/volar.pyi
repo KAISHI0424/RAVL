@@ -889,6 +889,18 @@ class Prepared:
         wave_drag: Optional[float] = None,
     ) -> list[_PolarOutputs]: ...
     @overload
+    def evaluate_batch(
+        self,
+        states: Sequence[dict[str, object]],
+        *,
+        fast: bool = False,
+        polars: Optional[_Path] = None,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+        wave_drag: Optional[float] = None,
+        columns: Sequence[str],
+    ) -> dict[str, _Floats]: ...
+    @overload
     def derivatives_batch(
         self,
         states: Sequence[dict[str, object]],
@@ -912,6 +924,19 @@ class Prepared:
         kappa: Optional[float] = None,
         wave_drag: Optional[float] = None,
     ) -> list[_BodyDerivatives]: ...
+    @overload
+    def derivatives_batch(
+        self,
+        states: Sequence[dict[str, object]],
+        *,
+        axes: Literal["stability", "mixed", "body"] = "stability",
+        fast: bool = False,
+        polars: Optional[_Path] = None,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+        wave_drag: Optional[float] = None,
+        columns: Sequence[str],
+    ) -> dict[str, _Floats]: ...
     @overload
     def stall(
         self,

@@ -719,6 +719,64 @@ def test_prepared_derivatives_with_section_polars_equal_the_program(tmp_path):
             assert str(e.value) == text
 
 
+def test_batch_columns_are_the_dicts_numbers(tmp_path):
+    """T2993: `columns=` of `evaluate_batch` and `derivatives_batch` gives the
+    dicts' numbers, an array over the states each, bit for bit."""
+    import numpy as np
+
+    setup = volar.load(RUNS / "supra.avl").prepare()
+    states = [{"alpha": a, "delcon": [3.0, 0.0, -1.0, 0.0]} for a in np.radians([-2.0, 0.0, 3.0, 8.0])]
+    for fast in [False, True]:
+        dicts = setup.evaluate_batch(states, fast=fast)
+        table = setup.evaluate_batch(states, fast=fast, columns=["Cm", "CL", "e"])
+        assert list(table) == ["Cm", "CL", "e"]
+        for name, column in table.items():
+            assert column.dtype == np.float64 and column.tolist() == [d[name] for d in dicts]
+    for axes in ["stability", "mixed", "body"]:
+        dicts = setup.derivatives_batch(states, axes=axes)
+        names = list(dicts[0]["derivatives"])
+        controls = [(f"{c}_d({x['name']})", "controls", k, c) for k, x in enumerate(dicts[0]["controls"]) for c in x if c != "name"]
+        designs = [(f"{c}_g(twist)", "designs", 0, c) for c in dicts[0]["designs"][0] if c != "name"]
+        assert len(controls) == 4 * len(designs) and ("CL_d(flap)" in dict.fromkeys(c[0] for c in controls)) == (axes != "body")
+        more = [] if axes == "body" else ["neutral_point", "spiral"]
+        table = setup.derivatives_batch(states, axes=axes, columns=names + more + [c[0] for c in controls + designs])
+        assert len(table) == len(names) + len(more) + len(controls) + len(designs)
+        for name in names:
+            assert table[name].tolist() == [d["derivatives"][name] for d in dicts], name
+        for name in more:
+            assert table[name].tolist() == [math.nan if d[name] is None else d[name] for d in dicts], name
+        for name, of, k, c in controls + designs:
+            assert table[name].tolist() == [d[of][k][c] for d in dicts], name
+    # A dict's None is NaN: no spiral parameter without sideslip derivatives.
+    flat = volar.load(RUNS / "testdes.avl").prepare()
+    assert flat.derivatives()["spiral"] is None
+    assert np.isnan(flat.derivatives_batch([{}, {}], columns=["spiral"])["spiral"]).all()
+    # No state, no name.
+    assert setup.evaluate_batch([], columns=["CL"])["CL"].shape == (0,)
+    assert setup.evaluate_batch(states, columns=[]) == {}
+    # With section polars: the drag's numbers, `cdw` too, and each warning once.
+    stall_folder(tmp_path)
+    side = tmp_path / "stall.polars"
+    wing = volar.load(tmp_path / "test.avl").prepare(mach=0.6)
+    options = {"polars": side, "wave_drag": 0.87}
+    states = [{"alpha": 0.0}, {"alpha": 0.35}]
+    with warnings.catch_warnings(record=True) as before:
+        warnings.simplefilter("always")
+        dicts = wing.evaluate_batch(states, **options)
+    with warnings.catch_warnings(record=True) as after:
+        warnings.simplefilter("always")
+        table = wing.evaluate_batch(states, columns=["CD", "cdw"], **options)
+    assert [str(w.message) for w in after] == [str(w.message) for w in before] != []
+    assert {k: v.tolist() for k, v in table.items()} == {k: [d[k] for d in dicts] for k in ["CD", "cdw"]}
+    # A name that is no column, before the other states are solved.
+    with pytest.raises(ValueError) as e:
+        setup.derivatives_batch(states, columns=["CLa", "Cla", "neutral_pont"])
+    assert str(e.value).startswith('columns: "neutral_pont" is none of neutral_point, spiral, CDa, CDb, ')
+    assert str(e.value).endswith("; did you mean `neutral_point`?")
+    with pytest.raises(ValueError, match='^columns: "case" is none of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e$'):
+        setup.evaluate_batch(states, columns=["case"])
+
+
 def test_derivatives_batch_is_derivatives_at_each_state(tmp_path):
     """T2708: each state's dict is `derivatives`' bit for bit, in the states'
     order, for the three axes, exact and fast, with section polars and the

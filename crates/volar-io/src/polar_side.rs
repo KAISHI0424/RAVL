@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::avl::AvlFile;
+use crate::avl::{AvlFile, Surface};
 use crate::polar::PolarSet;
 
 /// The side-file line that switches on simple sweep theory
@@ -296,15 +296,51 @@ pub fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
     Ok(vec![set])
 }
 
+/// The byte ranges in the side-file line `text` of the polar files it names,
+/// in order: of a line `surface, section, file; file; ...`, or of a flap
+/// line's `degrees = file` parts. Without the model `file` a line that starts
+/// with the word `flap` is a flap line. Nothing for a line that names none.
+#[must_use]
+pub fn polar_file_spans(text: &str, file: Option<&AvlFile>) -> Vec<std::ops::Range<usize>> {
+    let t = text.trim();
+    if t.is_empty() || t.starts_with('#') || t == SWEPT_KEYWORD {
+        return Vec::new();
+    }
+    let surfaces = file.map_or(&[][..], |f| &f.surfaces);
+    let flap = flap_line(t, surfaces).is_some();
+    let names = if flap { 1 } else { 2 };
+    let mut commas = text.match_indices(',').map(|(k, _)| k);
+    // The files are after the last comma; another one is a refused line.
+    let (Some(last), None) = (commas.nth(names - 1), commas.next()) else {
+        return Vec::new();
+    };
+    let mut at = last + 1;
+    let mut out = Vec::new();
+    for part in text[at..].split(';') {
+        let skipped = match (flap, part.find('=')) {
+            (true, Some(k)) => k + 1,
+            (true, None) => part.len(),
+            (false, _) => 0,
+        };
+        let name = &part[skipped..];
+        let start = at + skipped + (name.len() - name.trim_start().len());
+        if !name.trim().is_empty() {
+            out.push(start..start + name.trim().len());
+        }
+        at += part.len() + 1;
+    }
+    out
+}
+
 /// The part after `flap` when the side-file line `text` is a flap line: it
 /// starts with that word, and no surface has the name before its first
 /// comma.
-fn flap_line<'a>(text: &'a str, file: &AvlFile) -> Option<&'a str> {
+fn flap_line<'a>(text: &'a str, surfaces: &[Surface]) -> Option<&'a str> {
     let text = text.trim();
     let name = text.split(',').next().unwrap_or_default().trim();
     let rest = text.strip_prefix(FLAP_KEYWORD)?;
     let word = rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || c == ',');
-    (word && file.surfaces.iter().all(|s| s.name != name)).then_some(rest)
+    (word && surfaces.iter().all(|s| s.name != name)).then_some(rest)
 }
 
 /// What a [`SideReader`] does with flap lines.
@@ -400,7 +436,7 @@ impl<'a> SideReader<'a> {
         if t.is_empty() || t.starts_with('#') || t == SWEPT_KEYWORD {
             return Ok(None);
         }
-        if let Some(rest) = flap_line(t, self.file) {
+        if let Some(rest) = flap_line(t, &self.file.surfaces) {
             let problem = match self.flaps {
                 FlapLines::Refused => FlapLineProblem::NotUsed,
                 FlapLines::Read if self.swept => FlapLineProblem::Swept,

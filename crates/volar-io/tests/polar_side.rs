@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use volar_io::avl::{AvlFile, parse_avl};
-use volar_io::polar_side::{FlapLines, SideFileError, SideLine, SideReader};
+use volar_io::polar_side::{FlapLines, SideFileError, SideLine, SideReader, polar_file_spans};
 
 const A: &str = "re,mach,alpha,cl,cd,cm\n5e5,0,-4,-0.3,0.011,-0.02\n5e5,0,8,0.9,0.016,-0.05\n";
 const OTHER_ROWS: &str =
@@ -166,6 +166,71 @@ fn flap_lines() {
     ] {
         let got = refusals(line, &dir, FlapLines::Read);
         assert_eq!(got, [format!("line 1: {why}")]);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3067: where a line names its polar files, which are the ones the reader
+/// opens.
+#[test]
+fn the_files_that_a_line_names() {
+    let model = model();
+    let names = |line: &'static str, with: Option<&AvlFile>| -> Vec<&'static str> {
+        let spans = polar_file_spans(line, with);
+        spans.into_iter().map(|s| &line[s]).collect()
+    };
+    for (line, want) in [
+        ("Wing, 1, a.csv", vec!["a.csv"]),
+        (
+            "  Wing ,2,  sub/a b.csv ;two.csv  ",
+            vec!["sub/a b.csv", "two.csv"],
+        ),
+        (
+            "Fl\u{fc}gel, 1, \u{e9}t\u{e9}.csv",
+            vec!["\u{e9}t\u{e9}.csv"],
+        ),
+        (
+            "flap flap, -10 = up.csv; 0=0 deg.csv",
+            vec!["up.csv", "0 deg.csv"],
+        ),
+        ("flap, 1, a.csv", vec![]),
+        ("# Wing, 1, a.csv", vec![]),
+        ("swept", vec![]),
+        ("", vec![]),
+        ("Wing, 1", vec![]),
+        ("Wing, 1,", vec![]),
+        ("Wing, 1, a.csv, b.csv", vec![]),
+        ("Wing, 1, a.csv;; b.csv", vec!["a.csv", "b.csv"]),
+        ("flap flap", vec![]),
+        ("flap flap, 10; 20 = b.csv", vec!["b.csv"]),
+    ] {
+        assert_eq!(names(line, Some(&model)), want, "{line:?}");
+        assert_eq!(names(line, None), want, "{line:?} without the model");
+    }
+    // A surface of the keyword's name has sections.
+    let mut named = model.clone();
+    named.surfaces[1].name = "flap".to_string();
+    assert_eq!(names("flap, 1, a.csv", Some(&named)), ["a.csv"]);
+    // The reader opens the same ones: each good alone, the next one missing.
+    let dir = folder("side-names");
+    for line in [
+        "Wing, 1, a.csv ; two.csv; gone.csv",
+        "flap flap, 0 = a.csv; 5 = a.csv; 10 = gone.csv",
+    ] {
+        let mut reader = SideReader::new(line, &model, &dir, FlapLines::Read);
+        let error = match reader.read(1, line).unwrap_err() {
+            // The first one's polar again.
+            SideFileError::Csv { path, message, .. } if message.starts_with("a second") => {
+                assert_eq!(path, dir.join(names(line, Some(&model))[1]));
+                continue;
+            }
+            e => e.to_string(),
+        };
+        let last = dir.join(names(line, Some(&model))[2]);
+        assert!(
+            error.starts_with(&format!("line 1: {}: ", last.display())),
+            "{error}"
+        );
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

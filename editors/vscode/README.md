@@ -41,6 +41,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
 - An open `NAME.polars` is checked as you type, with the model beside it:
   every line that `volar check` would stop at is marked with its reason (no
   such surface or section, a polar file that is missing or can't be read).
+  The polar files it names open with Ctrl+click, and hovering a name lists
+  that file's polars with their Reynolds numbers, Mach numbers and ranges.
 
 **Surfaces:**
 

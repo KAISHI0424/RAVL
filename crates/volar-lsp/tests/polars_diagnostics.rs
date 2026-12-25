@@ -212,3 +212,144 @@ fn the_test_polars_are_clean() {
     assert_eq!(got, Some(vec![]));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3067: a polar file's name is a link to it, and its hover lists the
+/// file's polars; a missing one has no link and says why it can't be read.
+#[test]
+fn links_and_hovers_of_the_polar_files() {
+    let dir = folder("links");
+    let side = dir.join("test.polars");
+    let uri = path_to_uri(&side).unwrap();
+    let polar =
+        |re: usize| format!("{re}e5,0.1,-4,-0.3,0.011,-0.02\n{re}e5,0.1,8.5,0.9,0.016,-0.05\n");
+    let many: String = (6..20).map(polar).collect();
+    std::fs::write(
+        dir.join("many.csv"),
+        format!("re,mach,alpha,cl,cd,cm\n{many}"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("bad.csv"), "re,mach\n").unwrap();
+    // The first line has characters of one and two UTF-16 units before.
+    let text = "Wing, 1, a.csv; many.csv\nWing, 2, none.csv; bad.csv\n\
+                flap elevator, 0 = a.csv\n# Wing, 1, a.csv\nW\u{ef}ng\u{1f600}, 1, a.csv\n";
+    let mut server = Server::new();
+    open(&mut server, &side, "avl-polars", text);
+    let mut ask = |method: &str, params: serde_json::Value| {
+        let request = lsp_server::Request {
+            id: 1.into(),
+            method: method.to_string(),
+            params,
+        };
+        server.handle_request(request).response_result.unwrap()
+    };
+    let links = ask(
+        "textDocument/documentLink",
+        json!({"textDocument": {"uri": uri}}),
+    );
+    let links: Vec<lsp_types::DocumentLink> = serde_json::from_value(links).unwrap();
+    let got: Vec<_> = links
+        .iter()
+        .map(|l| {
+            let (from, to) = (l.range.start, l.range.end);
+            assert_eq!(from.line, to.line);
+            let file = volar_lsp::diagnostics::uri_to_path(l.target.as_ref().unwrap()).unwrap();
+            let file = file.strip_prefix(&dir).unwrap().display().to_string();
+            (
+                from.line,
+                from.character,
+                to.character,
+                file,
+                l.tooltip.clone().unwrap(),
+            )
+        })
+        .collect();
+    let link =
+        |line, from, to, file: &str, tip: &str| (line, from, to, file.to_string(), tip.to_string());
+    assert_eq!(
+        got,
+        [
+            link(0, 9, 14, "a.csv", "a.csv: 1 polar"),
+            link(0, 16, 24, "many.csv", "many.csv: 14 polars"),
+            link(1, 19, 26, "bad.csv", "bad.csv"),
+            link(2, 19, 24, "a.csv", "a.csv: 1 polar"),
+            link(4, 11, 16, "a.csv", "a.csv: 1 polar"),
+        ]
+    );
+    let mut hover = |line: u32, character: u32| -> Option<String> {
+        let at = json!({"textDocument": {"uri": uri}, "position": {"line": line, "character": character}});
+        let hover: Option<lsp_types::Hover> =
+            serde_json::from_value(ask("textDocument/hover", at)).unwrap();
+        hover.map(|h| match h.contents {
+            lsp_types::HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        })
+    };
+    let one =
+        "**a.csv** - 1 polar\n\n- Re 5.000e5, Mach 0.00: alpha -4 to 8 deg, cl -0.300 to 0.900";
+    for (line, inside) in [(0, 9), (0, 13), (2, 19), (4, 11)] {
+        assert_eq!(hover(line, inside).as_deref(), Some(one), "{line}:{inside}");
+    }
+    for (line, outside) in [(0, 8), (0, 14), (0, 0), (3, 11), (9, 0)] {
+        assert_eq!(hover(line, outside), None, "{line}:{outside}");
+    }
+    let many = hover(0, 20).unwrap();
+    let rows: Vec<&str> = many.lines().collect();
+    assert_eq!((rows[0], rows.len()), ("**many.csv** - 14 polars", 15));
+    assert_eq!(
+        rows[2],
+        "- Re 6.000e5, Mach 0.10: alpha -4 to 8.5 deg, cl -0.300 to 0.900"
+    );
+    assert_eq!(rows[14], "- and 2 more");
+    let missing = std::fs::read(dir.join("none.csv")).unwrap_err();
+    assert_eq!(
+        hover(1, 9).unwrap(),
+        format!("**none.csv** can't be read: {missing}")
+    );
+    let bad = volar_io::polar_side::read_table_text("re,mach\n").unwrap_err();
+    assert_eq!(
+        hover(1, 19).unwrap(),
+        format!("**bad.csv** can't be read: {bad}")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3067: the hover's numbers are `volar check`'s for a side file with that
+/// polar file alone.
+#[test]
+fn the_hovers_ranges_are_volar_checks() {
+    let dir = workspace_root().join("tests/data/polars");
+    let model = std::fs::read_to_string(runs_dir().join("test.avl")).unwrap();
+    let model = parse_avl(&model).unwrap();
+    let mut files = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let line = format!("Wing, 1, {name}");
+        let Ok((polars, _)) = read_side_file_with_flaps(&line, &model, &dir) else {
+            continue;
+        };
+        let check = &volar_aero::polar::polar_summary(&polars, &model)[0];
+        let at = lsp_types::Position::new(0, 10);
+        let hover = volar_lsp::side_file::side_hover(&line, &dir, Some(&model), at).unwrap();
+        let lsp_types::HoverContents::Markup(m) = hover.contents else {
+            panic!("{name}")
+        };
+        let sets = &polars.tables[0];
+        assert!(sets.len() <= 12, "{name}: the hover lists them all");
+        assert!(
+            m.value
+                .starts_with(&format!("**{name}** - {} polar", sets.len()))
+        );
+        for number in [
+            format!("Re {:.3e}, ", check.reynolds.0),
+            format!("Re {:.3e}, ", check.reynolds.1),
+            format!("Mach {:.2}: ", check.mach.0),
+            format!("Mach {:.2}: ", check.mach.1),
+            format!("cl {:.3} to ", check.cl.0),
+            format!(" to {:.3}", check.cl.1),
+        ] {
+            assert!(m.value.contains(&number), "{name}: {number} in {}", m.value);
+        }
+        files += 1;
+    }
+    assert!(files >= 3, "{files} polar files");
+}

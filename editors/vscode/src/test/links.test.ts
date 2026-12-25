@@ -52,4 +52,24 @@ suite("links and folding", () => {
       assert.ok(spans.includes(want), `${want} not in ${spans.join(" ")}`);
     }
   });
+
+  // T3067: the polar files that a section polars file names.
+  test("stall.polars: stall.csv links, and its hover lists the polar", async () => {
+    await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    const uri = vscode.Uri.file(path.resolve(__dirname, "../../../../tests/data/polars/stall.polars"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const links = await retry(() =>
+      vscode.commands.executeCommand<vscode.DocumentLink[]>("vscode.executeLinkProvider", uri),
+    );
+    const got = links.map(
+      (l) => `${l.range.start.line}:${l.range.start.character} ${path.basename(l.target?.fsPath ?? "")}`,
+    );
+    assert.deepStrictEqual(got, ["1:9 stall.csv", "2:9 stall.csv", "3:11 stall.csv", "4:11 stall.csv"]);
+    const hovers = await retry(() =>
+      vscode.commands.executeCommand<vscode.Hover[]>("vscode.executeHoverProvider", uri, new vscode.Position(3, 12)),
+    );
+    const words = hovers.flatMap((h) => h.contents.map((c) => (c as vscode.MarkdownString).value));
+    assert.strictEqual(words.length, 1);
+    assert.match(words[0], /^\*\*stall\.csv\*\* - 1 polar\n\n- Re \S+, Mach \S+: alpha \S+ to \S+ deg, cl \S+ to \S+$/);
+  });
 });

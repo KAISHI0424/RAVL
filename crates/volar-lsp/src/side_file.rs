@@ -1,15 +1,20 @@
 //! T3059: the section polars' side file (`NAME.polars`, docs/polars.md) that
 //! the extension's "New Section Polars File" starts for a model: a line for
 //! every section, commented out until its polar is there. T3066: and the
-//! marks on such a file in the editor.
+//! marks on such a file in the editor; T3067: the links and hovers of the
+//! polar files it names.
 
 use std::path::{Path, PathBuf};
 
-use lsp_types::{Diagnostic, DiagnosticSeverity};
+use lsp_types::{
+    Diagnostic, DiagnosticSeverity, DocumentLink, Hover, HoverContents, MarkupContent, MarkupKind,
+    Position, Range,
+};
 use serde_json::{Value, json};
 use volar_io::avl::{Airfoil, AvlFile, parse_avl};
 use volar_io::case::companion_path;
-use volar_io::polar_side::{FlapLines, SideReader};
+use volar_io::polar::PolarSet;
+use volar_io::polar_side::{FlapLines, SideReader, polar_file_spans, read_table_text};
 
 /// The request of "New Section Polars File".
 pub const METHOD: &str = "volar/polarsFile";
@@ -159,4 +164,97 @@ pub fn side_diagnostics(text: &str, side: &Path, model: Option<(&Path, &str)>) -
             mark(e.line(), DiagnosticSeverity::ERROR, &words)
         })
         .collect()
+}
+
+/// The polar files that line `line` (from 0) of a side file names: each name
+/// and where it is.
+fn named_files<'a>(raw: &'a str, line: u32, model: Option<&AvlFile>) -> Vec<(&'a str, Range)> {
+    let position = |byte: usize| {
+        let column = raw[..byte].chars().count();
+        Position::new(line, crate::hover::utf16_column(raw, column))
+    };
+    polar_file_spans(raw, model)
+        .into_iter()
+        .map(|s| {
+            (
+                &raw[s.clone()],
+                Range::new(position(s.start), position(s.end)),
+            )
+        })
+        .collect()
+}
+
+/// The polar file at `path`, or why it can't be read.
+fn polar_file(path: &Path) -> Result<Vec<PolarSet>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    read_table_text(&text)
+}
+
+/// T3067: links for the polar files that the side file `text` in `dir`
+/// names, those that exist.
+pub fn side_links(text: &str, dir: &Path, model: Option<&AvlFile>) -> Vec<DocumentLink> {
+    let lines = crate::layout::lsp_lines(text).into_iter().zip(0..);
+    let named = lines.flat_map(|(raw, line)| named_files(raw, line, model));
+    named
+        .filter_map(|(name, range)| {
+            let path = dir.join(name);
+            let target = path
+                .is_file()
+                .then(|| crate::diagnostics::path_to_uri(&path))??;
+            let tooltip = match polar_file(&path) {
+                Ok(sets) => format!("{name}: {}", polars(sets.len())),
+                Err(_) => name.to_string(),
+            };
+            Some(DocumentLink {
+                range,
+                target: Some(target),
+                tooltip: Some(tooltip),
+                data: None,
+            })
+        })
+        .collect()
+}
+
+/// `1 polar` or `n polars`.
+fn polars(n: usize) -> String {
+    format!("{n} polar{}", if n == 1 { "" } else { "s" })
+}
+
+/// How many of a file's polars a hover lists.
+const LISTED: usize = 12;
+
+/// T3067: the hover on a polar file's name at `at`: a line for each of its
+/// polars with the Reynolds and Mach numbers and the ranges of alpha and cl,
+/// or why the file can't be read.
+pub fn side_hover(text: &str, dir: &Path, model: Option<&AvlFile>, at: Position) -> Option<Hover> {
+    let raw = crate::hover::nth_line(text, at.line as usize)?;
+    let mut named = named_files(raw, at.line, model).into_iter();
+    let (name, range) = named.find(|(_, r)| r.start <= at && at < r.end)?;
+    let value = match polar_file(&dir.join(name)) {
+        Err(why) => format!("**{name}** can't be read: {why}"),
+        Ok(sets) => {
+            let mut value = format!("**{name}** - {}\n", polars(sets.len()));
+            for s in sets.iter().take(LISTED) {
+                // A polar's alphas increase, and it has a row.
+                let alphas = [s.alpha.first(), s.alpha.last()].map(|a| a.copied().unwrap_or(0.0));
+                let low = s.cl.iter().copied().fold(f64::INFINITY, f64::min);
+                let high = s.cl.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                value.push_str(&format!(
+                    "\n- Re {:.3e}, Mach {:.2}: alpha {} to {} deg, cl {low:.3} to {high:.3}",
+                    s.reynolds, s.mach, alphas[0], alphas[1]
+                ));
+            }
+            if sets.len() > LISTED {
+                value.push_str(&format!("\n- and {} more", sets.len() - LISTED));
+            }
+            value
+        }
+    };
+    Some(Hover {
+        contents: HoverContents::Markup(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value,
+        }),
+        range: Some(range),
+    })
 }

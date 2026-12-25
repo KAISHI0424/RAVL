@@ -275,7 +275,7 @@ pub(crate) fn utf16_column(line: &str, col: usize) -> u32 {
 
 /// The text of 0-based line `n`, split as LSP splits lines (`\n`, `\r\n`
 /// or `\r`).
-fn nth_line(text: &str, n: usize) -> Option<&str> {
+pub(crate) fn nth_line(text: &str, n: usize) -> Option<&str> {
     let mut rest = text;
     for _ in 0..n {
         let i = rest.find(['\n', '\r'])?;

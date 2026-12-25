@@ -244,8 +244,15 @@ impl Server {
     /// T3066: the marks on the side file `side`, with its model as the
     /// editor has it, or else as it is on disk.
     fn side_diagnostics(&self, text: &str, side: &std::path::Path) -> Vec<lsp_types::Diagnostic> {
-        let model = side_file::model_of(side);
-        let model = model.and_then(|m| {
+        let model = self.side_model(side);
+        let model = model.as_ref().map(|(m, t)| (m.as_path(), t.as_str()));
+        side_file::side_diagnostics(text, side, model)
+    }
+
+    /// The model of the side file `side`: its path, and its text as the
+    /// editor has it or else as it is on disk.
+    fn side_model(&self, side: &std::path::Path) -> Option<(std::path::PathBuf, String)> {
+        side_file::model_of(side).and_then(|m| {
             let open = self.open_text(&m, AVL_LANGUAGE).map(str::to_string);
             let saved = || {
                 Some(
@@ -256,9 +263,22 @@ impl Server {
             };
             let text = open.or_else(saved)?;
             Some((m, text))
-        });
-        let model = model.as_ref().map(|(m, t)| (m.as_path(), t.as_str()));
-        side_file::side_diagnostics(text, side, model)
+        })
+    }
+
+    /// T3067: `read` with the side file's folder and its model, when that
+    /// can be read.
+    fn with_side_model<T>(
+        &self,
+        side: &std::path::Path,
+        read: impl FnOnce(&std::path::Path, Option<&volar_io::avl::AvlFile>) -> T,
+    ) -> T {
+        let model = self.side_model(side);
+        let model = model.and_then(|(_, text)| volar_io::avl::parse_avl(&text).ok());
+        read(
+            side.parent().unwrap_or(std::path::Path::new("")),
+            model.as_ref(),
+        )
     }
 
     /// T3066: the open documents of `languages` again.
@@ -444,6 +464,15 @@ impl Server {
                             run::run_parameter_hover(doc.text(), path.as_deref(), tp.position)
                         })
                 }
+                // T3067: a polar file's name.
+                Some((doc, language)) if language == SIDE_LANGUAGE => {
+                    let side = diagnostics::uri_to_path(&tp.text_document.uri);
+                    side.and_then(|side| {
+                        self.with_side_model(&side, |dir, model| {
+                            side_file::side_hover(doc.text(), dir, model, tp.position)
+                        })
+                    })
+                }
                 _ => None,
             };
             return Response::new_ok(r.id, hover);
@@ -517,6 +546,11 @@ impl Server {
                     let dir = path.parent().unwrap_or(std::path::Path::new(""));
                     sweep::sweep_links(doc.text(), dir)
                 }
+                // T3067: the polar files that a side file names.
+                (Some((doc, language)), Some(side)) if language == SIDE_LANGUAGE => self
+                    .with_side_model(&side, |dir, model| {
+                        side_file::side_links(doc.text(), dir, model)
+                    }),
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, links);

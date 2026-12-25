@@ -2151,6 +2151,10 @@ test("two versions of an airplane compare by their surfaces' names", () => {
     // The new surface stands first, so that no surface keeps its place.
     f.unshift({ ...f[1], name: "Canard", strips: f[1].strips.map((s) => ({ ...s })) });
   });
+  // T2959: of two surfaces of one name, the one without a twin is the other run's own.
+  const twins = version((f) => f.push({ ...f[0], strips: [] }, { ...f[1], strips: [], name: "Fin" }));
+  const alone = comparedCases(first, twins, 1).tables.find((t) => t.title === STRIPS_TABLE);
+  assert.strictEqual(alone?.caption, `Only in the other run: ${wing}, Fin`);
   const of = (r: Results, title: string) => {
     const t = r.tables.find((x) => x.title === title);
     assert.ok(t?.diffs, title);
@@ -2195,6 +2199,8 @@ test("two versions of an airplane compare by their surfaces' names", () => {
       const want = row[0] === wing ? ["", `${sign}1`, "", ""] : ["", "", "", ""];
       assert.deepStrictEqual(s.diffs[i].slice(0, 4), want, row[0]);
     }
+    // T2959: a surface that only the other version has is named there.
+    assert.strictEqual(s.caption, more ? undefined : "Only in the other run: Canard");
     const canard = r.tables.find((t) => t.title === stripTableTitle("Canard"));
     assert.strictEqual(canard !== undefined, more);
     assert.ok(blank(canard?.diffs ?? []));

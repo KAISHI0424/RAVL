@@ -491,14 +491,16 @@ either way as the strip furthest past it, at least 0.05.
   button) runs another case of the same file, or a case of another `.avl`
   file of the folder (two versions of an airplane), in the background
   (trimmed to the same targets when the shown run is trimmed) and shows each
-  number's difference from it. Surfaces of two files compare by name, and
-  their strips one by one when both have as many (a line under the table says
-  so when they don't); saving either file compares again. A line under the
-  heading says while the other case is being solved, or why it gave nothing to compare with; Clear differences
-  removes both. A mode compares with the same mode, wherever it stands in the
+  number's difference from it. A line under the heading says while the other
+  case is being solved, or why it gave nothing to compare with; Clear
+  differences removes both. A mode compares with the same mode, wherever it stands in the
   table, and one whose name changed says which it was. The charts under the
   tables and the Trefftz plane plot draw the other case's curve thin behind
   the run's own, and the 3D view's **Change** button colours by the difference.
+- Two files' surfaces compare by name, and their strips one by one when both
+  have as many (a line under the table says so when they don't). A line under
+  the Strips table names the surfaces that only the other file has. Saving
+  either file compares again.
 
 **Run All Cases:**
 

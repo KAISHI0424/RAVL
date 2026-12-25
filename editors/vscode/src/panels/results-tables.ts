@@ -1542,7 +1542,10 @@ export function withDifferences(now: Results, before: Results, mode: DifferenceM
     const at = t.rows.map((r, i) => (t.strips !== true ? (rowsOf.get(r[0])?.shift() ?? -1) : uneven ? -1 : i));
     const diffs = t.rows.map((r, i) => cells(t, r, old, old?.rows[at[i]]));
     const was = t.points === undefined ? {} : { was: at.map((i) => old?.points?.[i] ?? null) };
+    // T2959: the surfaces that only the other run has.
+    const left = t.title === STRIPS_TABLE ? [...rowsOf].flatMap(([name, rows]) => rows.map(() => name)) : [];
     const caption = [
+      ...(left.length > 0 ? [`Only in the other run: ${left.join(", ")}`] : []),
       ...(uneven ? [`Strips not compared: ${t.rows.length} here, ${old.rows.length} in the other run`] : []),
       ...[old !== undefined && !uneven && hasMcr(t) ? (factors ?? t.caption) : t.caption].filter(
         (x) => x !== undefined,

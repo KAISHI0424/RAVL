@@ -2024,6 +2024,45 @@ test("strip tables name the strips past their critical Mach number", () => {
   }
 });
 
+// T2944: the tables say a technology factor that isn't a conventional section's.
+test("tables with critical Mach numbers name an unusual technology factor", () => {
+  const at = (kappa: number, mach = 0.7): RunAnswer => {
+    const a = load("b737-critical");
+    const r = (a as unknown as { result: { kappa: number; cases: { state: { Mach: number } }[] } }).result;
+    assert.strictEqual(r.kappa, 0.87);
+    r.kappa = kappa;
+    r.cases[0].state.Mach = mach;
+    return a;
+  };
+  const said = (k: string) => `Critical Mach numbers for technology factor ${k} (volar.technologyFactor)`;
+  const captions = (a: RunAnswer) => {
+    const t = resultTables(a, 1).tables.filter((x) => x.columns.includes("past Mcr") || x.columns.includes("Mcr"));
+    return [t.length, ...new Set(t.map((x) => x.caption))];
+  };
+  const [tables] = captions(at(0.87));
+  assert.ok(Number(tables) > 2);
+  assert.deepStrictEqual(captions(at(0.87)), [tables, undefined]);
+  assert.deepStrictEqual(captions(at(0.95)), [tables, said("0.95")]);
+  // Only tables with those columns: none at Mach 0.
+  assert.ok(
+    resultTables(at(0.95), 1).tables.every((t) => t.columns.some((c) => /Mcr$/.test(c)) || t.caption !== said("0.95")),
+  );
+  assert.ok(resultTables(at(0.95, 0), 1).tables.every((t) => t.caption === undefined));
+  // All cases: of the cases with a count, when the column is shown.
+  const all = (answers: (RunAnswer | null)[], columns = ["past Mcr"]) =>
+    allCasesTables(
+      answers.map((answer, i) => ({ n: i + 1, answer })),
+      "avl",
+      undefined,
+      [],
+      columns,
+    ).tables[0].caption;
+  assert.strictEqual(all([at(0.87), at(0.95, 0), null]), undefined);
+  assert.strictEqual(all([at(0.95), null, load("bd")]), said("0.95"));
+  assert.strictEqual(all([at(0.95), at(0.87), at(0.95)]), said("0.87 and 0.95"));
+  assert.strictEqual(all([at(0.95)], ["CL"]), undefined);
+});
+
 // T2943: the count of strips past it as a column of the All cases table.
 test("the All cases table counts the strips past their critical Mach number", () => {
   const at = (mach: number, past: number[]): RunAnswer => {

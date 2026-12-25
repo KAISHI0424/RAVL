@@ -1584,6 +1584,40 @@ fn critical_mach_gives_each_strip_its_critical_mach_number() {
         ask(json!({"textDocument": doc, "case": 1, "criticalMach": true, "trimCl": 0.9})),
         cli(&["trim", "--cl", "0.9", "--critical-mach"])
     );
+    // T2944: `technologyFactor` is its `--kappa`, which raises every strip's
+    // critical Mach number by the factor's change over cos(sweep).
+    let supercritical = ask(
+        json!({"textDocument": doc, "case": 1, "criticalMach": true, "technologyFactor": 0.95}),
+    );
+    assert_eq!(
+        supercritical,
+        cli(&["solve", "--critical-mach", "--kappa", "0.95"])
+    );
+    assert_eq!(supercritical["kappa"], json!(0.95));
+    let numbers = |v: &Value| -> Vec<(f64, f64)> {
+        v["cases"][0]["surfaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|f| f["strips"].as_array().unwrap())
+            .map(|t| (t["mcr"].as_f64().unwrap(), t["sweep"].as_f64().unwrap()))
+            .collect()
+    };
+    let (usual, raised) = (numbers(&got), numbers(&supercritical));
+    assert_eq!(usual.len(), raised.len());
+    for (i, ((m, sweep), (k, _))) in usual.iter().zip(&raised).enumerate() {
+        let up = (0.95 - 0.87) / sweep.to_radians().cos();
+        assert!(
+            (k - m - up).abs() < 1e-12,
+            "strip {i}: {m} to {k}, not + {up}"
+        );
+    }
+    assert_eq!(
+        ask(
+            json!({"textDocument": doc, "case": 1, "criticalMach": true, "technologyFactor": 0.95, "trimCl": 0.9})
+        ),
+        cli(&["trim", "--cl", "0.9", "--critical-mach", "--kappa", "0.95"])
+    );
     for p in [
         json!({"textDocument": doc, "case": 1}),
         json!({"textDocument": doc, "case": 1, "criticalMach": false}),

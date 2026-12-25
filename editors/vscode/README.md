@@ -303,6 +303,8 @@ strip table also has the strip's critical Mach number (`Mcr`, by Korn's
 relation from its cl, thickness and sweep, as `volar solve --critical-mach`
 gives it) and, in words, whether the flight Mach number is `past` it (wave
 drag has begun) or `near` it (less than 0.05 below). The Strips table counts the strips past it per surface.
+The `volar.technologyFactor` setting (0.87) sets Korn's technology factor, 0.95
+for supercritical sections; the tables name a factor other than 0.87.
 
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.
@@ -527,6 +529,7 @@ either way as the strip furthest past it, at least 0.05.
 | `volar.conditionNumbers` | `false` | the Modes table adds each eigenvalue's condition number |
 | `volar.startValueHints` | `false` | in a `.run` file, AVL's starting value after each parameter that differs from it (`start 0`) |
 | `volar.stlFlatThickness` | `0` | Export STL gives flat surfaces this thickness, a fraction of the chord (0 leaves them out) |
+| `volar.technologyFactor` | `0.87` | Korn's technology factor for the strips' critical Mach numbers, from the next run on (0.95 for supercritical sections) |
 | `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
 
 The results and 3D panels come back after a reload, with their tables,

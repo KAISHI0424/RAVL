@@ -129,6 +129,12 @@ test("volar/run parameters for each kind of run", () => {
     runParams(u, 2, { modes: true }),
   );
   assert.deepStrictEqual(runParams(u, 2, {}, { conditionNumbers: true }), runParams(u, 2));
+  // T2944: a technology factor that isn't the command's own, for every run.
+  assert.deepStrictEqual(runParams(u, 2, { trimCl: 0.5 }, { technologyFactor: 0.95 }), {
+    ...runParams(u, 2, { trimCl: 0.5 }),
+    technologyFactor: 0.95,
+  });
+  assert.deepStrictEqual(runParams(u, 2, {}, { technologyFactor: 0.87 }), runParams(u, 2));
   // T2827: the mesh convergence, only when asked for.
   assert.deepStrictEqual(runParams(u, 2, { convergence: true }), {
     textDocument: { uri: u },

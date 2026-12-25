@@ -136,6 +136,9 @@ pub struct RunOptions {
     /// T2676: the solve (or trim) with `--critical-mach`, so each strip of
     /// the answer has its critical Mach number under `"mcr"`.
     pub critical_mach: bool,
+    /// T2944: with `critical_mach`, Korn's technology factor for those
+    /// numbers (`--kappa`), positive and finite; `None`: the command's own.
+    pub technology_factor: Option<f64>,
     /// T1639: the text of the companion `.run` file's open editor. When it
     /// differs from the file on disk, every command reads it from a
     /// temporary copy beside the files (`--run`, removed after the run) and
@@ -221,6 +224,9 @@ pub fn run_case_opts(
     }
     if opts.critical_mach {
         solve_args.push("--critical-mach".to_string());
+        if let Some(k) = opts.technology_factor {
+            solve_args.push(format!("--kappa={k}"));
+        }
     }
     let mut answer = solve_case(cli, avl, case, text, trim.as_deref(), &solve_args);
     if !unsaved.is_empty() {

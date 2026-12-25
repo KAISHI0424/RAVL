@@ -151,6 +151,13 @@ fn bad_parameters_and_other_documents() {
         // T2676: criticalMach is true or false.
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "criticalMach": 0.87}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "criticalMach": null}),
+        // T2944: technologyFactor is what `--kappa` takes, with criticalMach only.
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "criticalMach": true, "technologyFactor": 0}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "criticalMach": true, "technologyFactor": -0.95}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "criticalMach": true, "technologyFactor": "0.95"}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "criticalMach": true, "technologyFactor": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "criticalMach": false, "technologyFactor": 0.95}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "technologyFactor": 0.95}),
         // T1890: conditions is true or false.
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": "true"}),
@@ -170,7 +177,7 @@ fn bad_parameters_and_other_documents() {
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; convergence and shear are true or false, not true with a trim)",
+            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; convergence and shear are true or false, not true with a trim)",
             "{p}"
         );
     }
@@ -222,6 +229,7 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "modes": true, "conditions": true}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": false}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "criticalMach": true, "trimCl": 0.5}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "criticalMach": true, "technologyFactor": 0.95}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimCl": 0.5, "modes": true}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "trimVelocity": 230, "modes": true}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "zeroMoments": {"yaw": ["rudder"]}, "modes": true}),

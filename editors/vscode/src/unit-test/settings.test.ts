@@ -6,7 +6,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
-import type { RunAnswer } from "../commands/report";
+import { USUAL_FACTOR, type RunAnswer } from "../commands/report";
 import { allCasesTables, formatNumber, resultTables } from "../panels/results-tables";
 import { ALL_CASES_QUANTITIES, DEFAULTS, readSettings } from "../settings";
 
@@ -29,6 +29,7 @@ test("the settings schema, exact", () => {
     "volar.conditionNumbers",
     "volar.startValueHints",
     "volar.stlFlatThickness",
+    "volar.technologyFactor",
   ]);
   assert.deepStrictEqual(
     Object.fromEntries(
@@ -47,6 +48,7 @@ test("the settings schema, exact", () => {
       "volar.conditionNumbers": ["boolean", false],
       "volar.startValueHints": ["boolean", false],
       "volar.stlFlatThickness": ["number", 0],
+      "volar.technologyFactor": ["number", 0.87],
     },
   );
   assert.strictEqual(p["volar.defaultRunCase"].minimum, 0);
@@ -87,6 +89,7 @@ test("missing or invalid values fall back to the defaults", () => {
     levels: "a,iil",
     conditionNumbers: "yes",
     stlFlatThickness: 1.5,
+    technologyFactor: 0,
   };
   assert.deepStrictEqual(
     readSettings((k) => bad[k]),
@@ -103,6 +106,7 @@ test("missing or invalid values fall back to the defaults", () => {
     levels: "B,IV",
     conditionNumbers: true,
     stlFlatThickness: 0.12,
+    technologyFactor: 0.95,
   };
   assert.deepStrictEqual(
     readSettings((k) => good[k]),
@@ -118,6 +122,14 @@ test("missing or invalid values fall back to the defaults", () => {
   assert.deepStrictEqual([0, 0.09, 1, -0.1, NaN, Infinity, "0.1"].map(flat), [0, 0.09, 1, 0, 0, 0, 0]);
   const schema = PKG.contributes.configuration.properties["volar.stlFlatThickness"];
   assert.deepStrictEqual([schema.minimum, schema.maximum], [0, 1]);
+  // T2944: any positive number, as `--kappa` takes it; the default is the command's own.
+  const factor = (v: unknown) => readSettings((k) => (k === "technologyFactor" ? v : undefined)).technologyFactor;
+  assert.deepStrictEqual(
+    [0.95, 1e-9, 5, 0, -0.95, NaN, Infinity, "0.95"].map(factor),
+    [0.95, 1e-9, 5, 0.87, 0.87, 0.87, 0.87, 0.87],
+  );
+  assert.strictEqual(DEFAULTS.technologyFactor, USUAL_FACTOR);
+  assert.strictEqual(PKG.contributes.configuration.properties["volar.technologyFactor"].exclusiveMinimum, 0);
   // T1907: the categories and classes volar modes --levels takes, and the manifest's pattern agrees.
   const lv = (v: unknown) => readSettings((k) => (k === "levels" ? v : undefined)).levels;
   const pattern = new RegExp(PKG.contributes.configuration.properties["volar.levels"].pattern);

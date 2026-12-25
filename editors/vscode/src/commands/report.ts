@@ -104,10 +104,15 @@ export function forcesParams(e: RunEvent): Record<string, unknown> {
   };
 }
 
-/** What the settings add to a run with modes: T1907's `volar.levels`, T1890's `volar.conditionNumbers`. */
+/** T2944: the technology factor `volar solve --critical-mach` takes by itself, a conventional section's. */
+export const USUAL_FACTOR = 0.87;
+
+/** What the settings add to a run; with modes: T1907's `volar.levels`, T1890's `volar.conditionNumbers`. */
 export interface ModesSettings {
   readonly levels?: string;
   readonly conditionNumbers?: boolean;
+  /** T2944: `volar.technologyFactor`, for the strips' critical Mach numbers of every run. */
+  readonly technologyFactor?: number;
 }
 
 /**
@@ -129,6 +134,9 @@ export function runParams(
     elements: true,
     // T2676: and its critical Mach number.
     criticalMach: true,
+    ...(settings.technologyFactor !== undefined && settings.technologyFactor !== USUAL_FACTOR
+      ? { technologyFactor: settings.technologyFactor }
+      : {}),
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),
     ...(opts.shear === true ? { shear: true } : {}),

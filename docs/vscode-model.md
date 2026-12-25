@@ -311,7 +311,9 @@ file's axes; it takes another solve, so the 3D panel asks for it when its
 adds `--critical-mach` to the solve or trim, so each strip also has `t_c`,
 `sweep` and `mcr`, and the case `critical_mach_strips` and
 `near_critical_strips` (docs/cli-json.md), for the results panel's strip
-tables. T1907: `"levels"`, a MIL-F-8785C
+tables. T2944: `"technologyFactor"`, a positive number, only with
+`criticalMach` true, is their `--kappa`, Korn's technology factor (the
+`volar.technologyFactor` setting). T1907: `"levels"`, a MIL-F-8785C
 category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
 `IIL`, `IIC`, `III` or `IV`; the `volar.levels` setting), adds `--levels` to
 `volar modes`, so each mode has its `level` and `requirement` (T1993, the

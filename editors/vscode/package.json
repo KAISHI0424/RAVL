@@ -486,6 +486,12 @@
           "minimum": 0,
           "maximum": 1,
           "markdownDescription": "The thickness **VOLAR: Export STL** gives surfaces that have no airfoil, such as flat tails and fins, as a fraction of the chord (`volar stl --flat-thickness`): `0.12` makes them NACA 0012. `0` leaves them out of the file."
+        },
+        "volar.technologyFactor": {
+          "type": "number",
+          "default": 0.87,
+          "exclusiveMinimum": 0,
+          "markdownDescription": "Korn's technology factor for the strips' critical Mach numbers in the results panel and the 3D view, from the next run on (`volar solve --critical-mach --kappa`): `0.87` for a conventional section, `0.95` for a supercritical one."
         }
       }
     },

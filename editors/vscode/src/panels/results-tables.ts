@@ -3,7 +3,7 @@
 // them, and its stability and control derivatives as the ST listing does.
 // Free of the vscode module so unit tests can load it.
 
-import { runDescription, type RunAnswer, type RunOptions } from "../commands/report";
+import { runDescription, USUAL_FACTOR, type RunAnswer, type RunOptions } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { avlNumber } from "../numbers";
 import { caseName, titleApart } from "../tree/nodes";
@@ -281,6 +281,17 @@ function criticalStrips(c: Json): { past: ReadonlySet<unknown>; near: ReadonlySe
   return typeof mach === "number" && mach > 0 && Array.isArray(past) && Array.isArray(near)
     ? { past: new Set(past), near: new Set(near) }
     : null;
+}
+
+/**
+ * T2944: the caption of a table with critical Mach numbers, when a run's
+ * technology factor (`kappa`s, one per run) isn't the usual 0.87.
+ */
+function factorCaption(kappas: readonly unknown[]): { caption?: string } {
+  const all = [...new Set(kappas.filter((k): k is number => typeof k === "number"))].sort((a, b) => a - b);
+  return all.every((k) => k === USUAL_FACTOR)
+    ? {}
+    : { caption: `Critical Mach numbers for technology factor ${all.join(" and ")} (volar.technologyFactor)` };
 }
 
 /** T1632: the title of the table with a row per surface, above the folded strip tables. */
@@ -778,6 +789,14 @@ export function allCasesTables(
         ...(ranges.some((t) => t !== "") ? { footer: ["range", "", ...ranges] } : {}),
         ...(cases.some((c) => c !== null) ? { footerRows: [null, null, ...cases] } : {}),
         ...(notes.some((t) => t !== null) ? { notes } : {}),
+        // T2944: of the cases that have a count.
+        ...(quantities.includes(PAST_MCR)
+          ? factorCaption(
+              runs
+                .filter(({ answer }) => criticalStrips(obj((obj(answer?.result).cases as unknown[] | undefined)?.[0])))
+                .map(({ answer }) => obj(answer?.result).kappa),
+            )
+          : {}),
       },
     ],
     error: null,
@@ -1032,6 +1051,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
             ]),
       ]),
       links: surfaces.map((f) => stripTableTitle(String(f.name))),
+      ...(critical === null ? {} : factorCaption([obj(a.result).kappa])),
     });
   }
   for (const f of surfaces) {
@@ -1047,6 +1067,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
           : [num(t.mcr, 4), critical.past.has(t.number) ? "past" : critical.near.has(t.number) ? "near" : ""]),
       ]),
       folded: true,
+      ...(critical === null ? {} : factorCaption([obj(a.result).kappa])),
     });
   }
   // T1694: each surface's Delta Cp (the run's `dcp`, `--elements`), one

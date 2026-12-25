@@ -163,6 +163,20 @@ suite("results panel", () => {
     const past = 0.7 - Math.min(...c.surfaces.flatMap((f) => f.strips.map((t) => t.mcr)));
     assert.ok(past > 0.05);
     assert.deepStrictEqual([r.min, r.max, r.range, r.map], [-past, past, "auto", "blue-white-red"]);
+    // T2944: supercritical sections' numbers with the setting, which the next run takes.
+    const config = () => vscode.workspace.getConfiguration("volar");
+    await config().update("technologyFactor", 0.95, vscode.ConfigurationTarget.Global);
+    try {
+      await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    } finally {
+      await config().update("technologyFactor", undefined, vscode.ConfigurationTarget.Global);
+    }
+    const raised = resultTables(results.last?.answer as RunAnswer, 1).tables.find((t) => t.title === "Strips: Wing");
+    assert.match(raised?.caption ?? "", /technology factor 0\.95 /);
+    wing.rows.forEach((row, i) => {
+      const up = Number(raised?.rows[i].at(-2)) - Number(row.at(-2));
+      assert.ok(up > 0.0799 && up < 0.12, `strip ${row[0]}: up ${up}`);
+    });
   });
   // T1620: with bd's answer shown (crates/volar-lsp/tests/run/bd.json, so
   // this runs without the `volar` program), the Copy button puts its table

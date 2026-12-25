@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; convergence and shear are true or false, not true with a trim)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; convergence and shear are true or false, not true with a trim)";
 
 pub mod airfoil;
 pub mod completion;
@@ -1030,6 +1030,11 @@ impl Server {
                 .params
                 .get("criticalMach")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T2944: `technologyFactor`, optional, is their `--kappa`.
+            let technology_factor = match r.params.get("technologyFactor") {
+                None => Some(None),
+                Some(v) => v.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(Some),
+            };
             let (
                 Ok(p),
                 Some(case @ 1..),
@@ -1045,6 +1050,7 @@ impl Server {
                 Some(convergence),
                 Some(shear),
                 Some(critical_mach),
+                Some(technology_factor),
             ) = (
                 doc_id,
                 case,
@@ -1060,6 +1066,7 @@ impl Server {
                 convergence,
                 shear,
                 critical_mach,
+                technology_factor,
             )
             else {
                 return Response::new_err(
@@ -1081,11 +1088,13 @@ impl Server {
                 convergence,
                 shear,
                 critical_mach,
+                technology_factor,
                 run_text: None,
                 mass_text: None,
             };
             if trim_cl.is_some() && trim_velocity.is_some()
                 || forces && !elements
+                || technology_factor.is_some() && !critical_mach
                 || (convergence || shear) && opts.trim_args().is_some()
             {
                 return Response::new_err(

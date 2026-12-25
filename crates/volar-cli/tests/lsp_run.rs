@@ -15,10 +15,13 @@ use volar_lsp::{AVL_LANGUAGE, Server};
 use volar_testdata::runs_dir;
 
 fn server_with(name: &str) -> (Server, String) {
-    let path = runs_dir().join(format!("{name}.avl"));
-    let bytes = std::fs::read(&path).unwrap();
+    server_at(&runs_dir().join(format!("{name}.avl")))
+}
+
+fn server_at(path: &std::path::Path) -> (Server, String) {
+    let bytes = std::fs::read(path).unwrap();
     let text = volar_io::text::decode(&bytes).text.into_owned();
-    let uri = path_to_uri(&path).unwrap().as_str().to_string();
+    let uri = path_to_uri(path).unwrap().as_str().to_string();
     let mut s = Server::new();
     s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
     s.handle_notification(Notification::new(
@@ -1230,8 +1233,22 @@ fn convergence_of(file: &std::path::Path, case: usize, extra: &[&str]) -> (Value
 /// there is no estimate; without it (or with false) there is no key.
 #[test]
 fn convergence_is_volar_solves() {
+    // b737 with three vortices along each chord: the estimate solves a mesh
+    // twice as fine, which takes 16 s with its own (T2725).
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-converge-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["b737.run", "b737.mass", "a1.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let text = std::fs::read_to_string(runs_dir().join("b737.avl")).unwrap();
+    let coarse = volar_testdata::with_chordwise(&text, 3);
+    std::fs::write(dir.join("b737.avl"), coarse).unwrap();
     for (name, case) in [("bd", 2), ("b737", 1), ("d81", 1)] {
-        let (mut s, uri) = server_with(name);
+        let folder = if name == "b737" { &dir } else { &runs_dir() };
+        let (mut s, uri) = server_at(&folder.join(format!("{name}.avl")));
+        let file = volar_lsp::diagnostics::uri_to_path(&uri.parse().unwrap()).unwrap();
         let mut ask = |convergence: Option<bool>| {
             let mut p = json!({"textDocument": {"uri": uri}, "case": case});
             if let Some(c) = convergence {
@@ -1253,7 +1270,7 @@ fn convergence_is_volar_solves() {
         let got = ask(Some(true));
         assert_eq!(got["ok"], json!(true), "{name}");
         assert_eq!(got["result"], plain["result"], "{name}");
-        let (want, stderr) = convergence_of(&served_path(name), case, &[]);
+        let (want, stderr) = convergence_of(&file, case, &[]);
         if name == "d81" {
             assert_eq!(got["convergence"], Value::Null);
             assert_eq!(want, Value::Null);
@@ -1277,6 +1294,7 @@ fn convergence_is_volar_solves() {
             assert!(got["convergence"][k]["error"].is_number(), "{name} {k}");
         }
     }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// T2671: `"shear": true` adds `volar shear FILE --case N --torsion --json

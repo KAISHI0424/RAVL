@@ -49,6 +49,13 @@ fn folder(tag: &str, name: &str, extra: &[&str], edits: &[(&str, &str)]) -> Path
     {
         std::fs::copy(runs.join(f), d.join(f)).unwrap();
     }
+    if name == "b737" {
+        // Every check is between commands: a coarser b737 is a tenth of the
+        // work (T2725).
+        let text = std::fs::read_to_string(d.join("b737.avl")).unwrap();
+        let coarse = volar_testdata::with_chordwise(&text, 2);
+        std::fs::write(d.join("b737.avl"), coarse).unwrap();
+    }
     let mut run = std::fs::read_to_string(runs.join(format!("{name}.run"))).unwrap();
     for (old, new) in edits {
         let line = run

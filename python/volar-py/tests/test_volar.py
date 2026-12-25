@@ -1654,7 +1654,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 39  # stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 40  # Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():

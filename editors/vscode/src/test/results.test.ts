@@ -25,6 +25,32 @@ import {
   tableText,
 } from "../panels/results-tables";
 
+/**
+ * Runs `command`, which asks with lists, and accepts each list's first item
+ * whenever it is up; the command's result. VS Code closes a list, as if Esc
+ * was pressed, when the focus goes elsewhere, and on a CI machine it may (on
+ * GitHub's Macs nobody brings the window to the front): the lists stay up
+ * here, also with the focus moved to the editor before each answer.
+ */
+async function acceptLists(command: string): Promise<unknown> {
+  const config = vscode.workspace.getConfiguration("workbench.quickOpen");
+  await config.update("closeOnFocusLost", false, vscode.ConfigurationTarget.Global);
+  try {
+    let done = false;
+    const answer = Promise.resolve(vscode.commands.executeCommand(command)).finally(() => (done = true));
+    const end = Date.now() + 60_000;
+    while (!done && Date.now() < end) {
+      await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.ok(done, "every list was answered");
+    return await answer;
+  } finally {
+    await config.update("closeOnFocusLost", undefined, vscode.ConfigurationTarget.Global);
+  }
+}
+
 suite("results panel", () => {
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
@@ -1466,15 +1492,7 @@ suite("results panel", () => {
     // The first list holds v2.avl alone (v1.avl has one run case), the second
     // its run cases, case 1 first: accept each, whenever it is up.
     const first = compared("the comparison", () => true);
-    let done = false;
-    const picked = Promise.resolve(vscode.commands.executeCommand(COMMANDS.compareCase)).finally(() => (done = true));
-    const end = Date.now() + 60_000;
-    while (!done && Date.now() < end) {
-      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
-      await new Promise((r) => setTimeout(r, 300));
-    }
-    assert.ok(done, "both lists were answered");
-    assert.strictEqual(await picked, true);
+    assert.strictEqual(await acceptLists(COMMANDS.compareCase), true);
     await first;
     const plain = ["Wing 12", "Wing (YDUP) 12"];
     const fin = strips()?.at(-1);
@@ -1533,15 +1551,7 @@ suite("results panel", () => {
         });
       });
     let shown = compared();
-    let done = false;
-    const picked = Promise.resolve(vscode.commands.executeCommand(COMMANDS.compareCase)).finally(() => (done = true));
-    const end = Date.now() + 60_000;
-    while (!done && Date.now() < end) {
-      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
-      await new Promise((r) => setTimeout(r, 300));
-    }
-    assert.ok(done, "the list was answered");
-    assert.strictEqual(await picked, true);
+    assert.strictEqual(await acceptLists(COMMANDS.compareCase), true);
     assert.strictEqual(await shown, 0);
     const alpha = results.current?.tables.find((t) => t.title === "Flight state")?.rows.find((r) => r[0] === "Alpha");
     assert.ok(Number(alpha?.[1]) > 1, "not AVL's default case");

@@ -76,10 +76,12 @@ pub fn sweep_fixes(
     let s = match parse_sweep(text) {
         Ok(s) => s,
         // T2294: an unknown key: the nearest accepted keys of its table;
-        // T2930: a derived value's expression with a parameter a letter off.
+        // T2930: a derived value's expression with a parameter a letter off;
+        // T2699: a wake lag without its rate terms.
         Err(e) => {
             let mut fixes = key_fixes(text, uri, &e, first, last);
             fixes.extend(expr_fix(text, uri, &e, first, last));
+            fixes.extend(lag_needs_fixes(text, uri, &e, first, last).unwrap_or_default());
             return fixes;
         }
     };
@@ -2376,6 +2378,74 @@ fn lag_fixes(
         is_preferred: Some(true),
         ..lsp_types::CodeAction::default()
     }]
+}
+
+/// T2699: for the parser's "`lag` needs `rate_terms = true`" (or
+/// `lag_pairs`) on a line in `first..=last`, two quick fixes: the preferred
+/// one writes `rate_terms = true` (over the value the file gives, else as a
+/// line of its own above), the other takes the key's lines out. Both fix
+/// the published diagnostic. None when `[output]` is written in one line.
+fn lag_needs_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    e: &volar_io::sweep::SweepError,
+    first: u32,
+    last: u32,
+) -> Option<Vec<lsp_types::CodeAction>> {
+    let key = e
+        .message
+        .strip_suffix("` needs `rate_terms = true`")?
+        .strip_prefix('`')?;
+    let row = u32::try_from(e.line.checked_sub(1)?).ok()?;
+    if !(first..=last).contains(&row) {
+        return None;
+    }
+    let doc = toml_edit::Document::parse(text).ok()?;
+    let output = doc.get("output")?.as_table()?;
+    let (name, value) = output.get_key_value(key)?;
+    let (start, end) = (name.span()?.start, value.span()?.end);
+    let position = |at: usize| {
+        let line = text[..at].rfind('\n').map_or(0, |n| n + 1);
+        let before = text[..line].matches('\n').count() as u32;
+        lsp_types::Position::new(before, text[line..at].encode_utf16().count() as u32)
+    };
+    let edit = |from, to, new: String| {
+        lsp_types::TextEdit::new(lsp_types::Range::new(position(from), position(to)), new)
+    };
+    let line = text[..start].rfind('\n').map_or(0, |n| n + 1);
+    let write = match output.get("rate_terms").and_then(toml_edit::Item::span) {
+        Some(old) => edit(old.start, old.end, "true".into()),
+        None => {
+            let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+            let new = format!("{}rate_terms = true{end}", &text[line..start]);
+            edit(line, line, new)
+        }
+    };
+    // With the break after it, or before it on the file's last line.
+    let remove = match text[end..].find('\n') {
+        Some(n) => edit(line, end + n + 1, String::new()),
+        None => {
+            let above = text[..line].trim_end_matches('\n').trim_end_matches('\r');
+            edit(above.len(), text.len(), String::new())
+        }
+    };
+    let published =
+        diagnostics::line_diagnostic(text, e.line, DiagnosticSeverity::ERROR, &e.message);
+    let action = |title: String, edit, preferred: bool| lsp_types::CodeAction {
+        title,
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..lsp_types::WorkspaceEdit::default()
+        }),
+        diagnostics: Some(vec![published.clone()]),
+        is_preferred: preferred.then_some(true),
+        ..lsp_types::CodeAction::default()
+    };
+    Some(vec![
+        action("Write `rate_terms = true`".into(), write, true),
+        action(format!("Remove `{key}`"), remove, false),
+    ])
 }
 
 /// T1950: when a mode column needs a mass file, no mass file reads and the

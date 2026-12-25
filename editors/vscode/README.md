@@ -192,7 +192,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   sets or holds, and a misspelt key or table name gets a quick fix to the
   nearest one the file accepts. A `rate_terms = true` that finds no wake lag
   in the model gets a note, and a quick fix that adds the `lag_pairs` naming
-  the surfaces that lag. Inside `lag = "`, completion offers the two
+  the surfaces that lag; a `lag` without `rate_terms = true` gets quick
+  fixes that write it or remove the lag. Inside `lag = "`, completion offers the two
   ways `volar modes --lag` takes the wake lag. The Outline view lists the file's tables,
   each parameter and derived value by its path; each table folds, and the
   model, mass, run and CSV names open their files with Ctrl+click; the

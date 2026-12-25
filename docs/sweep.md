@@ -510,6 +510,9 @@ rate_terms = true
 lag = "along"
 ```
 
+Without `rate_terms = true` a lag is refused; the editor's quick fixes on the
+line write it, or take the lag out (T2699).
+
 A model whose surfaces all share one `COMPONENT` (b737) has no wake lag for
 the rate terms; `lag_pairs` names the surfaces that lag instead (T2764, as
 `--lag-pairs`; `volar check b737.avl` says which to name):

@@ -34,6 +34,11 @@
 #   strip_camber_vs_setup  the strips' camber solutions (T1591: 822
 #                   right-hand sides in blocks of 48) over the setup (b737
 #                   only: 36-47 of 340-420 ms; one at a time and refined: 3.1)  0.09-0.14
+#   follow_vs_exact  the first decambered state that Newton's steps don't
+#                   reach (T2723: 17 deg with a polar 1.5 sin(4 alpha)),
+#                   found through the polar's rows (T1590), over an exact
+#                   state (b737 only: 320-350 of 25 ms; 120 with the
+#                   strips' inverse made anew at every row)   12.5-15
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy).
 b737.fast_vs_exact = 0.25
 b737.setup_with_fast = 2.0
@@ -55,3 +60,4 @@ b737.moved_sweep_vs_fresh = 0.5
 # Factoring a second time in there would add 1 to the ratio.
 b737.unit_solutions_vs_lu = 1.0
 b737.strip_camber_vs_setup = 0.4
+b737.follow_vs_exact = 40

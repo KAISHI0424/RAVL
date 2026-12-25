@@ -25,8 +25,11 @@ New functions:
   table.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
+- `volar.write_csv` and `volar.read_csv`: the columns of `volar.sweep` or
+  `volar.grid` as the CSV the programs write, and back.
 - `volar.sweep_best` and `volar.sweep_first`: the best row of a sweep's
-  results, and the first that passes a value.
+  results, and the first that passes a value. They and `volar.sweep_summary`
+  take a CSV or the columns that `volar.sweep` and `volar.grid` return.
 - `Prepared.trim`, `Prepared.derivatives`, `Prepared.derivatives_batch` (many
   states in parallel) and `Prepared.stall`: trimming, the derivatives and the
   lift past stall at a prepared setup.
@@ -38,8 +41,15 @@ New options:
   `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`.
 - `wave_drag=KAPPA`: Lock's wave drag with section polars, in the functions
   above that take them but the stall ones.
+- `damping=True`: the roll damping and the controls' rolling moments past
+  stall, in `volar.stall_polar` and `Prepared.stall`.
+- `columns=` in `Prepared.evaluate_batch` and `Prepared.derivatives_batch`: the
+  numbers named, each as an array over the states.
+- `skip=True`: a list of run cases leaves out those that can't be trimmed, with
+  a UserWarning each, in the functions that take several.
 - `designs=`: values for the model's design variables, in the functions above
-  that solve a run case.
+  that solve a run case, in `volar.modes` and in `Model.prepare`;
+  `Model.designs` lists their names.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
   `yaw_zero=`), the wake's lag (`rate_terms=`, `lag=`, `lag_pairs=`), the
   system's matrices (`matrices=`), Etkin's approximate equations of motion

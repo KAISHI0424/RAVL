@@ -628,7 +628,9 @@ above, the order of the rows and of A's columns), `controls` (the order of
 B's columns, deflections in degrees), `a` and `b` (row by row). Their axes
 are those of `vector`, so `a` times a mode's vector is its eigenvalue times
 the vector; the file prints u, w, p, r, x and z with the other sign, as AVL
-does. With `--cg-margin` (T2817) each case holds `cg_margin`: how far aft the
+does. With `--design NAME=VAL` (T2986) each case holds `designs`, every
+design variable of the model with its value (zero for those not given), as
+OPER's `DE` command sets them for MODE too. With `--cg-margin` (T2817) each case holds `cg_margin`: how far aft the
 CG can move, the trim held by a couple, before the number of unstable modes
 changes, or `null` when it doesn't within one Cref: `offset` (the `.avl`
 file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`
@@ -811,7 +813,10 @@ the file's `Sref`, T2999), `CL_lattice` (the lattice's own, `volar solve`'s `CLf
 the angle each section sees, T2736), `stalled` (the strips past their polar's largest lift,
 from 1), `on_branch` (whether the state continues the one before it, or is
 the nearest solution found), `warning` (past a strip's largest lift, which of
-several possible solutions this is, else null) and `message`. A state without a solution has its
+several possible solutions this is, else null) and `message`. With `--damping`
+(T3010) also `Clp`, the roll damping about the stability axis, and `Cl_d`, an
+object of each control's rolling moment per degree (without the controls that
+have a flap table); null and an object of nulls without a solution. A state without a solution has its
 reason in `message` and null for the others but `alpha` and `CL_lattice`; the
 exit code is then 1, with the object still written.
 

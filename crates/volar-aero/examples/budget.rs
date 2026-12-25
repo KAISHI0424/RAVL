@@ -8,6 +8,8 @@
 //! - a 48-state batch (`Prepared::solve_batch`) against 48 exact states;
 //! - a decambered state (T1042: `decamber::decamber` with its lattice lift
 //!   and sensitivity matrix) against an exact state;
+//! - a decambered state past Newton's reach (T2723:
+//!   `DecamberOptions::follow`) against an exact state;
 //! - the strips' camber solutions (T2709: `Prepared::strip_camber`) against
 //!   the setup;
 //! - the AIC matrix after the fin moves (T1605: `update_aic` on the fin's
@@ -329,6 +331,53 @@ mod run {
             mesh.strips.len()
         );
         ratios.insert(format!("{name}.decamber_vs_exact"), decamber_state / exact);
+        // T2723: the first state that Newton's steps don't reach, found by
+        // following the strips' equations through the polar's rows (T1590),
+        // with a polar that peaks at 22.5 deg; b737 only, whose 137 strips
+        // make it slow.
+        if name == "b737" {
+            let set = volar_io::polar::PolarSet {
+                reynolds: 1e6,
+                mach: 0.0,
+                alpha: (-22..=40).map(f64::from).collect(),
+                cl: (-22..=40)
+                    .map(|a| 1.5 * (4.0 * f64::from(a).to_radians()).sin())
+                    .collect(),
+                cd: vec![0.01; 63],
+                cm: vec![0.0; 63],
+            };
+            let section = volar_aero::decamber::StripSection::new(set).unwrap();
+            let sections = vec![Some(section); mesh.strips.len()];
+            let state = |deg: u8, start: &[f64], follow: bool| {
+                let p = OperatingPoint {
+                    alpha: f64::from(deg) * dtr,
+                    ..points[0].clone()
+                };
+                let cl0 = prep.strip_cl0(&mesh, &p, &d);
+                let s = camber.matrix(&mesh, volar_aero::vinfab(p.alpha, p.beta).v, p.wrot);
+                let opts = volar_aero::decamber::DecamberOptions {
+                    follow,
+                    ..volar_aero::decamber::DecamberOptions::default()
+                };
+                volar_aero::decamber::decamber(&cl0, &s, &sections, start, opts)
+            };
+            let mut start = vec![0.0; mesh.strips.len()];
+            let mut first = 0;
+            while let Ok(r) = state(first, &start, false) {
+                start = r.delta;
+                first += 1;
+            }
+            let followed = best(3, || {
+                let r = state(first, &start, true);
+                drop(r.unwrap_or_else(|e| panic!("{name} at {first} deg: {e}")));
+                std::thread::sleep(slowdown);
+            });
+            println!(
+                "{name}: the first state past Newton's reach, {first} deg, {:.1} ms",
+                followed * 1e3
+            );
+            ratios.insert(format!("{name}.follow_vs_exact"), followed / exact);
+        }
         // T1605 (plan B8a): the AIC matrix after the fin moves, by
         // updating its rows and columns over a full assembly.
         let fin = if name == "b737" { "Fin" } else { "FIN" };
@@ -502,11 +551,12 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 18);
+        assert_eq!(b.len(), 19);
         assert!(b.contains_key("bd.grid_vs_fresh"));
         assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
         assert!(b.contains_key("b737.unit_solutions_vs_lu"));
         assert!(b.contains_key("b737.strip_camber_vs_setup"));
+        assert!(b.contains_key("b737.follow_vs_exact"));
         for s in ["b737", "plane"] {
             for r in [
                 "fast_vs_exact",

@@ -30,7 +30,11 @@
 # line, "# run case N skipped: AVL computed no system (<AVL's messages>)",
 # and has no rows; a sample whose every run case is refused gets no file.
 #
-# Usage: tools/sysdump/run.sh [--ver 3.52] <case>...
+# Usage: tools/sysdump/run.sh [--ver 3.52] [--design "K VALUE"] <case>...
+#   --design (T2986): before MODE, OPER sets design variable K (from 1) with
+#   its DE command and runs X for each run case; may be given more than
+#   once. The output is then tests/data/modedesign/<case>.txt, with the
+#   keystrokes in <case>.keys, and no text of SYSSHO.
 #   (default: every sample with a .mass file but allegro: plane b737 supra
 #   bd bd2 bdc supergee supra0 suprad. allegro has no .run file, so its
 #   default run case has no speed: AVL's SYSMAT refuses it and SYSSHO then
@@ -41,9 +45,11 @@ set -euo pipefail
 
 VER=3.52
 CASES=()
+DESIGNS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --ver) VER="$2"; shift 2 ;;
+        --design) DESIGNS+=("$2"); shift 2 ;;
         *) CASES+=("$1"); shift ;;
     esac
 done
@@ -78,6 +84,15 @@ for CASE in "${CASES[@]}"; do
         NRUN=$(grep -c '^ Run case' "$RUN/$CASE.run")
     fi
     {
+        if [ ${#DESIGNS[@]} -gt 0 ]; then
+            printf 'oper\nde\n'
+            printf '%s\n' "${DESIGNS[@]}"
+            printf '\n'
+            for I in $(seq 1 "$NRUN"); do
+                printf '%s\nx\n' "$I"
+            done
+            printf '\n'
+        fi
         printf 'mode\n'
         for I in $(seq 1 "$NRUN"); do
             printf '%s\ns\n\nsc\n\n' "$I"
@@ -91,8 +106,14 @@ for CASE in "${CASES[@]}"; do
     N=$(grep -c '^ SYSCASE' "$RUN/avl.log" || true)
     if [ "$RC" -eq 0 ] && [ "$N" -eq $((2 * NRUN)) ]; then
         OUT="$ROOT/reference/outputs/$CASE/sys.txt"
+        ABOUT="T374): MODE, S and SC per run case"
+        if [ ${#DESIGNS[@]} -gt 0 ]; then
+            OUT="$ROOT/tests/data/modedesign/$CASE.txt"
+            cp "$RUN/keys.txt" "$ROOT/tests/data/modedesign/$CASE.keys"
+            ABOUT="T2986): OPER with DE's design variables ${DESIGNS[*]}, X per run case, then MODE, S and SC per run case"
+        fi
         {
-            echo "# AVL $VER system matrices of $CASE (tools/sysdump/run.sh, T374): MODE, S and SC per run case"
+            echo "# AVL $VER system matrices of $CASE (tools/sysdump/run.sh, $ABOUT"
             awk '
                 # SYSMAT and APPMAT refuse a run case without speed, mass or
                 # inertia: AVL prints why, then "Eigenmodes not computed".
@@ -121,6 +142,11 @@ for CASE in "${CASES[@]}"; do
                     print
                 }' "$RUN/avl.log"
         } > "$OUT"
+        if [ ${#DESIGNS[@]} -gt 0 ]; then
+            echo "$CASE: $OUT ($NRUN run cases)"
+            rm -rf "$RUN"
+            continue
+        fi
         TEXT="$ROOT/reference/outputs/$CASE/sys-text.txt"
         awk '
             /^ Eigenmodes not computed for run case/ { refused = 1; next }

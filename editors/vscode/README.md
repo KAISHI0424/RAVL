@@ -679,6 +679,17 @@ its buttons:
   **Copy as parameters** copies the failed points as `[[parameter]]` tables.
   The caption's row numbers open those rows of the CSV, and a rerun's notice
   has a **Show rows** button for the rows still failing.
+- **Find**, under the summary, tells where an output reaches a value you type,
+  as `volar sweep --first --between`: "CL reaches 0.5 at alpha = 4.2, between
+  rows 3 and 4", on a straight line between the two rows. With more than one
+  parameter, pick the one to answer **for each** value of. **Open row** opens
+  the CSV at the row found.
+- **Strongest dimensions** lists the ten dimensions of the model (chords,
+  positions, twists and the like) that an output changes most with, and by how
+  much for one percent more of each. **Sweep this** adds one as a parameter,
+  one percent either way. It solves the run case again for every dimension
+  (`volar sweep --sensitivities shape`): seconds for a small model, many
+  minutes for one with hundreds of dimensions, and the notification cancels it.
 
 A run case the run file does not have gets a note under **Run case** in
 the words of `volar sweep` and of the text editor's error on the `case`

@@ -18,9 +18,21 @@ const TABLE: &str = "re,mach,alpha,cl,cd,cm\n\
      1e6,0,-8,-0.6,0.0105,-0.045\n1e6,0,0,0.25,0.0062,-0.05\n1e6,0,12,1.45,0.017,-0.05\n\
      1e8,0,-8,-0.6,0.007,-0.045\n1e8,0,0,0.25,0.004,-0.05\n1e8,0,12,1.45,0.011,-0.05\n";
 
-/// b737 copied into a fresh folder with section.csv, plain.polars (every
-/// section on it) and swept.polars (the same with the `swept` line).
+/// [`whole`]'s folder with two vortices along each chord (T2725): the
+/// commands and the library are compared on the same model, whose solve then
+/// takes a tenth of the time.
 fn b737(test: &str) -> PathBuf {
+    let d = whole(test);
+    let text = std::fs::read_to_string(d.join("b737.avl")).unwrap();
+    let coarse = volar_testdata::with_chordwise(&text, 2);
+    std::fs::write(d.join("b737.avl"), coarse).unwrap();
+    d
+}
+
+/// b737 copied into a fresh folder with section.csv, plain.polars (every
+/// section on it) and swept.polars (the same with the `swept` line). With b737's own
+/// vortices, for the tests of its numbers.
+fn whole(test: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "volar-polars-swept-{}-{test}",
         volar_testdata::test_id()
@@ -223,7 +235,7 @@ fn every_polar_command_runs_with_the_swept_file() {
 /// differs from the plain file's.
 #[test]
 fn polars_given_with_the_flag_sweep_like_name_polars() {
-    let d = b737("polars");
+    let d = whole("polars");
     let sweep = |side: Option<&str>| {
         let mut args = vec!["polars", "b737.avl", "--alpha", "0,4", "--json"];
         if let Some(s) = side {
@@ -361,7 +373,7 @@ fn check_json_reports_the_line_and_solve_is_text_only() {
 /// for the swept and the plain side file, to five decimals.
 #[test]
 fn polars_doc_b737_numbers_are_the_solves() {
-    let d = b737("doc");
+    let d = whole("doc");
     let cdvis = |side: &str| {
         let v = json(&volar(
             &d,
@@ -383,7 +395,7 @@ fn polars_doc_b737_numbers_are_the_solves() {
 /// 8, where the plain file has some.
 #[test]
 fn polars_swept_strips_carry_the_normal_mach_number() {
-    let d = b737("mach");
+    let d = whole("mach");
     let run = |side: &str| {
         json(&volar(
             &d,

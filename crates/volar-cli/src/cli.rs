@@ -757,12 +757,18 @@ pub enum Command {
         /// trim --yaw-zero does; may be repeated
         #[arg(long = "yaw-zero", value_name = "CONTROL")]
         yaw_zero: Vec<String>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale), as OPER's DE command does before MODE; may
+        /// be given once per design variable (they are zero otherwise, as
+        /// in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Instead, write each mode's animation frames of the one run case
         /// asked for (time, position and angles, as CSV for a viewer) into
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a VOLAR addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "apparent_about_cg"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "designs", "apparent_about_cg"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
@@ -1772,6 +1778,12 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        /// Add the roll damping Clp and each control's rolling moment per
+        /// degree, Cl_d(NAME), at every angle, in the stability axes of
+        /// volar derivs: past stall both fall as strips stall. For a whole
+        /// airplane (iYsym 0)
+        #[arg(long)]
+        damping: bool,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE")]

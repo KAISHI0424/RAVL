@@ -42,6 +42,7 @@ fn loaded(name: &str) -> Loaded {
         run: RunFile::Read { tables, report },
         run_name: String::new(),
         unitl: Loaded::unitl_for(path),
+        designs: Vec::new(),
     }
 }
 

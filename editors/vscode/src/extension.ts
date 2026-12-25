@@ -149,7 +149,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       ),
       ...autoRun(client, r, rp),
     );
-    sweepEditor = new SweepEditorProvider(context.extensionUri, client);
+    // T2566: the program Run Case uses, for the terminal commands and the sweep editor.
+    const windows = process.platform === "win32";
+    const program = (): string | undefined => {
+      const cli = serverPathSetting(
+        vscode.workspace.getConfiguration("volar").inspect<string>("cliPath"),
+        vscode.workspace.isTrusted,
+      );
+      return volarProgram(cli, process.env, started?.serverPath, fs.existsSync, windows);
+    };
+    sweepEditor = new SweepEditorProvider(context.extensionUri, client, () => program() ?? "volar");
     context.subscriptions.push(
       sweepEditor,
       vscode.window.registerCustomEditorProvider(SWEEP_EDITOR_VIEW_TYPE, sweepEditor),
@@ -201,16 +210,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         // T1813: Run All Cases' progress in the status bar (created below).
         (p) => status?.setProgress(p),
         () => settings().stlFlatThickness,
-        // T2566: the program Run Case uses, for the terminal commands.
-        () => {
-          const windows = process.platform === "win32";
-          const cli = serverPathSetting(
-            vscode.workspace.getConfiguration("volar").inspect<string>("cliPath"),
-            vscode.workspace.isTrusted,
-          );
-          const program = volarProgram(cli, process.env, started?.serverPath, fs.existsSync, windows);
-          return terminalEnv(program, process.env, windows);
-        },
+        () => terminalEnv(program(), process.env, windows),
         (uri) => sweepEditor?.sweepRan(uri),
       ),
     );

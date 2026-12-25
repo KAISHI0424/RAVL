@@ -21,7 +21,19 @@ use volar_aero::polar::WaveDrag;
 use volar_geom::mesh::Mesh;
 use volar_testdata::{runs_dir, workspace_root};
 
+/// [`whole`]'s folder with two vortices along each chord (T2725), for the
+/// tests that compare commands with each other or with the library.
 fn folder(name: &str) -> PathBuf {
+    let dir = whole(name);
+    let text = std::fs::read_to_string(dir.join("b737.avl")).unwrap();
+    let coarse = volar_testdata::with_chordwise(&text, 2);
+    std::fs::write(dir.join("b737.avl"), coarse).unwrap();
+    dir
+}
+
+/// b737's files and its polars in a fresh folder, for the tests of its
+/// numbers.
+fn whole(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "volar-wave-b737-{name}-{}",
         volar_testdata::test_id()
@@ -145,7 +157,7 @@ fn b737_wing_rises_by_the_law() {
 /// 4 % of the CD without it; the rise grows with every step.
 #[test]
 fn recipe_numbers() {
-    let dir = folder("recipe");
+    let dir = whole("recipe");
     let grid = |extra: &[&str]| -> Vec<f64> {
         let base = [
             "grid",
@@ -373,7 +385,7 @@ fn grid_rows_name_their_critical_strips() {
 /// digits the recipe quotes.
 #[test]
 fn grid_json_recipe_numbers() {
-    let dir = folder("json-recipe");
+    let dir = whole("json-recipe");
     let out = Command::cargo_bin("volar")
         .unwrap()
         .current_dir(&dir)
@@ -429,7 +441,7 @@ fn grid_json_recipe_numbers() {
 /// `critical_mach_strips`, and (T1374) the grid's band line.
 #[test]
 fn grid_warning_lines() {
-    let dir = folder("lines");
+    let dir = whole("lines");
     let out = Command::cargo_bin("volar")
         .unwrap()
         .current_dir(&dir)
@@ -723,7 +735,7 @@ fn grid_kappa_matches_solve() {
 /// absent without the rule.
 #[test]
 fn grid_rows_hold_the_wave_drag_share() {
-    let dir = folder("cdw");
+    let dir = whole("cdw");
     let grid = |extra: &[&str]| -> serde_json::Value {
         let base = [
             "grid",

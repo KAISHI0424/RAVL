@@ -3358,10 +3358,42 @@ pub const SUMMARY_METHOD: &str = "volar/sweepSummary";
 /// file does not parse, has no `csv` key, the CSV is not written yet, the
 /// program is missing, or its own message.
 pub fn sweep_summary(cli: Option<&std::path::Path>, text: &str, path: &std::path::Path) -> Value {
+    summary_answer(cli, text, path, "summary", &[])
+}
+
+/// The request that answers where an output of that CSV reaches a value
+/// (T2702).
+pub const FIRST_METHOD: &str = "volar/sweepFirst";
+
+/// Where the output `column` first reaches `value` (as typed) in the CSV of
+/// [`sweep_summary`]: `{"csv", "first", "error"}`, with `first` what `volar
+/// sweep --summary CSV --first COLUMN=VALUE --between --json` prints
+/// (docs/schema/sweep-first.schema.json), a row for each value of the
+/// parameter `per` when it is given.
+pub fn sweep_first(
+    cli: Option<&std::path::Path>,
+    text: &str,
+    path: &std::path::Path,
+    (column, value, per): (&str, &str, Option<&str>),
+) -> Value {
+    let mut more = vec![format!("--first={column}={value}"), "--between".into()];
+    more.extend(per.map(|p| format!("--per={p}")));
+    summary_answer(cli, text, path, "first", &more)
+}
+
+/// The answer of `volar sweep --summary CSV --json` with the arguments
+/// `more` under `key`.
+fn summary_answer(
+    cli: Option<&std::path::Path>,
+    text: &str,
+    path: &std::path::Path,
+    key: &str,
+    more: &[String],
+) -> Value {
     let answer = |csv: Option<&std::path::Path>, summary: Value, error: Option<String>| {
         json!({
             "csv": csv.map(|c| c.to_string_lossy().into_owned()),
-            "summary": summary,
+            key: summary,
             "error": error,
         })
     };
@@ -3396,6 +3428,7 @@ pub fn sweep_summary(cli: Option<&std::path::Path>, text: &str, path: &std::path
         .arg("--summary")
         .arg(&csv)
         .arg("--json")
+        .args(more)
         .current_dir(dir)
         .output()
     {

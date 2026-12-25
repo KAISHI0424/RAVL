@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, previewText, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
@@ -274,9 +274,120 @@ function showPreview(points) {
   vscode.postMessage({ type: "previewed", rows: p.rows.length, beyond: beyond(), farRight: farRight(box) });
 }
 
+// T2643: the last answer on the strongest dimensions, kept across redraws, the
+// output picked, and whether one is being worked out.
+let strongest = { shown: false, column: null, reply: null, busy: false };
+
+/** The strongest dimensions: the output to pick, and the last answer's rows. */
+function showStrongest() {
+  const box = document.getElementById("strongest");
+  if (box === null || !strongest.shown) {
+    return;
+  }
+  const names = strongestOutputs(answer);
+  const pick = el("select", { class: "strongest-column", "aria-label": "Output", onchange: (e) => {
+    strongest.column = e.target.value;
+  } });
+  for (const n of names) {
+    const o = el("option", { value: n }, n);
+    o.selected = n === strongest.column;
+    pick.append(o);
+  }
+  strongest.column = pick.value;
+  const find = el("button", {
+    title: "volar sweep FILE --sensitivities shape: solves the run case again for each dimension, minutes for a large model",
+    onclick: () => {
+      strongest = { ...strongest, reply: null, busy: true };
+      vscode.postMessage({ type: "strongest", column: strongest.column });
+      showStrongest();
+    },
+  }, "Find");
+  find.disabled = strongest.busy;
+  box.replaceChildren(el("p", { class: "strongest-of" }, "Which dimensions change ", pick, " the most? ", find));
+  if (strongest.busy) {
+    box.append(el("p", { role: "status" }, "Working it out; the notification can cancel it."));
+  }
+  if (strongest.reply === null) {
+    return;
+  }
+  const { caption, rows } = strongestRows(strongest.reply, answer);
+  box.append(el("p", { class: "strongest-caption", role: "status" }, caption));
+  if (rows.length > 0) {
+    const table = el("table", { class: "preview strongest" });
+    table.append(el("tr", {}, ...["Dimension", "Value", `${strongest.reply.column} for +1%`, ""].map((h) => el("th", {}, h))));
+    for (const r of rows) {
+      const change = onePercentParameter(answer, r.path, r.value);
+      const button = el("button", {
+        class: "sweep-this",
+        title: r.sweep
+          ? `Add ${r.path} to the parameters, one percent either way`
+          : r.value === 0 ? "One percent of zero is nothing" : "Already a parameter of this sweep",
+        onclick: () => {
+          lastSent = null;
+          vscode.postMessage({ type: "change", change });
+        },
+      }, "Sweep this");
+      button.disabled = !r.sweep;
+      table.append(el("tr", {}, el("td", {}, r.path), el("td", {}, shortNumber(r.value)), el("td", {}, shortNumber(r.change)), el("td", {}, button)));
+    }
+    box.append(wide(table));
+  }
+}
+
 // T1772: the last summary and the csv key it was taken for, kept across
 // redraws while the key is the same.
 let summary = null;
+
+// T2702: what "Reaches" asked last and the answer, kept across redraws.
+let reach = { column: null, value: "", per: null, reply: null };
+
+/** The "Reaches" line under the summary: an output, a value, "for each" a parameter. */
+function reachLine(reply) {
+  const c = reachChoices(reply, answer);
+  const column = c.columns.includes(reach.column) ? reach.column : c.columns[0];
+  const per = c.per.includes(reach.per) || reach.per === "" ? reach.per : c.chosen;
+  const list = (key, label, names, chosen) => {
+    const s = el("select", { class: `reach-${key}`, "aria-label": label });
+    for (const [value, text] of names) {
+      const o = el("option", { value }, text);
+      o.selected = value === chosen;
+      s.append(o);
+    }
+    return s;
+  };
+  const columns = list("column", "Output", c.columns.map((n) => [n, n]), column);
+  const value = el("input", { class: "reach-value", type: "number", step: "any", required: "", "aria-label": "Value", value: reach.value });
+  const pers = list("per", "For each", [["", "(nothing)"], ...c.per.map((n) => [n, n])], per);
+  const lines = el("div", { class: "reached", role: "status" });
+  const form = el("form", {
+    class: "reaches",
+    onsubmit: (e) => {
+      e.preventDefault();
+      reach = { ...reach, column: columns.value, value: value.value, per: c.per.length > 0 ? pers.value : null };
+      askReach();
+    },
+  }, "Where does ", columns, " reach ", value, ...(c.per.length > 0 ? [" for each ", pers] : []), " ",
+  el("button", { title: "Where a straight line between two rows of the CSV meets the value" }, "Find"));
+  return [form, lines];
+}
+
+function askReach() {
+  vscode.postMessage({ type: "first", column: reach.column, value: reach.value, per: reach.per || null });
+}
+
+function showReach(reply) {
+  reach.reply = reply;
+  const lines = reachLines(reply);
+  const csv = summaryCsv(reply);
+  document.querySelector("#summary .reached")?.replaceChildren(...lines.map((l) => l.row === null || csv === null
+    ? el("p", {}, l.text)
+    : el("p", {}, l.text, " ", el("button", {
+      class: "open-reached",
+      title: `Open the CSV at row ${l.row}`,
+      onclick: () => vscode.postMessage({ type: "open-row", name: csv, row: l.row }),
+    }, "Open row"))));
+  vscode.postMessage({ type: "reached", lines: lines.map((l) => l.text) });
+}
 
 // T1771: the summary of the CSV the sweep wrote.
 function showSummary(reply) {
@@ -284,6 +395,7 @@ function showSummary(reply) {
   if (box === null) {
     return;
   }
+  const redrawn = summary?.reply === reply;
   summary = { csv: answer?.sweep?.csv ?? null, reply };
   const t = summaryOf(reply);
   // T1796: each failed row number opens the CSV at its row.
@@ -353,7 +465,13 @@ function showSummary(reply) {
     for (const r of summaryCells(t)) {
       table.append(el("tr", {}, ...r.map((v) => el("td", {}, v))));
     }
-    box.append(wide(table));
+    box.append(wide(table), ...reachLine(reply));
+    // An answer on an older CSV: ask again of this one.
+    if (reach.reply !== null && redrawn) {
+      showReach(reach.reply);
+    } else if (reach.reply !== null) {
+      askReach();
+    }
   }
   vscode.postMessage({ type: "summarised", rows: t.rows.length, caption: t.caption, beyond: beyond(), farRight: farRight(box) });
 }
@@ -575,10 +693,22 @@ function draw() {
     onclick: () => vscode.postMessage({ type: "results" }),
   }, "Show results");
   resultsButton.disabled = sum.disabled;
-  root.append(el("div", { class: "actions" }, run, previewButton, summaryButton, resultsButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
+  // T2643: under the form, as the summary.
+  const strongestButton = el("button", {
+    class: "show-strongest",
+    title: trusted ? "The dimensions of the model an output changes most with" : "Trust the folder to run volar",
+    onclick: () => {
+      strongest.shown = true;
+      showStrongest();
+    },
+  }, "Strongest dimensions");
+  strongestButton.disabled = !trusted;
+  root.append(el("div", { class: "actions" }, run, previewButton, summaryButton, resultsButton, strongestButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
   root.append(el("div", { id: "preview" }));
   root.append(el("div", { id: "summary" }));
   root.append(el("div", { id: "results" }));
+  root.append(el("div", { id: "strongest" }));
+  showStrongest();
   if (results !== null && results.csv !== null && results.csv === (answer?.sweep?.csv ?? null)) {
     showResults(results.reply);
   } else {
@@ -588,6 +718,7 @@ function draw() {
     showSummary(summary.reply);
   } else {
     summary = null;
+    reach = { ...reach, reply: null };
   }
   // T1749: a preview of another sweep is dropped; the same one stays.
   if (preview !== null && keepPreview(preview.key, answer)) {
@@ -608,6 +739,32 @@ window.addEventListener("message", (e) => {
     vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length });
   } else if (m.type === "summary") {
     showSummary(m.reply);
+  } else if (m.type === "strongest") {
+    strongest = { ...strongest, shown: true, column: m.reply.column, reply: m.reply, busy: false };
+    showStrongest();
+    const { caption, rows } = strongestRows(m.reply, answer);
+    vscode.postMessage({ type: "strongest-shown", caption, dimensions: rows });
+  } else if (m.type === "press-strongest") {
+    // For the tests.
+    document.querySelector("button.show-strongest").click();
+    const pick = document.querySelector(".strongest-column");
+    pick.value = m.column;
+    pick.dispatchEvent(new Event("change"));
+    document.querySelector(".strongest-of button").click();
+  } else if (m.type === "press-sweep-this") {
+    // For the tests.
+    document.querySelectorAll("#strongest button.sweep-this")[m.row]?.click();
+  } else if (m.type === "first") {
+    showReach(m.reply);
+  } else if (m.type === "ask-first") {
+    // For the tests.
+    for (const key of ["column", "value", "per"]) {
+      const field = document.querySelector(`#summary .reach-${key}`);
+      if (field !== null && m[key] !== undefined) {
+        field.value = m[key];
+      }
+    }
+    document.querySelector("#summary .reaches button").click();
   } else if (m.type === "results") {
     showResults(m.reply);
   } else if (m.type === "press-save-plot") {

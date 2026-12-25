@@ -20,6 +20,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod coarse;
 mod commands;
 mod geom;
 mod mrf;
@@ -31,6 +32,7 @@ mod sysmat;
 pub mod tasks_lint;
 mod trmset;
 
+pub use coarse::with_chordwise;
 pub use commands::{
     CASE2_CASES, CommandFormat, IMAGE_CASES, MRF_COMMANDS, SIDESLIP_CASES, SIDESLIP_MRF_COMMANDS,
     TEXT_COMMANDS, case2_output, command_output, command_output_path, sideslip_output,

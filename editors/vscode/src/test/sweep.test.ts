@@ -412,6 +412,28 @@ suite("sweep editor", () => {
       summary.join("\n"),
     );
 
+    // T2702: where CL reaches the middle of its first two rows, for each Mach number, from the CSV itself.
+    const reached = async (value: string, per?: string) => {
+      const found = next(editor.onDidReport, (r) => r.type === "reached" && r.uri === uri, 30_000, "where CL reaches");
+      editor.findReach(doc, "CL", value, per);
+      const r = await found;
+      assert.ok(r.type === "reached");
+      return r.lines;
+    };
+    const cl = (k: number) => Number(lines[k][head.indexOf("CL")]);
+    const middle = (cl(0) + cl(2)) / 2;
+    const answers = await reached(String(middle), "Mach");
+    assert.deepStrictEqual([lines[0][1], lines[1][1], lines[2][0]], ["0", "0.3", "2"]);
+    assert.strictEqual(answers[0], `at Mach = 0, CL reaches ${middle} at alpha = 1, between rows 1 and 3`);
+    assert.match(
+      answers[1],
+      new RegExp(`^at Mach = 0\\.3, CL reaches ${middle} at alpha = 0\\.\\d+, between rows 2 and 4$`),
+    );
+    assert.strictEqual(answers.length, 2);
+    // Without "for each" both parameters vary: the program's refusal.
+    const [refused] = await reached(String(middle), "");
+    assert.ok(refused.endsWith("needs one varying parameter (--per takes one)"), refused);
+
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {
       const changed = next(editor.onDidReport, (r) => r.type === "notes" && r.uri === uri, 30_000, what);
@@ -449,6 +471,56 @@ suite("sweep editor", () => {
     assert.strictEqual(marks(await savedAs("back.svg")).length, 1);
     editor.note(doc, { action: "click", note: 0 });
     assert.deepStrictEqual(await notesAfter("none", () => editor.note(doc, { action: "key", key: "Delete" })), []);
+  });
+  test("T2643: the strongest dimensions, one of them swept", async () => {
+    const a = await api();
+    const editor = a.sweepEditor;
+    assert.ok(editor, "the server is running");
+    const [folder] = vscode.workspace.workspaceFolders ?? [];
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-strongest-")));
+    fs.copyFileSync(path.join(folder.uri.fsPath, "sd7037.dat"), path.join(dir, "sd7037.dat"));
+    // Two vortices along each chord: the program solves the model for every
+    // dimension, 9 s of one core with the file's own eight.
+    const vanilla = fs.readFileSync(path.join(folder.uri.fsPath, "vanilla.avl"), "utf8");
+    const coarse = vanilla.replace(/^(#Nchordwise.*\r?\n *)\d+/gm, (_, before: string) => `${before}2`);
+    assert.notStrictEqual(coarse, vanilla);
+    fs.writeFileSync(path.join(dir, "vanilla.avl"), coarse);
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const uri = file.toString();
+    const drawn = () => next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri, 30_000, "the form drawn");
+    const first = drawn();
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await first;
+    const ask = async (column: string) => {
+      const shown = next(editor.onDidReport, (r) => r.type === "strongest-shown" && r.uri === uri, 25_000, column);
+      editor.pressStrongest(doc, { column });
+      const r = await shown;
+      assert.ok(r.type === "strongest-shown");
+      return r;
+    };
+    const { caption, dimensions } = await ask("CL");
+    assert.strictEqual(caption, "CL in run case 1 changes most with these dimensions:");
+    assert.strictEqual(dimensions.length, 10);
+    const sizes = dimensions.map((d) => Math.abs(d.change));
+    assert.deepStrictEqual(
+      sizes,
+      [...sizes].sort((x, y) => y - x),
+    );
+    const row = dimensions.findIndex((d) => d.sweep);
+    const { path: swept, value } = dimensions[row];
+    // The button writes the parameter, and the server takes it for the model's.
+    const redrawn = drawn();
+    editor.pressStrongest(doc, { row });
+    await redrawn;
+    const near = [0.99, 1, 1.01].map((k) => Number((k * value).toPrecision(12))).sort((x, y) => x - y);
+    assert.ok(doc.getText().includes(`path = "${swept}"\nvalues = [${near.join(", ")}]`), doc.getText());
+    const errors = vscode.languages.getDiagnostics(file).map((d) => d.message);
+    assert.deepStrictEqual(errors, []);
+    const again = await ask("CL");
+    assert.strictEqual(again.dimensions.find((d) => d.path === swept)?.sweep, false);
+    assert.strictEqual(doc.isDirty, false, "saved for the program");
   });
   test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
     const a = await api();

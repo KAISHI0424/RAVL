@@ -1148,3 +1148,107 @@ export function summaryCsv(reply) {
   const waiting = typeof reply.error === "string" && reply.error.endsWith(" is not written yet: run the sweep");
   return waiting ? null : reply.csv;
 }
+
+/**
+ * T2702: what "Reaches" asks: the outputs of the summary, the parameters
+ * one of which "for each" may name (none for a sweep of one), and the
+ * second parameter as the first choice, since `volar sweep --between` needs
+ * one that varies alone.
+ */
+export function reachChoices(reply, answer) {
+  const columns = (reply?.summary?.columns ?? []).map((c) => c.name);
+  const paths = (answer?.sweep?.parameters ?? []).map((p) => p.path);
+  return { columns, per: paths.length > 1 ? paths : [], chosen: paths.length > 1 ? paths[1] : "" };
+}
+
+/** A number as the sweep editor's sentences write it: six digits at most. */
+export function shortNumber(v) {
+  return String(Number(v.toPrecision(6)));
+}
+
+/**
+ * T2702: a `volar/sweepFirst` answer as lines `{text, row}`: where the
+ * output meets the value on the line between two rows of the CSV, with the
+ * row found (from 1) to open, or null for a line without one. What never
+ * reaches the value, and what the program refuses, is in its own words.
+ */
+export function reachLines(reply) {
+  if (reply === null || reply === undefined) {
+    return [{ text: "No answer from the language server.", row: null }];
+  }
+  if (reply.first === null || reply.first === undefined) {
+    return [{ text: String(reply.error), row: null }];
+  }
+  const { column, value, per, rows, unreached } = reply.first;
+  const at = (v) => (per === null ? "" : `at ${per} = ${v}, `);
+  return [
+    ...rows.map((r) => {
+      const b = r.between;
+      const where = b.before === null ? `in row ${r.row}` : `between rows ${b.before} and ${r.row}`;
+      const place = b.at === null ? "" : `at ${b.parameter} = ${shortNumber(b.at)}, `;
+      return { text: `${at(r.parameters[per])}${column} reaches ${value} ${place}${where}`, row: r.row };
+    }),
+    ...unreached.map((u) => {
+      const range =
+        u.least === null
+          ? "no solved row has a value"
+          : u.least === u.greatest
+            ? `it stays ${u.least}`
+            : `it goes from ${u.least} to ${u.greatest}`;
+      return { text: `${at(u.at)}${column} never reaches ${value} (${range})`, row: null };
+    }),
+  ];
+}
+
+/** T2643: the outputs whose strongest dimensions the form can ask for: the file's columns, else AVL's totals and derivatives. */
+export function strongestOutputs(answer) {
+  const own = (answer?.sweep?.columns ?? []).map((c) => c.name).filter((c) => !isModeColumn(c));
+  return own.length > 0
+    ? own
+    : ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e", "CLa", "CYb", "Clp", "Cmq", "Cnr", "Cma"];
+}
+
+/** The parameter that sweeps `path` from one percent under `value` to one percent over it. */
+export function onePercentParameter(answer, path, value) {
+  // Twelve digits: 1.01 times 0.6 is 0.606, not 0.6060000000000001.
+  const [low, high] = [0.99, 1.01].map((f) => Number((f * value).toPrecision(12))).sort((a, b) => a - b);
+  const sampling = answer?.sweep?.sampling?.kind;
+  const first = answer?.sweep?.parameters?.[0]?.values;
+  const count = first?.kind === "list" ? first.values.length : first?.count;
+  const values =
+    sampling === "lhs"
+      ? { kind: "bounds", start: low, stop: high }
+      : sampling === "zip" && count > 1
+        ? { kind: "count", start: low, stop: high, count }
+        : { kind: "list", values: [low, value, high] };
+  return { op: "addParameter", path, values };
+}
+
+/**
+ * T2643: the answer to "Strongest dimensions" (`{column, json, error}`, with
+ * `json` what `volar sweep FILE --sensitivities shape --sort COLUMN --top 10
+ * --columns COLUMN --json` prints) as a caption and rows: each path, its
+ * value, how much the output changes for one percent more of it, and
+ * whether it can be swept (its value is not zero and the sweep doesn't have
+ * it yet).
+ */
+export function strongestRows(reply, answer) {
+  if (typeof reply?.error === "string") {
+    return { caption: reply.error, rows: [] };
+  }
+  const { column, json } = reply;
+  const swept = new Set((answer?.sweep?.parameters ?? []).map((p) => p.path));
+  const rows = json.paths
+    .filter((p) => p.error === null && typeof p.derivatives?.[column] === "number")
+    .map((p) => ({
+      path: p.path,
+      value: p.value,
+      change: 0.01 * p.value * p.derivatives[column],
+      sweep: p.value !== 0 && !swept.has(p.path),
+    }));
+  const caption =
+    rows.length === 0
+      ? `No dimension of the model changes ${column}.`
+      : `${column} in run case ${json.case} changes most with these dimensions:`;
+  return { caption, rows };
+}

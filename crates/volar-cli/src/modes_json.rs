@@ -521,6 +521,7 @@ pub fn load_quiet(
         run: RunFile::Read { tables, report },
         run_name,
         unitl: crate::dynamics::Loaded::unitl_for(path),
+        designs: Vec::new(),
     })
 }
 
@@ -600,6 +601,9 @@ pub struct CaseSetup {
     /// The controls trimmed to zero moment (T2682), as
     /// [`crate::trim_edit::resolve_zero_moments`] takes them.
     pub zero_moments: Vec<(volar_io::run::tables::Constraint, String, &'static str)>,
+    /// Design variables' values by name (`--design`, T2986), zero for the
+    /// rest; the object then has them all, `designs`.
+    pub designs: Vec<(String, f64)>,
     /// Etkin's approximate expressions (`--approximate`, T2685).
     pub approximate: bool,
     /// The alpha-dot and beta-dot terms (`--rate-terms`, T2685) with these
@@ -682,6 +686,10 @@ pub fn file_cases_json_with(
             &path.display().to_string(),
         )?);
     crate::trim_edit::edit_loaded(&mut loaded, path, wanted, &targets);
+    let name = path.display().to_string();
+    loaded.designs =
+        crate::names::design_values(&name, &loaded.file.design_names(), &setup.designs)
+            .map_err(|(_, _, why)| why)?;
     let refs = volar_aero::references(&loaded.file.header);
     let mut polars = setup
         .polars
@@ -719,6 +727,9 @@ pub fn file_cases_json_with(
             crate::dynamics::Outcome::System(cs) => {
                 let mut v = case_json(&cs, refs.bref, loaded.unitl, o)
                     .map_err(|e| format!("run case {k} of {}: {e}", loaded.run_name))?;
+                if !setup.designs.is_empty() {
+                    v["designs"] = loaded.designs_json();
+                }
                 if setup.matrices {
                     v["matrices"] = matrices_json(&cs.system, &loaded.file.control_names());
                 }

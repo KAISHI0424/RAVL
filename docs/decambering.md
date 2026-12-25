@@ -55,6 +55,26 @@ volar stall: stall starts at alpha 9.7754 deg, on strip 6 (Wing, y 2.1737)
 
 Start below stall. Each state starts from the one before, so angles that go up past stall and back down (`--alpha 0:20:21,20:0:21`) show the lift coming back later than it was lost.
 
+### Roll damping past stall
+
+`--damping` adds `Clp`, the roll damping about the stability axis per p'b/2V, and one column `Cl_d(NAME)` per control, its rolling moment per degree, before `message`. They are the derivatives of the rolling moment of the strips' lift with every strip held to its polar. On `test.avl` as above:
+
+| alpha | `Clp` | `Cl_d(aileron)` |
+|------:|------:|----------------:|
+| 0 | -0.514 | 0.00798 |
+| 5 | -0.343 | 0.00506 |
+| 10 | -0.092 | 0.00089 |
+| 15 | 1.971 | -0.01387 |
+| 20 | 4.168 | 0.00609 |
+
+- Where `Clp` is positive a roll drives itself (autorotation), and with a negative aileron column the ailerons work the wrong way: the strip that goes down stalls further and loses lift.
+- They hold for small changes about the state, on the branch it is on.
+- Without stall, with polars of the lattice's own slope, they are `volar derivs`' within 0.3% at 0 deg. At higher angles that command's fall behind, 1 to 2% at 6 deg and 3 to 4% at 12 deg on `test.avl`: AVL's wake follows the x axis, so in its forces the downwash takes a part of the lift that grows with the angle.
+- The strips' drag is left out.
+- A state without a solution, or at the very peak where the equations have no slope, has empty cells (null with `--json`).
+- A control with a `flap` table gets no column, since its strips' polars change with the deflection, and a line on stderr says so.
+- A model with `iYsym` is refused: it has no roll.
+
 From Python, `setup.stall(alphas, polars=FILE)` gives the same curve and every strip's lift, decambering and effective angle as numpy arrays (`python/volar-py/README.md`).
 
 ## The method

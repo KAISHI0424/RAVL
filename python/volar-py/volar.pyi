@@ -5,7 +5,7 @@
 
 from os import PathLike
 from pathlib import Path
-from typing import Any, Callable, Literal, Mapping, Optional, Sequence, TypedDict, Union, overload
+from typing import Any, Callable, Iterable, Literal, Mapping, Optional, Protocol, Sequence, TypedDict, Union, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -390,6 +390,8 @@ class _MatricesKey(TypedDict, total=False):
     matrices: _SystemMatrices
     # Only with cg_margin=True.
     cg_margin: Optional[_CgMargin]
+    # Only with designs=.
+    designs: dict[str, float]
 
 # The polar keys (`clamped`, ...) are _PolarModesCase's.
 class _ModesCase(_MatricesKey):
@@ -471,6 +473,10 @@ class _CheckError(TypedDict):
 class _MachWarning(TypedDict):
     point: int
     message: str
+
+# What volar.sweep and volar.grid return: their dict, or a DataFrame of it.
+class _Columns(Protocol):
+    def items(self) -> Iterable[tuple[Any, Any]]: ...
 
 class _FileWarning(TypedDict):
     line: int
@@ -768,6 +774,8 @@ class Model:
     @property
     def controls(self) -> list[str]: ...
     @property
+    def designs(self) -> list[str]: ...
+    @property
     def n_cases(self) -> int: ...
     def prepare(
         self,
@@ -776,6 +784,7 @@ class Model:
         mach: Optional[float] = None,
         xyz_ref: Optional[Sequence[float]] = None,
         cdref: Optional[float] = None,
+        designs: Optional[Mapping[str, float]] = None,
     ) -> Prepared: ...
 
 class Prepared:
@@ -880,6 +889,18 @@ class Prepared:
         wave_drag: Optional[float] = None,
     ) -> list[_PolarOutputs]: ...
     @overload
+    def evaluate_batch(
+        self,
+        states: Sequence[dict[str, object]],
+        *,
+        fast: bool = False,
+        polars: Optional[_Path] = None,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+        wave_drag: Optional[float] = None,
+        columns: Sequence[str],
+    ) -> dict[str, _Floats]: ...
+    @overload
     def derivatives_batch(
         self,
         states: Sequence[dict[str, object]],
@@ -903,6 +924,20 @@ class Prepared:
         kappa: Optional[float] = None,
         wave_drag: Optional[float] = None,
     ) -> list[_BodyDerivatives]: ...
+    @overload
+    def derivatives_batch(
+        self,
+        states: Sequence[dict[str, object]],
+        *,
+        axes: Literal["stability", "mixed", "body"] = "stability",
+        fast: bool = False,
+        polars: Optional[_Path] = None,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+        wave_drag: Optional[float] = None,
+        columns: Sequence[str],
+    ) -> dict[str, _Floats]: ...
+    @overload
     def stall(
         self,
         alpha: Union[float, Sequence[float], _Floats],
@@ -913,7 +948,21 @@ class Prepared:
         polars: _Path,
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
+        damping: Literal[False] = False,
     ) -> _Stall: ...
+    @overload
+    def stall(
+        self,
+        alpha: Union[float, Sequence[float], _Floats],
+        beta: float = 0.0,
+        wrot: Sequence[float] = ...,
+        delcon: Optional[Sequence[float]] = None,
+        *,
+        polars: _Path,
+        karman_tsien: bool = False,
+        kappa: Optional[float] = None,
+        damping: bool,
+    ) -> dict[str, Any]: ...
     @overload
     def trim(
         self,
@@ -1006,6 +1055,7 @@ def derivatives(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_StabilityDerivatives]: ...
 @overload
 def derivatives(
@@ -1022,6 +1072,7 @@ def derivatives(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_BodyDerivatives]: ...
 @overload
 def solve(
@@ -1058,6 +1109,7 @@ def solve(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     convergence: bool = False,
+    skip: bool = False,
 ) -> list[_Solved]: ...
 @overload
 def compare(first: _Solved, second: _Solved, case: Optional[int] = None, *, strips: bool = False) -> _Compared: ...
@@ -1086,6 +1138,7 @@ def solve_table(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     wave_drag: Optional[float] = None,
+    skip: bool = False,
 ) -> dict[str, npt.NDArray[Any]]: ...
 def grid(
     path: _Path,
@@ -1133,6 +1186,7 @@ def hinge_moments(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_HingeMoments]: ...
 @overload
 def survey(
@@ -1157,6 +1211,7 @@ def survey(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     designs: Optional[dict[str, float]] = None,
+    skip: bool = False,
 ) -> list[_Survey]: ...
 @overload
 def pressures(
@@ -1179,6 +1234,7 @@ def pressures(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     designs: Optional[dict[str, float]] = None,
+    skip: bool = False,
 ) -> list[_Pressures]: ...
 @overload
 def shear(
@@ -1211,6 +1267,7 @@ def shear(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     torsion: Literal[False] = False,
+    skip: bool = False,
 ) -> list[_Shear]: ...
 @overload
 def shear(
@@ -1245,6 +1302,7 @@ def shear(
     wave_drag: Optional[float] = None,
     torsion: Literal[True],
     at: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_ShearTorsion]: ...
 @overload
 def loads(
@@ -1275,6 +1333,7 @@ def loads(
     polars: None = None,
     couples: Literal[False] = False,
     per_strip: Literal[False] = False,
+    skip: bool = False,
 ) -> list[_Loads]: ...
 @overload
 def loads(
@@ -1311,6 +1370,7 @@ def loads(
     wave_drag: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[False] = False,
+    skip: bool = False,
 ) -> list[_PolarLoads]: ...
 @overload
 def loads(
@@ -1343,6 +1403,7 @@ def loads(
     couples: Literal[False] = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_StripLoads]: ...
 @overload
 def loads(
@@ -1381,6 +1442,7 @@ def loads(
     couples: bool = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_PolarStripLoads]: ...
 def sensitivities(
     path: _Path,
@@ -1404,6 +1466,7 @@ def strip_polars(
     designs: Optional[dict[str, float]] = None,
     trim_with_polars: bool = False,
 ) -> _StripPolars: ...
+@overload
 def stall_polar(
     path: _Path,
     alpha: Union[float, Sequence[float], _Floats],
@@ -1417,7 +1480,24 @@ def stall_polar(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     trim_with_polars: bool = False,
+    damping: Literal[False] = False,
 ) -> _StallPolar: ...
+@overload
+def stall_polar(
+    path: _Path,
+    alpha: Union[float, Sequence[float], _Floats],
+    case: int = 1,
+    *,
+    polars: Optional[_Path] = None,
+    mach: Optional[float] = None,
+    beta: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    trim_with_polars: bool = False,
+    damping: bool,
+) -> dict[str, Any]: ...
 @overload
 def modes(
     path: _Path,
@@ -1433,6 +1513,7 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    designs: Optional[Mapping[str, float]] = None,
     rate_terms: bool = False,
     lag: Optional[Literal["x", "along"]] = None,
     lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
@@ -1459,6 +1540,7 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    designs: Optional[Mapping[str, float]] = None,
     matrices: bool = False,
     cg_margin: bool = False,
     apparent_about_cg: bool = False,
@@ -1478,6 +1560,7 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    designs: Optional[Mapping[str, float]] = None,
     rate_terms: bool = False,
     lag: Optional[Literal["x", "along"]] = None,
     lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
@@ -1485,6 +1568,7 @@ def modes(
     matrices: bool = False,
     cg_margin: bool = False,
     apparent_about_cg: bool = False,
+    skip: bool = False,
 ) -> list[_ModesCase]: ...
 @overload
 def modes(
@@ -1504,17 +1588,24 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    designs: Optional[Mapping[str, float]] = None,
     matrices: bool = False,
     cg_margin: bool = False,
     apparent_about_cg: bool = False,
+    skip: bool = False,
 ) -> list[_PolarModesCase]: ...
+def write_csv(columns: _Columns, path: _Path, *, force: bool = False) -> None: ...
 @overload
-def sweep_summary(path: _Path) -> _SweepSummary: ...
+def read_csv(path: _Path) -> dict[str, object]: ...
+@overload
+def read_csv(*, text: str) -> dict[str, object]: ...
+@overload
+def sweep_summary(path: Union[_Path, _Columns]) -> _SweepSummary: ...
 @overload
 def sweep_summary(*, text: str) -> _SweepSummary: ...
 @overload
 def sweep_best(
-    path: _Path, column: str, *, greatest: bool = False, per: Optional[str] = None
+    path: Union[_Path, _Columns], column: str, *, greatest: bool = False, per: Optional[str] = None
 ) -> _SweepBest: ...
 @overload
 def sweep_best(
@@ -1522,7 +1613,7 @@ def sweep_best(
 ) -> _SweepBest: ...
 @overload
 def sweep_first(
-    path: _Path,
+    path: Union[_Path, _Columns],
     column: str,
     value: float,
     *,

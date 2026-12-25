@@ -203,6 +203,13 @@ Once asked, the editor watches that CSV file and asks again whenever it
 is written, replaced or deleted (T1772), so a finished run shows its
 summary without a click.
 
+`volar/sweepFirst` (T2702) is behind the line under that summary, "Where does
+OUTPUT reach VALUE": the same parameters with `column`, `value` (as typed, a
+text) and `per` (a parameter, or `null`). It answers `{"csv", "first",
+"error"}`: `first` is what `volar sweep --summary CSV --first COLUMN=VALUE
+--between --json` prints (with `--per PARAMETER`, when there is one), and
+`error` as above, so the refusals are the program's.
+
 The editor's "Show results" (T1617) needs no request of its own: the
 extension reads the CSV that `volar/sweep`'s `csv` key names (up to 20 MB)
 and `media/sweep-results.js` makes the plot and the table. Its columns are

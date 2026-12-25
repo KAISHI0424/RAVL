@@ -24,6 +24,10 @@ out["CL"], out["Cm"]                  # volar.OUTPUTS: CL CD CY Cl Cm Cn CLff CD
 setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
 ```
 
+`model.prepare(designs={"twist": 1.5})` sets design variables (the model's
+`DESIGN` lines, whose names are `model.designs`) for everything the setup
+solves, as the programs' `--design`; the others are zero.
+
 `setup.evaluate_arrays(...)` takes the same state and returns
 numpy arrays: each strip's `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`,
 `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`, `cm_LE`, `xcp` as `volar solve
@@ -73,10 +77,26 @@ angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
 `decambering`, `alpha_eff` and `stalled` per angle and strip; and
 `alpha_stall` per strip. `CLmax` and `onset` say where the lift peaks and where
 stall starts. An angle without a solution has NaN and its reason in `message`.
-`karman_tsien=True` and `kappa=` are for polars measured at Mach 0.
+`karman_tsien=True` and `kappa=` are for polars measured at Mach 0, and
+`damping=True` adds the roll damping `Clp` and each control's rolling moment
+per degree, `Cl_d(NAME)`, per angle.
 
-A trim that stops raises `ValueError` with AVL's message, such as `run case
-1: Cannot trim.  Alpha too large.  a = ...`.
+When a run case can't be trimmed, AVL's reason (`Cannot trim.  Alpha too
+large.  a = ...` or `Trim convergence failed`) comes back like this:
+
+| Functions | What you get |
+|-----------|--------------|
+| `solve`, `solve_table`, `derivatives`, `modes`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
+| `Prepared.trim` | `ValueError` with the message, `run case 2: Cannot trim. ...` |
+| `sweep`, `sweep_csv`, `rerun_failed` | the point's row without outputs, the reason in `error` |
+| `sensitivities` | the path's `derivatives` None, the reason in its `error` |
+| `Model.prepare`, `Prepared.evaluate`, `Prepared.evaluate_batch`, `Prepared.evaluate_arrays`, `Prepared.derivatives`, `Prepared.derivatives_batch`, `Prepared.stall` | no error: they trim nothing |
+
+With several cases (`case=None` or a list) one such case ends the whole call,
+where the program's `--json` leaves it out and lists it in `skipped`. With
+`skip=True` the functions that take several cases leave it out too, with a
+UserWarning that has the message; only when no case is left do they raise the
+first one's ValueError.
 
 Sweep files (docs/sweep.md) run from Python too:
 `volar.sweep_csv("sweep.toml")` is the CSV `volar sweep` writes, byte for
@@ -104,10 +124,15 @@ column's `least` and `greatest` as `(value, row)` tuples, rows from 1);
 `volar.sweep_summary(text=csv_text)` summarises `sweep_csv`'s text
 without a file, `volar.sweep_best("out.csv", "CD", per="CL")`
 gives the row with the least CD for each CL, as `volar sweep --summary CSV
---best` does, `volar.sweep_first("out.csv", "past_mcr", 0)` the first
+--best` does (these three also take the columns `volar.sweep` or
+`volar.grid` returned, in place of the path), `volar.sweep_first("out.csv", "past_mcr", 0)` the first
 row where an output reaches a value, as `--first past_mcr=0` does (with
 `between=True` also the parameter's value on the straight line from
-the row before, as `--between`), and
+the row before, as `--between`),
+`volar.write_csv(columns, "out.csv")` writes those columns (or a DataFrame of
+them) as the CSV the programs write, keeping a file that is there unless
+`force=True`, `volar.read_csv("out.csv")` reads such a file's columns back,
+and
 `volar.sweep(path, summary=True)` returns the
 pair `(columns, summary)`. `volar.sweep_csv(path, points=[[...], ...])`
 runs only the given points, and `volar.rerun_failed(path, csv)`
@@ -130,7 +155,8 @@ turns unstable, as `volar modes --cg-margin` finds it;
 CG instead of the `.avl` file's origin, as `volar modes --apparent-about-cg`
 does;
 `cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a name or a
-list) trims that control to zero moment too. `rate_terms=True` adds
+list) trims that control to zero moment too, and `designs={"twist": 1.5}`
+sets design variables, as AVL's MODE keeps those OPER sets. `rate_terms=True` adds
 the alpha-dot and beta-dot terms of the lagged wake (`lag="along"` or
 `lag_pairs=[("WING", "STAB")]` choose the lags) and `approximate=True` takes
 Etkin's approximate equations, as `volar modes`' options do.
@@ -151,6 +177,9 @@ at a state of your own (`evaluate`'s keywords, or `**setup.trim()["state"]`),
 without a trim; `polars=FILE` solves it with section polars.
 `setup.derivatives_batch(states)` takes `evaluate_batch`'s list of states and
 returns their dicts, solved in parallel: a stability table over many angles.
+With `columns=["CLa", "Cma", "CL_d(elevator)"]` it returns numpy arrays
+instead, one per name with a number per state, and so does
+`evaluate_batch(states, columns=["CL", "CD"])`.
 `volar.solve("plane.avl", 1)` solves run case 1 as `volar solve
 --json` does and returns the same dict: `["totals"]["CL"]`,
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the
@@ -216,7 +245,8 @@ coefficient `CL` of the strips held to their polars, the lattice's own
 `CL_lattice`, their profile drag `CDvis`, and how many strips are `stalled`, at the run case's trimmed
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
-`trim_with_polars=True` trims the run case with the polars here as well.
+`trim_with_polars=True` trims the run case with the polars here as well, and
+`damping=True` adds `volar stall --damping`'s columns `Clp` and `Cl_d(NAME)`.
 `Prepared.stall`, above, also gives each strip's numbers.
 `derivatives`, `solve`, `hinge_moments`, `shear`, `loads`, `survey` and
 `pressures` take several run

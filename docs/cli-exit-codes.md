@@ -176,6 +176,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar polars polar.avl --alpha 0 --strips 3-1` | The strip range goes down | 2 |
 | `volar polars polar.avl --alpha 0 --control slat=1` | polar.avl has no control named slat | 1 |
 | `volar polars polar.avl --alpha 0 --polars missing.polars` | The `--polars` side file can't be read | 1 |
+| `volar modes polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `volar modes design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar polars polar.avl --alpha 0 --design twist=1` | polar.avl has no design variables | 1 |
 | `volar polars design.avl --alpha 0 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar polars polar.avl --alpha 0 --design twist` | `--design` needs NAME=VAL | 2 |

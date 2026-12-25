@@ -25,6 +25,8 @@ import {
   starterSweep,
   sweepCsvName,
   sweepKinds,
+  strongestAnswer,
+  strongestArgs,
   summaryWatch,
 } from "../panels/sweep-files";
 import { tableMarkdown } from "../panels/results-tables";
@@ -87,6 +89,14 @@ interface FormModule {
   LEVEL_CHOICES: string[];
   summaryState(a: unknown): { disabled: boolean; title: string };
   summaryCsv(r: unknown): string | null;
+  reachChoices(r: unknown, a: unknown): { columns: string[]; per: string[]; chosen: string };
+  strongestOutputs(a: unknown): string[];
+  onePercentParameter(a: unknown, path: string, value: number): unknown;
+  strongestRows(
+    r: unknown,
+    a: unknown,
+  ): { caption: string; rows: { path: string; value: number; change: number; sweep: boolean }[] };
+  reachLines(r: unknown): { text: string; row: number | null }[];
   captionLinks(r: unknown): { before: string; rows: number[]; after: string } | null;
 }
 
@@ -2236,4 +2246,128 @@ test("T2611: a path whose surface name holds a space stays one name", async () =
   assert.deepStrictEqual(f.changeOf(withModel, "output.columns", "CL CD,Cmm  Cm"), {
     change: { op: "set", table: "output", key: "columns", value: ["CL", "CD", "Cmm", "Cm"] },
   });
+});
+
+test("T2702: where an output reaches a value, in sentences", async () => {
+  const f = await form();
+  const columns = [{ name: "CL" }, { name: "CD" }];
+  const two = { sweep: { parameters: [{ path: "alpha" }, { path: "Mach" }] } };
+  assert.deepStrictEqual(f.reachChoices({ summary: { columns } }, two), {
+    columns: ["CL", "CD"],
+    per: ["alpha", "Mach"],
+    chosen: "Mach",
+  });
+  const one = { sweep: { parameters: [{ path: "alpha" }] } };
+  assert.deepStrictEqual(f.reachChoices({ summary: { columns } }, one), { columns: ["CL", "CD"], per: [], chosen: "" });
+  assert.deepStrictEqual(f.reachChoices(null, null), { columns: [], per: [], chosen: "" });
+
+  const row = (n: number, at: number | null, before: number | null, Mach = 0) => ({
+    row: n,
+    parameters: { alpha: 1, Mach },
+    outputs: {},
+    between: { parameter: "alpha", at, before },
+  });
+  const first = (more: object) => ({
+    csv: "/w/out.csv",
+    first: { column: "CL", value: 0.1, per: null, rows: [], unreached: [], ...more },
+    error: null,
+  });
+  // Between two rows, in a row itself, and between rows without a finite value.
+  assert.deepStrictEqual(f.reachLines(first({ rows: [row(3, 2.170212345678, 2)] })), [
+    { text: "CL reaches 0.1 at alpha = 2.17021, between rows 2 and 3", row: 3 },
+  ]);
+  assert.deepStrictEqual(f.reachLines(first({ rows: [row(1, 0, null)] })), [
+    { text: "CL reaches 0.1 at alpha = 0, in row 1", row: 1 },
+  ]);
+  assert.deepStrictEqual(f.reachLines(first({ rows: [row(4, null, 1)] })), [
+    { text: "CL reaches 0.1 between rows 1 and 4", row: 4 },
+  ]);
+  // For each Mach number: the ones that never get there in the program's words.
+  const unreached = [
+    { at: 0.5, least: -0.25, greatest: 0.05 },
+    { at: 0.6, least: 0.3, greatest: 0.3 },
+    { at: 0.7, least: null, greatest: null },
+  ];
+  assert.deepStrictEqual(f.reachLines(first({ per: "Mach", rows: [row(3, 2.5, 2, 0.3)], unreached })), [
+    { text: "at Mach = 0.3, CL reaches 0.1 at alpha = 2.5, between rows 2 and 3", row: 3 },
+    { text: "at Mach = 0.5, CL never reaches 0.1 (it goes from -0.25 to 0.05)", row: null },
+    { text: "at Mach = 0.6, CL never reaches 0.1 (it stays 0.3)", row: null },
+    { text: "at Mach = 0.7, CL never reaches 0.1 (no solved row has a value)", row: null },
+  ]);
+  const refused = "volar sweep: out.csv: `CL` never reaches 9 (it goes from 0 to 1)";
+  assert.deepStrictEqual(f.reachLines({ csv: "/w/out.csv", first: null, error: refused }), [
+    { text: refused, row: null },
+  ]);
+  assert.deepStrictEqual(f.reachLines(null), [{ text: "No answer from the language server.", row: null }]);
+});
+
+test("T2643: the strongest dimensions and the parameter each becomes", async () => {
+  const f = await form();
+  // full.json's columns; without any, AVL's own; never a mode's.
+  assert.deepStrictEqual(f.strongestOutputs(answer("full")), ["CL", "Cm"]);
+  const named = (names: string[]) => ({ sweep: { columns: names.map((name) => ({ name })) } });
+  assert.deepStrictEqual(f.strongestOutputs(named(["phugoid.zeta", "CD"])), ["CD"]);
+  assert.strictEqual(f.strongestOutputs(named(["phugoid.zeta"]))[0], "CL");
+  assert.strictEqual(f.strongestOutputs(null).length, 14);
+
+  const sweep = (kind: string, values: unknown) => ({
+    sweep: { sampling: { kind }, parameters: [{ path: "A.x", values }] },
+  });
+  const list = { kind: "list", values: [1, 2, 3, 4] };
+  const add = (a: unknown, value: number) => (f.onePercentParameter(a, "B.y", value) as { values: unknown }).values;
+  assert.deepStrictEqual(f.onePercentParameter(sweep("factorial", list), "B.y", 0.6), {
+    op: "addParameter",
+    path: "B.y",
+    values: { kind: "list", values: [0.594, 0.6, 0.606] },
+  });
+  // Least first, also under zero.
+  assert.deepStrictEqual(add(sweep("factorial", list), -2), { kind: "list", values: [-2.02, -2, -1.98] });
+  // As many values as the others' for zip, the ends for a Latin hypercube.
+  assert.deepStrictEqual(add(sweep("zip", list), 10), { kind: "count", start: 9.9, stop: 10.1, count: 4 });
+  const count = { kind: "count", start: 0, stop: 1, count: 7 };
+  assert.deepStrictEqual(add(sweep("zip", count), 10), { kind: "count", start: 9.9, stop: 10.1, count: 7 });
+  assert.deepStrictEqual(add(sweep("lhs", { kind: "bounds" }), 10), { kind: "bounds", start: 9.9, stop: 10.1 });
+
+  const path = (p: string, value: number, CL: number | null, error: string | null = null) => ({
+    path: p,
+    value,
+    derivatives: error === null ? { CL } : null,
+    error,
+  });
+  const json = {
+    case: 2,
+    paths: [path("B.y", 5, 0.069), path("A.x", 2, -0.5), path("C.z", 0, 3), path("D", 1, null), path("E", 1, 1, "no")],
+  };
+  const got = f.strongestRows({ column: "CL", json }, sweep("factorial", list));
+  assert.strictEqual(got.caption, "CL in run case 2 changes most with these dimensions:");
+  assert.deepStrictEqual(
+    got.rows.map((r) => [r.path, r.value, Number(r.change.toPrecision(12)), r.sweep]),
+    [
+      ["B.y", 5, 0.00345, true],
+      ["A.x", 2, -0.01, false],
+      ["C.z", 0, 0, false],
+    ],
+  );
+  assert.deepStrictEqual(f.strongestRows({ column: "CL", json: { case: 1, paths: [] } }, null), {
+    caption: "No dimension of the model changes CL.",
+    rows: [],
+  });
+  assert.deepStrictEqual(f.strongestRows({ column: "CL", error: "Cancelled." }, null), {
+    caption: "Cancelled.",
+    rows: [],
+  });
+});
+
+test("T2643: the program's arguments and its answer", () => {
+  const args = strongestArgs("/w/a b.sweep.toml", "CLa").join(" ");
+  assert.strictEqual(args, "sweep /w/a b.sweep.toml --sensitivities shape --sort CLa --top 10 --columns CLa --json");
+  assert.deepStrictEqual(strongestAnswer(null, '{"case":1}\n', "a note\n"), { json: { case: 1 } });
+  assert.match(strongestAnswer(null, "path,value\n", "").error ?? "", /^volar sweep did not answer in JSON/);
+  const failed = Object.assign(new Error("Command failed: volar"), { code: 1 });
+  assert.deepStrictEqual(strongestAnswer(failed, "", "volar sweep: no\n"), { error: "volar sweep: no" });
+  assert.deepStrictEqual(strongestAnswer(failed, "", ""), { error: "Command failed: volar" });
+  const missing = Object.assign(new Error("spawn volar ENOENT"), { code: "ENOENT" });
+  assert.match(strongestAnswer(missing, "", "").error ?? "", /^can't find the volar program: /);
+  const cancelled = Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+  assert.deepStrictEqual(strongestAnswer(cancelled, "", "half"), { error: "Cancelled." });
 });

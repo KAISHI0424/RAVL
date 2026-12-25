@@ -263,6 +263,31 @@
             }
           ]
         },
+        "Clp": {
+          "description": "Only with --damping (T3010): the roll damping, the rolling moment coefficient about the stability axis per p'b/2V, from the decambered strips' lift; positive past stall means that a roll drives itself; null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Cl_d": {
+          "description": "Only with --damping (T3010): each control's rolling moment coefficient per degree by its name, a control with a flap table left out; null without a solution",
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
         "message": {
           "description": "Why the state has no solution",
           "oneOf": [

@@ -1169,8 +1169,9 @@ python3 tools/plot/plot_json.py l.json --save locus.png
 ```
 
 `volar polars` writes every strip's polar over an alpha sweep, about the
-run case's state (trimmed with the polars when the case needs trim): each
-strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section
+run case's state (trimmed when the case needs it, with the file's own drag;
+`--trim-with-polars` trims with the polars, so that a strip's numbers at the
+trimmed angle are those `volar trim --polars` gives): each strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section
 table's cd and cm at that cl. It reads the side file beside the .avl file,
 so here `wing-stab.polars` is copied to `test-polars.polars` first:
 

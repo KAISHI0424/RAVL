@@ -1592,11 +1592,13 @@ impl Alphas {
 /// `critical_mach` the critical Mach numbers use it too and the column `cdw`
 /// holds the part added. `designs` (a
 /// dict of names and values) sets design variables, as `--design` does.
+/// `trim_with_polars=True` trims a case that needs it with the section
+/// polars, as `volar polars --trim-with-polars` does.
 /// Raises OSError when a file is missing, and ValueError with `volar
 /// polars`' message when a file, the run case or a state is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, karman_tsien = false, critical_mach = false, kappa = None, wave_drag = None, designs = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, karman_tsien = false, critical_mach = false, kappa = None, wave_drag = None, designs = None, trim_with_polars = false))]
 fn strip_polars<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1608,6 +1610,7 @@ fn strip_polars<'py>(
     kappa: Option<f64>,
     wave_drag: Option<f64>,
     designs: Option<std::collections::BTreeMap<String, f64>>,
+    trim_with_polars: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{Refused, file_case_csv};
@@ -1626,6 +1629,7 @@ fn strip_polars<'py>(
                 polars.as_deref(),
                 (karman_tsien, critical, wave_drag),
                 &designs,
+                trim_with_polars,
             )
         })
         .map_err(|e| match e {

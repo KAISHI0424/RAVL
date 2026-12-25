@@ -86,6 +86,7 @@ fn polars_options_complete() {
         "run",
         "mass",
         "polars",
+        "trim-with-polars",
         "karman-tsien",
         "wave-drag",
         "critical-mach",

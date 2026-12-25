@@ -310,7 +310,9 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   Mach number and reference point.
 - `volar polars`: every strip's polar over an alpha sweep about a run
   case's state (its Reynolds and Mach number, cl, cd and cm, and its
-  table's cd and cm at that cl), as CSV or JSON, and with `--parquet FILE`
+  table's cd and cm at that cl; a case that needs trim is trimmed with the
+  file's own drag, or with the polars, as `volar trim --polars` does it,
+  with `--trim-with-polars`), as CSV or JSON, and with `--parquet FILE`
   as a Parquet file too (`strip` an integer, the rest doubles, null where
   the CSV's cell is empty).
 - `volar stall`: the lift curve past stall, every strip decambered onto its
@@ -368,7 +370,8 @@ volar stall: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519
 
 `volar run` goes on with the file's other cases, so it also counts the
 skipped ones. `volar polars` and `volar stall` trim without the polars (they
-look their strips up at the trimmed state), so their last angle differs. With `--json`,
+look their strips up at the trimmed state), so their last angle differs;
+`volar polars --trim-with-polars` trims with them. With `--json`,
 `volar solve`, `trim`, `run` and `modes` put the message in the `skipped`
 list instead (see [docs/cli-json.md](cli-json.md)). A trim that runs out
 of steps says `Trim convergence failed` in the same place.

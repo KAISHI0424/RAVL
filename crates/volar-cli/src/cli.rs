@@ -1620,6 +1620,12 @@ pub enum Command {
         /// NAME.polars beside the .avl file
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Trim a run case that needs it with the section polars, as volar
+        /// trim --polars does, so that the sweep is about that state;
+        /// without it the case is trimmed with the .avl file's own drag
+        /// (VOLAR's own)
+        #[arg(long = "trim-with-polars")]
+        trim_with_polars: bool,
         /// Read the section polars (the side file beside the .avl file or
         /// --polars FILE) with the Karman-Tsien rule at each strip's Mach
         /// number: the tables were measured at Mach 0 (VOLAR's own)

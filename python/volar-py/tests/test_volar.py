@@ -4361,6 +4361,19 @@ def test_strip_polars_equal_volar_polars(tmp_path, monkeypatch, sample, empty):
     third = got["alpha"] == 4.25
     for column in got:
         assert np.array_equal(one[column], got[column][third], equal_nan=column != "strip"), column
+    # Trimmed with the polars: the strips of the solve at its own angle.
+    if sample == "test":
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            solved = volar.solve(name, polars="other.polars")
+            alpha = solved["state"]["alpha"]
+            kw = {"polars": "other.polars"}
+            trimmed = volar.strip_polars(name, alpha, trim_with_polars=True, **kw)
+            plain = volar.strip_polars(name, alpha, **kw)
+        strips = [s for f in solved["surfaces"] for s in f["strips"]]
+        for column, key in [("cl", "cl"), ("cd", "cd"), ("cm", "cm_c4")]:
+            assert trimmed[column].tolist() == [s[key] for s in strips], column
+            assert trimmed[column].tolist() != plain[column].tolist(), column
 
 
 def stall_folder(folder):

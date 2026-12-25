@@ -37,6 +37,9 @@ pub struct State<'a> {
     pub designs: &'a [(String, f64)],
     /// `--timing` (T1207): each case's stages on stderr.
     pub timing: bool,
+    /// `--trim-with-polars` (T2629): a case that needs trim is trimmed with
+    /// the section polars.
+    pub trim_with_polars: bool,
     /// `--karman-tsien` (T1342): the tables read with the Karman-Tsien
     /// rule at each strip's Mach number.
     pub karman_tsien: bool,
@@ -78,6 +81,7 @@ pub fn run(
         controls,
         designs,
         timing,
+        trim_with_polars,
         karman_tsien,
         critical_mach,
         wave_drag,
@@ -201,6 +205,7 @@ pub fn run(
         deflections: &deflections,
         deldes: &deldes,
         timing,
+        trim_with_polars,
         karman_tsien,
         critical_mach,
         kappa: wave.as_ref().map_or(
@@ -294,6 +299,8 @@ struct Sweep<'a> {
     deldes: &'a [f64],
     /// `--timing` (T1207).
     timing: bool,
+    /// `--trim-with-polars` (T2629).
+    trim_with_polars: bool,
     /// `--karman-tsien` (T1342).
     karman_tsien: bool,
     /// `--critical-mach` (T1348).
@@ -322,8 +329,16 @@ impl Sweep<'_> {
         let deldes = self.deldes;
         let mut stages: Vec<(&str, std::time::Duration)> = Vec::new();
         let begun = std::time::Instant::now();
-        let (base, trim) =
-            volar_cli::strip_polars::base_state(self.case, mesh, k, self.run_name, deldes)?;
+        // T2629: with the section polars when asked.
+        let with = self.trim_with_polars.then_some(&session);
+        let (base, trim) = volar_cli::strip_polars::trimmed_state(
+            self.case,
+            mesh,
+            k,
+            self.run_name,
+            deldes,
+            with,
+        )?;
         stages.extend(trim.map(|t| (TRIM_STAGE, t)));
         let points: Vec<_> = self
             .alphas
@@ -437,6 +452,9 @@ impl Sweep<'_> {
             );
             // T1574: whose tables the ends of `re_range` read.
             v["re_range_at"] = re_range_at(&v, file, &session.polars, &session.weights);
+            if self.trim_with_polars {
+                v["trim_with_polars"] = serde_json::Value::Bool(true);
+            }
             if self.karman_tsien {
                 v["karman_tsien"] = serde_json::Value::Bool(true);
             }

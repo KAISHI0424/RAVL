@@ -1359,6 +1359,7 @@ def strip_polars(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     designs: Optional[dict[str, float]] = None,
+    trim_with_polars: bool = False,
 ) -> _StripPolars: ...
 def stall_polar(
     path: _Path,

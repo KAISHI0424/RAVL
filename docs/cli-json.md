@@ -757,6 +757,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
 | `polars` | string | The side file beside the `.avl` file (NAME.polars) |
 | `swept` | boolean | Whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1459) |
+| `trim_with_polars` | boolean | Only with `--trim-with-polars` (T2629): `true`; a case that needs trim was trimmed with the section polars |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1342): `true`; the tables were read with the Karman-Tsien rule at each strip's Mach number |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' cd |
 | `kappa` | number | Only with `--critical-mach` (T1377): the technology factor the strips' `mcr` use, 0.87 (conventional) or `--wave-drag`'s (T1362) |

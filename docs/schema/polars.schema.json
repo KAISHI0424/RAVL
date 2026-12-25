@@ -32,6 +32,10 @@
       "description": "Whether the side file has the swept line: true when the strips were solved with simple sweep theory (T1459, T1456)",
       "type": "boolean"
     },
+    "trim_with_polars": {
+      "description": "Only with --trim-with-polars (T2629): true; a case that needs trim was trimmed with the section polars",
+      "const": true
+    },
     "karman_tsien": {
       "description": "Only with --karman-tsien (T1342): true; the tables were read with the Karman-Tsien rule",
       "const": true

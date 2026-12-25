@@ -3098,6 +3098,7 @@ fn polars_critical_mach_output() {
             "0,4",
             "--json",
             "--critical-mach",
+            "--trim-with-polars",
         ])
         .output()
         .unwrap();
@@ -3105,6 +3106,11 @@ fn polars_critical_mach_output() {
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(v["alphas"][1]["strips"][0]["mcr"].is_number());
     assert_eq!(check_against(&v, &s), None);
+    // T2629: `trim_with_polars` is there as true or not at all.
+    assert_eq!(v["trim_with_polars"], true);
+    let mut bad = v.clone();
+    bad["trim_with_polars"] = json!(false);
+    assert!(check_against(&bad, &s).is_some());
     let mut bad = v.clone();
     bad["alphas"][1]["strips"][0]["mcr"] = json!("0.6");
     assert!(check_against(&bad, &s).is_some());

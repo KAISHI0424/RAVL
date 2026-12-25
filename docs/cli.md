@@ -623,6 +623,7 @@ Usage: `volar polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--polars` | `<FILE>` |  | Read the section polars from this side file instead of NAME.polars beside the .avl file |
+| `--trim-with-polars` |  |  | Trim a run case that needs it with the section polars, as volar trim --polars does, so that the sweep is about that state; without it the case is trimmed with the .avl file's own drag (VOLAR's own) |
 | `--karman-tsien` |  |  | Read the section polars (the side file beside the .avl file or --polars FILE) with the Karman-Tsien rule at each strip's Mach number: the tables were measured at Mach 0 (VOLAR's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag; KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, each alpha's cdw is its share of CD |
 | `--critical-mach` |  |  | Add a last column mcr: each row's critical Mach number from Korn's equation (its cl, the strip's thickness ratio and quarter-chord sweep, a conventional section or --wave-drag's kappa; VOLAR's own); with --wave-drag also a column cdw, each row's Lock wave drag |

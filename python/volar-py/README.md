@@ -207,7 +207,9 @@ table as numpy columns: each strip's Reynolds and Mach number, cl, cd and cm
 at each alpha (degrees), solved with the section polars of the side file
 beside the .avl file (or `polars=FILE`), and its table's `table_cd` and
 `table_cm` (NaN for a strip without a section polar). Strips that read their
-table past an edge give a `UserWarning`.
+table past an edge give a `UserWarning`. A run case that needs trim is trimmed
+with the file's own drag; `trim_with_polars=True` trims it with the polars, as
+`volar.solve(..., polars=FILE)` does.
 `volar.stall_polar("test.avl", range(0, 21, 2), polars="stall.polars")` returns
 `volar stall`'s table the same way: at each angle (degrees) the lift
 coefficient `CL` of the strips held to their polars, the lattice's own

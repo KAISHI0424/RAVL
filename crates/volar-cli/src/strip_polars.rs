@@ -486,6 +486,24 @@ pub fn base_state(
     run_name: &str,
     deldes: &[f64],
 ) -> Result<(OperatingPoint, Option<Duration>), String> {
+    trimmed_state(case, mesh, k, run_name, deldes, None)
+}
+
+/// [`base_state`], and with `polars` (T2629, `volar polars
+/// --trim-with-polars`) a case that needs trim is trimmed with that
+/// session's section polars, as `volar trim --polars` trims it
+/// ([`exec_with_side_polars`]).
+///
+/// # Errors
+/// As [`base_state`].
+pub fn trimmed_state(
+    case: &Case,
+    mesh: &Mesh,
+    k: usize,
+    run_name: &str,
+    deldes: &[f64],
+    polars: Option<&PolarSession>,
+) -> Result<(OperatingPoint, Option<Duration>), String> {
     let (file, run) = (&case.avl, &case.run);
     let axes = AxisOptions::default();
     match operating_point(run, &file.header, mesh.n_controls, k - 1, axes) {
@@ -494,10 +512,37 @@ pub fn base_state(
             let c = case_constraints(run, &file.header, mesh.n_controls, k - 1)
                 .map_err(|e| format!("{run_name}: {e}"))?;
             let start = Instant::now();
-            let trimmed = Session::new().exec(file, mesh, &c, deldes, TRIM_ITERATIONS, axes);
+            let trimmed = match polars {
+                None => Session::new()
+                    .exec(file, mesh, &c, deldes, TRIM_ITERATIONS, axes)
+                    .map_err(|e| e.to_string()),
+                Some(s) => {
+                    let from = Session::new().start(&c, mesh.n_controls);
+                    let prep = Prepared::new(file, mesh, from.mach, c.xyz_ref, c.xyz_ref)
+                        .map_err(|e| format!("can't solve run case {k}: {e}"))?;
+                    // A swept session holds its strips' cosines itself.
+                    let mut span = s.polars.clone();
+                    span.sweep_cos.clone_from(&s.sweep_cos);
+                    let with = (&span, &s.conditions.reynolds[..]);
+                    exec_with_side_polars(
+                        &prep,
+                        file,
+                        mesh,
+                        &c,
+                        &from,
+                        deldes,
+                        TRIM_ITERATIONS,
+                        with,
+                    )
+                    .map_err(|e| match e {
+                        PolarTrimError::Spacing(m) => m,
+                        PolarTrimError::Trim(e) => e.to_string(),
+                    })
+                }
+            };
             let took = start.elapsed();
-            let trimmed = trimmed
-                .map_err(|e| format!("run case {k} of {run_name}: {}", e.to_string().trim_end()))?;
+            let trimmed =
+                trimmed.map_err(|e| format!("run case {k} of {run_name}: {}", e.trim_end()))?;
             Ok((trimmed.point, Some(took)))
         }
         Err(e) => Err(format!("{run_name}: {e}")),
@@ -673,7 +718,8 @@ pub fn with_critical_mach(
 /// edge ([`clamp_warnings`]). `karman_tsien` is `--karman-tsien` (T2705),
 /// `critical_mach` the factor of `--critical-mach --kappa` (T2706) and
 /// `wave_drag` that of `--wave-drag` (T2707), which the critical Mach numbers
-/// then use too; `designs` are the design variables `--design` sets (T2984).
+/// then use too; `designs` are the design variables `--design` sets (T2984);
+/// `trim_with_polars` is `--trim-with-polars` (T2629).
 ///
 /// # Errors
 /// [`Refused`], with the message `volar polars` prints.
@@ -683,7 +729,7 @@ pub fn with_critical_mach(
 /// use volar_cli::strip_polars::{Refused, file_case_csv};
 /// let root = volar_testdata::workspace_root();
 /// let plane = root.join("reference/avl-3.52/runs/plane.avl");
-/// let e = file_case_csv(&plane, &[0.0], 1, None, (false, None, None), &[]).unwrap_err();
+/// let e = file_case_csv(&plane, &[0.0], 1, None, (false, None, None), &[], false).unwrap_err();
 /// assert!(matches!(e, Refused::File(m) if m.contains(" has no side file ")));
 /// ```
 pub fn file_case_csv(
@@ -693,6 +739,7 @@ pub fn file_case_csv(
     side: Option<&Path>,
     (karman_tsien, critical_mach, wave_drag): (bool, Option<f64>, Option<f64>),
     designs: &[(String, f64)],
+    trim_with_polars: bool,
 ) -> Result<(String, Vec<String>), Refused> {
     if side.is_none() && !companion_path(path, "polars").is_file() {
         return Err(Refused::File(no_side_file(path)));
@@ -747,7 +794,9 @@ pub fn file_case_csv(
     let name = path.display().to_string();
     let deldes = crate::names::design_values(&name, &case.avl.design_names(), designs)
         .map_err(|(_, _, why)| Refused::Case(why))?;
-    let (base, _) = base_state(&case, mesh, k, run_name, &deldes).map_err(Refused::Case)?;
+    let with = trim_with_polars.then_some(&session);
+    let (base, _) =
+        trimmed_state(&case, mesh, k, run_name, &deldes, with).map_err(Refused::Case)?;
     let points: Vec<OperatingPoint> = alphas
         .iter()
         .map(|a| OperatingPoint {

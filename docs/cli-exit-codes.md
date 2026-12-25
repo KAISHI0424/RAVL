@@ -171,6 +171,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar polars vanilla.avl` | The sweep needs `--alpha` | 2 |
 | `volar polars polar.avl --alpha 0 --case all` | Several run cases need `--output DIR` | 1 |
 | `volar polars polar.avl --alpha 0 --run missing.run` | The `--run` file can't be read | 1 |
+| `volar polars polar.avl --alpha 0 --trim-with-polars` | Trims the case with the polars before the sweep | 0 |
 | `volar polars polar.avl --alpha 0 --strips 99` | polar.avl has 41 strips, not 99 | 1 |
 | `volar polars polar.avl --alpha 0 --strips 3-1` | The strip range goes down | 2 |
 | `volar polars polar.avl --alpha 0 --control slat=1` | polar.avl has no control named slat | 1 |

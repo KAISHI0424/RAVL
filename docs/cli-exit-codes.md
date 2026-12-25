@@ -162,8 +162,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar grid test.avl --vary alpha=0:4` | The range needs a count | 2 |
 | `volar response plane.avl --control elevator --step 1` | Prints run case 1's time history after an elevator step, as CSV | 0 |
 | `volar response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
+| `volar response design.avl --control elevator --step 1 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar response plane.avl --gust w` | --step is missing | 2 |
 | `volar locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
+| `volar locus design.avl --speed 10:20:5 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
 | `volar locus plane.avl --speed 10:30` | The sweep needs a count | 2 |
 | `volar polars polar.avl --alpha 0,2` | Writes every strip's polar at alpha 0 and 2 as CSV | 0 |

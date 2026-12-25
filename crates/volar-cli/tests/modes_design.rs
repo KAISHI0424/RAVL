@@ -10,8 +10,9 @@
 //!   JSON names every design variable with its value (testdes' five).
 //! - With `--polars` the trim is `volar trim --polars --design`'s, bit for
 //!   bit.
-//! - An unknown name is one error line, exit code 1; `--animate` refuses the
-//!   option.
+//! - T3030: `volar response`, `volar locus` and `volar modes --animate` with
+//!   the option use the same system.
+//! - An unknown name is one error line, exit code 1.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -228,21 +229,197 @@ fn refusals() {
         assert_eq!(text(&out.stdout), "");
         assert_eq!(text(&out.stderr), message);
     }
-    let out = volar(
-        &runs_dir(),
-        &[
+    // T3030: the same words from the commands that build the same system.
+    let frames = folder("refused");
+    for (command, more) in [
+        ("response", &["--control", "flap", "--step", "1"][..]),
+        ("locus", &["--speed", "10:20:2"]),
+        (
             "modes",
-            "supra.avl",
-            "--case",
-            "1",
-            "--animate",
-            "frames",
-            "--design",
-            "twist=1",
-        ],
-    );
-    assert_eq!(out.status.code(), Some(2));
-    let err = text(&out.stderr);
-    assert!(err.contains("cannot be used with"), "{err}");
-    assert!(!runs_dir().join("frames").exists());
+            &["--case", "1", "--animate", frames.to_str().unwrap()],
+        ),
+    ] {
+        let args = [
+            &[command, "supra.avl", "-q", "--design", "twst=1"][..],
+            more,
+        ]
+        .concat();
+        let out = volar(&runs_dir(), &args);
+        assert_eq!(out.status.code(), Some(1), "{command}");
+        assert_eq!(text(&out.stdout), "");
+        assert_eq!(
+            text(&out.stderr),
+            format!(
+                "volar {command}: --design twst=1: supra.avl has no design variable named \
+                 \"twst\" (its design variables: twist); did you mean `twist`?\n"
+            )
+        );
+    }
+    assert_eq!(std::fs::read_dir(&frames).unwrap().count(), 0);
+    let _ = std::fs::remove_dir_all(&frames);
+}
+
+/// T3030: `volar response --design` is the response of the system `volar
+/// modes --design` writes, byte for byte.
+#[test]
+fn response_is_of_the_modes_system() {
+    use volar_dyn::response::{gust_response, response_csv, step_response};
+    let d = folder("response");
+    let sys = d.join("s.sys");
+    let design = ["--design", "twist=1.5"];
+    #[allow(clippy::cast_precision_loss)]
+    let t: Vec<f64> = (0..=20).map(|k| f64::from(k) * 0.05).collect();
+    for approximate in [false, true] {
+        for case in ["1", "3"] {
+            let mut common = vec!["supra.avl", "-q", "--case", case];
+            if approximate {
+                common.push("--approximate");
+            }
+            let system = ["--json", "--force", "--system", sys.to_str().unwrap()];
+            let v = json(
+                &runs_dir(),
+                &[&["modes"][..], &common, &design, &system].concat(),
+            );
+            let m = &v["cases"][0]["matrices"];
+            let (rows_a, b) = (rows(&m["a"]), rows(&m["b"]));
+            let a = std::array::from_fn(|i| std::array::from_fn(|j| rows_a[i][j]));
+            let b: [Vec<f64>; 12] = std::array::from_fn(|i| b[i].clone());
+            let mut u = vec![0.0; b[0].len()];
+            u[0] = 2.0;
+            for (input, want) in [
+                (
+                    ["--control", "flap", "--step", "2"],
+                    step_response(&a, &b, &u, &t),
+                ),
+                (
+                    ["--gust", "w", "--step", "0.5"],
+                    gust_response(&a, [0.0, 0.0, 0.5], &t),
+                ),
+            ] {
+                let time = ["--time", "1", "--dt", "0.05"];
+                let plain = [&["response"][..], &common, &input, &time].concat();
+                let args = [&plain[..], &design].concat();
+                let out = volar(&runs_dir(), &args);
+                assert!(out.status.success());
+                let got = String::from_utf8(out.stdout.clone()).unwrap();
+                assert_eq!(got, response_csv(&t, &want), "{args:?}");
+                assert_ne!(volar(&runs_dir(), &plain).stdout, out.stdout, "{args:?}");
+                let v = json(&runs_dir(), &[&args[..], &["--json"]].concat());
+                assert_eq!(v["designs"], serde_json::json!({"twist": 1.5}));
+                let v = json(&runs_dir(), &[&plain[..], &["--json"]].concat());
+                assert!(v.get("designs").is_none());
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T3030: a row of `volar locus --design` at the run case's own speed has
+/// `volar modes --design`'s eigenvalues, bit for bit.
+#[test]
+fn locus_goes_through_the_modes() {
+    let design = ["--design", "twist=1.5"];
+    let pairs = |v: &Value, re: &str, im: &str| -> (u64, u64) {
+        let bits = |x: &Value| (x.as_f64().unwrap() + 0.0).to_bits();
+        (bits(&v[re]), bits(&v[im]))
+    };
+    for approximate in [false, true] {
+        for case in ["1", "4"] {
+            let mut common = vec!["supra.avl", "-q", "--json", "--case", case];
+            if approximate {
+                common.push("--approximate");
+            }
+            let modes = json(&runs_dir(), &[&["modes"][..], &common, &design].concat());
+            let modes = &modes["cases"][0];
+            let mut want: Vec<_> = modes["eigenvalues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| pairs(e, "re", "im"))
+                .collect();
+            want.sort_unstable();
+            let v = modes["state"]["velocity"].as_f64().unwrap();
+            let speed = format!("{v}:{}:2", 1.5 * v);
+            let plain = [&["locus"][..], &common, &["--speed", &speed]].concat();
+            let first = |args: &[&str]| {
+                let v = json(&runs_dir(), args);
+                let series = v["series"].as_object().unwrap();
+                let row: serde_json::Map<_, _> = series
+                    .iter()
+                    .map(|(k, c)| (k.clone(), c[0].clone()))
+                    .collect();
+                let row = Value::Object(row);
+                let mut got: Vec<_> = (1..=(series.len() - 1) / 2)
+                    .filter(|k| !row[format!("re{k}")].is_null())
+                    .map(|k| pairs(&row, &format!("re{k}"), &format!("im{k}")))
+                    .collect();
+                got.sort_unstable();
+                (got, v["designs"].clone())
+            };
+            let what = format!("case {case} approximate {approximate}");
+            let (got, designs) = first(&[&plain[..], &design].concat());
+            assert_eq!(got, want, "{what}");
+            assert_eq!(designs, serde_json::json!({"twist": 1.5}));
+            let (without, designs) = first(&plain);
+            assert_ne!(without, want, "{what}");
+            assert_eq!(designs, Value::Null);
+        }
+    }
+}
+
+/// T3030: `volar modes --animate --design` writes the frames of the twisted
+/// model's modes, whose eigenvalues are `volar modes --design`'s.
+#[test]
+fn animate_moves_the_twisted_models_modes() {
+    use volar_dyn::animation::frames_csv;
+    let path = runs_dir().join("supra.avl");
+    let case = volar_io::case::load(&path).unwrap();
+    let mesh = volar_geom::mesh::Mesh::from_avl(&case.avl, &runs_dir(), false).unwrap();
+    let unitl = volar_io::mass::read_mass_file(&runs_dir().join("supra.mass"))
+        .unwrap()
+        .length_unit
+        .value;
+    let anim = |deldes: &[f64]| {
+        volar_aero::mode_animation(
+            &mut volar_aero::Session::new(),
+            &case.avl,
+            &mesh,
+            &case.run,
+            (0, deldes),
+            unitl,
+            &volar_dyn::modemenu::ModeSession::default(),
+        )
+        .unwrap()
+    };
+    let (plain, twisted) = (anim(&[]), anim(&[1.5]));
+    let d = folder("animate");
+    let design = ["--design", "twist=1.5"];
+    let common = ["modes", "supra.avl", "-q", "--case", "1"];
+    let animate = ["--animate", d.to_str().unwrap()];
+    let out = volar(&runs_dir(), &[&common[..], &animate, &design].concat());
+    assert!(out.status.success());
+    assert!(!twisted.frames.is_empty());
+    for (k, frames) in twisted.frames.iter().enumerate() {
+        let file = d.join(format!("supra_mode{}.csv", k + 1));
+        let got = std::fs::read_to_string(file).unwrap();
+        assert_eq!(got, frames_csv(frames), "mode {}", k + 1);
+        assert_ne!(got, frames_csv(&plain.frames[k]), "mode {}", k + 1);
+    }
+    let listed = json(&runs_dir(), &[&common[..], &design, &["--json"]].concat());
+    let listed = listed["cases"][0]["eigenvalues"].as_array().unwrap();
+    assert_eq!(listed.len(), twisted.modes.len());
+    let size = twisted
+        .modes
+        .iter()
+        .fold(0.0f64, |m, v| m.max(v.value.re.abs() + v.value.im.abs()));
+    // The listing has its own order of a pair.
+    for mode in &twisted.modes {
+        let near = |got: &Value| {
+            let part = |k: &str| got[k].as_f64().unwrap();
+            (part("re") - mode.value.re).abs() + (part("im") - mode.value.im).abs()
+        };
+        let off = listed.iter().map(near).fold(f64::INFINITY, f64::min);
+        assert!(off <= 1e-8 * size, "{off:e}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
 }

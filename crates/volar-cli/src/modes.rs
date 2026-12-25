@@ -867,10 +867,11 @@ fn run_title(run: &RunFile, k: usize) -> String {
 ///
 /// `times` (task T943) are the movie's frame step and length, the MODE
 /// menu's `T` values `DTMOVIE` and `TMOVIE`; settings that give no frames
-/// are refused before any work with `FrameError`'s text.
+/// are refused before any work with `FrameError`'s text. `designs` (task
+/// T3030) are the design variables' values by name.
 pub fn animate(
     path: &Path,
-    (case, run_path): (CaseArg, Option<&Path>),
+    (case, run_path, designs): (CaseArg, Option<&Path>, &[(String, f64)]),
     (dir, force): (&Path, bool),
     quiet: bool,
     (dt_frame, movie_time): (f64, f64),
@@ -906,12 +907,16 @@ pub fn animate(
             if n == 1 { "" } else { "s" }
         ));
     };
+    let deldes = match crate::polars::design_values(&loaded.file, path, designs) {
+        Ok(d) => d,
+        Err(msg) => return fail(msg),
+    };
     let anim = match volar_aero::mode_animation(
         &mut volar_aero::Session::new(),
         &loaded.file,
         &loaded.mesh,
         &loaded.run,
-        k - 1,
+        (k - 1, &deldes),
         loaded.unitl,
         &session,
     ) {

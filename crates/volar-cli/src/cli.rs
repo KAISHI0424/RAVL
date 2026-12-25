@@ -768,7 +768,7 @@ pub enum Command {
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a VOLAR addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "designs", "apparent_about_cg"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "apparent_about_cg"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
@@ -1496,6 +1496,11 @@ pub enum Command {
         wave_drag: Option<f64>,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
         kappa: Option<f64>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale), as volar modes --design does; may be given
+        /// once per design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Print one JSON object instead of the CSV: the file, run file and
         /// case, the CSV's column names in order (columns) and each
         /// column's values (series), and with --polars the side file and
@@ -1578,6 +1583,11 @@ pub enum Command {
         wave_drag: Option<f64>,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
         kappa: Option<f64>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale), as volar modes --design does; may be given
+        /// once per design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Print one JSON object instead of the table: the file, run file,
         /// case and swept parameter, the column names in order (columns)
         /// and each column's values at full precision (series; null where

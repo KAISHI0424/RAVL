@@ -345,6 +345,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            designs,
             json,
             quiet,
             output,
@@ -362,6 +363,7 @@ fn run(cli: Cli) -> ExitCode {
                 swept,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
+                &designs,
                 (quiet, json, output.as_deref().map(|p| (p, force))),
             )
         }
@@ -724,6 +726,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            designs,
             json,
             quiet,
             output,
@@ -751,6 +754,7 @@ fn run(cli: Cli) -> ExitCode {
                 (time, dt),
                 (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
+                &designs,
                 (quiet, json, output.as_deref().map(|p| (p, force))),
             )
         }
@@ -794,7 +798,7 @@ fn run(cli: Cli) -> ExitCode {
         } => match animate {
             Some(dir) => modes::animate(
                 &file,
-                (case, run.as_deref()),
+                (case, run.as_deref(), &designs),
                 (&dir, force),
                 quiet,
                 (dt_frame, movie_time),

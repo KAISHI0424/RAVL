@@ -38,7 +38,7 @@ fn equals_the_mode_chain() {
             &case.avl,
             &mesh,
             &case.run,
-            0,
+            (0, &[]),
             unitl,
             &ms,
         )
@@ -84,9 +84,27 @@ fn refusals() {
     let ms = ModeSession::default();
     let mut session = Session::new();
     // Case 1 trims; case 2 (CL 60) breaks the alpha limit, as in T863.
-    let first = mode_animation(&mut session, &case.avl, &mesh, &case.run, 0, unitl, &ms).unwrap();
+    let first = mode_animation(
+        &mut session,
+        &case.avl,
+        &mesh,
+        &case.run,
+        (0, &[]),
+        unitl,
+        &ms,
+    )
+    .unwrap();
     assert_eq!(first.modes.len(), 8);
-    let err = mode_animation(&mut session, &case.avl, &mesh, &case.run, 1, unitl, &ms).unwrap_err();
+    let err = mode_animation(
+        &mut session,
+        &case.avl,
+        &mesh,
+        &case.run,
+        (1, &[]),
+        unitl,
+        &ms,
+    )
+    .unwrap_err();
     let AnimationError::Trim(TrimError::TooLarge { limit, .. }) = &err else {
         panic!("{err:?}");
     };
@@ -97,7 +115,16 @@ fn refusals() {
         "{err}"
     );
 
-    let err = mode_animation(&mut session, &case.avl, &mesh, &case.run, 2, unitl, &ms).unwrap_err();
+    let err = mode_animation(
+        &mut session,
+        &case.avl,
+        &mesh,
+        &case.run,
+        (2, &[]),
+        unitl,
+        &ms,
+    )
+    .unwrap_err();
     assert_eq!(err.to_string(), "run case 3 does not exist (2 read)");
 
     let err = mode_animation(
@@ -105,7 +132,7 @@ fn refusals() {
         &case.avl,
         &mesh,
         &RunFile::Missing,
-        0,
+        (0, &[]),
         unitl,
         &ms,
     )
@@ -123,7 +150,7 @@ fn refusals() {
         &case.avl,
         &mesh,
         &case.run,
-        0,
+        (0, &[]),
         unitl,
         &bad,
     )

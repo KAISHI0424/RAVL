@@ -1009,6 +1009,84 @@ fn mesh_check_recipe() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T2996: the same Mach numbers from one sweep file at three lift
+/// coefficients: the page's lines, whose `CL` 0.5 is the loop's answer, a
+/// row that failed is left out, and a curve without a rise says so.
+#[test]
+fn drag_divergence_sweep_recipe() {
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let part = page
+        .split("\n## ")
+        .find(|s| s.starts_with("The Mach number where the drag takes off"))
+        .unwrap();
+    let block = |k: usize, start: &str| -> &str {
+        let b = part.split(start).nth(k).unwrap();
+        &b[..b.find("```").unwrap()]
+    };
+    let dir = sample_copy();
+    let data = workspace_root().join("tests/data");
+    let polars = data.join("polars-b737/b737.polars");
+    std::fs::copy(polars, dir.join("b737-wing.polars")).unwrap();
+    std::fs::copy(data.join("polars/root.csv"), dir.join("root.csv")).unwrap();
+    let toml = block(1, "```toml\n");
+    std::fs::write(dir.join("b737-takeoff.toml"), toml).unwrap();
+    std::fs::write(dir.join("takeoff.py"), block(2, "```python\n")).unwrap();
+    let line = block(2, "```sh\n").trim();
+    let (volar, script) = line.split_once(" | python3 ").unwrap();
+    assert_eq!(script, "takeoff.py");
+    let out = run(&dir, volar);
+    assert!(out.status.success(), "{out:?}");
+    let csv = String::from_utf8(out.stdout).unwrap();
+    // The loop's Mach numbers, and its table's CD and wave drag at CL 0.5.
+    let table: Vec<String> = csv
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').collect::<Vec<_>>())
+        .filter(|c| c[1] == "0.5")
+        .map(|c| {
+            let n = |k: usize| -> f64 { c[k].parse().unwrap() };
+            format!("{:.2}  {:.5}  {:.5}", n(0), n(2), n(6))
+        })
+        .collect();
+    let want: Vec<&str> = block(1, "```text\n").lines().collect();
+    assert_eq!(table, want[1..want.len() - 1]);
+    let lines = block(2, "```text\n");
+    let mach = want[want.len() - 1].rsplit(' ').next().unwrap();
+    assert!(lines.contains(&format!("CL 0.5: drag divergence at Mach {mach}\n")));
+    let python = python();
+    assert!(python.is_some() || std::env::var_os("CI").is_none());
+    if let Some(python) = python {
+        let script = |csv: &str| {
+            let out = Command::new(python)
+                .current_dir(&dir)
+                .arg("takeoff.py")
+                .write_stdin(csv.to_string())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n")
+        };
+        assert_eq!(script(&csv), lines);
+        let rows: Vec<&str> = csv.lines().collect();
+        let head = format!("{}\n", rows[0]);
+        let commas = rows[0].matches(',').count() - 2;
+        let failed = format!("{head}0.68,0.5{}no trim\n", ",".repeat(commas + 1));
+        assert_eq!(
+            failed.lines().nth(1).unwrap().matches(',').count(),
+            commas + 2
+        );
+        assert_eq!(script(&csv.replacen(&head, &failed, 1)), lines);
+        // Up to Mach 0.74 no drag rises that fast.
+        let low = rows[..10].join("\n") + "\n";
+        let none = "drag divergence not between these Mach numbers";
+        assert_eq!(
+            script(&low),
+            format!("CL 0.4: {none}\nCL 0.5: {none}\nCL 0.6: {none}\n")
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T2989: the drag divergence recipe's script gives the page's table and Mach
 /// number for the page's loop, the supercritical section's too, stands
 /// between the least critical Mach number and the last one solved, and says

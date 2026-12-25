@@ -14,6 +14,7 @@ use volar_io::run::tables::Parameter;
 use volar_cli::cli::CaseArg;
 use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
 use volar_cli::modes_json::number;
+use volar_cli::names::no_control;
 use volar_cli::stall_table::stall_table;
 
 use crate::modes::{load_with_run, wanted_cases};
@@ -92,15 +93,8 @@ fn table(
     let mut deflections = Vec::new();
     for (wanted, deg) in state.controls {
         let Some(i) = names.iter().position(|c| c == wanted) else {
-            let list = if names.is_empty() {
-                "it has none".to_string()
-            } else {
-                format!("its controls: {}", names.join(", "))
-            };
-            return Err(Some(format!(
-                "--control {wanted}={deg}: {} has no control named {wanted:?} ({list})",
-                path.display()
-            )));
+            let why = no_control(&path.display().to_string(), wanted, &names);
+            return Err(Some(format!("--control {wanted}={deg}: {why}")));
         };
         deflections.push((i, *deg));
     }

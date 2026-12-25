@@ -37,6 +37,7 @@ use serde_json::{Value, json};
 use volar_cli::cli::CaseArg;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
+use volar_cli::names::no_design;
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json};
 pub(crate) use volar_cli::strip_polars::{
@@ -237,15 +238,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         match design_names.iter().position(|d| d == wanted) {
             Some(i) => deldes[i] = *value,
             None => {
-                let list = if design_names.is_empty() {
-                    "it has none".to_string()
-                } else {
-                    format!("its design variables: {}", design_names.join(", "))
-                };
-                return fail(format!(
-                    "--design {wanted}={value}: {name} has no design variable named {wanted:?} \
-                     ({list})"
-                ));
+                let why = no_design(&name.to_string(), wanted, &design_names);
+                return fail(format!("--design {wanted}={value}: {why}"));
             }
         }
     }

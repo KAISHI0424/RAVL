@@ -914,25 +914,30 @@ fn control_deflection_on_every_point() {
     assert_eq!(text(&out.stdout), want);
     let plain = volar(&d, &["polars", "test.avl", "--alpha", "0,4", "-q"]);
     assert_ne!(text(&plain.stdout), want);
-    let out = volar(
-        &d,
-        &[
-            "polars",
-            "test.avl",
-            "--alpha",
-            "0",
-            "--control",
-            "slat=10",
-            "-q",
-        ],
-    );
-    assert_eq!(out.status.code(), Some(1));
-    assert_eq!(text(&out.stdout), "");
-    assert_eq!(
-        text(&out.stderr),
-        "volar polars: --control slat=10: test.avl has no control named \"slat\" \
-         (its controls: flap, aileron, elevator, rudder)\n"
-    );
+    for (given, hint) in [("slat=10", ""), ("flpa=10", "; did you mean `flap`?")] {
+        let name = given.split_once('=').unwrap().0;
+        let out = volar(
+            &d,
+            &[
+                "polars",
+                "test.avl",
+                "--alpha",
+                "0",
+                "--control",
+                given,
+                "-q",
+            ],
+        );
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(text(&out.stdout), "");
+        assert_eq!(
+            text(&out.stderr),
+            format!(
+                "volar polars: --control {given}: test.avl has no control named {name:?} \
+             (its controls: flap, aileron, elevator, rudder){hint}\n"
+            )
+        );
+    }
 }
 
 /// T1207: `--timing` prints each case's stages on stderr, in the order

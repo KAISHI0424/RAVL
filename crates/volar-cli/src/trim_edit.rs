@@ -183,14 +183,8 @@ pub fn edit_default_constraints(c: &mut RunConstraints, t: &TrimTargets) {
 /// # Errors
 /// The reason, with the controls there are.
 pub fn control_index(names: &[&str], wanted: &str, name: &str) -> Result<usize, String> {
-    names.iter().position(|c| *c == wanted).ok_or_else(|| {
-        let list = if names.is_empty() {
-            "it has none".to_string()
-        } else {
-            format!("its controls: {}", names.join(", "))
-        };
-        format!("{name} has no control named {wanted:?} ({list})")
-    })
+    (names.iter().position(|c| *c == wanted))
+        .ok_or_else(|| crate::names::no_control(name, wanted, names))
 }
 
 /// The controls `--cm-zero`, `--roll-zero` and `--yaw-zero` name, by
@@ -220,14 +214,8 @@ pub fn resolve_zero_moments(
             }
             Some(i) => moment_zero.push((i, *c)),
             None => {
-                let list = if control_names.is_empty() {
-                    "it has none".to_string()
-                } else {
-                    format!("its controls: {}", control_names.join(", "))
-                };
-                return Err(format!(
-                    "{flag} {wanted}: {name} has no control named {wanted:?} ({list})"
-                ));
+                let why = crate::names::no_control(name, wanted, control_names);
+                return Err(format!("{flag} {wanted}: {why}"));
             }
         }
     }

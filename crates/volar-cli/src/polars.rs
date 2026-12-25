@@ -12,6 +12,7 @@ use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::CaseArg;
+use volar_cli::names::{no_control, no_design};
 use volar_cli::strip_polars::StripTables;
 use volar_geom::mesh::Mesh;
 
@@ -132,15 +133,9 @@ pub fn run(
         match control_names.iter().position(|c| c == wanted) {
             Some(i) => deflections.push((i, *deg)),
             None => {
-                let list = if control_names.is_empty() {
-                    "it has none".to_string()
-                } else {
-                    format!("its controls: {}", control_names.join(", "))
-                };
-                return fail(format!(
-                    "--control {wanted}={deg}: {} has no control named {wanted:?} ({list})",
-                    path.display()
-                ));
+                let file = path.display().to_string();
+                let why = no_control(&file, wanted, &control_names);
+                return fail(format!("--control {wanted}={deg}: {why}"));
             }
         }
     }
@@ -609,15 +604,8 @@ pub(crate) fn design_values(
     let mut deldes = vec![0.0; names.len()];
     for (wanted, value) in designs {
         let Some(i) = names.iter().position(|d| d == wanted) else {
-            let list = if names.is_empty() {
-                "it has none".to_string()
-            } else {
-                format!("its design variables: {}", names.join(", "))
-            };
-            return Err(format!(
-                "--design {wanted}={value}: {} has no design variable named {wanted:?} ({list})",
-                path.display()
-            ));
+            let why = no_design(&path.display().to_string(), wanted, &names);
+            return Err(format!("--design {wanted}={value}: {why}"));
         };
         deldes[i] = *value;
     }

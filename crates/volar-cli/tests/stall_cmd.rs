@@ -464,6 +464,11 @@ fn refusals() {
             "volar stall: --control slat=1: test.avl has no control named \"slat\" \
              (its controls: flap, aileron, elevator, rudder)\n",
         ),
+        (
+            &["test.avl", "--alpha", "1", "--control", "Flap=1"],
+            "volar stall: --control Flap=1: test.avl has no control named \"Flap\" \
+             (its controls: flap, aileron, elevator, rudder); did you mean `flap`?\n",
+        ),
     ] {
         let (code, out, err) = run(&dir, args);
         assert_eq!((code, out.as_str(), err.as_str()), (Some(1), "", want));

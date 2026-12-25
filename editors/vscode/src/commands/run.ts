@@ -51,14 +51,15 @@ export class CaseRunner implements vscode.Disposable {
 
   /**
    * T1642: case `n`'s answer without showing it (no output channel, no
-   * run event), for a comparison; T1675: trimmed to `opts`' targets.
+   * run event), for a comparison; T1675: trimmed to `opts`' targets;
+   * T2924: or for what `why` ends the progress message with.
    */
-  async answer(uri: vscode.Uri, n: number, opts: RunOptions = {}): Promise<RunAnswer | null> {
+  async answer(uri: vscode.Uri, n: number, opts: RunOptions = {}, why = " to compare"): Promise<RunAnswer | null> {
     const name = uri.path.split("/").pop() ?? uri.toString();
     return vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Window,
-        title: `VOLAR: ${runDescription(opts)} ${name} case ${n} to compare`,
+        title: `VOLAR: ${runDescription(opts)} ${name} case ${n}${why}`,
       },
       async () => {
         await openForServer(uri);

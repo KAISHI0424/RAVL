@@ -255,6 +255,20 @@ export function restoredRun(state) {
   return { uri: run.uri, case: run.case, options: run.options, ...other };
 }
 
+/**
+ * T2924: the All cases table of a restored `state`, {uri, cases}: its file
+ * and the run cases of its rows in their order; null when the state shows
+ * another table or none.
+ */
+export function restoredAllCases(state) {
+  const r = restoredResults(state);
+  const rows = r?.tables.find((t) => t.title === "All cases")?.rows ?? [];
+  const cases = rows.map((row) => Number(row[0]));
+  return typeof r?.allCasesOf === "string" && cases.length > 0 && cases.every((n) => Number.isInteger(n) && n >= 1)
+    ? { uri: r.allCasesOf, cases }
+    : null;
+}
+
 /** T1682: the Recent dropdown's "Clear recent" item's value (no filter can be it). */
 export const CLEAR_RECENT = "\u0000clear";
 

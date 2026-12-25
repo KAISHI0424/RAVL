@@ -61,6 +61,7 @@ import {
   zeroMomentItems,
   zeroMomentsOf,
   zeroMomentsParam,
+  type AllCasesShown,
   type RunAnswer,
   type RunEvent,
   type RunOptions,
@@ -530,6 +531,28 @@ export function registerCommands(
     return summary;
   }
 
+  /**
+   * T2924: the runs behind the All cases table `t` a restart brought back,
+   * made again without a word: its buttons and rows work on them. The page
+   * keeps its table when none solves or something else is shown meanwhile.
+   */
+  async function runTableAgain(panel: ResultsPanel, t: AllCasesShown): Promise<void> {
+    const uri = vscode.Uri.parse(t.uri);
+    const wanted = () => panel.current === undefined && panel.isOpen;
+    const rows: { n: number; answer: RunAnswer | null }[] = [];
+    for (const n of t.cases) {
+      if (!wanted()) {
+        return;
+      }
+      rows.push({ n, answer: await runner.answer(uri, n, {}, "") });
+    }
+    const apart = new Map((await runCasesOf(uri))?.cases.map((c) => [c.number, caseApart(c)]));
+    if (wanted() && rows.some((r) => r.answer?.ok === true)) {
+      allCasesRuns.set(t.uri, rows);
+      panel.showTables((format) => allCasesTables(rows, format, t.uri, [], allCasesColumns(), "", apart), rows);
+    }
+  }
+
   /** The `.avl` file and run case a command acts on (see Run Case). */
   async function chooseCase(arg: unknown, n: unknown): Promise<{ uri: vscode.Uri; n: number } | undefined> {
     const node = arg as Node | undefined;
@@ -669,7 +692,11 @@ export function registerCommands(
     return shown.modes ? { ...opts, modes: true } : opts;
   }
 
+  if (results?.backWithAll !== undefined) {
+    void runTableAgain(results, results.backWithAll);
+  }
   return [
+    ...(results === undefined ? [] : [results.onDidComeBackWithAll((t) => void runTableAgain(results, t))]),
     // From the tree: (uri, n) on a click, the node from the context menu;
     // from the palette or title bar: the active .avl file, asking which case.
     vscode.commands.registerCommand(COMMANDS.runCase, (arg?: unknown, n?: number) =>

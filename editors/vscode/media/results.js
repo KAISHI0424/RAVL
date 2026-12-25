@@ -35,6 +35,7 @@ import {
   restoredSorts,
   restoredRecent,
   restoredTop,
+  restoredAllCases,
   restoredResults,
   restoredRun,
   stateOf,
@@ -1202,6 +1203,7 @@ window.addEventListener("resize", fitRoom);
 // T131: after a reload, draw the tables this panel last showed.
 const saved = restoredResults(vscode.getState());
 const was = restoredRun(vscode.getState());
+const all = restoredAllCases(vscode.getState());
 filterBox.value = restoredFilter(vscode.getState());
 pinned = restoredPinned(vscode.getState());
 pinLabels = restoredLabels(vscode.getState());
@@ -1249,4 +1251,4 @@ window.addEventListener("scroll", () => {
     });
   }
 });
-vscode.postMessage({ type: "ready", was });
+vscode.postMessage({ type: "ready", was, all });

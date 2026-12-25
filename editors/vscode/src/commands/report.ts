@@ -225,6 +225,12 @@ export interface RunShown {
   readonly with?: number;
 }
 
+/** T2924: an All cases table the results page shows: its file and the run cases of its rows. */
+export interface AllCasesShown {
+  readonly uri: string;
+  readonly cases: readonly number[];
+}
+
 /** {@link RunShown} of run `e`, compared with run case `other`. */
 export function runShown(e: { readonly uri: string; readonly case: number } & RunOptions, other?: number): RunShown {
   return { uri: e.uri, case: e.case, options: optionsOf(e), ...(other === undefined ? {} : { with: other }) };

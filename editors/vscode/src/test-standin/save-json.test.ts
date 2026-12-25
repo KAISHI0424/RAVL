@@ -80,6 +80,39 @@ suite("stand-in volar", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  test("T2924: a restored page's All cases table runs again, for its buttons", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder && a?.results);
+    const rp = a.results;
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    const drawn: string[] = [];
+    const sub = rp.onDidReport((r) => r.type === "drawn" && drawn.push(r.heading));
+    await vscode.commands.executeCommand("volar.runAllCases", uri);
+    const before = rp.current;
+    assert.strictEqual(before?.tables[0]?.title, "All cases");
+    await until("the page has the last table", () => (drawn.at(-1) === before.heading ? true : undefined));
+    // The restart: nothing left but the page, given back by VS Code.
+    const inside = rp as unknown as { panel: vscode.WebviewPanel; shown: unknown; allCases: unknown };
+    [inside.shown, inside.allCases] = [undefined, undefined];
+    assert.strictEqual(await rp.copy("All cases"), undefined);
+    assert.strictEqual(rp.redrawAllCases(), false);
+    rp.restore(inside.panel);
+    const after = await until("the cases have run again", () => rp.current);
+    assert.deepStrictEqual(after, before);
+    assert.match((await rp.copy("All cases")) ?? "", /^All cases/);
+    assert.ok(rp.redrawAllCases(), "its columns can change");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-standin-"));
+    const file = vscode.Uri.file(path.join(dir, "bd-all-cases.volar-solve.json"));
+    assert.strictEqual((await rp.saveJson(file))?.fsPath, file.fsPath);
+    const saved = JSON.parse(fs.readFileSync(file.fsPath, "utf8")) as { cases: unknown[]; skipped: unknown[] };
+    assert.deepStrictEqual([saved.cases.length, saved.skipped.length], [2, 5]);
+    fs.rmSync(dir, { recursive: true, force: true });
+    sub.dispose();
+    // For the tests after this one: a page of its own.
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
   test("T1843: bd case 1's node holds its results; Derivatives scrolls to the ST table", async () => {
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);

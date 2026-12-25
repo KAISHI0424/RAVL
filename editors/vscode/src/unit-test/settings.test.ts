@@ -7,7 +7,7 @@ import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
 import type { RunAnswer } from "../commands/report";
-import { formatNumber, resultTables } from "../panels/results-tables";
+import { allCasesTables, formatNumber, resultTables } from "../panels/results-tables";
 import { ALL_CASES_QUANTITIES, DEFAULTS, readSettings } from "../settings";
 
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -165,6 +165,7 @@ interface ResultsState {
   stateOf(r: unknown): unknown;
   restoredResults(s: unknown): unknown;
   restoredRun(s: unknown): unknown;
+  restoredAllCases(s: unknown): unknown;
 }
 interface ViewState {
   viewStateOf(
@@ -225,6 +226,31 @@ test("T2919: the run behind the results panel's state", async () => {
   }
   assert.strictEqual(m.restoredRun({ schema: 2, results: { ...results, run: own } }), null);
   assert.strictEqual(m.restoredRun(undefined), null);
+});
+
+test("T2924: the All cases table behind the results panel's state", async () => {
+  const m = await media<ResultsState>("results-state.js");
+  const uri = "file:///a.avl";
+  const answer = (name: string) =>
+    JSON.parse(fs.readFileSync(path.resolve(ROOT, "..", "..", "crates", "volar-lsp", "tests", "run", name), "utf8"));
+  const runs = [
+    { n: 2, answer: answer("bd-2.json") as RunAnswer },
+    { n: 1, answer: answer("bd.json") as RunAnswer },
+    { n: 7, answer: null },
+  ];
+  const all = allCasesTables(runs, "avl", uri);
+  const back = (r: unknown) => m.restoredAllCases(JSON.parse(JSON.stringify(m.stateOf(r))));
+  assert.deepStrictEqual(back(all), { uri, cases: all.tables[0].rows.map((row) => Number(row[0])) });
+  assert.deepStrictEqual((back(all) as { cases: number[] }).cases.slice().sort(), [1, 2, 7]);
+  // Another table, an older state, a table with a row that is no case.
+  assert.strictEqual(back({ ...all, allCasesOf: undefined }), null);
+  assert.strictEqual(back({ ...all, tables: [] }), null);
+  assert.strictEqual(back({ ...all, tables: [{ ...all.tables[0], title: "Strips" }] }), null);
+  assert.strictEqual(back({ ...all, tables: [{ ...all.tables[0], rows: [["x", "1"]] }] }), null);
+  assert.strictEqual(back(resultTables(answer("bd.json") as RunAnswer, 1)), null);
+  assert.strictEqual(m.restoredAllCases(null), null);
+  // A run's page names no table, and the table's page no run.
+  assert.strictEqual(m.restoredRun(JSON.parse(JSON.stringify(m.stateOf(all)))), null);
 });
 
 test("the 3D panel's state round trip", async () => {

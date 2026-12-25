@@ -4,7 +4,14 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
-import { runShown, type ComparedRun, type RunAnswer, type RunEvent, type RunShown } from "../commands/report";
+import {
+  runShown,
+  type AllCasesShown,
+  type ComparedRun,
+  type RunAnswer,
+  type RunEvent,
+  type RunShown,
+} from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
 import type { AnimationWanted, ModesCase } from "./geometry";
@@ -236,6 +243,11 @@ export class ResultsPanel implements vscode.Disposable {
    * no numbers to work on.
    */
   readonly onDidComeBack = this.cameBack.event;
+  private readonly tableCameBack = new vscode.EventEmitter<AllCasesShown>();
+  /** T2924: as {@link onDidComeBack}, for a page that shows an All cases table. */
+  readonly onDidComeBackWithAll = this.tableCameBack.event;
+  /** That table, for who listens only after its page came back (the commands are registered last). */
+  backWithAll: AllCasesShown | undefined;
   private readonly pickedStrip = new vscode.EventEmitter<{
     readonly uri: string;
     readonly case: number;
@@ -471,6 +483,7 @@ export class ResultsPanel implements vscode.Disposable {
         lastTop?: number | null;
         at?: { title: string; row: number; column: number } | null;
         was?: RunShown | null;
+        all?: AllCasesShown | null;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -480,6 +493,9 @@ export class ResultsPanel implements vscode.Disposable {
               this.history.resume(`${m.was.case} ${m.was.uri}`, m.was.with);
             }
             this.cameBack.fire(m.was);
+          } else if (m.all !== undefined && m.all !== null && this.shown === undefined) {
+            this.backWithAll = m.all;
+            this.tableCameBack.fire(m.all);
           }
           if (this.wanted !== undefined) {
             this.scroll(...this.wanted);
@@ -1386,6 +1402,7 @@ export class ResultsPanel implements vscode.Disposable {
     this.needComparison.dispose();
     this.compares.dispose();
     this.cameBack.dispose();
+    this.tableCameBack.dispose();
     this.pickedStrip.dispose();
     this.hoveredVortex.dispose();
     this.strippedRow.dispose();

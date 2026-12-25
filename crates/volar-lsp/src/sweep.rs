@@ -124,7 +124,8 @@ pub fn sweep_fixes(
             let l = lines[r].trim_start();
             l.starts_with("path") && l.contains(&quoted)
         });
-        if let Some(row) = row.filter(|&r| in_range(r)) {
+        // T2612: from the header too, which the diagnostic marks.
+        if let Some(row) = row.filter(|&r| in_range(r) || in_range(p.line - 1)) {
             out.extend(fixes_at(
                 &lines,
                 (row, p.line - 1),
@@ -176,7 +177,7 @@ pub fn sweep_fixes(
                 let l = lines[r].trim_start();
                 l.starts_with("path") && l.contains(&quoted)
             });
-            if let Some(row) = row.filter(|&r| in_range(r)) {
+            if let Some(row) = row.filter(|&r| in_range(r) || in_range(d.line - 1)) {
                 out.extend(fixes_at(
                     &lines,
                     (row, d.line - 1),
@@ -820,6 +821,45 @@ pub fn sweep_path_completion(
             }
         })
         .collect()
+}
+
+/// T2612: makes each of `items` take the place of the whole quoted value
+/// `pos` is in (up to `pos` when nothing closes it on its line). An editor
+/// left to itself replaces a word only, so that `"Outer W` became
+/// `"Outer Outer Wing.section5.chord` and `"WING.s` `"WING.WING.section1.chord`.
+/// Nothing outside quotes, where the items are keys.
+pub fn replace_quoted(
+    text: &str,
+    pos: lsp_types::Position,
+    items: &mut [lsp_types::CompletionItem],
+) {
+    let Some(line) = text.lines().nth(pos.line as usize) else {
+        return;
+    };
+    let units: Vec<u16> = line.encode_utf16().collect();
+    let at = (pos.character as usize).min(units.len());
+    let is = |c: u8| move |u: &u16| *u == u16::from(c);
+    let quotes = units[..at].iter().copied().filter(is(b'"')).count();
+    if quotes % 2 == 0 {
+        return;
+    }
+    let open = units[..at].iter().rposition(is(b'"')).map_or(0, |q| q + 1);
+    // A comma or bracket before the next quote: that one opens another value.
+    let close = units[at..]
+        .iter()
+        .position(|u| b"\",]#".iter().any(|&c| is(c)(u)))
+        .filter(|&n| units[at + n] == u16::from(b'"'))
+        .map_or(at, |n| at + n);
+    let range = lsp_types::Range::new(
+        lsp_types::Position::new(pos.line, open as u32),
+        lsp_types::Position::new(pos.line, close as u32),
+    );
+    for item in items {
+        let new = item.insert_text.as_ref().unwrap_or(&item.label).clone();
+        item.text_edit = Some(lsp_types::CompletionTextEdit::Edit(
+            lsp_types::TextEdit::new(range, new),
+        ));
+    }
 }
 
 /// T2291: hover on a key (the word before `=`) of a known table:

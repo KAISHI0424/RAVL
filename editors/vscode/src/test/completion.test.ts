@@ -95,6 +95,37 @@ suite("completion", () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
+  // T2612: an accepted path takes the place of the whole value, spaces and
+  // dots included, and not of the word before the cursor.
+  test("accepting a sweep path replaces what is between the quotes", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    await ext.activate();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-spaces-"));
+    const plane =
+      "Plane\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nOuter Wing\n4 1.0 6 1.0\n" +
+      "SECTION\n0 0 0 1 0\nSECTION\n0 4 0 1 0\nSURFACE\nStab\n4 1.0 6 1.0\nSECTION\n4 0 0 1 0\nSECTION\n4 1 0 1 0\n";
+    fs.writeFileSync(path.join(dir, "p.avl"), plane);
+    const uri = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    const whole = '[sweep]\nmodel = "p.avl"\n\n[[parameter]]\npath = "@"\nvalues = [1]\n';
+    fs.writeFileSync(uri.fsPath, whole.replace("@", "Outer Wing.section2.ch"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const editor = await vscode.window.showTextDocument(doc);
+    const cursor = new vscode.Position(4, 'path = "Outer Wing.section2.ch'.length);
+    editor.selection = new vscode.Selection(cursor, cursor);
+    // The language server may still be starting: until the list is there, accepting does nothing.
+    const end = Date.now() + 20000;
+    const before = doc.getText();
+    while (doc.getText() === before && Date.now() < end) {
+      await vscode.commands.executeCommand("editor.action.triggerSuggest");
+      await new Promise((r) => setTimeout(r, 500));
+      await vscode.commands.executeCommand("acceptSelectedSuggestion");
+    }
+    assert.strictEqual(doc.getText().replace(/\r\n/g, "\n"), whole.replace("@", "Outer Wing.section2.chord"));
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
   // T2298: a sweep file's outline (T2297).
   test("a sweep file's outline lists its tables by path", async () => {
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");

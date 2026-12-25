@@ -889,8 +889,15 @@ fn an_unknown_parameter_offers_the_nearest_paths() {
     let bare = volar_lsp::sweep::sweep_fixes(text, &uri, None, 0, 20);
     let titles: Vec<&str> = bare.iter().map(|a| a.title.as_str()).collect();
     assert_eq!(titles, ["Change to `alpha`"]);
-    // Only lines in the range.
-    assert!(volar_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 5, 7).is_empty());
+    // Only lines in the range; the table's header, which the diagnostic
+    // marks, counts as the path's (T2612).
+    assert!(volar_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 5, 6).is_empty());
+    let mut marked = sweep_diagnostics_at(text, Some(&here));
+    marked.retain(|d| d.message.contains("`WING.angel`"));
+    assert!(!marked.is_empty() && marked.iter().all(|d| d.range.start.line == 7));
+    let there = volar_lsp::sweep::sweep_fixes(text, &uri, Some(&here), 7, 7);
+    assert_eq!(there, fixes[1..]);
+    assert_eq!(there[0].diagnostics.as_ref(), Some(&marked));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -4963,4 +4970,194 @@ fn a_name_meant_is_the_first_quick_fix() {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2612: a sweep over supra.avl, whose surfaces are named `Inner Wing` and
+/// `Outer Wing`: the points, hints, outline, hover, completion and quick
+/// fixes take such a name whole, in a parameter, a derived path, its
+/// expression and a sensitivity.
+#[test]
+fn surface_names_with_spaces() {
+    use volar_lsp::sweep;
+    let at = volar_testdata::runs_dir().join("spaces.sweep.toml");
+    let at = Some(at.as_path());
+    let text = "[sweep]\nmodel = \"supra.avl\"\n\n[[parameter]]\n\
+                path = \"Outer Wing.section5.chord\"\nvalues = [3.0, 4.0]\n\n[[derived]]\n\
+                path = \"Outer Wing.section4.chord\"\nexpr = \"Outer Wing.section5.chord * 2\"\n\n\
+                [output]\ncolumns = [\"CL\"]\nsensitivities = [\"Outer Wing.translate_x\"]\n";
+    assert_eq!(sweep_diagnostics_at(text, at), []);
+    let points = sweep::sweep_points_at(text, at);
+    assert_eq!(points["parameters"], json!(["Outer Wing.section5.chord"]));
+    assert_eq!(points["points"], json!([[3.0], [4.0]]));
+    assert_eq!(
+        points["derived"],
+        json!({"paths": ["Outer Wing.section4.chord"], "points": [[6.0], [8.0]]})
+    );
+    let names: Vec<String> = (sweep::sweep_symbols(text).into_iter())
+        .map(|s| s.name)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "[sweep]",
+            "Outer Wing.section5.chord",
+            "Outer Wing.section4.chord",
+            "[output]"
+        ]
+    );
+    let hover = sweep::sweep_hover_at(text, at, lsp_types::Position::new(5, 12)).unwrap();
+    let lsp_types::HoverContents::Markup(m) = hover.contents else {
+        panic!("markup")
+    };
+    assert_eq!(
+        m.value,
+        "**Outer Wing.section5.chord**: the section's chord (Chord), 2.3 in the model file.\n\n\
+         This list: 3 to 4 (2 values)."
+    );
+    // Each place with another spelling: the marked line, and the text its
+    // first quick fix, asked for at that line, gives; none for a surface no
+    // name is near to.
+    let uri: lsp_types::Uri = "file:///w/spaces.sweep.toml".parse().unwrap();
+    let whole = |l: &str| format!("\"Outer Wing.section5.chord{l}");
+    for (from, to, line, fixed) in [
+        (
+            "Outer Wing.section4",
+            "OuterWing.section4",
+            7,
+            Some("Outer Wing.section4"),
+        ),
+        (
+            "Outer Wing.section4",
+            "Outer_Wing.section4",
+            7,
+            Some("Outer Wing.section4"),
+        ),
+        ("Outer Wing.section4", "Tail Boom.section4", 7, None),
+        ("Outer Wing.tr", "outer wing.tr", 13, Some("Outer Wing.tr")),
+        (
+            whole(" *").as_str(),
+            "\"OuterWing.section5.chord *",
+            9,
+            Some(whole(" *").as_str()),
+        ),
+        (
+            whole(" *").as_str(),
+            "\"Outer  Wing.section5.chord *",
+            9,
+            Some(whole(" *").as_str()),
+        ),
+    ] {
+        let text = text.replace(from, to);
+        let marks = sweep_diagnostics_at(&text, at);
+        assert_eq!(marks.len(), 1, "{to}: {marks:?}");
+        assert_eq!(marks[0].range.start.line, line, "{to}");
+        let fixes = sweep::sweep_fixes(&text, &uri, at, line, line);
+        let got = fixes.first().map(|f| applied(&text, f));
+        assert_eq!(got, fixed.map(|f| text.replace(to, f)), "{to}");
+        if let Some(got) = got {
+            assert_eq!(sweep_diagnostics_at(&got, at), []);
+            assert_eq!(fixes[0].diagnostics.as_ref(), Some(&marks));
+        }
+    }
+}
+
+/// T2612: a completion inside quotes takes the place of the whole value,
+/// spaces and dots included: a word only would leave `Outer Outer Wing...`.
+/// Up to the cursor where the next quote opens another value.
+#[test]
+fn a_completion_replaces_the_whole_quoted_value() {
+    let uri =
+        volar_lsp::diagnostics::path_to_uri(&volar_testdata::runs_dir().join("spaces.sweep.toml"))
+            .unwrap();
+    // `|` is the cursor and `<`, `>` the ends of what an item replaces.
+    for (head, line, label) in [
+        (
+            "[[parameter]]",
+            "path = \"<Outer W|>\"",
+            "Outer Wing.section5.chord",
+        ),
+        (
+            "[[parameter]]",
+            "path = \"<Outer Wing.s|ection2.chord>\"",
+            "Outer Wing.section5.chord",
+        ),
+        ("[[parameter]]", "path = \"<|>\"", "alpha"),
+        (
+            "[[parameter]]",
+            "path = \"<Outer W|>",
+            "Outer Wing.section5.chord",
+        ),
+        (
+            "[[derived]]",
+            "  path = \"<Inner Wing.|>\" # é𝒙 \"a\"",
+            "Inner Wing.translate_x",
+        ),
+        (
+            "[output]",
+            "sensitivities = [\"Stab.angle\", \"<Outer W|>\"]",
+            "Outer Wing.angle",
+        ),
+        (
+            "[output]",
+            "sensitivities = [\"<Outer W|>, \"Stab.angle\"]",
+            "Outer Wing.angle",
+        ),
+        (
+            "[output]",
+            "columns = [\"CL\", \"<dutch_roll.|>\"]",
+            "dutch_roll.zeta",
+        ),
+        ("[output]", "hq_class = \"<I|>\"", "IIL"),
+        ("[sweep]", "sampling = \"<f|>\"", "factorial"),
+        ("[sweep]", "model = \"<supra.|>\"", "supra.avl"),
+        ("[sweep]", "model = \"<supra.a|vl>\"", "bd.avl"),
+    ] {
+        let clean = line.replace(['<', '|', '>'], "");
+        let column = |mark: char| {
+            let before = &line[..line.find(mark).unwrap()];
+            before.replace(['<', '|'], "").encode_utf16().count()
+        };
+        let text = if head == "[sweep]" {
+            format!("[sweep]\n\n\n{clean}\n")
+        } else {
+            format!("[sweep]\nmodel = \"supra.avl\"\n{head}\n{clean}\n")
+        };
+        let mut s = Server::new();
+        s.handle_notification(Notification::new(
+            DidOpenTextDocument::METHOD.to_string(),
+            DidOpenTextDocumentParams {
+                text_document: TextDocumentItem {
+                    uri: uri.clone(),
+                    language_id: SWEEP_LANGUAGE.into(),
+                    version: 1,
+                    text: text.clone(),
+                },
+            },
+        ));
+        let items = s
+            .handle_request(Request::new(
+                RequestId::from(1),
+                "textDocument/completion".to_string(),
+                json!({
+                    "textDocument": {"uri": uri.as_str()},
+                    "position": {"line": 3, "character": column('|')},
+                }),
+            ))
+            .response_result
+            .unwrap();
+        let items = items.as_array().unwrap();
+        assert!(!items.is_empty(), "{line}");
+        let range = json!({
+            "start": {"line": 3, "character": column('<')},
+            "end": {"line": 3, "character": column('>')},
+        });
+        for item in items {
+            assert_eq!(
+                item["textEdit"],
+                json!({"range": range, "newText": item["label"]}),
+                "{line}"
+            );
+        }
+        assert!(items.iter().any(|i| i["label"] == label), "{line}: {label}");
+    }
 }

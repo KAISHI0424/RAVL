@@ -4,6 +4,7 @@
 
 use volar_io::fortran_fmt::fortran_g;
 use volar_io::userio::{RecordsError, getflt, read_reals_from_records};
+use volar_math::Portable;
 
 use crate::eigen::{Complex, Mode};
 use crate::sysmat::NSYS;
@@ -220,8 +221,8 @@ pub fn mode_history(mode: &Mode, a: Complex, times: &[f64]) -> Vec<[f64; NSYS]> 
     times
         .iter()
         .map(|&t| {
-            let g = (l.re * t).exp();
-            let (s, c) = (l.im * t).sin_cos();
+            let g = (l.re * t).pexp();
+            let (s, c) = (l.im * t).psin_cos();
             // a exp(lambda t)
             let w = Complex {
                 re: g * (a.re * c - a.im * s),

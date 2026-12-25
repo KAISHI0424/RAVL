@@ -16,6 +16,7 @@
 use crate::mesh::BodyNode;
 use std::f64::consts::PI;
 use volar_io::stl::Triangle;
+use volar_math::Portable;
 
 /// Why a body cannot be meshed.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,7 +65,7 @@ impl std::error::Error for BodyMeshError {}
 /// `n sin(2 pi / n) / (2 pi)`.
 pub fn polygon_factor(n: usize) -> f64 {
     let n = n as f64;
-    n * (2.0 * PI / n).sin() / (2.0 * PI)
+    n * (2.0 * PI / n).psin() / (2.0 * PI)
 }
 
 /// An end node whose radius is at most this fraction of the body's length
@@ -125,7 +126,7 @@ pub fn body_mesh(nodes: &[BodyNode], n_around: usize) -> Result<Vec<Triangle>, B
     let dirs: Vec<(f64, f64)> = (0..n_around)
         .map(|j| {
             let phi = 2.0 * PI * j as f64 / n_around as f64;
-            (phi.cos(), phi.sin())
+            (phi.pcos(), phi.psin())
         })
         .collect();
     let ring = |b: &BodyNode| -> Vec<[f64; 3]> {

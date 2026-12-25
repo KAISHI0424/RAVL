@@ -7,6 +7,7 @@
 
 use crate::interp::{akima, nrmliz};
 use crate::spline::{SplineError, d2val, deval, scalc, segspl, seval, sinvrt};
+use volar_math::Portable;
 
 /// Result of [`lefind`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -152,7 +153,7 @@ pub fn getcam(x: &[f64], y: &[f64], nc: usize, normalize: bool) -> Result<Camber
         failed_inversions: 0,
     };
     for i in 2..=nc {
-        let xout = xle + (xte - xle) * 0.5 * (1.0 - (pi * ((i - 1) as f64) / fnc1).cos());
+        let xout = xle + (xte - xle) * 0.5 * (1.0 - (pi * ((i - 1) as f64) / fnc1).pcos());
         let upper = sinvrt(su, xout, &x, &xp, &s);
         su = upper.s;
         let yu = seval(su, &y, &yp, &s);
@@ -322,7 +323,7 @@ mod tests {
         (0..n)
             .map(|i| {
                 let t = 2.0 * pi * (i as f64) / ((n - 1) as f64);
-                (0.5 + 1.5 * t.cos(), 0.2 * t.sin())
+                (0.5 + 1.5 * t.pcos(), 0.2 * t.psin())
             })
             .unzip()
     }

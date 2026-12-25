@@ -9,6 +9,7 @@
 //! the signs of u, w, p, r, x and z only when it prints them.
 
 use crate::autil::{Mat3, m3inv, rateki3, rotens3};
+use volar_math::Portable;
 
 /// Number of states (`NSYS`, `JETOT`).
 pub const NSYS: usize = 12;
@@ -489,7 +490,7 @@ fn pattern_entries(
 #[allow(clippy::needless_range_loop, clippy::too_many_lines)]
 pub fn sysmat(inp: &SysInputs) -> Result<StateSpace, Vec<Missing>> {
     let pv = &inp.parval;
-    let pi = 4.0 * 1.0f64.atan();
+    let pi = 4.0 * 1.0f64.patan();
     let dtr = pi / 180.0;
     let gee = pv[ip::GEE];
     let vee = pv[ip::VEE];
@@ -686,7 +687,7 @@ pub fn sysmat(inp: &SysInputs) -> Result<StateSpace, Vec<Missing>> {
 #[allow(clippy::needless_range_loop)]
 pub fn appmat(inp: &SysInputs, r_before: [f64; NSYS]) -> Result<StateSpace, Vec<Missing>> {
     let pv = &inp.parval;
-    let pi = 4.0 * 1.0f64.atan();
+    let pi = 4.0 * 1.0f64.patan();
     let dtr = pi / 180.0;
     let gee = pv[ip::GEE];
     let rho = pv[ip::RHO];

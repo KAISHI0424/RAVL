@@ -8,6 +8,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+volar-math = { path = "../volar-math" }
 toml = { version = "1", default-features = false, features = ["parse", "std"] }
 
 [dev-dependencies]

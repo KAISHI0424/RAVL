@@ -22,6 +22,7 @@
 //! blank lines are skipped anywhere.
 
 use std::fmt;
+use volar_math::Portable;
 
 /// The columns every polar must have, in the order the errors name them.
 pub const REQUIRED_COLUMNS: [&str; 4] = ["alpha", "CL", "CD", "CM"];
@@ -282,7 +283,7 @@ pub fn write_xfoil_polar(polar: &XfoilPolar) -> String {
         let exp = if re == 0.0 {
             0
         } else {
-            re.abs().log10().floor() as i32
+            re.abs().plog10().floor() as i32
         };
         let mantissa = re / 10f64.powi(exp);
         s += &format!(
@@ -800,7 +801,7 @@ pub fn lookup(
     }
     let (lo, hi) = (these[i - 1], these[i]);
     let (a, b) = (at(lo)?, at(hi)?);
-    let t = (reynolds.ln() - lo.reynolds.ln()) / (hi.reynolds.ln() - lo.reynolds.ln());
+    let t = (reynolds.pln() - lo.reynolds.pln()) / (hi.reynolds.pln() - lo.reynolds.pln());
     let lerp = |x: f64, y: f64| x + t * (y - x);
     Ok(PolarPoint {
         cl: lerp(a.cl, b.cl),

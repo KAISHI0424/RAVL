@@ -14,6 +14,7 @@
 
 use volar_geom::Vec3;
 use volar_geom::mesh::{Mesh, VortexElement};
+use volar_math::Portable;
 
 use crate::gamsum::{Circulation, Flow};
 use crate::unit::{UNITS, cross};
@@ -520,8 +521,8 @@ pub struct StabilityForce {
 // Ported from AVL 3.52 aero.f: SFFORC (CDSTRP, CYSTRP, CLSTRP)
 #[must_use]
 pub fn stability_force(cf: Vec3, alpha: f64) -> StabilityForce {
-    let sina = alpha.sin();
-    let cosa = alpha.cos();
+    let sina = alpha.psin();
+    let cosa = alpha.pcos();
     StabilityForce {
         cd: cf.x * cosa + cf.z * sina,
         cy: cf.y,
@@ -745,8 +746,8 @@ pub fn strip_local(
     // Axial and normal force, rotated by the incidence.
     let caxl0 = cfx;
     let cnrm0 = ensy * cfy + ensz * cfz;
-    let sinainc = strip.incidence.sin();
-    let cosainc = strip.incidence.cos();
+    let sinainc = strip.incidence.psin();
+    let cosainc = strip.incidence.pcos();
     let ca = caxl0 * cosainc - cnrm0 * sinainc;
     let cn = cnrm0 * cosainc + caxl0 * sinainc;
     // Local velocity at the strip reference point.
@@ -947,7 +948,7 @@ fn strip_derivs_of(
     alpha: f64,
 ) -> Derivs<StripDeriv> {
     assert_eq!(vortices.len(), forces.len(), "one force per vortex");
-    let sc = (alpha.sin(), alpha.cos());
+    let sc = (alpha.psin(), alpha.pcos());
     Derivs {
         u: std::array::from_fn(|n| {
             strip_deriv(
@@ -1462,7 +1463,7 @@ pub fn add_viscous(
         cm: moment(force.cm_c4, cf),
         cnc: force.cnc,
     };
-    let (sina, cosa) = (alpha.sin(), alpha.cos());
+    let (sina, cosa) = (alpha.psin(), alpha.pcos());
     let step = |d: &StripDeriv, dv: &Vec3| {
         let cf = add(d.cf, *dv);
         StripDeriv {

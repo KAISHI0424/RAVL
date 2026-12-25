@@ -2,6 +2,7 @@
 //! from its source line, at a flight state.
 
 use volar_geom::Vec3;
+use volar_math::Portable;
 
 use crate::body::BodyLine;
 use crate::gamsum::Flow;
@@ -57,8 +58,8 @@ pub fn body_force(
 ) -> BodyForce {
     let nseg = line.nodes.len().saturating_sub(1);
     assert!(sources.len() >= nseg, "one source strength per segment");
-    let sina = alpha.sin();
-    let cosa = alpha.cos();
+    let sina = alpha.psin();
+    let cosa = alpha.pcos();
     let (sref, cref, bref) = (refs.sref, refs.cref, refs.bref);
     let mut out = BodyForce {
         cf: Vec3::ZERO,

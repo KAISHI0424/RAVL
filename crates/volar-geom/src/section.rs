@@ -11,6 +11,7 @@
 use crate::airfoil::SectionAirfoil;
 use crate::interp::akima;
 use crate::naca::NacaSection;
+use volar_math::Portable;
 
 /// Where a [`SectionShape`] came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,14 +245,14 @@ impl SectionShape {
         let mut out = self.clone();
         for i in 0..self.stations() {
             let thk = crate::naca::thickness_at(fraction, self.x[i]);
-            let th = self.slope[i].atan();
+            let th = self.slope[i].patan();
             let xc = 0.5 * (self.x_upper[i] + self.x_lower[i]);
             let zc = 0.5 * (self.z_upper[i] + self.z_lower[i]);
             out.thickness[i] = thk;
-            out.x_lower[i] = xc + 0.5 * thk * th.sin();
-            out.x_upper[i] = xc - 0.5 * thk * th.sin();
-            out.z_lower[i] = zc - 0.5 * thk * th.cos();
-            out.z_upper[i] = zc + 0.5 * thk * th.cos();
+            out.x_lower[i] = xc + 0.5 * thk * th.psin();
+            out.x_upper[i] = xc - 0.5 * thk * th.psin();
+            out.z_lower[i] = zc - 0.5 * thk * th.pcos();
+            out.z_upper[i] = zc + 0.5 * thk * th.pcos();
         }
         out
     }

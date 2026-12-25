@@ -5,6 +5,7 @@
 use crate::sysmat::NSYS;
 use faer::Mat;
 use faer::linalg::solvers::Solve;
+use volar_math::Portable;
 
 /// Padé (13, 13) coefficients for the matrix exponential (Higham 2005,
 /// "The scaling and squaring method for the matrix exponential revisited").
@@ -47,7 +48,7 @@ pub fn expm(m: &Mat<f64>) -> Mat<f64> {
     let norm = norm1(m);
     let s = if norm > THETA13 {
         // Exponent of the power of two that brings the norm under theta.
-        (norm / THETA13).log2().ceil().max(0.0) as i32
+        (norm / THETA13).plog2().ceil().max(0.0) as i32
     } else {
         0
     };
@@ -656,13 +657,13 @@ pub fn bode(
     let mut out: Vec<BodePoint> = Vec::with_capacity(freqs.len());
     for &w in freqs {
         let g = frequency_response(a, b, w)[state][control];
-        let mut phase = g.im.atan2(g.re).to_degrees();
+        let mut phase = g.im.patan2(g.re).to_degrees();
         if let Some(prev) = out.last() {
             phase += 360.0 * ((prev.phase_deg - phase) / 360.0).round();
         }
         out.push(BodePoint {
             w,
-            magnitude_db: 20.0 * g.re.hypot(g.im).log10(),
+            magnitude_db: 20.0 * g.re.phypot(g.im).plog10(),
             phase_deg: phase,
         });
     }
@@ -673,7 +674,7 @@ pub fn bode(
 /// `n` of 1 gives `w0`).
 #[must_use]
 pub fn log_frequencies(w0: f64, w1: f64, n: usize) -> Vec<f64> {
-    let (l0, l1) = (w0.log10(), w1.log10());
+    let (l0, l1) = (w0.plog10(), w1.plog10());
     (0..n)
         .map(|k| {
             if k == 0 {
@@ -681,7 +682,7 @@ pub fn log_frequencies(w0: f64, w1: f64, n: usize) -> Vec<f64> {
             } else if k + 1 == n {
                 w1
             } else {
-                10f64.powf(l0 + (l1 - l0) * k as f64 / (n - 1) as f64)
+                10f64.ppowf(l0 + (l1 - l0) * k as f64 / (n - 1) as f64)
             }
         })
         .collect()

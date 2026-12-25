@@ -6,6 +6,7 @@
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
 use volar_io::fortran_fmt::{fortran_f, fortran_g, fortran_i};
+use volar_math::Portable;
 
 use crate::body::{BodyLine, UNIT_COMPONENTS, vsrd_par};
 use crate::exec::AxisOptions;
@@ -139,8 +140,8 @@ pub fn survey_row(mach: f64, p: Vec3, v: &OffBodyVelocity) -> [f64; 11] {
         w.z,
         size,
         mach * size,
-        w.z.atan2(w.x) / DTR,
-        w.y.atan2(w.x) / DTR,
+        w.z.patan2(w.x) / DTR,
+        w.y.patan2(w.x) / DTR,
         1.0 - size * size,
     ]
 }

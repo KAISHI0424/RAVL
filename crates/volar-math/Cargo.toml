@@ -1,0 +1,19 @@
+[package]
+name = "volar-math"
+description = "VOLAR's sines, cosines and logarithms: the same on every system without glibc."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+# T2969: musl's functions written in Rust, for every system but Linux with glibc.
+[target.'cfg(not(all(target_os = "linux", target_env = "gnu")))'.dependencies]
+libm = "0.2.16"
+
+[dev-dependencies]
+libm = "0.2.16"
+proptest = { workspace = true }
+
+[lints]
+workspace = true

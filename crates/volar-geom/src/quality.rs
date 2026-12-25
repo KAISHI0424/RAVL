@@ -5,6 +5,7 @@
 //! show where they are.
 
 use volar_io::stl::Triangle;
+use volar_math::Portable;
 
 /// The worst triangles of a mesh.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -35,7 +36,7 @@ fn angle(u: [f64; 3], v: [f64; 3]) -> f64 {
         u[2] * v[0] - u[0] * v[2],
         u[0] * v[1] - u[1] * v[0],
     ];
-    norm(c).atan2(u[0] * v[0] + u[1] * v[1] + u[2] * v[2])
+    norm(c).patan2(u[0] * v[0] + u[1] * v[1] + u[2] * v[2])
 }
 
 /// The three corner angles of a triangle, at its first, second and third

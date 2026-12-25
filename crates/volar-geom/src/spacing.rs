@@ -1,5 +1,7 @@
 //! Point spacing along the span and the chord, as AVL lays out its vortex lattice.
 
+use volar_math::Portable;
+
 /// AVL's `SPACER` uses this truncated value of pi (`DATA PI / 3.1415926535 /`).
 /// VOLAR keeps it so that strip positions match AVL's to the last digit.
 #[allow(clippy::approx_constant)] // deliberately AVL's truncated value, not `PI`
@@ -39,11 +41,11 @@ pub fn spacer(n: usize, pspace: f64) -> Vec<f64> {
             let mut x = 0.0;
             if pspace >= 0.0 {
                 x = pequ * frac
-                    + pcos * (1.0 - theta.cos()) / 2.0
-                    + psin * (1.0 - (theta / 2.0).cos());
+                    + pcos * (1.0 - theta.pcos()) / 2.0
+                    + psin * (1.0 - (theta / 2.0).pcos());
             }
             if pspace <= 0.0 {
-                x = pequ * frac + pcos * (1.0 - theta.cos()) / 2.0 + psin * (theta / 2.0).sin();
+                x = pequ * frac + pcos * (1.0 - theta.pcos()) / 2.0 + psin * (theta / 2.0).psin();
             }
             x
         })
@@ -73,7 +75,7 @@ pub struct ChordSpacing {
 /// control point within the panel.
 // Ported from AVL 3.52 sgutil.f: CSPACER
 pub fn cspacer(nvc: usize, cspace: f64, claf: f64) -> ChordSpacing {
-    let pi = 4.0 * 1.0f64.atan();
+    let pi = 4.0 * 1.0f64.patan();
 
     // Blending weights.
     let acsp = cspace.abs();
@@ -108,27 +110,27 @@ pub fn cspacer(nvc: usize, cspace: f64, claf: f64) -> ChordSpacing {
 
         // Cosine.
         let th1 = ((4 * ivc - 3) as f64) * dth1;
-        let xpt1 = 0.5 * (1.0 - th1.cos());
-        let xvr1 = 0.5 * (1.0 - (th1 + dth1).cos());
-        let xsr1 = 0.5 * (1.0 - (th1 + 2.0 * dth1).cos());
-        let xcp1 = 0.5 * (1.0 - (th1 + dth1 + 2.0 * dth1 * claf).cos());
+        let xpt1 = 0.5 * (1.0 - th1.pcos());
+        let xvr1 = 0.5 * (1.0 - (th1 + dth1).pcos());
+        let xsr1 = 0.5 * (1.0 - (th1 + 2.0 * dth1).pcos());
+        let xcp1 = 0.5 * (1.0 - (th1 + dth1 + 2.0 * dth1 * claf).pcos());
 
         // Sine, or minus sine.
         let (xpt2, xvr2, xsr2, xcp2) = if cspace > 0.0 {
             let th2 = ((4 * ivc - 3) as f64) * dth2;
             (
-                1.0 - th2.cos(),
-                1.0 - (th2 + dth2).cos(),
-                1.0 - (th2 + 2.0 * dth2).cos(),
-                1.0 - (th2 + dth2 + 2.0 * dth2 * claf).cos(),
+                1.0 - th2.pcos(),
+                1.0 - (th2 + dth2).pcos(),
+                1.0 - (th2 + 2.0 * dth2).pcos(),
+                1.0 - (th2 + dth2 + 2.0 * dth2 * claf).pcos(),
             )
         } else {
             let th2 = ((4 * ivc - 4) as f64) * dth2;
             (
-                th2.sin(),
-                (th2 + dth2).sin(),
-                (th2 + 2.0 * dth2).sin(),
-                (th2 + dth2 + 2.0 * dth2 * claf).sin(),
+                th2.psin(),
+                (th2 + dth2).psin(),
+                (th2 + 2.0 * dth2).psin(),
+                (th2 + dth2 + 2.0 * dth2 * claf).psin(),
             )
         };
 
@@ -238,7 +240,7 @@ mod tests {
         // AVL's computed GO TO has no branch for |PSPACE| >= 4 and falls through
         // to the equal/cosine blend: PEQU = 1 - 4 = -3, PCOS = 4.
         let x = spacer(3, 4.0);
-        let mid = -3.0 * 0.5 + 4.0 * (1.0 - (0.5 * SPACER_PI).cos()) / 2.0;
+        let mid = -3.0 * 0.5 + 4.0 * (1.0 - (0.5 * SPACER_PI).pcos()) / 2.0;
         assert_eq!(x[1], mid);
     }
 

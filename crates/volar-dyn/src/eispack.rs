@@ -15,6 +15,8 @@
 // Index loops keep the Fortran's shape, line by line.
 #![allow(clippy::needless_range_loop)]
 
+use volar_math::Portable;
+
 /// `BALANC`: balances `a` (rows and columns permuted to isolate
 /// eigenvalues, then scaled by powers of 16). Returns `(LOW, IGH)`,
 /// from 1.
@@ -430,7 +432,7 @@ pub fn rg_order(a: &[Vec<f64>], values: &[(f64, f64)]) -> Option<Vec<usize>> {
     let mut pairs: Vec<(f64, usize, usize)> = Vec::with_capacity(rg.len() * values.len());
     for (i, r) in rg.iter().enumerate() {
         for (j, v) in values.iter().enumerate() {
-            pairs.push(((r.0 - v.0).hypot(r.1 - v.1), i, j));
+            pairs.push(((r.0 - v.0).phypot(r.1 - v.1), i, j));
         }
     }
     pairs.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2)));

@@ -6,6 +6,7 @@
 use crate::autil::{rateki3, rotens3};
 use crate::eigen::{Complex, Mode};
 use crate::sysmat::{NSYS, ip, je};
+use volar_math::Portable;
 
 /// `EVNORM`'s `EFRAC`: the largest scaled state change of the shown mode.
 pub const EFRAC: f64 = 0.5;
@@ -19,7 +20,7 @@ pub const EFRAC: f64 = 0.5;
 pub fn evnorm(ev: &[Complex; NSYS], refl: f64, refv: f64) -> f64 {
     let refw = refv / refl;
     let refa = 0.5;
-    let abs = |c: Complex| c.re.hypot(c.im);
+    let abs = |c: Complex| c.re.phypot(c.im);
     let mut rmax = 0.0f64;
     for (j, r) in [
         (je::X, refl),
@@ -93,8 +94,8 @@ pub fn mode_frames(
 fn pose(mode: &Mode, efac: f64, t: f64, pos: [f64; 3], ang: [f64; 3], unitl: f64) -> ModeFrame {
     let (sigma, omega) = (mode.value.re, mode.value.im);
     // EVFAC = CEXP(EVAL*TIMED) * EFAC
-    let g = (sigma * t).exp() * efac;
-    let (s, c) = (omega * t).sin_cos();
+    let g = (sigma * t).pexp() * efac;
+    let (s, c) = (omega * t).psin_cos();
     let f = Complex {
         re: g * c,
         im: g * s,
@@ -146,9 +147,9 @@ pub fn baseline_path(
     let (alfa, beta) = (parval[ip::ALFA] * dtr, parval[ip::BETA] * dtr);
     // VINFAB
     let vinf = [
-        alfa.cos() * beta.cos(),
-        -beta.sin(),
-        alfa.sin() * beta.cos(),
+        alfa.pcos() * beta.pcos(),
+        -beta.psin(),
+        alfa.psin() * beta.pcos(),
     ];
     let wrot = [
         parval[ip::ROTX] * 2.0 / bref,

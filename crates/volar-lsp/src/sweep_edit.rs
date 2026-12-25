@@ -152,6 +152,16 @@ pub enum Change {
         #[serde(default)]
         lag_pairs: Vec<String>,
     },
+    /// T2994: set `[sweep]`'s section polars to exactly these: without a
+    /// `file` its options go too, which the parser takes only with it.
+    SetPolars {
+        /// The side file, or null for none.
+        file: Option<String>,
+        /// Whether the polars were measured at Mach 0, or null.
+        karman_tsien: Option<bool>,
+        /// The factor of Lock's wave drag, or null.
+        wave_drag: Option<f64>,
+    },
     /// Change derived value `index`'s `path` and `expr` (when given).
     SetDerived {
         /// The derived value.
@@ -240,6 +250,30 @@ pub fn apply(text: &str, change: &Change) -> Result<String, String> {
                         None => {
                             t.remove(key);
                         }
+                    }
+                }
+            }
+        }
+        Change::SetPolars {
+            file,
+            karman_tsien,
+            wave_drag,
+        } => {
+            let on = file.is_some();
+            let new: [(&str, Option<toml_edit::Value>); 3] = [
+                ("polars", file.as_deref().map(Into::into)),
+                ("karman_tsien", karman_tsien.filter(|_| on).map(Into::into)),
+                ("wave_drag", wave_drag.filter(|_| on).map(Into::into)),
+            ];
+            let t = doc
+                .get_mut("sweep")
+                .and_then(Item::as_table_mut)
+                .ok_or("the file has no [sweep] table")?;
+            for (key, v) in new {
+                match v {
+                    Some(v) => set_in(t, key, v),
+                    None => {
+                        t.remove(key);
                     }
                 }
             }

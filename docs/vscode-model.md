@@ -286,6 +286,7 @@ again (T1961).
 | `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
 | `setLevels` (T1913) | `levels` (`[category, class]` or `null`) | Sets `[output]` `hq_category` and `hq_class` together (the parser takes them only together), or removes both; the editor's "Levels for" field sends it |
 | `setModeSystem` (T2597) | `approximate`, `rate_terms` (each a boolean or `null`), `lag` (`"x"`, `"along"` or `null`) | Sets the mode columns' options in `[output]` to exactly these (a missing one is `null`: removed), so `lag` can't stay without the `rate_terms = true` it needs; the editor's "Approximate modes", "Rate terms" and "Wake lag" fields send it |
+| `setPolars` (T2994) | `file` (string or `null`), `karman_tsien` (boolean or `null`), `wave_drag` (number or `null`) | Sets `[sweep]` `polars`, `karman_tsien` and `wave_drag` to exactly these; without a `file` its options go too, which the parser takes only with it. The editor's "Section polars", "Mach 0 polars" and "Wave drag factor" fields send it |
 | `replaceParameters` (T1801) | `parameters` (`[{path, values}]`, at least one) | Every `[[parameter]]` replaced where the first stood (its comment kept); `[sweep]` gets `sampling = "zip"` and loses `samples` and `seed`. The editor's "Paste parameters" sends it with the clipboard's `[[parameter]]` tables |
 
 `values` is the `values` object of `volar/sweep` (`list`, `count`, `step`
@@ -432,10 +433,10 @@ heading lines, or none in it), else `null`.
 
 # Files changed on disk (T2383)
 
-The client watches the `.avl`, `.mass`, `.run` and (T2391) `.dat`
-airfoil and body files of the workspace (`**/*.{avl,mass,run,dat}`,
+The client watches the `.avl`, `.mass`, `.run`, (T2391) `.dat`
+airfoil and body files and (T2994) section polar side files of the workspace (`**/*.{avl,mass,run,dat,polars}`,
 T2384) and, for an open sweep file outside it, that file's folder
-(`*.{avl,mass,run,dat}`, T2385), and sends their changes as
+(`*.{avl,mass,run,dat,polars}`, T2385), and sends their changes as
 `workspace/didChangeWatchedFiles`. The server then publishes every open
 sweep and `.avl` file's diagnostics again and, when the client takes it,
 sends `workspace/inlayHint/refresh` once (T2382), so the title, count and

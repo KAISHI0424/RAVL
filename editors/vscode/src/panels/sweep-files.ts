@@ -19,6 +19,8 @@ export const PICKED_FILES: Readonly<Record<string, PickedFile>> = {
   model: { label: "AVL geometry", extension: "avl", table: "sweep", save: false },
   mass: { label: "AVL mass file", extension: "mass", table: "sweep", save: false },
   run: { label: "AVL run cases", extension: "run", table: "sweep", save: false },
+  // T2994: the section polars' side file.
+  polars: { label: "Section polars", extension: "polars", table: "sweep", save: false },
   csv: { label: "CSV", extension: "csv", table: "output", save: true },
 };
 

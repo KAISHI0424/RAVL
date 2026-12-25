@@ -286,12 +286,13 @@ impl Server {
             }
             // T2383: a model, mass or run file changed on disk: the open
             // sweep files' diagnostics and hints may read it. T2391: also
-            // airfoil and body files (.dat), which .avl files read.
+            // airfoil and body files (.dat), which .avl files read; T2994:
+            // and the section polars' side files.
             lsp_types::notification::DidChangeWatchedFiles::METHOD => {
                 if let Some(p) = params::<lsp_types::DidChangeWatchedFilesParams>(&n)
                     && p.changes.iter().any(|c| {
                         let s = c.uri.as_str().to_ascii_lowercase();
-                        [".avl", ".mass", ".run", ".dat"]
+                        [".avl", ".mass", ".run", ".dat", ".polars"]
                             .iter()
                             .any(|e| s.ends_with(e))
                     })

@@ -1322,7 +1322,7 @@ fn model_file_hover(
         .find(|l| l.trim_start().starts_with('['))?
         .trim();
     let known = match table {
-        "[sweep]" => matches!(key, "model" | "mass" | "run"),
+        "[sweep]" => matches!(key, "model" | "mass" | "run" | "polars"),
         "[output]" => key == "csv",
         _ => false,
     };
@@ -1361,6 +1361,7 @@ fn model_file_hover(
         Err(e) => format!("{key} file {}: {e}", file.display()),
         Ok(bytes) if key == "mass" => mass_meaning(name, &bytes),
         Ok(bytes) if key == "run" => run_meaning(&lines[..at], dir, name, &bytes),
+        Ok(bytes) if key == "polars" => polars_meaning(name, &String::from_utf8_lossy(&bytes)),
         Ok(bytes) => {
             let folder = file.parent().unwrap_or(std::path::Path::new(""));
             match volar_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())) {
@@ -1988,6 +1989,44 @@ fn mass_meaning(name: &str, bytes: &[u8]) -> String {
         w => s.push_str(&format!(" ({w} lines AVL skips).")),
     }
     s
+}
+
+/// T2994: what the section polars' side file `name` holds: how many sections
+/// have a polar, by surface in the file's order, and whether simple sweep
+/// theory is on. The surfaces and tables themselves `volar sweep` checks.
+fn polars_meaning(name: &str, text: &str) -> String {
+    let mut surfaces: Vec<(&str, usize)> = Vec::new();
+    let mut swept = false;
+    for l in text.lines().map(str::trim) {
+        if l == "swept" {
+            swept = true;
+        } else if !l.is_empty()
+            && !l.starts_with('#')
+            && let Some((surface, _)) = l.split_once(',')
+        {
+            let surface = surface.trim();
+            match surfaces.iter_mut().find(|(s, _)| *s == surface) {
+                Some((_, n)) => *n += 1,
+                None => surfaces.push((surface, 1)),
+            }
+        }
+    }
+    let total: usize = surfaces.iter().map(|(_, n)| n).sum();
+    let each: Vec<String> = surfaces.iter().map(|(s, n)| format!("{s} {n}")).collect();
+    format!(
+        "{name}: section polars for {total} section{}{}{}.",
+        if total == 1 { "" } else { "s" },
+        if each.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", each.join(", "))
+        },
+        if swept {
+            "; simple sweep theory on"
+        } else {
+            ""
+        }
+    )
 }
 
 /// T2306: the run cases of the `.run` file `name` (its `bytes`), read

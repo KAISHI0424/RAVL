@@ -44,7 +44,7 @@ export function listText(xs) {
 
 /**
  * T1745: the "Run sweep" button's state for an answer: `{disabled, title}`.
- * It is off in an untrusted folder, while the model, mass or run file
+ * It is off in an untrusted folder, while the model, mass, run or polars file
  * does not read (the first such message is its tooltip), (T1938) while a
  * derived expression divides by zero, and (T1747) when the sweep has more
  * points than `max_points`.
@@ -53,7 +53,7 @@ export function runState(answer, trusted) {
   if (!trusted) {
     return { disabled: true, title: "Trust this folder to run sweeps" };
   }
-  for (const key of ["model", "mass", "run"]) {
+  for (const key of ["model", "mass", "run", "polars"]) {
     const message = answer?.files?.[key];
     if (typeof message === "string") {
       return { disabled: true, title: message };
@@ -189,9 +189,9 @@ export function refusedNote(id, message) {
   // T1965: and the run case; T1966: and the CSV file; T1967: and the
   // Levels for field; T1968: and the model, mass and run files; T2608:
   // and the sensitivities' steps and tolerance; T2687: and the factor;
-  // T2597: and the mode columns' options.
+  // T2597: and the mode columns' options; T2994: and the section polars.
   const fields =
-    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|sensitivity_(steps|tol)|approximate|rate_terms|lag|lag_pairs|kappa|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
+    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|sensitivity_(steps|tol)|approximate|rate_terms|lag|lag_pairs|kappa|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run|polars|karman_tsien|wave_drag))$/;
   if (typeof id !== "string" || !fields.test(id)) {
     return null;
   }
@@ -578,6 +578,15 @@ export const FIELD_HINTS = {
   kappa:
     "Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, " +
     "0.95 for a supercritical one; a larger factor raises every strip's critical Mach number",
+  // T2994: the section polars and their options.
+  polars:
+    "the side file that names each section's polar, relative to the sweep file's folder: every point is trimmed " +
+    "with their drag and moments, as volar trim --polars; empty: the model's own profile drag",
+  karman_tsien:
+    "yes when the polars were measured at Mach 0: they are read with the Karman-Tsien rule, as --karman-tsien (default no)",
+  wave_drag:
+    "add Lock's wave drag with this technology factor, as --wave-drag: 0.87 for a conventional section, " +
+    "0.95 for a supercritical one; empty: none",
 };
 
 /**
@@ -650,6 +659,15 @@ export function fieldsOf(answer) {
   add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model", s.model));
   add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, { ...note("mass", s.mass), ...companion(answer, "mass") });
   add("sweep.run", "Run file", "text", s.run ?? "", 0, { ...note("run", s.run), ...companion(answer, "run") });
+  // T2994: the section polars, with their options once there is a file.
+  const polars = polarsOf(answer);
+  add("sweep.polars", "Section polars", "text", polars.file ?? "", 0, note("polars", polars.file ?? ""));
+  if (polars.file !== null) {
+    add("sweep.karman_tsien", "Mach 0 polars", "bool", polars.karman_tsien ? "true" : "", 0, {
+      hint: FIELD_HINTS.karman_tsien,
+    });
+    add("sweep.wave_drag", "Wave drag factor", "text", numberText(polars.wave_drag), 0, { hint: FIELD_HINTS.wave_drag });
+  }
   add("sweep.case", "Run case", "integer", numberText(s.case), 0, {
     hint: FIELD_HINTS.case,
     ...caseNote(answer, s.case ?? 1),
@@ -751,8 +769,9 @@ export function fieldsOf(answer) {
     }
   }
   // T2687: with the past_mcr column (or a factor left without it).
+  // T2994: a wave drag's factor is the column's too.
   const kappa = s.kappa ?? null;
-  if (kappa !== null || s.columns.some((c) => c.name === "past_mcr")) {
+  if (kappa !== null || (polars.wave_drag === null && s.columns.some((c) => c.name === "past_mcr"))) {
     add("output.kappa", "Technology factor", "text", numberText(kappa), 0, {
       hint: FIELD_HINTS.kappa,
       ...(kappa === null ? { placeholder: "0.87" } : {}),
@@ -873,6 +892,15 @@ function valuesWith(p, key, text) {
 }
 
 /**
+ * T2994: the sweep's section polars as `{file, karman_tsien, wave_drag}`, the
+ * file `null` without them (or from an older server).
+ */
+export function polarsOf(answer) {
+  const p = answer?.sweep?.polars ?? null;
+  return { file: p?.file ?? null, karman_tsien: p?.karman_tsien === true, wave_drag: p?.wave_drag ?? null };
+}
+
+/**
  * The `volar/sweepEdit` change for field `id` given `text`, as
  * `{change}`, or `{error}` for text the field cannot take; `answer` is
  * the `volar/sweep` answer the form shows.
@@ -910,6 +938,33 @@ export function changeOf(answer, id, text) {
     case "sweep.run":
     case "output.csv":
       return set(head, key, t === "" ? null : t);
+    // T2994: the file with its options, which can't stay without it.
+    case "sweep.polars":
+    case "sweep.karman_tsien":
+    case "sweep.wave_drag": {
+      const p = polarsOf(answer);
+      if (id === "sweep.polars") {
+        p.file = t === "" ? null : t;
+      } else if (id === "sweep.karman_tsien") {
+        p.karman_tsien = t === "true";
+      } else if (t === "") {
+        p.wave_drag = null;
+      } else {
+        const n = parseNumber(t, "Wave drag factor");
+        if (n.error !== undefined) {
+          return n;
+        }
+        p.wave_drag = n.value;
+      }
+      return {
+        change: {
+          op: "setPolars",
+          file: p.file,
+          karman_tsien: p.file !== null && p.karman_tsien ? true : null,
+          wave_drag: p.file === null ? null : p.wave_drag,
+        },
+      };
+    }
     case "sweep.case":
     case "sweep.max_points":
     case "sweep.samples":

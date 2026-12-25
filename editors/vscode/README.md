@@ -677,6 +677,9 @@ The line under each field while it has no note (T1981):
 | Model (.avl) | the .avl file, a name relative to the sweep file's folder |
 | Mass file | the mass file, relative to the sweep file's folder; empty: the model's companion .mass file |
 | Run file | the run file, relative to the sweep file's folder; empty: the model's companion .run file |
+| Section polars | the side file that names each section's polar, relative to the sweep file's folder: every point is trimmed with their drag and moments, as volar trim --polars; empty: the model's own profile drag |
+| Mach 0 polars | yes when the polars were measured at Mach 0: they are read with the Karman-Tsien rule, as --karman-tsien (default no) |
+| Wave drag factor | add Lock's wave drag with this technology factor, as --wave-drag: 0.87 for a conventional section, 0.95 for a supercritical one; empty: none |
 | Run case | the base run case of the run file, from 1 (default 1) |
 | Sampling | factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points |
 | Samples | points of the Latin hypercube, at least 1 |

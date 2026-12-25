@@ -3183,6 +3183,53 @@ fn model_file_hover() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T2994: hover on the section polars' side file: how many sections it
+/// gives a polar, by surface, and whether it is swept.
+#[test]
+fn polars_file_hover() {
+    use lsp_types::{HoverContents, Position};
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-polars-hover-{}",
+        volar_testdata::test_id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sweep = dir.join("s.sweep.toml");
+    let value = |name: &str| -> String {
+        let text = format!("[sweep]\nmodel = \"m.avl\"\npolars = \"{name}\"\n");
+        let at = Position::new(2, 12);
+        match volar_lsp::sweep::sweep_hover_at(&text, Some(&sweep), at)
+            .unwrap()
+            .contents
+        {
+            HoverContents::Markup(m) => m.value,
+            other => panic!("{other:?}"),
+        }
+    };
+    let b737 = volar_testdata::workspace_root().join("tests/data/polars-b737/b737.polars");
+    std::fs::copy(b737, dir.join("b737.polars")).unwrap();
+    for (text, want) in [
+        ("", "w.polars: section polars for 0 sections."),
+        (
+            "# one\r\n Wing , 2, a.csv\r\n",
+            "w.polars: section polars for 1 section (Wing 1).",
+        ),
+        (
+            "Wing, 1, a.csv\n\n swept \nTail, 1, b.csv\nWing, 2, a.csv; c.csv\n",
+            "w.polars: section polars for 3 sections (Wing 2, Tail 1); simple sweep theory on.",
+        ),
+    ] {
+        std::fs::write(dir.join("w.polars"), text).unwrap();
+        assert_eq!(value("w.polars"), want);
+    }
+    assert_eq!(
+        value("b737.polars"),
+        "b737.polars: section polars for 7 sections (Wing 7)."
+    );
+    let gone = value("gone.polars");
+    assert!(gone.starts_with("polars file "), "{gone}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T2309: hover on the `[output]` csv name: rows and size, or not written.
 #[test]
 fn csv_file_hover() {

@@ -1,13 +1,14 @@
 // T2384: the files whose changes on disk the language server hears of
 // (`synchronize.fileEvents`): sweep files read the model, mass and run
 // files they name, so their diagnostics and hints follow those files;
-// T2391: and airfoil and body files (.dat), which .avl files read.
+// T2391: and airfoil and body files (.dat), which .avl files read; T2994:
+// and the side files of section polars.
 
 /** The glob of the watched files. */
-export const WATCHED_FILES = "**/*.{avl,mass,run,dat}";
+export const WATCHED_FILES = "**/*.{avl,mass,run,dat,polars}";
 
 /** T2385: the files a folder watcher outside the workspace looks at. */
-export const FOLDER_FILES = "*.{avl,mass,run,dat}";
+export const FOLDER_FILES = "*.{avl,mass,run,dat,polars}";
 
 /**
  * T2385: how many open sweep documents each folder outside the workspace

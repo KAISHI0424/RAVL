@@ -461,7 +461,8 @@ either way as the strip furthest past it, at least 0.05.
 - Export STL leaves out surfaces that have no airfoil, such as flat tails,
   unless `volar.stlFlatThickness` gives them a thickness.
 - When Export STL is done, a message names the file, with a **Show in
-  Folder** button. When Run Sweep is done, a message has the number of
+  Folder** button. It also names what a CFD mesher would stumble over: the
+  surfaces that were left out and the solids that overlap. When Run Sweep is done, a message has the number of
   points solved and failed, with an **Open CSV** button. A sweep whose CSV
   exists already asks before it replaces the file. Export STL replaces an
   existing file without asking, and its message says so. When Check Sweep

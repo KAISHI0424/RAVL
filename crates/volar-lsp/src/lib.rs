@@ -29,6 +29,7 @@ pub mod mass;
 pub mod model;
 pub mod outline;
 pub mod run;
+pub mod stl;
 pub mod sweep;
 pub mod sweep_edit;
 pub mod variables;
@@ -1308,6 +1309,28 @@ impl Server {
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
+        }
+        if r.method == stl::METHOD {
+            let doc = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let (Ok(p), Some(flat)) = (
+                doc,
+                r.params
+                    .get("flatThickness")
+                    .map_or(Some(0.0), |v| v.as_f64()),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/stlFacts parameters".to_string(),
+                );
+            };
+            let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+            let facts = diagnostics::uri_to_path(&p.uri).map_or(serde_json::Value::Null, |path| {
+                stl::stl_facts(cli.as_deref(), &path, flat)
+            });
+            return Response::new_ok(r.id, facts);
         }
         if r.method == airfoil::METHOD {
             let doc = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(

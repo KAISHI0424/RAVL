@@ -405,7 +405,7 @@ impl StateFile {
     }
 
     /// Writes `text` (T2855: a survey's points) to a new file.
-    fn with_text(text: &str) -> std::io::Result<StateFile> {
+    pub(crate) fn with_text(text: &str) -> std::io::Result<StateFile> {
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path =

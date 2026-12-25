@@ -299,7 +299,8 @@ suite("commands", () => {
           "VOLAR: 2 points: 2 solved, 0 failed; wrote good.csv.",
           // T2700: one message for each checked file.
           "VOLAR: good.sweep.toml has no errors; its terminal shows any warnings.",
-          "VOLAR: wrote vanilla.stl.",
+          // T2970: with what the mesh lacks, as the server's program says it.
+          "VOLAR: wrote vanilla.stl. Left out, with no thickness: H-stab, V-stab (see the setting volar.stlFlatThickness).",
           "error: VOLAR: bad.sweep.toml can't run as it is (exit code 1); its terminal says why.",
         ]);
       }
@@ -336,9 +337,15 @@ suite("commands", () => {
     fs.copyFileSync(path.join(folder.uri.fsPath, "bd.avl"), path.join(dir, "bd.avl"));
     const program = path.join(dir, windows ? "volar.cmd" : "volar");
     const args = path.join(dir, "args.txt");
-    fs.writeFileSync(program, windows ? "@echo %*> args.txt\r\n" : '#!/bin/sh\nprintf "%s\\n" "$@" > args.txt\n', {
-      mode: 0o755,
-    });
+    fs.writeFileSync(
+      program,
+      windows
+        ? "@echo %*> args.txt\r\n"
+        : '#!/bin/sh\ncase "$*" in *--json*) exit 1;; esac\nprintf "%s\\n" "$@" > args.txt\n',
+      {
+        mode: 0o755,
+      },
+    );
     const config = vscode.workspace.getConfiguration("volar");
     const before = vscode.window.terminals.length;
     const said: string[][] = [];

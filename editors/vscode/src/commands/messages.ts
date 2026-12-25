@@ -162,12 +162,39 @@ export const SHOW_FILE = "Show in Folder";
 
 /**
  * T2567: what Export STL says once `volar stl` ended with the exit code
- * `code`; T2574: `replaced`: whether `out` was there before.
+ * `code`; T2574: `replaced`: whether `out` was there before; T2970: `facts`:
+ * the server's `volar/stlFacts` answer.
  */
-export function stlDone(out: string, code: number, replaced: boolean): string {
+export function stlDone(out: string, code: number, replaced: boolean, facts?: unknown): string {
   return code === 0
-    ? `VOLAR: ${replaced ? "replaced" : "wrote"} ${out.replace(/^.*[\\/]/, "")}.`
+    ? `VOLAR: ${replaced ? "replaced" : "wrote"} ${out.replace(/^.*[\\/]/, "")}.${stlFacts(facts)}`
     : `VOLAR: Export STL failed (exit code ${code}); its terminal says why.`;
+}
+
+/** The first `most` of `items` and how many more there are. */
+function someOf(items: readonly string[], most: number): string {
+  const more = items.length - most;
+  return items.slice(0, most).join(", ") + (more > 0 ? ` and ${more} more` : "");
+}
+
+/**
+ * T2970: what a CFD mesher would stumble over, from the server's
+ * `volar/stlFacts` answer: the surfaces and bodies left out, and the solids
+ * that overlap.
+ */
+function stlFacts(facts: unknown): string {
+  const { skipped = [], overlaps = [] } = (facts ?? {}) as {
+    skipped?: readonly { name: string; reason: string }[];
+    overlaps?: readonly (readonly [string, string])[];
+  };
+  const flat = skipped.filter((s) => s.reason.endsWith("section has no thickness")).map((s) => s.name);
+  const other = skipped.filter((s) => !flat.includes(s.name)).map((s) => `${s.name} (${s.reason})`);
+  const pairs = overlaps.map(([a, b]) => `${a} with ${b}`);
+  return [
+    flat.length > 0 ? ` Left out, with no thickness: ${someOf(flat, 4)} (see the setting volar.stlFlatThickness).` : "",
+    other.length > 0 ? ` Left out: ${someOf(other, 2)}.` : "",
+    pairs.length > 0 ? ` Solids that overlap: ${someOf(pairs, 3)}.` : "",
+  ].join("");
 }
 
 /** T2570: the button that opens the CSV a sweep wrote. */

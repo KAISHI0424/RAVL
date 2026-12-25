@@ -197,8 +197,19 @@ function runAndTell(term: vscode.Terminal, command: string, done: (code: number)
 }
 
 /** T2567: the message after Export STL; its button shows the written file in the system's file manager. */
-async function tellStlDone(out: string, code: number, replaced: boolean): Promise<void> {
-  const text = stlDone(out, code, replaced);
+async function tellStlDone(
+  client: LanguageClient,
+  uri: vscode.Uri,
+  flat: number,
+  code: number,
+  replaced: boolean,
+): Promise<void> {
+  const out = stlFile(uri.fsPath);
+  // T2970: what was left out and what overlaps; the message comes without them when the server can't say.
+  const asked = { textDocument: { uri: uri.toString() }, flatThickness: flat };
+  const facts =
+    code === 0 ? await client.sendRequest<unknown>("volar/stlFacts", asked).then(undefined, () => undefined) : undefined;
+  const text = stlDone(out, code, replaced, facts);
   if (code !== 0) {
     void vscode.window.showErrorMessage(text);
     return;
@@ -1014,12 +1025,12 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noAvl);
         return false;
       }
-      const command = stlCommand(uri.fsPath, terminalShell(), stlFlatThickness());
+      const flat = stlFlatThickness();
+      const command = stlCommand(uri.fsPath, terminalShell(), flat);
       // T2574: `volar stl` replaces an existing file without asking.
-      const out = stlFile(uri.fsPath);
-      const replaced = fs.existsSync(out);
+      const replaced = fs.existsSync(stlFile(uri.fsPath));
       return runInTerminal("VOLAR STL", command, folderOf(uri), programEnv(), (code) => {
-        void tellStlDone(out, code, replaced);
+        void tellStlDone(client, uri, flat, code, replaced);
       });
     }),
   ];

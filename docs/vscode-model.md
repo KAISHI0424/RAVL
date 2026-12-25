@@ -179,6 +179,13 @@ thickness in percent (`"2412"`, `"2412 11.5"`). It answers `{"name", "file",
 already. A file with other text is kept (`naca2412-2.dat` is next). For an
 airfoil that does not exist the answer is `{"error"}`. Nothing is written.
 
+`volar/stlFacts` (T2970) takes `textDocument` (an `.avl` file on disk) and
+optionally `flatThickness` (the setting `volar.stlFlatThickness`; 0 leaves
+flat surfaces out). It answers what Export STL's message says about the mesh:
+`{"skipped": [{"kind", "name", "reason"}], "overlaps": [[name, name]]}`, from
+`volar stl --info --json` (`docs/cli-json.md`), whose own copy of the mesh is
+a temporary file; `null` without the program or a mesh.
+
 `volar/sweepSummary` (T1771) takes the same parameters and answers the
 summary behind the editor's "Show summary" button: `null` for a document
 that is not a sweep file; otherwise `{"csv", "summary", "error"}`. `csv`

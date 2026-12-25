@@ -192,7 +192,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   sets or holds, and a misspelt key or table name gets a quick fix to the
   nearest one the file accepts. A `rate_terms = true` that finds no wake lag
   in the model gets a note, and a quick fix that adds the `lag_pairs` naming
-  the surfaces that lag. Inside `lag = "`, completion offers the two
+  the surfaces that lag; a `lag` without `rate_terms = true` gets quick
+  fixes that write it or remove the lag. Inside `lag = "`, completion offers the two
   ways `volar modes --lag` takes the wake lag. The Outline view lists the file's tables,
   each parameter and derived value by its path; each table folds, and the
   model, mass, run and CSV names open their files with Ctrl+click; the
@@ -431,8 +432,8 @@ or a file with x y z on each line (`volar survey` takes the same).
 
 - The Commands table below says where each command is (the editor's title
   bar has the play button; the rest are under `...`).
-- Run Sweep and Export STL start the `volar` program in a terminal (trusted
-  folders only).
+- Run Sweep, Check Sweep File and Export STL start the `volar` program in a terminal
+  (trusted folders only).
 - The terminal uses the `volar` program Run Case uses, found through
   `volar.cliPath`, `VOLAR_CLI` or beside the server (its file must be called
   `volar`), else the one on `PATH`.
@@ -445,9 +446,10 @@ or a file with x y z on each line (`volar survey` takes the same).
   Folder** button. When Run Sweep is done, a message has the number of
   points solved and failed, with an **Open CSV** button. A sweep whose CSV
   exists already asks before it replaces the file. Export STL replaces an
-  existing file without asking, and its message says so. A run that fails
-  gives its exit code. These messages need the
-  terminal's shell integration, which VS Code sets up by itself for bash,
+  existing file without asking, and its message says so. When Check Sweep
+  File is done, a message says if the file has errors; its terminal has them,
+  and any warnings. A run that fails gives its exit code. These messages need
+  the terminal's shell integration, which VS Code sets up by itself for bash,
   zsh, fish and PowerShell.
 - **VOLAR: Copy Failed Points as Parameters** (a sweep file's palette entry
   and its Sweeps item's menu) puts the failed points of the sweep's CSV on

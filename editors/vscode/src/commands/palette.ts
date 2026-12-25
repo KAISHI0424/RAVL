@@ -35,6 +35,7 @@ import {
   sweepCommand,
   sweepDone,
   checkSweepCommand,
+  checkSweepDone,
 } from "./messages";
 import {
   allCasesTables,
@@ -955,7 +956,12 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;
       }
-      return runInTerminal("VOLAR check", checkSweepCommand(uri.fsPath, terminalShell()), folderOf(uri), programEnv());
+      const command = checkSweepCommand(uri.fsPath, terminalShell());
+      // T2700: what it found, once it ended.
+      return runInTerminal("VOLAR check", command, folderOf(uri), programEnv(), (code) => {
+        const { text, failed } = checkSweepDone(uri.fsPath, code);
+        void (failed ? vscode.window.showErrorMessage(text) : vscode.window.showInformationMessage(text));
+      });
     }),
     vscode.commands.registerCommand(COMMANDS.exportStl, (arg?: unknown) => {
       const uri = avlTarget(arg, tree);

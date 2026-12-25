@@ -4652,6 +4652,94 @@ fn a_missing_wake_lag_has_a_quick_fix() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// T2699: a wake lag without its rate terms has two quick fixes, one that
+/// writes `rate_terms = true` (over the value there, else above the lag)
+/// and one that takes the lag out; every other line stays, and the file is
+/// then without that mark.
+#[test]
+fn a_lag_without_rate_terms_has_quick_fixes() {
+    let uri: lsp_types::Uri = "file:///w/lag.sweep.toml".parse().unwrap();
+    let head =
+        "[sweep]\nmodel = \"plane.avl\" # é𝒙\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n";
+    let fixes = |text: &str, line| volar_lsp::sweep::sweep_fixes(text, &uri, None, line, line);
+    // The options, the lag's line from [output] on, its key, and both files.
+    for (options, row, key, written, removed) in [
+        (
+            "columns = [\"CL\"]\nlag = \"along\"\napproximate = true\n",
+            2,
+            "lag",
+            "columns = [\"CL\"]\nrate_terms = true\nlag = \"along\"\napproximate = true\n",
+            "columns = [\"CL\"]\napproximate = true\n",
+        ),
+        (
+            "rate_terms = false # 𝒙 off\n\n  lag = \"x\" # why\ncolumns = [\"CL\"]\n",
+            3,
+            "lag",
+            "rate_terms = true # 𝒙 off\n\n  lag = \"x\" # why\ncolumns = [\"CL\"]\n",
+            "rate_terms = false # 𝒙 off\n\ncolumns = [\"CL\"]\n",
+        ),
+        (
+            "columns = [\"CL\"]\n  lag_pairs = [\n    \"Wing:Stab\",\n  ] # both\n# end\n",
+            2,
+            "lag_pairs",
+            "columns = [\"CL\"]\n  rate_terms = true\n  lag_pairs = [\n    \"Wing:Stab\",\n  ] # both\n# end\n",
+            "columns = [\"CL\"]\n# end\n",
+        ),
+        // The file's last line, without a break; the value below the lag.
+        (
+            "columns = [\"CL\"]\nlag = \"x\"",
+            2,
+            "lag",
+            "columns = [\"CL\"]\nrate_terms = true\nlag = \"x\"",
+            "columns = [\"CL\"]",
+        ),
+        (
+            "\tlag = \"x\"\ncolumns = [\"CL\"]\nrate_terms = false",
+            1,
+            "lag",
+            "\tlag = \"x\"\ncolumns = [\"CL\"]\nrate_terms = true",
+            "columns = [\"CL\"]\nrate_terms = false",
+        ),
+    ] {
+        for end in ["\n", "\r\n"] {
+            let whole = |o: &str| format!("{head}[output]\n{o}").replace('\n', end);
+            let (text, row) = (whole(options), 7 + row);
+            let marks = sweep_diagnostics_at(&text, None);
+            assert_eq!(marks.len(), 1, "{marks:?}");
+            let message = format!("`{key}` needs `rate_terms = true`");
+            assert!(marks[0].message.contains(&message), "{marks:?}");
+            assert_eq!(marks[0].range.start.line, row);
+            let got = fixes(&text, row);
+            let titles: Vec<&str> = got.iter().map(|f| f.title.as_str()).collect();
+            let remove = format!("Remove `{key}`");
+            assert_eq!(titles, ["Write `rate_terms = true`", remove.as_str()]);
+            assert_eq!(got[0].is_preferred, Some(true));
+            assert_eq!(got[1].is_preferred, None);
+            for (fix, want) in got.iter().zip([written, removed]) {
+                assert_eq!(fix.kind, Some(lsp_types::CodeActionKind::QUICKFIX));
+                assert_eq!(fix.diagnostics.as_ref(), Some(&marks));
+                let fixed = applied(&text, fix);
+                assert_eq!(fixed, whole(want));
+                assert_eq!(sweep_diagnostics_at(&fixed, None), [], "{fixed}");
+                assert!(fixes(&fixed, row).is_empty());
+            }
+            // Only on the marked line.
+            for line in (0..14).filter(|&l| l != row) {
+                assert!(fixes(&text, line).is_empty(), "line {line}");
+            }
+        }
+    }
+    // The whole table in one line: no fix, and no panic.
+    let text = "output = { columns = [\"CL\"], lag = \"x\" }\n[sweep]\nmodel = \"plane.avl\"\n\n\
+                [[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n";
+    assert!(
+        sweep_diagnostics_at(text, None)[0]
+            .message
+            .contains("`lag` needs")
+    );
+    assert!(fixes(text, 0).is_empty());
+}
+
 /// The messages of a one-point Mach sweep of `model` with `options`.
 fn marks_of(beside: &std::path::Path, model: &str, options: &str) -> Vec<String> {
     let text = format!(

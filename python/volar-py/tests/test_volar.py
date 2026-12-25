@@ -1654,7 +1654,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 43  # write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 44  # read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2161,7 +2161,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
     others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
     assert others - {n for row in rows for n in row} == {
-        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "failed_parameters",
+        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
     }
 
 
@@ -3309,6 +3309,46 @@ def test_write_csv_is_the_programs_file(tmp_path):
         volar.write_csv("out.csv", out, force=True)
     with pytest.raises(OSError, match="^can't write "):
         volar.write_csv(grid, tmp_path / "nowhere" / "x.csv")
+
+
+def test_read_csv_gives_the_columns_back(tmp_path):
+    """T3031: `volar.read_csv` on a CSV the programs or `volar.write_csv`
+    wrote is the dict `volar.sweep` and `volar.grid` return, bit for bit,
+    failed states included, and written again it is the same file."""
+    import numpy as np
+
+    vary = {"alpha": [0.0, 2.0, 4.0], "mach": [0.0, 0.75, 1.5]}
+    grid = volar.grid(RUNS / "b737.avl", vary, critical_mach=True)
+    out = tmp_path / "grid.csv"
+    args = ["--vary=alpha=0:4:3", "--vary=mach=0:1.5:3", "--critical-mach", "-o", str(out)]
+    subprocess.run([VOLAR, "grid", str(RUNS / "b737.avl"), "-q", *args])
+    path = sweep_folder(tmp_path)
+    swept = volar.sweep(path)
+    (tmp_path / "sweep.csv").write_bytes(volar.sweep_csv(path).encode())
+    for table, file in [(grid, out), (swept, tmp_path / "sweep.csv")]:
+        text = file.read_bytes().decode()
+        for got in [volar.read_csv(file), volar.read_csv(str(file)), volar.read_csv(text=text)]:
+            assert list(got) == list(table) and got["error"] == table["error"]
+            for name, column in got.items():
+                if name != "error":
+                    assert column.dtype == np.float64 == table[name].dtype
+                    assert np.array_equal(column, table[name], equal_nan=True), name
+        volar.write_csv(got, tmp_path / "again.csv", force=True)
+        assert (tmp_path / "again.csv").read_bytes() == file.read_bytes()
+    # A CRLF file, as a spreadsheet saves it, reads the same.
+    crlf = volar.read_csv(text=text.replace("\n", "\r\n"))
+    assert crlf["error"] == swept["error"] and crlf["CL"].tolist() == swept["CL"].tolist()
+    other = tmp_path / "other.csv"
+    other.write_text("not a sweep\n")
+    with pytest.raises(ValueError) as e:
+        volar.read_csv(other)
+    assert str(e.value) == cli_best(other, "--best=CL", code=1)
+    with pytest.raises(OSError, match="^can't read "):
+        volar.read_csv(tmp_path / "none.csv")
+    with pytest.raises(TypeError, match="give a CSV path or text=, not both"):
+        volar.read_csv(other, text="a,CL,error\n")
+    with pytest.raises(TypeError, match="give a CSV path or text="):
+        volar.read_csv()
 
 
 def test_refused_columns(tmp_path):

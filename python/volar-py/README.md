@@ -129,7 +129,8 @@ row where an output reaches a value, as `--first past_mcr=0` does (with
 the row before, as `--between`),
 `volar.write_csv(columns, "out.csv")` writes those columns (or a DataFrame of
 them) as the CSV the programs write, keeping a file that is there unless
-`force=True`, and
+`force=True`, `volar.read_csv("out.csv")` reads such a file's columns back,
+and
 `volar.sweep(path, summary=True)` returns the
 pair `(columns, summary)`. `volar.sweep_csv(path, points=[[...], ...])`
 runs only the given points, and `volar.rerun_failed(path, csv)`

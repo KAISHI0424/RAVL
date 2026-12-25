@@ -2487,6 +2487,23 @@ fn sweep_first<'py>(
         .call1((json.to_string(),))
 }
 
+/// The columns of a CSV that `volar sweep`, `volar grid` or
+/// `volar.write_csv` wrote, as `volar.sweep` and `volar.grid` return them: a
+/// dict of numpy arrays of float64, NaN for a failed row's outputs, and
+/// `error`, a list with each failed row's message and None for the others.
+/// `text=` reads the CSV text itself instead of a file. Raises OSError when
+/// the file can't be read and ValueError when it is not a sweep's CSV.
+#[pyfunction]
+#[pyo3(signature = (path=None, *, text=None))]
+fn read_csv<'py>(
+    py: Python<'py>,
+    path: Option<std::path::PathBuf>,
+    text: Option<String>,
+) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+    let (table, _) = csv_table(path.map(TableSource::Path), text)?;
+    table_columns(py, &table)
+}
+
 /// Writes the columns that `volar.sweep` or `volar.grid` returned, as their
 /// dict or a pandas DataFrame of it, into a CSV file at `path`: the text
 /// `volar sweep` and `volar grid` write, every digit kept, so that
@@ -4218,6 +4235,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_best, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_first, m)?)?;
     m.add_function(wrap_pyfunction!(write_csv, m)?)?;
+    m.add_function(wrap_pyfunction!(read_csv, m)?)?;
     m.add_function(wrap_pyfunction!(rerun_failed, m)?)?;
     m.add_function(wrap_pyfunction!(failed_parameters, m)?)?;
     m.add_class::<Model>()?;

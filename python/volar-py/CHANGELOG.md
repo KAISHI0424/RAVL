@@ -25,8 +25,8 @@ New functions:
   table.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
-- `volar.write_csv`: the columns of `volar.sweep` or `volar.grid` as the CSV the
-  programs write.
+- `volar.write_csv` and `volar.read_csv`: the columns of `volar.sweep` or
+  `volar.grid` as the CSV the programs write, and back.
 - `volar.sweep_best` and `volar.sweep_first`: the best row of a sweep's
   results, and the first that passes a value. They and `volar.sweep_summary`
   take a CSV or the columns that `volar.sweep` and `volar.grid` return.

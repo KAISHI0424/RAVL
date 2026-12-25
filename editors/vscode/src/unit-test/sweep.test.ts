@@ -666,11 +666,10 @@ test("T2744: a sweep editor's table as Markdown is written as the results panel'
     "### out|1.csv\n\n| # | a\\|b | error |\n| --- | ---: | ---: |\n" +
       "| 1 | 0.5 |  |\n| 2 |  | no \\| trim\\\\\\\\ found |\n| 3 |  | two lines |\n",
   );
-  // The same writing as the results panel's MD button, for cells of one line.
-  const one = rows.slice(0, 2);
+  // The same writing as the results panel's MD button.
   assert.strictEqual(
-    f.previewMarkdown("Totals", { header, rows: one }),
-    tableMarkdown({ title: "Totals", columns: header, rows: one }),
+    f.previewMarkdown("Totals", { header, rows }),
+    tableMarkdown({ title: "Totals", columns: header, rows }),
   );
 });
 

@@ -1177,7 +1177,12 @@ export function tableText(t: Table): string {
  * caption's lines follow as paragraphs of their own.
  */
 export function tableMarkdown(t: Table): string {
-  const cell = (s: string) => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
+  // T2990: a line end inside a cell would end the table's row.
+  const cell = (s: string) =>
+    s
+      .replace(/\\/g, "\\\\")
+      .replace(/\|/g, "\\|")
+      .replace(/\s*[\r\n]+\s*/g, " ");
   const line = (cells: readonly string[]) => `| ${cells.map(cell).join(" | ")} |\n`;
   const rule = `|${t.columns.map((_, j) => (j === 0 ? " --- " : " ---: ")).join("|")}|\n`;
   const notes = captionLines(t).map((l) => `\n${l}\n`);

@@ -911,6 +911,18 @@ test("bd FT and ST tables as Markdown, exact; pipes escaped", () => {
     tableMarkdown({ title: "T", columns: ["a|b", "v"], rows: [["x\\y", "1"]] }),
     "### T\n\n| a\\|b | v |\n| --- | ---: |\n| x\\\\y | 1 |\n",
   );
+  // T2990: line ends inside cells don't end the row; the report writes the table the same way.
+  const broken = {
+    title: "T",
+    columns: ["a", "b\nc"],
+    rows: [
+      ["one\r\n  two\n", "1"],
+      ["\n\nx  y", "2\r3"],
+    ],
+  };
+  const mended = "### T\n\n| a | b c |\n| --- | ---: |\n| one two  | 1 |\n|  x  y | 2 3 |\n";
+  assert.strictEqual(tableMarkdown(broken), mended);
+  assert.ok(resultsMarkdown({ heading: "H", tables: [broken], error: null, stale: false }).endsWith(mended));
 });
 
 // T1637: the Strips table's surface names open their strip tables; with

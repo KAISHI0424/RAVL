@@ -71,3 +71,43 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.faer]
 opt-level = 2
+# T2934: the crates that do faer's arithmetic. On Apple chips it multiplies
+# matrices with `gemm` (on x86 with private-gemm-x86's assembly), about 77
+# times slower unoptimised. crates/volar-testdata/tests/matrix_crates.rs
+# checks that none is missing.
+[profile.dev.package.faer-traits]
+opt-level = 2
+[profile.dev.package.gemm]
+opt-level = 2
+[profile.dev.package.gemm-common]
+opt-level = 2
+[profile.dev.package.gemm-c32]
+opt-level = 2
+[profile.dev.package.gemm-c64]
+opt-level = 2
+[profile.dev.package.gemm-f32]
+opt-level = 2
+[profile.dev.package.gemm-f64]
+opt-level = 2
+[profile.dev.package.libm]
+opt-level = 2
+[profile.dev.package.nano-gemm]
+opt-level = 2
+[profile.dev.package.nano-gemm-core]
+opt-level = 2
+[profile.dev.package.nano-gemm-c32]
+opt-level = 2
+[profile.dev.package.nano-gemm-c64]
+opt-level = 2
+[profile.dev.package.nano-gemm-f32]
+opt-level = 2
+[profile.dev.package.nano-gemm-f64]
+opt-level = 2
+[profile.dev.package.num-complex]
+opt-level = 2
+[profile.dev.package.private-gemm-x86]
+opt-level = 2
+[profile.dev.package.pulp]
+opt-level = 2
+[profile.dev.package.qd]
+opt-level = 2

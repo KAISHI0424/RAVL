@@ -161,10 +161,7 @@ suite("sweep quick fixes", () => {
     };
     await until("the hint", () => hints().length === 1);
     const [hint] = hints();
-    assert.deepStrictEqual(
-      [hint?.range.start.line, hint?.severity],
-      [row, vscode.DiagnosticSeverity.Hint],
-    );
+    assert.deepStrictEqual([hint?.range.start.line, hint?.severity], [row, vscode.DiagnosticSeverity.Hint]);
     const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
       "vscode.executeCodeActionProvider",
       uri,

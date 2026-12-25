@@ -31,10 +31,13 @@ fn fix(text: &str, path: &Path, lines: (u32, u32)) -> Option<CodeAction> {
 }
 
 fn the_edit(a: &CodeAction, path: &Path) -> TextEdit {
-    let changes = a.edit.as_ref().unwrap().changes.as_ref().unwrap();
-    assert_eq!(changes.len(), 1);
-    let uri: Uri = path_to_uri(path).unwrap();
-    let [e] = &changes[&uri][..] else {
+    let edit = a.edit.as_ref().unwrap();
+    let all: Vec<_> = edit.changes.as_ref().unwrap().iter().collect();
+    let [(uri, edits)] = all[..] else {
+        panic!("one file");
+    };
+    assert_eq!(*uri, path_to_uri(path).unwrap());
+    let [e] = &edits[..] else {
         panic!("one edit");
     };
     e.clone()

@@ -211,6 +211,8 @@ export type ResultsReport =
       readonly unknownColumn?: string;
       /** T1667: the note under the filter box (only when there is one). */
       readonly note?: string;
+      /** T2974: only the rows that differ from the run compared with are among them (only then). */
+      readonly onlyChanged?: true;
     };
 
 export class ResultsPanel implements vscode.Disposable {
@@ -474,6 +476,7 @@ export class ResultsPanel implements vscode.Disposable {
         comparedText?: string;
         marked?: number;
         unknownColumn?: string | null;
+        onlyChanged?: boolean;
         note?: string;
         focusedTitle?: string | null;
         filterFocused?: boolean;
@@ -619,6 +622,7 @@ export class ResultsPanel implements vscode.Disposable {
             marked: Number(m.marked ?? 0),
             ...(typeof m.unknownColumn === "string" ? { unknownColumn: m.unknownColumn } : {}),
             ...(typeof m.note === "string" && m.note !== "" ? { note: m.note } : {}),
+            ...(m.onlyChanged === true ? { onlyChanged: true } : {}),
           });
         } else if (m.type === "folds") {
           this.reports.fire({ type: "folds", title: String(m.title), folded: Number(m.folded) });
@@ -1251,6 +1255,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "chart-copy-svg"
       | "chart-copy-picture"
       | "diff-mode"
+      | "only-changed"
       | "back"
       | "sort"
       | "columns"
@@ -1437,6 +1442,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="compare" hidden title="Show each number's difference from another run case, of this file or of another .avl file in its folder">Compare...</button>
 <button id="clear" hidden title="Hide the differences">Clear differences</button>
 <button id="diff-mode" hidden title="Show the differences as percentages or as plain changes">Percent</button>
+<button id="only-changed" hidden title="Leave out the rows that are the same in both runs, or show every row">Only changes</button>
 <input id="filter" type="search" hidden placeholder="Filter rows (name, &gt;0.5)" title="A row name or table title (cl); a number past a bound in any column (&gt;0.5, &lt;-1e-3) or in one column (alpha&gt;0.5); up to 4 conditions, all met (cl alpha&gt;0 alpha&lt;1)" aria-label="Filter rows by name or table title, or by value">
 <select id="recent" hidden title="Recent filters" aria-label="Recent filters"></select>
 <span id="filter-note" hidden role="status"></span>

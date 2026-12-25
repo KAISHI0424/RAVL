@@ -10,6 +10,7 @@ use lsp_server::{ErrorCode, Request, RequestId};
 use serde_json::{Value, json};
 use volar_lsp::Server;
 use volar_lsp::diagnostics::path_to_uri;
+use volar_lsp::run::StateFile;
 use volar_lsp::stl::METHOD;
 use volar_testdata::runs_dir;
 
@@ -42,9 +43,13 @@ fn files(dir: &Path) -> Vec<String> {
     names
 }
 
-/// This process's temporary files of the server.
+/// This process's temporary files of the server, named as a new one is but for its number.
 fn left_over() -> Vec<String> {
-    let mine = format!("volar-lsp-trim-{}-", std::process::id());
+    let new = StateFile::new(&json!({})).unwrap();
+    let name = new.path().file_name().unwrap().to_string_lossy();
+    let mine = name[..=name.rfind('-').unwrap()].to_string();
+    assert!(files(&std::env::temp_dir()).contains(&name.into_owned()));
+    drop(new);
     let mut all = files(&std::env::temp_dir());
     all.retain(|n| n.starts_with(&mine));
     all

@@ -27,6 +27,7 @@ interface Filter {
   conditionColumn(value: { column: string | null } | null, columns: string[]): number;
   unknownColumn(filter: string, tables: { columns: string[] }[]): string | null;
   shownRows(filter: string, t: { title: string; columns?: string[]; rows: string[][] }): number[];
+  changedRows(t: { rows: readonly unknown[]; diffs?: unknown; unlike?: readonly number[] }): number[];
   markedParts(name: string, filter: string | undefined): { text: string; match: boolean }[];
   stripes(count: number, shown: number[]): boolean[];
   nextHeading(shown: boolean[], at: number, step: number): number;
@@ -58,7 +59,9 @@ interface State {
     pinned?: string[],
     sorts?: { table: string; column: string; descending: boolean }[],
     labels?: [string, string][],
+    onlyChanged?: boolean,
   ): unknown;
+  restoredOnlyChanged(state: unknown): boolean;
   labelledPins(labels: [string, string][], filter: string, label: string): [string, string][];
   restoredLabels(state: unknown): [string, string][];
   MAX_LABEL: number;
@@ -619,6 +622,36 @@ test("the difference mode round-trips through the saved state", async () => {
   ]) {
     assert.strictEqual(s.restoredDifferences(bad), "absolute");
   }
+});
+
+// T2974: Only changes survives a reload.
+test("the choice of only the rows that differ round-trips through the saved state", async () => {
+  const s = await media<State>("results-state.js");
+  const r = { heading: "h", tables: [], error: null, stale: false };
+  const only = JSON.parse(
+    JSON.stringify(s.stateOf(r, "", [], [], null, null, "absolute", [], [], [], true)),
+  ) as unknown;
+  assert.deepStrictEqual(only, { schema: 1, results: r, onlyChanged: true });
+  assert.strictEqual(s.restoredOnlyChanged(only), true);
+  // Every row is the default and isn't stored.
+  assert.deepStrictEqual(s.stateOf(r, "", [], [], null, null, "absolute", [], [], [], false), {
+    schema: 1,
+    results: r,
+  });
+  for (const bad of [{ schema: 1 }, { schema: 1, onlyChanged: "yes" }, { schema: 2, onlyChanged: true }, null]) {
+    assert.strictEqual(s.restoredOnlyChanged(bad), false);
+  }
+});
+
+// T2974: the rows of a compared table that differ.
+test("changedRows keeps rows with a change and rows the other run lacks", async () => {
+  const f = await media<Filter>("results-filter.js");
+  const rows = [["a"], ["b"], ["c"], ["d"]];
+  assert.deepStrictEqual(f.changedRows({ rows, diffs: [["", ""], ["", "+0.1"], ["was x", ""], ["", ""]] }), [1, 2]); // prettier-ignore
+  assert.deepStrictEqual(f.changedRows({ rows, diffs: [["", "n/a"]], unlike: [3] }), [0, 3]);
+  // No comparison of the table at all: nothing is known to differ.
+  assert.deepStrictEqual(f.changedRows({ rows }), []);
+  assert.deepStrictEqual(f.changedRows({ rows: [], diffs: [] }), []);
 });
 
 // T1707: pinned filters stay first and outside the recent limit.

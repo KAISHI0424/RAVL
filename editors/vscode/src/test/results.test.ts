@@ -485,6 +485,7 @@ suite("results panel", () => {
       "compare",
       "clear",
       "diff-mode",
+      "only-changed",
       "keys",
     ]);
     assert.strictEqual(results.current?.compared, true);
@@ -518,6 +519,55 @@ suite("results panel", () => {
     await next;
     assert.deepStrictEqual(diffCells(), absolute);
     assert.strictEqual(await setting("absolute"), "absolute");
+    // T2974: Only changes leaves the two rows that differ, Alpha and CLtot,
+    // and stays pressed for the next run; All rows shows every row again.
+    const filtered = () =>
+      new Promise<Extract<ResultsReport, { type: "filtered" }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === "filtered") {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const all = (results.current?.tables ?? []).reduce((n, t) => n + t.rows.length, 0);
+    let rows = filtered();
+    assert.strictEqual(results.press("only-changed"), true);
+    const only = await rows;
+    assert.deepStrictEqual([only.rows, only.tables, only.onlyChanged, only.note], [2, 2, true, undefined]);
+    // With a name in the filter box too, only its row of the two.
+    rows = filtered();
+    results.filter("Alpha");
+    assert.strictEqual((await rows).rows, 1);
+    rows = filtered();
+    results.filter("");
+    assert.strictEqual((await rows).rows, 2);
+    // The next run, with one more number changed since this one.
+    const third = JSON.parse(JSON.stringify(changed)) as typeof changed;
+    (third.result as { cases: { state: Record<string, number> }[] }).cases[0].state.beta = 1.5;
+    next = drawn();
+    results.show({ uri, case: 3, answer: third });
+    const later = await next;
+    assert.deepStrictEqual([later.differences, later.rows], [1, 1]);
+    // The same run once more: nothing differs, and the note says so.
+    next = drawn();
+    results.show({ uri, case: 3, answer: third });
+    const none = await next;
+    assert.deepStrictEqual([none.differences, none.rows], [0, 0]);
+    rows = filtered();
+    results.filter("");
+    assert.strictEqual((await rows).note, "No row shown differs from the other run.");
+    // Without a comparison every row shows, whatever the button says.
+    next = drawn();
+    assert.strictEqual(results.press("clear"), true);
+    assert.strictEqual((await next).rows, all);
+    next = drawn();
+    results.show({ uri, case: 3, answer: changed });
+    assert.strictEqual((await next).rows, 1, "beta, back again");
+    rows = filtered();
+    assert.strictEqual(results.press("only-changed"), true);
+    const every = await rows;
+    assert.deepStrictEqual([every.rows, every.onlyChanged], [all, undefined]);
     next = drawn();
     assert.strictEqual(results.press("clear"), true);
     assert.strictEqual((await next).differences, 0);
@@ -581,6 +631,7 @@ suite("results panel", () => {
       "compare",
       "clear",
       "diff-mode",
+      "only-changed",
       "keys",
     ]);
     assert.strictEqual(results.current?.comparedWith, 2);

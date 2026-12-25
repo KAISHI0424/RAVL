@@ -61,6 +61,12 @@ export interface Table {
   readonly points?: readonly (readonly (readonly [number, number])[] | null)[];
   /** T2906: per row, the points of the same row of the run compared with, or null for none. */
   readonly was?: Table["points"];
+  /**
+   * T2974: the rows (by their index in `rows`) that differ from the run
+   * compared with beyond what `diffs` holds: it has no such row, or a cell
+   * that is a number in one run only or other text; only when there are any.
+   */
+  readonly unlike?: readonly number[];
   /** T2671: per row, what its chart's line is when it isn't a strip's Delta Cp against x/c. */
   readonly charts?: readonly ChartLine[];
   /** T1726: a click on a column heading sorts the rows by that column's numbers (the All cases table). */
@@ -1398,6 +1404,7 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
         return t;
       }
       const diffs = pick(t.diffs, o);
+      const unlike = t.unlike === undefined ? undefined : o.flatMap((i, k) => (t.unlike?.includes(i) ? [k] : []));
       const links = pick(t.links, o);
       const points = pick(t.points, o);
       const charts = pick(t.charts, o);
@@ -1406,6 +1413,7 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
         ...t,
         rows: o.map((i) => t.rows[i]),
         ...(diffs === undefined ? {} : { diffs }),
+        ...(unlike === undefined ? {} : { unlike }),
         ...(links === undefined ? {} : { links }),
         ...(points === undefined ? {} : { points }),
         ...(charts === undefined ? {} : { charts }),
@@ -1441,6 +1449,13 @@ export function cellDifference(now: string, before: string, mode: DifferenceMode
     return b === 0 ? "n/a" : `${d < 0 ? "-" : "+"}${Math.abs((d / b) * 100).toPrecision(3)}%`;
   }
   return `${d < 0 ? "-" : "+"}${text}`;
+}
+
+/** T2974: whether two cells differ in a way {@link cellDifference} has no number for: other text, or a number in one only. */
+function textDiffers(now: string, before: string): boolean {
+  const [a, b] = [now.trim(), before.trim()];
+  const number = (x: string) => x !== "" && Number.isFinite(Number(x));
+  return a !== b && !(number(a) && number(b));
 }
 
 /**
@@ -1516,6 +1531,18 @@ export function withDifferences(now: Results, before: Results, mode: DifferenceM
       const at = old?.columns.indexOf(t.columns[j]) ?? -1;
       return j === 0 || o === undefined || at < 1 ? "" : cellDifference(cell, o[at] ?? "", mode);
     });
+  // T2974: the rows whose differences no blank cell of theirs shows.
+  const unlike = (t: Table, old: Table | undefined, partner: (i: number) => readonly string[] | undefined) => {
+    const rows = t.rows.flatMap((r, i) => {
+      const o = partner(i);
+      const differs = r.some((cell, j) => {
+        const at = old?.columns.indexOf(t.columns[j]) ?? -1;
+        return j > 0 && at > 0 && textDiffers(cell, o?.[at] ?? "");
+      });
+      return o === undefined || differs ? [i] : [];
+    });
+    return rows.length === 0 ? {} : { unlike: rows };
+  };
   // T2952: a change of Mcr is also the technology factor's, when that changed.
   const [factor, oldFactor] = [now.technologyFactor, before.technologyFactor];
   const factors =
@@ -1531,7 +1558,7 @@ export function withDifferences(now: Results, before: Results, mode: DifferenceM
         const d = cells(t, r, old, o);
         return o === undefined || o[0] === r[0] ? d : [`was ${o[0]}`, ...d.slice(1)];
       });
-      return { ...t, diffs };
+      return { ...t, diffs, ...unlike(t, old, (i) => oldModes[same[i] ?? -1]) };
     }
     const k = shapes.get(t.title);
     const title = shapes.has(t.title) ? (k === undefined ? undefined : modeShapeTitle(k, oldModes[k][0])) : t.title;
@@ -1551,7 +1578,8 @@ export function withDifferences(now: Results, before: Results, mode: DifferenceM
         (x) => x !== undefined,
       ),
     ];
-    return { ...t, diffs, ...was, ...(caption.length === 0 ? {} : { caption: caption.join("\n") }) };
+    const others = unlike(t, old, (i) => old?.rows[at[i]]);
+    return { ...t, diffs, ...others, ...was, ...(caption.length === 0 ? {} : { caption: caption.join("\n") }) };
   });
   return { ...now, tables, compared: true };
 }

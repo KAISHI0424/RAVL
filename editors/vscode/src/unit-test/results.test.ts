@@ -681,6 +681,66 @@ test("differences between two bd runs, exact", () => {
   assert.ok(same.tables.every((t) => t.diffs?.every((row) => row.every((x) => x === ""))));
 });
 
+// T2974: the rows Only changes leaves: vanilla against itself, and against
+// a version of it with one strip's cl past the last digit shown and another's below it.
+test("Only changes keeps the rows whose shown numbers differ", async () => {
+  const f = (await import(pathToFileURL(path.join(__dirname, "..", "..", "media", "results-filter.js")).href)) as {
+    changedRows(t: ResultTable): number[];
+  };
+  const left = (r: Results) => r.tables.flatMap((t) => f.changedRows(t).map((i) => `${t.title} / ${t.rows[i][0]}`));
+  const now = resultTables(load("vanilla-strip-table"), 1);
+  assert.ok(now.tables.some((t) => t.strips === true));
+  const same = withDifferences(now, now);
+  assert.deepStrictEqual(left(same), []);
+  assert.ok(same.tables.every((t) => t.unlike === undefined));
+  const edited = load("vanilla-strip-table");
+  type Case = { surfaces: { strips: { number: number; cl: number }[] }[] };
+  const strips = (edited.result as { cases: Case[] }).cases[0].surfaces[0].strips;
+  strips[2].cl += 0.001;
+  // Shown with 4 decimals: the shown number, off by less than half of the last one.
+  strips[4].cl = Number(strips[4].cl.toFixed(4)) + 1e-5;
+  const before = resultTables(edited, 1);
+  const want = [`${stripTableTitle("Wing")} / ${strips[2].number}`];
+  assert.deepStrictEqual(left(withDifferences(now, before)), want);
+  assert.deepStrictEqual(left(withDifferences(now, before, "relative")), want);
+  // A row, or a whole table, that only this run has stays; so does a cell that is a number in one run only.
+  const of = (title: string, rows: string[][]) => ({ title, columns: ["", "a", "b"], rows });
+  const results = (...tables: ResultTable[]): Results => ({ heading: "h", tables, error: null, stale: false });
+  const r = withDifferences(
+    results(
+      of("T", [
+        ["same", "1.0", "x"],
+        ["new", "1.0", "x"],
+        ["was none", "2.0", "x"],
+        ["is none", "-", "x"],
+        ["words", "1.0", "y"],
+        ["minus zero", "-0.0", "x"],
+      ]),
+      of("U", [["only here", "1.0", "x"]]),
+    ),
+    results(
+      of("T", [
+        ["same", "1.0", "x"],
+        ["was none", "-", "x"],
+        ["is none", "2.0", "x"],
+        ["words", "1.0", "x"],
+        ["minus zero", "0.0", "x"],
+      ]),
+    ),
+  );
+  assert.deepStrictEqual(r.tables[0].unlike, [1, 2, 3, 4]);
+  assert.deepStrictEqual(left(r), ["T / new", "T / was none", "T / is none", "T / words", "U / only here"]);
+  // Sorted with its rows.
+  const sorted = orderedResults(r, new Map([["T", [5, 4, 3, 2, 1, 0]]]));
+  assert.deepStrictEqual(sorted.tables[0].unlike, [1, 2, 3, 4]);
+  const turned = orderedResults(r, new Map([["T", [1, 0, 5, 2, 3, 4]]]));
+  assert.deepStrictEqual(turned.tables[0].unlike, [0, 3, 4, 5]);
+  // A mode more than before is one, too.
+  const modes = (rows: string[][]) => results({ title: MODES_TABLE, columns: ["mode", "real", "imag"], rows });
+  const m = withDifferences(modes([["roll", "-1", "0"], ["roll", "-2", "0"]]), modes([["roll", "-2", "0"]])); // prettier-ignore
+  assert.deepStrictEqual(f.changedRows(m.tables[0]), [0]);
+});
+
 test("cell differences: sign, decimals, blanks", () => {
   assert.strictEqual(cellDifference("1.00000", "0.99000"), "+0.01000");
   assert.strictEqual(cellDifference("-0.00000", "0.00000"), "");

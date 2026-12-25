@@ -13,7 +13,8 @@ export const STATE_SCHEMA = 1;
  * T1702: and the Delta Cp chart, `{table, lines}`, when one is shown;
  * T1706: and the difference mode, when it is "relative"; T1707: and the
  * pinned filters, when there are any; T1709: and their labels, [filter,
- * label] pairs).
+ * label] pairs; T2974: and that a comparison shows only the rows that
+ * differ, when it does).
  */
 export function stateOf(
   r,
@@ -26,6 +27,7 @@ export function stateOf(
   pinned = [],
   sorts = [],
   labels = [],
+  onlyChanged = false,
 ) {
   return {
     schema: STATE_SCHEMA,
@@ -39,7 +41,13 @@ export function stateOf(
     ...(pinned.length > 0 ? { pinned } : {}),
     ...(sorts.length > 0 ? { sorts } : {}),
     ...(labels.length > 0 ? { labels } : {}),
+    ...(onlyChanged ? { onlyChanged } : {}),
   };
+}
+
+/** T2974: whether a comparison shows only the rows that differ in a restored `state`. */
+export function restoredOnlyChanged(state) {
+  return state?.schema === STATE_SCHEMA && state.onlyChanged === true;
 }
 
 /**

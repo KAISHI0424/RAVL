@@ -2,6 +2,7 @@
 // (src/panels/results-tables.ts) and reports back when it has drawn them.
 
 import {
+  changedRows,
   edgeHeading,
   filterNote as filterNoteText,
   keptTitle,
@@ -31,6 +32,7 @@ import {
   pinnedFilters,
   RENAME_PIN,
   restoredLabels,
+  restoredOnlyChanged,
   restoredPinned,
   restoredSorts,
   restoredRecent,
@@ -85,6 +87,7 @@ function saveState() {
         pinned,
         [...sorts].map(([table, x]) => ({ table, ...x })),
         pinLabels,
+        onlyChanged,
       ),
     );
   }
@@ -146,6 +149,9 @@ function draw(r) {
   diffMode.hidden = r.compared !== true;
   diffMode.textContent = differenceMode === "relative" ? "Absolute" : "Percent";
   diffMode.dataset.mode = differenceMode === "relative" ? "absolute" : "relative";
+  // T2974: leave out the rows that are the same in both runs, or show them again.
+  document.getElementById("only-changed").hidden = r.compared !== true;
+  nameOnlyChanged();
   // T1642: compare with another run case, and which case the differences are from.
   // T2926: not on the All cases table, which is no single run.
   const oneRun = r.tables.length > 0 && r.allCasesOf === undefined;
@@ -466,6 +472,8 @@ let displaced = null;
 let shown;
 const filterBox = document.getElementById("filter");
 const filterNote = document.getElementById("filter-note");
+// T2974: what the note says when a comparison has no row left to show.
+const NO_CHANGES = "No row shown differs from the other run.";
 
 /**
  * T1643: hide the rows (and tables with no row left) that don't match the
@@ -477,13 +485,16 @@ function applyFilter(report) {
     return 0;
   }
   const filter = filterBox.value;
+  // T2974: only the rows that differ, while a comparison shows.
+  const changes = onlyChanged && shown.compared === true;
   let rows = 0;
   let tables = 0;
   let marked = 0;
   const heads = [...document.querySelectorAll("#tables h2")];
   shown.tables.forEach((t, k) => {
     const h = heads[k];
-    const kept = shownRows(filter, t);
+    const differ = changes ? new Set(changedRows(t)) : null;
+    const kept = shownRows(filter, t).filter((i) => differ === null || differ.has(i));
     const keep = new Set(kept);
     // T1699: the chart row (last, after a Delta Cp row click) is no table
     // row, nor is the range row (T1734).
@@ -510,7 +521,7 @@ function applyFilter(report) {
       }
     });
     // A table shows while any row of it does, and every table without a filter.
-    const any = keep.size > 0 || normalizedFilter(filter) === "";
+    const any = keep.size > 0 || (normalizedFilter(filter) === "" && !changes);
     h.classList.toggle("filtered", !any);
     h.nextElementSibling.classList.toggle("filtered", !any);
     rows += keep.size;
@@ -523,12 +534,13 @@ function applyFilter(report) {
   // T1661: a column condition whose column no table has says so (T1667:
   // and conditions past the most a filter holds).
   const unknown = unknownColumn(filter, shown.tables);
-  const note = filterNoteText(filter, shown.tables);
+  const filterSays = filterNoteText(filter, shown.tables);
+  const note = filterSays === "" && changes && rows === 0 ? NO_CHANGES : filterSays;
   filterNote.hidden = note === "";
   filterNote.textContent = note;
   saveState();
   if (report) {
-    vscode.postMessage({ type: "filtered", filter, rows, tables, marked, unknownColumn: unknown, note });
+    vscode.postMessage({ type: "filtered", filter, rows, tables, marked, unknownColumn: unknown, note, onlyChanged: changes });
   }
   return rows;
 }
@@ -769,6 +781,13 @@ function topOfView(root) {
 
 // T1684: the difference mode of the comparison shown ("absolute" or "relative").
 let differenceMode = "absolute";
+
+// T2974: a comparison shows only the rows that differ.
+let onlyChanged = false;
+/** T2974: the "Only changes" button says what a click on it shows. */
+function nameOnlyChanged() {
+  document.getElementById("only-changed").textContent = onlyChanged ? "All rows" : "Only changes";
+}
 
 // T1700: the strips charted, {label, points}, oldest first; T1702: the
 // title of the table that shows them, kept in the webview state.
@@ -1074,6 +1093,11 @@ document
   .addEventListener("click", (e) =>
     vscode.postMessage({ type: "difference-mode", mode: e.currentTarget.dataset.mode }),
   );
+document.getElementById("only-changed").addEventListener("click", () => {
+  onlyChanged = !onlyChanged;
+  nameOnlyChanged();
+  applyFilter(true);
+});
 document.getElementById("pin").addEventListener("click", () => vscode.postMessage({ type: "pin" }));
 document.getElementById("compare").addEventListener("click", () => vscode.postMessage({ type: "compare" }));
 // T1652: the ? button shows the keyboard shortcuts.
@@ -1103,6 +1127,7 @@ window.addEventListener("message", (e) => {
       "pin",
       "compare",
       "diff-mode",
+      "only-changed",
       "back",
     ].includes(e.data.button)
       ? document.getElementById(e.data.button)
@@ -1254,6 +1279,7 @@ for (const x of restoredSorts(vscode.getState())) {
 }
 // T1706: the Percent/Absolute button reads as before the reload.
 differenceMode = restoredDifferences(vscode.getState());
+onlyChanged = restoredOnlyChanged(vscode.getState());
 if (saved !== null) {
   // T2893: nothing is being solved after a reload.
   draw({ ...saved, comparing: undefined });

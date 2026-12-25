@@ -74,6 +74,11 @@ struct Want {
 }
 
 fn library(dir: &Path, alphas: &[f64], mach: f64, beta: f64, flap: f64) -> Want {
+    library_with(dir, alphas, mach, beta, flap, false)
+}
+
+/// [`library`], with simple sweep theory on the polars when `swept`.
+fn library_with(dir: &Path, alphas: &[f64], mach: f64, beta: f64, flap: f64, swept: bool) -> Want {
     let case = volar_io::case::load(&dir.join("test.avl")).unwrap();
     let file = &case.avl;
     let mesh = Mesh::from_avl(file, dir, false).unwrap();
@@ -92,6 +97,7 @@ fn library(dir: &Path, alphas: &[f64], mach: f64, beta: f64, flap: f64) -> Want 
         wave_drag: None,
         sweep_cos: None,
     };
+    let polars = if swept { polars.swept(&mesh) } else { polars };
     let weights = strip_weights(file).unwrap();
     // One Reynolds number in the table: which one a strip has changes nothing.
     let sections = strip_sections(&polars, &weights, &vec![1e6; mesh.strips.len()], mach)
@@ -273,6 +279,65 @@ fn the_table_is_the_librarys_bit_for_bit() {
     std::fs::write(dir.join("t.csv"), "old").unwrap();
     assert_eq!(run(&dir, &[&into[..], &["--force"]].concat()).0, Some(0));
     assert_eq!(std::fs::read_to_string(dir.join("t.csv")).unwrap(), csv);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3007: the side file's `swept` line turns the polars with simple sweep
+/// theory, on a wing whose tip is 2.2 behind its root over a half span of 5: every number is
+/// the library's with [`volar_aero::polar::SpanPolars::swept`], and another
+/// than without the line.
+#[test]
+fn the_swept_line_is_honoured() {
+    let dir = scratch("swept");
+    let avl = std::fs::read_to_string(dir.join("test.avl")).unwrap();
+    let tip = "\n0.2     5.0    1.0 ";
+    assert!(avl.contains(tip), "the wing's tip section");
+    std::fs::write(
+        dir.join("test.avl"),
+        avl.replacen(tip, "\n2.2     5.0    1.0 ", 1),
+    )
+    .unwrap();
+    let side = std::fs::read_to_string(dir.join("stall.polars")).unwrap();
+    std::fs::write(dir.join("turned.polars"), format!("swept\n{side}")).unwrap();
+    let alphas = [0.0, 4.0, 8.0, 12.0];
+    let mut lifts = Vec::new();
+    for (mach, name, swept) in [
+        ("0", "stall.polars", false),
+        ("0", "turned.polars", true),
+        ("0.4", "turned.polars", true),
+    ] {
+        let at = format!("{name}, Mach {mach}");
+        let want = library_with(&dir, &alphas, mach.parse().unwrap(), 0.0, 0.0, swept);
+        let (code, out, err) = run(
+            &dir,
+            &[
+                "test.avl",
+                "--alpha=0:12:4",
+                "--polars",
+                name,
+                "--mach",
+                mach,
+                "--json",
+            ],
+        );
+        assert_eq!(code, Some(0), "{at}: {err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["swept"], json!(swept), "{at}");
+        let points = v["points"].as_array().unwrap();
+        assert_eq!(points.len(), alphas.len());
+        for (k, p) in points.iter().enumerate() {
+            assert_eq!(p["alpha"], json!(alphas[k]));
+            assert_eq!(p["CL"], json!(want.cl(k)), "{at}, state {k}");
+            assert_eq!(p["stalled"], json!(want.stalled(k)), "{at}, state {k}");
+            let (cd, sum) = (p["CDvis"].as_f64().unwrap(), want.drag(k));
+            assert!((cd - sum).abs() <= 1e-12 * sum, "{at}: {cd} {sum}");
+        }
+        let onset = want.onset.as_ref().unwrap().alpha.to_degrees();
+        assert_eq!(v["onset"]["alpha"], json!(onset), "{at}");
+        lifts.push(want.cl(2));
+    }
+    // The line changes the answer: the test would not pass without it.
+    assert!((lifts[0] - lifts[1]).abs() > 1e-4, "{lifts:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

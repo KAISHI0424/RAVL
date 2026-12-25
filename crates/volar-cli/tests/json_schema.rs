@@ -2040,6 +2040,7 @@ fn stall_output() {
     rule["near_critical_strips"] = json!([]);
     assert_eq!(check_against(&rule, &s), None);
     for (key, wrong) in [
+        ("swept", json!("no")),
         ("karman_tsien", json!(false)),
         ("critical_mach_strips", json!([0])),
         ("near_critical_strips", json!(null)),
@@ -2063,7 +2064,7 @@ fn stall_output() {
         bad.pointer_mut(at).unwrap()["more"] = json!(1);
         assert!(check_against(&bad, &s).is_some(), "{at} with an extra key");
     }
-    assert_eq!(checked, 10 + 8 + 2 + 4 + 3);
+    assert_eq!(checked, 11 + 8 + 2 + 4 + 3);
     for (at, wrong) in [
         ("/file", json!("")),
         ("/case", json!(0)),

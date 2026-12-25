@@ -781,7 +781,7 @@ with a side file whose polar stalls at 19 degrees, `--alpha 0:20:3`,
 shortened (`...`):
 
 ```text
-{"CLmax":{"CL":1.219144849282893,"alpha":10.0},"Mach":0.0,"beta":0.0,"case":1,"designs":{},"file":"test.avl","onset":{"alpha":9.775390624999998,"at":{"strip":6,"surface":"Wing","y":2.173684519347863},"below":9.765624999999998,"message":null},"points":[{"CDvis":0.019074641617811815,"CL":0.740995390743048,"CL_lattice":0.8061249063438991,"alpha":0.0,"message":null,"on_branch":true,"stalled":[],"warning":null},...],"polars":"test.polars","run":"test.run"}
+{"CLmax":{"CL":1.219144849282893,"alpha":10.0},"Mach":0.0,"beta":0.0,"case":1,"designs":{},"file":"test.avl","onset":{"alpha":9.775390624999998,"at":{"strip":6,"surface":"Wing","y":2.173684519347863},"below":9.765624999999998,"message":null},"points":[{"CDvis":0.019074641617811815,"CL":0.740995390743048,"CL_lattice":0.8061249063438991,"alpha":0.0,"message":null,"on_branch":true,"stalled":[],"warning":null},...],"polars":"test.polars","run":"test.run","swept":false}
 ```
 
 | Key | Type | Meaning |
@@ -790,6 +790,7 @@ shortened (`...`):
 | `run` | string | The `.run` file read beside it, or `--run`'s |
 | `case` | integer | The run case whose state the sweep varies, from 1 |
 | `polars` | string | The side file beside the `.avl` file, or `--polars`' |
+| `swept` | boolean | Whether the side file has the `swept` line, so the strips' polars were turned with simple sweep theory (T3007) |
 | `Mach` | number | The Mach number of every state |
 | `beta` | number | The sideslip of every state |
 | `designs` | object | Every design variable of the model and its value (`--design`, zero otherwise); empty without design variables |

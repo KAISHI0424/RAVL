@@ -30,6 +30,10 @@
       "description": "The sideslip of every state, degrees",
       "$ref": "#/$defs/number"
     },
+    "swept": {
+      "description": "Whether the side file has the swept line: true when the strips' polars were turned with simple sweep theory (T3007, T1456)",
+      "type": "boolean"
+    },
     "designs": {
       "description": "Every design variable of the model with the value --design set (zero for the rest, as in AVL); empty without design variables (T2724)",
       "type": "object",
@@ -167,6 +171,7 @@
     "polars",
     "Mach",
     "beta",
+    "swept",
     "designs",
     "points",
     "CLmax",

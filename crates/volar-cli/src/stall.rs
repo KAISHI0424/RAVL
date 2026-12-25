@@ -122,6 +122,9 @@ fn table(
     if !quiet {
         warn_symmetry_plane("volar stall", &side, &session.polars, file);
     }
+    // T3007: with the side file's `swept` line (a swept session keeps its
+    // cosines out of `session.polars`).
+    let polars = polars.with_mesh(mesh);
     let (mut point, _) =
         volar_cli::strip_polars::base_state(&case, mesh, k, &loaded.run_name, &deldes)?;
     if let Some(b) = state.beta {
@@ -139,7 +142,7 @@ fn table(
     let table = stall_table(
         &prep,
         (file, mesh),
-        (&session.polars, &polars.flaps),
+        (&polars.span, &polars.flaps),
         reynolds,
         &point,
         &radians,
@@ -158,6 +161,7 @@ fn table(
         v["run"] = Value::String(loaded.run_name.clone());
         v["case"] = k.into();
         v["polars"] = Value::String(side.display().to_string());
+        v["swept"] = polars.swept.into();
         v["Mach"] = number(point.mach);
         v["beta"] = number(point.beta.to_degrees());
         let designs = file.design_names().into_iter().zip(&deldes);

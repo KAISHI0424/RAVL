@@ -48,8 +48,15 @@ const NO_CSV = "the sweep file has no csv key: name a CSV file under Output";
 export type SweepReport =
   | { readonly type: "drawn"; readonly uri: string; readonly fields: number }
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
-  | { readonly type: "previewed"; readonly uri: string; readonly rows: number }
-  | { readonly type: "summarised"; readonly uri: string; readonly rows: number; readonly caption: string }
+  /** T2928: `beyond`, here and in "summarised": how far the page itself goes to the right (pixels). */
+  | { readonly type: "previewed"; readonly uri: string; readonly rows: number; readonly beyond: number }
+  | {
+      readonly type: "summarised";
+      readonly uri: string;
+      readonly rows: number;
+      readonly caption: string;
+      readonly beyond: number;
+    }
   | {
       readonly type: "results-shown";
       readonly uri: string;
@@ -283,7 +290,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             }
           }
         } else if (m.type === "summarised") {
-          this.reports.fire({ type: "summarised", uri, rows: Number(m.rows), caption: String(m.caption) });
+          this.reports.fire({
+            type: "summarised",
+            uri,
+            rows: Number(m.rows),
+            caption: String(m.caption),
+            beyond: Number(m.beyond),
+          });
         } else if (m.type === "copy-text") {
           // T1750: the points preview as tab-separated text.
           await vscode.env.clipboard.writeText(String(m.text));
@@ -305,7 +318,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         } else if (m.type === "notes") {
           this.reports.fire({ type: "notes", uri, notes: m.notes as PlotNote[] });
         } else if (m.type === "previewed") {
-          this.reports.fire({ type: "previewed", uri, rows: Number(m.rows) });
+          this.reports.fire({ type: "previewed", uri, rows: Number(m.rows), beyond: Number(m.beyond) });
         } else if (m.type === "results-shown") {
           this.reports.fire({
             type: "results-shown",
@@ -445,6 +458,19 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       return false;
     }
     await send();
+    return true;
+  }
+
+  /**
+   * T2928: press "Preview points" in the open sweep editor of `document`
+   * (false when none is open).
+   */
+  async showPoints(document: vscode.TextDocument): Promise<boolean> {
+    const editor = this.resultShowers.get(document.uri.toString());
+    if (editor === undefined) {
+      return false;
+    }
+    editor.post({ type: "points", points: await this.previewPoints(document) });
     return true;
   }
 

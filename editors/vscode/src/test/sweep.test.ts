@@ -157,6 +157,26 @@ suite("sweep editor", () => {
       design_sets: 1,
     });
   });
+  test("T2928: a table wider than the sweep editor scrolls on its own", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-wide-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    const names = Array.from({ length: 40 }, (_, k) => `Wing.section${k + 1}.chord`);
+    const more = names.map((n) => `\n[[parameter]]\npath = "${n}"\nvalues = [1]\n`).join("");
+    fs.writeFileSync(file.fsPath, TEXT + more);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await editor.showPoints(doc), false, "no editor open yet");
+    const drawn = next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === file.toString());
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    const previewed = next(editor.onDidReport, (r) => r.type === "previewed" && r.uri === file.toString());
+    assert.strictEqual(await editor.showPoints(doc), true);
+    const r = await previewed;
+    assert.ok(r.type === "previewed");
+    assert.deepStrictEqual([r.rows, r.beyond], [3, 0]);
+  });
   test("T1771: Show summary says why there is none until the CSV is written", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

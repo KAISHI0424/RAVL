@@ -1489,6 +1489,45 @@ fn check_flap_tables_output() {
     }
 }
 
+/// T3068: a side file with refused lines has them all in `errors`.
+#[test]
+fn check_refused_lines_output() {
+    let s = schema("check.schema.json");
+    let dir =
+        std::env::temp_dir().join(format!("volar-json-refused-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let side = dir.join("side.polars");
+    std::fs::write(&side, "Fin, 1, a.csv\nWing\n").unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_volar"))
+        .args([
+            "check",
+            "--json",
+            "test.avl",
+            "--polars",
+            side.to_str().unwrap(),
+        ])
+        .current_dir(volar_testdata::runs_dir())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["polars"]["errors"].as_array().unwrap().len(), 2);
+    for wrong in [
+        json!([]),
+        json!(null),
+        json!([{"line": 1}]),
+        json!([{"line": null, "message": "a"}]),
+        json!([{"line": 0, "message": "a"}]),
+        json!([{"line": 1, "message": ""}]),
+    ] {
+        let mut m = v.clone();
+        m["polars"]["errors"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "errors {wrong}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T1111: `volar derivs`, `hinge` and `shear` with `--json --polars`
 /// name the side file, as their schemas allow.
 #[test]

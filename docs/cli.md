@@ -59,7 +59,7 @@ Usage: `volar check [OPTIONS] <FILE>`
 | `--limits` |  |  | After the report, print the file's counts against AVL 3.52's array limits (with --json: a "limits" list) |
 | `--names` |  |  | Before the report, list the surfaces and bodies (and their YDUPLICATE images) as AVL's LOAD prints them ("Building surface: ..."); text output only |
 | `--solve` |  |  | Then also solve every run case as `volar solve --case all` does (trimmed from a fresh session) and report a failed trim (exit code 1) or a solver warning as a diagnostic line, with a summary line (text output only) |
-| `--polars` | `<FILE>` |  | Also check a section-polar side file against the .avl file (its lines and polar CSVs, as volar solve --polars reads them): an error as a diagnostic line (exit code 1), else how many sections have a polar and each section's table; with --solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with --json, a polars object [default: NAME.polars beside the .avl file, if any] |
+| `--polars` | `<FILE>` |  | Also check a section-polar side file against the .avl file (its lines and polar CSVs, as volar solve --polars reads them): every line that is refused as a diagnostic line (exit code 1), else how many sections have a polar and each section's table; with --solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with --json, a polars object [default: NAME.polars beside the .avl file, if any] |
 
 ## `volar mass`
 

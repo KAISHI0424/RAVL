@@ -115,8 +115,9 @@ pub enum Command {
         solve: bool,
         /// Also check a section-polar side file against the .avl file
         /// (its lines and polar CSVs, as volar solve --polars reads them):
-        /// an error as a diagnostic line (exit code 1), else how many
-        /// sections have a polar and each section's table; with --solve
+        /// every line that is refused as a diagnostic line (exit code 1),
+        /// else how many sections
+        /// have a polar and each section's table; with --solve
         /// the run cases are solved with the polars (swept when the side
         /// file has the swept line, which the summary line then names);
         /// with --json, a polars

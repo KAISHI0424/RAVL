@@ -89,6 +89,15 @@ impl SideFileError {
             | Self::Flap { line, .. } => *line,
         }
     }
+
+    /// What is wrong, without the `line N: ` that the error's text starts
+    /// with.
+    #[must_use]
+    pub fn message(&self) -> String {
+        let text = self.to_string();
+        let place = format!("line {}: ", self.line());
+        text.strip_prefix(&place).unwrap_or(&text).to_string()
+    }
 }
 
 impl std::fmt::Display for SideFileError {
@@ -586,4 +595,21 @@ impl<'a> SideReader<'a> {
             polars,
         })
     }
+}
+
+/// Every line of the side file `text` for the model `file` that is refused,
+/// in the file's order; none when [`SideReader`] reads them all. A line that
+/// names the section or the control of a refused one is refused as well.
+#[must_use]
+pub fn refused_lines(
+    text: &str,
+    file: &AvlFile,
+    dir: &Path,
+    flaps: FlapLines,
+) -> Vec<SideFileError> {
+    let mut reader = SideReader::new(text, file, dir, flaps);
+    let lines = text.lines().enumerate();
+    lines
+        .filter_map(|(k, line)| reader.read(k + 1, line).err())
+        .collect()
 }

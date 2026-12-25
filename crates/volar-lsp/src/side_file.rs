@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use volar_io::avl::{Airfoil, AvlFile, parse_avl};
 use volar_io::case::companion_path;
 use volar_io::polar::PolarSet;
-use volar_io::polar_side::{FlapLines, SideReader, polar_file_spans, read_table_text};
+use volar_io::polar_side::{FlapLines, polar_file_spans, read_table_text, refused_lines};
 
 /// The request of "New Section Polars File".
 pub const METHOD: &str = "volar/polarsFile";
@@ -152,15 +152,11 @@ pub fn side_diagnostics(text: &str, side: &Path, model: Option<(&Path, &str)>) -
     };
     let dir = side.parent().unwrap_or(Path::new(""));
     let folder = dir.join("").display().to_string();
-    let mut reader = SideReader::new(text, &file, dir, FlapLines::Read);
-    let lines = text.lines().enumerate();
-    let refused = lines.filter_map(|(k, l)| reader.read(k + 1, l).err());
-    refused
+    refused_lines(text, &file, dir, FlapLines::Read)
+        .iter()
         .map(|e| {
             // The place says the line, and the files are beside this one.
-            let words = e.to_string();
-            let words = words.strip_prefix(&format!("line {}: ", e.line()));
-            let words = words.unwrap_or_default().replace(&folder, "");
+            let words = e.message().replace(&folder, "");
             mark(e.line(), DiagnosticSeverity::ERROR, &words)
         })
         .collect()

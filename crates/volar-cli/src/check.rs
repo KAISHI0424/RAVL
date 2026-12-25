@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use volar_geom::mesh::NoWakeLag;
 use volar_io::avl::AvlFile;
+use volar_io::polar_side::{FlapLines, refused_lines};
 
 /// The note `volar check` prints for a file it read as Latin-1.
 pub const LATIN1_NOTE: &str = "read as Latin-1: the file is not UTF-8";
@@ -739,8 +740,8 @@ enum SideReport {
         /// (T2727), in the side file's order.
         flaps: Vec<(String, Vec<f64>)>,
     },
-    /// It stops at `line` with `message`.
-    Stop { line: usize, message: String },
+    /// It stops: every line that is refused (T3068), with its message.
+    Stop(Vec<(usize, String)>),
 }
 
 /// Reads `side` for `file`; `Err` when it can't be read.
@@ -769,12 +770,9 @@ fn side_report(side: &Path, file: &AvlFile) -> Result<SideReport, String> {
                     .collect()
             },
         },
-        Err(e) => {
-            let line = e.line();
-            let full = e.to_string();
-            let prefix = format!("line {line}: ");
-            let message = full.strip_prefix(&prefix).unwrap_or(&full).to_string();
-            SideReport::Stop { line, message }
+        Err(_) => {
+            let refused = refused_lines(&text, file, dir, FlapLines::Read);
+            SideReport::Stop(refused.iter().map(|e| (e.line(), e.message())).collect())
         }
     })
 }
@@ -837,8 +835,8 @@ fn strip_runs(strips: &[usize]) -> String {
 }
 
 /// What `volar check --polars FILE` (T1102) prints for the side file
-/// `side` of `file`: a stopping problem as `FILE:LINE: error: ...`
-/// (`true`: exit code 1), else `FILE: K of N sections have a polar (T
+/// `side` of `file`: every refused line as `FILE:LINE: error: ...`
+/// (T3068; `true`: exit code 1), else `FILE: K of N sections have a polar (T
 /// polar tables)`, the line `FILE: simple sweep theory on (swept)` when
 /// the side file has the `swept` line (T1438), followed by one line per section
 /// (`volar_aero::polar::polar_summary_text`, T1132), one line per flap
@@ -901,7 +899,11 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
             }
             (text, false)
         }
-        SideReport::Stop { line, message } => (format!("{name}:{line}: error: {message}\n"), true),
+        SideReport::Stop(refused) => {
+            let lines = refused.iter();
+            let text = lines.map(|(line, why)| format!("{name}:{line}: error: {why}\n"));
+            (text.collect(), true)
+        }
     })
 }
 
@@ -917,7 +919,7 @@ pub fn polars_text(side: &Path, file: &AvlFile) -> Result<(String, bool), String
 /// `swept` line (T1437), its `flaps` when it has flap tables (T2727:
 /// `control` and `deflections` in degrees), or its stop
 /// as `error` (`line`, `message`; a file that can't be read has line
-/// `null`). `true` when it stops (exit code 1).
+/// `null`) with every refused line in `errors` (T3068). `true` when it stops (exit code 1).
 pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
     use serde_json::json;
     let name = side.display().to_string();
@@ -964,10 +966,16 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
             }
             (report, false)
         }
-        Ok(SideReport::Stop { line, message }) => (
-            json!({"file": name, "error": {"line": line, "message": message}}),
-            true,
-        ),
+        Ok(SideReport::Stop(refused)) => {
+            let lines = refused.iter();
+            let errors: Vec<_> = lines
+                .map(|(line, why)| json!({"line": line, "message": why}))
+                .collect();
+            (
+                json!({"file": name, "error": errors[0], "errors": errors}),
+                true,
+            )
+        }
         Err(message) => (
             json!({"file": name, "error": {"line": null, "message": message}}),
             true,

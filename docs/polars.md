@@ -319,7 +319,8 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   polar (see [decambering.md](decambering.md)); it needs polars with rows
   past their largest lift, such as `stall.polars` below.
 - `volar check`: the side file's sections and tables, the strips no section
-  covers, and its errors with their line.
+  covers, and every line it refuses with its reason (T3068). The commands
+  that solve stop at the first.
 
 A strip whose lookup reads past a table's edge (cl, Reynolds or Mach
 number) is named on stderr, and with `--json` in a `clamped` list per case

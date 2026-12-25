@@ -158,7 +158,8 @@ and its `deflections` in degrees (read by `volar stall` and
 of symmetry whose cm is not zero at cl 0 (`surface`, `table` from 1,
 `cm`, and the text's warning as `message`); or, when the side file stops, `error`
 with its `line` and `message` (`line` is `null` when the file can't be
-read), and exit code 1. Without `--polars`, a side file `<name>.polars`
+read) and (T3068) `errors`, every refused line in the same form, `error`'s
+first (not for a file that can't be read), and exit code 1. Without `--polars`, a side file `<name>.polars`
 beside the `.avl` file is reported the same way:
 
 ```text

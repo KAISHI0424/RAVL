@@ -1427,13 +1427,17 @@ impl Alphas {
 /// `karman_tsien=True` reads the tables, measured at Mach 0, with the
 /// Karman-Tsien rule, as `volar polars --karman-tsien` does.
 /// `critical_mach=True` adds the column `mcr`, each row's Korn critical Mach
-/// number, `kappa` its technology factor (0.87 when left out). `designs` (a
+/// number, `kappa` its technology factor (0.87 when left out).
+/// `wave_drag=KAPPA` adds Lock's wave drag with that technology factor to
+/// each strip's `cd`, as `volar polars --wave-drag` does; with
+/// `critical_mach` the critical Mach numbers use it too and the column `cdw`
+/// holds the part added. `designs` (a
 /// dict of names and values) sets design variables, as `--design` does.
 /// Raises OSError when a file is missing, and ValueError with `volar
 /// polars`' message when a file, the run case or a state is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, karman_tsien = false, critical_mach = false, kappa = None, designs = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, karman_tsien = false, critical_mach = false, kappa = None, wave_drag = None, designs = None))]
 fn strip_polars<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1443,6 +1447,7 @@ fn strip_polars<'py>(
     karman_tsien: bool,
     critical_mach: bool,
     kappa: Option<f64>,
+    wave_drag: Option<f64>,
     designs: Option<std::collections::BTreeMap<String, f64>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
@@ -1450,6 +1455,7 @@ fn strip_polars<'py>(
     let alphas = alpha.list()?;
     let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
     all_finite(designs.iter().map(|(n, v)| (n.as_str(), *v)))?;
+    check_wave_drag(wave_drag, kappa)?;
     let kappa = critical_kappa(critical_mach, kappa)?;
     let critical = critical_mach.then_some(kappa);
     let (csv, warnings) = py
@@ -1459,7 +1465,7 @@ fn strip_polars<'py>(
                 &alphas,
                 case,
                 polars.as_deref(),
-                (karman_tsien, critical),
+                (karman_tsien, critical, wave_drag),
                 &designs,
             )
         })
@@ -2280,7 +2286,8 @@ struct SideRun {
 }
 
 /// `polars=` with `karman_tsien=` and `kappa=` (T2704), as `--polars
-/// FILE [--karman-tsien [--kappa]]`.
+/// FILE [--karman-tsien [--kappa]]`, and with `wave_drag=` (T2707), as
+/// `--wave-drag`.
 #[derive(Default)]
 struct SideArgs {
     file: Option<std::path::PathBuf>,
@@ -2288,6 +2295,8 @@ struct SideArgs {
     karman_tsien: bool,
     /// The technology factor of the critical Mach numbers listed then.
     kappa: f64,
+    /// Lock's wave drag with this technology factor over the tables' drag.
+    wave_drag: Option<f64>,
 }
 
 impl SideArgs {
@@ -2312,8 +2321,42 @@ impl SideArgs {
             file,
             karman_tsien,
             kappa: critical_kappa(true, kappa)?,
+            wave_drag: None,
         })
     }
+
+    /// `wave_drag`, whose technology factor the critical Mach numbers then
+    /// use too. Call it with [`check_wave_drag`] passed.
+    fn with_wave_drag(mut self, wave_drag: Option<f64>) -> PyResult<Self> {
+        if wave_drag.is_some() && self.file.is_none() {
+            return Err(PyValueError::new_err("wave_drag needs polars"));
+        }
+        self.kappa = wave_drag.unwrap_or(self.kappa);
+        self.wave_drag = wave_drag;
+        Ok(self)
+    }
+}
+
+/// `wave_drag` is a technology factor, and given in place of `kappa`.
+fn check_wave_drag(wave_drag: Option<f64>, kappa: Option<f64>) -> PyResult<()> {
+    if wave_drag.is_some_and(|k| !(k.is_finite() && k > 0.0)) {
+        return Err(PyValueError::new_err(
+            "wave_drag must be a finite number above zero",
+        ));
+    }
+    if wave_drag.is_some() && kappa.is_some() {
+        return Err(PyValueError::new_err("give either wave_drag or kappa"));
+    }
+    Ok(())
+}
+
+/// Lock's wave drag of the configuration's strips with the technology
+/// factor `kappa`.
+fn lock_wave_drag(m: &Loaded, kappa: f64) -> PyResult<volar_aero::polar::WaveDrag> {
+    let dir = m.case.avl_path.parent();
+    let dir = dir.unwrap_or(std::path::Path::new(""));
+    volar_aero::polar::WaveDrag::new(&m.case.avl, &m.mesh, dir, kappa)
+        .map_err(|e| PyValueError::new_err(format!("wave_drag: {e}")))
 }
 
 /// Every strip's critical Mach number at the state `point` of run case
@@ -2355,7 +2398,8 @@ impl SolvedRun {
     /// the program gives once for the whole file. With the Karman-Tsien
     /// rule also `karman_tsien`, true (once for the file too), and the
     /// case's `critical_mach_strips` and `near_critical_strips`, with
-    /// `kappa` (T2704).
+    /// `kappa` (T2704). With Lock's wave drag its kappa, `wave_drag` (once
+    /// for the file too), and its share of CD, `cdw` (T2707).
     fn add_side(&self, m: &Loaded, kappa: f64, value: &mut serde_json::Value) -> PyResult<()> {
         let Some(side) = &self.side else {
             return Ok(());
@@ -2372,6 +2416,20 @@ impl SolvedRun {
             )?;
             volar_cli::critical::add_lists_json(value, &rows, self.solved.point.mach);
             value["karman_tsien"] = true.into();
+        }
+        if let Some(wave) = &side.polars.span.wave_drag {
+            value["wave_drag"] = wave.kappa.into();
+            value["cdw"] = volar_aero::polar::wave_drag_share(
+                &self.setup.prepared,
+                &m.case.avl,
+                &m.mesh,
+                &self.solved.point,
+                &self.setup.deldes(),
+                Some(&side.polars.span),
+                &side.reynolds,
+            )
+            .map_err(|e| PyValueError::new_err(e.to_string()))?
+            .into();
         }
         Ok(())
     }
@@ -2645,6 +2703,9 @@ fn of_cases<'py>(
         Some(side) => {
             let mut p = read_side(&model.inner, side)?;
             p.span.karman_tsien = overrides.side.karman_tsien;
+            if let Some(kappa) = overrides.side.wave_drag {
+                p.span.wave_drag = Some(lock_wave_drag(&model.inner, kappa)?);
+            }
             Some(Arc::new(p))
         }
         None => None,
@@ -2754,13 +2815,17 @@ impl ElementsArg {
 /// (`--karman-tsien`), and adds `karman_tsien`, true, and the same two
 /// lists of strips; a UserWarning names each, as the rule no longer holds
 /// past a strip's critical Mach number.
+/// `wave_drag=KAPPA` with `polars` adds Lock's wave drag with that
+/// technology factor to each strip's profile drag (`--wave-drag`), and to
+/// the case's dict `wave_drag`, the factor, and `cdw`, the wave drag's share
+/// of `CD`; critical Mach numbers use the factor too, in place of `kappa`.
 /// `convergence=True` solves each case once more with twice the vortices
 /// along the chord and the span and adds `convergence`, as `volar solve
 /// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
 /// at `twice` its counts and `extrapolated` to an endlessly fine mesh, and
 /// the `error` of the file's own (not with `polars`).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, convergence = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, convergence = false))]
 #[allow(clippy::too_many_arguments)]
 fn solve<'py>(
     py: Python<'py>,
@@ -2776,6 +2841,7 @@ fn solve<'py>(
     critical_mach: bool,
     kappa: Option<f64>,
     karman_tsien: bool,
+    wave_drag: Option<f64>,
     convergence: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::solve_json::{SolvedCase, convergence_json, run_title, solve_json};
@@ -2783,7 +2849,9 @@ fn solve<'py>(
         return Err(PyValueError::new_err("convergence can't go with polars"));
     }
     let dir = path.parent().unwrap_or(std::path::Path::new("")).to_owned();
-    let side = SideArgs::new(polars, karman_tsien, kappa, Some(critical_mach))?;
+    check_wave_drag(wave_drag, kappa)?;
+    let side = SideArgs::new(polars, karman_tsien, kappa, Some(critical_mach))?
+        .with_wave_drag(wave_drag)?;
     let kappa = side.kappa;
     let elements = elements.wanted()?;
     let overrides = Overrides::new(alpha, beta, mach, controls)
@@ -2968,14 +3036,7 @@ fn grid<'py>(
         };
         return Err(refuse(format!("{option} needs polars")));
     }
-    if wave_drag.is_some_and(|k| !(k.is_finite() && k > 0.0)) {
-        return Err(refuse(
-            "wave_drag must be a finite number above zero".into(),
-        ));
-    }
-    if wave_drag.is_some() && kappa.is_some() {
-        return Err(refuse("give either wave_drag or kappa".into()));
-    }
+    check_wave_drag(wave_drag, kappa)?;
     let kappa = critical_kappa(critical_mach, kappa)?;
     let kappa = wave_drag.unwrap_or(kappa);
     let mut axes: Vec<(String, Vec<f64>)> = Vec::new();
@@ -3007,10 +3068,7 @@ fn grid<'py>(
             let mut p = read_side(m, &side)?;
             p.span.karman_tsien = karman_tsien;
             if let Some(kappa) = wave_drag {
-                let dir = path.parent().unwrap_or(std::path::Path::new(""));
-                let drag = volar_aero::polar::WaveDrag::new(&m.case.avl, &m.mesh, dir, kappa)
-                    .map_err(|e| refuse(format!("wave_drag: {e}")))?;
-                p.span.wave_drag = Some(drag);
+                p.span.wave_drag = Some(lock_wave_drag(m, kappa)?);
             }
             Ok::<_, PyErr>(Arc::new(p))
         })

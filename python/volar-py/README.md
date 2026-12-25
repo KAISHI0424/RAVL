@@ -219,6 +219,10 @@ cases' dicts in a list, and `volar.solve("bd.avl", None)` every run case's.
 `volar.solve("b737.avl", mach=0.78, critical_mach=True, kappa=0.95)`
 adds each strip's critical Mach number `mcr` from Korn's equation, and lists
 the strips past it, as `volar solve --critical-mach` does.
+`volar.solve("b737.avl", mach=0.78, polars="b737.polars", wave_drag=0.87)`
+adds Lock's wave drag to the strips' drag and gives its share of `CD` as
+`cdw`; `volar.strip_polars` takes `wave_drag=` too, with a column `cdw`
+beside `mcr`.
 `volar.solve("bd.avl", convergence=True)` solves the case again on a
 mesh of twice the counts and adds how far `CL` and `CDind` are from an
 endlessly fine mesh, as `volar solve --convergence` does.

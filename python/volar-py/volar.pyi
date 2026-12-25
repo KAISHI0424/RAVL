@@ -265,7 +265,12 @@ class _Compared(TypedDict):
     only_first: list[str]
     only_second: list[str]
 
-class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _BodiesKey):
+class _WaveDragKeys(TypedDict, total=False):
+    # With `wave_drag=KAPPA` (T2707).
+    wave_drag: float
+    cdw: float
+
+class _Solved(_PolarKeys, _CriticalKeys, _WaveDragKeys, _ConvergenceKey, _BodiesKey):
     case: int
     title: str
     configuration: str
@@ -527,8 +532,9 @@ class _SweepFirst(TypedDict):
 
 # `volar.strip_polars`'s columns (T2617), one entry per strip and alpha.
 class _StripPolarsMcr(TypedDict, total=False):
-    # With `critical_mach=True` (T2706).
+    # With `critical_mach=True` (T2706), and `wave_drag=KAPPA` too (T2707).
     mcr: _Floats
+    cdw: _Floats
 
 class _StripPolars(_StripPolarsMcr):
     strip: npt.NDArray[np.int64]
@@ -950,6 +956,7 @@ def solve(
     karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     convergence: bool = False,
 ) -> _Solved: ...
 @overload
@@ -967,6 +974,7 @@ def solve(
     karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     convergence: bool = False,
 ) -> list[_Solved]: ...
 @overload
@@ -1299,6 +1307,7 @@ def strip_polars(
     karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     designs: Optional[dict[str, float]] = None,
 ) -> _StripPolars: ...
 def stall_polar(

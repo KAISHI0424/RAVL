@@ -4580,6 +4580,90 @@ def test_strip_polars_critical_mach_equals_the_program(tmp_path):
         assert str(e.value) == text
 
 
+def test_wave_drag_equals_the_programs(tmp_path):
+    """T2707: `wave_drag=` in `solve` and `strip_polars` is the programs'
+    `--wave-drag`, bit for bit, on b737 below and past its strips' critical
+    Mach numbers, alone and with the Karman-Tsien rule and `critical_mach`."""
+    for f in ["polars-b737/b737.polars", "polars/root.csv"]:
+        (tmp_path / pathlib.Path(f).name).write_bytes((ROOT / "tests" / "data" / f).read_bytes())
+    side = tmp_path / "b737.polars"
+    shares = {}
+    for mach in [0.3, 0.78]:
+        for kappa in [0.8, 0.95]:
+            for more, flags in [
+                ({}, []),
+                ({"karman_tsien": True}, ["--karman-tsien"]),
+                ({"critical_mach": True, "elements": "gamma"}, ["--critical-mach", "--elements=gamma"]),
+            ]:
+                at = (mach, kappa, list(more))
+                out = subprocess.run(
+                    [VOLAR, "solve", str(RUNS / "b737.avl"), "--json", "-q"]
+                    + [f"--mach={mach}", f"--polars={side}", f"--wave-drag={kappa}", *flags],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                whole = json.loads(out.stdout)
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    got = volar.solve(RUNS / "b737.avl", mach=mach, polars=side, wave_drag=kappa, **more)
+                    plain = volar.solve(RUNS / "b737.avl", mach=mach, polars=side, **more)
+                head = "volar solve: warning: "
+                printed = [x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)]
+                assert [str(w.message) for w in caught[: len(printed)]] == printed, at
+                once = ["karman_tsien", "swept", "wave_drag", "kappa"]
+                assert {k: v for k, v in got.items() if k not in once} == whole["cases"][0], at
+                for key in once:
+                    assert got.get(key) == whole.get(key), (at, key)
+                assert got["wave_drag"] == kappa
+                assert not {"wave_drag", "cdw"} & set(plain)
+                shares[mach, kappa] = got["cdw"]
+    # At a state without a trim, the share is what the rule adds to CD.
+    at = {"alpha": 2.0, "mach": 0.78, "controls": {"elevator": -1.0}, "polars": side}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got, plain = volar.solve(RUNS / "b737.avl", **at, wave_drag=0.8), volar.solve(RUNS / "b737.avl", **at)
+    assert abs(got["totals"]["CD"] - plain["totals"]["CD"] - got["cdw"]) <= 1e-12 * got["totals"]["CD"]
+    assert shares[0.3, 0.95] == 0.0 and shares[0.78, 0.8] > shares[0.78, 0.95] > 0.0
+
+    # The strips' table, at the run case's own Mach number and past it.
+    avl = tmp_path / "b737.avl"
+    avl.write_bytes((RUNS / "b737.avl").read_bytes())
+    for f in RUNS.glob("*.dat"):
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    run = (RUNS / "b737.run").read_text()
+    moved = re.sub(r"(Mach\s*=\s*)\S+", r"\g<1>0.780000", run)
+    assert moved != run
+    (tmp_path / "b737.run").write_text(moved)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        plain = volar.strip_polars(avl, [-2.0, 1.0, 6.5], polars=side)
+        for kwargs, flags, added in [
+            ({"wave_drag": 0.87}, [], []),
+            ({"wave_drag": 0.8, "karman_tsien": True}, ["--karman-tsien"], []),
+            ({"wave_drag": 0.87, "critical_mach": True}, ["--critical-mach"], ["mcr", "cdw"]),
+        ]:
+            args = ["--alpha=-2,1,6.5", "-q", f"--polars={side}", f"--wave-drag={kwargs['wave_drag']}"]
+            rows, _, _ = polars_csv(str(avl), *args, *flags)
+            got = volar.strip_polars(avl, [-2.0, 1.0, 6.5], polars=side, **kwargs)
+            assert list(got) == list(rows[0]) == [*plain, *added]
+            for column in ["cd", *added]:
+                assert "" not in [r[column] for r in rows]
+                assert got[column].tolist() == [float(r[column]) for r in rows], (kwargs, column)
+            assert got["cd"].max() > plain["cd"].max()
+    for call in [volar.solve, lambda f, **k: volar.strip_polars(f, 0.0, **k)]:
+        for kwargs, text in [
+            ({"wave_drag": 0.0}, "wave_drag must be a finite number above zero"),
+            ({"wave_drag": math.nan}, "wave_drag must be a finite number above zero"),
+            ({"wave_drag": 0.9, "critical_mach": True, "kappa": 0.9}, "give either wave_drag or kappa"),
+        ]:
+            with pytest.raises(ValueError) as e:
+                call(avl, polars=side, **kwargs)
+            assert str(e.value) == text
+    with pytest.raises(ValueError, match="^wave_drag needs polars$"):
+        volar.solve(avl, wave_drag=0.9)
+
+
 def test_strip_polars_that_are_refused(tmp_path, monkeypatch):
     polar_folder(tmp_path, "test")
     monkeypatch.chdir(tmp_path)

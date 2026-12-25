@@ -32,6 +32,8 @@ New options:
 - `polars=`, `karman_tsien=` and `kappa=`: section polars and the
   compressibility corrections, in the functions above, `Prepared.evaluate`,
   `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`.
+- `wave_drag=KAPPA`: Lock's wave drag, in `volar.solve` and
+  `volar.strip_polars`.
 - `designs=`: values for the model's design variables, in the functions above
   that solve a run case.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,

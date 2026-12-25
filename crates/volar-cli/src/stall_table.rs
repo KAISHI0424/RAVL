@@ -168,7 +168,7 @@ pub fn roll_derivatives(
 }
 
 /// A CSV cell, in quotes when it needs them.
-fn csv_cell(text: &str) -> String {
+pub(crate) fn csv_cell(text: &str) -> String {
     if text.contains(['"', ',', '\n']) {
         format!("\"{}\"", text.replace('"', "\"\""))
     } else {
@@ -305,6 +305,17 @@ impl StallTable {
         let margins = stall_margins(&self.sections, solution);
         let past = |i: &usize| margins[*i].is_some_and(|m| m < 0.0);
         Some((0..margins.len()).filter(past).map(|i| i + 1).collect())
+    }
+
+    /// The angle where stall starts (radians) and the strip (from 0) it
+    /// starts on, as [`Self::json`]'s `onset`: the sweep's own first stalled
+    /// state where none nearer solves; `None` when no state is stalled.
+    #[must_use]
+    pub fn start(&self) -> Option<(f64, usize)> {
+        match &self.onset {
+            Ok(o) => o.as_ref().map(|o| (o.alpha, o.strip)),
+            Err(_) => self.sweep.onset,
+        }
     }
 
     /// How many states did not solve.

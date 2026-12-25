@@ -2070,6 +2070,49 @@ fn stall_output() {
         bad["points"][0][key] = wrong;
         assert!(check_against(&bad, &s).is_some(), "{key}");
     }
+    // T3049: several deflections of a control, one of them outside its flap
+    // table.
+    let wing = workspace_root().join("tests/data/flap-tables");
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&wing)
+        .args(["stall", "wing.avl", "--alpha=0,40", "--control=flap=10,25"])
+        .arg("--json")
+        .output()
+        .unwrap();
+    let many: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&many, &s), None);
+    assert!(many["deflections"][1]["message"].is_string());
+    for key in ["control", "deflections", "file", "designs"] {
+        let mut bad = many.clone();
+        bad.as_object_mut().unwrap().remove(key).unwrap();
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+    }
+    let row = many["deflections"][0].as_object().unwrap();
+    assert_eq!(row.len(), 5);
+    for key in row.keys() {
+        let mut bad = many.clone();
+        let row = bad["deflections"][0].as_object_mut().unwrap();
+        row.remove(key).unwrap();
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+    }
+    for (at, wrong) in [
+        ("/control", json!("")),
+        ("/deflections", json!([many["deflections"][0]])),
+        ("/deflections/0/deflection", json!(null)),
+        ("/deflections/0/message", json!("")),
+        ("/deflections/0/points", json!(null)),
+        ("/deflections/0/points/0/CL_lattice", json!(null)),
+    ] {
+        let mut bad = many.clone();
+        *bad.pointer_mut(at).unwrap() = wrong.clone();
+        assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
+    }
+    // Not both kinds of table at once.
+    let mut both = v.clone();
+    both["control"] = json!("flap");
+    both["deflections"] = many["deflections"].clone();
+    assert!(check_against(&both, &s).is_some());
     // T2734: the rule's three keys.
     let mut rule = v.clone();
     rule["trim_with_polars"] = json!(true);

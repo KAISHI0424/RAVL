@@ -668,7 +668,7 @@ Usage: `volar stall [OPTIONS] --alpha <LIST> <FILE>`
 | `--alpha` | `<LIST>` |  | The angles of attack (degrees) in the order solved: numbers and ranges FROM:TO:COUNT, comma-separated, such as 0:20:21 or 0:20:41,20:0:41 for up and back down; start below stall |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--beta` | `<DEG>` |  | Set the sideslip to this angle (degrees) instead of the run case's |
-| `--control` | `<NAME=DEG>` |  | Set a control's deflection (degrees) instead of the run case's; may be given once per control |
+| `--control` | `<NAME=LIST>` |  | Set a control's deflection (degrees) instead of the run case's; may be given once per control. One control may have several, as --alpha takes them, such as flap=0:20:5 or flap=0,10,25: the table then has a row per deflection with the largest CL, its angle and the angle where stall starts |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale) on every state and in the trim; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--damping` |  |  | Add the roll damping Clp and each control's rolling moment per degree, Cl_d(NAME), at every angle, in the stability axes of volar derivs: past stall both fall as strips stall. For a whole airplane (iYsym 0) |
 | `-o`, `--output` | `<FILE>` |  | Write the table (or the JSON) into this file instead of standard output |

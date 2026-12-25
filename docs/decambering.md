@@ -104,7 +104,20 @@ volar stall: largest CL 1.45629 at alpha 16.0000 deg
 volar stall: stall starts at alpha 16.0000 deg, on strip 8 (Wing, y 1.8040)
 ```
 
-The flap adds lift, and stall starts earlier, just inside it. A deflection between two of the table's gets the straight line between their rows, and one outside the table is an error that names the strip. `volar check wing.avl` lists the tables. The other commands refuse a side file with `flap` lines, and so do these two when it has the `swept` line.
+One run takes several deflections: `volar stall wing.avl --alpha 0:20:11 --control flap=0:20:5` writes a row for each, with the largest `CL`, its angle, the angle where stall starts and the strip it starts on (here to four digits):
+
+```text
+flap,CLmax,alpha_CLmax,alpha_stall,strip,failed,message
+0,1.3126,18,16.7500,2,0,
+5,1.3726,18,16.4609,2,0,
+10,1.4563,16,16,8,0,
+15,1.4391,16,15.2031,8,0,
+20,1.5286,16,14.4062,8,0,
+```
+
+Each row is what a run with that one deflection finds. `failed` counts the angles without a solution, and `message` names them. `CLmax` is the largest at the angles given: the steps of 2 degrees here pass over 17 degrees, where 15 degrees of flap give 1.4912. A list such as `flap=0,10,25` works too, for one control at a time.
+
+The flap adds lift, and stall starts earlier, just inside it. A deflection between two of the table's gets the straight line between their rows, and one outside the table is an error that names the strip (in a run over several, its row's message). `volar check wing.avl` lists the tables. The other commands refuse a side file with `flap` lines, and so do these two when it has the `swept` line.
 
 ## Design variables
 

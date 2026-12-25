@@ -41,8 +41,8 @@ Use this Mach number instead of the run case\*(Aqs
 \fB\-\-beta\fR \fI<DEG>\fR
 Set the sideslip to this angle (degrees) instead of the run case\*(Aqs
 .TP
-\fB\-\-control\fR \fI<NAME=DEG>\fR
-Set a control\*(Aqs deflection (degrees) instead of the run case\*(Aqs; may be given once per control
+\fB\-\-control\fR \fI<NAME=LIST>\fR
+Set a control\*(Aqs deflection (degrees) instead of the run case\*(Aqs; may be given once per control. One control may have several, as \-\-alpha takes them, such as flap=0:20:5 or flap=0,10,25: the table then has a row per deflection with the largest CL, its angle and the angle where stall starts
 .TP
 \fB\-\-design\fR \fI<NAME=VAL>\fR
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale) on every state and in the trim; may be given once per design variable (they are zero otherwise, as in AVL)

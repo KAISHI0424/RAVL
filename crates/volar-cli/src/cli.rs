@@ -1786,9 +1786,12 @@ pub enum Command {
         #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
         beta: Option<f64>,
         /// Set a control's deflection (degrees) instead of the run case's;
-        /// may be given once per control
-        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
-        controls: Vec<(String, f64)>,
+        /// may be given once per control. One control may have several, as
+        /// --alpha takes them, such as flap=0:20:5 or flap=0,10,25: the
+        /// table then has a row per deflection with the largest CL, its
+        /// angle and the angle where stall starts
+        #[arg(long = "control", value_name = "NAME=LIST", value_parser = control_list_arg)]
+        controls: Vec<(String, AngleList)>,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale) on every state and in the trim; may be given
         /// once per design variable (they are zero otherwise, as in AVL)
@@ -2153,6 +2156,21 @@ fn angles_arg(s: &str) -> Result<AngleList, String> {
         }
     }
     Ok(AngleList(out))
+}
+
+/// `NAME=DEG`, or `NAME=` and a list as `--alpha`'s, for `volar stall
+/// --control` (T3049).
+fn control_list_arg(s: &str) -> Result<(String, AngleList), String> {
+    if let Some((name, list)) = s.rsplit_once('=')
+        && !name.is_empty()
+        && list.contains([',', ':'])
+    {
+        return match angles_arg(list) {
+            Ok(list) => Ok((name.to_string(), list)),
+            Err(e) => Err(format!("must be NAME=DEG or NAME=LIST: {e}")),
+        };
+    }
+    control_arg(s).map(|(name, deg)| (name, AngleList(vec![deg])))
 }
 
 /// `VAR=FROM:TO:COUNT`, for `volar grid --vary` (T950).

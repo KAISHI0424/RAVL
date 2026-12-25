@@ -825,6 +825,14 @@ have a flap table); null and an object of nulls without a solution. A state with
 reason in `message` and null for the others but `alpha` and `CL_lattice`; the
 exit code is then 1, with the object still written.
 
+With several deflections of one control (`--control flap=0:20:5`, T3049) the
+object has no `points`, `CLmax` and `onset` of its own but two other keys:
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `control` | string | The control's name |
+| `deflections` | array | One object per deflection, in the order given: `deflection` in degrees; `points`, `CLmax` and `onset`, and with `--karman-tsien` the two strip lists, as above; and `message`, null, or why the deflection lies outside a flap table (`points` is then empty and the others null) |
+
 ## `volar loads --json <file.avl>` (T1210)
 
 The loads of `volar loads` as one object instead of the CSV, the numbers

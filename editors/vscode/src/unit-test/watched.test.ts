@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { FOLDER_FILES, FolderWatches, TREE_WATCH_GLOB, WATCHED_FILES, treeWatches } from "../watched";
 
 test("T2384: the watched files are the .avl, .mass and .run files", () => {
-  assert.strictEqual(WATCHED_FILES, "**/*.{avl,mass,run,dat,polars}"); // T2391: .dat too
+  assert.strictEqual(WATCHED_FILES, "**/*.{avl,mass,run,dat,polars,csv,pol,txt}"); // T2391: .dat too; T3066: polars
   // The client hands the watcher to the server as its file events.
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "src", "server.ts"), "utf8").replace(/\r\n/g, "\n");
   assert.ok(src.includes("vscode.workspace.createFileSystemWatcher(WATCHED_FILES)"));

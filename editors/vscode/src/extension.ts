@@ -62,6 +62,7 @@ export const LANGUAGE_IDS = {
   configuration: "avl",
   mass: "avl-mass",
   run: "avl-run",
+  polars: "avl-polars",
   sweep: "volar-sweep",
 } as const;
 

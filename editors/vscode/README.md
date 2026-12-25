@@ -38,6 +38,9 @@ and when the model's airfoil or body files (`.dat`) change on disk.
 - **VOLAR: New Section Polars File** writes the model's `NAME.polars`: a line
   for each section with a proposed file name for its airfoil's polar, each
   behind a `#` until you have that file. It never writes over a file.
+- An open `NAME.polars` is checked as you type, with the model beside it:
+  every line that `volar check` would stop at is marked with its reason (no
+  such surface or section, a polar file that is missing or can't be read).
 
 **Surfaces:**
 

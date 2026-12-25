@@ -146,6 +146,42 @@ suite("Stall curve panel", () => {
     assert.deepStrictEqual((await start).states, plot.states);
   });
 
+  // T3066: every refused line of the side file is marked at once, as volar
+  // check says it; the marks follow the model's own editor.
+  test("T3066: a section polars file is checked as it is typed", async () => {
+    const side = await vscode.workspace.openTextDocument(path.join(dir, "test.polars"));
+    assert.strictEqual(side.languageId, "avl-polars");
+    const editor = await vscode.window.showTextDocument(side);
+    const marks = async (want: [number, string][]) => {
+      const got = () =>
+        vscode.languages.getDiagnostics(side.uri).map((d): [number, string] => [d.range.start.line, d.message]);
+      const end = Date.now() + 20000;
+      while (JSON.stringify(got()) !== JSON.stringify(want) && Date.now() < end) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.deepStrictEqual(got(), want);
+    };
+    // Under the comment and the four sections' lines.
+    assert.strictEqual(side.lineCount, 6);
+    await editor.edit((e) => e.insert(new vscode.Position(5, 0), "Nose, 1, stall.csv\nV-stab, 9, stall.csv\n"));
+    await marks([
+      [5, "no surface is named Nose"],
+      [6, "section 9 is not a number from 1 to 2"],
+    ]);
+    // The model's surface renamed in its own editor, not saved.
+    const model = await vscode.workspace.openTextDocument(path.join(dir, "test.avl"));
+    const named = [...Array(model.lineCount).keys()].filter((k) => model.lineAt(k).text.trim() === "V-stab");
+    assert.strictEqual(named.length, 1);
+    const renamed = new vscode.WorkspaceEdit();
+    renamed.replace(model.uri, model.lineAt(named[0]).range, "Nose");
+    await vscode.workspace.applyEdit(renamed);
+    await marks([[6, "no surface is named V-stab; did you mean `H-stab`?"]]);
+    await vscode.window.showTextDocument(model);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await vscode.window.showTextDocument(side);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  });
+
   test("T3009: a model without polars says how to add them", async () => {
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(api?.stall);

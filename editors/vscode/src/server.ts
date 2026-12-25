@@ -72,6 +72,8 @@ export async function startClient(context: vscode.ExtensionContext): Promise<Sta
       { scheme: "untitled", language: "volar-sweep" },
       // T1619: open .run editors, so the run cases follow unsaved edits.
       { scheme: "file", language: "avl-run" },
+      // T3066: a side file is read with the model beside it, so only a saved one.
+      { scheme: "file", language: "avl-polars" },
     ],
   };
   const client = new LanguageClient("volar", "VOLAR", serverOptions, clientOptions);

@@ -51,6 +51,7 @@ test("activation needs no trust-only event", () => {
     "onLanguage:avl",
     "onLanguage:avl-mass",
     "onLanguage:avl-run",
+    "onLanguage:avl-polars", // T3066
     "onLanguage:volar-sweep",
     // T131: the results and 3D panels come back after a reload.
     "onWebviewPanel:volar.results",

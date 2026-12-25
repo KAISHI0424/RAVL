@@ -15,6 +15,7 @@ const GRAMMARS: Record<string, string> = {
   "source.avl": "avl.tmLanguage.json",
   "source.avl-mass": "avl-mass.tmLanguage.json",
   "source.avl-run": "avl-run.tmLanguage.json",
+  "source.avl-polars": "avl-polars.tmLanguage.json",
 };
 
 /** One token: its text and its scopes, outermost first. */

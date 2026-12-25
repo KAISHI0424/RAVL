@@ -39,6 +39,7 @@ suite("activation", () => {
       ["vanilla.run", "avl-run"],
       ["b737.run", "avl-run"],
       ["sd7037.dat", "plaintext"],
+      ["../../../tests/data/polars/stall.polars", "avl-polars"], // T3066
     ];
     for (const [name, id] of cases) {
       const doc = await vscode.workspace.openTextDocument(sample(name));

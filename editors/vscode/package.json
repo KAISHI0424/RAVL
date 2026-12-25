@@ -21,6 +21,7 @@
     "onLanguage:avl",
     "onLanguage:avl-mass",
     "onLanguage:avl-run",
+    "onLanguage:avl-polars",
     "onLanguage:volar-sweep",
     "onWebviewPanel:volar.results",
     "onWebviewPanel:volar.geometry",
@@ -178,6 +179,16 @@
         ],
         "extensions": [
           ".run"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "avl-polars",
+        "aliases": [
+          "Section polars file"
+        ],
+        "extensions": [
+          ".polars"
         ],
         "configuration": "./language-configuration.json"
       },
@@ -359,6 +370,11 @@
         "language": "avl-run",
         "scopeName": "source.avl-run",
         "path": "./syntaxes/avl-run.tmLanguage.json"
+      },
+      {
+        "language": "avl-polars",
+        "scopeName": "source.avl-polars",
+        "path": "./syntaxes/avl-polars.tmLanguage.json"
       }
     ],
     "viewsContainers": {

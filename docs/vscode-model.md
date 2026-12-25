@@ -470,11 +470,13 @@ heading lines, or none in it), else `null`.
 # Files changed on disk (T2383)
 
 The client watches the `.avl`, `.mass`, `.run`, (T2391) `.dat`
-airfoil and body files and (T2994) section polar side files of the workspace (`**/*.{avl,mass,run,dat,polars}`,
-T2384) and, for an open sweep file outside it, that file's folder
+airfoil and body files, (T2994) section polar side files and (T3066) the
+polar files these name, of the workspace
+(`**/*.{avl,mass,run,dat,polars,csv,pol,txt}`, T2384) and, for an open sweep file outside it, that file's folder
 (`*.{avl,mass,run,dat,polars}`, T2385), and sends their changes as
 `workspace/didChangeWatchedFiles`. The server then publishes every open
 sweep and `.avl` file's diagnostics again and, when the client takes it,
 sends `workspace/inlayHint/refresh` once (T2382), so the title, count and
-case hints and the error marks follow those files. Changes to other
-files do nothing.
+case hints and the error marks follow those files. A changed `.avl`,
+`.dat`, `.csv`, `.pol` or `.txt` file publishes every open side file's
+diagnostics again. Changes to other files do nothing.

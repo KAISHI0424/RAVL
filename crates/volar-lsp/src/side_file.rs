@@ -1,11 +1,15 @@
 //! T3059: the section polars' side file (`NAME.polars`, docs/polars.md) that
 //! the extension's "New Section Polars File" starts for a model: a line for
-//! every section, commented out until its polar is there.
+//! every section, commented out until its polar is there. T3066: and the
+//! marks on such a file in the editor.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use lsp_types::{Diagnostic, DiagnosticSeverity};
 use serde_json::{Value, json};
 use volar_io::avl::{Airfoil, AvlFile, parse_avl};
+use volar_io::case::companion_path;
+use volar_io::polar_side::{FlapLines, SideReader};
 
 /// The request of "New Section Polars File".
 pub const METHOD: &str = "volar/polarsFile";
@@ -83,7 +87,7 @@ pub fn start_text(file: &AvlFile, model: &str) -> String {
 /// `text`: `{"file", "path", "text"}`, `text` null when the file is there
 /// already, or `{"error"}` for a model that can't be read.
 pub fn polars_file(model: &Path, text: &str) -> Value {
-    let path = volar_io::case::companion_path(model, "polars");
+    let path = companion_path(model, "polars");
     let name = |p: &Path| {
         let name = p.file_name().unwrap_or_default();
         name.to_string_lossy().into_owned()
@@ -98,4 +102,61 @@ pub fn polars_file(model: &Path, text: &str) -> Value {
         Err(e) => return json!({"error": format!("{} can't be read: {e}", name(model))}),
     };
     json!({"file": name(&path), "path": path.to_string_lossy(), "text": start})
+}
+
+/// The model that the side file `side` is for: the `.avl` file of its name
+/// beside it, else one whose side file it is (`w.v2.avl` has `w.polars`).
+pub fn model_of(side: &Path) -> Option<PathBuf> {
+    let own = side.with_extension("avl");
+    if own.is_file() {
+        return Some(own);
+    }
+    let entries = std::fs::read_dir(side.parent()?).ok()?;
+    let mut models: Vec<PathBuf> = entries
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("avl")))
+        .filter(|p| crate::same_path(&companion_path(p, "polars"), side))
+        .collect();
+    models.sort();
+    models.into_iter().next()
+}
+
+/// The marks on the side file `text` at `side`: each line that `volar check`
+/// refuses, all of them at once, in its words; `model` is the model's path
+/// and text ([`model_of`]). Without a model that can be read nothing is
+/// checked, and the first line says so.
+pub fn side_diagnostics(text: &str, side: &Path, model: Option<(&Path, &str)>) -> Vec<Diagnostic> {
+    let mark = |line, severity, message: &str| {
+        crate::diagnostics::diagnostic(text, line, 1, severity, message)
+    };
+    let unchecked = |why: String| {
+        let note = format!("{why}: the lines of this file are not checked");
+        vec![mark(1, DiagnosticSeverity::INFORMATION, &note)]
+    };
+    let name = |p: &Path| {
+        let name = p.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    };
+    let Some((model, model_text)) = model else {
+        let wanted = name(&side.with_extension("avl"));
+        return unchecked(format!("there is no {wanted} beside it"));
+    };
+    let file = match parse_avl(model_text) {
+        Ok(file) => file,
+        Err(e) => return unchecked(format!("{} can't be read ({e})", name(model))),
+    };
+    let dir = side.parent().unwrap_or(Path::new(""));
+    let folder = dir.join("").display().to_string();
+    let mut reader = SideReader::new(text, &file, dir, FlapLines::Read);
+    let lines = text.lines().enumerate();
+    let refused = lines.filter_map(|(k, l)| reader.read(k + 1, l).err());
+    refused
+        .map(|e| {
+            // The place says the line, and the files are beside this one.
+            let words = e.to_string();
+            let words = words.strip_prefix(&format!("line {}: ", e.line()));
+            let words = words.unwrap_or_default().replace(&folder, "");
+            mark(e.line(), DiagnosticSeverity::ERROR, &words)
+        })
+        .collect()
 }

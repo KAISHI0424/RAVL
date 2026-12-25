@@ -176,3 +176,33 @@ test("run file: case header, constraints, parameters with units", async () => {
   assert.strictEqual(await run(src, 6, "706684."), "constant.numeric.avl-run");
   assert.strictEqual(await run(src, 6, "kg-m^2"), "support.constant.unit.avl-run");
 });
+
+const polars = (src: string, line: number, text: string) => scopesOf("source.avl-polars", src, line, text);
+
+test("T3066: section polars file: comments, swept, sections and flap tables", async () => {
+  const src = [
+    "# head, 1, a.csv",
+    "  # Wing, 1, a.csv",
+    "swept",
+    "Main wing, 1, root 1.csv; root 2.csv",
+    "swept, 2, b.csv",
+    "flap elevator, -10 = up.csv; 0 = zero.csv",
+    "Wing, 1",
+  ].join("\n");
+  const [name, number, file] = ["entity.name.section", "constant.numeric", "string.unquoted"].map((s) => `${s}.avl-polars`);
+  assert.strictEqual(await polars(src, 0, "# head, 1, a.csv"), "comment.line.avl");
+  assert.strictEqual(await polars(src, 1, "# Wing, 1, a.csv"), "comment.line.avl");
+  assert.strictEqual(await polars(src, 2, "swept"), "keyword.other.avl-polars");
+  assert.strictEqual(await polars(src, 3, "Main wing"), name);
+  assert.strictEqual(await polars(src, 3, "1"), number);
+  assert.strictEqual(await polars(src, 3, "root 1.csv"), file);
+  assert.strictEqual(await polars(src, 3, "root 2.csv"), file);
+  // A surface may be named as the keyword is.
+  assert.strictEqual(await polars(src, 4, "swept"), name);
+  assert.strictEqual(await polars(src, 5, "flap"), "keyword.other.avl-polars");
+  assert.strictEqual(await polars(src, 5, "elevator"), "variable.other.avl-polars");
+  assert.strictEqual(await polars(src, 5, "-10"), number);
+  assert.strictEqual(await polars(src, 5, "="), "keyword.operator.assignment.avl-polars");
+  assert.strictEqual(await polars(src, 5, "zero.csv"), file);
+  assert.strictEqual(await polars(src, 6, "Wing"), name);
+});

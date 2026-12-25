@@ -210,6 +210,17 @@ function row(f) {
   return r;
 }
 
+/** T1617, T2928: `table` in a box of its own scroll, so that a wide one leaves the page where it is. */
+function wide(table) {
+  return el("div", { class: "wide" }, table);
+}
+
+/** T2928, for the tests: how far the page itself goes to the right. */
+function beyond() {
+  const page = document.scrollingElement;
+  return page.scrollWidth - page.clientWidth;
+}
+
 function showPreview(points) {
   const box = document.getElementById("preview");
   if (box === null) {
@@ -235,9 +246,9 @@ function showPreview(points) {
     for (const r of p.rows) {
       table.append(el("tr", {}, ...r.map((v) => el("td", {}, v))));
     }
-    box.append(table);
+    box.append(wide(table));
   }
-  vscode.postMessage({ type: "previewed", rows: p.rows.length });
+  vscode.postMessage({ type: "previewed", rows: p.rows.length, beyond: beyond() });
 }
 
 // T1772: the last summary and the csv key it was taken for, kept across
@@ -313,15 +324,15 @@ function showSummary(reply) {
       title: "Copy the summary as tab-separated text",
       onclick: () => vscode.postMessage({ type: "copy-text", text: previewText(t) }),
     }, "Copy"));
-    const table = el("table", { class: "summary" });
+    const table = el("table", { class: "preview summary" });
     table.append(el("tr", {}, ...t.header.map((h) => el("th", {}, h))));
     // T1984: level values with their meaning; Copy keeps the numbers.
     for (const r of summaryCells(t)) {
       table.append(el("tr", {}, ...r.map((v) => el("td", {}, v))));
     }
-    box.append(table);
+    box.append(wide(table));
   }
-  vscode.postMessage({ type: "summarised", rows: t.rows.length, caption: t.caption });
+  vscode.postMessage({ type: "summarised", rows: t.rows.length, caption: t.caption, beyond: beyond() });
 }
 
 // T1617: the last results answer and the csv key it was taken for, the
@@ -455,7 +466,7 @@ function showResults(reply) {
     // A cell's title is the value in full.
     t.append(el("tr", {}, el("td", {}, link), ...r.cells.map((c) => el("td", { title: c }, cellText(c)))));
   }
-  box.append(el("div", { class: "wide" }, t));
+  box.append(wide(t));
   vscode.postMessage({ type: "results-shown", rows: Math.min(rows.length, MAX_ROWS), lines: lines === null ? 0 : Math.min(lines.length, MAX_LINES), caption });
 }
 

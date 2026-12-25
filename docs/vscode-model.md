@@ -235,7 +235,10 @@ by the same rule, on its `path = ` line (`volar_lsp::sweep::sweep_fixes`);
 T1948: with the model, each sensitivity or `[[derived]]` path that names
 no value of it gets the nearest of its model paths. T1949: each fix
 names the published diagnostic it fixes (`diagnostics`), and a lone
-candidate is `isPreferred`. T1950: a mode column without a mass file
+candidate is `isPreferred`. T2922: the name a parameter's or path's
+refusal offers ("did you mean `WING`?"; T2930: an `[output]` column's and
+a `[[derived]]` expression's too) comes first and is the preferred
+one, with every wrong word of the path changed at once. T1950: a mode column without a mass file
 (none named, no companion) offers `mass = "NAME"` after the `model`
 line for each `.mass` file beside the sweep file (at most 3, by name).
 T1951: a level column without `hq_category`/`hq_class` offers both keys
@@ -300,7 +303,15 @@ those controls to zero Cm, Cl or Cn (`--cm-zero`, `--roll-zero`,
 (T1663). Empty lists ask for nothing. T1691: `"elements": true` (default
 `false`) adds `--elements` to the solve or trim, so each strip of `result`
 also has `dcp`, its vortices' Delta Cp front to back (docs/cli-json.md);
-the 3D panel colours each panel by it. T1907: `"levels"`, a MIL-F-8785C
+the 3D panel colours each panel by it. T2694: `"forces": true` (default
+`false`, only with `elements`) makes that `--elements=force`, so each strip
+also has `force`, each vortex's `[x, y, z]` per unit dynamic pressure in the
+file's axes; it takes another solve, so the 3D panel asks for it when its
+**Vortex forces** are shown. T2676: `"criticalMach": true` (default `false`)
+adds `--critical-mach` to the solve or trim, so each strip also has `t_c`,
+`sweep` and `mcr`, and the case `critical_mach_strips` and
+`near_critical_strips` (docs/cli-json.md), for the results panel's strip
+tables. T1907: `"levels"`, a MIL-F-8785C
 category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
 `IIL`, `IIC`, `III` or `IV`; the `volar.levels` setting), adds `--levels` to
 `volar modes`, so each mode has its `level` and `requirement` (T1993, the

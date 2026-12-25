@@ -1,20 +1,64 @@
 // T2887: notes typed on a plot, as AVL's "A nnotate": the Note button, then a
 // click where the note goes and its text. A note keeps its place in the plot
 // (a fraction of its width and height), moves with a drag, opens for another
-// text with a double-click and goes with Delete.
+// text with a double-click and goes with Delete. T2914: on a plot whose axes
+// change, it keeps the values it was put at, and hides while they are off it.
 
-import { notesSvg } from "./plot-frame.js";
+import { noteAnchor, notesSvg } from "./plot-frame.js";
 
 const within = (v) => Math.min(1, Math.max(0, v));
+
+/**
+ * T2914: the values at the place (`x`, `y`, fractions of a plot of `size`
+ * pixels) in the plot's `area` ({box, x: {min, max}, y}, null for a plot
+ * without axes to go by); null beside its box.
+ */
+export function valuesAt({ x, y }, area, size) {
+  if (area === null) {
+    return null;
+  }
+  const { box } = area;
+  const u = (x * size.width - box.left) / (box.right - box.left);
+  const v = (box.bottom - y * size.height) / (box.bottom - box.top);
+  return u < 0 || u > 1 || v < 0 || v > 1
+    ? null
+    : { x: area.x.min + u * (area.x.max - area.x.min), y: area.y.min + v * (area.y.max - area.y.min) };
+}
+
+/** T2914: where the note `note` stands on the plot now ({x, y}): at its values `at` in `area`, null off it, or at its own place without them. */
+export function placeOfNote(note, area, size) {
+  if (area === null || !Number.isFinite(note.at?.x) || !Number.isFinite(note.at?.y)) {
+    return { x: note.x, y: note.y };
+  }
+  const { box } = area;
+  const u = (note.at.x - area.x.min) / (area.x.max - area.x.min);
+  const v = (note.at.y - area.y.min) / (area.y.max - area.y.min);
+  // One put at the very edge stays on it, whatever the last digits.
+  return [u, v].some((w) => w < -1e-9 || w > 1 + 1e-9)
+    ? null
+    : {
+        x: (box.left + u * (box.right - box.left)) / size.width,
+        y: (box.bottom - v * (box.bottom - box.top)) / size.height,
+      };
+}
+
+/** T2917: the left side of a text box `width` wide for a place `at` on a page `page` wide: there, or as far left as it takes to fit. */
+export function boxLeft(at, width, page) {
+  return Math.max(Math.min(at, page - width - 4), 0);
+}
 
 export class Notes {
   /**
    * Notes on the plot in `plot` (an SVG in it), whose toolbar's `add` makes the button;
    * `all` holds the notes saved before by the plots' keys (see `show`), and
-   * `changed(all)` is called with them after each change.
+   * `changed(all)` is called with them after each change. T2914: `area()` is
+   * where the plot's axes are and what they span now, null without any.
    */
-  constructor(plot, add, all, changed) {
+  constructor(plot, add, all, changed, area = () => null) {
     this.plot = plot;
+    this.area = area;
+    /** T2914: the notes on the plot now, as places in `list`: the others are off its axes. */
+    this.drawn = [];
     this.all = typeof all === "object" && all !== null ? { ...all } : {};
     this.changed = changed;
     this.key = null;
@@ -42,7 +86,7 @@ export class Notes {
     window.addEventListener("click", () => this.selected >= 0 && this.select(-1));
   }
 
-  /** The notes of the plot shown: `[{x, y, text}]`. */
+  /** The notes of the plot shown: `[{x, y, text}]`, T2914: with `at` ({x, y}) the values they were put at. */
   get list() {
     return (this.key !== null && Array.isArray(this.all[this.key]) ? this.all[this.key] : []).filter(
       (n) => Number.isFinite(n?.x) && Number.isFinite(n.y) && typeof n.text === "string",
@@ -68,13 +112,41 @@ export class Notes {
     return { width, height };
   }
 
+  /** The notes where they stand now (null for one off the plot's axes), in `list`'s order. */
+  get placed() {
+    const [area, size] = [this.area(), this.size];
+    return this.list.map((n) => {
+      const place = placeOfNote(n, area, size);
+      return place === null ? null : { ...n, ...place };
+    });
+  }
+
+  /** The notes on the plot now, for its picture. */
+  get visible() {
+    return this.plot.firstElementChild === null ? [] : this.placed.filter((n) => n !== null);
+  }
+
+  /** The drawn text of note `k` of `list`. */
+  textOf(k) {
+    return this.plot.querySelectorAll(".note")[this.drawn.indexOf(k)];
+  }
+
   draw() {
     this.plot.querySelectorAll(".note").forEach((n) => n.remove());
+    this.drawn = [];
     if (this.plot.firstElementChild === null) {
       return;
     }
-    this.plot.firstElementChild.insertAdjacentHTML("beforeend", notesSvg(this.list, this.size));
-    this.select(this.selected);
+    this.drawn = this.placed.flatMap((n, k) => (n === null ? [] : [k]));
+    this.plot.firstElementChild.insertAdjacentHTML("beforeend", notesSvg(this.visible, this.size));
+    // Delete takes no note that can't be seen.
+    this.select(this.drawn.includes(this.selected) ? this.selected : -1);
+  }
+
+  /** `note` with the values at its place, which it keeps from now on. */
+  anchored({ x, y, text }) {
+    const at = valuesAt({ x, y }, this.area(), this.size);
+    return at === null ? { x, y, text } : { x, y, text, at };
   }
 
   /** Puts `list` in the place of the plot's notes, `selected` the one selected. */
@@ -89,7 +161,7 @@ export class Notes {
   /** Selects note `k` (-1: none); its text stays the same element, for the second click of a double-click. */
   select(k) {
     this.selected = k;
-    this.plot.querySelectorAll(".note").forEach((n, i) => n.classList.toggle("picked", i === k));
+    this.plot.querySelectorAll(".note").forEach((n, i) => n.classList.toggle("picked", this.drawn[i] === k));
   }
 
   /** Whether the next click on the plot puts a note there. */
@@ -107,7 +179,7 @@ export class Notes {
 
   /** The note under the mouse, or -1. */
   under(e) {
-    return [...this.plot.querySelectorAll(".note")].indexOf(e.target);
+    return this.drawn[[...this.plot.querySelectorAll(".note")].indexOf(e.target)] ?? -1;
   }
 
   click(e) {
@@ -127,7 +199,7 @@ export class Notes {
     const k = this.under(e);
     if (k >= 0) {
       e.stopImmediatePropagation();
-      this.type(k, this.list[k]);
+      this.type(k, this.placed[k]);
     }
   }
 
@@ -137,22 +209,25 @@ export class Notes {
       return;
     }
     e.preventDefault();
-    const [from, note] = [this.at(e), this.list[k]];
+    // Which keeps the keys in the editor too: Delete would edit the file there.
+    window.focus();
+    const [from, note] = [this.at(e), this.placed[k]];
     let moved = null;
     this.plot.classList.add("dragging");
     const move = (m) => {
       const to = this.at(m);
       moved = { ...note, x: within(note.x + to.x - from.x), y: within(note.y + to.y - from.y) };
-      const drawn = this.plot.querySelectorAll(".note")[k];
+      const drawn = this.textOf(k);
       drawn.setAttribute("x", moved.x * this.size.width);
       drawn.setAttribute("y", moved.y * this.size.height);
+      drawn.setAttribute("text-anchor", noteAnchor(moved.x * this.size.width, note.text, this.size.width));
     };
     const end = () => {
       this.plot.classList.remove("dragging");
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", end);
       if (moved !== null) {
-        this.set(this.list.with(k, moved), k);
+        this.set(this.list.with(k, this.anchored(moved)), k);
       }
     };
     window.addEventListener("mousemove", move);
@@ -168,7 +243,6 @@ export class Notes {
     box.setAttribute("aria-label", "Note");
     box.value = note.text;
     const svg = this.plot.firstElementChild.getBoundingClientRect();
-    box.style.left = `${window.scrollX + svg.left + note.x * svg.width}px`;
     box.style.top = `${window.scrollY + svg.top + note.y * svg.height - 14}px`;
     this.close = (keep) => {
       if (this.box !== box) {
@@ -182,11 +256,11 @@ export class Notes {
         return;
       }
       if (k < 0) {
-        this.set([...list, { ...note, text }], list.length);
+        this.set([...list, this.anchored({ ...note, text })], list.length);
       } else if (text === "") {
         this.set(list.toSpliced(k, 1), -1);
       } else {
-        this.set(list.with(k, { ...note, text }), k);
+        this.set(list.with(k, { ...list[k], text }), k);
       }
     };
     box.addEventListener("keydown", (e) => {
@@ -197,6 +271,8 @@ export class Notes {
     });
     box.addEventListener("blur", () => this.box === box && this.close(true));
     document.body.append(box);
+    const at = svg.left + note.x * svg.width;
+    box.style.left = `${window.scrollX + boxLeft(at, box.offsetWidth, document.documentElement.clientWidth)}px`;
     box.focus();
   }
 
@@ -234,7 +310,7 @@ export class Notes {
       typed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     };
     // The mouse over the note's first letter, which draws what a hover does.
-    const own = this.plot.querySelectorAll(".note")[m.note]?.getBoundingClientRect();
+    const own = this.textOf(m.note)?.getBoundingClientRect();
     const on = own && [own.left + 4, (own.top + own.bottom) / 2];
     if (on !== undefined) {
       mouse("mousemove", on);
@@ -244,7 +320,7 @@ export class Notes {
       mouse("click", [box.left + m.x * box.width, box.top + m.y * box.height]);
       enter(m.text);
     } else if (m.action === "move") {
-      const { x, y } = this.list[m.note];
+      const { x, y } = this.placed[m.note];
       const to = [on[0] + (m.x - x) * box.width, on[1] + (m.y - y) * box.height];
       mouse("mousedown", on);
       mouse("mousemove", to);
@@ -253,6 +329,8 @@ export class Notes {
       mouse("dblclick", on);
       enter(m.text);
     } else if (m.action === "click") {
+      mouse("mousedown", on);
+      mouse("mouseup", on);
       mouse("click", on);
     } else {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, bubbles: true }));

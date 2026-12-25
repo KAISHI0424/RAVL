@@ -143,6 +143,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       vscode.window.registerWebviewPanelSerializer(RESULTS_VIEW_TYPE, {
         deserializeWebviewPanel: async (p) => rp.restore(p),
       }),
+      // T2919: the run of a restored page again, for its buttons and comparison; a failure leaves the page as it is.
+      rp.onDidComeBack(
+        (w) => void r.run(vscode.Uri.parse(w.uri), w.case, w.options, () => rp.current === undefined && rp.isOpen),
+      ),
       ...autoRun(client, r, rp),
     );
     sweepEditor = new SweepEditorProvider(context.extensionUri, client);
@@ -270,10 +274,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       r.onDidRun((e) => void plane.ran(e)),
       t.onDidRefresh(() => plane.edited()),
       // T2903: the run compared in the results panel, thin behind the plot's
-      // own; T2905: the 3D view can colour by the change from it.
+      // own; T2905: the 3D view can colour by the change from it; T2902:
+      // its roots are joined to the run's own.
       rp.onDidCompare((c) => {
         plane.compare(c);
         panel.compare(c);
+        roots?.compare(c);
       }),
       plane.onDidPickStrip((p) => {
         if (rp.last?.uri === p.uri && rp.last.case === p.case) {

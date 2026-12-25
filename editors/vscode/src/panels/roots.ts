@@ -5,10 +5,11 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { openForServer } from "../commands/run";
-import type { RunAnswer } from "../commands/report";
+import type { ComparedRun, RunAnswer } from "../commands/report";
 import type { AnimationWanted, ModesCase } from "./geometry";
 import { PlotPanel, fileName, type PlotPlace } from "./plot";
 import { casesApart } from "./ran-files";
+import { movedRoots, type Move } from "./results-tables";
 
 export const SHOW_ROOTS_COMMAND = "volar.showRootLocus";
 export const ROOTS_VIEW_TYPE = "volar.roots";
@@ -29,6 +30,7 @@ const PAGE = {
   .half { stroke-opacity: 0.07; }
   .zero { stroke-dasharray: 1 3; }
   .root { fill: none; stroke-width: 2; }
+  .moved { fill: none; stroke-width: 1; }
   .selected { stroke: var(--vscode-foreground); }
   .c0 { stroke: var(--vscode-charts-red); }
   .c1 { stroke: var(--vscode-charts-orange); }
@@ -55,6 +57,9 @@ export interface RootsDrawn {
   readonly note: string;
   readonly limits: Readonly<Record<string, string>>;
   readonly errors: readonly string[];
+  /** T2902: the lines from the compared run's roots, and the heading, which names it. */
+  readonly moved: number;
+  readonly title: string;
   /** T2887: the notes drawn on the plot. */
   readonly notes: number;
   /** T2899: where the plot is in the page. */
@@ -71,6 +76,8 @@ export class RootsPanel extends PlotPanel {
   private readonly asked = new vscode.EventEmitter<AnimationWanted>();
   /** T1640: fires when the Animate button is pressed for the selected root. */
   readonly onDidAskAnimation = this.asked.event;
+  /** T2902: the runs that the results panel compares (undefined: none). */
+  private compared: ComparedRun | undefined;
   /** The file shown. */
   private shownUri: string | undefined;
 
@@ -100,7 +107,7 @@ export class RootsPanel extends PlotPanel {
       return null;
     }
     this.shownUri = uri.toString();
-    this.open();
+    await this.open();
     this.post(
       {
         type: "plot",
@@ -111,10 +118,26 @@ export class RootsPanel extends PlotPanel {
         stale: answer.stale,
         // T2867: what tells the cases of one title apart, by number.
         apart: Object.fromEntries([...apart].filter(([, text]) => text !== "")),
+        moved: this.moved(),
       },
       name,
     );
     return answer;
+  }
+
+  /** T2902: join the roots of the run on show to those of run `c`, which it is compared with; undefined: none. */
+  compare(c: ComparedRun | undefined): void {
+    this.compared = c;
+    if (this.shownUri !== undefined) {
+      this.post({ type: "compare", uri: this.shownUri, moved: this.moved() });
+    }
+  }
+
+  /** What the page joins, or null without a comparison of two runs with modes of the file shown. */
+  private moved(): { case: number; label: string; moves: Move[] } | null {
+    const c = this.compared;
+    const moves = c === undefined || c.uri !== this.shownUri ? [] : movedRoots(c.own?.modes, c.answer?.modes);
+    return c === undefined || moves.length === 0 ? null : { case: c.case, label: c.label, moves };
   }
 
   /** T2846: lays the roots of the eigenvalue file `uri` over the plot. */
@@ -171,6 +194,8 @@ export class RootsPanel extends PlotPanel {
         note: String(m.note ?? ""),
         limits: (m.limits as Record<string, string> | undefined) ?? {},
         errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
+        moved: Number(m.moved),
+        title: String(m.title ?? ""),
         notes: Number(m.notes),
         place: m.place as PlotPlace,
       });

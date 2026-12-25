@@ -75,6 +75,37 @@ export function addedLine(lines, line) {
   return [...kept, line].slice(-MAX_LINES);
 }
 
+/** The chart's line of row `row` of table `t`; `other` names the run that the differences are from. */
+export function rowLine(t, row, other) {
+  const surface = t.title.replace(/^Delta Cp: /, "");
+  const strip = t.rows[row]?.[0] ?? String(row + 1);
+  return {
+    label: `${surface} strip ${strip}`,
+    points: t.points[row],
+    // T1704: where a click on its dots goes.
+    table: t.title,
+    row,
+    // T2671: a shear curve's own name, axes and stations.
+    ...t.charts?.[row],
+    // T2906: the compared run's curve, thin behind it.
+    ...(t.was?.[row] ? { was: { name: other, points: t.was[row] } } : {}),
+  };
+}
+
+/**
+ * T2907: the charted `lines` of tables `before` for tables `now`, which are
+ * drawn in their place: the rows of the same table and name (first cell)
+ * with their new points; a line whose row is gone, or has none, goes.
+ */
+export function redrawnLines(lines, before, now, other) {
+  return lines.flatMap((l) => {
+    const name = before.find((t) => t.title === l.table)?.rows[l.row]?.[0];
+    const t = now.find((x) => x.title === l.table);
+    const row = name === undefined || t === undefined ? -1 : t.rows.findIndex((r) => r[0] === name);
+    return Array.isArray(t?.points?.[row]) ? [rowLine(t, row, other)] : [];
+  });
+}
+
 /** T1700: the range over every line's points (as `chartRange`), T2906: and the compared run's. */
 export function linesRange(lines) {
   return chartRange(lines.flatMap((l) => [l.points, l.was?.points].filter(Array.isArray).flat()));

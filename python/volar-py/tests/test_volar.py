@@ -1947,7 +1947,7 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
     assert volar.check_sweep("hq.toml")["levels"] == {"category": "A", "class": "IIL"}
     assert "levels" not in volar.check_sweep("ok.toml") and "levels" not in volar.check_sweep("hqgone.toml")
     refused = volar.check_sweep("path.toml")["error"]
-    assert refused["message"] == "`Sreff` is not a run-case variable, control or design variable"
+    assert refused["message"] == "`Sreff` is not a run-case variable, control or design variable; did you mean `Sref`?"
     assert (path.parent / "path.toml").read_text().splitlines()[refused["line"] - 1] == "[[parameter]]"
     assert "99" in volar.check_sweep("case.toml")["error"]["message"]
     mach = volar.check_sweep(path.parent / "mach.toml")

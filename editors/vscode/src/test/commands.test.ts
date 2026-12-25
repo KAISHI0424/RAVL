@@ -251,14 +251,15 @@ suite("commands", () => {
       codes.push([e.terminal.name, e.exitCode]);
       lines.push(e.execution.commandLine.value);
     });
-    // The messages after Export STL and Run Sweep come from the same report.
+    // The messages after each command come from the same report.
     const said: string[] = [];
-    const { showInformationMessage: info } = vscode.window;
+    const { showInformationMessage: info, showErrorMessage: error } = vscode.window;
     const say = (text: string) => {
       said.push(text);
       return Promise.resolve(undefined);
     };
-    Object.assign(vscode.window, { showInformationMessage: say });
+    const sayError = (text: string) => say(`error: ${text}`);
+    Object.assign(vscode.window, { showInformationMessage: say, showErrorMessage: sayError });
     const until = async (done: () => boolean, ms = 40_000) => {
       const end = Date.now() + ms;
       while (!done() && Date.now() < end) {
@@ -293,10 +294,13 @@ suite("commands", () => {
             ["VOLAR sweep", 0],
           ],
         );
-        assert.ok(await until(() => said.length >= 2, 10_000), JSON.stringify([said, lines]));
+        assert.ok(await until(() => said.length >= 4, 10_000), JSON.stringify([said, lines]));
         assert.deepStrictEqual(said.sort(), [
           "VOLAR: 2 points: 2 solved, 0 failed; wrote good.csv.",
+          // T2700: one message for each checked file.
+          "VOLAR: good.sweep.toml has no errors; its terminal shows any warnings.",
           "VOLAR: wrote vanilla.stl.",
+          "error: VOLAR: bad.sweep.toml can't run as it is (exit code 1); its terminal says why.",
         ]);
       }
       // Only these files: nothing written elsewhere under a misread name.
@@ -311,7 +315,7 @@ suite("commands", () => {
       ]);
     } finally {
       sub.dispose();
-      Object.assign(vscode.window, { showInformationMessage: info });
+      Object.assign(vscode.window, { showInformationMessage: info, showErrorMessage: error });
       vscode.window.terminals.slice(before).forEach((t) => t.dispose());
       // Windows can't remove a folder a closing shell still stands in.
       if (!windows) {

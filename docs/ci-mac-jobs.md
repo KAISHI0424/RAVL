@@ -74,6 +74,24 @@ report, which is no gate, takes about two hours, so since December 24 it is a
 workflow of its own (`coverage.yml`) and a dropped Mac test no longer waits
 for it.
 
+## Why the Mac tests took hours
+
+On December 24 the tests of one run took 219 minutes on the Mac and 31 on
+Linux. `tools/slow_tests.py` compares the logs of two jobs file by file:
+
+```text
+tools/slow_tests.py jobs RUN
+tools/slow_tests.py log JOB mac.log
+tools/slow_tests.py compare mac.log linux.log
+```
+
+The files that solve many linear systems stood out: `bordered_lu.rs` took 269
+seconds on the Mac and 8 on Linux. The solver multiplies matrices with the
+crate `gemm` on Apple chips, and with an assembly kernel on x86. Debug builds,
+which the tests are, left `gemm` unoptimised: a product of two 600 x 600
+matrices took 1.97 seconds, and 0.026 optimised. `Cargo.toml` now optimises
+each crate that does the solver's arithmetic. Release builds always did.
+
 ## How it was counted
 
 `tools/mac_jobs.py` counts them, from a file of the jobs that it asks GitHub for:

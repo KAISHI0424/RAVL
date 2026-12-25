@@ -69,6 +69,14 @@ export class RunHistory {
     this.other = n;
   }
 
+  /** T2919: after a restart, take up the comparison of case `key`'s runs with run case `n`; nothing once a run was shown. */
+  resume(key: string, n: number): void {
+    if (this.key === undefined) {
+      this.key = key;
+      this.other = n;
+    }
+  }
+
   /** T1653: the other run case the case is compared with, or undefined. */
   get comparing(): number | undefined {
     return this.other;

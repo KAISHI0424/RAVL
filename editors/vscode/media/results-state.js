@@ -239,6 +239,36 @@ export function restoredResults(state) {
   return r;
 }
 
+/**
+ * T2919: the run behind a restored `state`'s tables, {uri, case, options,
+ * with} (`with` the run case it is compared with, left out without one), as
+ * the extension posted it; null when the state names none (an older one, the
+ * All cases table) or its results are not drawn.
+ */
+export function restoredRun(state) {
+  const run = restoredResults(state)?.run;
+  const natural = (n) => Number.isInteger(n) && n >= 1;
+  if (typeof run?.uri !== "string" || !natural(run.case) || typeof run.options !== "object" || run.options === null) {
+    return null;
+  }
+  const other = natural(run.with) && run.with !== run.case ? { with: run.with } : {};
+  return { uri: run.uri, case: run.case, options: run.options, ...other };
+}
+
+/**
+ * T2924: the All cases table of a restored `state`, {uri, cases}: its file
+ * and the run cases of its rows in their order; null when the state shows
+ * another table or none.
+ */
+export function restoredAllCases(state) {
+  const r = restoredResults(state);
+  const rows = r?.tables.find((t) => t.title === "All cases")?.rows ?? [];
+  const cases = rows.map((row) => Number(row[0]));
+  return typeof r?.allCasesOf === "string" && cases.length > 0 && cases.every((n) => Number.isInteger(n) && n >= 1)
+    ? { uri: r.allCasesOf, cases }
+    : null;
+}
+
 /** T1682: the Recent dropdown's "Clear recent" item's value (no filter can be it). */
 export const CLEAR_RECENT = "\u0000clear";
 

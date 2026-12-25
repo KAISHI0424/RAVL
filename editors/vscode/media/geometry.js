@@ -60,6 +60,8 @@ import {
   panelColours,
   panelLabel,
   panelOfTriangle,
+  aboutZero,
+  autoRange,
   changeTitle,
   panelChanges,
   panelValues,
@@ -170,6 +172,8 @@ let hidden = new Set(); // T2853: the `partKey`s of the parts not drawn
 let itemsAnswer = null; // the `volar/geometryItems` answer
 let survey = null; // T2855: the flow at the points of `show.survey` for the run, or null
 let surveyError = null;
+let forces = null; // T2694: the run's result with each vortex's force, or null
+let forcesError = null;
 let itemParts = []; // the items' lines in the scene
 let labels = []; // itemLines' numbers, on points of the model
 const view = { target: [0, 0, 0], distance: 5, ...VIEWS.iso };
@@ -182,6 +186,8 @@ if (saved !== null) {
   range = saved.range;
   quantity = saved.quantity;
   show = saved.show;
+  change = saved.change.on;
+  changeRange = saved.change.range;
 }
 
 /** T2889: the notes typed on each file's view, in a layer over the drawing. */
@@ -203,7 +209,10 @@ const notes = new Notes(
   },
 );
 const keepState = () =>
-  vscode.setState({ ...viewStateOf(model.uri, view, selection, range, quantity, show), notes: notes.all });
+  vscode.setState({
+    ...viewStateOf(model.uri, view, selection, range, quantity, show, { on: change, range: changeRange }),
+    notes: notes.all,
+  });
 
 /** Lays the notes' layer over the drawing, `w` by `h` pixels, for the file shown. */
 let laid = "";
@@ -331,7 +340,8 @@ function drawItems() {
   const shown = {};
   const flow = needsSurvey(show.items) ? survey : null;
   for (const id of show.items) {
-    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scales[id], hidden, flow);
+    const from = ITEMS[id].solve === true && result !== null ? forces : result;
+    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, from, show.scales[id], hidden, flow);
     shown[id] = groups.length > 0 ? groups.reduce((n, g) => n + g.segments.length, 0) : numbers.length;
     for (const { colour, segments } of groups.filter((g) => g.segments.length > 0)) {
       const lines = new THREE.LineSegments(
@@ -348,7 +358,7 @@ function drawItems() {
   labels.sort((a, b) => a.size - b.size);
   for (const [id, box] of showBoxes) {
     const without =
-      ITEMS[id].survey === true
+      ITEMS[id].survey === true || ITEMS[id].solve === true
         ? result === null
         : ITEMS[id].run === true && itemLines(id, geometryAnswer, itemsAnswer, result).groups.length === 0;
     // T2854: no box for the bodies' item of a model without bodies.
@@ -358,7 +368,7 @@ function drawItems() {
     box.parentElement.title = without ? "Shown after a run of this file" : "";
   }
   showButton.hidden = itemsAnswer === null;
-  vscode.postMessage({ type: "items", shown, labels: labels.length, scales: show.scales, scaleError: Object.values(scaleErrors).find((e) => e !== null) ?? null, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError, survey: show.survey, surveyError });
+  vscode.postMessage({ type: "items", shown, labels: labels.length, scales: show.scales, scaleError: Object.values(scaleErrors).find((e) => e !== null) ?? null, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError, survey: show.survey, surveyError, forcesError });
 }
 
 /** T2855: asks for the flow at the points box's points when it is shown and the file has a run. */
@@ -375,6 +385,28 @@ function askSurvey() {
     surveyBox.value = show.survey;
   }
   vscode.postMessage({ type: "survey", text: show.survey });
+}
+
+/** T2694: asks for the vortex forces when they are shown and the file has a run; the last run's go. */
+function askForces() {
+  forces = null;
+  takeForcesError(null);
+  if (run !== null && model !== null && run.uri === model.uri && show.items.includes("forces")) {
+    vscode.postMessage({ type: "forces" });
+  }
+}
+
+function takeForcesError(error) {
+  forcesError = error;
+  forcesNote.textContent = error ?? "";
+}
+
+/** T2694: the run with its forces, or why there is none. */
+function takeForces(answer) {
+  forces = answer?.ok === true ? answer.result : null;
+  takeForcesError(forces === null ? (answer?.error ?? "The language server gave no answer") : null);
+  drawItems();
+  render();
 }
 
 /** T2855: the flow asked for, or why there is none. */
@@ -542,14 +574,19 @@ function colourSurfaces(report) {
   const data = changed ? changes : own;
   // T1623: the range the user set (auto: the data's own; T1691: symmetric
   // about zero for Delta Cp, on its own map).
-  const signed = changed || quantity === "dcp";
+  const signed = changed || aboutZero(quantity);
   const picked = changed ? changeRange : range;
-  const setting = signed && picked.mode === "auto" ? { mode: "symmetric" } : picked;
+  const auto = () => (changed ? { mode: "symmetric" } : autoRange(quantity, data.max));
+  const setting = data !== null && picked.mode === "auto" ? auto() : picked;
   const map = signed ? DCP_MAP : run?.map;
   const values = data === null ? null : { ...data, ...colourRange(data.min, data.max, setting) };
   // T1691: the picker stays while the run matches, so a quantity the run
   // lacks can be changed back.
   const pickable = matches && panelValues(geometryAnswer, run.result, "cl") !== null;
+  // T2940: M - Mcr can't be picked for a run at Mach 0, nor Delta Cp for one without it.
+  for (const o of quantityBox.options) {
+    o.disabled = pickable && panelValues(geometryAnswer, run.result, o.value) === null;
+  }
   let panels = 0;
   if (current !== null) {
     current.objects
@@ -694,6 +731,7 @@ const scaleErrors = {};
 const scaleTitle = (id) => scaleErrors[id] ?? `1 is AVL's length: ${ITEMS[id].scale.length}`;
 const surveyBox = document.createElement("input");
 const surveyNote = document.createElement("div");
+const forcesNote = document.createElement("div");
 const SURVEY_TITLE =
   "The points, apart by ;\nX,Y,Z: a point\nX,Y,Z:X,Y,Z:N: a line of N\nP1:P2:P3:P4:N:M: a grid with these corners\nor a file with x y z on each line";
 const showBoxes = new Map(
@@ -715,6 +753,10 @@ const showBoxes = new Map(
       row.append(`${scale.label} `, box);
       row.className = "sub";
       showMenu.append(row);
+    }
+    if (id === "forces") {
+      forcesNote.className = "sub error";
+      showMenu.append(forcesNote);
     }
     if (id === "flow") {
       const points = document.createElement("label");
@@ -754,7 +796,7 @@ function applyAngles(text) {
   const angles = parsedAngles(text);
   anglesError = angles === null ? ANGLES_ERROR : null;
   if (angles !== null) {
-    Object.assign(view, angles);
+    lookFrom(angles);
   }
   drawItems();
   render();
@@ -765,7 +807,11 @@ function applyAngles(text) {
 }
 
 function showPerspective(on) {
+  const whole = framesAll();
   show = { ...show, perspective: on };
+  if (whole) {
+    fit();
+  }
   anglesError = null;
   drawItems();
   render();
@@ -822,6 +868,9 @@ function showItem(id, on) {
   show = { ...show, items };
   if (ITEMS[id]?.survey === true && on && survey === null) {
     askSurvey();
+  }
+  if (id === "forces" && (!on || forces === null)) {
+    askForces();
   }
   if (!needsSurvey(items) && survey !== null) {
     survey = null;
@@ -925,6 +974,9 @@ async function saveFrames() {
   let count = 0;
   let complete = false;
   let error = null;
+  // T2942: drawn once each, at the pictures' size: with the page's own size
+  // between them the drawing took half as long again.
+  renderer?.setPixelRatio(PICTURE_SCALE);
   try {
     complete = await player.each(async () => {
       vscode.postMessage({ type: "frame", ...(await pictureNow()) });
@@ -932,9 +984,15 @@ async function saveFrames() {
     });
   } catch (e) {
     error = `frame ${count + 1}: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    renderer?.setPixelRatio(window.devicePixelRatio);
+    render();
   }
   vscode.postMessage({ type: "frames", count, complete, error });
 }
+
+/** Pixels of a picture per pixel of the page. */
+const PICTURE_SCALE = 2;
 
 /** The view as it is now: a PNG file in base 64, and the drawing's size. */
 async function pictureNow() {
@@ -956,15 +1014,20 @@ async function pictureNow() {
   const background = `#${scene3.background.getHexString()}`;
   const svg = overlaySvg(w, h, over, { colour: css.color, background, font: css.fontFamily });
   const picture = document.createElement("canvas");
-  picture.width = 2 * w;
-  picture.height = 2 * h;
+  picture.width = PICTURE_SCALE * w;
+  picture.height = PICTURE_SCALE * h;
   const context = picture.getContext("2d");
-  renderer.setPixelRatio(2);
-  render();
+  // T2942: a frame being saved was drawn at this size this very turn.
+  if (!player.saving) {
+    renderer.setPixelRatio(PICTURE_SCALE);
+    render();
+  }
   // At once: the page's canvas is empty again after this turn.
   context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
-  renderer.setPixelRatio(window.devicePixelRatio);
-  render();
+  if (!player.saving) {
+    renderer.setPixelRatio(window.devicePixelRatio);
+    render();
+  }
   const image = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   context.drawImage(image, 0, 0, picture.width, picture.height);
   return { data: picture.toDataURL("image/png").split(",")[1], width: w, height: h };
@@ -993,9 +1056,7 @@ keysButton.addEventListener("click", () => showKeys(keysHelp.hidden));
 
 for (const b of document.querySelectorAll("#toolbar button[data-view]")) {
   b.addEventListener("click", () => {
-    const v = VIEWS[b.dataset.view];
-    view.azimuth = v.azimuth;
-    view.elevation = v.elevation;
+    lookFrom(VIEWS[b.dataset.view]);
     render();
   });
 }
@@ -1076,6 +1137,7 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "run") {
     run = { uri: msg.uri, result: msg.result, map: msg.map, notes: msg.notes ?? [], other: msg.other ?? null };
     askSurvey();
+    askForces();
     colourSurfaces(true);
     drawItems();
     paint();
@@ -1127,6 +1189,10 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "survey") {
     if (msg.uri === model?.uri && msg.text === show.survey && needsSurvey(show.items)) {
       takeSurvey(msg.answer);
+    }
+  } else if (msg.type === "forces") {
+    if (msg.uri === model?.uri && show.items.includes("forces")) {
+      takeForces(msg.answer);
     }
   } else if (msg.type === "quantity") {
     applyQuantity(String(msg.quantity));
@@ -1449,6 +1515,21 @@ function fit() {
 }
 /** T2859: the camera `fit` last left, to fit it again when the panel's size changes. */
 let fitted = null;
+/** T2932: whether the camera, turned or not, is where `fit` last left it: the whole model framed, not zoomed or moved since. */
+function framesAll() {
+  const last = current === null || current.scene === null || fitted === null ? null : JSON.parse(fitted);
+  return (
+    last !== null && last.distance === view.distance && JSON.stringify(last.target) === JSON.stringify([...view.target])
+  );
+}
+/** T2932: turns the camera to `{azimuth, elevation}`; one that framed the whole model frames it from there too. */
+function lookFrom({ azimuth, elevation }) {
+  const whole = framesAll();
+  Object.assign(view, { azimuth, elevation });
+  if (whole) {
+    fit();
+  }
+}
 target.addEventListener("dblclick", () => {
   // T1659: a double-click ends a turn to a strip and frames the whole model.
   clearTimeout(turning);
@@ -1537,8 +1618,7 @@ window.addEventListener("keydown", (e) => {
   if (what === "frame") {
     frameAll();
   } else {
-    view.azimuth = VIEWS[what].azimuth;
-    view.elevation = VIEWS[what].elevation;
+    lookFrom(VIEWS[what]);
     render();
   }
   vscode.postMessage({

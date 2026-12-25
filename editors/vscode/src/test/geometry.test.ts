@@ -17,6 +17,7 @@ import type {
 } from "../panels/geometry";
 import * as fs from "fs";
 import { assertCopied, png, type Picture } from "./png";
+import { forcesParams } from "../commands/report";
 import { STRIPS_TABLE } from "../panels/results-tables";
 
 function sample(name: string): vscode.Uri {
@@ -166,19 +167,19 @@ suite("3D geometry panel", () => {
     const bad = await refused;
     assert.deepStrictEqual(
       [bad.scales, bad.scaleError],
-      [{ normals: 1, loading: 1, flow: 1 }, "The scale is a number over 0"],
+      [{ normals: 1, loading: 1, forces: 1, flow: 1 }, "The scale is a number over 0"],
     );
     const twice = shows("scale", (r) => r.scales.loading === 2);
     geometry.setScale("loading", "2");
     const good = await twice;
-    assert.deepStrictEqual([good.scales, good.scaleError], [{ normals: 1, loading: 2, flow: 1 }, null]);
+    assert.deepStrictEqual([good.scales, good.scaleError], [{ normals: 1, loading: 2, forces: 1, flow: 1 }, null]);
     // T2886: the normal vectors have a box of their own, which a bad value leaves as it was.
     const half = shows("the normals' scale", (r) => r.scales.normals === 0.5);
     geometry.setScale("normals", "0.5");
-    assert.deepStrictEqual((await half).scales, { normals: 0.5, loading: 2, flow: 1 });
+    assert.deepStrictEqual((await half).scales, { normals: 0.5, loading: 2, forces: 1, flow: 1 });
     const kept = shows("the second refusal", (r) => r.scaleError !== null);
     geometry.setScale("normals", "long");
-    assert.deepStrictEqual((await kept).scales, { normals: 0.5, loading: 2, flow: 1 });
+    assert.deepStrictEqual((await kept).scales, { normals: 0.5, loading: 2, forces: 1, flow: 1 });
     const back = shows(
       "AVL's scales",
       (r) => r.scaleError === null && r.scales.normals === 1 && r.scales.loading === 1,
@@ -261,6 +262,50 @@ suite("3D geometry panel", () => {
     }
     const off = report("no flow", (r) => !("flow" in r.shown));
     geometry.showItem("flow", false);
+    await off;
+  });
+
+  test("T2694: the vortex forces of vanilla.avl's run, asked for when they are shown", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry, client } = await api();
+    assert.ok(tree && geometry && client);
+    await tree.refresh();
+    const report = (what: string, is: (r: ItemsReport) => boolean) =>
+      next<ItemsReport>(geometry.onDidShowItems, what, is);
+    const start = report("the panel", () => true);
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await start;
+    const event = { uri: uri.toString(), case: 1 };
+    // The server's answer, or its error without a volar program.
+    const answer = await client.sendRequest<{ ok: boolean; result: unknown; error: string | null }>(
+      "volar/run",
+      forcesParams({ ...event, answer: null }),
+    );
+    const fixture = path.resolve(__dirname, "../../../../tests/data/plots/vanilla/case-1.json");
+    const result = { cases: [JSON.parse(fs.readFileSync(fixture, "utf8")).case] };
+    geometry.colour({ ...event, answer: { schema: 1, ok: true, result, error: null, stale: false } });
+    const settled = (r: ItemsReport) => r.forcesError !== null || r.shown.forces > 0;
+    const shown = report("the forces", settled);
+    geometry.showItem("forces", true);
+    // Three strokes to an arrow, one for each force that isn't nothing.
+    const solved = answer.result as { cases: { surfaces: { strips: { force: number[][] }[] }[] }[] } | null;
+    const all = solved?.cases[0].surfaces.flatMap((s) => s.strips.flatMap((t) => t.force)) ?? [];
+    assert.ok(!answer.ok || all.length === 294);
+    const some = all.filter((f) => f.some((v) => v !== 0)).length;
+    const want = answer.ok ? [3 * some, null] : [0, answer.error];
+    assert.ok(!answer.ok || some > 200);
+    const first = await shown;
+    assert.deepStrictEqual([first.shown.forces, first.forcesError], want);
+    // Another run: the last one's arrows go until its own are there.
+    const again = report("the next run's forces", settled);
+    const gone = report("no forces yet", (r) => r.shown.forces === 0 && r.forcesError === null);
+    geometry.colour({ ...event, answer: { schema: 1, ok: true, result, error: null, stale: false } });
+    await gone;
+    const second = await again;
+    assert.deepStrictEqual([second.shown.forces, second.forcesError], want);
+    const off = report("none", (r) => !("forces" in r.shown) && r.forcesError === null);
+    geometry.showItem("forces", false);
     await off;
   });
 
@@ -649,6 +694,7 @@ suite("3D geometry panel", () => {
               uri: uri.toString(),
               case: at,
               label,
+              own: null,
               answer: { schema: 1, ok: true, result: before, error: null, stale: false },
             },
       );
@@ -907,6 +953,28 @@ suite("3D geometry panel", () => {
     assert.strictEqual(k.view, "frame");
     assert.strictEqual(k.target.length, 3);
     assert.ok(k.distance > 0);
+    // T2932: each view of the whole model frames it, as 0 does there, also
+    // after an orbit; a zoomed view keeps its distance and its target.
+    const press = async (key: string) => {
+      const there = next(geometry.onDidTurn, `the view after ${key}`);
+      geometry.key(key);
+      return there;
+    };
+    const distances = new Set<number>();
+    for (const key of ["1", "ArrowUp", "3", "4", "ArrowLeft", "2"]) {
+      const at = await press(key);
+      if (!key.startsWith("Arrow")) {
+        const whole = await press("0");
+        assert.deepStrictEqual([at.distance, at.target], [whole.distance, whole.target], key);
+        distances.add(at.distance);
+      }
+    }
+    assert.strictEqual(distances.size, 3, "front and top alike, by the span; the others their own");
+    const zoomed = await press("+");
+    const side = await press("3");
+    assert.deepStrictEqual([side.distance, side.target], [zoomed.distance, zoomed.target]);
+    await press("2");
+    k = await press("0");
     const framed0 = k;
     // T1714: 40 presses of - stop 1000 times the framed distance away; 0 frames the model again.
     for (let i = 0; i < 40; i++) {
@@ -993,5 +1061,67 @@ suite("3D geometry panel", () => {
     await vscode.commands.executeCommand("volar.showGeometry");
     const c = await coloured;
     assert.deepStrictEqual([c.quantity, c.panels, c.max], ["cl", 294, 1.3234354070366574]);
+  });
+
+  test("T2909: the Change button and its range come back with a restored panel", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const runs = path.resolve(__dirname, ...Array<string>(4).fill(".."), "crates", "volar-lsp", "tests", "run");
+    const result = JSON.parse(fs.readFileSync(path.join(runs, "vanilla-strips.json"), "utf8"));
+    const answer = { schema: 1, ok: true, result, error: null, stale: false };
+    const before = structuredClone(result);
+    before.cases[0].surfaces[2].strips[2].cl += 0.5;
+    const compare = (on: boolean) =>
+      geometry.compare(
+        on
+          ? { uri: uri.toString(), case: 1, label: "case 5", own: null, answer: { ...answer, result: before } }
+          : undefined,
+      );
+    const colouredAfter = async (what: string, act: () => unknown, ok: (r: ColouredReport) => boolean) => {
+      const c = next<ColouredReport>(geometry.onDidColour, what, ok);
+      await act();
+      return c;
+    };
+    await vscode.commands.executeCommand("volar.showGeometry");
+    geometry.colour({ uri: uri.toString(), case: 1, answer });
+    await colouredAfter(
+      "the comparison",
+      () => compare(true),
+      (r) => r.comparable,
+    );
+    await colouredAfter(
+      "the Change button",
+      () => geometry.pressChange(),
+      (r) => r.change,
+    );
+    await colouredAfter(
+      "its range",
+      () => geometry.setRange("-0.2 0.2"),
+      (r) => r.range === "-0.2 0.2",
+    );
+    await colouredAfter(
+      "the comparison over",
+      () => compare(false),
+      (r) => !r.comparable && r.range === "auto",
+    );
+    // The page loaded anew, as after a restart: its state is all it has.
+    const { panel } = geometry as unknown as { panel: vscode.WebviewPanel };
+    const own = await colouredAfter(
+      "the restored panel",
+      () => geometry.restore(panel),
+      (r) => r.panels > 0,
+    );
+    assert.deepStrictEqual([own.comparable, own.change, own.range], [false, false, "auto"], "the run's own colours");
+    const again = await colouredAfter(
+      "the comparison made again",
+      () => compare(true),
+      (r) => r.comparable,
+    );
+    assert.deepStrictEqual([again.change, again.min, again.max, again.range], [true, -0.2, 0.2, "-0.2 0.2"]);
+    compare(false);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 });

@@ -137,9 +137,14 @@ suite("sweep editor", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     const refused = await editor.openFile(doc, "missing.avl");
     assert.ok(refused !== undefined && refused.startsWith("missing.avl: "), refused);
-    assert.strictEqual(vscode.window.activeTextEditor, undefined);
     assert.strictEqual(await editor.openFile(doc, "sub"), "sub: not a file");
     assert.strictEqual(await editor.openFile(doc, " "), "no file named");
+    // VS Code itself opens the files that earlier tests changed and left unsaved, at a time of its own.
+    const opened = vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .map((t) => (t.input instanceof vscode.TabInputText ? t.input.uri.fsPath : t.label))
+      .filter((p) => p.includes(path.basename(dir)) || p === "missing.avl" || p === "sub");
+    assert.deepStrictEqual(opened, []);
   });
   test("T1748: Preview points asks the server for the first points", async () => {
     const a = await api();
@@ -156,6 +161,26 @@ suite("sweep editor", () => {
       geometries: 1,
       design_sets: 1,
     });
+  });
+  test("T2928: a table wider than the sweep editor scrolls on its own", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-wide-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    const names = Array.from({ length: 40 }, (_, k) => `Wing.section${k + 1}.chord`);
+    const more = names.map((n) => `\n[[parameter]]\npath = "${n}"\nvalues = [1]\n`).join("");
+    fs.writeFileSync(file.fsPath, TEXT + more);
+    const doc = await vscode.workspace.openTextDocument(file);
+    assert.strictEqual(await editor.showPoints(doc), false, "no editor open yet");
+    const drawn = next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === file.toString());
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    const previewed = next(editor.onDidReport, (r) => r.type === "previewed" && r.uri === file.toString());
+    assert.strictEqual(await editor.showPoints(doc), true);
+    const r = await previewed;
+    assert.ok(r.type === "previewed");
+    assert.deepStrictEqual([r.rows, r.beyond], [3, 0]);
   });
   test("T1771: Show summary says why there is none until the CSV is written", async () => {
     const a = await api();

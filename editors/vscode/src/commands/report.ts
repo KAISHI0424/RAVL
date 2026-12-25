@@ -47,6 +47,8 @@ export interface ComparedRun {
   /** What it is: "case 2", "case 2, trimmed to CL 0.5" or "the pinned run". */
   readonly label: string;
   readonly answer: RunAnswer | null;
+  /** T2902: the answer of the run on show itself. */
+  readonly own: RunAnswer | null;
 }
 
 /** T1648: controls trimmed to zero pitching (Cm), rolling (Cl) and yawing (Cn) moment, by name. */
@@ -91,6 +93,17 @@ export function zeroMomentsParam(z: ZeroMoments | undefined): ZeroMoments | unde
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
+/** T2694: the `volar/run` parameters for the vortex forces of the run `e`: its case and trim, nothing else. */
+export function forcesParams(e: RunEvent): Record<string, unknown> {
+  const { trimCl, trimVelocity, zeroMoments } = e;
+  return {
+    ...runParams(e.uri, e.case, { trimCl, trimVelocity, zeroMoments }),
+    derivatives: false,
+    criticalMach: false,
+    forces: true,
+  };
+}
+
 /** What the settings add to a run with modes: T1907's `volar.levels`, T1890's `volar.conditionNumbers`. */
 export interface ModesSettings {
   readonly levels?: string;
@@ -114,6 +127,8 @@ export function runParams(
     derivatives: true,
     // T1691: each strip's Delta Cp, for the 3D panel.
     elements: true,
+    // T2676: and its critical Mach number.
+    criticalMach: true,
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),
     ...(opts.shear === true ? { shear: true } : {}),
@@ -204,6 +219,34 @@ export function trimOptions(t: number | null | RunOptions): RunOptions {
     ...(zeroMoments !== undefined ? { zeroMoments } : {}),
     ...(t.modes === true ? { modes: true } : {}),
   };
+}
+
+/** T2919: what the run `e` asked for, without its answer: to run it again. */
+export function optionsOf(e: RunOptions): RunOptions {
+  return {
+    ...trimOptions(e),
+    ...(e.convergence === true ? { convergence: true } : {}),
+    ...(e.shear === true ? { shear: true } : {}),
+  };
+}
+
+/** T2919: a run the results page shows, as it keeps it over a restart: `with` is the run case it is compared with. */
+export interface RunShown {
+  readonly uri: string;
+  readonly case: number;
+  readonly options: RunOptions;
+  readonly with?: number;
+}
+
+/** T2924: an All cases table the results page shows: its file and the run cases of its rows. */
+export interface AllCasesShown {
+  readonly uri: string;
+  readonly cases: readonly number[];
+}
+
+/** {@link RunShown} of run `e`, compared with run case `other`. */
+export function runShown(e: { readonly uri: string; readonly case: number } & RunOptions, other?: number): RunShown {
+  return { uri: e.uri, case: e.case, options: optionsOf(e), ...(other === undefined ? {} : { with: other }) };
 }
 
 /**

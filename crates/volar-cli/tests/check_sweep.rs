@@ -159,7 +159,11 @@ fn refusals_are_the_sweeps() {
     let columns = |c: &str| BASE.replace("[\"CL\"]", c);
     let derived = "\n[[derived]]\npath = \"Nope.chord\"\nexpr = \"alpha + 1\"\n";
     let cases = [
-        ("Sreff", path("Sreff"), "`Sreff` is not a run-case variable"),
+        (
+            "Sreff",
+            path("Sreff"),
+            "`Sreff` is not a run-case variable, control or design variable; did you mean `Sref`?",
+        ),
         (
             "Nope",
             path("Nope.chord"),

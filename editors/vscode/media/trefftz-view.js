@@ -2,7 +2,8 @@
 // the editor's colours, for the size of the panel, with the places of its
 // points for the mouse. Free of the DOM, for the unit tests.
 
-import { axesSvg, escape, pathOf, pictureFile, tickLabel } from "./plot-frame.js";
+import { axesSvg, escape, pathOf, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
+import { roundLimits } from "./plot-zoom.js";
 import {
   CURVES,
   angleRatio,
@@ -32,15 +33,39 @@ const boxOf = (size, second) => ({
   bottom: Math.max(MARGIN.top + 40, size.height - MARGIN.bottom),
 });
 
-/** T2844: surface numbers as AVL's `N` draws them, a little above and right of their points ([x, y], surface). */
-const numberSvg = ([x, y], surface) =>
-  `<text class="number" x="${(x + 5).toFixed(2)}" y="${(y - 5).toFixed(2)}">${surface + 1}</text>`;
+/**
+ * T2844: surface numbers as AVL's `N` draws them, a little above and right of
+ * their points. `numbers` are `{surface, strip, at}`, `at` the surface's points
+ * ([x, y]) and `strip` AVL's; T2913: one that would cover another goes to
+ * another corner of its point or, without room there, to the nearest strip with.
+ */
+function numbersSvg(numbers, area) {
+  const marks = numbers.map(({ surface, strip, at }) => ({
+    text: String(surface + 1),
+    at: at
+      .map((point, k) => ({ point, far: Math.abs(k - strip) }))
+      .sort((a, b) => a.far - b.far)
+      .map((p) => p.point),
+  }));
+  return placeTexts(marks, { area, gap: 5 }).flatMap((place, k) =>
+    place === null
+      ? []
+      : [`<text class="number" x="${place[0].toFixed(2)}" y="${place[1].toFixed(2)}">${marks[k].text}</text>`],
+  );
+}
 
 /** T2903: the limits of the plot of `data`, with room for the run `other` compared with it (null: none). */
 export const plotLimits = (data, other) =>
   trefftzLimits(other === null ? data : { surfaces: [...data.surfaces, ...other.surfaces] });
 
-function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, other = null }) {
+/** T2915: the ticks of a range that a zoom set, `min` to `max`: the whole steps inside it, `{step, values}`. */
+function ticksInside(min, max) {
+  const step = Number(roundLimits(min, max).split(" ")[2]);
+  const [first, last] = [Math.ceil(min / step - 1e-6), Math.floor(max / step + 1e-6)];
+  return { step, values: Array.from({ length: last - first + 1 }, (_, k) => (first + k) * step) };
+}
+
+function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, other = null, boxed = false }) {
   const own = plotLimits(data, other);
   const typed = {
     ...own,
@@ -51,17 +76,22 @@ function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, o
   const cut = typed[across] !== own[across] || typed.load !== own.load;
   const p = loadingPlot(data, across, shown, typed);
   const box = boxOf(size, p.withAngle);
-  // The plot's lowest and highest places, as PLOTTP's height takes them.
-  const ends = [[p.load, "load"], ...(p.withAngle ? [[p.angle, "angle"]] : [])].flatMap(([axis, scale]) => [
+  // The plot's lowest and highest places, as PLOTTP's height takes them; T2915:
+  // after a zoom the box's own, the angle's axis cut to it.
+  const zoomed = boxed && typed.load !== own.load;
+  const ends = [[p.load, "load"], ...(p.withAngle && !zoomed ? [[p.angle, "angle"]] : [])].flatMap(([axis, scale]) => [
     axis.min * p.scale[scale],
     axis.max * p.scale[scale],
   ]);
   const [low, high] = [Math.min(...ends), Math.max(...ends)];
+  const angles = zoomed
+    ? ticksInside(low / p.scale.angle, high / p.scale.angle)
+    : { step: p.angle.step, values: ticksOf(p.angle) };
   const x = (u) => box.left + u * (box.right - box.left);
   const y = (v) => box.top + ((high - v) / (high - low)) * (box.bottom - box.top);
   const along = (s) => x(p.scale.s * (s - p.s.min));
   const points = [];
-  const labels = [];
+  const numbered = [];
   const lines = p.curves.map((c) => {
     const colour = CURVES.find((k) => k.key === c.key);
     const at = c.points.map((q) => {
@@ -78,7 +108,7 @@ function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, o
     if (numbers) {
       const n = numberPlaces(data, c.key).find((q) => q.surface === c.surface);
       if (n !== undefined && (!cut || inside(at[n.strip]))) {
-        labels.push(numberSvg(at[n.strip], n.surface));
+        numbered.push({ ...n, at: at.map((q) => (!cut || inside(q) ? q : [Number.NaN, Number.NaN])) });
       }
     }
     return `<path class="curve ${colour.colour}" stroke-dasharray="${colour.dash}" d="${pathOf(at)}"/>`;
@@ -98,7 +128,7 @@ function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, o
       xs: ticksOf(p.s).map((t) => ({ at: along(t), label: tickLabel(t, p.s.step) })),
       ys: ticksOf(p.load).map((t) => ({ at: y(p.scale.load * t), label: tickLabel(t, p.load.step) })),
       right: p.withAngle
-        ? ticksOf(p.angle).map((t) => ({ at: y(p.scale.angle * t), label: tickLabel(t, p.angle.step) }))
+        ? angles.values.map((t) => ({ at: y(p.scale.angle * t), label: tickLabel(t, angles.step) }))
         : [],
       xName: across,
       yName: "cl, c cl / Cref",
@@ -113,9 +143,15 @@ function loadingSvg(data, across, shown, size, { numbers = false, limits = {}, o
           `<g clip-path="url(#limits)">${lines.join("")}</g>`,
         ]
       : lines),
-    ...labels,
+    ...numbersSvg(numbered, { ...box, top: 0 }),
   ];
-  return { markup, points };
+  // T2910: the values at the plot's edges, for a box dragged over it.
+  const area = {
+    box,
+    x: { min: p.s.min, max: p.s.min + 1 / p.scale.s },
+    y: { min: low / p.scale.load, max: high / p.scale.load },
+  };
+  return { markup, points, area };
 }
 
 function traceSvg(data, size, { numbers = false }) {
@@ -146,10 +182,13 @@ function traceSvg(data, size, { numbers = false }) {
     }),
     ...lines,
     ...(numbers
-      ? numberPlaces(data, "trace").map((n) => {
-          const s = data.surfaces[n.surface].strips[n.strip];
-          return numberSvg(at([s.y, s.z]), n.surface);
-        })
+      ? numbersSvg(
+          numberPlaces(data, "trace").map((n) => ({
+            ...n,
+            at: data.surfaces[n.surface].strips.map((s) => at([s.y, s.z])),
+          })),
+          { left: 0, right: size.width, top: 0, bottom: size.height },
+        )
       : []),
   ];
   return { markup, points };
@@ -159,16 +198,22 @@ function traceSvg(data, size, { numbers = false }) {
  * The plot of `data` (trefftzData) in `view` ("y", "z" or "trace") with the
  * curves `shown`, `size` pixels large: its SVG `markup` and `points`, where
  * each strip is on each curve: `{x, y, surface, strip}`. T2844: `options`:
- * `numbers` for the surface numbers, `limits` the axes typed ({y, z, load});
+ * `numbers` for the surface numbers, `limits` the axes typed ({y, z, load}),
+ * T2915: `boxed` when a zoom set them, for the plot to show no more than them;
  * T2903: `other` a run compared with it (comparedData), over y and z.
+ * T2910: `area`, for boxLimits, null for the trace, which has no limits.
  */
 export function trefftzSvg(data, view, shown, size, options = {}) {
-  const { markup, points } =
-    view === "trace" ? traceSvg(data, size, options) : loadingSvg(data, view, shown, size, options);
+  const {
+    markup,
+    points,
+    area = null,
+  } = view === "trace" ? traceSvg(data, size, options) : loadingSvg(data, view, shown, size, options);
   const label = `Trefftz plane plot, ${VIEWS.find((v) => v.key === view)?.label.toLowerCase()}`;
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}" role="img" aria-label="${escape(label)}">${markup.join("")}</svg>`,
     points,
+    area,
   };
 }
 

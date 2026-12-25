@@ -160,12 +160,12 @@ export function showTip(plot, at, lines, marks = []) {
 
 /**
  * Calls `show` with the point under the mouse as it moves over `plot` (-1 off
- * every point, and T2887 on a note or while one is put or dragged) and `pick`
+ * every point, T2887 on a note or while one is put or dragged, and T2910 while a zoom box is) and `pick`
  * on a click.
  */
 export function follow(plot, under, show, pick) {
   const at = (e) => {
-    if (e.target.closest(".note, .placing, .dragging") !== null) {
+    if (e.target.closest(".note, .placing, .dragging, .zooming") !== null) {
       return -1;
     }
     const box = plot.getBoundingClientRect();

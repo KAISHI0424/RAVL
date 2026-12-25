@@ -292,3 +292,100 @@ test("T2844: the saved SVG stands alone, with the heading and the theme's colour
   const open = (svg.match(/<(svg|g|text|style|clipPath)\b/g) ?? []).length;
   assert.strictEqual((svg.match(/<\/(svg|g|text|style|clipPath)>/g) ?? []).length, open);
 });
+
+test("T2913: no surface number lies on another, and none is lost", async () => {
+  let moved = 0;
+  for (const sample of ["plane", "vanilla", "bd"]) {
+    const { view, plot, data } = await drawing(sample);
+    const own = (key: string) => plot.numberPlaces(data, key) as { surface: number; strip: number }[];
+    for (const across of ["y", "z", "trace"]) {
+      for (const size of [SIZE, { width: 420, height: 320 }]) {
+        const { svg, points } = view.trefftzSvg(data, across, ALL, size, { numbers: true }) as {
+          svg: string;
+          points: Placed[];
+        };
+        const numbers = [...svg.matchAll(/<text class="number" x="([^"]+)" y="([^"]+)">(\d+)</g)].map((m) => {
+          const [x, y, n] = m.slice(1).map(Number);
+          return { x, y, n, right: x + 7 * m[3].length };
+        });
+        const curves = across === "trace" ? 1 : ALL.length;
+        const count = data.surfaces.map((_, k) => numbers.filter(({ n }) => n === k + 1).length);
+        assert.ok(
+          count.every((c) => c >= 1 && c <= curves),
+          `${sample} ${across}: ${count}`,
+        );
+        numbers.forEach((a, k) => {
+          for (const b of numbers.slice(k + 1)) {
+            const [over, under] = [Math.min(a.right, b.right) - Math.max(a.x, b.x), 10 - Math.abs(a.y - b.y)];
+            assert.ok(over < 0.02 || under < 0.02, `${sample} ${across}: ${JSON.stringify([a, b])}`);
+          }
+          // At a corner of a point of its surface.
+          const beside = points.filter(
+            (p) =>
+              p.surface === a.n - 1 &&
+              [a.x - 5, a.right + 5].some((x) => Math.abs(p.x - x) < 0.02) &&
+              [a.y + 5, a.y - 15].some((y) => Math.abs(p.y - y) < 0.02),
+          );
+          assert.ok(beside.length > 0, JSON.stringify(a));
+          const strips = (across === "trace" ? ["trace"] : ALL).map((c) => own(c)[a.n - 1].strip);
+          const wanted = beside.some((p) => strips.includes(p.strip) && Math.abs(p.x + 5 - a.x) < 0.02);
+          moved += wanted ? 0 : 1;
+        });
+      }
+    }
+  }
+  assert.ok(moved > 0, "some had to move");
+});
+
+test("T2915: after a zoom the plot shows the box alone, the angle's axis cut to it", async () => {
+  for (const sample of ["plane", "vanilla", "bd"]) {
+    const { view, plot, data } = await drawing(sample);
+    const zoom = await media("plot-zoom.js");
+    interface Shown {
+      svg: string;
+      points: Placed[];
+      area: { box: { left: number; right: number; top: number; bottom: number }; y: { min: number; max: number } };
+    }
+    const draw = (shown: string[], options: object) => view.trefftzSvg(data, "y", shown, SIZE, options) as Shown;
+    for (const shown of [ALL, ["cl", "cnc"], ["ai"]]) {
+      const whole = draw(shown, {});
+      const { box } = whole.area;
+      // Two parts of the plot, the lower one in the angle's.
+      for (const [from, to] of [
+        [0.1, 0.5],
+        [0.55, 0.95],
+      ]) {
+        const at = (u: number, v: number) => [
+          box.left + u * (box.right - box.left),
+          box.top + v * (box.bottom - box.top),
+        ];
+        const l = zoom.boxLimits(whole.area, at(0.2, from), at(0.8, to)) as { x: string; y: string };
+        const limits = { y: l.x, load: l.y };
+        const near = draw(shown, { limits, boxed: true });
+        const { axis } = plot.typedAxis({ min: 0, max: 1, step: 1 }, l.y);
+        const span = axis.max - axis.min;
+        assert.ok(Math.abs(near.area.y.min - axis.min) < 1e-9 * span + 1e-12, `${near.area.y.min} ${l.y}`);
+        assert.ok(Math.abs(near.area.y.max - axis.max) < 1e-9 * span + 1e-12, `${near.area.y.max} ${l.y}`);
+        if (!shown.includes("ai")) {
+          assert.strictEqual(near.svg, draw(shown, { limits }).svg, "without the angle as the typed limits");
+          continue;
+        }
+        // The right axis: ticks inside the plot, which its curve agrees with.
+        const right = ticks(near.svg, "");
+        assert.ok(right.length >= 3 && right.length <= 11, `${sample}: ${right.length} ticks`);
+        assert.ok(right.every(([, , y]) => y - 4 >= box.top - 0.02 && y - 4 <= near.area.box.bottom + 0.02));
+        const slope = (right[right.length - 1][2] - right[0][2]) / (right[right.length - 1][0] - right[0][0]);
+        const only = draw(["ai"], { limits, boxed: true });
+        assert.deepStrictEqual(ticks(only.svg, ""), right);
+        for (const p of only.points) {
+          const v = data.surfaces[p.surface].strips[p.strip].ai;
+          assert.ok(Math.abs(p.y - (right[0][2] - 4 + slope * (v - right[0][0]))) < 0.6, `${p.y} for ${v}`);
+        }
+      }
+    }
+    // Typed limits stay PLOTTP's: the angle's own axis under the loads'.
+    const typed = draw(ALL, { limits: { load: "0 0.4" } });
+    assert.ok(typed.area.y.min < -0.01 || sample !== "vanilla");
+    assert.strictEqual(draw(ALL, { boxed: true }).svg, draw(ALL, {}).svg);
+  }
+});

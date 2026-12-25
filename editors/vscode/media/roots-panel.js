@@ -16,6 +16,7 @@ import {
   themeColours,
   toolbar,
 } from "./plot-page.js";
+import { Zoom } from "./plot-zoom.js";
 import { PARAMETERS, caseColour, rootAxes, rootCases } from "./roots.js";
 import { parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
 import { typedAxis } from "./trefftz.js";
@@ -37,6 +38,8 @@ let cases = [];
 let axes = null;
 let size = null;
 let points = [];
+/** T2910: where the plot's axes are and what they span (null: no plot). */
+let area = null;
 
 const { buttons, add } = toolbar();
 add(
@@ -70,14 +73,17 @@ add(
 add("options", "again", "Run again", "Find every run case's roots again, after an edit", () =>
   vscode.postMessage({ type: "again" }),
 );
+/** The heading, with (T2902) the runs that the thin lines join. */
+const headingText = () =>
+  `${message.heading}${message.moved ? `. Thin lines: case ${message.moved.case} from ${message.moved.label} (small circles)` : ""}`;
 /** The plot with its parameters as an SVG file. */
 const svgNow = () =>
   rootsFile(
     cases,
     size,
     axes,
-    { overlay: overlay?.roots, selected, notes: notes.list },
-    message.heading,
+    { overlay: overlay?.roots, selected, notes: notes.visible, moved: message.moved },
+    headingText(),
     themeColours(),
   );
 add("options", "svg", "Save plot", "Save the plot with its parameters as an SVG or PNG file", async () => {
@@ -88,10 +94,16 @@ const copyButton = add("options", "copy", "Copy picture", COPY_TITLE, async () =
   vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
 });
 /** T2887: the notes on each file's plot. */
-const notes = new Notes(plot, add, saved.notes, () => {
-  keep();
-  vscode.postMessage({ type: "notes", notes: notes.list });
-});
+const notes = new Notes(
+  plot,
+  add,
+  saved.notes,
+  () => {
+    keep();
+    vscode.postMessage({ type: "notes", notes: notes.list });
+  },
+  () => area,
+);
 const keep = () => vscode.setState({ message, limits, overlay, notes: notes.all });
 const boxes = { x: element("x"), y: element("y") };
 for (const [name, box] of Object.entries(boxes)) {
@@ -129,7 +141,9 @@ function drawParameters() {
 
 /** The axes with the typed limits, and why one was refused. */
 function limited() {
-  const own = rootAxes(cases);
+  // T2902: with room for the compared run's roots.
+  const from = (message.moved?.moves ?? []).map((m) => ({ re: m.from[0], im: m.from[1] }));
+  const own = rootAxes([...cases, { roots: from }]);
   const errors = [];
   const typed = Object.fromEntries(
     Object.entries(boxes).map(([name, box]) => {
@@ -137,7 +151,8 @@ function limited() {
       box.value = limits[name];
       box.classList.toggle("bad", error !== null);
       box.title =
-        error ?? `auto (${own[name].min} ${own[name].max} ${own[name].step}), or a minimum, a maximum and a step`;
+        error ??
+        `auto (${own[name].min} ${own[name].max} ${own[name].step}), or a minimum, a maximum and a step; a box dragged over the plot sets them`;
       errors.push(...(error === null ? [] : [error]));
       return [name, axis];
     }),
@@ -149,7 +164,7 @@ function draw() {
   showTip(plot, null, null);
   cases = message === null ? [] : rootCases(message.result, message.apart);
   const ready = cases.some((c) => c.roots.length > 0);
-  heading.textContent = message?.heading ?? "VOLAR: Show Root Locus draws a file's roots here.";
+  heading.textContent = message === null ? "VOLAR: Show Root Locus draws a file's roots here." : headingText();
   drawParameters();
   element("toolbar").hidden = message === null;
   if (overlay === null) {
@@ -161,15 +176,16 @@ function draw() {
   buttons.get("options/animate").hidden = !ready || selected === null;
   element("limits").hidden = !ready;
   points = [];
+  area = null;
   let errors = [];
   let outside = 0;
   if (ready) {
     const l = limited();
     [axes, errors] = [l.typed, l.errors];
     size = roomFor(plot);
-    const drawn = rootsSvg(cases, size, axes, { overlay: overlay?.roots, selected });
+    const drawn = rootsSvg(cases, size, axes, { overlay: overlay?.roots, selected, moved: message.moved });
     plot.innerHTML = drawn.svg;
-    ({ points, outside } = drawn);
+    ({ points, outside, area } = drawn);
   } else {
     plot.replaceChildren();
   }
@@ -194,6 +210,8 @@ function draw() {
     roots: points.length,
     crosses: plot.querySelectorAll(".over").length,
     selected: plot.querySelectorAll(".selected").length,
+    moved: plot.querySelectorAll("path.moved").length,
+    title: heading.textContent,
     parameters: [...element("parameters").rows].map((r) => [...r.cells].map((c) => c.textContent.trim())),
     note: note.textContent,
     limits,
@@ -220,6 +238,14 @@ const pick = (k) => {
   }
 };
 follow(plot, (x, y) => nearest(points, x, y), show, pick);
+const zoom = new Zoom(
+  plot,
+  () => area,
+  (l) => {
+    limits = { x: l?.x ?? "auto", y: l?.y ?? "auto" };
+    draw();
+  },
+);
 
 window.addEventListener("message", ({ data: m }) => {
   if (m.type === "plot") {
@@ -230,6 +256,12 @@ window.addEventListener("message", ({ data: m }) => {
     }
     [message, selected, overlayError] = [m, null, ""];
     draw();
+  } else if (m.type === "compare") {
+    // T2902: another comparison, or none.
+    if (message !== null && message.uri === m.uri) {
+      message = { ...message, moved: m.moved };
+      draw();
+    }
   } else if (m.type === "overlay") {
     overlay = m.error === null ? { name: m.name, roots: m.roots } : null;
     overlayError = m.error === null ? "" : `${m.name}: ${m.error}`;
@@ -237,6 +269,11 @@ window.addEventListener("message", ({ data: m }) => {
   } else if (m.type === "note") {
     // For tests: the mouse and the keys on the notes.
     notes.act(m);
+    vscode.postMessage({ type: "acted", keys: document.hasFocus() });
+  } else if (m.type === "zoom") {
+    // For tests: the mouse on the plot.
+    zoom.act(m);
+    vscode.postMessage({ type: "acted", keys: document.hasFocus() });
   } else if (m.type === "press") {
     buttons.get(m.button)?.click();
   } else if (m.type === "limits") {

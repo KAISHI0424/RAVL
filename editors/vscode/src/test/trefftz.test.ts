@@ -238,6 +238,21 @@ suite("Trefftz plane panel", () => {
     const cleared = drawn("auto", (d) => d.limits.y === "auto");
     panel.setLimits("across", "");
     assert.deepStrictEqual((await cleared).errors, []);
+    // T2910: a box dragged over the plot sets both limits, a double-click takes them back.
+    let picks = 0;
+    const picking = panel.onDidPickStrip(() => picks++);
+    const boxed = drawn("the box", (d) => d.limits.y !== "auto");
+    panel.zoom([0.6, 0.1], [0.9, 0.5]);
+    const zoomed = await boxed;
+    assert.match(zoomed.limits.y, /^[\d.]+ [\d.]+ [\d.]+$/);
+    assert.match(zoomed.limits.load, /^-?[\d.]+ [\d.]+ [\d.]+$/);
+    assert.ok(zoomed.points > 0 && zoomed.points < plot.points, `${zoomed.points} of ${plot.points}`);
+    assert.deepStrictEqual([zoomed.errors, zoomed.limits.z], [[], "auto"]);
+    const whole = drawn("the whole plot", (d) => d.limits.y === "auto" && d.limits.load === "auto");
+    panel.zoom();
+    assert.strictEqual((await whole).points, plot.points);
+    picking.dispose();
+    assert.strictEqual(picks, 0, "the end of the drag picks no strip");
 
     // T2887: a note where a click puts it, which a click elsewhere, a run or another view leaves as it is.
     const notesAfter = async (what: string, act: () => void): Promise<readonly PlotNote[]> => {
@@ -265,12 +280,54 @@ suite("Trefftz plane panel", () => {
     const overAgain = drawn("over y again", (d) => d.view === "y");
     panel.press("views/y");
     assert.strictEqual((await overAgain).notes, 2);
+    // T2914: a zoom keeps a note at its values, out of sight while they are off the plot, and Delete off those.
+    const [low, high] = [reworded[0], reworded[1]].map((n) => n.at?.y ?? Number.NaN);
+    assert.ok(low > high && Math.abs(put.at?.x ?? 0) > 1, JSON.stringify(reworded));
+    const zoomTo = async (load: string, notes: number) => {
+      const to = drawn(`the limits ${load}`, (d) => d.limits.load === load);
+      panel.setLimits("load", load);
+      assert.strictEqual((await to).notes, notes, load);
+    };
+    // Without the induced angle, whose axis under the loads' takes a part of the plot.
+    const loads = drawn("the loads", (d) => !d.shown.includes("ai"));
+    panel.press("curves/ai");
+    await loads;
+    panel.note({ action: "click", note: 1 });
+    await zoomTo(`${low - 0.1} ${low + 0.1}`, 1);
+    panel.note({ action: "key", key: "Delete" });
+    const nudged = await notesAfter("a drag in the zoom", () =>
+      panel.note({ action: "move", note: 0, x: 0.5, y: 0.5 }),
+    );
+    assert.deepStrictEqual(nudged[1], reworded[1], "the note out of sight is still there");
+    assert.ok(nudged[0].at !== undefined && Math.abs(nudged[0].at.y - low) < 0.1);
+    const angle = drawn("the angle", (d) => d.shown.includes("ai"));
+    panel.press("curves/ai");
+    await angle;
+    await zoomTo("auto", 2);
+    const [returned] = await notesAfter("the drag back", () =>
+      panel.note({ action: "move", note: 0, x: put.x, y: put.y }),
+    );
     // Delete takes the one a click selected, and only that; without one it takes none.
     panel.note({ action: "click", note: 0 });
     panel.note({ action: "key", key: "Escape" });
     panel.note({ action: "key", key: "Delete" });
+    // The click takes the keys from the editor, where Delete would edit the file.
+    // (VS Code leaves them in the page at times, when asked right after the page took them.)
+    for (let k = 0, inEditor = false; !inEditor; k++) {
+      assert.ok(k < 50, "timed out waiting for the editor to have the keys");
+      await vscode.window.showTextDocument(vscode.window.visibleTextEditors[0].document, vscode.ViewColumn.One);
+      await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+      await new Promise((r) => setTimeout(r, 100));
+      const keys = next(panel.onDidAct, "the page's answer");
+      panel.note({ action: "key", key: "Escape" });
+      inEditor = !(await keys);
+    }
+    const pressed = next(panel.onDidAct, "the plot has the keys", (keys) => keys);
     panel.note({ action: "click", note: 1 });
-    assert.deepStrictEqual(await notesAfter("the deletion", () => panel.note({ action: "key", key: "Delete" })), [put]);
+    await pressed;
+    assert.deepStrictEqual(await notesAfter("the deletion", () => panel.note({ action: "key", key: "Delete" })), [
+      returned,
+    ]);
 
     // Save plot.
     const target = vscode.Uri.joinPath(folder.uri, "vanilla-case-1.trefftz-y.svg");

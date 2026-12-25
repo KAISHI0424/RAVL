@@ -78,6 +78,22 @@ suite("Root locus panel", () => {
     const back = drawn("auto", (d) => d.limits.y === "auto");
     panel.setLimits("y", "");
     assert.strictEqual((await back).roots, plot.roots);
+    // T2910: a box dragged over the plot sets both limits, a double-click takes them back.
+    // One given up with Escape sets nothing: the next drawing is of the other. The press took the keys from the editor.
+    await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+    const boxed = drawn("the box", () => true);
+    const keys = next(panel.onDidAct, "the plot has the keys", (k) => k);
+    panel.zoom([0.2, 0.5], [0.4, 0.9], true);
+    panel.zoom([0.95, 0.9], [0.5, 0.1]);
+    const zoomed = await boxed;
+    await keys;
+    assert.match(zoomed.limits.x, /^-?[\d.]+ -?[\d.]+ [\d.]+$/);
+    assert.match(zoomed.limits.y, /^-?[\d.]+ -?[\d.]+ [\d.]+$/);
+    assert.deepStrictEqual(zoomed.errors, []);
+    assert.ok(zoomed.roots > 0 && zoomed.roots < plot.roots, `${zoomed.roots} of ${plot.roots}`);
+    const whole = drawn("the whole plot", (d) => d.limits.x === "auto" && d.limits.y === "auto");
+    panel.zoom();
+    assert.strictEqual((await whole).roots, plot.roots);
 
     // An eigenvalue file, as AVL's W writes it.
     const eig = file("overlay-test.eig");
@@ -101,6 +117,8 @@ suite("Root locus panel", () => {
     // A click: the mode's case runs with its modes, whose row the results show.
     const picked = next(panel.onDidPickMode, "the pick");
     const marked = drawn("the mark", (d) => d.selected === 1);
+    // The results open beside the plot, which then has half its width, a while after they are there.
+    const halved = drawn("the plot beside the results", (d) => d.place.width < 0.75 * both.place.width);
     panel.hover(2, 1, true);
     const pick = await picked;
     await marked;
@@ -110,6 +128,7 @@ suite("Root locus panel", () => {
     }
     assert.ok(results.revealMode(uri.toString(), 2, pick.mode));
     assert.strictEqual(results.revealMode(uri.toString(), 3, 0), false, "another case isn't shown");
+    await halved;
 
     // T2887: a note, which the click on a root leaves alone.
     const noted = next(panel.onDidChangeNotes, "the note");
@@ -138,5 +157,47 @@ suite("Root locus panel", () => {
     await vscode.workspace.fs.delete(picture);
     assert.strictEqual((text.match(/<circle class="root /g) ?? []).length, plot.roots);
     assert.match(text, /<text class="note" [^>]*>Dutch roll<\/text><\/svg>\n<\/svg>\n$/);
+  });
+
+  test("T2902: the compared case's roots are joined to the run's own", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots, results } = await ext.activate();
+    assert.ok(roots && results);
+    const plain = "bd.avl, every run case";
+    const drawn = (what: string, moved: boolean, title: string) =>
+      next(roots.onDidDraw, what, (d) => d.moved > 0 === moved && d.title === title);
+    let plot = drawn("the plot", false, plain);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
+    await plot;
+    await vscode.commands.executeCommand("volar.showModes", uri, 3);
+    const both = `${plain}. Thin lines: case 3 from case 2 (small circles)`;
+    plot = drawn("the lines", true, both);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.compareCase", 2), true);
+    const { moved, roots: count } = await plot;
+    assert.ok(moved >= 5 && moved <= 8, String(moved));
+    assert.ok(count > 7 * 4, "every case's roots are still there");
+    // Found again, they are still joined; Clear differences takes the lines away.
+    plot = drawn("the plot again", true, both);
+    roots.press("options/again");
+    await plot;
+    plot = drawn("no lines", false, plain);
+    assert.strictEqual(results.clearDifferences(), true);
+    await plot;
+    // A run without modes has no roots to join.
+    let lines = 0;
+    const sub = roots.onDidDraw((d) => (lines += d.moved));
+    await vscode.commands.executeCommand("volar.runCase", uri, 3);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.compareCase", 2), true);
+    plot = drawn("the plot at last", false, plain);
+    roots.press("options/again");
+    await plot;
+    sub.dispose();
+    assert.strictEqual(lines, 0);
+    assert.strictEqual(results.clearDifferences(), true);
   });
 });

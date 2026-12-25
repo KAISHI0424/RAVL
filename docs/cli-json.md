@@ -321,7 +321,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `skipped` | array | One `{"case", "message"}` per case whose trim fails (the text's message, AVL's "Cannot trim" or "Trim convergence failed"); exit code 1 when not empty |
 | `polars` | string | Only with `--polars FILE` (T1101): the side file as given; the totals and strips then hold the section polars' drag and moments |
 | `swept` | boolean | Only with `--polars FILE` (T1459): whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1456) |
-| `kappa` | number | Only with `volar solve --critical-mach` (T1338): Korn's technology factor of the strips' `mcr`, `--wave-drag`'s, else `--kappa`'s, else 0.87 |
+| `kappa` | number | Only with `--critical-mach` (T1338; `volar trim`: T2939): Korn's technology factor of the strips' `mcr`, `--wave-drag`'s, else `--kappa`'s, else 0.87 |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `volar polars --json`) holds it the same way |
 

@@ -7,7 +7,7 @@ import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
 import type { RunAnswer } from "../commands/report";
-import { formatNumber, resultTables } from "../panels/results-tables";
+import { allCasesTables, formatNumber, resultTables } from "../panels/results-tables";
 import { ALL_CASES_QUANTITIES, DEFAULTS, readSettings } from "../settings";
 
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -164,6 +164,8 @@ test("6 significant digits", () => {
 interface ResultsState {
   stateOf(r: unknown): unknown;
   restoredResults(s: unknown): unknown;
+  restoredRun(s: unknown): unknown;
+  restoredAllCases(s: unknown): unknown;
 }
 interface ViewState {
   viewStateOf(
@@ -173,6 +175,7 @@ interface ViewState {
     range?: unknown,
     quantity?: unknown,
     show?: unknown,
+    change?: unknown,
   ): unknown;
   restoredView(s: unknown): unknown;
 }
@@ -196,13 +199,68 @@ test("the results panel's state round trip", async () => {
   }
 });
 
+test("T2919: the run behind the results panel's state", async () => {
+  const m = await media<ResultsState>("results-state.js");
+  const results = { heading: "h", tables: [], error: null, stale: false };
+  const run = (value: unknown) => m.restoredRun(JSON.parse(JSON.stringify(m.stateOf({ ...results, run: value }))));
+  const own = { uri: "file:///a.avl", case: 2, options: { trimCl: 0.5 } };
+  assert.deepStrictEqual(run(own), own);
+  assert.deepStrictEqual(run({ ...own, with: 1 }), { ...own, with: 1 });
+  // A comparison with no other case of the file is none.
+  for (const bad of [2, 0, -1, 1.5, "1", null]) {
+    assert.deepStrictEqual(run({ ...own, with: bad }), own, String(bad));
+  }
+  // An older state, the All cases table, and runs that are none.
+  for (const bad of [
+    undefined,
+    null,
+    3,
+    {},
+    { ...own, uri: 1 },
+    { ...own, case: 0 },
+    { ...own, case: "2" },
+    { ...own, options: null },
+    { uri: own.uri, case: 2 },
+  ]) {
+    assert.strictEqual(run(bad), null, JSON.stringify(bad));
+  }
+  assert.strictEqual(m.restoredRun({ schema: 2, results: { ...results, run: own } }), null);
+  assert.strictEqual(m.restoredRun(undefined), null);
+});
+
+test("T2924: the All cases table behind the results panel's state", async () => {
+  const m = await media<ResultsState>("results-state.js");
+  const uri = "file:///a.avl";
+  const answer = (name: string) =>
+    JSON.parse(fs.readFileSync(path.resolve(ROOT, "..", "..", "crates", "volar-lsp", "tests", "run", name), "utf8"));
+  const runs = [
+    { n: 2, answer: answer("bd-2.json") as RunAnswer },
+    { n: 1, answer: answer("bd.json") as RunAnswer },
+    { n: 7, answer: null },
+  ];
+  const all = allCasesTables(runs, "avl", uri);
+  const back = (r: unknown) => m.restoredAllCases(JSON.parse(JSON.stringify(m.stateOf(r))));
+  assert.deepStrictEqual(back(all), { uri, cases: all.tables[0].rows.map((row) => Number(row[0])) });
+  assert.deepStrictEqual((back(all) as { cases: number[] }).cases.slice().sort(), [1, 2, 7]);
+  // Another table, an older state, a table with a row that is no case.
+  assert.strictEqual(back({ ...all, allCasesOf: undefined }), null);
+  assert.strictEqual(back({ ...all, tables: [] }), null);
+  assert.strictEqual(back({ ...all, tables: [{ ...all.tables[0], title: "Strips" }] }), null);
+  assert.strictEqual(back({ ...all, tables: [{ ...all.tables[0], rows: [["x", "1"]] }] }), null);
+  assert.strictEqual(back(resultTables(answer("bd.json") as RunAnswer, 1)), null);
+  assert.strictEqual(m.restoredAllCases(null), null);
+  // A run's page names no table, and the table's page no run.
+  assert.strictEqual(m.restoredRun(JSON.parse(JSON.stringify(m.stateOf(all)))), null);
+});
+
 test("the 3D panel's state round trip", async () => {
   const m = await media<ViewState>("geometry-scene.js");
   const view = { target: [1, 2, 3], distance: 7.5, azimuth: 0.3, elevation: -0.4 };
   const sel = { kind: "surface", index: 2 };
   const auto = { mode: "auto" };
   const quantity = "cl";
-  const show = { items: [], scales: { normals: 1, loading: 1, flow: 1 }, hidden: [], perspective: false, survey: "" };
+  const show = { items: [], scales: { normals: 1, loading: 1, forces: 1, flow: 1 }, hidden: [], perspective: false, survey: "" };
+  const change = { on: false, range: auto };
   assert.deepStrictEqual(m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel)))), {
     uri: "file:///a.avl",
     view,
@@ -210,6 +268,7 @@ test("the 3D panel's state round trip", async () => {
     range: auto,
     quantity,
     show,
+    change,
   });
   assert.deepStrictEqual(m.restoredView(m.viewStateOf("file:///a.avl", view, { kind: "surface", index: 1.5 })), {
     uri: "file:///a.avl",
@@ -218,6 +277,7 @@ test("the 3D panel's state round trip", async () => {
     range: auto,
     quantity,
     show,
+    change,
   });
   // T1686: a strip selection comes back with its strip; a bad strip or
   // index drops the selection.
@@ -247,7 +307,7 @@ test("the 3D panel's state round trip", async () => {
   // T1623: the legend's range is kept; a bad one is "auto".
   for (const range of [{ mode: "symmetric" }, { mode: "fixed", min: -0.5, max: 2 }]) {
     const back = m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel, range))));
-    assert.deepStrictEqual(back, { uri: "file:///a.avl", view, selection: sel, range, quantity, show });
+    assert.deepStrictEqual(back, { uri: "file:///a.avl", view, selection: sel, range, quantity, show, change });
   }
   for (const bad of [{ mode: "fixed", min: 2, max: 1 }, { mode: "fixed" }, "symmetric", null]) {
     assert.deepStrictEqual(
@@ -273,6 +333,25 @@ test("the 3D panel's state round trip", async () => {
     const back = m.restoredView(m.viewStateOf("file:///a.avl", view, sel, auto, bad));
     assert.strictEqual((back as { quantity: unknown }).quantity, "cl", String(bad));
   }
+  // T2909: the Change button and its range are kept; a state without them, or with bad ones, is off and "auto".
+  const changeOf = (state: unknown) =>
+    (m.restoredView(JSON.parse(JSON.stringify(state))) as { change: unknown }).change;
+  const changing = (value: unknown) =>
+    changeOf(m.viewStateOf("file:///a.avl", view, sel, auto, "cl", undefined, value));
+  for (const value of [
+    { on: true, range: { mode: "fixed", min: -0.2, max: 0.2 } },
+    { on: false, range: { mode: "symmetric" } },
+    { on: true, range: auto },
+  ]) {
+    assert.deepStrictEqual(changing(value), value);
+  }
+  assert.deepStrictEqual(
+    changeOf({ ...(m.viewStateOf("file:///a.avl", view, sel) as object), change: undefined }),
+    change,
+  );
+  for (const bad of [null, 3, {}, { on: "true", range: { mode: "fixed", min: 2, max: 1 } }, { on: 1, range: "auto" }]) {
+    assert.deepStrictEqual(changing(bad), change, JSON.stringify(bad));
+  }
   // T2847: the Show menu's items and scale are kept, in the menu's order; unknown ones and bad scales go.
   const shown = (value: unknown) =>
     (
@@ -282,7 +361,7 @@ test("the 3D panel's state round trip", async () => {
     ).show;
   assert.deepStrictEqual(shown({ items: ["axes", "chords", "toString"], scales: { normals: 2.5, axes: 3 } }), {
     items: ["chords", "axes"],
-    scales: { normals: 2.5, loading: 1, flow: 1 },
+    scales: { normals: 2.5, loading: 1, forces: 1, flow: 1 },
     hidden: [],
     perspective: false,
     survey: "",

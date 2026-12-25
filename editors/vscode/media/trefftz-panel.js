@@ -18,6 +18,7 @@ import {
   toolbar,
 } from "./plot-page.js";
 import { CURVES, comparedData, headingNumbers, trefftzData, typedAxis } from "./trefftz.js";
+import { Zoom } from "./plot-zoom.js";
 import { VIEWS, plotLimits, stripLines, trefftzFile, trefftzSvg } from "./trefftz-view.js";
 
 const vscode = acquireVsCodeApi();
@@ -32,11 +33,15 @@ let shown = Array.isArray(saved.shown) ? saved.shown : CURVES.map((c) => c.key);
 /** T2844: the surface numbers shown, and the limits typed for each axis. */
 let numbers = saved.numbers === true;
 let limits = { y: "auto", z: "auto", load: "auto", ...saved.limits };
+/** T2915: whether a box dragged over the plot set the limits. */
+let boxed = saved.boxed === true;
 let size = null;
 let data = null;
 /** T2903: the run compared with the one drawn, over y and z (null: none). */
 let other = null;
 let points = [];
+/** T2910: where the plot's axes are and what they span (null: no limits to set). */
+let area = null;
 
 const { buttons, add: button } = toolbar();
 for (const v of VIEWS) {
@@ -66,7 +71,7 @@ const svgNow = () =>
     view,
     shown,
     size,
-    { numbers, limits, notes: notes.list, other },
+    { numbers, limits, boxed, notes: notes.visible, other },
     // T2863: with the note that the file has changed.
     [headingText(), ...(message.changed === true ? [note.textContent] : [])].join(". "),
     headingNumbers(message.run),
@@ -80,15 +85,22 @@ const copyButton = button("options", "copy", "Copy picture", COPY_TITLE, async (
   vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
 });
 /** T2887: the notes on each file's views. */
-const notes = new Notes(plot, button, saved.notes, () => {
-  keep();
-  vscode.postMessage({ type: "notes", notes: notes.list });
-});
-const keep = () => vscode.setState({ message, view, shown, numbers, limits, notes: notes.all });
+const notes = new Notes(
+  plot,
+  button,
+  saved.notes,
+  () => {
+    keep();
+    vscode.postMessage({ type: "notes", notes: notes.list });
+  },
+  () => area,
+);
+const keep = () => vscode.setState({ message, view, shown, numbers, limits, boxed, notes: notes.all });
 const boxes = { across: element("across"), load: element("load") };
 for (const [name, box] of Object.entries(boxes)) {
   box.addEventListener("change", () => {
     limits = { ...limits, [name === "across" ? view : "load"]: box.value.trim() || "auto" };
+    boxed = boxed && name === "across";
     draw();
   });
 }
@@ -143,13 +155,14 @@ function draw() {
     buttons.get(`curves/${c.key}`).setAttribute("aria-pressed", String(shown.includes(c.key)));
   }
   points = [];
+  area = null;
   if (data === null) {
     plot.replaceChildren();
   } else {
     size = roomFor(plot);
-    const drawn = trefftzSvg(data, view, shown, size, { numbers, limits, other });
+    const drawn = trefftzSvg(data, view, shown, size, { numbers, limits, boxed, other });
     plot.innerHTML = drawn.svg;
-    points = drawn.points;
+    ({ points, area } = drawn);
     markPoints(plot, pointsOf(chosen), "chosen");
   }
   notes.show(data === null ? null : `${message.uri} ${view}`);
@@ -188,7 +201,8 @@ function drawLimits() {
     box.value = limits[axis];
     box.classList.toggle("bad", error !== null);
     box.title =
-      error ?? `auto (${own[axis].min} ${own[axis].max} ${own[axis].step}), or a minimum, a maximum and a step`;
+      error ??
+      `auto (${own[axis].min} ${own[axis].max} ${own[axis].step}), or a minimum, a maximum and a step; a box dragged over the plot sets them`;
     return error === null ? [] : [error];
   });
 }
@@ -228,12 +242,22 @@ const pick = (k) => {
   }
 };
 follow(plot, (x, y) => nearest(points, x, y), show, pick);
+const zoom = new Zoom(
+  plot,
+  () => area,
+  (l) => {
+    limits = { ...limits, [view]: l?.x ?? "auto", load: l?.y ?? "auto" };
+    boxed = l !== null;
+    draw();
+  },
+);
 
 window.addEventListener("message", ({ data: m }) => {
   if (m.type === "plot") {
     // T2844: another file's axes are its own.
     if (message !== null && message.uri !== m.uri) {
       limits = { y: "auto", z: "auto", load: "auto" };
+      boxed = false;
     }
     // T2882: and its strips.
     chosen = message?.uri === m.uri ? chosen : null;
@@ -264,6 +288,11 @@ window.addEventListener("message", ({ data: m }) => {
   } else if (m.type === "note") {
     // For tests: the mouse and the keys on the notes.
     notes.act(m);
+    vscode.postMessage({ type: "acted", keys: document.hasFocus() });
+  } else if (m.type === "zoom") {
+    // For tests: the mouse on the plot.
+    zoom.act(m);
+    vscode.postMessage({ type: "acted", keys: document.hasFocus() });
   } else if (m.type === "press") {
     // For tests: a button by its group and key ("views/z", "curves/ai").
     buttons.get(m.button)?.click();

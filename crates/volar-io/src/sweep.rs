@@ -250,6 +250,21 @@ impl Expr {
     }
 }
 
+/// Where the expression `text` names a parameter of `params` a letter or two
+/// off, for an editor to put it right (T2930): the characters from the first
+/// to past the last of the wrong name (from 0), and the path that
+/// [`Expr::parse`]'s refusal says was meant.
+#[must_use]
+pub fn expr_meant(text: &str, params: &[&str]) -> Option<(std::ops::Range<usize>, String)> {
+    let message = Expr::parse(text, params).err()?;
+    let (_, after) = message.split_once("` at column ")?;
+    let (column, _) = after.split_once(" starts no number")?;
+    let at = column.parse::<usize>().ok()? - 1;
+    let chars: Vec<char> = text.chars().collect();
+    let (len, path) = path_meant(&chars[at..], params)?;
+    Some((at..at + len, path))
+}
+
 struct ExprParser<'a> {
     chars: &'a [char],
     at: usize,
@@ -335,11 +350,38 @@ impl ExprParser<'_> {
                 return Ok(Expr::Parameter(k));
             }
         }
+        let meant = path_meant(&self.chars[self.at..], self.params).map(|(_, path)| path);
         Err(format!(
-            "`{c}` at column {} starts no number, parameter path or `(`",
-            self.at + 1
+            "`{c}` at column {} starts no number, parameter path or `(`{}",
+            self.at + 1,
+            crate::avl::bind::meant(meant)
         ))
     }
+}
+
+/// The parameter path of `params` that the start of `rest` is in another
+/// case or a letter or two off, after the characters it stands for (T2930);
+/// none for a name that sweeps can know by itself but this one doesn't sweep
+/// (`Bref` beside `Sref`), nor for a path with other numbers in it
+/// (`WING.section1.chord` beside `WING.section2.chord`).
+fn path_meant(rest: &[char], params: &[&str]) -> Option<(usize, String)> {
+    let ends = (1..=rest.len()).filter(|&n| {
+        rest.get(n)
+            .is_none_or(|c| c.is_whitespace() || "+-*/()".contains(*c))
+    });
+    let words: Vec<String> = ends.map(|n| rest[..n].iter().collect()).collect();
+    let known = |w: &str| RUN_CASE_NAMES.contains(&w) || crate::avl::bind::HEADER_KEYS.contains(&w);
+    if words.first().is_none_or(|w| known(w)) {
+        return None;
+    }
+    let digits = |s: &str| -> String { s.chars().filter(char::is_ascii_digit).collect() };
+    let pairs = words.iter().flat_map(|w| {
+        (params.iter().copied())
+            .filter(|p| digits(p) == digits(w))
+            .map(move |p| (w.as_str(), p))
+    });
+    let (word, path) = crate::avl::bind::name_meant(pairs)?;
+    Some((word.chars().count(), path))
 }
 
 /// How a sweep combines its parameters' values.
@@ -1477,6 +1519,63 @@ pub fn target_refusal(name: &str, dropped: Option<&str>) -> String {
         ),
         None => format!("`{name}` is a trim target, but the base run case trims no variable to it"),
     }
+}
+
+/// Why a sweep file's parameter `name` is refused when it names nothing in
+/// a model with these `controls` and `designs` (T2921), with the name meant
+/// ([`parameter_meant`]).
+#[must_use]
+pub fn unknown_parameter(name: &str, controls: &[&str], designs: &[&str]) -> String {
+    format!(
+        "`{name}` is not a run-case variable, control or design variable{}",
+        crate::avl::bind::meant(parameter_meant(name, controls, designs))
+    )
+}
+
+/// The run-case variable, control, design variable, trim target or header
+/// value of a model with these `controls` and `designs` that `name` is in
+/// another case or a letter or two off (T2921): the nearest, in that order
+/// on a tie; none when two of a kind are as near.
+#[must_use]
+pub fn parameter_meant(name: &str, controls: &[&str], designs: &[&str]) -> Option<String> {
+    let targets = TARGET_NAMES.map(|(n, _)| n);
+    let header = &crate::avl::bind::HEADER_KEYS;
+    crate::avl::bind::meant_of(
+        name,
+        &[&RUN_CASE_NAMES, controls, designs, &targets, header],
+    )
+}
+
+/// AVL's own label of a total, and the output column that holds it (T2930;
+/// T2595 has the moments).
+const AVL_LABELS: [(&str, &str); 8] = [
+    ("CLtot", "CL"),
+    ("CDtot", "CD"),
+    ("CYtot", "CY"),
+    ("Cmtot", "Cm"),
+    ("Cltot", "Cl_std"),
+    ("Cntot", "Cn_std"),
+    ("Cl'tot", "Cl_stab"),
+    ("Cn'tot", "Cn_stab"),
+];
+
+/// The output column of `columns` meant by `name` (T2930): the one AVL calls
+/// `name`, or the one it is in another case or a letter or two off; none when
+/// two are as near.
+#[must_use]
+pub fn column_meant(name: &str, columns: &[&str]) -> Option<String> {
+    let label = AVL_LABELS.iter().find(|(label, _)| *label == name);
+    match label {
+        Some((_, column)) => Some((*column).to_string()),
+        None => crate::avl::bind::meant_of(name, &[columns]),
+    }
+}
+
+/// [`column_meant`] as the end of a refusal of `name`, empty when none is
+/// meant.
+#[must_use]
+pub fn column_hint(name: &str, columns: &[&str]) -> String {
+    crate::avl::bind::meant(column_meant(name, columns))
 }
 
 /// The CSV column of the parameter `path`: the path itself, or for a

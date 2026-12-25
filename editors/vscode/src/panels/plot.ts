@@ -4,6 +4,7 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
+import { keptTab, takeBack } from "./kept-tab";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
 
 /** What a plot panel's page is made of. */
@@ -22,7 +23,11 @@ export interface PlotPage {
 export const NOTE_STYLE = `  .placing { cursor: crosshair; }
   svg .note { font-size: 12px; fill: currentColor; cursor: move; user-select: none; }
   svg .note.picked { text-decoration: underline; }
-  .note-text { position: absolute; width: 14em; }`;
+  .note-text { position: absolute; width: 14em; max-width: calc(100% - 8px); box-sizing: border-box; }`;
+
+/** T2910: the box dragged over a plot (media/plot-zoom.js). */
+const ZOOM_STYLE = `  svg .zoom-box { fill: var(--vscode-editor-selectionBackground); fill-opacity: 0.4; stroke: var(--vscode-focusBorder); }
+  .zooming { cursor: crosshair; }`;
 
 const STYLE = `
   body { margin: 0; padding: 8px 12px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: 13px; }
@@ -51,6 +56,7 @@ const STYLE = `
     #tables, #table { order: 2; margin: 8px 0 0; }
   }
 ${NOTE_STYLE}
+${ZOOM_STYLE}
   svg text { fill: currentColor; font-size: 11px; font-family: var(--vscode-font-family); }
   svg .name { font-size: 12px; }
   .grid { stroke: currentColor; stroke-opacity: 0.14; fill: none; }
@@ -76,6 +82,8 @@ export interface PlotNote {
   readonly x: number;
   readonly y: number;
   readonly text: string;
+  /** T2914: the values it was put at, on a plot with axes. */
+  readonly at?: { readonly x: number; readonly y: number };
 }
 
 /** T2887, for tests: what the mouse and the keys do to the notes (media/plot-notes.js `act`). */
@@ -104,6 +112,9 @@ export abstract class PlotPanel implements vscode.Disposable {
   private readonly noted = new vscode.EventEmitter<readonly PlotNote[]>();
   /** T2887: fires with the plot's notes when they change. */
   readonly onDidChangeNotes = this.noted.event;
+  private readonly acted = new vscode.EventEmitter<boolean>();
+  /** For tests: whether the page has the keys, after what `note` or `zoom` did. */
+  readonly onDidAct = this.acted.event;
   /** For tests: where the next Save plot writes, without asking. */
   private target: vscode.Uri | undefined;
 
@@ -139,6 +150,11 @@ export abstract class PlotPanel implements vscode.Disposable {
     this.post({ type: "note", ...act });
   }
 
+  /** T2910, for tests: drag a box between two places of the plot ([across, down], 0 to 1), with `escape` given up; without them, double-click it. */
+  zoom(from?: readonly [number, number], to?: readonly [number, number], escape = false): void {
+    this.post({ type: "zoom", from, to, escape });
+  }
+
   dispose(): void {
     this.panel?.dispose();
     this.noted.dispose();
@@ -153,8 +169,12 @@ export abstract class PlotPanel implements vscode.Disposable {
   /** The file Save plot offers for the plot shown (`view` names it), or undefined without one. */
   protected abstract svgFile(view: string): vscode.Uri | undefined;
 
-  /** Opens the panel beside the editor, or brings it forward. */
-  protected open(): void {
+  /** Opens the panel beside the editor, or brings it forward (T2911: also the one a restart left behind another tab). */
+  protected async open(): Promise<void> {
+    const kept = this.panel === undefined ? keptTab(this.page.viewType) : undefined;
+    if (kept !== undefined) {
+      await takeBack(kept, () => this.panel !== undefined);
+    }
     if (this.panel === undefined) {
       this.attach(
         vscode.window.createWebviewPanel(
@@ -204,6 +224,8 @@ export abstract class PlotPanel implements vscode.Disposable {
         this.noted.fire(m.notes as PlotNote[]);
       } else if (m.type === "picture-copied") {
         this.copied.fire(pictureCopied(m));
+      } else if (m.type === "acted") {
+        this.acted.fire(m.keys === true);
       } else if (m.type === "save") {
         void this.write(plotOf(m), String(m.view ?? ""));
       } else {

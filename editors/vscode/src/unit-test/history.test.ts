@@ -130,3 +130,22 @@ test("the last comparison again in the other difference mode", () => {
   h.next("2 bd", r2);
   assert.strictEqual(h.again("absolute"), undefined);
 });
+
+test("T2919: a comparison taken up after a restart, by the same case only", () => {
+  const h = new RunHistory();
+  h.resume("1 bd", 2);
+  assert.strictEqual(h.comparing, 2);
+  assert.deepStrictEqual(h.next("1 bd", bd(2)), bd(2), "no run before it");
+  assert.strictEqual(h.comparing, 2);
+  // Not over a run already shown.
+  h.resume("1 bd", 3);
+  assert.strictEqual(h.comparing, 2);
+  const other = new RunHistory();
+  other.resume("1 bd", 2);
+  other.next("3 bd", bd(2));
+  assert.strictEqual(other.comparing, undefined);
+  const cleared = new RunHistory();
+  cleared.resume("1 bd", 2);
+  assert.strictEqual(cleared.cleared(), undefined);
+  assert.strictEqual(cleared.comparing, undefined);
+});

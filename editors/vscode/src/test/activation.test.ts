@@ -47,6 +47,7 @@ suite("activation", () => {
   });
 
   test("the show-version command is registered", async () => {
+    await vscode.extensions.getExtension<VolarApi>(EXTENSION_ID)?.activate();
     const commands = await vscode.commands.getCommands(true);
     assert.ok(commands.includes("volar.showVersion"));
   });

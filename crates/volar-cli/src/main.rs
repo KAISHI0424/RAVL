@@ -835,6 +835,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            critical_mach,
             cl,
             velocity,
             cm_zero,
@@ -872,6 +873,7 @@ fn run(cli: Cli) -> ExitCode {
                 karman_tsien,
                 wave_drag,
                 kappa,
+                critical_mach,
                 ..Default::default()
             },
         ),

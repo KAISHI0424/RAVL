@@ -35,11 +35,13 @@ import {
   restoredSorts,
   restoredRecent,
   restoredTop,
+  restoredAllCases,
   restoredResults,
+  restoredRun,
   stateOf,
   notedLines,
 } from "./results-state.js";
-import { addedLine, chartAxes, chartFile, chartText, chartTitle, dotColumn, dotTarget, linesSvg } from "./chart.js";
+import { addedLine, chartAxes, chartFile, chartText, chartTitle, dotColumn, dotTarget, linesSvg, redrawnLines, rowLine } from "./chart.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
@@ -105,7 +107,8 @@ function setOpen(h, table, open) {
 function draw(r) {
   // T1729: the row orders of the tables sorted in this drawing.
   orders.clear();
-  // T1700: a new drawing starts without a chart.
+  // T2907: the rows charted, charted again below when the new tables have them.
+  const charted = { lines: chartLines, tables: shown?.tables ?? [], table: chartTable };
   chartLines = [];
   chartTable = null;
   document.getElementById("heading").textContent = r.heading;
@@ -133,7 +136,7 @@ function draw(r) {
   document.getElementById("save-json").hidden = r.json !== true;
   document.getElementById("open-json").hidden = r.json !== true;
   // T1646: the toolbar's separator, between the export and comparison buttons.
-  document.getElementById("sep").hidden = r.tables.length === 0;
+  document.getElementById("sep").hidden = r.tables.length === 0 || r.allCasesOf !== undefined;
   // T2842: one run's plot, not the All cases table's.
   document.getElementById("trefftz").hidden = r.tables.length === 0 || r.allCasesOf !== undefined;
   // T2893: a comparison still being solved is one to clear too.
@@ -144,7 +147,9 @@ function draw(r) {
   diffMode.textContent = differenceMode === "relative" ? "Absolute" : "Percent";
   diffMode.dataset.mode = differenceMode === "relative" ? "absolute" : "relative";
   // T1642: compare with another run case, and which case the differences are from.
-  document.getElementById("compare").hidden = r.tables.length === 0;
+  // T2926: not on the All cases table, which is no single run.
+  const oneRun = r.tables.length > 0 && r.allCasesOf === undefined;
+  document.getElementById("compare").hidden = !oneRun;
   document.getElementById("keys").hidden = r.tables.length === 0;
   const compared = document.getElementById("compared");
   const other = typeof r.comparedWith === "number" ? r.comparedWith : null;
@@ -158,7 +163,7 @@ function draw(r) {
   compared.hidden = compared.textContent === "";
   // T1636: pin this run as the baseline, or unpin it.
   const pin = document.getElementById("pin");
-  pin.hidden = r.tables.length === 0;
+  pin.hidden = !oneRun;
   pin.textContent = r.pinned === true ? "Unpin" : "Pin";
   let parent;
   for (const t of r.tables) {
@@ -397,6 +402,14 @@ function draw(r) {
     }
   }
   shown = r;
+  chartLines = another ? [] : redrawnLines(charted.lines, charted.tables, r.tables, comparedRun());
+  if (chartLines.length > 0) {
+    // Under the table it was under, or the last line's when that one is gone.
+    const under = r.tables.find((t) => t.title === charted.table) ?? r.tables.find((t) => t.title === chartLines.at(-1).table);
+    const h = [...root.querySelectorAll("h2")].find((x) => x.dataset.title === under.title);
+    renderChart(h.nextElementSibling, under.columns.length);
+    chartTable = under.title;
+  }
   const rows = applyFilter(false);
   const refocus =
     focusedTitle === null ? undefined : [...root.querySelectorAll("h2")].find((h) => h.dataset.title === focusedTitle);
@@ -439,6 +452,9 @@ function draw(r) {
     // T1664: where the focus is after the redraw.
     focusedTitle: refocus?.dataset.title ?? null,
     filterFocused: document.activeElement === filterBox,
+    // T2907: the chart kept from the drawing before: its lines, and each one's compared run.
+    charted: chartLines.map((l) => l.label),
+    behind: chartLines.map((l) => l.was?.name ?? null),
   });
 }
 
@@ -720,6 +736,13 @@ let room = 0;
  */
 function fitRoom() {
   const root = document.getElementById("tables");
+  // T2927: and how wide a line beside the tables can be; a table that fits stays in view too.
+  const wide = document.documentElement.clientWidth - 32;
+  document.body.style.setProperty("--wide", `${wide}px`);
+  const tables = [...root.querySelectorAll("table")].map((t) => [t, t.offsetWidth + (t.classList.contains("fold") ? 16 : 0) <= wide]);
+  for (const [t, fits] of tables) {
+    t.classList.toggle("fits", fits);
+  }
   const view = document.documentElement.clientHeight;
   if (view === 0) {
     return;
@@ -768,19 +791,7 @@ function removeCharts() {
  * strips charted before (up to 4, from any Delta Cp table), one line each.
  */
 function showChart(table, t, row) {
-  const surface = t.title.replace(/^Delta Cp: /, "");
-  const strip = t.rows[row]?.[0] ?? String(row + 1);
-  chartLines = addedLine(chartLines, {
-    label: `${surface} strip ${strip}`,
-    points: t.points[row],
-    // T1704: where a click on its dots goes.
-    table: t.title,
-    row,
-    // T2671: a shear curve's own name, axes and stations.
-    ...t.charts?.[row],
-    // T2906: the compared run's curve, thin behind it.
-    ...(t.was?.[row] ? { was: { name: comparedRun(), points: t.was[row] } } : {}),
-  });
+  chartLines = addedLine(chartLines, rowLine(t, row, comparedRun()));
   renderChart(table, t.columns.length);
   chartTable = t.title;
   saveState();
@@ -831,7 +842,11 @@ function renderChart(table, columns) {
   hoverDot(null);
   const title = chartTitle(chartLines, chartFlip);
   const { x, y } = chartAxes(chartLines);
-  tr.firstChild.innerHTML = linesSvg(chartLines, title, undefined, chartFlip);
+  // T2927: in a box that stays in view when the page scrolls sideways.
+  const box = el("div");
+  box.className = "view";
+  box.innerHTML = linesSvg(chartLines, title, undefined, chartFlip);
+  tr.firstChild.replaceChildren(box);
   // T1701: the charted numbers to the clipboard.
   const copy = el("button", "Copy data");
   copy.className = "chart-copy";
@@ -880,7 +895,7 @@ function renderChart(table, columns) {
   copySvg.className = "chart-copy-svg";
   copySvg.title = "Copy the chart as SVG text, for pasting into Inkscape or a document";
   copySvg.addEventListener("click", () => vscode.postMessage({ type: "copy-chart-svg", svg: svg() }));
-  tr.firstChild.prepend(copy, flip, save, copyPng, copySvg, el("br"));
+  box.prepend(copy, flip, save, copyPng, copySvg, el("br"));
 }
 
 /** T1729: tell the extension the sorted tables' row orders. */
@@ -959,7 +974,10 @@ function scrollTo(title, row) {
   const tr = typeof row === "number" ? (table?.querySelector(`tr[data-row="${row}"]`) ?? undefined) : undefined;
   if (tr !== undefined) {
     tr.classList.add("picked");
+    // T2926: down to the row only, not sideways along a table wider than the panel.
+    const left = window.scrollX;
     tr.scrollIntoView({ block: "center" });
+    window.scrollTo(left, window.scrollY);
   } else {
     h?.scrollIntoView({ block: "start" });
   }
@@ -1186,9 +1204,18 @@ window.addEventListener("message", (e) => {
     // how much further it goes, and the last table's top edge.
     const last = [...document.querySelectorAll("#tables h2")].filter((h) => !h.classList.contains("filtered")).pop();
     const page = document.scrollingElement;
+    if (typeof e.data.left === "number") {
+      page.scrollLeft = e.data.left;
+    }
     vscode.postMessage({
       type: "view",
       down: page.scrollTop,
+      left: page.scrollLeft,
+      right: page.scrollWidth - page.clientWidth,
+      edges: [...document.querySelectorAll("body > :not(#tables, script), #tables > :not(table), #tables > table.fits")]
+        .map((x) => x.getBoundingClientRect())
+        .filter((b) => b.width > 0)
+        .map((b) => [b.left, b.right]),
       further: page.scrollHeight - page.clientHeight - page.scrollTop,
       lastTitle: last?.dataset.title ?? null,
       lastTop: last?.getBoundingClientRect().top ?? null,
@@ -1200,6 +1227,8 @@ new ResizeObserver(fitRoom).observe(document.getElementById("tables"));
 window.addEventListener("resize", fitRoom);
 // T131: after a reload, draw the tables this panel last showed.
 const saved = restoredResults(vscode.getState());
+const was = restoredRun(vscode.getState());
+const all = restoredAllCases(vscode.getState());
 filterBox.value = restoredFilter(vscode.getState());
 pinned = restoredPinned(vscode.getState());
 pinLabels = restoredLabels(vscode.getState());
@@ -1247,4 +1276,4 @@ window.addEventListener("scroll", () => {
     });
   }
 });
-vscode.postMessage({ type: "ready" });
+vscode.postMessage({ type: "ready", was, all });

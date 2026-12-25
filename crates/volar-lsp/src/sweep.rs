@@ -75,31 +75,49 @@ pub fn sweep_fixes(
 ) -> Vec<lsp_types::CodeAction> {
     let s = match parse_sweep(text) {
         Ok(s) => s,
-        // T2294: an unknown key: the nearest accepted keys of its table.
-        Err(e) => return key_fixes(text, uri, &e, first, last),
+        // T2294: an unknown key: the nearest accepted keys of its table;
+        // T2930: a derived value's expression with a parameter a letter off;
+        // T2699: a wake lag without its rate terms.
+        Err(e) => {
+            let mut fixes = key_fixes(text, uri, &e, first, last);
+            fixes.extend(expr_fix(text, uri, &e, first, last));
+            fixes.extend(lag_needs_fixes(text, uri, &e, first, last).unwrap_or_default());
+            return fixes;
+        }
     };
     let lines: Vec<&str> = text.lines().collect();
     let in_range = |row: usize| row >= first as usize && row <= last as usize;
     let published = sweep_diagnostics_at(text, path);
     let mut out = Vec::new();
     let names = column_names();
+    let all: Vec<&str> = names.iter().map(String::as_str).collect();
     for (name, &line) in s.columns.iter().zip(&s.column_lines) {
         if !names.contains(name) && in_range(line - 1) {
             out.extend(fixes_at(
                 &lines,
                 (line - 1, line - 1),
                 name,
-                &names,
+                (&names, volar_io::sweep::column_meant(name, &all)),
                 uri,
                 &published,
             ));
         }
     }
     let paths = parameter_paths(&s, path);
+    let model = read_model(&s, path);
     for p in &s.parameters {
         if paths.contains(&p.path) {
             continue;
         }
+        // T2922: the name its refusal offers.
+        let meant = model.as_ref().and_then(|avl| {
+            if volar_io::avl::is_model_path(&p.path) {
+                volar_io::avl::path_meant(avl, &p.path)
+            } else {
+                let (controls, designs) = (avl.control_names(), avl.design_names());
+                volar_io::sweep::parameter_meant(&p.path, &controls, &designs)
+            }
+        });
         // The `path = "..."` line of this `[[parameter]]` table.
         let quoted = format!("\"{}\"", p.path);
         let row = (p.line..lines.len()).find(|&r| {
@@ -111,7 +129,7 @@ pub fn sweep_fixes(
                 &lines,
                 (row, p.line - 1),
                 &p.path,
-                &paths,
+                (&paths, meant),
                 uri,
                 &published,
             ));
@@ -134,16 +152,16 @@ pub fn sweep_fixes(
     out.extend(mach_fixes(&s, &lines, uri, &published, &in_range));
     // T1948: sensitivity and derived paths that name no value of the model,
     // against its model paths.
-    if let Some(avl) = read_model(&s, path) {
-        let model_paths = volar_io::avl::model_paths(&avl);
-        let unknown = |p: &str| volar_io::avl::model_value(&avl, p).is_err();
+    if let Some(avl) = &model {
+        let model_paths = volar_io::avl::model_paths(avl);
+        let unknown = |p: &str| volar_io::avl::model_value(avl, p).is_err();
         for (p, &line) in s.sensitivities.iter().zip(&s.sensitivity_lines) {
             if unknown(p) && in_range(line - 1) {
                 out.extend(fixes_at(
                     &lines,
                     (line - 1, line - 1),
                     p,
-                    &model_paths,
+                    (&model_paths, volar_io::avl::path_meant(avl, p)),
                     uri,
                     &published,
                 ));
@@ -163,7 +181,7 @@ pub fn sweep_fixes(
                     &lines,
                     (row, d.line - 1),
                     &d.path,
-                    &model_paths,
+                    (&model_paths, volar_io::avl::path_meant(avl, &d.path)),
                     uri,
                     &published,
                 ));
@@ -1131,7 +1149,14 @@ fn file_name_fixes(
             .filter(|d| d.range.start.line as usize == line - 1 && d.message == message)
             .cloned()
             .collect();
-        for mut action in fixes_at(lines, (line - 1, line - 1), name, &known, uri, published) {
+        for mut action in fixes_at(
+            lines,
+            (line - 1, line - 1),
+            name,
+            (&known, None),
+            uri,
+            published,
+        ) {
             action.diagnostics = Some(fixed.clone());
             out.push(action);
         }
@@ -2355,6 +2380,74 @@ fn lag_fixes(
     }]
 }
 
+/// T2699: for the parser's "`lag` needs `rate_terms = true`" (or
+/// `lag_pairs`) on a line in `first..=last`, two quick fixes: the preferred
+/// one writes `rate_terms = true` (over the value the file gives, else as a
+/// line of its own above), the other takes the key's lines out. Both fix
+/// the published diagnostic. None when `[output]` is written in one line.
+fn lag_needs_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    e: &volar_io::sweep::SweepError,
+    first: u32,
+    last: u32,
+) -> Option<Vec<lsp_types::CodeAction>> {
+    let key = e
+        .message
+        .strip_suffix("` needs `rate_terms = true`")?
+        .strip_prefix('`')?;
+    let row = u32::try_from(e.line.checked_sub(1)?).ok()?;
+    if !(first..=last).contains(&row) {
+        return None;
+    }
+    let doc = toml_edit::Document::parse(text).ok()?;
+    let output = doc.get("output")?.as_table()?;
+    let (name, value) = output.get_key_value(key)?;
+    let (start, end) = (name.span()?.start, value.span()?.end);
+    let position = |at: usize| {
+        let line = text[..at].rfind('\n').map_or(0, |n| n + 1);
+        let before = text[..line].matches('\n').count() as u32;
+        lsp_types::Position::new(before, text[line..at].encode_utf16().count() as u32)
+    };
+    let edit = |from, to, new: String| {
+        lsp_types::TextEdit::new(lsp_types::Range::new(position(from), position(to)), new)
+    };
+    let line = text[..start].rfind('\n').map_or(0, |n| n + 1);
+    let write = match output.get("rate_terms").and_then(toml_edit::Item::span) {
+        Some(old) => edit(old.start, old.end, "true".into()),
+        None => {
+            let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+            let new = format!("{}rate_terms = true{end}", &text[line..start]);
+            edit(line, line, new)
+        }
+    };
+    // With the break after it, or before it on the file's last line.
+    let remove = match text[end..].find('\n') {
+        Some(n) => edit(line, end + n + 1, String::new()),
+        None => {
+            let above = text[..line].trim_end_matches('\n').trim_end_matches('\r');
+            edit(above.len(), text.len(), String::new())
+        }
+    };
+    let published =
+        diagnostics::line_diagnostic(text, e.line, DiagnosticSeverity::ERROR, &e.message);
+    let action = |title: String, edit, preferred: bool| lsp_types::CodeAction {
+        title,
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..lsp_types::WorkspaceEdit::default()
+        }),
+        diagnostics: Some(vec![published.clone()]),
+        is_preferred: preferred.then_some(true),
+        ..lsp_types::CodeAction::default()
+    };
+    Some(vec![
+        action("Write `rate_terms = true`".into(), write, true),
+        action(format!("Remove `{key}`"), remove, false),
+    ])
+}
+
 /// T1950: when a mode column needs a mass file, no mass file reads and the
 /// sweep names none, one quick fix per `.mass` file beside the sweep file
 /// (by name, at most 3) adding `mass = "NAME"` after the `model` line; each
@@ -2415,15 +2508,16 @@ fn mass_fixes(
         .collect()
 }
 
-/// The quick fixes replacing `name` (quoted on line `row`) by the entries of
-/// `known` at most 2 edits away: nearest first, then in `known` order, at
-/// most 3; each names the `published` diagnostics on line `diagnosed` that
-/// name it (T1949), and a lone candidate is preferred.
+/// The quick fixes replacing `name` (quoted on line `row`) by the name its
+/// refusal offers (`meant`, T2922), then by the entries of `known` at most 2
+/// edits away: nearest first, then in `known` order, at most 3 in all; each
+/// names the `published` diagnostics on line `diagnosed` that name it
+/// (T1949), and the name meant, or a lone candidate, is preferred.
 fn fixes_at(
     lines: &[&str],
     (row, diagnosed): (usize, usize),
     name: &str,
-    known: &[String],
+    (known, meant): (&[String], Option<String>),
     uri: &lsp_types::Uri,
     published: &[Diagnostic],
 ) -> Vec<lsp_types::CodeAction> {
@@ -2443,6 +2537,11 @@ fn fixes_at(
         .filter(|&(d, _)| d <= 2)
         .collect();
     near.sort_unstable();
+    let mut names: Vec<&str> = near.iter().map(|&(_, k)| known[k].as_str()).collect();
+    if let Some(m) = &meant {
+        names.retain(|n| n != m);
+        names.insert(0, m);
+    }
     // T1949: the diagnostics this fixes (on its line, naming it), and a
     // lone candidate is the preferred fix.
     let fixes: Vec<Diagnostic> = published
@@ -2452,20 +2551,22 @@ fn fixes_at(
         })
         .cloned()
         .collect();
-    let preferred = near.len() == 1;
-    near.into_iter()
+    let sure = meant.is_some() || names.len() == 1;
+    names
+        .into_iter()
         .take(3)
-        .map(|(_, k)| {
-            let edit = lsp_types::TextEdit::new(range, known[k].clone());
+        .enumerate()
+        .map(|(k, new)| {
+            let edit = lsp_types::TextEdit::new(range, new.to_string());
             lsp_types::CodeAction {
-                title: format!("Change to `{}`", known[k]),
+                title: format!("Change to `{new}`"),
                 kind: Some(lsp_types::CodeActionKind::QUICKFIX),
                 edit: Some(lsp_types::WorkspaceEdit {
                     changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
                     ..lsp_types::WorkspaceEdit::default()
                 }),
                 diagnostics: (!fixes.is_empty()).then(|| fixes.clone()),
-                is_preferred: preferred.then_some(true),
+                is_preferred: (sure && k == 0).then_some(true),
                 ..lsp_types::CodeAction::default()
             }
         })
@@ -2546,6 +2647,65 @@ fn key_fixes(
             ..lsp_types::CodeAction::default()
         })
         .collect()
+}
+
+/// T2930: for the parser's refusal of a `[[derived]]` `expr` on a line in
+/// `first..=last`, the parameter path it says was meant in the place of the
+/// wrong one. It fixes the published diagnostic and is preferred.
+fn expr_fix(
+    text: &str,
+    uri: &lsp_types::Uri,
+    e: &volar_io::sweep::SweepError,
+    first: u32,
+    last: u32,
+) -> Option<lsp_types::CodeAction> {
+    e.message.strip_prefix("`expr`: ")?;
+    let row = e.line.checked_sub(1)?;
+    if row < first as usize || row > last as usize {
+        return None;
+    }
+    let doc: toml_edit::DocumentMut = text.parse().ok()?;
+    let paths: Vec<&str> = (doc.get("parameter")?.as_array_of_tables()?.iter())
+        .filter_map(|t| t.get("path")?.as_str())
+        .collect();
+    let line = text.lines().nth(row)?;
+    // The expression between its quotes, as written: one with escapes is left.
+    let exprs = doc.get("derived")?.as_array_of_tables()?;
+    let (at, expr) = exprs
+        .iter()
+        .filter_map(|t| t.get("expr")?.as_str())
+        .find_map(|x| {
+            ['"', '\'']
+                .iter()
+                .find_map(|q| line.find(&format!("{q}{x}{q}")))
+                .map(|at| (at + 1, x))
+        })?;
+    let (range, path) = volar_io::sweep::expr_meant(expr, &paths)?;
+    let utf16 = |s: &str| s.encode_utf16().count() as u32;
+    let to = |n: usize| {
+        let before: String = expr.chars().take(n).collect();
+        lsp_types::Position::new(row as u32, utf16(&line[..at]) + utf16(&before))
+    };
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(to(range.start), to(range.end)),
+        path.clone(),
+    );
+    Some(lsp_types::CodeAction {
+        title: format!("Change to `{path}`"),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..lsp_types::WorkspaceEdit::default()
+        }),
+        diagnostics: Some(vec![diagnostics::line_diagnostic(
+            text,
+            e.line,
+            DiagnosticSeverity::ERROR,
+            &e.message,
+        )]),
+        is_preferred: Some(true),
+        ..lsp_types::CodeAction::default()
+    })
 }
 
 /// The Levenshtein distance between `a` and `b`, by characters.
@@ -2848,9 +3008,10 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
                 // T1560.
                 target_error(&p.path, s, path)?
             } else {
-                format!(
-                    "`{}` is not a run-case variable, control or design variable",
-                    p.path
+                volar_io::sweep::unknown_parameter(
+                    &p.path,
+                    &avl.control_names(),
+                    &avl.design_names(),
                 )
             };
             Some((p.line, message))
@@ -3477,6 +3638,7 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             // `column_names`, and a test checks the text against
             // `volar_aero::sweep::SweepFileError::Column`.)
             let names = column_names();
+            let all: Vec<&str> = names.iter().map(String::as_str).collect();
             // T1943: every such column, each on its line.
             for k in (0..s.columns.len()).filter(|&k| !names.contains(&s.columns[k])) {
                 d.push(diagnostics::line_diagnostic(
@@ -3484,10 +3646,11 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     s.column_lines[k],
                     DiagnosticSeverity::ERROR,
                     &format!(
-                        "[output] column `{}` is none of {} and the mode columns {}",
+                        "[output] column `{}` is none of {} and the mode columns {}{}",
                         s.columns[k],
                         names[..OTHER_COLUMNS].join(", "),
-                        names[OTHER_COLUMNS..].join(", ")
+                        names[OTHER_COLUMNS..].join(", "),
+                        volar_io::sweep::column_hint(&s.columns[k], &all)
                     ),
                 ));
             }

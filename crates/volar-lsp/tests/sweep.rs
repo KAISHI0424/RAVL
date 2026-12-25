@@ -475,6 +475,8 @@ fn an_unknown_column_gets_volar_sweeps_message() {
     // T1943: every unknown column gets its own diagnostic.
     let d = sweep_diagnostics(text);
     assert_eq!(d.len(), 2, "{d:?}");
+    // T2930: with the column meant.
+    assert!(d[0].message.ends_with("; did you mean `CL`?"));
     for (k, name) in ["CLtot", "nope"].into_iter().enumerate() {
         assert_eq!(d[k].range.start.line, 9);
         let want = volar_aero::sweep::SweepFileError::Column {
@@ -2809,6 +2811,60 @@ fn unknown_key_fixes() {
     assert!(fixes.iter().all(|f| f.is_preferred.is_none()));
 }
 
+/// T2930: AVL's own label for a column is changed to VOLAR's, first and
+/// preferred, though it is no letter or two off.
+#[test]
+fn avls_column_label_is_changed_to_volars() {
+    let uri: lsp_types::Uri = "file:///s.sweep.toml".parse().unwrap();
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"Cl'tot\"]\n";
+    let fixes = volar_lsp::sweep::column_fixes(text, &uri, 0, 20);
+    assert_eq!(fixes[0].title, "Change to `Cl_stab`");
+    assert_eq!(fixes[0].is_preferred, Some(true));
+    assert_eq!(fixes[0].diagnostics, Some(sweep_diagnostics(text)));
+    let edit = &fixes[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+    assert_eq!(edit.new_text, "Cl_stab");
+    assert!(sweep_diagnostics(&text.replace("Cl'tot", "Cl_stab")).is_empty());
+}
+
+/// T2930: a parameter a letter off in a derived value's expression gets one
+/// fix, preferred, at its place in the line; none for a line not asked for,
+/// or where nothing is meant.
+#[test]
+fn a_derived_expressions_parameter_is_put_right() {
+    let uri: lsp_types::Uri = "file:///s.sweep.toml".parse().unwrap();
+    for quote in ['"', '\''] {
+        let head = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"Flügel.section2.chord\"\n\
+                    values = [1]\n\n[[derived]]\npath = \"Sref\"\n";
+        let expr = |e: &str| format!("{head}expr = {quote}{e}{quote}  # ü\n");
+        let text = expr("2 * Flügel.section2.chrod + 1");
+        let d = sweep_diagnostics(&text);
+        assert_eq!(d.len(), 1);
+        assert_eq!(
+            d[0].message,
+            "`expr`: `F` at column 5 starts no number, parameter path or `(`; did you mean \
+             `Flügel.section2.chord`?"
+        );
+        let fixes = volar_lsp::sweep::column_fixes(&text, &uri, 0, 20);
+        assert_eq!(fixes.len(), 1);
+        assert_eq!(fixes[0].title, "Change to `Flügel.section2.chord`");
+        assert_eq!(fixes[0].is_preferred, Some(true));
+        assert_eq!(fixes[0].diagnostics, Some(d));
+        let edit = &fixes[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+        let (from, to) = (edit.range.start, edit.range.end);
+        assert_eq!((from.line, to.line), (9, 9));
+        // `expr = "2 * ` is twelve characters, the path twenty-one.
+        assert_eq!((from.character, to.character), (12, 33));
+        assert_eq!(edit.new_text, "Flügel.section2.chord");
+        assert!(sweep_diagnostics(&expr("2 * Flügel.section2.chord + 1")).is_empty());
+        assert!(volar_lsp::sweep::column_fixes(&text, &uri, 0, 8).is_empty());
+        for other in ["2 * Bref", "2 *", "2 ^ 3"] {
+            assert_eq!(sweep_diagnostics(&expr(other)).len(), 1);
+            assert!(volar_lsp::sweep::column_fixes(&expr(other), &uri, 0, 20).is_empty());
+        }
+    }
+}
+
 /// T2295: an unknown table header gets the nearest table name.
 #[test]
 fn unknown_table_fixes() {
@@ -4596,6 +4652,94 @@ fn a_missing_wake_lag_has_a_quick_fix() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// T2699: a wake lag without its rate terms has two quick fixes, one that
+/// writes `rate_terms = true` (over the value there, else above the lag)
+/// and one that takes the lag out; every other line stays, and the file is
+/// then without that mark.
+#[test]
+fn a_lag_without_rate_terms_has_quick_fixes() {
+    let uri: lsp_types::Uri = "file:///w/lag.sweep.toml".parse().unwrap();
+    let head =
+        "[sweep]\nmodel = \"plane.avl\" # é𝒙\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n";
+    let fixes = |text: &str, line| volar_lsp::sweep::sweep_fixes(text, &uri, None, line, line);
+    // The options, the lag's line from [output] on, its key, and both files.
+    for (options, row, key, written, removed) in [
+        (
+            "columns = [\"CL\"]\nlag = \"along\"\napproximate = true\n",
+            2,
+            "lag",
+            "columns = [\"CL\"]\nrate_terms = true\nlag = \"along\"\napproximate = true\n",
+            "columns = [\"CL\"]\napproximate = true\n",
+        ),
+        (
+            "rate_terms = false # 𝒙 off\n\n  lag = \"x\" # why\ncolumns = [\"CL\"]\n",
+            3,
+            "lag",
+            "rate_terms = true # 𝒙 off\n\n  lag = \"x\" # why\ncolumns = [\"CL\"]\n",
+            "rate_terms = false # 𝒙 off\n\ncolumns = [\"CL\"]\n",
+        ),
+        (
+            "columns = [\"CL\"]\n  lag_pairs = [\n    \"Wing:Stab\",\n  ] # both\n# end\n",
+            2,
+            "lag_pairs",
+            "columns = [\"CL\"]\n  rate_terms = true\n  lag_pairs = [\n    \"Wing:Stab\",\n  ] # both\n# end\n",
+            "columns = [\"CL\"]\n# end\n",
+        ),
+        // The file's last line, without a break; the value below the lag.
+        (
+            "columns = [\"CL\"]\nlag = \"x\"",
+            2,
+            "lag",
+            "columns = [\"CL\"]\nrate_terms = true\nlag = \"x\"",
+            "columns = [\"CL\"]",
+        ),
+        (
+            "\tlag = \"x\"\ncolumns = [\"CL\"]\nrate_terms = false",
+            1,
+            "lag",
+            "\tlag = \"x\"\ncolumns = [\"CL\"]\nrate_terms = true",
+            "columns = [\"CL\"]\nrate_terms = false",
+        ),
+    ] {
+        for end in ["\n", "\r\n"] {
+            let whole = |o: &str| format!("{head}[output]\n{o}").replace('\n', end);
+            let (text, row) = (whole(options), 7 + row);
+            let marks = sweep_diagnostics_at(&text, None);
+            assert_eq!(marks.len(), 1, "{marks:?}");
+            let message = format!("`{key}` needs `rate_terms = true`");
+            assert!(marks[0].message.contains(&message), "{marks:?}");
+            assert_eq!(marks[0].range.start.line, row);
+            let got = fixes(&text, row);
+            let titles: Vec<&str> = got.iter().map(|f| f.title.as_str()).collect();
+            let remove = format!("Remove `{key}`");
+            assert_eq!(titles, ["Write `rate_terms = true`", remove.as_str()]);
+            assert_eq!(got[0].is_preferred, Some(true));
+            assert_eq!(got[1].is_preferred, None);
+            for (fix, want) in got.iter().zip([written, removed]) {
+                assert_eq!(fix.kind, Some(lsp_types::CodeActionKind::QUICKFIX));
+                assert_eq!(fix.diagnostics.as_ref(), Some(&marks));
+                let fixed = applied(&text, fix);
+                assert_eq!(fixed, whole(want));
+                assert_eq!(sweep_diagnostics_at(&fixed, None), [], "{fixed}");
+                assert!(fixes(&fixed, row).is_empty());
+            }
+            // Only on the marked line.
+            for line in (0..14).filter(|&l| l != row) {
+                assert!(fixes(&text, line).is_empty(), "line {line}");
+            }
+        }
+    }
+    // The whole table in one line: no fix, and no panic.
+    let text = "output = { columns = [\"CL\"], lag = \"x\" }\n[sweep]\nmodel = \"plane.avl\"\n\n\
+                [[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n";
+    assert!(
+        sweep_diagnostics_at(text, None)[0]
+            .message
+            .contains("`lag` needs")
+    );
+    assert!(fixes(text, 0).is_empty());
+}
+
 /// The messages of a one-point Mach sweep of `model` with `options`.
 fn marks_of(beside: &std::path::Path, model: &str, options: &str) -> Vec<String> {
     let text = format!(
@@ -4606,4 +4750,89 @@ fn marks_of(beside: &std::path::Path, model: &str, options: &str) -> Vec<String>
         .into_iter()
         .map(|d| d.message)
         .collect()
+}
+
+/// T2922: the name a refusal offers is the first quick fix and the preferred
+/// one, however many letters it changes; with it applied, the line has no
+/// diagnostic.
+#[test]
+fn a_name_meant_is_the_first_quick_fix() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-fix-meant-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // The body is one only with its shape file.
+    let shape = "fuseBD.dat";
+    std::fs::copy(volar_testdata::runs_dir().join(shape), dir.join(shape)).unwrap();
+    for (model, path, meant) in [
+        (
+            "plane.avl",
+            "wing.section2.CHORD",
+            Some("WING.section2.chord"),
+        ),
+        (
+            "plane.avl",
+            "WING.section2.twist",
+            Some("WING.section2.ainc"),
+        ),
+        (
+            "plane.avl",
+            "stba.section1.ELEVATR.hinge",
+            Some("STAB.section1.elevator.xhinge"),
+        ),
+        ("bd.avl", "fuse POD.dX", Some("Fuse pod.translate_x")),
+        ("plane.avl", "SREF", Some("Sref")),
+        // A parameter only: no derived or sensitivity path.
+        ("plane.avl", "ALPHA", Some("alpha")),
+        ("plane.avl", "Alierons", Some("aileron")),
+        // No name meant: a section must be picked, or nothing is near.
+        ("plane.avl", "WING.chord", None),
+        ("plane.avl", "TAIL.chord", None),
+    ] {
+        std::fs::copy(volar_testdata::runs_dir().join(model), dir.join(model)).unwrap();
+        let here = dir.join("s.toml");
+        let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+        let of_case = ["ALPHA", "Alierons"].contains(&path);
+        let parameter = |p: &str| {
+            format!("[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"{p}\"\nvalues = [1]\n")
+        };
+        let derived = |p: &str| {
+            parameter("alpha") + &format!("\n[[derived]]\npath = \"{p}\"\nexpr = \"alpha + 9\"\n")
+        };
+        let sensitivity =
+            |p: &str| parameter("alpha") + &format!("\n[output]\nsensitivities = [\"{p}\"]\n");
+        let mut texts = vec![(parameter(path), meant.map(&parameter))];
+        if !of_case {
+            texts.push((derived(path), meant.map(&derived)));
+            texts.push((sensitivity(path), meant.map(&sensitivity)));
+        }
+        for (text, want) in texts {
+            let found = sweep_diagnostics_at(&text, Some(&here));
+            assert_eq!(found.len(), 1, "{text}: {found:?}");
+            let fixes = volar_lsp::sweep::sweep_fixes(&text, &uri, Some(&here), 0, 20);
+            let Some((want, meant)) = want.zip(meant) else {
+                assert!(
+                    fixes.iter().all(|f| f.is_preferred.is_none()),
+                    "{text}: {fixes:?}"
+                );
+                continue;
+            };
+            assert!(!fixes.is_empty(), "{text}: {found:?}");
+            assert_eq!(fixes[0].title, format!("Change to `{meant}`"), "{text}");
+            assert_eq!(fixes[0].is_preferred, Some(true), "{text}");
+            assert_eq!(fixes[0].diagnostics, Some(found), "{text}");
+            assert!(fixes[1..].iter().all(|f| f.is_preferred.is_none()));
+            let v = serde_json::to_value(&fixes[0]).unwrap();
+            let e = &v["edit"]["changes"]["file:///w/s.toml"][0];
+            let at = |end: &str, key: &str| e["range"][end][key].as_u64().unwrap() as usize;
+            let mut lines: Vec<String> = text.lines().map(String::from).collect();
+            lines[at("start", "line")].replace_range(
+                at("start", "character")..at("end", "character"),
+                e["newText"].as_str().unwrap(),
+            );
+            let fixed = lines.join("\n") + "\n";
+            assert_eq!(fixed, want);
+            assert_eq!(sweep_diagnostics_at(&fixed, Some(&here)), [], "{fixed}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

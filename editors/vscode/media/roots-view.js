@@ -2,12 +2,34 @@
 // colours, for the size of the panel, with the places of its roots for the
 // mouse. Free of the DOM, for the unit tests.
 
-import { axesSvg, pictureFile, tickLabel } from "./plot-frame.js";
+import { axesSvg, pictureFile, placeTexts, tickLabel } from "./plot-frame.js";
 import { PARAMETERS, caseColour, hertzAxis, numbered, rootAxes } from "./roots.js";
 import { ticksOf } from "./trefftz.js";
 
 const TPI = 6.2831853071795864769;
 const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
+
+/** T2916: the part of the line from `a` to `b` ([x, y]) inside the axes `x` and `y` ({min, max}): its ends, or null for none. */
+export function cutLine(a, b, { x, y }) {
+  let [t0, t1] = [0, 1];
+  for (const [k, { min, max }] of [x, y].entries()) {
+    const d = b[k] - a[k];
+    if (d === 0) {
+      if (a[k] < min || a[k] > max) {
+        return null;
+      }
+      continue;
+    }
+    const [u, v] = [(min - a[k]) / d, (max - a[k]) / d];
+    [t0, t1] = [Math.max(t0, Math.min(u, v)), Math.min(t1, Math.max(u, v))];
+  }
+  if (t0 > t1) {
+    return null;
+  }
+  // An end inside is kept as it is, to the last digit.
+  const at = (t, end) => (t === end ? (end === 0 ? a : b) : [0, 1].map((k) => a[k] + t * (b[k] - a[k])));
+  return [at(t0, 0), at(t1, 1)];
+}
 
 /**
  * The plot of `cases` (rootCases), `size` pixels large: its SVG and
@@ -16,9 +38,11 @@ const MARGIN = { left: 60, right: 64, top: 12, bottom: 44 };
  * unless given. T2846: `overlay`, roots `{case, re, im}` of a file, are
  * plus signs in their cases' colours, and `selected` ({case, root}, as in
  * `points`) has a larger one over it; `outside` counts the overlay's roots
- * past the axes.
+ * past the axes. T2902: `moved` ({case, moves: [{now, from}]}) joins the
+ * roots of a run of that case to where another run has the same modes, a
+ * small circle; T2916: a line that leaves the axes is cut at their edge.
  */
-export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], selected = null } = {}) {
+export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], selected = null, moved = null } = {}) {
   const { x, y } = axes;
   const [w, h] = [x.max - x.min, y.max - y.min];
   const wide = Math.max(40, size.width - MARGIN.left - MARGIN.right);
@@ -53,27 +77,43 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
   const crosses = others
     .filter(shown)
     .map((r) => `<path class="root over c${caseColour(r.case)}" d="${plus(at(r.re, r.im), 5)}"/>`);
-  const points = [];
-  const marks = cases.flatMap((c, k) =>
+  const lines = (moved?.moves ?? []).flatMap(({ now, from }) => {
+    const cut = cutLine(from, now, { x, y: { min: Math.min(y.min, 0) - 1e-4, max: y.max } });
+    if (cut === null) {
+      return [];
+    }
+    const [cx, cy] = at(...from).map((v) => v.toFixed(2));
+    const colour = `c${caseColour(moved.case)}`;
+    return [
+      `<path class="moved ${colour}" d="${line(...cut.map((p) => at(...p)))}"/>` +
+        (shown({ re: from[0], im: from[1] }) ? `<circle class="moved ${colour}" cx="${cx}" cy="${cy}" r="2.5"/>` : ""),
+    ];
+  });
+  const points = cases.flatMap((c, k) =>
     c.roots.flatMap((r, root) => {
       const [px, py] = at(r.re, r.im);
-      if (!shown(r)) {
-        return [];
-      }
-      points.push({ x: px, y: py, case: k, root });
-      const colour = `c${caseColour(c.case)}`;
-      const [cx, cy] = [px.toFixed(2), py.toFixed(2)];
-      return [
-        `<circle class="root ${colour}" cx="${cx}" cy="${cy}" r="4"/>`,
-        ...(selected?.case === k && selected.root === root
-          ? [`<path class="selected" d="${plus([px, py], 9)}"/>`]
-          : []),
-        ...(numbered(cases)
-          ? [`<text class="number" x="${(px + 6).toFixed(2)}" y="${(py - 6).toFixed(2)}">${c.case}</text>`]
-          : []),
-      ];
+      return shown(r) ? [{ x: px, y: py, case: k, root }] : [];
     }),
   );
+  const numbers = numbered(cases)
+    ? placeTexts(
+        points.map((p) => ({ text: String(cases[p.case].case), at: [[p.x, p.y]] })),
+        // Over the plot's top edge there is room.
+        { area: { ...box, top: 0 }, gap: 6, circles: points },
+      )
+    : [];
+  const marks = points.flatMap(({ x: px, y: py, case: k, root }, j) => {
+    const c = cases[k];
+    const colour = `c${caseColour(c.case)}`;
+    const [cx, cy] = [px.toFixed(2), py.toFixed(2)];
+    return [
+      `<circle class="root ${colour}" cx="${cx}" cy="${cy}" r="4"/>`,
+      ...(selected?.case === k && selected.root === root ? [`<path class="selected" d="${plus([px, py], 9)}"/>`] : []),
+      ...(numbers[j]
+        ? [`<text class="number" x="${numbers[j][0].toFixed(2)}" y="${numbers[j][1].toFixed(2)}">${c.case}</text>`]
+        : []),
+    ];
+  });
   const markup = [
     `<path class="grid half" d="${halves.join(" ")}"/>`,
     ...axesSvg(box, {
@@ -86,6 +126,7 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
     }),
     `<path class="axis zero" d="${zeros.join(" ")}"/>`,
     ...crosses,
+    ...lines,
     ...marks,
   ];
   const height = Math.ceil(box.bottom + MARGIN.bottom);
@@ -93,6 +134,8 @@ export function rootsSvg(cases, size, axes = rootAxes(cases), { overlay = [], se
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${height}" viewBox="0 0 ${size.width} ${height}" role="img" aria-label="Root locus plot">${markup.join("")}</svg>`,
     points,
     height,
+    // T2910: the values at the plot's edges, for a box dragged over it.
+    area: { box, x: { min: x.min, max: x.max }, y: { min: y.min, max: y.max } },
     outside: others.length - crosses.length,
   };
 }
@@ -150,6 +193,7 @@ export function rootsFile(cases, size, axes, options, heading, colours = {}) {
       ".half { stroke-opacity: 0.07; }",
       ".zero { stroke-dasharray: 1 3; }",
       ".root { fill: none; stroke-width: 2; }",
+      ".moved { fill: none; stroke-width: 1; }",
       `.selected { stroke: ${colour.text}; }`,
       ...CASE_COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
     ],

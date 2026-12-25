@@ -9,10 +9,11 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunCases } from "../tree/model";
 import { revealLine, type ModelTreeProvider } from "../tree/provider";
-import type { ComparedRun, RunEvent } from "../commands/report";
+import { forcesParams, type ComparedRun, type RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
 import { firstFrameName, frameNames } from "./file-names";
+import { keptTab, takeBack } from "./kept-tab";
 import { NOTE_STYLE, fileName, type NoteAct, type PlotNote } from "./plot";
 import { pictureCopied, type CopiedPicture } from "./save-plot";
 import { RanFiles } from "./ran-files";
@@ -144,6 +145,8 @@ export interface ItemsReport {
   /** T2855: the off-body flow's points as typed, and why the last ones have none. */
   readonly survey: string;
   readonly surveyError: string | null;
+  /** T2694: why there are no vortex forces, when they were asked for. */
+  readonly forcesError: string | null;
 }
 
 /** T2857: a picture of the view, written. */
@@ -289,6 +292,11 @@ export class GeometryPanel implements vscode.Disposable {
 
   /** Open the panel (or bring it forward) and draw the tree's document. */
   async show(): Promise<void> {
+    // T2911: a restart left it behind another tab.
+    const kept = this.panel === undefined ? keptTab(VIEW_TYPE) : undefined;
+    if (kept !== undefined) {
+      await takeBack(kept, () => this.panel !== undefined);
+    }
     if (this.panel === undefined) {
       this.attach(
         vscode.window.createWebviewPanel(
@@ -509,6 +517,21 @@ export class GeometryPanel implements vscode.Disposable {
     }
   }
 
+  /** T2694: ask the server for the vortex forces of the run on show, at its own state (a trim runs again). */
+  private async forces(): Promise<void> {
+    const uri = this.shownUri;
+    const run = uri === undefined ? undefined : this.runs.get(uri);
+    if (uri === undefined || run === undefined) {
+      return;
+    }
+    const answer = await this.client
+      .sendRequest<unknown>("volar/run", forcesParams(run))
+      .catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+    if (this.runs.get(uri) === run) {
+      this.post({ type: "forces", uri, answer });
+    }
+  }
+
   /** T2856, for tests: type `text` in the Show menu's angles box; onDidShowItems answers. */
   setAngles(text: string): void {
     this.post({ type: "camera", angles: text });
@@ -715,6 +738,7 @@ export class GeometryPanel implements vscode.Disposable {
         anglesError: (m.anglesError as string | null) ?? null,
         survey: String(m.survey ?? ""),
         surveyError: (m.surveyError as string | null) ?? null,
+        forcesError: (m.forcesError as string | null) ?? null,
       });
     } else if (m.type === "notes") {
       this.noted.fire(m.notes as PlotNote[]);
@@ -740,6 +764,8 @@ export class GeometryPanel implements vscode.Disposable {
       this.animated.fire((m.state as AnimatedReport | null) ?? null);
     } else if (m.type === "survey") {
       void this.survey(String(m.text));
+    } else if (m.type === "forces") {
+      void this.forces();
     } else if (m.type === "coloured") {
       this.coloured.fire({
         uri: this.shownUri ?? "",
@@ -837,6 +863,8 @@ export class GeometryPanel implements vscode.Disposable {
 <title>VOLAR 3D Geometry</title>
 <style>
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  /* T2917: clipped, not hidden: a box or a numbers' picture past the edge can't scroll the view sideways. */
+  body { position: relative; overflow: clip; }
   body { background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
   canvas { display: block; }
   #tip { position: fixed; pointer-events: none; padding: 3px 8px; font-size: 12px; white-space: nowrap; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 3; }

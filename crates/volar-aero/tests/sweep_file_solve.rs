@@ -162,3 +162,49 @@ fn unknown_column_and_name() {
         "line 3: `flapz` is not a run-case variable, control or design variable"
     );
 }
+
+/// T2930: an unknown column's refusal ends in the column meant: AVL's own
+/// label for it, another case or a letter or two off; none when two are as
+/// near.
+#[test]
+fn an_unknown_column_names_the_one_meant() {
+    use volar_aero::sweep::{DERIVATIVES, OUTPUTS, PRINTED_MOMENTS};
+    let refused = |name: &str| {
+        SweepFileError::Column {
+            name: name.into(),
+            line: 7,
+        }
+        .to_string()
+    };
+    for (name, meant) in [
+        ("CLtot", "CL"),
+        ("CDtot", "CD"),
+        ("CYtot", "CY"),
+        ("Cmtot", "Cm"),
+        ("Cltot", "Cl_std"),
+        ("Cntot", "Cn_std"),
+        ("Cl'tot", "Cl_stab"),
+        ("Cn'tot", "Cn_stab"),
+    ] {
+        assert!(refused(name).ends_with(&format!("spiral_level; did you mean `{meant}`?")));
+        let known = [&OUTPUTS[..], &DERIVATIVES, &PRINTED_MOMENTS].concat();
+        assert!(known.contains(&meant), "{meant}");
+    }
+    for (name, meant) in [
+        ("cd", "CD"),
+        ("clfff", "CLff"),
+        ("Cl_satb", "Cl_stab"),
+        ("spiral.zta", "spiral.zeta"),
+        ("dutchroll.wn", "dutch_roll.wn"),
+        ("past_mrc", "past_mcr"),
+        ("n_alhpa", "n_alpha"),
+    ] {
+        let e = refused(name);
+        assert!(e.ends_with(&format!("; did you mean `{meant}`?")), "{e}");
+    }
+    // `cl` is the lift or the roll moment; the others are near to nothing.
+    for name in ["cl", "CLF", "Cl_stb", "cltot", "Lift", "", "alpha", "drag"] {
+        let e = refused(name);
+        assert!(e.ends_with("spiral_level"), "{name}: {e}");
+    }
+}

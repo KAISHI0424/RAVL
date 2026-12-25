@@ -342,7 +342,8 @@ case (`volar_aero::exec::CaseValues`, in the run file's units) and the
 design changes: the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`,
 `rb2V`, `Mach` and `CDo` (`RUN_CASE_NAMES`), then the `.avl` file's
 control names, then its design names. Any other name is refused with its
-parameter's line. `CaseValues::point` gives the operating point, as
+parameter's line and the name meant (`alpah`: did you mean `alpha`?).
+`CaseValues::point` gives the operating point, as
 `operating_point` does for a run case.
 
 A base run case that needs trim (`alpha -> CL`, `elevator -> Cm
@@ -373,7 +374,10 @@ stability axes and with the signs AVL prints, while the output columns
 `Cn` of 0.001 at a small angle of attack gives a `Cn` column of about
 -0.001. The output columns `Cl_std`, `Cl_stab`, `Cn_std` and `Cn_stab` (T2595)
 hold the moments as AVL's total forces listing prints them (`Cltot`,
-`Cl'tot`, `Cntot` and `Cn'tot`); the `_stab` ones equal the targets. A target is refused with its line when the base case
+`Cl'tot`, `Cntot` and `Cn'tot`); the `_stab` ones equal the targets. A
+column that is none of them is refused with the one meant, by AVL's own
+label (`CLtot`: did you mean `CL`?) or by a name a letter or two off
+(T2930). A target is refused with its line when the base case
 trims no variable to it, or when the sweep also sets that variable
 directly (`alpha` beside `CL`). A control or design variable of the model
 with such a name comes first.
@@ -506,6 +510,9 @@ rate_terms = true
 lag = "along"
 ```
 
+Without `rate_terms = true` a lag is refused; the editor's quick fixes on the
+line write it, or take the lag out (T2699).
+
 A model whose surfaces all share one `COMPONENT` (b737) has no wake lag for
 the rate terms; `lag_pairs` names the surfaces that lag instead (T2764, as
 `--lag-pairs`; `volar check b737.avl` says which to name):
@@ -612,8 +619,11 @@ it. The paths, with names as written in the file:
 For example `WING.section2.chord`, `STAB.translate_x` or
 `Fuse pod.translate_x` (names may hold blanks and dots). A path two
 blocks' names can start is refused as ambiguous; every refusal names the
-path and what is wrong. `is_model_path` tells a model path (a header key
-or anything with a dot) from a run-case, control or design name, and
+path and what is wrong, and what was meant by a name in another case or a
+letter or two off (`WINK.angle`: did you mean `WING`?), by a key or a
+section written so (`angel`, `Section2.chrod`, `sec2.chord`) or by an
+everyday word for a key (`twist` for `ainc`, `hinge` for `xhinge`).
+`is_model_path` tells a model path (a header key or anything with a dot) from a run-case, control or design name, and
 `volar_io::avl::key_meaning(path)` (T2278) says what the path's key sets
 (`ainc`: the section's incidence angle, in degrees, and so on); the
 editor's hover on a model path's `values` line shows it with the model
@@ -657,7 +667,9 @@ the longest first), `+ - * /`, unary minus and parentheses, with the
 usual precedence (`volar_io::sweep::Expr`). The path must be a model
 path: a run-case, control or design name is refused, so is a path the
 file has no value for, a path that is also a parameter or is derived
-twice, and an expression that does not parse (with its column). A point
+twice, and an expression that does not parse (with its column, and
+the parameter meant by a name in another case or a letter or two off,
+T2930). A point
 whose expression divides by zero stops the sweep with the
 `[[derived]]` line, before the model is built (T1936,
 `SweepFile::derived_error`; `--dry-run` refuses it too). Each derived value is set with `set_model_value`

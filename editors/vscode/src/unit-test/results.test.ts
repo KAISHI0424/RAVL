@@ -43,6 +43,7 @@ import {
   modeLabel,
   modeShapeRows,
   modeShapeTitle,
+  movedRoots,
   comparingLine,
   comparisonLine,
   notComparedLine,
@@ -1856,6 +1857,30 @@ test("odd shear answers", () => {
   assert.ok(!whole.caption?.includes("No chart"));
 });
 
+test("T2902: where each root of bd's has moved from, with the CG aft", () => {
+  type Mode = { name: string; re: number; im: number };
+  const modes = (name: string) => (load(name) as unknown as { modes: { cases: { modes: Mode[] }[] } }).modes;
+  const [now, before] = [modes("bd-modes-aft"), modes("bd-modes")];
+  const [own, old] = [now.cases[0].modes, before.cases[0].modes];
+  const moves = movedRoots(now, before);
+  // The modes' table pairs them [0, 1, 2, 3, 4, 7, 5, 6]; the Dutch roll's lower root isn't drawn.
+  const pairs = [0, 1, 2, 3, 4, 7, 5, 6].map((k, i) => [own[i], old[k]]).filter(([r]) => r.im >= 0);
+  assert.strictEqual(pairs.length, 7);
+  assert.deepStrictEqual(
+    moves,
+    pairs.map(([r, b]) => ({ now: [r.re, r.im], from: [b.re, Math.abs(b.im)] })),
+  );
+  assert.ok(moves.every((m) => m.from[1] >= 0 && m.now[1] >= 0));
+  // From itself, every root stays; one that has no mode to come from has no line.
+  assert.ok(movedRoots(before, before).every((m) => m.now[0] === m.from[0] && m.now[1] === m.from[1]));
+  assert.strictEqual(movedRoots(now, { cases: [{ modes: [old[0]] }] }).length, 1);
+  // Runs without modes, or with an eigenvalue that isn't a number.
+  for (const none of [undefined, null, {}, { cases: [] }, { cases: [{}] }]) {
+    assert.deepStrictEqual([movedRoots(now, none), movedRoots(none, now)], [[], []]);
+  }
+  assert.strictEqual(movedRoots({ cases: [{ modes: [{ ...own[0], re: null }] }] }, before).length, 0);
+});
+
 // T2896: bd's modes with the CG at 3.4 and, further aft, at 5.0 (crates/volar-lsp/tests/run/bd-modes-aft.json).
 test("a mode compares with the same mode, wherever it stands", () => {
   type Modes = { modes: { cases: { modes: Record<string, unknown>[] }[] } };
@@ -1942,4 +1967,59 @@ test("rows of one name compare in order", () => {
   const now = table([["b", "3.50"], ["a", "1.25"], ["a", "-1.25"], ["a", "9.00"]]); // prettier-ignore
   // A third row of the name is new: nothing to compare it with.
   assert.deepStrictEqual(withDifferences(now, before).tables[0].diffs, [["", "+0.50"], ["", "+0.25"], ["", "-0.25"], ["", ""]]); // prettier-ignore
+});
+
+// T2676: b737 case 1 at Mach 0.7 (crates/volar-lsp/tests/run/b737-critical.json,
+// checked against `volar solve --critical-mach --json` in
+// crates/volar-cli/tests/lsp_run.rs).
+test("strip tables name the strips past their critical Mach number", () => {
+  type Strip = { number: number; mcr: number };
+  type Case = {
+    state: { Mach: number };
+    critical_mach_strips?: number[];
+    near_critical_strips: number[];
+    surfaces: { name: string; strips: Strip[] }[];
+  };
+  const answer = (change: (c: Case) => void = () => undefined): RunAnswer => {
+    const a = load("b737-critical");
+    change((a as unknown as { result: { cases: Case[] } }).result.cases[0]);
+    return a;
+  };
+  let c!: Case;
+  const tables = resultTables(
+    answer((x) => (c = x)),
+    1,
+  ).tables;
+  const added = ["Mcr", "critical"];
+  let [past, near] = [0, 0];
+  for (const f of c.surfaces) {
+    const t = tables.find((x) => x.title === stripTableTitle(f.name));
+    assert.ok(t, f.name);
+    assert.deepStrictEqual(t.columns.slice(-2), added, f.name);
+    assert.strictEqual(t.rows.length, f.strips.length);
+    f.strips.forEach((s, i) => {
+      const [mcr, word] = t.rows[i].slice(-2);
+      assert.strictEqual(mcr, s.mcr.toFixed(4));
+      // Past at a Mach number above it, near within 0.05 below it.
+      assert.strictEqual(word, 0.7 > s.mcr ? "past" : 0.7 > s.mcr - 0.05 ? "near" : "", `${f.name} ${s.number}`);
+      past += word === "past" ? 1 : 0;
+      near += word === "near" ? 1 : 0;
+    });
+  }
+  assert.deepStrictEqual([past, near], [c.critical_mach_strips?.length, c.near_critical_strips.length]);
+  assert.ok(past > 0 && near > 0);
+  // The Strips table counts each surface's.
+  const strips = tables.find((t) => t.title === STRIPS_TABLE);
+  assert.strictEqual(strips?.columns.at(-1), "past Mcr");
+  assert.deepStrictEqual(
+    strips.rows.map((r) => [r[0], r.at(-1)]),
+    c.surfaces.map((f) => [f.name, String(f.strips.filter((s) => s.mcr < 0.7).length)]),
+  );
+  // At Mach 0, and from a program that doesn't say, the tables are as before.
+  for (const change of [(x: Case) => (x.state.Mach = 0), (x: Case) => delete x.critical_mach_strips]) {
+    for (const t of resultTables(answer(change), 1).tables.filter((x) => x.title.startsWith("Strips"))) {
+      assert.ok(!t.columns.some((l) => added.includes(l) || l === "past Mcr"), t.title);
+      assert.ok(t.rows.every((r) => r.length === t.columns.length));
+    }
+  }
 });

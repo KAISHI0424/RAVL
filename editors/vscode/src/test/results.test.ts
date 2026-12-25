@@ -11,10 +11,19 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { assertCopied, assertPictureOf } from "./png";
 import { solved } from "./bundled";
+import { AUTORUN_DELAY_MS } from "../commands/autorun";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
+import type { ColouredReport } from "../panels/geometry";
 import type { ResultsReport } from "../panels/results";
-import { resultTables, resultsCsv, resultsMarkdown, tableMarkdown, tableText } from "../panels/results-tables";
+import {
+  allCasesTables,
+  resultTables,
+  resultsCsv,
+  resultsMarkdown,
+  tableMarkdown,
+  tableText,
+} from "../panels/results-tables";
 
 suite("results panel", () => {
   teardown(async () => {
@@ -104,6 +113,56 @@ suite("results panel", () => {
     await a.tree?.refresh();
     await vscode.commands.executeCommand("volar.runCase", uri, 2);
     assert.match(results.current?.heading ?? "", /(^|, )run case 2: beta 5$/);
+  });
+  // T2676: b737 flies at Mach 0.7, so its strip tables name the strips past
+  // their critical Mach number (the numbers: src/unit-test/results.test.ts).
+  test("b737: the strip tables have the critical Mach numbers", async function () {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.results);
+    const results = a.results;
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.avl"));
+    const drawn = new Promise<void>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "drawn" && results.last?.uri === uri.toString()) {
+          d.dispose();
+          resolve();
+        }
+      });
+    });
+    await vscode.window.showTextDocument(uri);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    await drawn;
+    if (!solved(results.last?.answer)) {
+      this.skip();
+    }
+    const tables = resultTables(results.last?.answer as RunAnswer, 1).tables;
+    const wing = tables.find((t) => t.title === "Strips: Wing");
+    assert.deepStrictEqual(wing?.columns.slice(-2), ["Mcr", "critical"]);
+    assert.strictEqual(wing.rows[0].at(-1), "past");
+    const surfaces = tables.find((t) => t.title === "Strips");
+    assert.deepStrictEqual([surfaces?.columns.at(-1), surfaces?.rows[0].at(-1)], ["past Mcr", "22"]);
+    // T2940: and the 3D view colours by how far past they are.
+    const coloured = new Promise<ColouredReport>((resolve) => {
+      const d = a.geometry?.onDidColour((r) => {
+        if (r.quantity === "m_mcr") {
+          d?.dispose();
+          resolve(r);
+        }
+      });
+    });
+    await vscode.window.showTextDocument(uri);
+    await vscode.commands.executeCommand("volar.showGeometry");
+    a.geometry?.setQuantity("m_mcr");
+    const r = await coloured;
+    a.geometry?.setQuantity("cl");
+    const c = (
+      results.last?.answer as unknown as { result: { cases: { surfaces: { strips: { mcr: number }[] }[] }[] } }
+    ).result.cases[0];
+    const past = 0.7 - Math.min(...c.surfaces.flatMap((f) => f.strips.map((t) => t.mcr)));
+    assert.ok(past > 0.05);
+    assert.deepStrictEqual([r.min, r.max, r.range, r.map], [-past, past, "auto", "blue-white-red"]);
   });
   // T1620: with bd's answer shown (crates/volar-lsp/tests/run/bd.json, so
   // this runs without the `volar` program), the Copy button puts its table
@@ -845,7 +904,9 @@ suite("results panel", () => {
     };
     let comparedNow = next("drawn");
     assert.strictEqual(results.compareWith(2, shearAnswer), true);
-    await comparedNow;
+    // T2907: the chart stays, with the other case's curve.
+    let kept = await comparedNow;
+    assert.deepStrictEqual([kept.charted, kept.behind], [["WING (YDUP)"], ["run case 2"]]);
     assert.deepStrictEqual(await behind(), ["run case 2"]);
     const copiedBoth = next("chart-copied");
     results.press("chart-copy");
@@ -856,8 +917,28 @@ suite("results panel", () => {
     );
     comparedNow = next("drawn");
     assert.strictEqual(results.clearDifferences(), true);
-    await comparedNow;
+    kept = await comparedNow;
+    assert.deepStrictEqual([kept.charted, kept.behind], [["WING (YDUP)"], [null]]);
     assert.deepStrictEqual(await behind(), [null]);
+    // A new run of the case is charted with its own numbers, copied to the last digit.
+    const changed = structuredClone(shearAnswer) as unknown as {
+      shear: { cases: { surfaces: { stations: { y: number; moment: number }[] }[] }[] };
+    };
+    const { stations } = changed.shear.cases[0].surfaces[1];
+    stations.forEach((p) => (p.moment *= 3));
+    comparedNow = next("drawn");
+    results.show({ uri, case: 9, answer: changed as unknown as RunEvent["answer"], shear: true });
+    kept = await comparedNow;
+    assert.deepStrictEqual([kept.charted, kept.behind], [["WING (YDUP)"], ["the previous run"]]);
+    const copiedNew = next("chart-copied");
+    results.press("chart-copy");
+    await copiedNew;
+    const numbers = (await vscode.env.clipboard.readText()).split("\n")[3].split("\t");
+    assert.deepStrictEqual(numbers.slice(0, 2), [String(stations[2].y), String(stations[2].moment)]);
+    // Another file's run starts without a chart.
+    comparedNow = next("drawn");
+    results.show({ uri: `${uri}x`, case: 9, answer: shearAnswer, shear: true });
+    assert.deepStrictEqual((await comparedNow).charted, []);
     const again = next("drawn");
     results.show({ uri, case: 7, answer });
     assert.strictEqual((await again).tables, 9);
@@ -1067,6 +1148,66 @@ suite("results panel", () => {
     results.filter("");
     await cleared;
   });
+  test("T2926: the All cases table has no Pin or Compare..., and a picked row doesn't move the page sideways", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.results);
+    const results = a.results;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    const view = () => {
+      const v = next("view");
+      results.view();
+      return v;
+    };
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
+    const answer = JSON.parse(fs.readFileSync(fixture, "utf8")) as RunEvent["answer"];
+    const uri = "file:///r/bd.avl";
+    let drawn = next("drawn");
+    results.show({ uri, case: 1, answer });
+    const both = (ids: readonly string[]) => ids.filter((id) => id === "pin" || id === "compare");
+    assert.deepStrictEqual(both((await drawn).buttons), ["pin", "compare"]);
+    // A table wider than any panel.
+    const wide = new Map([[2, "a long way of telling it from the others, ".repeat(20)]]);
+    const runs = [1, 2, 3].map((n) => ({ n, answer }));
+    drawn = next("drawn");
+    results.showTables((format) => allCasesTables(runs, format, uri, [], undefined, "", wide), runs);
+    const { buttons } = await drawn;
+    assert.deepStrictEqual(both(buttons), []);
+    assert.ok(buttons.includes("export") && buttons.includes("report"), buttons.join(" "));
+    assert.strictEqual((await view()).left, 0);
+    const scrolled = next("scrolled");
+    assert.ok(results.reveal("All cases", 1));
+    assert.strictEqual((await scrolled).found, true);
+    // T2927: at the page's far right all but the wide tables is where it was.
+    const stays = async (parts: number, right: number) => {
+      const start = await view();
+      assert.strictEqual(start.left, 0);
+      assert.ok(start.right >= right, `${start.right} pixels to the right`);
+      assert.ok(start.edges.length >= parts, `${start.edges.length} parts`);
+      const far = next("view");
+      results.view(start.right);
+      const end = await far;
+      assert.ok(Math.abs(end.left - start.right) <= 1, `${end.left} of ${start.right}`);
+      const whole = (v: typeof end) => v.edges.map((e) => e.map(Math.round));
+      assert.deepStrictEqual(whole(end), whole(start));
+      const back = next("view");
+      results.view(0);
+      await back;
+    };
+    await stays(3, 1000);
+    // A run again: both are back; its folded tables, and the ones that fit, stay in view too.
+    drawn = next("drawn");
+    results.show({ uri, case: 2, answer });
+    assert.deepStrictEqual(both((await drawn).buttons), ["pin", "compare"]);
+    await stays(12, 0);
+  });
   test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);
@@ -1085,6 +1226,8 @@ suite("results panel", () => {
     const runner = a.runner;
     const runs: RunEvent[] = [];
     const sub = runner.onDidRun((e) => runs.push(e));
+    const saves: number[] = [];
+    const saved = vscode.workspace.onDidSaveTextDocument(() => saves.push(Date.now()));
     const config = vscode.workspace.getConfiguration("volar");
     try {
       await vscode.commands.executeCommand("volar.runCase", uri, 2);
@@ -1092,17 +1235,27 @@ suite("results panel", () => {
       const cl = (e: RunEvent) =>
         (e.answer?.result as { cases?: { totals?: { CL?: number } }[] } | null)?.cases?.[0]?.totals?.CL;
       // A changed chord in the wing's first section, saved twice quickly: one re-run.
+      // Again when the machine took longer between the saves than the wait for more of them.
       const line = editor.document.lineAt(25);
       assert.match(line.text, /^0\.\s+0\.\s+0\.\s+1\.0/, line.text);
-      await editor.edit((e) => e.replace(line.range, line.text.replace("1.0", "1.2")));
-      await editor.document.save();
-      await editor.edit((e) => e.replace(editor.document.lineAt(25).range, line.text.replace("1.0", "1.3")));
-      await editor.document.save();
-      const end = Date.now() + 10000;
-      while (runs.length < 2 && Date.now() < end) {
-        await new Promise((r) => setTimeout(r, 50));
+      const chord = (text: string) =>
+        editor.edit((e) => e.replace(editor.document.lineAt(25).range, line.text.replace("1.0", text)));
+      for (let k = 0, apart = Infinity; apart >= AUTORUN_DELAY_MS - 50; k++) {
+        assert.ok(k < 5, `the saves came ${apart} ms apart`);
+        runs.length = 1;
+        saves.length = 0;
+        await chord("1.2");
+        await editor.document.save();
+        await chord("1.3");
+        await editor.document.save();
+        const end = Date.now() + 10000;
+        while (runs.length < 2 && Date.now() < end) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        await new Promise((r) => setTimeout(r, 600));
+        assert.strictEqual(saves.length, 2);
+        apart = saves[1] - saves[0];
       }
-      await new Promise((r) => setTimeout(r, 600));
       assert.strictEqual(runs.length, 2, "one re-run after the saves");
       assert.strictEqual(runs[1].case, 2);
       assert.strictEqual(runs[1].uri, uri.toString());
@@ -1121,6 +1274,7 @@ suite("results panel", () => {
       assert.strictEqual(runs.length, 2, "no re-run with volar.autoRun off");
     } finally {
       sub.dispose();
+      saved.dispose();
       await config.update("autoRun", undefined, vscode.ConfigurationTarget.Global);
     }
   });

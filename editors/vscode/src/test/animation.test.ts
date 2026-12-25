@@ -29,6 +29,39 @@ function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = (
   });
 }
 
+/**
+ * T2942: the files of a Save frames begun by `act`. A frame takes a loaded
+ * machine without a graphics card up to a second, so each one drawn gives
+ * the next 30 s more; a page that stops drawing still fails.
+ */
+function savedFrames(geometry: GeometryPanel, act: () => void): Promise<readonly vscode.Uri[]> {
+  return new Promise((resolve, reject) => {
+    const subs: vscode.Disposable[] = [];
+    let drawn = 0;
+    const end = () => {
+      clearTimeout(timer);
+      subs.forEach((s) => s.dispose());
+    };
+    const late = () => {
+      end();
+      reject(new Error(`timed out waiting for the frames, ${drawn} drawn`));
+    };
+    let timer = setTimeout(late, 30000);
+    subs.push(
+      geometry.onDidAnimate(() => {
+        drawn += 1;
+        clearTimeout(timer);
+        timer = setTimeout(late, 30000);
+      }),
+      geometry.onDidSaveFrames((files) => {
+        end();
+        resolve(files);
+      }),
+    );
+    act();
+  });
+}
+
 interface Mode {
   readonly name: string;
   readonly re: number;
@@ -169,11 +202,14 @@ suite("Mode animation", () => {
       geometry.pressPlayer("frames");
       assert.deepStrictEqual([await none, await files()], [[], []]);
 
-      const stopped = next(geometry.onDidSaveFrames, "the frames");
-      geometry.saveFramesTo(first);
-      geometry.pressPlayer("frames");
-      const back = next(geometry.onDidAnimate, "the last frame", (r) => r !== null && r.time === on.time);
-      const saved = await stopped;
+      let last: AnimatedReport | null = null;
+      const drawn = geometry.onDidAnimate((r) => (last = r));
+      const saved = await savedFrames(geometry, () => {
+        geometry.saveFramesTo(first);
+        geometry.pressPlayer("frames");
+      });
+      drawn.dispose();
+      const again = last as AnimatedReport | null;
       assert.strictEqual(saved.length, 40, "a period of 2 seconds, 0.05 s apart");
       const names = Array.from({ length: 40 }, (_, k) => `roll-${String(k + 1).padStart(3, "0")}.png`);
       assert.deepStrictEqual(await files(), names);
@@ -182,8 +218,11 @@ suite("Mode animation", () => {
       );
       assert.ok(pixels[0].equals(start0), "the first is the picture at time 0");
       pixels.slice(1).forEach((p, k) => assert.ok(!p.equals(pixels[k]), `frame ${k + 2} moved`));
-      const again = await back;
-      assert.deepStrictEqual([again?.playing, again?.speed], [false, on.speed], "back where it was");
+      assert.deepStrictEqual(
+        [again?.playing, again?.speed, again?.time],
+        [false, on.speed, on.time],
+        "back where it was",
+      );
       await Promise.all(saved.map((f) => vscode.workspace.fs.delete(f)));
 
       const cut = next(geometry.onDidSaveFrames, "the stopped frames");

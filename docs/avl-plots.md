@@ -28,8 +28,8 @@ colours, and a plot as large as its panel.
 | `C olor hardcopy toggle` | None needed: a saved plot has the colours on the screen |
 | `A nnotate plot` | **Note**, then a click where it goes |
 | `H ardcopy current plot` | **Save plot**, as SVG or PNG, or **Copy picture** |
-| `ZM zoom` | The limits boxes |
-| `U nzoom` | `auto` in the limits boxes |
+| `ZM zoom` | A box dragged over the plot, which sets the limits boxes |
+| `U nzoom` | A double-click on the plot, or `auto` in the limits boxes |
 | `S ize change` | The plot is as large as its panel |
 
 ## The geometry plot: OPER, `G`
@@ -128,8 +128,8 @@ And what `S` selects:
 | `S ystem matrix output` | `volar modes --system FILE` |
 | `W rite eigenvalues to file` | `volar modes --eig FILE` |
 | `D ata file overlay toggle` | **Overlay file...** |
-| `Z oom` | The limits boxes |
-| `U nzoom` | `auto` in the limits boxes |
+| `Z oom` | A box dragged over the plot, which sets the limits boxes |
+| `U nzoom` | A double-click on the plot, or `auto` in the limits boxes |
 
 Its time parameters (`T`):
 

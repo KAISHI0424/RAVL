@@ -324,7 +324,12 @@ adds `--critical-mach` to the solve or trim, so each strip also has `t_c`,
 `near_critical_strips` (docs/cli-json.md), for the results panel's strip
 tables. T2944: `"technologyFactor"`, a positive number, only with
 `criticalMach` true, is their `--kappa`, Korn's technology factor (the
-`volar.technologyFactor` setting). T2961: `"casesOf"`, the URI of another
+`volar.technologyFactor` setting). T3002: `"sectionPolars": true` (default
+`false`; the `volar.sectionPolars` setting) runs a file `NAME.avl` that has a
+`NAME.polars` beside it with those section polars: every command gets
+`--polars=NAME.polars`, the file as saved, but `volar solve --convergence`,
+which takes none; `result.polars` then names the file. Without the file it
+changes nothing. T2961: `"casesOf"`, the URI of another
 `.avl` file, which need not be open: when this file has no companion `.run`
 file, on disk or open, every command gets the other one's as `--run` (and
 its `.mass` file as `--mass` when this file has none either), so that two

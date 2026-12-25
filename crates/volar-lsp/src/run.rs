@@ -139,6 +139,10 @@ pub struct RunOptions {
     /// T2944: with `critical_mach`, Korn's technology factor for those
     /// numbers (`--kappa`), positive and finite; `None`: the command's own.
     pub technology_factor: Option<f64>,
+    /// T3002: with the section polars of NAME.polars beside the `.avl` file,
+    /// if there is one: every command but the `--convergence` solve (which
+    /// takes none) gets `--polars`, the file as saved.
+    pub section_polars: bool,
     /// T1639: the text of the companion `.run` file's open editor. When it
     /// differs from the file on disk, every command reads it from a
     /// temporary copy beside the files (`--run`, removed after the run) and
@@ -244,6 +248,11 @@ pub fn run_case_opts(
             unsaved.push(u);
         }
     }
+    // T3002: `volar solve --convergence` refuses section polars.
+    let mesh_args = run_args.clone();
+    if opts.section_polars {
+        run_args.extend(polars_args(avl));
+    }
     let mut solve_args = run_args.clone();
     if opts.elements {
         let values = if opts.forces { "=force" } else { "" };
@@ -316,7 +325,7 @@ pub fn run_case_opts(
         if answer["ok"] == json!(true)
             && let Some(cli) = cli
         {
-            let mut extra = run_args.clone();
+            let mut extra = mesh_args;
             extra.push("--convergence".to_string());
             match volar_json(cli, "solve", avl, case, &extra) {
                 Ok((true, got, _)) => v = got["cases"][0]["convergence"].clone(),
@@ -331,6 +340,14 @@ pub fn run_case_opts(
         answer["error"] = json!(errors.join("\n"));
     }
     answer
+}
+
+/// T3002: `--polars=NAME.polars` for the side file beside NAME.avl, named
+/// as in the folder the commands run in; `None` without one.
+fn polars_args(avl: &Path) -> Option<String> {
+    let side = volar_io::case::companion_path(avl, "polars");
+    let name = side.file_name().filter(|_| side.is_file())?;
+    Some(format!("--polars={}", name.to_string_lossy()))
 }
 
 /// T1639: an open `.run` editor's unsaved text, copied beside the `.avl`

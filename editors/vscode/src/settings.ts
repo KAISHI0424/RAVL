@@ -58,6 +58,8 @@ export interface Settings {
   readonly stlFlatThickness: number;
   /** T2944: Korn's technology factor of the strips' critical Mach numbers (`--kappa`). */
   readonly technologyFactor: number;
+  /** T3002: runs read the section polars of a NAME.polars beside NAME.avl (`--polars`). */
+  readonly sectionPolars: boolean;
 }
 
 /** T1907: a category and class `volar modes --levels` takes (upper case, no spaces). */
@@ -74,6 +76,7 @@ export const DEFAULTS: Settings = {
   conditionNumbers: false,
   stlFlatThickness: 0,
   technologyFactor: 0.87,
+  sectionPolars: false,
 };
 
 /** The settings from `get` (VS Code's `getConfiguration("volar").get`), each checked. */
@@ -89,6 +92,7 @@ export function readSettings(get: (key: string) => unknown): Settings {
   const conditions = get("conditionNumbers");
   const flat = get("stlFlatThickness");
   const factor = get("technologyFactor");
+  const polars = get("sectionPolars");
   const known: readonly string[] = ALL_CASES_QUANTITIES;
   const columns = Array.isArray(cols)
     ? [...new Set(cols.filter((c): c is string => typeof c === "string" && known.includes(c)))]
@@ -105,5 +109,6 @@ export function readSettings(get: (key: string) => unknown): Settings {
     stlFlatThickness: typeof flat === "number" && flat >= 0 && flat <= 1 ? flat : DEFAULTS.stlFlatThickness,
     technologyFactor:
       typeof factor === "number" && Number.isFinite(factor) && factor > 0 ? factor : DEFAULTS.technologyFactor,
+    sectionPolars: typeof polars === "boolean" ? polars : DEFAULTS.sectionPolars,
   };
 }

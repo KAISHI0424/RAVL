@@ -1377,6 +1377,49 @@ suite("results panel", () => {
     assert.strictEqual((await scrolled).found, true);
     assert.deepStrictEqual(await marks(), []);
   });
+  // T3002: with volar.sectionPolars a run reads the side file beside the model;
+  // the case without polars, and one without the file, run as before.
+  test("volar.sectionPolars runs a model with the polars beside it", async () => {
+    const root = path.resolve(__dirname, "..", "..", "..", "..");
+    const [data, samples] = [path.join(root, "tests", "data", "polars"), path.join(root, "reference/avl-3.52/runs")];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-polars-"));
+    for (const f of ["test.polars", "test.run", "root.csv", "tip.csv"]) {
+      fs.copyFileSync(path.join(data, f), path.join(dir, f));
+    }
+    for (const f of ["test.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(samples, f), path.join(dir, f));
+    }
+    fs.copyFileSync(path.join(samples, "vanilla.avl"), path.join(dir, "vanilla.avl"));
+    await vscode.window.showTextDocument(vscode.Uri.file(path.join(dir, "test.avl")));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { results, runner } = await ext.activate();
+    assert.ok(results && runner);
+    const run = async (name: string) => {
+      const uri = vscode.Uri.file(path.join(dir, name));
+      const answer = await runner.run(uri, 1);
+      const cases = (answer?.result as { cases?: { totals: Record<string, number> }[] } | null)?.cases;
+      return { answer, heading: results.current?.heading ?? "", totals: cases?.[0]?.totals ?? {} };
+    };
+    const config = () => vscode.workspace.getConfiguration("volar");
+    const plain = await run("test.avl");
+    await config().update("sectionPolars", true, vscode.ConfigurationTarget.Global);
+    try {
+      const got = await run("test.avl");
+      const without = await run("vanilla.avl");
+      if (solved(got.answer) && solved(plain.answer) && solved(without.answer)) {
+        assert.strictEqual(got.heading, `${plain.heading}, with test.polars`);
+        assert.doesNotMatch(plain.heading + without.heading, /polars/);
+        assert.match(got.answer?.error ?? "", /section polars read past their tables' edges/);
+        // The airfoils' drag is in CD.
+        const more = got.totals.CDvis - plain.totals.CDvis;
+        assert.ok(more > 0.005, `CDvis ${got.totals.CDvis}, ${plain.totals.CDvis}`);
+      }
+    } finally {
+      await config().update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
   test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

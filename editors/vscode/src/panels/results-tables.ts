@@ -3,7 +3,7 @@
 // them, and its stability and control derivatives as the ST listing does.
 // Free of the vscode module so unit tests can load it.
 
-import { runDescription, USUAL_FACTOR, type RunAnswer, type RunOptions } from "../commands/report";
+import { ranPolars, runDescription, USUAL_FACTOR, type RunAnswer, type RunOptions } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { avlNumber } from "../numbers";
 import { caseName, titleApart } from "../tree/nodes";
@@ -892,7 +892,11 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
   const own = typeof c.title === "string" ? c.title : "";
   const title = apart === "" ? own : caseName(own, apart);
   const config = typeof c.configuration === "string" ? c.configuration : "";
-  const heading = `${config === "" ? "" : `${config}, `}run case ${n}${title === "" ? "" : `: ${title}`}`;
+  const polars = ranPolars(a);
+  const heading =
+    `${config === "" ? "" : `${config}, `}run case ${n}${title === "" ? "" : `: ${title}`}` +
+    // T3002: a run with section polars says so.
+    (polars === undefined ? "" : `, with ${polars}`);
   if (Object.keys(c).length > 0) {
     const ref = obj(c.reference);
     const xyz = Array.isArray(ref.xyz) ? (ref.xyz as unknown[]) : [];

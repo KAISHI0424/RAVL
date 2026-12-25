@@ -30,6 +30,7 @@ test("the settings schema, exact", () => {
     "volar.startValueHints",
     "volar.stlFlatThickness",
     "volar.technologyFactor",
+    "volar.sectionPolars",
   ]);
   assert.deepStrictEqual(
     Object.fromEntries(
@@ -49,6 +50,7 @@ test("the settings schema, exact", () => {
       "volar.startValueHints": ["boolean", false],
       "volar.stlFlatThickness": ["number", 0],
       "volar.technologyFactor": ["number", 0.87],
+      "volar.sectionPolars": ["boolean", false],
     },
   );
   assert.strictEqual(p["volar.defaultRunCase"].minimum, 0);
@@ -90,6 +92,7 @@ test("missing or invalid values fall back to the defaults", () => {
     conditionNumbers: "yes",
     stlFlatThickness: 1.5,
     technologyFactor: 0,
+    sectionPolars: "test.polars",
   };
   assert.deepStrictEqual(
     readSettings((k) => bad[k]),
@@ -107,6 +110,7 @@ test("missing or invalid values fall back to the defaults", () => {
     conditionNumbers: true,
     stlFlatThickness: 0.12,
     technologyFactor: 0.95,
+    sectionPolars: true,
   };
   assert.deepStrictEqual(
     readSettings((k) => good[k]),

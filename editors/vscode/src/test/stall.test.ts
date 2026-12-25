@@ -115,6 +115,26 @@ suite("Stall curve panel", () => {
     assert.strictEqual((svg.match(/<circle class="state/g) ?? []).length, 7);
     assertPictureOf(await save("test.png"), svg);
 
+    // T3020: the damping under it, solved with `--damping`, then a control's
+    // roll from the same numbers, and the lift alone again.
+    const damped = drawn("the damping", (d) => d.roll === "Clp" && d.rolls.length > 0);
+    panel.type("lower", "Clp");
+    const { rolls, states: lift, choices, alphas: same } = await damped;
+    assert.deepStrictEqual([same, lift, choices.slice(0, 2)], ["0:12:4, 8:0:3", both.states, ["", "Clp"]]);
+    assert.ok(choices.includes("Cl_d(aileron)"));
+    assert.strictEqual(rolls.length, 7);
+    assert.ok(rolls[0][1] < -0.4 && rolls[2][1] > rolls[0][1], String(rolls));
+    const aileron = drawn("the aileron", (d) => d.roll === "Cl_d(aileron)");
+    panel.type("lower", "Cl_d(aileron)");
+    const rolled = await aileron;
+    assert.ok(rolled.rolls.length === 7 && rolled.rolls[0][1] > 0.005, String(rolled.rolls));
+    const lower = drawn("the lower limits", (d) => d.rolls.length < 7);
+    panel.type("roll", "0.007 0.02 0.001");
+    assert.ok((await lower).rolls.every(([, v]) => v >= 0.007));
+    const alone = drawn("the lift alone", (d) => d.roll === "");
+    panel.type("lower", "");
+    assert.deepStrictEqual((await alone).rolls, []);
+
     // What the program refuses is said, with the angles left to correct.
     const refused = drawn("the refusal", (d) => d.alphas === "0:x:5");
     panel.type("angles", "0:x:5");

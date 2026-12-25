@@ -91,6 +91,10 @@ fn request(s: &mut Server, params: Value) -> Result<Value, String> {
     .map_err(|e| e.message)
 }
 
+fn got_clp(answer: &Value) -> Option<&Value> {
+    answer["result"]["points"][0].get("Clp")
+}
+
 /// The commands get the full path, which their JSON names.
 fn named(mut v: Value) -> Value {
     for key in ["file", "run"] {
@@ -152,6 +156,19 @@ fn the_curve_is_volar_stall_json() {
         );
     }
 
+    // T3020: the roll damping, only when asked for.
+    let damped = request(
+        &mut s,
+        json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0:4:2", "damping": true}),
+    )
+    .unwrap();
+    assert_eq!(
+        named(damped["result"].clone()),
+        m.cli(&[alphas, "--damping"]).0
+    );
+    assert!(damped["result"]["points"][0]["Clp"].is_number(), "{damped}");
+    assert_eq!(got_clp(&ask(&mut s, "0:4:2", false)), None);
+
     // An unsaved .run editor is read in place of the file.
     m.open(&mut s, "test.run", "avl-run", &run);
     let got = ask(&mut s, "0:4:2", false);
@@ -189,6 +206,7 @@ fn without_a_curve_the_error_says_why() {
         json!({"textDocument": {"uri": uri}, "alphas": "0"}),
         json!({"textDocument": {"uri": uri}, "case": 1}),
         json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "sectionPolars": 1}),
+        json!({"textDocument": {"uri": uri}, "case": 1, "alphas": "0", "damping": "yes"}),
     ] {
         assert_eq!(
             request(&mut s, bad).unwrap_err(),
@@ -203,6 +221,27 @@ fn without_a_curve_the_error_says_why() {
             json!({"textDocument": {"uri": run_uri}, "case": 1, "alphas": "0"})
         ),
         Ok(Value::Null)
+    );
+    // T3020: half an airplane has no roll, as the program says.
+    let whole = std::fs::read_to_string(m.0.join("test.avl")).unwrap();
+    let half = whole
+        .replace("\r\n", "\n")
+        .replace("\n 0       0       0.0\n", "\n 1       0       0.0\n")
+        .replace("\nYDUPLICATE\n0.0\n", "\n");
+    std::fs::write(m.0.join("half.avl"), &half).unwrap();
+    std::fs::copy(m.0.join("test.polars"), m.0.join("half.polars")).unwrap();
+    std::fs::copy(m.0.join("test.run"), m.0.join("half.run")).unwrap();
+    let half_uri = m.open(&mut s, "half.avl", "avl", &half);
+    let got = request(
+        &mut s,
+        json!({"textDocument": {"uri": half_uri}, "case": 1, "alphas": "0", "damping": true}),
+    )
+    .unwrap();
+    assert_eq!((&got["ok"], &got["result"]), (&json!(false), &Value::Null));
+    let error = got["error"].as_str().unwrap();
+    assert!(
+        error.contains("the roll damping needs both halves of the"),
+        "{error}"
     );
     // No side file: which one to write, where, and what goes in it.
     std::fs::remove_file(m.0.join("test.polars")).unwrap();
@@ -257,7 +296,7 @@ fn the_plots_input_is_what_volar_gives() {
         }
     }
     let m = Model::new("fixture");
-    let got = rounded(m.cli(&["--alpha", "0:20:5"]).0);
+    let got = rounded(m.cli(&["--alpha", "0:20:5", "--damping"]).0);
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/plots/test/stall.json");
     if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
         std::fs::write(&file, format!("{got}\n")).unwrap();

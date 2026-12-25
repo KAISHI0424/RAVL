@@ -378,6 +378,11 @@ strip stalls. The program's words above the plot name that strip. The
 and back down; a hollow circle does not continue the angle before it. A model
 without polars gets a line on how to add them.
 
+**under it** adds a second plot over the same angles: the roll damping `Clp`
+of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
+per degree. The angles where `Clp` is above zero, so that a roll drives itself,
+are shaded in both plots. A half airplane (`iYsym`) has neither.
+
 **Mode animation:** the **Animate** button beside a mode in the results' Modes
 table, or in the root locus plot after a click on a root, moves the model in
 the 3D view as that mode does, as the `X` of AVL's MODE menu does. The dashed

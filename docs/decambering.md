@@ -55,7 +55,7 @@ volar stall: stall starts at alpha 9.7754 deg, on strip 6 (Wing, y 2.1737)
 
 Start below stall. Each state starts from the one before, so angles that go up past stall and back down (`--alpha 0:20:21,20:0:21`) show the lift coming back later than it was lost.
 
-In VS Code, **VOLAR: Show Stall Curve** draws the table.
+In VS Code, **VOLAR: Show Stall Curve** draws the table, with `--damping`'s columns as a second plot under it.
 
 ### Roll damping past stall
 

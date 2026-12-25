@@ -16,17 +16,20 @@ import {
   toolbar,
 } from "./plot-page.js";
 import { Zoom } from "./plot-zoom.js";
-import { stallAxes, stallCurve, stallFile, stallLines, stallSvg } from "./stall.js";
+import { rollAxis, rolls, stallAxes, stallCurve, stallFile, stallLines, stallSvg } from "./stall.js";
 import { typedAxis } from "./trefftz.js";
 
 const vscode = acquireVsCodeApi();
 const element = (id) => document.getElementById(id);
 const [heading, note, plot, angles] = ["heading", "note", "plot", "angles"].map(element);
+/** T3020: what the lower plot draws ("" none). */
+const lower = element("lower");
 
 /** The page's state, kept over a reload. */
 const saved = vscode.getState() ?? {};
 let message = saved.message ?? null;
-let limits = { x: "auto", y: "auto", ...saved.limits };
+let limits = { x: "auto", y: "auto", roll: "auto", ...saved.limits };
+let roll = saved.roll ?? "";
 let curve = null;
 let axes = null;
 let size = null;
@@ -36,10 +39,36 @@ let area = null;
 
 const { buttons, add } = toolbar();
 /** Asks for the curve at the angles typed, after an edit of the files too. */
-const again = () => vscode.postMessage({ type: "again", alphas: angles.value });
+const again = () => vscode.postMessage({ type: "again", alphas: angles.value, damping: roll !== "" });
 add("options", "again", "Run again", "Solve the angles again, after an edit", again);
 angles.addEventListener("change", again);
-const svgNow = () => stallFile(curve, size, axes, { heading: message.heading, notes: notes.visible }, themeColours());
+lower.addEventListener("change", () => {
+  roll = lower.value;
+  limits = { ...limits, roll: "auto" };
+  // The curve on show has the roll damping or not, or was refused with it.
+  if (roll === "" ? curve === null : curve === null || rolls(curve).length === 0) {
+    again();
+  } else {
+    draw();
+  }
+});
+/** What the lower plot draws of the curve on show, or null. */
+const drawnRoll = () => (curve !== null && rolls(curve).includes(roll) ? roll : null);
+/** The lower plot's choices: none, the damping, and the controls that the curve has or had. */
+function chooseLower() {
+  const names = curve === null ? [] : rolls(curve);
+  if (roll !== "" && names.length > 0 && !names.includes(roll)) {
+    roll = "Clp";
+  }
+  const words = { "": "lift only", Clp: "roll damping Clp" };
+  lower.replaceChildren(
+    ...[...new Set(["", "Clp", ...(roll === "" ? [] : [roll]), ...names])].map(
+      (name) => new Option(words[name] ?? name, name, false, name === roll),
+    ),
+  );
+}
+const svgNow = () =>
+  stallFile(curve, size, axes, { heading: message.heading, notes: notes.visible, roll: drawnRoll() }, themeColours());
 add("options", "svg", "Save plot", "Save the plot as an SVG or PNG file", async () => {
   const svg = svgNow();
   vscode.postMessage({ type: "save", svg, png: await pngOf(svg) });
@@ -57,8 +86,8 @@ const notes = new Notes(
   },
   () => area,
 );
-const keep = () => vscode.setState({ message, limits, notes: notes.all });
-const boxes = { x: element("x"), y: element("y") };
+const keep = () => vscode.setState({ message, limits, roll, notes: notes.all });
+const boxes = { x: element("x"), y: element("y"), roll: element("roll") };
 for (const [name, box] of Object.entries(boxes)) {
   box.addEventListener("change", () => {
     limits = { ...limits, [name]: box.value.trim() || "auto" };
@@ -68,10 +97,14 @@ for (const [name, box] of Object.entries(boxes)) {
 
 /** The axes with the typed limits, and why one was refused. */
 function limited() {
-  const own = stallAxes(curve);
+  const under = drawnRoll();
+  const own = { ...stallAxes(curve), ...(under === null ? {} : { roll: rollAxis(curve, under) }) };
   const errors = [];
   const typed = Object.fromEntries(
-    Object.entries(boxes).map(([name, box]) => {
+    Object.entries(boxes).flatMap(([name, box]) => {
+      if (own[name] === undefined) {
+        return [];
+      }
       const { axis, error } = typedAxis(own[name], limits[name]);
       box.value = limits[name];
       box.classList.toggle("bad", error !== null);
@@ -79,7 +112,7 @@ function limited() {
         error ??
         `auto (${own[name].min} ${own[name].max} ${own[name].step}), or a minimum, a maximum and a step; a box dragged over the plot sets them`;
       errors.push(...(error === null ? [] : [error]));
-      return [name, axis];
+      return [[name, axis]];
     }),
   );
   return { typed, errors };
@@ -92,6 +125,8 @@ function draw() {
   heading.textContent = message?.heading ?? "VOLAR: Show Stall Curve draws a run case's lift past stall here.";
   element("toolbar").hidden = message === null;
   angles.value = message?.alphas ?? "";
+  chooseLower();
+  element("roll-limits").hidden = drawnRoll() === null;
   ["svg", "copy"].forEach((key) => (buttons.get(`options/${key}`).hidden = !ready));
   element("limits").hidden = !ready;
   // Above the plot, for the text's height is part of what the plot leaves.
@@ -109,7 +144,7 @@ function draw() {
     const l = limited();
     [axes, errors] = [l.typed, l.errors];
     size = roomFor(plot);
-    const drawn = stallSvg(curve, size, axes);
+    const drawn = stallSvg(curve, size, axes, drawnRoll());
     plot.innerHTML = drawn.svg;
     ({ points, area } = drawn);
   } else {
@@ -123,7 +158,14 @@ function draw() {
     uri: message?.uri,
     case: message?.case,
     alphas: angles.value,
-    states: points.map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),
+    damping: roll !== "",
+    states: points.filter((p) => p.roll !== true).map((p) => [curve.points[p.state].alpha, curve.points[p.state].CL]),
+    roll: drawnRoll() ?? "",
+    rolls: points
+      .filter((p) => p.roll === true)
+      .map((p) => [curve.points[p.state].alpha, curve.points[p.state].roll[roll]]),
+    choices: [...lower.options].map((o) => o.value),
+    drives: plot.querySelectorAll(".drives").length,
     apart: plot.querySelectorAll(".apart").length,
     peak: texts(".peak-text").join(""),
     onset: texts(".onset-text").join(""),
@@ -139,7 +181,7 @@ function draw() {
 /** Shows the numbers of the state at point `k` beside it, or hides the box (k < 0). */
 function show(k) {
   const p = points[k];
-  return showTip(plot, p, p === undefined ? null : stallLines(curve.points[p.state]), p && [p]);
+  return showTip(plot, p, p === undefined ? null : stallLines(curve.points[p.state], drawnRoll()), p && [p]);
 }
 follow(
   plot,
@@ -151,7 +193,7 @@ const zoom = new Zoom(
   plot,
   () => area,
   (l) => {
-    limits = { x: l?.x ?? "auto", y: l?.y ?? "auto" };
+    limits = { ...limits, x: l?.x ?? "auto", y: l?.y ?? "auto" };
     draw();
   },
 );
@@ -160,7 +202,7 @@ window.addEventListener("message", ({ data: m }) => {
   if (m.type === "plot") {
     // Another file's or case's axes are its own.
     if (message !== null && (message.uri !== m.uri || message.case !== m.case)) {
-      limits = { x: "auto", y: "auto" };
+      limits = { x: "auto", y: "auto", roll: "auto" };
     }
     message = m;
     draw();
@@ -175,7 +217,7 @@ window.addEventListener("message", ({ data: m }) => {
   } else if (m.type === "press") {
     buttons.get(m.button)?.click();
   } else if (m.type === "type") {
-    // For tests: a text typed in the angles or a limits box.
+    // For tests: a text typed in the angles or a limits box, or picked for the lower plot.
     element(m.box).value = m.text;
     element(m.box).dispatchEvent(new Event("change"));
   } else if (m.type === "hover") {

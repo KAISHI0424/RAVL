@@ -420,7 +420,7 @@ file.
 
 The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},
 "case": N, "alphas": TEXT}`, and optionally `"sectionPolars"`, as `volar/run`
-takes it. `alphas` is `volar stall --alpha`'s text, with spaces allowed around
+takes it, and `"damping": true` for `--damping`'s numbers (T3020). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json
 --quiet` with the `NAME.polars` beside the file, with `--trim-with-polars` for
 `sectionPolars` (the runs then trim with them too), and with an unsaved `.run`

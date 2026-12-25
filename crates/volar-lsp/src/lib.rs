@@ -1220,12 +1220,12 @@ impl Server {
             );
             let case = r.params.get("case").and_then(serde_json::Value::as_u64);
             let alphas = r.params.get("alphas").and_then(|a| a.as_str());
-            let section_polars = r
-                .params
-                .get("sectionPolars")
-                .map_or(Some(false), serde_json::Value::as_bool);
-            let (Ok(p), Some(case @ 1..), Some(alphas), Some(section_polars)) =
-                (doc_id, case, alphas, section_polars)
+            let flag = |key| {
+                let given = r.params.get(key);
+                given.map_or(Some(false), serde_json::Value::as_bool)
+            };
+            let (Ok(p), Some(case @ 1..), Some(alphas), Some(section_polars), Some(damping)) =
+                (doc_id, case, alphas, flag("sectionPolars"), flag("damping"))
             else {
                 return Response::new_err(
                     r.id,
@@ -1243,7 +1243,7 @@ impl Server {
                         run::stall(
                             cli.as_deref(),
                             &path,
-                            (case as usize, alphas, section_polars),
+                            (case as usize, alphas, section_polars, damping),
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),

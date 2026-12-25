@@ -636,12 +636,13 @@ pub const STALL_METHOD: &str = "volar/stall";
 /// that needs trim is trimmed with the polars too (`--trim-with-polars`), as
 /// the runs then are. `ok` when an angle was solved; `error` holds the
 /// command's messages, the largest CL and the start of stall among them.
-/// `run_text` and `mass_text` are the companion files' open editors, as in
-/// [`RunOptions`].
+/// `damping` adds the roll damping and each control's rolling moment
+/// (`--damping`, T3020). `run_text` and `mass_text` are the companion files'
+/// open editors, as in [`RunOptions`].
 pub fn stall(
     cli: Option<&Path>,
     avl: &Path,
-    (case, alphas, section_polars): (usize, &str, bool),
+    (case, alphas, section_polars, damping): (usize, &str, bool, bool),
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
@@ -680,6 +681,9 @@ pub fn stall(
     let mut extra = vec![format!("--alpha={}", parts.join(",")), polars];
     if section_polars {
         extra.push("--trim-with-polars".to_string());
+    }
+    if damping {
+        extra.push("--damping".to_string());
     }
     extra.extend(unsaved.iter().flat_map(Unsaved::args));
     let (_, result, stderr) = match volar_json(cli, "stall", avl, case, &extra) {

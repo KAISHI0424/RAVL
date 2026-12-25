@@ -1138,9 +1138,13 @@ pub struct StateDerivative {
 
 impl StateDerivative {
     /// The moment's derivative with respect to the same variable about
-    /// `reference` (T2722): [`strip_lift_moment`] of [`Self::cl`]. Past
-    /// stall the roll damping (`x` for [`StateVariable::RotationX`], whose
-    /// unit is the reference length of `wrot`) can change its sign.
+    /// `reference` (T2722): [`strip_lift_moment`] of [`Self::cl`]; `x` for
+    /// [`StateVariable::RotationX`] is the roll damping, which falls once
+    /// strips stall. Without stall the pitching moment's slope with the
+    /// angle of attack, the roll damping and the ailerons' roll are the
+    /// lattice's to 0.3%; the pitch damping lacks each strip's moment about
+    /// its own quarter chord, a quarter of a wing's alone and 3% of a wing's
+    /// with a tail.
     ///
     /// # Panics
     /// As [`strip_lift_moment`].

@@ -393,17 +393,15 @@ fn alpha_derivatives_past_stall_match_central_differences() {
     let mut start = vec![0.0; mesh.strips.len()];
     let h = 1e-5;
     let mut checked = 0;
+    let mut damping = Vec::new();
     for deg in 0..=18 {
         let alpha = f64::from(deg).to_radians();
         let sol = solve(alpha, &start);
         start.clone_from(&sol.delta);
-        {
-            let x = StateVariable::RotationX;
-            let m = state_derivative(&prep, &mesh, &camber, &point(alpha), &sections, &sol, x)
-                .unwrap()
-                .moment(&mesh, r);
-            eprintln!("ROLL {deg} {}", m.x);
-        }
+        let rolling = StateVariable::RotationX;
+        let p = point(alpha);
+        let d = state_derivative(&prep, &mesh, &camber, &p, &sections, &sol, rolling);
+        damping.push(d.unwrap().moment(&mesh, r).x);
         if deg < 16 {
             continue;
         }
@@ -445,4 +443,18 @@ fn alpha_derivatives_past_stall_match_central_differences() {
         checked += 1;
     }
     assert_eq!(checked, 3);
+    // T2722: the roll damping is the same at every angle up to the end of
+    // the polar's straight part, and falls once the wing stalls, by more
+    // than half.
+    let linear = damping[0];
+    assert!(linear < 0.0, "{linear}");
+    for (deg, m) in damping.iter().enumerate() {
+        let part = m / linear;
+        if deg <= 11 {
+            assert!((part - 1.0).abs() < 1e-9, "{deg} deg: {part}");
+        } else {
+            assert!(part < 1.0, "{deg} deg: {part}");
+        }
+    }
+    assert!(damping[17] / linear < 0.5, "{damping:?}");
 }

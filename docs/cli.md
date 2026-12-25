@@ -659,6 +659,7 @@ Usage: `volar stall [OPTIONS] --alpha <LIST> <FILE>`
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--polars` | `<FILE>` |  | Read the section polars from this side file instead of NAME.polars beside the .avl file |
+| `--trim-with-polars` |  |  | Trim a run case that needs it with the section polars, as volar trim --polars does, so that the curve is about that state; without it the case is trimmed with the .avl file's own drag |
 | `--karman-tsien` |  |  | The polar tables were measured at Mach 0; take them to the case's Mach number with the Karman-Tsien rule (lift and moment at the same angle; VOLAR's own) |
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach check at the largest lift (the warnings and the JSON's strip lists; default 0.87, a conventional section; VOLAR's own) |
 | `--alpha` | `<LIST>` |  | The angles of attack (degrees) in the order solved: numbers and ranges FROM:TO:COUNT, comma-separated, such as 0:20:21 or 0:20:41,20:0:41 for up and back down; start below stall |

@@ -145,6 +145,7 @@ fn stall_options_complete() {
         "run",
         "mass",
         "polars",
+        "trim-with-polars",
         "karman-tsien",
         "kappa",
         "alpha",

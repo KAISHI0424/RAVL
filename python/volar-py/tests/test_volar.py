@@ -4501,6 +4501,8 @@ def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
         (2, {"controls": {"flap": 5, "aileron": -1.5}}, ["--control=flap=5", "--control=aileron=-1.5"]),
         (2, {"karman_tsien": True, "mach": 0.6}, ["--karman-tsien", "--mach=0.6"]),
         (2, {"karman_tsien": True, "kappa": 0.95}, ["--karman-tsien", "--kappa=0.95"]),
+        (1, {"trim_with_polars": True}, ["--trim-with-polars"]),
+        (1, {"trim_with_polars": True, "mach": 0.4}, ["--trim-with-polars", "--mach=0.4"]),
     ]:
         rows, notes, _ = stall_csv("test.avl", angles, f"--case={case}", "--polars=stall.polars", *args, code=1)
         with warnings.catch_warnings(record=True) as caught:

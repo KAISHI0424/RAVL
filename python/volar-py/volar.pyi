@@ -1373,6 +1373,7 @@ def stall_polar(
     designs: Optional[dict[str, float]] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    trim_with_polars: bool = False,
 ) -> _StallPolar: ...
 @overload
 def modes(

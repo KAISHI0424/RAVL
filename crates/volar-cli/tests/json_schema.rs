@@ -2035,12 +2035,14 @@ fn stall_output() {
     assert!(stall("14", 0)["onset"]["below"].is_null());
     // T2734: the rule's three keys.
     let mut rule = v.clone();
+    rule["trim_with_polars"] = json!(true);
     rule["karman_tsien"] = json!(true);
     rule["critical_mach_strips"] = json!([1, 2]);
     rule["near_critical_strips"] = json!([]);
     assert_eq!(check_against(&rule, &s), None);
     for (key, wrong) in [
         ("swept", json!("no")),
+        ("trim_with_polars", json!(false)),
         ("karman_tsien", json!(false)),
         ("critical_mach_strips", json!([0])),
         ("near_critical_strips", json!(null)),

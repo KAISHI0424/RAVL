@@ -41,6 +41,10 @@
         "$ref": "#/$defs/number"
       }
     },
+    "trim_with_polars": {
+      "description": "Only with --trim-with-polars (T3006): true; a case that needs trim was trimmed with the section polars",
+      "const": true
+    },
     "karman_tsien": {
       "description": "Only with --karman-tsien (T2734): true; the polar tables, measured at Mach 0, were taken to the case's Mach number with the Karman-Tsien rule",
       "const": true

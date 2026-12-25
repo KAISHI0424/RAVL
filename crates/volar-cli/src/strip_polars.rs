@@ -549,6 +549,27 @@ pub fn trimmed_state(
     }
 }
 
+/// The state a stall curve is about (T3006): [`base_state`], or with `with`,
+/// a side file and its session, [`trimmed_state`] with those polars.
+///
+/// # Errors
+/// As [`base_state`]; with `with`, a side file that has flap tables, which
+/// the trim can't read.
+pub fn stall_state(
+    case: &Case,
+    mesh: &Mesh,
+    k: usize,
+    run_name: &str,
+    deldes: &[f64],
+    with: Option<(&Polars, &PolarSession)>,
+) -> Result<OperatingPoint, String> {
+    if with.is_some_and(|(p, _)| !p.flaps.is_empty()) {
+        return Err("a trim with the polars can't read the side file's flap tables".to_string());
+    }
+    let session = with.map(|(_, s)| s);
+    trimmed_state(case, mesh, k, run_name, deldes, session).map(|(point, _)| point)
+}
+
 /// What a clamp note names, and whether a strip's lookup clamped it.
 type ClampKind = (&'static str, fn(&volar_aero::polar::Clamped) -> bool);
 

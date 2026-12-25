@@ -1736,6 +1736,11 @@ pub enum Command {
         /// NAME.polars beside the .avl file
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Trim a run case that needs it with the section polars, as volar
+        /// trim --polars does, so that the curve is about that state;
+        /// without it the case is trimmed with the .avl file's own drag
+        #[arg(long = "trim-with-polars")]
+        trim_with_polars: bool,
         #[arg(long = "karman-tsien", help = KARMAN_TSIEN_STALL_HELP)]
         karman_tsien: bool,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", help = KAPPA_STALL_HELP)]

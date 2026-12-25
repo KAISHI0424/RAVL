@@ -181,6 +181,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar polars polar.avl --alpha 0 --design twist` | `--design` needs NAME=VAL | 2 |
 | `volar stall polar.avl --polars stall.polars --alpha 0:12:3` | Writes the lift curve past stall as CSV | 0 |
 | `volar stall polar.avl --polars stall.polars --alpha 0,24` | At alpha 24 a strip is past its polar's last row; the table is written | 1 |
+| `volar stall polar.avl --polars stall.polars --alpha 0 --trim-with-polars` | Trims the case with the polars before the sweep | 0 |
 | `volar stall vanilla.avl --alpha 1` | vanilla.avl has no `vanilla.polars` beside it | 1 |
 | `volar stall polar.avl --polars stall.polars` | The sweep needs `--alpha` | 2 |
 | `volar replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |

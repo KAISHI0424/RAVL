@@ -1681,7 +1681,8 @@ fn strip_polars<'py>(
 /// and deflections), in degrees, replace them, and `mach` its Mach number.
 /// `designs` (a dict too) sets design variables, for the trim as well.
 /// `polars` names the side file, NAME.polars beside the .avl file when left
-/// out. `karman_tsien=True` and `kappa` are `Prepared.stall`'s, which also
+/// out, and `trim_with_polars=True` trims a case that needs it with them, as
+/// `volar stall --trim-with-polars` does. `karman_tsien=True` and `kappa` are `Prepared.stall`'s, which also
 /// gives each strip's numbers and where stall starts; the strips past or near
 /// their critical Mach number are named in a UserWarning only, as those read
 /// past a table's edge are. Raises OSError when a file is missing, and
@@ -1689,7 +1690,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1702,9 +1703,10 @@ fn stall_polar<'py>(
     designs: Option<std::collections::BTreeMap<String, f64>>,
     karman_tsien: bool,
     kappa: Option<f64>,
+    trim_with_polars: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
-    use volar_cli::strip_polars::{base_state, no_side_file};
+    use volar_cli::strip_polars::{no_side_file, session, stall_state};
     let degrees = alpha.list()?;
     let controls = controls.unwrap_or_default();
     let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
@@ -1761,8 +1763,22 @@ fn stall_polar<'py>(
     if let (Some(mach), RunFile::Read { tables, .. }) = (mach, &mut m.case.run) {
         tables.parval[case - 1][volar_io::run::tables::Parameter::Mach as usize] = mach;
     }
-    let (mut point, _) = py
-        .detach(|| base_state(&m.case, &m.mesh, case, &run_name, &m.deldes))
+    let with = if trim_with_polars {
+        side_opens(&side)?;
+        let polars = read_polars_with_flaps(&side, &m.case.avl, &m.case.avl_path);
+        let mut polars = polars.map_err(PyValueError::new_err)?;
+        polars.span.karman_tsien = karman_tsien;
+        let s = session(&m.case, &m.mesh, case, &run_name, Some(&polars));
+        let s = s.map_err(PyValueError::new_err)?;
+        Some((polars, s))
+    } else {
+        None
+    };
+    let mut point = py
+        .detach(|| {
+            let with = with.as_ref().map(|(p, s)| (p, s));
+            stall_state(&m.case, &m.mesh, case, &run_name, &m.deldes, with)
+        })
         .map_err(PyValueError::new_err)?;
     if let Some(beta) = beta {
         point.beta = beta.to_radians();

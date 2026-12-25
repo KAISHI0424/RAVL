@@ -341,6 +341,65 @@ fn the_swept_line_is_honoured() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3006: with `--trim-with-polars` the curve is about the state `volar trim
+/// --polars` finds: at its angle the lattice's lift is the trim's `CLff`,
+/// whether alpha or CL is given, with a swept side file and the
+/// Karman-Tsien rule too. Without the option it is another state.
+#[test]
+fn the_trim_with_the_polars() {
+    let dir = scratch("trim");
+    let volar = |args: &[&str]| -> Value {
+        let mut cmd = Command::cargo_bin("volar").unwrap();
+        let out = cmd.current_dir(&dir).args(args).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {err}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let side = std::fs::read_to_string(dir.join("stall.polars")).unwrap();
+    std::fs::write(dir.join("turned.polars"), format!("swept\n{side}")).unwrap();
+    // The elevator trims Cm to zero at 4 deg, or at a lift.
+    let level = workspace_root().join("tests/data/polars/test.run");
+    let level = std::fs::read_to_string(level).unwrap();
+    let alpha = " alpha        ->  alpha       =   4.00000";
+    let lift = " alpha        ->  CL          =   0.90000";
+    assert_eq!(level.matches(alpha).count(), 1);
+    std::fs::write(dir.join("level.run"), &level).unwrap();
+    std::fs::write(dir.join("cl.run"), level.replace(alpha, lift)).unwrap();
+    for (run, side, rule) in [
+        ("level.run", "stall.polars", &[][..]),
+        ("cl.run", "stall.polars", &[]),
+        ("level.run", "turned.polars", &["--karman-tsien"]),
+    ] {
+        let at = format!("{run} {side}");
+        let common = [
+            &["test.avl", "--run", run, "--polars", side, "--json"],
+            rule,
+        ]
+        .concat();
+        let trimmed = volar(&[&["trim"], &common[..]].concat());
+        let case = &trimmed["cases"][0];
+        let clff = case["totals"]["CLff"].as_f64().unwrap();
+        let angle = format!("--alpha={}", case["state"]["alpha"]);
+        let with = volar(&[&["stall", &angle, "--trim-with-polars"], &common[..]].concat());
+        assert_eq!(with["trim_with_polars"], json!(true), "{at}");
+        let got = with["points"][0]["CL_lattice"].as_f64().unwrap();
+        assert!((got - clff).abs() <= 1e-12 * clff, "{at}: {got} {clff}");
+        assert_eq!(with["points"][0]["stalled"], json!([]), "{at}");
+        let plain = volar(&[&["stall", &angle], &common[..]].concat());
+        assert_eq!(plain.get("trim_with_polars"), None, "{at}");
+        let own = plain["points"][0]["CL_lattice"].as_f64().unwrap();
+        assert!((own - clff).abs() > 1e-4, "{at}: {own} {clff}");
+    }
+
+    // A state given directly needs no trim: the same bytes with the option.
+    let args = ["test.avl", "--alpha=0,6,12"];
+    let plain = run(&dir, &args);
+    assert_eq!(plain.0, Some(0), "{}", plain.2);
+    let with = run(&dir, &[&args[..], &["--trim-with-polars"]].concat());
+    assert_eq!(with, plain);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn the_json_has_the_same_numbers() {
     let dir = scratch("json");

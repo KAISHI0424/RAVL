@@ -434,3 +434,19 @@ fn volar_check_names_the_tables() {
     }
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// T3006: a trim reads no flap tables, so `--trim-with-polars` refuses a
+/// side file that has them, for a case that needs no trim too.
+#[test]
+fn a_trim_with_flap_tables_is_refused() {
+    let d = scratch("trim");
+    let args = ["stall", "wing.avl", "--alpha=0", "-q"];
+    assert_eq!(volar(&d, &args).0, Some(0));
+    let (code, out, err) = volar(&d, &[&args[..], &["--trim-with-polars"]].concat());
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "volar stall: a trim with the polars can't read the side file's flap tables\n"
+    );
+    std::fs::remove_dir_all(&d).unwrap();
+}

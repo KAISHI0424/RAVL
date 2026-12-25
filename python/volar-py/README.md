@@ -203,6 +203,12 @@ at each alpha (degrees), solved with the section polars of the side file
 beside the .avl file (or `polars=FILE`), and its table's `table_cd` and
 `table_cm` (NaN for a strip without a section polar). Strips that read their
 table past an edge give a `UserWarning`.
+`volar.stall_polar("test.avl", range(0, 21, 2), polars="stall.polars")` returns
+`volar stall`'s table the same way: at each angle (degrees) the lift
+coefficient `CL` of the strips held to their polars, the lattice's own
+`CL_lattice`, and how many strips are `stalled`, at the run case's trimmed
+controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's.
+`Prepared.stall`, above, also gives each strip's numbers.
 `derivatives`, `solve`, `hinge_moments`, `shear`, `loads`, `survey` and
 `pressures` take several run
 cases as `modes` does: `volar.solve("bd.avl", [1, 3])` returns those

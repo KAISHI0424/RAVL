@@ -18,6 +18,8 @@ def main(folder: pathlib.Path) -> None:
     curve = prepared.stall(np.radians(np.linspace(0, 16, 17)), polars=folder / "stall.polars")
     if curve["CLmax"] is not None and curve["onset"] is not None:
         print(curve["CLmax"]["alpha"] - curve["onset"]["alpha"], curve["stalled"].sum(axis=1), curve["message"][0])
+    past = volar.stall_polar("test.avl", np.linspace(0, 16, 17), 2, polars="stall.polars", controls={"flap": 5.0})
+    print(past["CL"].max(), past["stalled"][past["on_branch"]], past["message"][0])
     outputs: dict[str, float] = prepared.evaluate(0.1, 0.0, [0.0, 0.0, 0.0], [1.0], fast=True)
     arrays = prepared.evaluate_arrays(alpha=0.1)
     batch: list[dict[str, float]] = prepared.evaluate_batch([{"alpha": 0.1}], fast=False)

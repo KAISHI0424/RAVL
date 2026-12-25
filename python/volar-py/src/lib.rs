@@ -728,42 +728,13 @@ impl Prepared {
         let alphas = alpha.list()?;
         let m = &self.model;
         let point = self.point(0.0, beta, wrot, delcon)?;
-        side_opens(&polars)?;
-        let polars = read_polars_with_flaps(&polars, &m.case.avl, &m.case.avl_path);
-        let mut polars = on_mesh(m, polars)?;
-        polars.span.karman_tsien = args.karman_tsien;
-        let reynolds = side_reynolds(m, self.case, &polars)?;
-        let name = m.case.avl_path.display();
-        let head = format!("run case {} of {name}", self.case);
-        let table = py
-            .detach(|| {
-                volar_cli::stall_table::stall_table(
-                    &self.prepared,
-                    (&m.case.avl, &m.mesh),
-                    (&polars.span, &polars.flaps),
-                    &reynolds,
-                    &point,
-                    &alphas,
-                )
-            })
-            .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
-        if let Some(note) = table.clamp_note() {
-            warn(py, format!("{head}: {note}"))?;
-        }
+        let prep = &self.prepared;
+        let (table, critical) =
+            stall_table(py, m, prep, self.case, &point, &alphas, &polars, &args)?;
         let d = stall_dict(py, &table)?;
-        if args.karman_tsien {
-            use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
-            let t = thickness_ratios(&m.case.avl, &m.case.avl_path)
-                .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
-            let rows = table.criticals_at_clmax(&m.mesh, &t, args.kappa);
-            let mut v = serde_json::json!({"karman_tsien": true});
-            add_lists_json(&mut v, &rows, point.mach);
+        if let Some(v) = critical {
             for (key, v) in v.as_object().into_iter().flatten() {
                 d.set_item(key, json_loads(py, v)?)?;
-            }
-            let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
-            for note in critical_notes(&machs, point.mach) {
-                warn(py, format!("{head}: at the largest CL, {note}"))?;
             }
         }
         Ok(d)
@@ -868,6 +839,61 @@ impl Prepared {
             })
             .collect()
     }
+}
+
+/// The lift curve past stall at the angles `alphas` (radians) about the state
+/// `point` of run case `case`, with the side file `side`, and with the
+/// Karman-Tsien rule the lists of the strips past and near their critical
+/// Mach number at the largest lift. Its notes are UserWarnings.
+#[allow(clippy::too_many_arguments)]
+fn stall_table(
+    py: Python<'_>,
+    m: &Loaded,
+    prepared: &RustPrepared,
+    case: usize,
+    point: &OperatingPoint,
+    alphas: &[f64],
+    side: &std::path::Path,
+    args: &SideArgs,
+) -> PyResult<(
+    volar_cli::stall_table::StallTable,
+    Option<serde_json::Value>,
+)> {
+    side_opens(side)?;
+    let polars = read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path);
+    let mut polars = on_mesh(m, polars)?;
+    polars.span.karman_tsien = args.karman_tsien;
+    let reynolds = side_reynolds(m, case, &polars)?;
+    let head = format!("run case {case} of {}", m.case.avl_path.display());
+    let table = py
+        .detach(|| {
+            volar_cli::stall_table::stall_table(
+                prepared,
+                (&m.case.avl, &m.mesh),
+                (&polars.span, &polars.flaps),
+                &reynolds,
+                point,
+                alphas,
+            )
+        })
+        .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
+    if let Some(note) = table.clamp_note() {
+        warn(py, format!("{head}: {note}"))?;
+    }
+    if !args.karman_tsien {
+        return Ok((table, None));
+    }
+    use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
+    let t = thickness_ratios(&m.case.avl, &m.case.avl_path)
+        .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
+    let rows = table.criticals_at_clmax(&m.mesh, &t, args.kappa);
+    let mut v = serde_json::json!({"karman_tsien": true});
+    add_lists_json(&mut v, &rows, point.mach);
+    let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
+    for note in critical_notes(&machs, point.mach) {
+        warn(py, format!("{head}: at the largest CL, {note}"))?;
+    }
+    Ok((table, Some(v)))
 }
 
 /// `Prepared.stall`'s dict.
@@ -1446,6 +1472,143 @@ fn strip_polars<'py>(
             .collect::<PyResult<Vec<_>>>()?;
         d.set_item(*name, PyArray1::from_vec(py, column))?;
     }
+    Ok(d)
+}
+
+// T2726.
+/// The lift curve past stall of run case `case` of the .avl file at `path`,
+/// the table `volar stall FILE --alpha A,B,... --case N` prints, as a dict of
+/// numpy arrays ready for pandas.DataFrame: one row per angle of attack of
+/// `alpha` (degrees, one or several, solved in the order given, so begin
+/// below stall). `alpha`, `CL` (from the strips held to their section
+/// polars), `CL_lattice` (the lattice's own) and `stalled` (how many strips
+/// are past their polar's largest lift) are float64; `on_branch` is False for
+/// the nearest solution found, off the branch of the row before. An angle
+/// without a solution has NaN and False, and its reason in the list
+/// `message` (None otherwise).
+/// A run case that trims is trimmed first, and its trimmed controls, rates
+/// and sideslip hold at every angle; `beta` and `controls` (a dict of names
+/// and deflections), in degrees, replace them, and `mach` its Mach number.
+/// `polars` names the side file, NAME.polars beside the .avl file when left
+/// out. `karman_tsien=True` and `kappa` are `Prepared.stall`'s, which also
+/// gives each strip's numbers and where stall starts; the strips past or near
+/// their critical Mach number are named in a UserWarning only, as those read
+/// past a table's edge are. Raises OSError when a file is missing, and
+/// ValueError with `volar stall`'s message when a file, the run case or a
+/// name is refused.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, karman_tsien = false, kappa = None))]
+fn stall_polar<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    alpha: Alphas,
+    case: usize,
+    polars: Option<std::path::PathBuf>,
+    mach: Option<f64>,
+    beta: Option<f64>,
+    controls: Option<std::collections::BTreeMap<String, f64>>,
+    karman_tsien: bool,
+    kappa: Option<f64>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::PyArray1;
+    use volar_cli::strip_polars::{base_state, no_side_file};
+    let degrees = alpha.list()?;
+    let controls = controls.unwrap_or_default();
+    let numbers = [("mach", mach), ("beta", beta)];
+    let numbers = numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?)));
+    for (name, value) in numbers.chain(controls.iter().map(|(n, v)| (n.as_str(), *v))) {
+        if !value.is_finite() {
+            return Err(PyValueError::new_err(format!("{name} must be finite")));
+        }
+    }
+    let side = match polars {
+        Some(side) => side,
+        None => {
+            let side = volar_io::case::companion_path(&path, "polars");
+            if !side.is_file() {
+                return Err(PyOSError::new_err(no_side_file(&path)));
+            }
+            side
+        }
+    };
+    let args = SideArgs::new(Some(side.clone()), karman_tsien, kappa, None)?;
+    std::fs::File::open(&path)
+        .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
+    let loaded =
+        volar_cli::modes_json::load_quiet(&path, "stall").map_err(PyValueError::new_err)?;
+    let run_name = loaded.run_name;
+    let n = match &loaded.run {
+        RunFile::Read { tables, .. } => tables.nrun,
+        _ => 0,
+    };
+    if case == 0 {
+        return Err(PyValueError::new_err("run cases count from 1"));
+    }
+    let mass_path = volar_cli::mass_file::path_for(&path);
+    let m = &mut Loaded {
+        case: Case {
+            avl_path: path.clone(),
+            avl: loaded.file,
+            mass: volar_io::mass::read_mass_file(&mass_path).ok(),
+            mass_path,
+            run_path: volar_io::case::companion_path(&path, "run"),
+            run: loaded.run,
+        },
+        mesh: loaded.mesh,
+    };
+    let one = volar_cli::cli::CaseArg::One(case);
+    volar_cli::modes_json::wanted_cases(one, n, &run_name).map_err(PyValueError::new_err)?;
+    let names = m.case.avl.control_names();
+    let name = path.display().to_string();
+    let deflections = controls
+        .iter()
+        .map(|(wanted, deg)| Ok((control_index(&names, wanted, &name)?, *deg)))
+        .collect::<Result<Vec<_>, String>>()
+        .map_err(PyValueError::new_err)?;
+    if let (Some(mach), RunFile::Read { tables, .. }) = (mach, &mut m.case.run) {
+        tables.parval[case - 1][volar_io::run::tables::Parameter::Mach as usize] = mach;
+    }
+    let deldes = vec![0.0; m.mesh.n_designs];
+    let (mut point, _) = py
+        .detach(|| base_state(&m.case, &m.mesh, case, &run_name, &deldes))
+        .map_err(PyValueError::new_err)?;
+    if let Some(beta) = beta {
+        point.beta = beta.to_radians();
+    }
+    for (i, deg) in deflections {
+        point.delcon[i] = deg;
+    }
+    let prepared = RustPrepared::new(
+        &m.case.avl,
+        &m.mesh,
+        point.mach,
+        point.xyz_ref,
+        point.xyz_ref,
+    )
+    .map_err(|e| PyValueError::new_err(format!("run case {case} of {name}: {e}")))?;
+    let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
+    let (table, _) = stall_table(py, m, &prepared, case, &point, &radians, &side, &args)?;
+    let points = &table.sweep.points;
+    let d = PyDict::new(py);
+    let lift = points.iter().map(|p| p.cl.unwrap_or(f64::NAN)).collect();
+    let stalled = (0..points.len())
+        .map(|k| table.stalled(k).map_or(f64::NAN, |s| s.len() as f64))
+        .collect();
+    for (name, values) in [
+        ("alpha", degrees),
+        ("CL", lift),
+        ("CL_lattice", table.lattice.clone()),
+        ("stalled", stalled),
+    ] {
+        d.set_item(name, PyArray1::from_vec(py, values))?;
+    }
+    let on = points.iter().map(|p| p.solution.is_ok() && p.on_branch);
+    d.set_item("on_branch", PyArray1::from_iter(py, on))?;
+    let why = points
+        .iter()
+        .map(|p| p.solution.as_ref().err().map(ToString::to_string));
+    d.set_item("message", why.collect::<Vec<_>>())?;
     Ok(d)
 }
 
@@ -3505,6 +3668,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(pressures, m)?)?;
     m.add_function(wrap_pyfunction!(sensitivities, m)?)?;
     m.add_function(wrap_pyfunction!(strip_polars, m)?)?;
+    m.add_function(wrap_pyfunction!(stall_polar, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_best, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_first, m)?)?;

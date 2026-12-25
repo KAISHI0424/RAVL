@@ -1508,7 +1508,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 38  # compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 39  # stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -4233,6 +4233,110 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
             assert math.isclose(math.degrees(got["alpha_stall"][j]), row["alpha_stall"], rel_tol=1e-15)
     # The fin has no polar.
     assert bare == 5
+
+
+def stall_csv(*args, code=0):
+    out = subprocess.run([VOLAR, "stall", *args, "-q"], capture_output=True, text=True)
+    assert out.returncode == code, out.stderr
+    head = "volar stall: warning: "
+    notes = [line.removeprefix(head) for line in out.stderr.splitlines() if line.startswith(head)]
+    return list(csv.DictReader(io.StringIO(out.stdout))), notes, out.stderr
+
+
+def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
+    """T2726: `volar.stall_polar`: every cell of `volar stall`'s CSV and its
+    warnings, of a run case that trims and one that doesn't, up past stall and
+    back, with an angle that has no solution."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    first = (tmp_path / "test.run").read_text()
+    second = first
+    for old, new in [
+        ("Run case  1:", "Run case  2:"),
+        ("elevator     ->  Cm pitchmom =   0.00000", "elevator     ->  elevator    =  -2.50000"),
+        ("beta         ->  beta        =   0.00000", "beta         ->  beta        =   3.00000"),
+        ("Mach      =   0.00000", "Mach      =  0.300000"),
+    ]:
+        assert second.count(old) == 1
+        second = second.replace(old, new)
+    (tmp_path / "test.run").write_text(first + second)
+    degrees = [0.0, 6.0, 12.0, 60.0, 15.0, 6.0]
+    angles = "--alpha=" + ",".join(map(str, degrees))
+    seen = []
+    for case, options, args in [
+        (1, {}, []),
+        (2, {}, []),
+        (1, {"mach": 0.4, "beta": -2.0}, ["--mach=0.4", "--beta=-2"]),
+        (2, {"controls": {"flap": 5, "aileron": -1.5}}, ["--control=flap=5", "--control=aileron=-1.5"]),
+        (2, {"karman_tsien": True, "mach": 0.6}, ["--karman-tsien", "--mach=0.6"]),
+        (2, {"karman_tsien": True, "kappa": 0.95}, ["--karman-tsien", "--kappa=0.95"]),
+    ]:
+        rows, notes, _ = stall_csv("test.avl", angles, f"--case={case}", "--polars=stall.polars", *args, code=1)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            got = volar.stall_polar("test.avl", degrees, case, polars="stall.polars", **options)
+        assert [str(w.message) for w in caught] == [f"run case {case} of test.avl: {n}" for n in notes]
+        assert list(got) == list(rows[0])
+        assert got["alpha"].tolist() == degrees
+        for key in ["CL", "CL_lattice", "stalled"]:
+            assert got[key].dtype == np.float64
+            want = [float(r[key] or "nan") for r in rows]
+            assert np.array_equal(got[key], want, equal_nan=True), (key, options)
+        assert got["on_branch"].tolist() == [r["on_branch"] == "yes" for r in rows]
+        assert got["message"] == [r["message"] or None for r in rows]
+        assert np.isnan(got["CL"]).tolist() == [d == 60.0 for d in degrees]
+        assert got["stalled"][2] > 5 and got["stalled"][0] == 0
+        seen.append(tuple(got["CL"][:3]))
+    assert len(set(seen)) == len(seen)
+
+    # One angle, and the side file beside the model.
+    (tmp_path / "test.polars").write_bytes((tmp_path / "stall.polars").read_bytes())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        one = volar.stall_polar(tmp_path / "test.avl", 6)
+    rows, _, _ = stall_csv("test.avl", "--alpha=6")
+    assert one["CL"].tolist() == [float(rows[0]["CL"])] and one["message"] == [None]
+
+
+def test_stall_polar_that_is_refused(tmp_path, monkeypatch):
+    """T2726: a refusal has `volar stall`'s message."""
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    def message(kind, *args, **kw):
+        with pytest.raises(kind) as e:
+            volar.stall_polar(*args, **kw)
+        return str(e.value)
+
+    def printed(*args):
+        return stall_csv("test.avl", "--alpha=0", *args, code=1)[2].removesuffix("\n").removeprefix("volar stall: ")
+
+    side = {"polars": "stall.polars"}
+    assert printed("--case=9", "--polars=stall.polars") == message(ValueError, "test.avl", 0, 9, **side)
+    assert message(ValueError, "test.avl", 0, 0, **side) == "run cases count from 1"
+    want = printed("--control=flp=1", "--polars=stall.polars").removeprefix("--control flp=1: ")
+    assert want == message(ValueError, "test.avl", 0, controls={"flp": 1}, **side)
+    assert want.endswith("; did you mean `flap`?")
+    assert printed("--polars=no.polars") == message(OSError, "test.avl", 0, polars="no.polars")
+    (tmp_path / "bad.polars").write_text("Wing 1\n")
+    assert printed("--polars=bad.polars") == message(ValueError, "test.avl", 0, polars="bad.polars")
+    (tmp_path / "test.polars").unlink()
+    assert printed() == message(OSError, "test.avl", 0)
+    assert message(ValueError, "test.avl", [], **side) == "the list of alphas is empty"
+    for name, options in [
+        ("alpha", {"alpha": math.nan}),
+        ("mach", {"mach": math.inf}),
+        ("beta", {"beta": math.nan}),
+        ("flap", {"controls": {"flap": math.nan}}),
+    ]:
+        kw = {"alpha": 0.0, **side, **options}
+        assert message(ValueError, "test.avl", **kw) == f"{name} must be finite"
+    assert message(ValueError, "test.avl", 0, kappa=0.9, **side) == "kappa needs karman_tsien=True"
+    assert message(OSError, "none.avl", 0, **side).startswith("can't read none.avl: ")
+    (tmp_path / "test.run").unlink()
+    assert printed("--polars=stall.polars") == message(ValueError, "test.avl", 0, **side)
 
 
 def test_stall_reads_flap_tables(tmp_path, monkeypatch):

@@ -698,6 +698,15 @@ class _Stall(_KarmanKeys):
     CLmax: Optional[_ClMax]
     onset: Optional[_StallOnset]
 
+# `volar.stall_polar`'s columns, one entry per angle.
+class _StallPolar(TypedDict):
+    alpha: _Floats
+    CL: _Floats
+    CL_lattice: _Floats
+    stalled: _Floats
+    on_branch: npt.NDArray[np.bool_]
+    message: list[Optional[str]]
+
 class Model:
     """A configuration loaded by `volar.load`."""
 
@@ -1265,6 +1274,18 @@ def strip_polars(
     critical_mach: bool = False,
     kappa: Optional[float] = None,
 ) -> _StripPolars: ...
+def stall_polar(
+    path: _Path,
+    alpha: Union[float, Sequence[float], _Floats],
+    case: int = 1,
+    *,
+    polars: Optional[_Path] = None,
+    mach: Optional[float] = None,
+    beta: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+) -> _StallPolar: ...
 @overload
 def modes(
     path: _Path,

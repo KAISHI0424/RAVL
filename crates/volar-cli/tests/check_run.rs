@@ -68,8 +68,10 @@ fn vanilla_run_with(from: &str, to: &str) -> String {
     out
 }
 
-const VANILLA_LOADED: &str =
-    "vanilla.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings\n";
+const VANILLA_LOADED: &str = "vanilla.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings\n\
+     vanilla.avl: note: the wake of Wing passes 0.0908 from H-stab, inside its vortex cores \
+     (radius up to 1.06), so the downwash there depends on the mesh; strips of Wing no wider than \
+     0.045 or `CORE` 0 0.22 1 keep them apart\n";
 
 #[test]
 fn b737_lists_its_run_cases() {

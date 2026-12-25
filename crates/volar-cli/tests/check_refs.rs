@@ -86,7 +86,15 @@ fn each_scenario_file() {
         let loaded =
             format!("{file}: loaded, 5 surfaces and 0 bodies (images included), 0 warnings\n");
         let after = &stdout[stdout.find(&loaded).unwrap() + loaded.len()..];
-        assert_eq!(after, format!("{}\n", want.join("\n")), "{file}");
+        // T2675: plane's note follows, which needs no reference value.
+        let note = "note: the wake of WING passes 0.367 from STAB, inside its vortex cores \
+             (radius up to 1.47), so the downwash there depends on the mesh; strips of WING no \
+             wider than 0.18 or `CORE` 0 0.51 1 keep them apart\n";
+        assert_eq!(
+            after,
+            format!("{}\n{file}: {note}", want.join("\n")),
+            "{file}"
+        );
         // The column points at the value itself on line 10.
         let text = std::fs::read_to_string(dir.join(file)).unwrap();
         let line10 = text.lines().nth(9).unwrap();

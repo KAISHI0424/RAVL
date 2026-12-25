@@ -214,65 +214,113 @@ fn change(pair: &Value) -> String {
     }
 }
 
-/// A line `name first second change`.
-fn row(out: &mut String, name: &str, pair: &Value) {
-    let (a, b) = (number(&pair["first"]), number(&pair["second"]));
-    let line = format!("  {name:<16}{a:>12}{b:>12}{:>12}", change(pair));
-    let _ = writeln!(out, "{}", line.trim_end());
+/// Whether both files show the same number: without a [`change`], and the
+/// same digits (0.00000 and 0.00001 can lie closer than a change shows).
+fn same(pair: &Value) -> bool {
+    change(pair).is_empty() && number(&pair["first"]) == number(&pair["second"])
 }
 
-/// A table's title and the names of its columns.
-fn head(out: &mut String, title: &str) {
+/// A table of the text: its lines, by name, and what follows them.
+struct Table<'a> {
+    title: &'a str,
+    pairs: Vec<(&'a str, &'a Value)>,
+    after: String,
+}
+
+/// Adds a table with a line `name first second change` for each of its
+/// pairs; with `changed` (T2967) without those that are the [`same`], and
+/// without the table when nothing is left of it.
+fn add(out: &mut String, mut t: Table, changed: bool) {
+    if changed {
+        t.pairs.retain(|(_, pair)| !same(pair));
+        if t.pairs.is_empty() && t.after.is_empty() {
+            return;
+        }
+    }
     let _ = writeln!(
         out,
-        "\n{title:<18}{:>12}{:>12}{:>12}",
-        "first", "second", "change"
+        "\n{:<18}{:>12}{:>12}{:>12}",
+        t.title, "first", "second", "change"
     );
+    for (name, pair) in t.pairs {
+        let (a, b) = (number(&pair["first"]), number(&pair["second"]));
+        let line = format!("  {name:<16}{a:>12}{b:>12}{:>12}", change(pair));
+        let _ = writeln!(out, "{}", line.trim_end());
+    }
+    out.push_str(&t.after);
 }
 
 fn text_of(v: &Value) -> &str {
     v.as_str().unwrap_or("").trim()
 }
 
-/// A comparison ([`compared`]) as text.
-pub fn text(c: &Value) -> String {
-    let mut out = String::new();
+/// A comparison ([`compared`]) as text; with `changed` (T2967) only the
+/// lines whose numbers differ.
+pub fn text(c: &Value, changed: bool) -> String {
+    let mut heading = String::new();
     for (of, label) in [("first", "first: "), ("second", "second:")] {
         let (name, title) = (text_of(&c[of]["configuration"]), text_of(&c[of]["title"]));
-        let _ = writeln!(out, "{label} {name}, run case {}: {title}", c[of]["case"]);
+        let _ = writeln!(
+            heading,
+            "{label} {name}, run case {}: {title}",
+            c[of]["case"]
+        );
     }
+    let mut out = String::new();
     for (title, key) in [("State", "state"), ("Totals", "totals")] {
-        head(&mut out, title);
-        for (name, pair) in c[key].as_object().into_iter().flatten() {
-            row(&mut out, name, pair);
-        }
+        let numbers = c[key].as_object().into_iter().flatten();
+        let pairs = numbers.map(|(name, pair)| (name.as_str(), pair)).collect();
+        let after = String::new();
+        add(
+            &mut out,
+            Table {
+                title,
+                pairs,
+                after,
+            },
+            changed,
+        );
     }
     for (title, key) in [
         ("Controls (deg)", "controls"),
         ("Design variables", "designs"),
     ] {
-        if !list(&c[key]).is_empty() {
-            head(&mut out, title);
-        }
-        for pair in list(&c[key]) {
-            row(&mut out, text_of(&pair["name"]), pair);
+        let all = list(&c[key]);
+        let pairs = all.iter().map(|p| (text_of(&p["name"]), p)).collect();
+        let after = String::new();
+        if !all.is_empty() {
+            add(
+                &mut out,
+                Table {
+                    title,
+                    pairs,
+                    after,
+                },
+                changed,
+            );
         }
     }
     for s in list(&c["surfaces"]) {
-        head(&mut out, text_of(&s["name"]));
-        for key in SURFACE_KEYS {
-            row(&mut out, key, &s[key]);
-        }
+        let title = text_of(&s["name"]);
+        let pairs = SURFACE_KEYS.iter().map(|&key| (key, &s[key])).collect();
         let (n, m) = (&s["strip_counts"]["first"], &s["strip_counts"]["second"]);
+        let mut after = String::new();
         if n != m {
             let _ = writeln!(
-                out,
+                after,
                 "  strips not compared: {n} in the first, {m} in the second"
             );
         }
-        if !list(&s["strips"]).is_empty() {
-            strip_table(&mut out, list(&s["strips"]));
-        }
+        strip_table(&mut after, list(&s["strips"]), changed);
+        add(
+            &mut out,
+            Table {
+                title,
+                pairs,
+                after,
+            },
+            changed,
+        );
     }
     for (key, file) in [("only_first", "first"), ("only_second", "second")] {
         let names: Vec<&str> = list(&c[key]).iter().map(text_of).collect();
@@ -280,17 +328,30 @@ pub fn text(c: &Value) -> String {
             let _ = writeln!(out, "\nOnly in the {file}: {}", names.join(", "));
         }
     }
-    out
+    if out.is_empty() {
+        out.push_str("\nNo number differs.\n");
+    }
+    heading + &out
 }
 
-/// The strips of a surface: each number of the first file and its change.
-fn strip_table(out: &mut String, strips: &[Value]) {
+/// The strips of a surface: each number of the first file and its change;
+/// with `changed` only the strips where one differs. Nothing without strips.
+fn strip_table(out: &mut String, strips: &[Value], changed: bool) {
+    let differs = |s: &Value| STRIP_KEYS.iter().any(|k| !same(&s[k]));
+    let mut rows = strips
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| !changed || differs(s))
+        .peekable();
+    if rows.peek().is_none() {
+        return;
+    }
     let _ = write!(out, "\n  {:>5}{:>10}", "strip", "Yle");
     for key in STRIP_KEYS {
         let _ = write!(out, "{key:>10}{:>10}", "change");
     }
     out.push('\n');
-    for (j, s) in strips.iter().enumerate() {
+    for (j, s) in rows {
         let mut line = format!("  {:>5}{:>10}", j + 1, number(&s["Yle"]));
         for key in STRIP_KEYS {
             let first = number(&s[key]["first"]);

@@ -1,5 +1,5 @@
-//! `volar compare FIRST SECOND [--case N] [--strips] [--json]` (tasks T2960,
-//! T2964): prints the differences of two `volar solve --json` files ([`volar_cli::compare`]).
+//! `volar compare FIRST SECOND [--case N] [--strips] [--changed] [--json]`
+//! (tasks T2960, T2964, T2967): prints the differences of two `volar solve --json` files ([`volar_cli::compare`]).
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -14,7 +14,7 @@ pub fn run(
     second: &Path,
     case: Option<usize>,
     strips: bool,
-    as_json: bool,
+    (changed, as_json): (bool, bool),
 ) -> ExitCode {
     let cases = match comparisons(first, second, case, strips) {
         Ok(cases) => cases,
@@ -27,7 +27,7 @@ pub fn run(
         let (a, b) = (first.display().to_string(), second.display().to_string());
         println!("{}", json!({ "first": a, "second": b, "cases": cases }));
     } else {
-        let parts: Vec<String> = cases.iter().map(text).collect();
+        let parts: Vec<String> = cases.iter().map(|c| text(c, changed)).collect();
         print!("{}", parts.join("\n"));
     }
     ExitCode::SUCCESS

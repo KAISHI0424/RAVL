@@ -14,6 +14,8 @@
 //! - numbers that only one file has, NaN written as text, and two surfaces
 //!   of the same name (made by hand);
 //! - files that can't be compared: the exact message, exit 1;
+//! - T2967: `--changed` prints the same without the lines whose two numbers
+//!   have the same digits, and without the tables that this leaves empty;
 //! - T2964: `--json` holds each number of the two files bit for bit, their
 //!   subtraction, and nothing the files don't have.
 
@@ -398,6 +400,41 @@ fn numbers_of_one_file_only_stand_alone() {
     ]
     .concat();
     assert_eq!(compared(&dir, &["a.json", "b.json"]), want);
+    // T2967: a change too small to print keeps its line when it shows in a
+    // number's last digit; numbers of one file only stay.
+    let mut c = b.clone();
+    c["cases"][0]["totals"]["CL"] = json!(0.1234649);
+    std::fs::write(dir.join("c.json"), c.to_string()).unwrap();
+    let changed = [
+        "first:  A, run case 1: cruise\nsecond: B, run case 7: climb\n\n",
+        &head("State"),
+        "  alpha                1.00000     2.50000    -1.50000\n",
+        "  beta                       -     1.00000\n\n",
+        &head("Totals"),
+        "  e                        NaN     0.90000\n\n",
+        &head("Controls (deg)"),
+        "  flap                 5.00000           -\n",
+        "  rudder                     -    -2.00000\n\n",
+        &head("Design variables"),
+        "  twist                1.00000           -\n\n",
+        &head("Tail"),
+        "  area                 1.00000     1.50000    -0.50000\n\n",
+        "  strip       Yle        cl    change      c_cl    change        cd    change     cm_c4    change\n",
+        "      1   0.50000   0.25000  -0.25000   1.00000             0.00000            -0.10000\n\n",
+        &head("Tail"),
+        "  area                 2.00000     1.75000    +0.25000\n",
+    ]
+    .concat();
+    let args = ["a.json", "b.json", "--strips", "--changed"];
+    assert_eq!(compared(&dir, &args), changed);
+    let last_digit = "  CL                   0.12346     0.12346\n";
+    assert!(!compared(&dir, &["a.json", "c.json", "--changed"]).contains(last_digit));
+    c["cases"][0]["totals"]["CL"] = json!(0.123454);
+    std::fs::write(dir.join("c.json"), c.to_string()).unwrap();
+    assert!(
+        compared(&dir, &["a.json", "c.json", "--changed"])
+            .contains("  CL                   0.12346     0.12345\n")
+    );
     let strips = compared(&dir, &["a.json", "b.json", "--strips"]);
     assert!(
         strips.contains(
@@ -571,4 +608,89 @@ fn json_of_different_airplanes() {
     assert_eq!(controls[4]["name"], "yaw");
     assert!(controls[4]["first"].is_null() && controls[4]["second"].is_f64());
     assert!(controls[3]["change"].is_null() && controls[4]["change"].is_null());
+}
+
+/// T2967: the full text without the lines of equal numbers, by the text's
+/// own digits and, for the strips' second numbers, the files'.
+#[test]
+fn changed_is_the_text_without_equal_lines() {
+    let dir = folder("changed");
+    version(&dir, "v2", &[(TIP, &TIP.replace("0.6 ", "0.75"))]);
+    let a = solved(&dir, "v2", "all");
+    let b = solved(&dir, "vanilla", "all");
+    let digits = |x: &Value| {
+        let s = format!("{:.5}", x.as_f64().unwrap());
+        if s == "-0.00000" {
+            "0.00000".to_string()
+        } else {
+            s
+        }
+    };
+    let (mut kept, mut left_out) = (0, 0);
+    for n in 1..=a["cases"].as_array().unwrap().len() {
+        let (x, y) = (&a["cases"][n - 1], &b["cases"][n - 1]);
+        let case = n.to_string();
+        let args = ["v2.json", "vanilla.json", "--case", &case, "--strips"];
+        let full = compared(&dir, &args);
+        let mut want: Vec<String> = Vec::new();
+        // A table's blank line and heading, until one of its lines is kept.
+        let mut heading: Vec<String> = Vec::new();
+        let mut surface = String::new();
+        for line in full.lines() {
+            let cells: Vec<&str> = line.split_whitespace().collect();
+            let differs = if line.is_empty() {
+                // The strips' table goes with its surface's.
+                heading.retain(|h| !h.is_empty() && h.starts_with(&surface) && !surface.is_empty());
+                heading.push(String::new());
+                continue;
+            } else if line.starts_with("first: ") || line.starts_with("second: ") {
+                true
+            } else if !line.starts_with(' ') || cells[0] == "strip" {
+                if cells[0] != "strip" {
+                    surface = line.split("  ").next().unwrap().to_string();
+                }
+                heading.push(line.to_string());
+                continue;
+            } else if let Ok(j) = cells[0].parse::<usize>() {
+                let strip = |c: &Value| {
+                    let all = c["surfaces"].as_array().unwrap();
+                    let s = all.iter().find(|s| s["name"] == surface.as_str());
+                    s.unwrap()["strips"][j - 1].clone()
+                };
+                let (p, q) = (strip(x), strip(y));
+                ["cl", "c_cl", "cd", "cm_c4"].iter().any(|k| {
+                    let change = p[*k].as_f64().unwrap() - q[*k].as_f64().unwrap();
+                    digits(&p[*k]) != digits(&q[*k]) || digits(&json!(change)) != "0.00000"
+                })
+            } else {
+                cells.len() > 3 || cells[1] != cells[2]
+            };
+            if differs {
+                kept += 1;
+                want.append(&mut heading);
+                want.push(line.to_string());
+            } else {
+                left_out += 1;
+            }
+        }
+        let got = compared(&dir, &[&args[..], &["--changed"]].concat());
+        assert_eq!(got.lines().collect::<Vec<_>>(), want, "case {n}");
+    }
+    assert!(kept > 400 && left_out > 50, "{kept} {left_out}");
+    // Nothing differs from itself.
+    let same = compared(
+        &dir,
+        &["v2.json", "v2.json", "--case", "2", "--changed", "--strips"],
+    );
+    let title = a["cases"][1]["title"].as_str().unwrap();
+    let heading = format!("Plane Vanilla, run case 2: {title}");
+    assert_eq!(
+        same,
+        format!("first:  {heading}\nsecond: {heading}\n\nNo number differs.\n")
+    );
+    let out = volar(
+        &dir,
+        &["compare", "v2.json", "v2.json", "--changed", "--json"],
+    );
+    assert_eq!(out.status.code(), Some(2));
 }

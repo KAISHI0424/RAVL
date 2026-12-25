@@ -149,6 +149,7 @@ $ volar solve vanilla.avl --case 1 --json --output before.json
 $ volar solve vanilla.avl --case 2 --json --output after.json
 $ volar compare after.json before.json
 $ volar compare after.json before.json --strips
+$ volar compare after.json before.json --changed
 ```
 
 ## Hinge moments, loads and eigenvalues

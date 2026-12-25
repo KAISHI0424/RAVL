@@ -85,6 +85,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar diff-mrf fs.txt fs.txt --tol 1e-10 --tol 1e-6` | `--tol` given twice | 2 |
 | `volar compare cases.json cases.json` | Prints both files' numbers and their changes, none here | 0 |
 | `volar compare cases.json cases.json --case 2 --strips` | Prints run case 2's, with each strip's | 0 |
+| `volar compare cases.json cases.json --changed` | Says that no number differs | 0 |
+| `volar compare cases.json cases.json --changed --json` | The JSON always has every number | 2 |
 | `volar compare cases.json missing.json` | A file can't be read | 1 |
 | `volar compare vanilla.avl cases.json` | A file that isn't a `volar solve --json` file | 1 |
 | `volar compare cases.json cases.json --case 99` | No such run case | 1 |

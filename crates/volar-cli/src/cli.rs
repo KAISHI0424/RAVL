@@ -267,6 +267,9 @@ pub enum Command {
         /// on the surface
         #[arg(long)]
         strips: bool,
+        /// Leave out every line whose two numbers are the same as printed
+        #[arg(long, conflicts_with = "json")]
+        changed: bool,
         /// Print the comparison as JSON, at full precision
         #[arg(long)]
         json: bool,

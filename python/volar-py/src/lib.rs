@@ -26,8 +26,8 @@ use volar_aero::exec::{
 };
 use volar_aero::polar::{PolarSolveError, StripClamps, solve_with_span_polars_clamps};
 use volar_cli::strip_polars::{
-    PolarTrimError, Polars, ReRange, add_state_json, case_reynolds, clamp_note,
-    exec_with_side_polars, polar_loads, read_polars, read_polars_with_flaps,
+    PolarTrimError, Polars, ReRange, add_drag_sources_json, add_state_json, case_reynolds,
+    clamp_note, exec_with_side_polars, polar_loads, read_polars, read_polars_with_flaps,
 };
 use volar_cli::trim_edit::{
     TrimTargets, control_index, edit_case, edit_default_constraints, edit_default_point,
@@ -3042,6 +3042,10 @@ fn solve<'py>(
                 .map_err(|e| solve_err(&e))?;
         }
         r.add_side(m, kappa, &mut value)?;
+        if let Some(side) = &r.side {
+            add_drag_sources_json(&mut value, &m.case.avl, &side.polars.span)
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        }
         if critical_mach {
             use volar_cli::critical::{add_lists_json, add_strips_json};
             let rows = criticals(m, case, (&r.solved.point, &r.solved.solution), kappa)?;

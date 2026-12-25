@@ -3699,6 +3699,10 @@ def test_solve_critical_mach_equals_the_cli(tmp_path):
         got = volar.solve(avl, polars=side, critical_mach=True)
     program = derivs_json(avl, f"--polars={side}", "--critical-mach", command="solve")
     assert got == {**program["cases"][0], "kappa": 0.87, "swept": False}
+    # The fin has neither a section polar nor a CDCL line.
+    sources = [s["drag_source"] for f in got["surfaces"] for s in f["strips"]]
+    assert sources == ["polar"] * 36 + [None] * 5
+    assert "drag_source" not in listed[0]["surfaces"][0]["strips"][0]
 
 
 def cli_grid(path, *args, code=0):

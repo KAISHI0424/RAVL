@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use volar_aero::exec::exec_with_polars;
 use volar_aero::polar::{
-    PolarSession, PolarSolveError, SideFileError, SpanPolars, StripClamps, StripWeight, UnitScales,
-    polar_drag, polar_moment, read_side_file, strip_weights,
+    DragSource, PolarSession, PolarSolveError, SideFileError, SpanPolars, StripClamps, StripWeight,
+    UnitScales, polar_drag, polar_moment, read_side_file, strip_weights,
 };
 use volar_aero::side_flaps::{SideFlap, read_side_file_with_flaps};
 use volar_aero::{
@@ -385,6 +385,29 @@ pub fn side_swept(side: &Path) -> bool {
 pub fn add_state_json(v: &mut Value, clamps: &StripClamps, re: &ReRange) {
     v["clamped"] = clamped_json(clamps);
     re.add_json(v);
+}
+
+/// `volar solve --polars --json` (T3001): `drag_source` in each strip of
+/// `case`, an object of [`crate::solve_json::solve_json`] for `file`: where
+/// its profile drag comes from with the section polars `span`
+/// ([`StripWeight::drag_source`]), `"polar"`, `"cdcl"` or null.
+///
+/// # Errors
+/// AVL's stop on the spanwise spacing, as building the mesh gives it.
+pub fn add_drag_sources_json(
+    case: &mut Value,
+    file: &AvlFile,
+    span: &SpanPolars,
+) -> Result<(), PolarSolveError> {
+    let weights = strip_weights(file).map_err(PolarSolveError::Spacing)?;
+    crate::solve_json::for_each_strip(case, &weights, |strip, w| {
+        strip["drag_source"] = match w.drag_source(span) {
+            DragSource::Polar => "polar".into(),
+            DragSource::Cdcl => "cdcl".into(),
+            DragSource::None => Value::Null,
+        };
+    });
+    Ok(())
 }
 
 /// `--polars --json` (T1171, T1172): one object per clamped strip (from

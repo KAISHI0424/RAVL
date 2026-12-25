@@ -2090,6 +2090,93 @@ fn stall_output() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3001: with `--polars` each strip of `volar solve --json` and of `volar
+/// trim --json` says where its profile drag comes from (`drag_source`): on
+/// test.avl with a `CDCL` line on its fin, the wing's and tail's strips a
+/// section polar, the fin's their line, and without the lines nowhere;
+/// each word is `StripWeight::drag_source`'s of that strip. Without
+/// `--polars` no strip has the key; the schema refuses another word.
+#[test]
+fn solve_polars_drag_source() {
+    use volar_aero::polar::{DragSource, read_side_file, strip_weights};
+    let s = schema("solve.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-source-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.polars", "test.run", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let model = std::fs::read_to_string(runs_dir().join("test.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut fin = model.clone();
+    for line in [
+        "0.0     0.     0.0     0.7     0.    0          0\n",
+        "0.14    0.     1.0     0.42    0.    0          0\n",
+    ] {
+        assert_eq!(fin.matches(line).count(), 1, "{line}");
+        fin = fin.replace(line, &format!("{line}CDCL\n-1.0 0.02 0.0 0.009 1.0 0.03\n"));
+    }
+    std::fs::write(dir.join("test.avl"), &model).unwrap();
+    std::fs::write(dir.join("fin.avl"), &fin).unwrap();
+    let json_of = |args: &[&str]| -> Value {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .args(["--run", "test.run", "--json", "-q"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let sources = |case: &Value| -> Vec<Option<Value>> {
+        let surfaces = case["surfaces"].as_array().unwrap();
+        let strips = surfaces
+            .iter()
+            .flat_map(|s| s["strips"].as_array().unwrap());
+        strips.map(|s| s.get("drag_source").cloned()).collect()
+    };
+    for (model, counts) in [("test.avl", [36, 0, 5]), ("fin.avl", [36, 5, 0])] {
+        let case = volar_io::case::load(&dir.join(model)).unwrap();
+        let text = std::fs::read_to_string(dir.join("test.polars")).unwrap();
+        let side = read_side_file(&text, &case.avl, &dir).unwrap();
+        let mut n = [0; 3];
+        let want: Vec<Option<Value>> = strip_weights(&case.avl)
+            .unwrap()
+            .iter()
+            .map(|w| {
+                let k = w.drag_source(&side);
+                n[k as usize] += 1;
+                Some(match k {
+                    DragSource::Polar => json!("polar"),
+                    DragSource::Cdcl => json!("cdcl"),
+                    DragSource::None => Value::Null,
+                })
+            })
+            .collect();
+        assert_eq!(n, counts, "{model}");
+        let polars = ["--polars", "test.polars"];
+        for command in [&["solve", model][..], &["trim", model, "--cl", "0.3"]] {
+            let v = json_of(&[command, &polars].concat());
+            assert_eq!(check_against(&v, &s), None, "{command:?}");
+            assert_eq!(sources(&v["cases"][0]), want, "{command:?}");
+            let plain = json_of(command);
+            assert_eq!(check_against(&plain, &s), None, "{command:?}");
+            assert_eq!(
+                sources(&plain["cases"][0]),
+                vec![None; want.len()],
+                "{command:?}"
+            );
+        }
+        let mut wrong = json_of(&[&["solve", model][..], &polars].concat());
+        wrong["cases"][0]["surfaces"][0]["strips"][0]["drag_source"] = json!("none");
+        assert!(check_against(&wrong, &s).is_some());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T1172: `volar grid --json --polars` gives each row its clamped strips
 /// (`clamped`), exactly `solve_with_span_polars_clamps`' strips and kinds
 /// at that state; the low-alpha rows have none; the plain grid's rows

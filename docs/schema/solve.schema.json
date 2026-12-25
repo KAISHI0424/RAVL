@@ -196,6 +196,14 @@
           "description": "Only with --critical-mach (T1338): the strip's critical Mach number from Korn's equation at its cl, t_c and sweep with the top-level kappa",
           "$ref": "#/$defs/float"
         },
+        "drag_source": {
+          "description": "Only with --polars (T3001): where the strip's profile drag comes from, a section polar, its own CDCL line, or nowhere (null)",
+          "enum": [
+            "polar",
+            "cdcl",
+            null
+          ]
+        },
         "number": {
           "description": "The strip's number, from 1, counted across all surfaces (j in the FS listing)",
           "type": "integer",

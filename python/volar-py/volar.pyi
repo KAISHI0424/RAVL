@@ -143,6 +143,8 @@ class _StripElements(TypedDict, total=False):
     t_c: float
     sweep: float
     mcr: float
+    # Only with `polars=`: where the profile drag comes from.
+    drag_source: Optional[Literal["polar", "cdcl"]]
 
 class _SolvedStrip(_StripElements):
     number: int

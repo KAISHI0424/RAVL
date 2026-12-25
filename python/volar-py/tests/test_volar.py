@@ -5672,18 +5672,22 @@ def test_ctrl_c_stops_a_sweep(tmp_path):
     """T1583: Ctrl-C between two points raises KeyboardInterrupt, without a
     `progress` too, long before the sweep would end."""
     import _thread
+    import signal
     import threading
     import time
 
     path = twist_sweep(tmp_path, [n / 1000 for n in range(5000)])
     start = time.perf_counter()
     timer = threading.Timer(0.3, _thread.interrupt_main)
+    # A shell starts a program in the background with Ctrl-C ignored.
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
     timer.start()
     try:
         with pytest.raises(KeyboardInterrupt):
             volar.sweep_csv(path)
     finally:
         timer.cancel()
+        signal.signal(signal.SIGINT, before)
     assert time.perf_counter() - start < 5
 
 

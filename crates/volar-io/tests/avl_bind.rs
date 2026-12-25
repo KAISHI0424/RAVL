@@ -4,8 +4,8 @@
 use proptest::prelude::*;
 use std::path::PathBuf;
 use volar_io::avl::{
-    AvlFile, is_model_path, model_paths, model_value, parse_avl, set_model_value, shape_paths,
-    write_avl,
+    AvlFile, is_model_path, model_paths, model_value, parse_avl, path_meant, set_model_value,
+    shape_paths, write_avl,
 };
 
 fn root() -> PathBuf {
@@ -742,5 +742,35 @@ proptest! {
         let message = volar_io::sweep::unknown_parameter(&slip, &controls, &[]);
         let end = format!("; did you mean `{}`?", controls[k]);
         prop_assert!(slip == controls[k] || message.ends_with(&end), "{}", message);
+    }
+}
+
+proptest! {
+    /// T2922: a path of the model in capitals is meant for that path, and one
+    /// with a slip in it for a path of the model, if for any.
+    #[test]
+    fn a_path_meant_is_one_of_the_models(k in 0usize..1000, at in 0usize..60, to in "[a-z.# ]") {
+        for avl in [grounded_plane(), runs("bd.avl"), runs("supra.avl")] {
+            let paths = model_paths(&avl);
+            let path = &paths[k % paths.len()];
+            prop_assert_eq!(path_meant(&avl, path), None, "nothing to change in {}", path);
+            // `section2` stays: its number is no name.
+            let upper: Vec<String> = path
+                .split('.')
+                .map(|w| if w.starts_with("section") { w.to_string() } else { w.to_uppercase() })
+                .collect();
+            let upper = upper.join(".");
+            if &upper != path && model_value(&avl, &upper).is_err() {
+                prop_assert_eq!(path_meant(&avl, &upper), Some(path.clone()));
+            }
+            let mut letters: Vec<char> = path.chars().collect();
+            let n = at % letters.len();
+            letters[n] = to.chars().next().unwrap();
+            let slip: String = letters.into_iter().collect();
+            if let Some(meant) = path_meant(&avl, &slip) {
+                prop_assert!(paths.contains(&meant), "{} for {}", meant, slip);
+                prop_assert!(model_value(&avl, &slip).is_err());
+            }
+        }
     }
 }

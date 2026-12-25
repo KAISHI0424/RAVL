@@ -89,17 +89,27 @@ pub fn sweep_fixes(
                 &lines,
                 (line - 1, line - 1),
                 name,
-                &names,
+                (&names, None),
                 uri,
                 &published,
             ));
         }
     }
     let paths = parameter_paths(&s, path);
+    let model = read_model(&s, path);
     for p in &s.parameters {
         if paths.contains(&p.path) {
             continue;
         }
+        // T2922: the name its refusal offers.
+        let meant = model.as_ref().and_then(|avl| {
+            if volar_io::avl::is_model_path(&p.path) {
+                volar_io::avl::path_meant(avl, &p.path)
+            } else {
+                let (controls, designs) = (avl.control_names(), avl.design_names());
+                volar_io::sweep::parameter_meant(&p.path, &controls, &designs)
+            }
+        });
         // The `path = "..."` line of this `[[parameter]]` table.
         let quoted = format!("\"{}\"", p.path);
         let row = (p.line..lines.len()).find(|&r| {
@@ -111,7 +121,7 @@ pub fn sweep_fixes(
                 &lines,
                 (row, p.line - 1),
                 &p.path,
-                &paths,
+                (&paths, meant),
                 uri,
                 &published,
             ));
@@ -134,16 +144,16 @@ pub fn sweep_fixes(
     out.extend(mach_fixes(&s, &lines, uri, &published, &in_range));
     // T1948: sensitivity and derived paths that name no value of the model,
     // against its model paths.
-    if let Some(avl) = read_model(&s, path) {
-        let model_paths = volar_io::avl::model_paths(&avl);
-        let unknown = |p: &str| volar_io::avl::model_value(&avl, p).is_err();
+    if let Some(avl) = &model {
+        let model_paths = volar_io::avl::model_paths(avl);
+        let unknown = |p: &str| volar_io::avl::model_value(avl, p).is_err();
         for (p, &line) in s.sensitivities.iter().zip(&s.sensitivity_lines) {
             if unknown(p) && in_range(line - 1) {
                 out.extend(fixes_at(
                     &lines,
                     (line - 1, line - 1),
                     p,
-                    &model_paths,
+                    (&model_paths, volar_io::avl::path_meant(avl, p)),
                     uri,
                     &published,
                 ));
@@ -163,7 +173,7 @@ pub fn sweep_fixes(
                     &lines,
                     (row, d.line - 1),
                     &d.path,
-                    &model_paths,
+                    (&model_paths, volar_io::avl::path_meant(avl, &d.path)),
                     uri,
                     &published,
                 ));
@@ -1131,7 +1141,14 @@ fn file_name_fixes(
             .filter(|d| d.range.start.line as usize == line - 1 && d.message == message)
             .cloned()
             .collect();
-        for mut action in fixes_at(lines, (line - 1, line - 1), name, &known, uri, published) {
+        for mut action in fixes_at(
+            lines,
+            (line - 1, line - 1),
+            name,
+            (&known, None),
+            uri,
+            published,
+        ) {
             action.diagnostics = Some(fixed.clone());
             out.push(action);
         }
@@ -2415,15 +2432,16 @@ fn mass_fixes(
         .collect()
 }
 
-/// The quick fixes replacing `name` (quoted on line `row`) by the entries of
-/// `known` at most 2 edits away: nearest first, then in `known` order, at
-/// most 3; each names the `published` diagnostics on line `diagnosed` that
-/// name it (T1949), and a lone candidate is preferred.
+/// The quick fixes replacing `name` (quoted on line `row`) by the name its
+/// refusal offers (`meant`, T2922), then by the entries of `known` at most 2
+/// edits away: nearest first, then in `known` order, at most 3 in all; each
+/// names the `published` diagnostics on line `diagnosed` that name it
+/// (T1949), and the name meant, or a lone candidate, is preferred.
 fn fixes_at(
     lines: &[&str],
     (row, diagnosed): (usize, usize),
     name: &str,
-    known: &[String],
+    (known, meant): (&[String], Option<String>),
     uri: &lsp_types::Uri,
     published: &[Diagnostic],
 ) -> Vec<lsp_types::CodeAction> {
@@ -2443,6 +2461,11 @@ fn fixes_at(
         .filter(|&(d, _)| d <= 2)
         .collect();
     near.sort_unstable();
+    let mut names: Vec<&str> = near.iter().map(|&(_, k)| known[k].as_str()).collect();
+    if let Some(m) = &meant {
+        names.retain(|n| n != m);
+        names.insert(0, m);
+    }
     // T1949: the diagnostics this fixes (on its line, naming it), and a
     // lone candidate is the preferred fix.
     let fixes: Vec<Diagnostic> = published
@@ -2452,20 +2475,22 @@ fn fixes_at(
         })
         .cloned()
         .collect();
-    let preferred = near.len() == 1;
-    near.into_iter()
+    let sure = meant.is_some() || names.len() == 1;
+    names
+        .into_iter()
         .take(3)
-        .map(|(_, k)| {
-            let edit = lsp_types::TextEdit::new(range, known[k].clone());
+        .enumerate()
+        .map(|(k, new)| {
+            let edit = lsp_types::TextEdit::new(range, new.to_string());
             lsp_types::CodeAction {
-                title: format!("Change to `{}`", known[k]),
+                title: format!("Change to `{new}`"),
                 kind: Some(lsp_types::CodeActionKind::QUICKFIX),
                 edit: Some(lsp_types::WorkspaceEdit {
                     changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
                     ..lsp_types::WorkspaceEdit::default()
                 }),
                 diagnostics: (!fixes.is_empty()).then(|| fixes.clone()),
-                is_preferred: preferred.then_some(true),
+                is_preferred: (sure && k == 0).then_some(true),
                 ..lsp_types::CodeAction::default()
             }
         })

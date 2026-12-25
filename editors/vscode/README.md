@@ -171,7 +171,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   Sweeps tree shows a warning for that one), and, as a warning, a Mach
   value outside 0 <= Mach < 1 with the points that take it (also shown
   under that parameter in the form); an unknown column's or
-  parameter's quick fix offers the nearest known names, and the Mach
+  parameter's quick fix offers the nearest known names (first the one the
+  message means, whatever its case or everyday word), and the Mach
   warning's removes those values from a `values` list. Hovering a Mach
   parameter's `values` line names the subsonic range and the values
   outside it; hovering an alpha, beta, pb2V, qc2V or rb2V parameter's

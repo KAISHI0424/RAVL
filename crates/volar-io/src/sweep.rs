@@ -1480,20 +1480,27 @@ pub fn target_refusal(name: &str, dropped: Option<&str>) -> String {
 }
 
 /// Why a sweep file's parameter `name` is refused when it names nothing in
-/// a model with these `controls` and `designs` (T2921), with the run-case
-/// variable, trim target, control, design variable or header value meant.
+/// a model with these `controls` and `designs` (T2921), with the name meant
+/// ([`parameter_meant`]).
 #[must_use]
 pub fn unknown_parameter(name: &str, controls: &[&str], designs: &[&str]) -> String {
+    format!(
+        "`{name}` is not a run-case variable, control or design variable{}",
+        crate::avl::bind::meant(parameter_meant(name, controls, designs))
+    )
+}
+
+/// The run-case variable, control, design variable, trim target or header
+/// value of a model with these `controls` and `designs` that `name` is in
+/// another case or a letter or two off (T2921): the nearest, in that order
+/// on a tie; none when two of a kind are as near.
+#[must_use]
+pub fn parameter_meant(name: &str, controls: &[&str], designs: &[&str]) -> Option<String> {
     let targets = TARGET_NAMES.map(|(n, _)| n);
-    crate::avl::bind::unknown_parameter(
+    let header = &crate::avl::bind::HEADER_KEYS;
+    crate::avl::bind::meant_of(
         name,
-        &[
-            &RUN_CASE_NAMES,
-            controls,
-            designs,
-            &targets,
-            &crate::avl::bind::HEADER_KEYS,
-        ],
+        &[&RUN_CASE_NAMES, controls, designs, &targets, header],
     )
 }
 

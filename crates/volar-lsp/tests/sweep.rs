@@ -4607,3 +4607,88 @@ fn marks_of(beside: &std::path::Path, model: &str, options: &str) -> Vec<String>
         .map(|d| d.message)
         .collect()
 }
+
+/// T2922: the name a refusal offers is the first quick fix and the preferred
+/// one, however many letters it changes; with it applied, the line has no
+/// diagnostic.
+#[test]
+fn a_name_meant_is_the_first_quick_fix() {
+    let dir =
+        std::env::temp_dir().join(format!("volar-lsp-fix-meant-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // The body is one only with its shape file.
+    let shape = "fuseBD.dat";
+    std::fs::copy(volar_testdata::runs_dir().join(shape), dir.join(shape)).unwrap();
+    for (model, path, meant) in [
+        (
+            "plane.avl",
+            "wing.section2.CHORD",
+            Some("WING.section2.chord"),
+        ),
+        (
+            "plane.avl",
+            "WING.section2.twist",
+            Some("WING.section2.ainc"),
+        ),
+        (
+            "plane.avl",
+            "stba.section1.ELEVATR.hinge",
+            Some("STAB.section1.elevator.xhinge"),
+        ),
+        ("bd.avl", "fuse POD.dX", Some("Fuse pod.translate_x")),
+        ("plane.avl", "SREF", Some("Sref")),
+        // A parameter only: no derived or sensitivity path.
+        ("plane.avl", "ALPHA", Some("alpha")),
+        ("plane.avl", "Alierons", Some("aileron")),
+        // No name meant: a section must be picked, or nothing is near.
+        ("plane.avl", "WING.chord", None),
+        ("plane.avl", "TAIL.chord", None),
+    ] {
+        std::fs::copy(volar_testdata::runs_dir().join(model), dir.join(model)).unwrap();
+        let here = dir.join("s.toml");
+        let uri: lsp_types::Uri = "file:///w/s.toml".parse().unwrap();
+        let of_case = ["ALPHA", "Alierons"].contains(&path);
+        let parameter = |p: &str| {
+            format!("[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"{p}\"\nvalues = [1]\n")
+        };
+        let derived = |p: &str| {
+            parameter("alpha") + &format!("\n[[derived]]\npath = \"{p}\"\nexpr = \"alpha + 9\"\n")
+        };
+        let sensitivity =
+            |p: &str| parameter("alpha") + &format!("\n[output]\nsensitivities = [\"{p}\"]\n");
+        let mut texts = vec![(parameter(path), meant.map(&parameter))];
+        if !of_case {
+            texts.push((derived(path), meant.map(&derived)));
+            texts.push((sensitivity(path), meant.map(&sensitivity)));
+        }
+        for (text, want) in texts {
+            let found = sweep_diagnostics_at(&text, Some(&here));
+            assert_eq!(found.len(), 1, "{text}: {found:?}");
+            let fixes = volar_lsp::sweep::sweep_fixes(&text, &uri, Some(&here), 0, 20);
+            let Some((want, meant)) = want.zip(meant) else {
+                assert!(
+                    fixes.iter().all(|f| f.is_preferred.is_none()),
+                    "{text}: {fixes:?}"
+                );
+                continue;
+            };
+            assert!(!fixes.is_empty(), "{text}: {found:?}");
+            assert_eq!(fixes[0].title, format!("Change to `{meant}`"), "{text}");
+            assert_eq!(fixes[0].is_preferred, Some(true), "{text}");
+            assert_eq!(fixes[0].diagnostics, Some(found), "{text}");
+            assert!(fixes[1..].iter().all(|f| f.is_preferred.is_none()));
+            let v = serde_json::to_value(&fixes[0]).unwrap();
+            let e = &v["edit"]["changes"]["file:///w/s.toml"][0];
+            let at = |end: &str, key: &str| e["range"][end][key].as_u64().unwrap() as usize;
+            let mut lines: Vec<String> = text.lines().map(String::from).collect();
+            lines[at("start", "line")].replace_range(
+                at("start", "character")..at("end", "character"),
+                e["newText"].as_str().unwrap(),
+            );
+            let fixed = lines.join("\n") + "\n";
+            assert_eq!(fixed, want);
+            assert_eq!(sweep_diagnostics_at(&fixed, Some(&here)), [], "{fixed}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

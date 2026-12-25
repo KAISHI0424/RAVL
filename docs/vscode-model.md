@@ -235,7 +235,9 @@ by the same rule, on its `path = ` line (`volar_lsp::sweep::sweep_fixes`);
 T1948: with the model, each sensitivity or `[[derived]]` path that names
 no value of it gets the nearest of its model paths. T1949: each fix
 names the published diagnostic it fixes (`diagnostics`), and a lone
-candidate is `isPreferred`. T1950: a mode column without a mass file
+candidate is `isPreferred`. T2922: the name a parameter's or path's
+refusal offers ("did you mean `WING`?") comes first and is the preferred
+one, with every wrong word of the path changed at once. T1950: a mode column without a mass file
 (none named, no companion) offers `mass = "NAME"` after the `model`
 line for each `.mass` file beside the sweep file (at most 3, by name).
 T1951: a level column without `hq_category`/`hq_class` offers both keys

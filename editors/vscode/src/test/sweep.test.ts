@@ -478,9 +478,13 @@ suite("sweep editor", () => {
     assert.ok(editor, "the server is running");
     const [folder] = vscode.workspace.workspaceFolders ?? [];
     const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-strongest-")));
-    for (const f of ["vanilla.avl", "sd7037.dat"]) {
-      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
-    }
+    fs.copyFileSync(path.join(folder.uri.fsPath, "sd7037.dat"), path.join(dir, "sd7037.dat"));
+    // Two vortices along each chord: the program solves the model for every
+    // dimension, 9 s of one core with the file's own eight.
+    const vanilla = fs.readFileSync(path.join(folder.uri.fsPath, "vanilla.avl"), "utf8");
+    const coarse = vanilla.replace(/^(#Nchordwise.*\r?\n *)\d+/gm, (_, before: string) => `${before}2`);
+    assert.notStrictEqual(coarse, vanilla);
+    fs.writeFileSync(path.join(dir, "vanilla.avl"), coarse);
     const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
     fs.writeFileSync(file.fsPath, TEXT);
     const doc = await vscode.workspace.openTextDocument(file);
@@ -490,7 +494,7 @@ suite("sweep editor", () => {
     await vscode.commands.executeCommand("volar.openSweepEditor", file);
     await first;
     const ask = async (column: string) => {
-      const shown = next(editor.onDidReport, (r) => r.type === "strongest-shown" && r.uri === uri, 100_000, column);
+      const shown = next(editor.onDidReport, (r) => r.type === "strongest-shown" && r.uri === uri, 25_000, column);
       editor.pressStrongest(doc, { column });
       const r = await shown;
       assert.ok(r.type === "strongest-shown");

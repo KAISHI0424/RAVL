@@ -137,9 +137,14 @@ suite("sweep editor", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     const refused = await editor.openFile(doc, "missing.avl");
     assert.ok(refused !== undefined && refused.startsWith("missing.avl: "), refused);
-    assert.strictEqual(vscode.window.activeTextEditor, undefined);
     assert.strictEqual(await editor.openFile(doc, "sub"), "sub: not a file");
     assert.strictEqual(await editor.openFile(doc, " "), "no file named");
+    // VS Code itself opens the files that earlier tests changed and left unsaved, at a time of its own.
+    const opened = vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .map((t) => (t.input instanceof vscode.TabInputText ? t.input.uri.fsPath : t.label))
+      .filter((p) => p.includes(path.basename(dir)) || p === "missing.avl" || p === "sub");
+    assert.deepStrictEqual(opened, []);
   });
   test("T1748: Preview points asks the server for the first points", async () => {
     const a = await api();

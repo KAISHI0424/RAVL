@@ -11,6 +11,7 @@ import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
 import { assertCopied, assertPictureOf } from "./png";
 import { solved } from "./bundled";
+import { AUTORUN_DELAY_MS } from "../commands/autorun";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { ResultsReport } from "../panels/results";
@@ -1174,6 +1175,8 @@ suite("results panel", () => {
     const runner = a.runner;
     const runs: RunEvent[] = [];
     const sub = runner.onDidRun((e) => runs.push(e));
+    const saves: number[] = [];
+    const saved = vscode.workspace.onDidSaveTextDocument(() => saves.push(Date.now()));
     const config = vscode.workspace.getConfiguration("volar");
     try {
       await vscode.commands.executeCommand("volar.runCase", uri, 2);
@@ -1181,17 +1184,27 @@ suite("results panel", () => {
       const cl = (e: RunEvent) =>
         (e.answer?.result as { cases?: { totals?: { CL?: number } }[] } | null)?.cases?.[0]?.totals?.CL;
       // A changed chord in the wing's first section, saved twice quickly: one re-run.
+      // Again when the machine took longer between the saves than the wait for more of them.
       const line = editor.document.lineAt(25);
       assert.match(line.text, /^0\.\s+0\.\s+0\.\s+1\.0/, line.text);
-      await editor.edit((e) => e.replace(line.range, line.text.replace("1.0", "1.2")));
-      await editor.document.save();
-      await editor.edit((e) => e.replace(editor.document.lineAt(25).range, line.text.replace("1.0", "1.3")));
-      await editor.document.save();
-      const end = Date.now() + 10000;
-      while (runs.length < 2 && Date.now() < end) {
-        await new Promise((r) => setTimeout(r, 50));
+      const chord = (text: string) =>
+        editor.edit((e) => e.replace(editor.document.lineAt(25).range, line.text.replace("1.0", text)));
+      for (let k = 0, apart = Infinity; apart >= AUTORUN_DELAY_MS - 50; k++) {
+        assert.ok(k < 5, `the saves came ${apart} ms apart`);
+        runs.length = 1;
+        saves.length = 0;
+        await chord("1.2");
+        await editor.document.save();
+        await chord("1.3");
+        await editor.document.save();
+        const end = Date.now() + 10000;
+        while (runs.length < 2 && Date.now() < end) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        await new Promise((r) => setTimeout(r, 600));
+        assert.strictEqual(saves.length, 2);
+        apart = saves[1] - saves[0];
       }
-      await new Promise((r) => setTimeout(r, 600));
       assert.strictEqual(runs.length, 2, "one re-run after the saves");
       assert.strictEqual(runs[1].case, 2);
       assert.strictEqual(runs[1].uri, uri.toString());
@@ -1210,6 +1223,7 @@ suite("results panel", () => {
       assert.strictEqual(runs.length, 2, "no re-run with volar.autoRun off");
     } finally {
       sub.dispose();
+      saved.dispose();
       await config.update("autoRun", undefined, vscode.ConfigurationTarget.Global);
     }
   });

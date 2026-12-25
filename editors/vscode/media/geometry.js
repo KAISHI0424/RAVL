@@ -967,6 +967,9 @@ async function saveFrames() {
   let count = 0;
   let complete = false;
   let error = null;
+  // T2942: drawn once each, at the pictures' size: with the page's own size
+  // between them the drawing took half as long again.
+  renderer?.setPixelRatio(PICTURE_SCALE);
   try {
     complete = await player.each(async () => {
       vscode.postMessage({ type: "frame", ...(await pictureNow()) });
@@ -974,9 +977,15 @@ async function saveFrames() {
     });
   } catch (e) {
     error = `frame ${count + 1}: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    renderer?.setPixelRatio(window.devicePixelRatio);
+    render();
   }
   vscode.postMessage({ type: "frames", count, complete, error });
 }
+
+/** Pixels of a picture per pixel of the page. */
+const PICTURE_SCALE = 2;
 
 /** The view as it is now: a PNG file in base 64, and the drawing's size. */
 async function pictureNow() {
@@ -998,15 +1007,20 @@ async function pictureNow() {
   const background = `#${scene3.background.getHexString()}`;
   const svg = overlaySvg(w, h, over, { colour: css.color, background, font: css.fontFamily });
   const picture = document.createElement("canvas");
-  picture.width = 2 * w;
-  picture.height = 2 * h;
+  picture.width = PICTURE_SCALE * w;
+  picture.height = PICTURE_SCALE * h;
   const context = picture.getContext("2d");
-  renderer.setPixelRatio(2);
-  render();
+  // T2942: a frame being saved was drawn at this size this very turn.
+  if (!player.saving) {
+    renderer.setPixelRatio(PICTURE_SCALE);
+    render();
+  }
   // At once: the page's canvas is empty again after this turn.
   context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
-  renderer.setPixelRatio(window.devicePixelRatio);
-  render();
+  if (!player.saving) {
+    renderer.setPixelRatio(window.devicePixelRatio);
+    render();
+  }
   const image = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   context.drawImage(image, 0, 0, picture.width, picture.height);
   return { data: picture.toDataURL("image/png").split(",")[1], width: w, height: h };

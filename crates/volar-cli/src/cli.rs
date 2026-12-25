@@ -2729,7 +2729,7 @@ mod tests {
                         WAVE_DRAG_HELP
                     };
                     assert_eq!(help(c, "wave-drag").as_deref(), Some(wave), "{name}");
-                    let kappa = if matches!(name, "solve" | "grid") {
+                    let kappa = if matches!(name, "solve" | "grid" | "trim") {
                         KAPPA_SOLVE_HELP
                     } else {
                         KAPPA_HELP

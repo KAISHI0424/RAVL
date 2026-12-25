@@ -112,7 +112,7 @@ fn no_vortices(file: &AvlFile) -> Option<String> {
     } else {
         Some(format!(
             "{}: the surfaces carry no load and the far field is NaN, as in AVL",
-            volar_cli::dynamics::NO_VORTICES
+            crate::dynamics::NO_VORTICES
         ))
     }
 }
@@ -473,6 +473,76 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
     format!("{v}\n")
 }
 
+/// The lists `volar check --json` adds on request: `--controls`,
+/// `--designs`, `--airfoils` and `--limits`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct JsonLists {
+    pub controls: bool,
+    pub designs: bool,
+    pub airfoils: bool,
+    pub limits: bool,
+}
+
+/// T1132: `NAME.polars` beside the `.avl` file `path`, if there is one.
+fn beside_polars(path: &Path) -> Option<std::path::PathBuf> {
+    let beside = volar_io::case::companion_path(path, "polars");
+    (!crate::input::is_stdin(path) && beside.is_file()).then_some(beside)
+}
+
+/// `volar check --json`'s line for the `.avl` file `path` ([`json_report`]),
+/// and whether its exit code is 0 (T3015: Python's `volar.check` too).
+pub fn file_json(path: &Path, lists: JsonLists, polars: Option<&Path>) -> (String, bool) {
+    let beside = beside_polars(path);
+    let polars = polars.or(beside.as_deref());
+    let name = path.display().to_string();
+    let bytes = match crate::input::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            let msg = format!("can't read {name}: {e}");
+            return (json_report(&name, &Outcome::Unreadable(msg)), false);
+        }
+    };
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let file = match volar_geom::input::load_avl_bytes(&bytes, dir) {
+        Ok(f) => f,
+        Err(e) => return (json_report(&name, &Outcome::Refused(&e)), false),
+    };
+    let latin1 = volar_io::text::decode(&bytes).latin1;
+    // T1161: the side file's counts, or its stop (exit code 1).
+    let side = polars.map(|side| polars_json(side, &file));
+    let passed = side.as_ref().is_none_or(|(_, failed)| !failed);
+    let outcome = Outcome::Loaded {
+        polars: side.map(|(v, _)| v),
+        wakes: wake_notes(&file, dir, latin1),
+        file: &file,
+        latin1,
+        controls: lists.controls,
+        designs: lists.designs,
+        airfoils: lists
+            .airfoils
+            .then(|| json_airfoils(&airfoil_uses(&file, dir))),
+        mass: if crate::input::is_stdin(path) {
+            None
+        } else {
+            beside_mass(path).map(|(mass_name, m)| {
+                serde_json::from_str(&crate::mass::json_report(
+                    &mass_name,
+                    &m,
+                    Some(&name),
+                    file.header.xyz_ref,
+                ))
+                .expect("volar mass --json is JSON")
+            })
+        },
+        limits: if lists.limits {
+            volar_geom::input::limit_uses(&file, dir)
+        } else {
+            None
+        },
+    };
+    (json_report(&name, &outcome), passed)
+}
+
 /// Run `volar check` on `path`: exit code 0 when the file loads, 1 when it
 /// can't be read or AVL would refuse it (or stop while building it). With
 /// `json`, the result goes to standard output as one JSON object
@@ -497,20 +567,28 @@ pub fn run(
     polars: Option<&Path>,
 ) -> ExitCode {
     // With `json`, `controls` adds the list to the JSON object instead.
-    // T1132: without --polars, NAME.polars beside the .avl file, if any.
-    let beside = volar_io::case::companion_path(path, "polars");
-    let polars =
-        polars.or_else(|| (!crate::input::is_stdin(path) && beside.is_file()).then_some(&*beside));
+    if json {
+        let lists = JsonLists {
+            controls,
+            designs,
+            airfoils,
+            limits,
+        };
+        let (text, passed) = file_json(path, lists, polars);
+        print!("{text}");
+        return if passed {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
+    let beside = beside_polars(path);
+    let polars = polars.or(beside.as_deref());
     let name = path.display().to_string();
     let bytes = match crate::input::read(path) {
         Ok(b) => b,
         Err(e) => {
-            let msg = format!("can't read {name}: {e}");
-            if json {
-                print!("{}", json_report(&name, &Outcome::Unreadable(msg)));
-            } else {
-                eprintln!("volar check: {msg}");
-            }
+            eprintln!("volar check: can't read {name}: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -520,50 +598,6 @@ pub fn run(
     // strips of a surface whose Nspanwise is too few for its sections.
     let result = volar_geom::input::load_avl_bytes(&bytes, dir);
     let latin1 = volar_io::text::decode(&bytes).latin1;
-    if json {
-        // T1161: the side file's counts, or its stop (exit code 1).
-        let side = match (&result, polars) {
-            (Ok(file), Some(side)) => Some(polars_json(side, file)),
-            _ => None,
-        };
-        let polars_failed = side.as_ref().is_some_and(|(_, failed)| *failed);
-        let outcome = match &result {
-            Ok(file) => Outcome::Loaded {
-                polars: side.map(|(v, _)| v),
-                wakes: wake_notes(file, dir, latin1),
-                file,
-                latin1,
-                controls,
-                designs,
-                airfoils: airfoils.then(|| json_airfoils(&airfoil_uses(file, dir))),
-                mass: if crate::input::is_stdin(path) {
-                    None
-                } else {
-                    beside_mass(path).map(|(mass_name, m)| {
-                        serde_json::from_str(&crate::mass::json_report(
-                            &mass_name,
-                            &m,
-                            Some(&name),
-                            file.header.xyz_ref,
-                        ))
-                        .expect("volar mass --json is JSON")
-                    })
-                },
-                limits: if limits {
-                    volar_geom::input::limit_uses(file, dir)
-                } else {
-                    None
-                },
-            },
-            Err(e) => Outcome::Refused(e),
-        };
-        print!("{}", json_report(&name, &outcome));
-        return if result.is_ok() && !polars_failed {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::FAILURE
-        };
-    }
     match result {
         Ok(file) => {
             if names {
@@ -919,7 +953,7 @@ pub fn polars_json(side: &Path, file: &AvlFile) -> (serde_json::Value, bool) {
                     }))
                     .collect::<Vec<_>>(),
                 // T1437: the side file's `swept` line.
-                "swept": volar_cli::strip_polars::side_swept(side),
+                "swept": crate::strip_polars::side_swept(side),
             });
             // T2727: only a side file with flap lines has the key.
             if !flaps.is_empty() {

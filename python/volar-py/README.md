@@ -270,6 +270,13 @@ sp = next(m for m in case["modes"] if m["name"] == "short_period")
 sp["damping_ratio"], sp["level"], sp["level_words"]  # (0.7233..., "one", "satisfactory")
 ```
 
+`volar.check("vanilla.avl")` returns `volar check --json`'s object for a model
+(`status`, `warnings`, the counts and AVL's `summary`) without raising for a
+refused file. `wake_cores` is there when a tail lies inside the vortex cores of
+the wing's wake, where the downwash depends on the mesh. Each item names the two
+surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
+keeps them apart (`core`).
+
 `volar.check_sweep("sweep.toml")` returns `volar check --json`'s object for
 a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`,
 and `levels` when the sweep has `hq_category` and `hq_class`) without raising

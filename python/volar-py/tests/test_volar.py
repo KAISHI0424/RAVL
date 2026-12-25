@@ -1654,7 +1654,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 40  # Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 41  # check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2057,6 +2057,65 @@ def test_ci_fails_on_unasserted_warnings():
     workflow = (ROOT / ".github" / "workflows" / "python.yml").read_text(encoding="utf-8")
     steps = [line for line in workflow.splitlines() if "python -m pytest" in line]
     assert steps and all("-W error::UserWarning" in s for s in steps), steps
+
+
+def test_check_equals_the_cli(tmp_path, monkeypatch):
+    """`volar.check` is `volar check --json FILE.avl`'s object: every sample,
+    a refused and a missing file, a side file given, beside the model and
+    refused; the wakes whose cores reach a tail (21 samples, not b737)."""
+    monkeypatch.chdir(RUNS)
+    with_cores = []
+    for f in sorted(RUNS.glob("*.avl")):
+        want = json.loads(subprocess.run([VOLAR, "check", "--json", f.name], capture_output=True).stdout)
+        got = volar.check(f.name)
+        assert got == want and got["status"] == "loaded", f.name
+        with_cores += [f.stem] if "wake_cores" in got else []
+    assert len(with_cores) == 21 and "vanilla" in with_cores and "b737" not in with_cores
+    assert volar.check("b737.avl")["no_wake_lag"]["lag_pairs"] == [["Wing", "Stab"], ["Wing", "Fin"]]
+    [w] = volar.check(RUNS / "vanilla.avl")["wake_cores"]
+    assert [w["upstream"], w["downstream"]] == ["Wing", "H-stab"] and 0.22 < w["core"][1] < 0.23
+
+    shutil.copy("sd7037.dat", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    text = (RUNS / "vanilla.avl").read_text()
+    pathlib.Path("v.avl").write_text(text)
+    pathlib.Path("bad.avl").write_text(text.replace("9.0     0.9", "9.0     x", 1))
+    # The CORE line it names, with the width cut short, ends the note.
+    i = text.index("SURFACE")
+    pathlib.Path("core.avl").write_text(f"{text[:i]}CORE\n0 {w['core'][1] * (1 - 1e-12)!r} 1\n{text[i:]}")
+    assert "wake_cores" not in volar.check("core.avl")
+    side = '[[polar]]\nsurface = "Wing"\nsections = [1]\nre = 1e6\nalpha = [-5, 5]\ncl = [-0.5, 0.5]\ncd = [0.01, 0.01]\n'
+    pathlib.Path("other.polars").write_text(side)
+    pathlib.Path("wrong.polars").write_text("nonsense")
+    pathlib.Path("core.polars").write_text(side)
+    for name, more in [("bad.avl", None), ("gone.avl", None), ("v.avl", "other.polars"), ("v.avl", "wrong.polars"), ("core.avl", None)]:
+        args = [] if more is None else ["--polars", more]
+        want = json.loads(subprocess.run([VOLAR, "check", "--json", name, *args], capture_output=True).stdout)
+        assert volar.check(name, polars=more) == want, (name, more)
+        assert ("polars" in want) == (more is not None or name == "core.avl"), want
+        assert ("error" in want) == (name in ("bad.avl", "gone.avl")), want
+    with pytest.raises(TypeError):
+        volar.check("v.avl", "other.polars")
+
+
+def test_check_stub_follows_the_schema():
+    """`volar.check`'s TypedDicts name docs/schema/check.schema.json's keys."""
+    dicts = _stub_dicts()
+    defs = json.loads((ROOT / "docs" / "schema" / "check.schema.json").read_text(encoding="utf-8"))["$defs"]
+    loaded, error = defs["loaded"], defs["error"]
+    req, opt = dicts["_Check"][:2]
+    # The lists of --controls, --designs, --airfoils and --limits are the program's.
+    lists = {"controls", "designs_used", "airfoils", "limits"}
+    assert req == {"file", "status"}
+    assert req | opt == (set(loaded["properties"]) - lists) | set(error["properties"])
+    for item, stub in [
+        (defs["warning"], "_FileWarning"),
+        (error["properties"]["error"], "_FileError"),
+        (loaded["properties"]["wake_cores"]["items"], "_WakeCore"),
+        (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
+    ]:
+        req, opt = dicts[stub][:2]
+        assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
 
 
 def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):

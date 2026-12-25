@@ -472,6 +472,48 @@ class _MachWarning(TypedDict):
     point: int
     message: str
 
+class _FileWarning(TypedDict):
+    line: int
+    message: str
+
+class _FileError(TypedDict):
+    line: Optional[int]
+    column: Optional[int]
+    message: str
+
+# core: the numbers of the CORE line that keeps the two apart.
+class _WakeCore(TypedDict):
+    upstream: str
+    downstream: str
+    height: float
+    radius: float
+    strip_width: Optional[float]
+    core: list[float]
+
+class _NoWakeLagPairs(TypedDict):
+    component: int
+    surfaces: int
+    lag_pairs: list[list[str]]
+
+class _CheckBase(TypedDict):
+    file: str
+    status: Literal["loaded", "error"]
+
+class _Check(_CheckBase, total=False):
+    # Only for a refused file.
+    error: _FileError
+    # For every file that loads.
+    latin1: bool
+    warnings: list[_FileWarning]
+    surfaces: int
+    bodies: int
+    summary: dict[str, Optional[float]]
+    # Only when they apply.
+    mass: dict[str, object]
+    polars: dict[str, object]
+    no_wake_lag: _NoWakeLagPairs
+    wake_cores: list[_WakeCore]
+
 class _CheckSweepBase(TypedDict):
     file: str
     status: Literal["ok", "error"]
@@ -915,6 +957,7 @@ def sweep(
     path: _Path, *, fast: Optional[bool] = None, summary: Literal[True], progress: Optional[_Progress] = None
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
+def check(path: _Path, *, polars: Optional[_Path] = None) -> _Check: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...
 @overload
 def derivatives(

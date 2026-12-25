@@ -1853,6 +1853,30 @@ fn no_wake_lag_item(
     Ok(())
 }
 
+/// A model file's checks before solving, as `volar check --json FILE.avl`
+/// prints them: a dict with `file` (the path as given), `status` ("loaded",
+/// or "error" with `error`, a dict with `line`, `column` and `message`), and
+/// for a file that loads `latin1`, `warnings` (a dict with `line` and
+/// `message` each), the counts `surfaces` and `bodies` (images included) and
+/// `summary` (AVL's own after LOAD). Only when they apply: `mass` (the
+/// .mass file beside it), `polars` (the side file `polars`, or the one of
+/// the model's name beside it), `no_wake_lag` (the surfaces share one
+/// COMPONENT) and `wake_cores` (a list of the tails that lie inside the
+/// vortex cores of a wing's wake, so that the downwash there depends on the
+/// mesh: `upstream`, `downstream`, `height`, `radius`, `strip_width` and
+/// `core`, the CORE numbers that keep them apart).
+/// Never raises for a refused file; the dict says why.
+#[pyfunction]
+#[pyo3(signature = (path, *, polars=None))]
+fn check<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    polars: Option<std::path::PathBuf>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let (text, _) = volar_cli::check::file_json(&path, Default::default(), polars.as_deref());
+    py.import("json")?.getattr("loads")?.call1((text,))
+}
+
 /// A sweep file's checks before solving, as `volar check --json FILE.toml`
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
@@ -3990,6 +4014,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_csv, m)?)?;
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
+    m.add_function(wrap_pyfunction!(check, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;

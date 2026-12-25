@@ -834,9 +834,75 @@ impl Prepared {
         wave_drag: Option<f64>,
     ) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
+        let points = self.states(py, &states)?;
+        let side = self.side(args, self.case, fast)?;
+        let solved = self.solve_states(py, &points, side.as_ref(), fast)?;
+        solved
+            .iter()
+            .enumerate()
+            .map(|(k, (s, with_side))| {
+                let d = outputs(py, s)?;
+                self.add_side_of(py, &d, (k, &points[k], s), side.as_ref(), with_side)?;
+                Ok(d)
+            })
+            .collect()
+    }
+
+    // T2708.
+    /// `derivatives` at many states, solved in parallel as `evaluate_batch`
+    /// solves them: `states` is its list of dicts, and each state's dict,
+    /// in order, is what `derivatives` gives there (bit for bit; with
+    /// `fast`, as `Prepared::solve_batch`), for a stability table over
+    /// many angles. A state that fails raises ValueError naming its index.
+    /// `axes`, `polars`, `karman_tsien`, `kappa` and `wave_drag` are
+    /// `derivatives`', the warnings naming the state's index.
+    #[pyo3(signature = (states, *, axes = "stability", fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+    #[allow(clippy::too_many_arguments)]
+    fn derivatives_batch<'py>(
+        &self,
+        py: Python<'py>,
+        states: Vec<Bound<'py, PyDict>>,
+        axes: &str,
+        fast: bool,
+        polars: Option<std::path::PathBuf>,
+        karman_tsien: bool,
+        kappa: Option<f64>,
+        wave_drag: Option<f64>,
+    ) -> PyResult<Vec<Bound<'py, PyAny>>> {
+        use volar_cli::derivs_json::derivs_json;
+        let kind = derivative_axes(axes)?;
+        let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
+        let points = self.states(py, &states)?;
+        let side = self.side(args, self.case, fast)?;
+        let solved = self.solve_states(py, &points, side.as_ref(), fast)?;
+        solved
+            .iter()
+            .enumerate()
+            .map(|(k, (s, with_side))| {
+                let file = &self.model.case.avl;
+                let v = json_loads(py, &derivs_json(file, kind, self.case, &points[k], s))?;
+                let d = v.cast::<PyDict>()?;
+                self.add_side_of(py, d, (k, &points[k], s), side.as_ref(), with_side)?;
+                Ok(v)
+            })
+            .collect()
+    }
+}
+
+/// A state's solution, and with a side file the strips read past a table's
+/// edge and the wave drag's share of CD.
+type SolvedState = (Solution, Option<(StripClamps, Option<f64>)>);
+
+impl Prepared {
+    /// The states of `evaluate_batch`'s dicts.
+    fn states(
+        &self,
+        py: Python<'_>,
+        states: &[Bound<'_, PyDict>],
+    ) -> PyResult<Vec<OperatingPoint>> {
         let mut points = Vec::with_capacity(states.len());
         for (k, s) in states.iter().enumerate() {
-            let get = |key: &str| -> PyResult<Option<Bound<'py, PyAny>>> { s.get_item(key) };
+            let get = |key: &str| -> PyResult<Option<Bound<'_, PyAny>>> { s.get_item(key) };
             for key in s.keys() {
                 let key: String = key.extract()?;
                 let known = ["alpha", "beta", "wrot", "delcon"];
@@ -865,57 +931,73 @@ impl Prepared {
                     .map_err(|e| PyValueError::new_err(format!("state {k}: {}", e.value(py))))?,
             );
         }
-        let failed = |k: usize, e: String| PyValueError::new_err(format!("state {k}: {e}"));
-        if let Some(side) = self.side(args, self.case, fast)? {
-            use rayon::prelude::*;
-            let (m, deldes) = (&self.model, self.deldes());
-            let solved: Vec<_> = py.detach(|| {
-                points
-                    .par_iter()
-                    .map(|p| {
-                        solve_with_span_polars_clamps(
-                            &self.prepared,
-                            &m.case.avl,
-                            &m.mesh,
-                            p,
-                            &deldes,
-                            Some(&side.polars.span),
-                            &side.reynolds,
-                        )
-                        .and_then(|solved| Ok((solved, side.cdw(self, p)?)))
-                    })
-                    .collect()
-            });
-            return solved
-                .iter()
-                .enumerate()
-                .map(|(k, r)| {
-                    let ((s, clamps), cdw) = r.as_ref().map_err(|e| failed(k, e.to_string()))?;
-                    let d = outputs(py, s)?;
-                    let head = format!("state {k}");
-                    side.add_to(py, &d, m, (&points[k], s, *cdw), clamps, &head)?;
-                    Ok(d)
-                })
-                .collect();
-        }
-        let solved: Vec<Result<Solution, SolveError>> = py.detach(|| {
-            if fast {
-                let m = &self.model;
-                self.prepared
-                    .solve_batch(&m.case.avl, &m.mesh, &points, &self.deldes())
-            } else {
-                use rayon::prelude::*;
-                points.par_iter().map(|p| self.solve(p, false)).collect()
+        Ok(points)
+    }
+
+    /// Every state of `points` solved in parallel, with `side`'s section
+    /// polars or without (`fast` or exact); a ValueError names the first
+    /// state that fails.
+    fn solve_states(
+        &self,
+        py: Python<'_>,
+        points: &[OperatingPoint],
+        side: Option<&StateSide>,
+        fast: bool,
+    ) -> PyResult<Vec<SolvedState>> {
+        use rayon::prelude::*;
+        let (m, deldes) = (&self.model, self.deldes());
+        let solved: Vec<Result<SolvedState, String>> = py.detach(|| {
+            if let Some(side) = side {
+                let polars = Some(&side.polars.span);
+                let solve = |p: &OperatingPoint| -> Result<SolvedState, PolarSolveError> {
+                    let (s, clamps) = solve_with_span_polars_clamps(
+                        &self.prepared,
+                        &m.case.avl,
+                        &m.mesh,
+                        p,
+                        &deldes,
+                        polars,
+                        &side.reynolds,
+                    )?;
+                    Ok((s, Some((clamps, side.cdw(self, p)?))))
+                };
+                let solve = |p| solve(p).map_err(|e| e.to_string());
+                return points.par_iter().map(solve).collect();
             }
+            let solved = if fast {
+                self.prepared
+                    .solve_batch(&m.case.avl, &m.mesh, points, &deldes)
+            } else {
+                points.par_iter().map(|p| self.solve(p, false)).collect()
+            };
+            let plain = |r: Result<Solution, SolveError>| r.map(|s| (s, None));
+            solved
+                .into_iter()
+                .map(|r| plain(r).map_err(|e| e.to_string()))
+                .collect()
         });
+        let failed = |(k, e)| PyValueError::new_err(format!("state {k}: {e}"));
         solved
-            .iter()
+            .into_iter()
             .enumerate()
-            .map(|(k, r)| match r {
-                Ok(s) => outputs(py, s),
-                Err(e) => Err(failed(k, e.to_string())),
-            })
+            .map(|(k, r)| r.map_err(|e| failed((k, e))))
             .collect()
+    }
+
+    /// What `side` adds to the dict `d` of state `k`, solved at `point`.
+    fn add_side_of(
+        &self,
+        py: Python<'_>,
+        d: &Bound<'_, PyDict>,
+        (k, point, solution): (usize, &OperatingPoint, &Solution),
+        side: Option<&StateSide>,
+        with_side: &Option<(StripClamps, Option<f64>)>,
+    ) -> PyResult<()> {
+        let (Some(side), Some((clamps, cdw))) = (side, with_side) else {
+            return Ok(());
+        };
+        let head = format!("state {k}");
+        side.add_to(py, d, &self.model, (point, solution, *cdw), clamps, &head)
     }
 }
 

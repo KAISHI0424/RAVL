@@ -24,6 +24,8 @@ def main(folder: pathlib.Path) -> None:
     outputs: dict[str, float] = prepared.evaluate(0.1, 0.0, [0.0, 0.0, 0.0], [1.0], fast=True)
     arrays = prepared.evaluate_arrays(alpha=0.1)
     batch: list[dict[str, float]] = prepared.evaluate_batch([{"alpha": 0.1}], fast=False)
+    slopes = prepared.derivatives_batch([{"alpha": 0.1}, {}], fast=True)
+    print(slopes[0]["neutral_point"], prepared.derivatives_batch([{}], axes="body", polars="a.polars")[0]["derivatives"])
     trimmed = prepared.trim(case=2, cl=0.5)
     solved: dict[str, float] = prepared.evaluate(**trimmed["state"])
     steps: int = trimmed["iterations"]

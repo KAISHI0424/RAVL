@@ -148,6 +148,8 @@ control. `axes="body"` gives AVL's body axis listing (SB) and
 `setup.derivatives(alpha=0.05, beta=0.0, ...)` returns the same dict
 at a state of your own (`evaluate`'s keywords, or `**setup.trim()["state"]`),
 without a trim; `polars=FILE` solves it with section polars.
+`setup.derivatives_batch(states)` takes `evaluate_batch`'s list of states and
+returns their dicts, solved in parallel: a stability table over many angles.
 `volar.solve("plane.avl", 1)` solves run case 1 as `volar solve
 --json` does and returns the same dict: `["totals"]["CL"]`,
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the

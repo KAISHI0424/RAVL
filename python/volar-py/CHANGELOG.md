@@ -24,8 +24,9 @@ New functions:
   parameters, with error bounds.
 - `volar.sweep_best` and `volar.sweep_first`: the best row of a sweep's
   results, and the first that passes a value.
-- `Prepared.trim`, `Prepared.derivatives` and `Prepared.stall`: trimming, the
-  derivatives and the lift past stall at a prepared setup.
+- `Prepared.trim`, `Prepared.derivatives`, `Prepared.derivatives_batch` (many
+  states in parallel) and `Prepared.stall`: trimming, the derivatives and the
+  lift past stall at a prepared setup.
 
 New options:
 

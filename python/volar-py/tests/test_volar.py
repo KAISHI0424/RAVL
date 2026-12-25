@@ -719,6 +719,66 @@ def test_prepared_derivatives_with_section_polars_equal_the_program(tmp_path):
             assert str(e.value) == text
 
 
+def test_derivatives_batch_is_derivatives_at_each_state(tmp_path):
+    """T2708: each state's dict is `derivatives`' bit for bit, in the states'
+    order, for the three axes, exact and fast, with section polars and the
+    corrections, with the warnings under the state's index; `fast` is the
+    exact answer to 1e-9."""
+    for f in ["polars-b737/b737.polars", "polars/root.csv"]:
+        (tmp_path / pathlib.Path(f).name).write_bytes((ROOT / "tests" / "data" / f).read_bytes())
+    side = tmp_path / "b737.polars"
+    setup = volar.load(RUNS / "b737.avl").prepare(mach=0.78)
+    states = [
+        {"alpha": math.radians(a), "beta": math.radians(b), "wrot": [0.0, q, 0.0]}
+        for a, b, q in [(4.0, 0.0, 0.0), (0.0, 0.0, 0.0), (2.0, 3.0, 0.01), (-3.0, -3.0, 0.0)]
+    ]
+    states.append({"alpha": 0.03, "delcon": [0.0, 5.0, 0.0, -2.0, 0.0]})
+    for kwargs in [
+        {},
+        {"axes": "mixed"},
+        {"axes": "body"},
+        {"fast": True},
+        {"polars": side},
+        {"polars": side, "wave_drag": 0.87, "karman_tsien": True, "axes": "body"},
+    ]:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            batch = setup.derivatives_batch(states, **kwargs)
+            said, caught[:] = [str(w.message) for w in caught], []
+            one = [setup.derivatives(**s, **kwargs) for s in states]
+            alone = [str(w.message) for w in caught]
+        assert batch == one, kwargs
+        assert len({json.dumps(d["derivatives"]) for d in batch}) == len(states)
+        assert len(said) == len(alone) and len(said) >= ("polars" in kwargs) * len(states)
+        assert [w.split(": ", 1)[1] for w in said] == [w.split(": ", 1)[1] for w in alone]
+        assert all(w.startswith("state: ") for w in alone)
+        assert sorted({w.split(": ")[0] for w in said}) == [f"state {k}" for k in range(5 if said else 0)]
+
+    def numbers(v):
+        if isinstance(v, dict):
+            return [x for y in v.values() for x in numbers(y)]
+        if isinstance(v, list):
+            return [x for y in v for x in numbers(y)]
+        return [v] if isinstance(v, float) else []
+
+    exact, fast = setup.derivatives_batch(states), setup.derivatives_batch(states, fast=True)
+    for a, b in zip(exact, fast):
+        a, b = numbers(a["derivatives"]), numbers(b["derivatives"])
+        assert len(a) == len(b) > 25
+        assert b == pytest.approx(a, abs=1e-9 * max(map(abs, a)), rel=0)
+    assert setup.derivatives_batch([]) == []
+    for bad, kwargs, text in [
+        ([{}, {"alfa": 1.0}], {}, "state 1: unknown key \"alfa\""),
+        ([{}, {}, {"delcon": [1.0]}], {}, "state 2: "),
+        ([{}], {"axes": "wind"}, "axes"),
+        ([{}], {"polars": side, "fast": True}, "give either fast or polars"),
+        ([{}], {"wave_drag": 0.9}, "wave_drag needs polars"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            setup.derivatives_batch(bad, **kwargs)
+        assert str(e.value).startswith(text), text
+
+
 def test_karman_tsien_modes_and_strip_polars_equal_the_program(tmp_path):
     """T2705: `volar.modes` and `volar.strip_polars` on b737 with its run
     case at Mach 0.3 and 0.78 against the program with `--karman-tsien`."""

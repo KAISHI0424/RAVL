@@ -14,6 +14,7 @@ import { solved } from "./bundled";
 import { AUTORUN_DELAY_MS } from "../commands/autorun";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
+import type { ColouredReport } from "../panels/geometry";
 import type { ResultsReport } from "../panels/results";
 import {
   allCasesTables,
@@ -112,6 +113,56 @@ suite("results panel", () => {
     await a.tree?.refresh();
     await vscode.commands.executeCommand("volar.runCase", uri, 2);
     assert.match(results.current?.heading ?? "", /(^|, )run case 2: beta 5$/);
+  });
+  // T2676: b737 flies at Mach 0.7, so its strip tables name the strips past
+  // their critical Mach number (the numbers: src/unit-test/results.test.ts).
+  test("b737: the strip tables have the critical Mach numbers", async function () {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.results);
+    const results = a.results;
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "b737.avl"));
+    const drawn = new Promise<void>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "drawn" && results.last?.uri === uri.toString()) {
+          d.dispose();
+          resolve();
+        }
+      });
+    });
+    await vscode.window.showTextDocument(uri);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    await drawn;
+    if (!solved(results.last?.answer)) {
+      this.skip();
+    }
+    const tables = resultTables(results.last?.answer as RunAnswer, 1).tables;
+    const wing = tables.find((t) => t.title === "Strips: Wing");
+    assert.deepStrictEqual(wing?.columns.slice(-2), ["Mcr", "critical"]);
+    assert.strictEqual(wing.rows[0].at(-1), "past");
+    const surfaces = tables.find((t) => t.title === "Strips");
+    assert.deepStrictEqual([surfaces?.columns.at(-1), surfaces?.rows[0].at(-1)], ["past Mcr", "22"]);
+    // T2940: and the 3D view colours by how far past they are.
+    const coloured = new Promise<ColouredReport>((resolve) => {
+      const d = a.geometry?.onDidColour((r) => {
+        if (r.quantity === "m_mcr") {
+          d?.dispose();
+          resolve(r);
+        }
+      });
+    });
+    await vscode.window.showTextDocument(uri);
+    await vscode.commands.executeCommand("volar.showGeometry");
+    a.geometry?.setQuantity("m_mcr");
+    const r = await coloured;
+    a.geometry?.setQuantity("cl");
+    const c = (
+      results.last?.answer as unknown as { result: { cases: { surfaces: { strips: { mcr: number }[] }[] }[] } }
+    ).result.cases[0];
+    const past = 0.7 - Math.min(...c.surfaces.flatMap((f) => f.strips.map((t) => t.mcr)));
+    assert.ok(past > 0.05);
+    assert.deepStrictEqual([r.min, r.max, r.range, r.map], [-past, past, "auto", "blue-white-red"]);
   });
   // T1620: with bd's answer shown (crates/volar-lsp/tests/run/bd.json, so
   // this runs without the `volar` program), the Copy button puts its table

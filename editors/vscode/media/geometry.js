@@ -60,6 +60,8 @@ import {
   panelColours,
   panelLabel,
   panelOfTriangle,
+  aboutZero,
+  autoRange,
   changeTitle,
   panelChanges,
   panelValues,
@@ -572,14 +574,19 @@ function colourSurfaces(report) {
   const data = changed ? changes : own;
   // T1623: the range the user set (auto: the data's own; T1691: symmetric
   // about zero for Delta Cp, on its own map).
-  const signed = changed || quantity === "dcp";
+  const signed = changed || aboutZero(quantity);
   const picked = changed ? changeRange : range;
-  const setting = signed && picked.mode === "auto" ? { mode: "symmetric" } : picked;
+  const auto = () => (changed ? { mode: "symmetric" } : autoRange(quantity, data.max));
+  const setting = data !== null && picked.mode === "auto" ? auto() : picked;
   const map = signed ? DCP_MAP : run?.map;
   const values = data === null ? null : { ...data, ...colourRange(data.min, data.max, setting) };
   // T1691: the picker stays while the run matches, so a quantity the run
   // lacks can be changed back.
   const pickable = matches && panelValues(geometryAnswer, run.result, "cl") !== null;
+  // T2940: M - Mcr can't be picked for a run at Mach 0, nor Delta Cp for one without it.
+  for (const o of quantityBox.options) {
+    o.disabled = pickable && panelValues(geometryAnswer, run.result, o.value) === null;
+  }
   let panels = 0;
   if (current !== null) {
     current.objects

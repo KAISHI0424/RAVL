@@ -65,7 +65,14 @@ test("no answer", () => {
 // T2694: the forces of a run are those of its case and trim, without what else it asked for.
 test("volar/run parameters for a run's vortex forces", () => {
   const uri = "file:///r/b737.avl";
-  const same = { textDocument: { uri }, case: 2, derivatives: false, elements: true, forces: true };
+  const same = {
+    textDocument: { uri },
+    case: 2,
+    derivatives: false,
+    elements: true,
+    criticalMach: false,
+    forces: true,
+  };
   assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: null, modes: true, shear: true }), same);
   const zeroMoments = { cm: ["elevator"], roll: [] };
   assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: null, trimCl: 0.5, zeroMoments }), {
@@ -79,12 +86,19 @@ test("volar/run parameters for a run's vortex forces", () => {
 // T1629, T1630: the volar/run parameters a run sends, exact.
 test("volar/run parameters for each kind of run", () => {
   const u = "file:///r/b737.avl";
-  assert.deepStrictEqual(runParams(u, 1), { textDocument: { uri: u }, case: 1, derivatives: true, elements: true });
+  assert.deepStrictEqual(runParams(u, 1), {
+    textDocument: { uri: u },
+    case: 1,
+    derivatives: true,
+    elements: true,
+    criticalMach: true,
+  });
   assert.deepStrictEqual(runParams(u, 2, { modes: true }), {
     textDocument: { uri: u },
     case: 2,
     derivatives: true,
     elements: true,
+    criticalMach: true,
     modes: true,
   });
   // T1907: the levels setting goes with the modes only.
@@ -93,6 +107,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 2,
     derivatives: true,
     elements: true,
+    criticalMach: true,
     modes: true,
     levels: "A,IIL",
   });
@@ -104,6 +119,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 2,
     derivatives: true,
     elements: true,
+    criticalMach: true,
     modes: true,
     levels: "C,IV",
     conditions: true,
@@ -119,6 +135,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 2,
     derivatives: true,
     elements: true,
+    criticalMach: true,
     convergence: true,
   });
   assert.deepStrictEqual(runParams(u, 2, { convergence: false }), runParams(u, 2));
@@ -130,6 +147,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 1,
     derivatives: true,
     elements: true,
+    criticalMach: true,
     trimCl: 0.5,
   });
   assert.deepStrictEqual(runParams(u, 3, { trimCl: -0.25, modes: false }), {
@@ -137,6 +155,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 3,
     derivatives: true,
     elements: true,
+    criticalMach: true,
     trimCl: -0.25,
   });
   assert.deepStrictEqual(runParams(u, 1, { modes: false, trimCl: undefined }), runParams(u, 1));
@@ -148,6 +167,7 @@ test("volar/run parameters for each kind of run", () => {
       case: 2,
       derivatives: true,
       elements: true,
+      criticalMach: true,
       trimVelocity: 230,
       zeroMoments: { cm: ["elevator"], yaw: ["rudder", "tab"] },
     },
@@ -158,6 +178,7 @@ test("volar/run parameters for each kind of run", () => {
     case: 1,
     derivatives: true,
     elements: true,
+    criticalMach: true,
     zeroMoments: { roll: ["aileron"] },
   });
 });
@@ -234,6 +255,7 @@ test("a comparison run's parameters", () => {
     case: 2,
     derivatives: true,
     elements: true,
+    criticalMach: true,
     modes: true,
     trimCl: 0.5,
   });
@@ -249,6 +271,7 @@ test("a comparison run's parameters", () => {
     case: 1,
     derivatives: true,
     elements: true,
+    criticalMach: true,
     trimVelocity: 7,
     zeroMoments: { yaw: ["rudder"] },
   });
@@ -260,6 +283,7 @@ test("a comparison run's parameters", () => {
     case: 2,
     derivatives: true,
     elements: true,
+    criticalMach: true,
   });
 });
 

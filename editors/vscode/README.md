@@ -296,6 +296,12 @@ time to half or double amplitude, as `volar modes --table` prints them),
 with each mode's shape folded under it (every state's magnitude and phase,
 relative to the mode's largest angle).
 
+**Critical Mach numbers:** for a case at a Mach number above 0, each surface's
+strip table also has the strip's critical Mach number (`Mcr`, by Korn's
+relation from its cl, thickness and sweep, as `volar solve --critical-mach`
+gives it) and, in words, whether the flight Mach number is `past` it (wave
+drag has begun) or `near` it (less than 0.05 below). The Strips table counts the strips past it per surface.
+
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.
 
@@ -359,7 +365,7 @@ back at rest.
 
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view
-buttons, Strip cl (normal), Strip c cl / Cref, or Delta Cp), with a colour
+buttons, Strip cl (normal), Strip c cl / Cref, Delta Cp, or M - Mcr), with a colour
 scale (the box beside the view buttons sets its range: `auto`, `symmetric`
 about zero, or a min and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
@@ -405,6 +411,11 @@ a point gives its speed, angles and Cp. The points start as a grid behind the
 model. The box under it takes others, apart by `;`: `X,Y,Z` for one point,
 `X,Y,Z:X,Y,Z:N` for a line of N, `P1:P2:P3:P4:N:M` for a grid with these corners,
 or a file with x y z on each line (`volar survey` takes the same).
+
+**M - Mcr:** how far the flight Mach number is above each strip's critical
+Mach number, for a case at a Mach number above 0: red strips are past it (wave
+drag has begun), white is at it and blue below. The `auto` range reaches as far
+either way as the strip furthest past it, at least 0.05.
 
 **Delta Cp:**
 

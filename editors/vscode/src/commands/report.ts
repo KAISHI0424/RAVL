@@ -96,7 +96,12 @@ export function zeroMomentsParam(z: ZeroMoments | undefined): ZeroMoments | unde
 /** T2694: the `volar/run` parameters for the vortex forces of the run `e`: its case and trim, nothing else. */
 export function forcesParams(e: RunEvent): Record<string, unknown> {
   const { trimCl, trimVelocity, zeroMoments } = e;
-  return { ...runParams(e.uri, e.case, { trimCl, trimVelocity, zeroMoments }), derivatives: false, forces: true };
+  return {
+    ...runParams(e.uri, e.case, { trimCl, trimVelocity, zeroMoments }),
+    derivatives: false,
+    criticalMach: false,
+    forces: true,
+  };
 }
 
 /** What the settings add to a run with modes: T1907's `volar.levels`, T1890's `volar.conditionNumbers`. */
@@ -122,6 +127,8 @@ export function runParams(
     derivatives: true,
     // T1691: each strip's Delta Cp, for the 3D panel.
     elements: true,
+    // T2676: and its critical Mach number.
+    criticalMach: true,
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),
     ...(opts.shear === true ? { shear: true } : {}),

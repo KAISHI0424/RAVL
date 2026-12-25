@@ -1544,6 +1544,91 @@ fn elements_give_each_strip_its_delta_cp() {
     }
 }
 
+/// T2676: `volar/run` with `"criticalMach": true` adds `--critical-mach` to
+/// the solve (b737 case 1, Mach 0.7) or the trim (to CL 0.9), so the result
+/// is that command's JSON with each strip's `mcr`; without it no strip has
+/// one. The solve's strip numbers are the results panel's fixture
+/// crates/volar-lsp/tests/run/b737-critical.json (bit for bit with glibc's
+/// math, 1e-12 of the peak off it; `VOLAR_UPDATE_SNAPSHOTS=1` rewrites it).
+#[test]
+fn critical_mach_gives_each_strip_its_critical_mach_number() {
+    let (mut s, uri) = server_with("b737");
+    let mut ask = |p: Value| {
+        let got = s
+            .handle_request(Request::new(
+                RequestId::from(4),
+                volar_lsp::run::METHOD.to_string(),
+                p,
+            ))
+            .response_result
+            .unwrap();
+        assert_eq!(got["ok"], json!(true), "{got}");
+        got["result"].clone()
+    };
+    let cli = |args: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(runs_dir())
+            .arg(args[0])
+            .arg(served_path("b737"))
+            .args(&args[1..])
+            .args(["--case", "1", "--json", "--quiet"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let doc = json!({"uri": uri});
+    let got = ask(json!({"textDocument": doc, "case": 1, "criticalMach": true}));
+    assert_eq!(got, cli(&["solve", "--critical-mach"]));
+    assert_eq!(
+        ask(json!({"textDocument": doc, "case": 1, "criticalMach": true, "trimCl": 0.9})),
+        cli(&["trim", "--cl", "0.9", "--critical-mach"])
+    );
+    for p in [
+        json!({"textDocument": doc, "case": 1}),
+        json!({"textDocument": doc, "case": 1, "criticalMach": false}),
+    ] {
+        let plain = ask(p);
+        assert_eq!(plain, cli(&["solve"]));
+        let c = &plain["cases"][0];
+        assert!(c.get("critical_mach_strips").is_none());
+        assert!(c["surfaces"][0]["strips"][0].get("mcr").is_none());
+    }
+    // The fixture: the case's Mach number and lists, and per strip what the
+    // panel's critical columns read.
+    let c = &got["cases"][0];
+    let surfaces: Vec<Value> = c["surfaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let strips: Vec<Value> = f["strips"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| json!({"number": t["number"], "cl": t["cl"], "t_c": t["t_c"], "sweep": t["sweep"], "mcr": t["mcr"]}))
+                .collect();
+            json!({"name": f["name"], "strips": strips})
+        })
+        .collect();
+    let now = json!({"schema": 1, "ok": true, "error": null, "stale": false, "result": {"kappa": got["kappa"], "cases": [{
+        "case": c["case"], "name": c["name"], "converged": c["converged"],
+        "state": {"Mach": c["state"]["Mach"], "alpha": c["state"]["alpha"]},
+        "critical_mach_strips": c["critical_mach_strips"],
+        "near_critical_strips": c["near_critical_strips"],
+        "surfaces": surfaces}]}});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/b737-critical.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string(&now).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(now, fixture),
+        Some(rel) => assert_close(&now, &fixture, rel * peak(&fixture), "b737 critical"),
+    }
+}
+
 /// T2845: `volar/roots` is `volar modes FILE --json`, every case; an unsaved
 /// `.run` editor's cases take the file's place; a case without a mass is
 /// named in `error` beside the others' eigenvalues; and what is refused.

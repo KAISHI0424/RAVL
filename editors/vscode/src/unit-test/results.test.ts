@@ -1267,8 +1267,8 @@ test("the All cases table from five answers, one failed, exact", () => {
       Number(a[k]) === Number(b[k])
         ? null
         : Number(a[k]) < Number(b[k])
-          ? { rows: [0, 4, 1], note: "low: cases 1 and 5, high: case 2" }
-          : { rows: [1, 0, 4], note: "low: case 2, high: cases 1 and 5" },
+          ? { low: [0, 4], high: [1], note: "low: cases 1 and 5, high: case 2" }
+          : { low: [1], high: [0, 4], note: "low: case 2, high: cases 1 and 5" },
     ),
   ]);
   assert.strictEqual("footerRows" in allCasesTables([{ n: 1, answer: bd }]).tables[0], false);
@@ -1340,10 +1340,10 @@ test("T2739: the cases behind a range, exact", () => {
     [[1.5, undefined, null, NaN], null],
     [[2, 2, undefined, 2], null],
     [[-1e-9, 1e-9], null],
-    [[1, 2], { rows: [0, 1], note: "low: case 2, high: case 3" }],
-    [[2, 1, undefined, 0.5], { rows: [3, 0], note: "low: case 7, high: case 2" }],
-    [[1, 3, undefined, 1.000001], { rows: [0, 3, 1], note: "low: cases 2 and 7, high: case 3" }],
-    [[0, 5, 5, 5], { rows: [0, 1, 2, 3], note: "low: case 2, high: cases 3, 4 and 7" }],
+    [[1, 2], { low: [0], high: [1], note: "low: case 2, high: case 3" }],
+    [[2, 1, undefined, 0.5], { low: [3], high: [0], note: "low: case 7, high: case 2" }],
+    [[1, 3, undefined, 1.000001], { low: [0, 3], high: [1], note: "low: cases 2 and 7, high: case 3" }],
+    [[0, 5, 5, 5], { low: [0], high: [1, 2, 3], note: "low: case 2, high: cases 3, 4 and 7" }],
   ] as [unknown[], unknown][]) {
     assert.deepStrictEqual(rangeCases(at(values), text), want, JSON.stringify(values));
     assert.strictEqual(want !== null, rangeText(values, text).includes(" to "), JSON.stringify(values));

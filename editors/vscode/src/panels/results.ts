@@ -116,6 +116,8 @@ export type ResultsReport =
       readonly edges: readonly (readonly [number, number])[];
       /** T2953: and the left edges of those tables' first columns. */
       readonly firsts: readonly number[];
+      /** T2745: the numbers a click on the range row marked: row, column, the mark drawn beside each (CSS content) and the cell's own text. */
+      readonly marks: readonly (readonly [number, number, string, string])[];
       readonly further: number;
       readonly lastTitle: string | null;
       readonly lastTop: number | null;
@@ -192,6 +194,14 @@ export type ResultsReport =
       readonly column: string;
       readonly descending: boolean;
       readonly order: readonly number[];
+    }
+  /** T2739: after a click on a cell of the range row: the rows marked, those of the lowest and of the highest number. */
+  | {
+      readonly type: "marked";
+      readonly title: string;
+      readonly column: number;
+      readonly low: readonly number[];
+      readonly high: readonly number[];
     }
   /** T1708: after the chart's Flip button: whether Delta Cp is drawn negative up now. */
   | { readonly type: "chart-flipped"; readonly flip: boolean }
@@ -503,6 +513,9 @@ export class ResultsPanel implements vscode.Disposable {
         right?: number;
         edges?: [number, number][];
         firsts?: number[];
+        marks?: [number, number, string, string][];
+        low?: number[];
+        high?: number[];
         further?: number;
         lastTitle?: string | null;
         lastTop?: number | null;
@@ -551,6 +564,7 @@ export class ResultsPanel implements vscode.Disposable {
             right: Number(m.right),
             edges: m.edges ?? [],
             firsts: m.firsts ?? [],
+            marks: m.marks ?? [],
             further: Number(m.further),
             lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
             lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
@@ -576,6 +590,14 @@ export class ResultsPanel implements vscode.Disposable {
             type: "focused",
             title: typeof m.title === "string" ? m.title : null,
             filter: m.filter === true,
+          });
+        } else if (m.type === "marked") {
+          this.reports.fire({
+            type: "marked",
+            title: String(m.title),
+            column: Number(m.column),
+            low: m.low ?? [],
+            high: m.high ?? [],
           });
         } else if (m.type === "row") {
           const title = String(m.title);
@@ -887,6 +909,11 @@ export class ResultsPanel implements vscode.Disposable {
   /** T1657, for tests: click row `row` (from 0) of the table titled `title` as the mouse does. */
   clickRow(title: string, row: number): void {
     void this.panel?.webview.postMessage({ type: "click-row", title, row });
+  }
+
+  /** T2745, for tests: click cell `column` (from 0) of the range row of the table titled `title`. */
+  clickRange(title: string, column: number): void {
+    void this.panel?.webview.postMessage({ type: "click-range", title, column });
   }
 
   /** T1704, for tests: click dot `dot` of line `line` of the Delta Cp chart. */
@@ -1393,6 +1420,10 @@ export class ResultsPanel implements vscode.Disposable {
   table.fold { margin-left: 16px; }
   table.fold :is(th, td) { padding: 2px 7px; }
   tr.range td.cases { cursor: pointer; }
+  /* T2745: which of the marked rows hold the lowest and the highest number. */
+  td.lowest::before { content: "\\25BC"; }
+  td.highest::before { content: "\\25B2"; }
+  td:is(.lowest, .highest)::before { margin-right: 0.4em; font-size: 0.75em; }
   tr.range td { color: var(--vscode-descriptionForeground); border-top: 1px solid var(--vscode-panel-border); }
   p.caption { color: var(--vscode-descriptionForeground); margin: 4px 0 0; white-space: pre-line; }
   details.noted-list { color: var(--vscode-descriptionForeground); margin: 4px 0 0; }

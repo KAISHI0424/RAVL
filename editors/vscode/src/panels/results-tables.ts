@@ -94,13 +94,21 @@ export interface Table {
   readonly footer?: readonly string[];
   /**
    * T2739: per cell of the footer, the rows its lowest and highest number
-   * stand in (by their index in `rows`), which a click on the cell marks,
-   * and the text a hover on it shows; null where the cell names no spread.
+   * stand in (by their index in `rows`), which a click on the cell marks
+   * (T2745: ▼ at the lowest numbers, ▲ at the highest), and the text a
+   * hover on it shows; null where the cell names no spread.
    */
-  readonly footerRows?: readonly ({ readonly rows: readonly number[]; readonly note: string } | null)[];
+  readonly footerRows?: readonly RangeCases[];
   /** T1904: lines the panel shows under the table (the modes table's missing names; T1910: the short period's pair level). */
   readonly caption?: string;
 }
+
+/** T2739: the rows of a range's lowest and highest number, and the text naming their cases; null for no spread. */
+export type RangeCases = {
+  readonly low: readonly number[];
+  readonly high: readonly number[];
+  readonly note: string;
+} | null;
 
 /** What the panel shows for one answer. */
 export interface Results {
@@ -704,7 +712,7 @@ export function rangeText(values: readonly unknown[], text: (v: number) => strin
 export function rangeCases(
   solved: readonly { readonly n: number; readonly row: number; readonly value: unknown }[],
   text: (v: number) => string,
-): { rows: number[]; note: string } | null {
+): RangeCases {
   const seen = solved.flatMap(({ n, row, value }) =>
     typeof value === "number" && Number.isFinite(value) ? [{ n, row, value, shown: Number(text(value)) }] : [],
   );
@@ -720,7 +728,11 @@ export function rangeCases(
     const n = of.map((s) => String(s.n));
     return n.length === 1 ? `case ${n[0]}` : `cases ${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
   };
-  return { rows: [...lows, ...highs].map((s) => s.row), note: `low: ${cases(lows)}, high: ${cases(highs)}` };
+  return {
+    low: lows.map((s) => s.row),
+    high: highs.map((s) => s.row),
+    note: `low: ${cases(lows)}, high: ${cases(highs)}`,
+  };
 }
 
 /**

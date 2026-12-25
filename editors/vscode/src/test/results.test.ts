@@ -1295,6 +1295,62 @@ suite("results panel", () => {
     assert.deepStrictEqual(both((await drawn).buttons), ["pin", "compare"]);
     await stays(12, 0);
   });
+  test("T2745: a click on the range row marks the lowest numbers with ▼ and the highest with ▲, until the next pick", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.results);
+    const results = a.results;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    const marks = async () => {
+      const v = next("view");
+      results.view();
+      return (await v).marks;
+    };
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
+    const text = fs.readFileSync(fixture, "utf8");
+    // Four cases at alpha 1, 3, 1 and 2, and one that failed: two tie for the lowest.
+    const runs = [1, 3, 1, null, 2].map((alpha, i) => {
+      const answer = JSON.parse(text) as { ok: boolean; result: { cases: { state: { alpha: number } }[] } | null };
+      if (alpha === null) {
+        return { n: i + 1, answer: { schema: 1, ok: false, result: null, error: "no", stale: false } };
+      }
+      assert.ok(answer.result);
+      assert.strictEqual(typeof answer.result.cases[0].state.alpha, "number");
+      answer.result.cases[0].state.alpha = alpha;
+      return { n: i + 1, answer: answer as unknown as RunEvent["answer"] };
+    });
+    const drawn = next("drawn");
+    results.showTables((format) => allCasesTables(runs, format, "file:///r/bd.avl"), runs);
+    await drawn;
+    assert.deepStrictEqual(await marks(), []);
+    // The alpha column, whatever the rows' order; the cells' own text stays the number.
+    const sorted = next("sorted");
+    results.press("sort", "All cases", 2);
+    await sorted;
+    const marked = next("marked");
+    results.clickRange("All cases", 2);
+    assert.deepStrictEqual(await marked, { type: "marked", title: "All cases", column: 2, low: [0, 2], high: [1] });
+    const byRow = [...(await marks())].sort((x, y) => x[0] - y[0]);
+    assert.deepStrictEqual(byRow, [
+      [0, 2, '"▼"', "1.00000"],
+      [1, 2, '"▲"', "3.00000"],
+      [2, 2, '"▼"', "1.00000"],
+    ]);
+    // CL is the same in every case: no spread, nothing to mark. The next row picked takes the marks away.
+    results.clickRange("All cases", 3);
+    assert.strictEqual((await marks()).length, 3);
+    const scrolled = next("scrolled");
+    assert.ok(results.reveal("All cases", 4));
+    assert.strictEqual((await scrolled).found, true);
+    assert.deepStrictEqual(await marks(), []);
+  });
   test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

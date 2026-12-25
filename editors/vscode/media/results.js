@@ -329,7 +329,7 @@ function draw(r) {
         if (from) {
           td.title = `${from.note} (click to mark them)`;
           td.classList.add("cases");
-          td.addEventListener("click", () => markRows(table, t.title, from.rows));
+          td.addEventListener("click", () => markRange(table, t.title, j, from));
         }
         tr.append(td);
       });
@@ -960,22 +960,40 @@ function sortTable(table, t, column, descending, report) {
   }
 }
 
-/** T2739: mark the rows `rows` of `table` (titled `title`) and no other, and report which. */
-function markRows(table, title, rows) {
+/**
+ * T2739: mark the rows of `table` (titled `title`) that hold the lowest and
+ * highest number of column `column`, and no other, and report which. T2745:
+ * the style sheet puts ▼ beside the lowest numbers and ▲ beside the highest,
+ * outside the cells' text, which stays the number.
+ */
+function markRange(table, title, column, { low, high }) {
+  unpick();
+  for (const [rows, end] of [
+    [low, "lowest"],
+    [high, "highest"],
+  ]) {
+    for (const i of rows) {
+      const tr = table.querySelector(`tr[data-row="${i}"]`);
+      tr?.classList.add("picked");
+      tr?.cells[column]?.classList.add(end);
+    }
+  }
+  vscode.postMessage({ type: "marked", title, column, low, high });
+}
+
+/** T1657: no row is marked, T2745: and no number as lowest or highest. */
+function unpick() {
   for (const r of document.querySelectorAll("tr.picked")) {
     r.classList.remove("picked");
   }
-  for (const i of rows) {
-    table.querySelector(`tr[data-row="${i}"]`)?.classList.add("picked");
+  for (const td of document.querySelectorAll("td.lowest, td.highest")) {
+    td.classList.remove("lowest", "highest");
   }
-  vscode.postMessage({ type: "marked", title, rows });
 }
 
 /** T1657: mark row `tr` (row `row` of the table titled `title`) and report the click. */
 function pickRow(tr, title, row) {
-  for (const r of document.querySelectorAll("tr.picked")) {
-    r.classList.remove("picked");
-  }
+  unpick();
   tr.classList.add("picked");
   vscode.postMessage({ type: "row", title, row });
 }
@@ -986,9 +1004,7 @@ function pickRow(tr, title, row) {
  */
 function scrollTo(title, row) {
   const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === title);
-  for (const r of document.querySelectorAll("tr.picked")) {
-    r.classList.remove("picked");
-  }
+  unpick();
   const table = h?.nextElementSibling;
   const unfolded = h !== undefined && table?.hidden === true;
   if (unfolded) {
@@ -1227,6 +1243,10 @@ window.addEventListener("message", (e) => {
     } else {
       tr.click();
     }
+  } else if (e.data?.type === "click-range") {
+    // T2745: the extension's tests click a cell of the range row.
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
+    h?.nextElementSibling?.querySelector("tr.range")?.cells[Number(e.data.column)]?.click();
   } else if (e.data?.type === "scroll") {
     scrollTo(e.data.title, e.data.row);
   } else if (e.data?.type === "view") {
@@ -1250,6 +1270,11 @@ window.addEventListener("message", (e) => {
         .map((t) => t.rows[1]?.cells[0].getBoundingClientRect())
         .filter((b) => b !== undefined && b.width > 0)
         .map((b) => b.left),
+      // T2745: the marked numbers: row, column, the mark drawn beside it and the cell's own text.
+      marks: [...document.querySelectorAll("#tables tr[data-row] td")]
+        .map((td) => ({ td, mark: getComputedStyle(td, "::before").content }))
+        .filter(({ mark }) => mark !== "none" && mark !== "normal")
+        .map(({ td, mark }) => [Number(td.parentElement.dataset.row), td.cellIndex, mark, td.textContent]),
       further: page.scrollHeight - page.clientHeight - page.scrollTop,
       lastTitle: last?.dataset.title ?? null,
       lastTop: last?.getBoundingClientRect().top ?? null,

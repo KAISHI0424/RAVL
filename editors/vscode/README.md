@@ -516,7 +516,8 @@ either way as the strip furthest past it, at least 0.05.
   spiral, the strips past their critical Mach number, ...; the table's **Columns...** button picks them in a list and
   redraws the table), or its failure. A last row, "range", gives the lowest
   and highest of each number over the solved cases; a hover on one names the
-  cases they come from, and a click marks their rows.
+  cases they come from, and a click marks their rows (▼ at the lowest
+  numbers, ▲ at the highest).
 - A click on a row runs that case again and shows its full results, with a
   **Back to all cases** button that shows the table again, without running
   anything, with the case just viewed picked.

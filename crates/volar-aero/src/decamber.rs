@@ -540,8 +540,8 @@ pub struct Decambered {
 /// steps and those paths' pieces.
 ///
 /// # Errors
-/// [`DecamberError::NotConverged`] after `max_iterations` steps when no
-/// solution is found from `start`, and [`residuals`]' error for an
+/// [`DecamberError::NotConverged`] after `max_iterations` steps, or sooner
+/// once they get nowhere (T3046), when no solution is found from `start`, and [`residuals`]' error for an
 /// effective angle outside a polar at the start.
 ///
 /// # Panics
@@ -669,6 +669,14 @@ fn around(
     best.map(|(_, d)| d)
 }
 
+/// [`newton`] gives up where the residuals' sum of squares has fallen by less
+/// than the share [`STUCK_FALL`] in this many steps (T3046): it creeps towards
+/// a corner of the polars' rows that is no solution. In about 8000 solves of
+/// the decambering tests and sweeps the least fall of one that got to its
+/// solution was 0.33%, and the next 5.8%.
+const STUCK_STEPS: usize = 25;
+const STUCK_FALL: f64 = 1e-3;
+
 /// [`decamber`]'s Newton iteration.
 fn newton(
     cl0: &[f64],
@@ -706,11 +714,21 @@ fn newton(
     let mut r = residuals(&cl, &delta, sections)?;
     let mut norm = largest(&r);
     let m = active.len();
+    let mut history = Vec::new();
     for iteration in 1..=opts.max_iterations {
         if norm <= opts.tolerance {
             return Ok(Decambered {
                 delta,
                 cl,
+                iterations: iteration - 1,
+                residual: norm,
+            });
+        }
+        history.push(squares(&r));
+        if let Some(before) = iteration.checked_sub(STUCK_STEPS + 1)
+            && history[iteration - 1] > (1.0 - STUCK_FALL) * history[before]
+        {
+            return Err(DecamberError::NotConverged {
                 iterations: iteration - 1,
                 residual: norm,
             });

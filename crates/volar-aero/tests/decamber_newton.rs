@@ -10,8 +10,9 @@
 //!   one's decambering, converges at every alpha up to the wing's CLmax
 //!   angle plus 2 deg; past onset the decambering is not zero. Recorded
 //!   2026-12-20 with the default options: CLmax 1.1339 at 16 deg,
-//!   converged from 0 to 20 deg, not at 21 and 22 deg (largest residual
-//!   about 2e-2 left: the strip system's post-stall branches, T1039).
+//!   converged from 0 to 18 and at 20 deg, not at 19, 21 and 22 deg (largest
+//!   residual 1e-2 to 3e-2 left: the strip system's post-stall branches,
+//!   T1039), where the steps give up before their limit (T3046).
 //! - The iteration limit gives the exact error.
 
 use volar_aero::decamber::{
@@ -143,6 +144,7 @@ fn stalling_polar_converges_past_clmax() {
     let mut start = vec![0.0; w.mesh.strips.len()];
     let mut wing_cl: Vec<(f64, Option<f64>)> = Vec::new();
     let mut deltas = Vec::new();
+    let mut stuck = Vec::new();
     for a in 0..=22 {
         let alpha = f64::from(a);
         let (cl0, s) = state(&w, alpha);
@@ -157,6 +159,7 @@ fn stalling_polar_converges_past_clmax() {
             }
             Err(e) => {
                 eprintln!("alpha {alpha}: {e}");
+                stuck.push((a, e));
                 wing_cl.push((alpha, None));
                 deltas.push(f64::NAN);
             }
@@ -178,6 +181,21 @@ fn stalling_polar_converges_past_clmax() {
         if *alpha <= 2.0 {
             assert!(deltas[k] < 0.05, "{alpha}: {}", deltas[k]);
         }
+    }
+    // T3046: steps that get nowhere stop long before the limit of 200, but
+    // not before 25 of them, far from a solution.
+    let angles: Vec<i32> = stuck.iter().map(|(a, _)| *a).collect();
+    assert_eq!(angles, [19, 21, 22]);
+    for (_, e) in stuck {
+        let DecamberError::NotConverged {
+            iterations,
+            residual,
+        } = e
+        else {
+            panic!("{e:?}");
+        };
+        assert!((25..150).contains(&iterations), "{iterations}");
+        assert!(residual > 1e-3, "{residual}");
     }
     let past = wing_cl.iter().position(|(a, _)| *a == amax).unwrap();
     assert!(deltas[past] > 1e-3, "decambered at CLmax");

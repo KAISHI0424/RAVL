@@ -376,9 +376,12 @@ the lower-left corner shows the axes, and Front, Top, Side and Iso set the
 camera (keys 1 to 4; 0 frames the whole model, as a double-click does, and a
 view button keeps it framed until you zoom or move). The
 arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
-While the results panel compares the run with another, **Change** colours by
-the difference instead, red for more and blue for less than the other run had,
-and a hover names it.
+
+**Colours of a comparison:** while the results panel compares the run with
+another, the 3D view's **Change** button colours by the difference instead,
+red for more and blue for less than the other run had, and a hover names it.
+Surfaces are matched by name; one that the other run
+doesn't have with the same strips is grey, and a line under the scale names it.
 
 **Show menu:** the 3D view's **Show** button adds the items of AVL's geometry
 plot: chord lines, bound and trailing vortex legs, camber lines, control
@@ -489,8 +492,8 @@ either way as the strip furthest past it, at least 0.05.
   file of the folder (two versions of an airplane), in the background
   (trimmed to the same targets when the shown run is trimmed) and shows each
   number's difference from it. Surfaces of two files compare by name, strips
-  by number; saving either file compares again. A line under the heading says while the other case is
-  being solved, or why it gave nothing to compare with; Clear differences
+  by number; saving either file compares again. A line under the heading says
+  while the other case is being solved, or why it gave nothing to compare with; Clear differences
   removes both. A mode compares with the same mode, wherever it stands in the
   table, and one whose name changed says which it was. The charts under the
   tables and the Trefftz plane plot draw the other case's curve thin behind

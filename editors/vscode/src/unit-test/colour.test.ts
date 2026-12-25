@@ -22,7 +22,8 @@ interface Scene {
     r: unknown,
     other: unknown,
     q: string,
-  ): { min: number; max: number; values: number[][] } | null;
+  ): { min: number; max: number; values: number[][]; apart: string[] } | null;
+  apartNotes(apart: string[]): string[];
   panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number, other?: unknown): string | null;
   changeTitle(q: string): string;
   legendTitle(q: string): string;
@@ -338,12 +339,11 @@ test("T2905: the change from a compared run, panel by panel", async () => {
     const none = s.panelChanges(g, one, one, q);
     assert.deepStrictEqual([none?.min, none?.max], [0, 0]);
   }
-  // Case 2's strips have no Delta Cp, and a run before the strips changed doesn't fit.
+  // Case 2's strips have no Delta Cp, and a run before the strips changed is not the geometry's.
   assert.strictEqual(s.panelChanges(g, one, two, "dcp"), null);
   const fewer = JSON.parse(JSON.stringify(two));
   fewer.cases[0].surfaces[0].strips.pop();
   for (const [now, then] of [
-    [one, fewer],
     [fewer, one],
     [one, null],
   ]) {
@@ -694,4 +694,67 @@ test("the camera's target stays within ten radii of the model (T1715)", async ()
   // Without bounds the framed box is the unit box at the origin.
   const far = 1 + 10 * Math.sqrt(3);
   assert.deepStrictEqual(s.clampedTarget([100, -100, 0.5], null), [far, -far, 0.5]);
+});
+
+// T2957: a run of another file, or of this one before a change: surfaces by
+// name, and grey where the other run has no such strips.
+test("T2957: the change from a run with other surfaces", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const plots = path.resolve(ROOT, "..", "..", "tests", "data", "plots", "vanilla");
+  const [one, two] = [1, 2].map((n) => ({ cases: [json(path.join(plots, `case-${n}.json`)).case] }));
+  const names: string[] = g.surfaces.map((f: Surface) => f.name);
+  const plain = s.panelChanges(g, two, one, "cl");
+  assert.deepStrictEqual(plain?.apart, []);
+  type Run = { cases: { surfaces: { name: string; strips: Record<string, unknown>[] }[] }[] };
+  const changed = (r: unknown, change: (f: Run["cases"][0]["surfaces"]) => void) => {
+    const copy = structuredClone(r) as Run;
+    change(copy.cases[0].surfaces);
+    return copy;
+  };
+  // The same surfaces in another order, after one that this file lacks: the same change.
+  const moved = changed(one, (f) => {
+    f.reverse();
+    f.unshift({ ...structuredClone(f[1]), name: "Canard" });
+  });
+  assert.deepStrictEqual(s.panelChanges(g, two, moved, "cl"), plain);
+  // A wing with one strip fewer, and a renamed fin: grey, the rest as it was.
+  const other = changed(one, (f) => {
+    f[0].strips.pop();
+    f[f.length - 1].name = "Fin";
+  });
+  const c = s.panelChanges(g, two, other, "cl");
+  assert.ok(c);
+  assert.deepStrictEqual(c.apart, [names[0], names[names.length - 1]]);
+  c.values.forEach((per, i) => {
+    if (c.apart.includes(names[i])) {
+      assert.ok(per.length > 0 && per.every(Number.isNaN), names[i]);
+    } else {
+      assert.deepStrictEqual(per, plain?.values[i], names[i]);
+    }
+  });
+  const known = c.values.flat().filter(Number.isFinite);
+  assert.deepStrictEqual([c.min, c.max], [Math.min(...known), Math.max(...known)]);
+  // Drawn grey, beside a coloured surface; its hover has the run's own number and no change.
+  const rgb = (i: number) => s.panelColours(g.surfaces[i].panels, c.values[i], "blue-white-red", -1, 1).slice(0, 3);
+  assert.deepStrictEqual(rgb(0), [128 / 255, 128 / 255, 128 / 255]);
+  assert.notDeepStrictEqual(rgb(1), rgb(0));
+  const label = (i: number) => s.panelLabel(g, two, "cl", i, 0, { label: "case 1 of b.avl", result: other }) ?? "";
+  assert.match(label(0), /^Wing, strip 1: Strip cl -?[\d.]+$/);
+  assert.match(label(1), /^Wing \(YDUP\), strip 13: Strip cl -?[\d.]+ \([-+][\d.e-]+ from case 1 of b\.avl\)$/);
+  // Two surfaces of one name match in order.
+  const twins = (r: unknown) => changed(r, (f) => (f[1].name = f[0].name));
+  assert.deepStrictEqual(s.panelChanges(g, twins(two), twins(one), "cl"), plain);
+  // Nothing alike: no change to colour by.
+  const none = changed(one, (f) => f.forEach((x) => (x.name += " 2")));
+  assert.strictEqual(s.panelChanges(g, two, none, "cl"), null);
+  // Delta Cp needs as many vortices along the chord as well.
+  const loads = json(path.join(CRATE, "run", "vanilla-dcp.json"));
+  assert.deepStrictEqual(s.panelChanges(g, loads, loads, "dcp")?.apart, []);
+  const finer = changed(loads, (f) => f[2].strips.forEach((t) => (t.dcp as number[]).push(0)));
+  assert.deepStrictEqual(s.panelChanges(g, loads, finer, "dcp")?.apart, [names[2]]);
+  assert.deepStrictEqual(
+    [[], ["A"], ["A", "B", "C"], ["A", "B", "C", "D"]].map((a) => s.apartNotes(a)),
+    [[], ["Grey, other strips: A"], ["Grey, other strips: A, B, C"], ["Grey, other strips: A, B, 2 more"]],
+  );
 });

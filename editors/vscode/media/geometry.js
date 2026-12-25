@@ -61,6 +61,7 @@ import {
   panelLabel,
   panelOfTriangle,
   aboutZero,
+  apartNotes,
   autoRange,
   changeTitle,
   panelChanges,
@@ -626,7 +627,7 @@ function colourSurfaces(report) {
       : [
           ...run.notes,
           ...factorNotes(quantity, run.result, changed ? other.result : undefined),
-          ...(changed ? [`Change from ${other.label}`] : []),
+          ...(changed ? [`Change from ${other.label}`, ...apartNotes(changes.apart)] : []),
         ];
   const title = changed ? changeTitle(quantity) : legendTitle(quantity);
   scaleShown = values === null ? null : { title, min: values.min, max: values.max, map, notes };

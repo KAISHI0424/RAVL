@@ -726,6 +726,12 @@ suite("3D geometry panel", () => {
     r = await change();
     assert.deepStrictEqual([r.change, r.range], [true, "-0.2 0.2"]);
     r = await ranged("auto");
+    // T2957: a surface that the compared run doesn't have alike is grey, and named.
+    before.cases[0].surfaces[4].name = "Fin";
+    r = await compared("case 1 of b.avl");
+    assert.deepStrictEqual([r.change, r.max, r.panels], [true, half, 294]);
+    assert.deepStrictEqual(r.notes.slice(-2), ["Change from case 1 of b.avl", "Grey, other strips: V-stab"]);
+    before.cases[0].surfaces[4].name = "V-stab";
     // The comparison over, or with another case's run on show: the run's own colours.
     r = await compared(null);
     assert.deepStrictEqual([r.comparable, r.change, r.min, r.map], [false, false, lowest, c.map]);

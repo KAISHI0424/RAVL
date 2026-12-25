@@ -22,18 +22,22 @@ env:
 jobs:
   build:
     name: build (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
+    # T2904 (Kaishi, 2026-12-25): a pull request's Mac job runs on an Intel
+    # Mac, since GitHub drops many Apple chip ones; a tag's run on Apple's
+    # (docs/ci-mac-jobs.md).
+    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'pull_request' && 'macos-15-intel' || matrix.os }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
+        # `arch` is the processor each binary is for: both Mac ones are built
+        # on one kind of machine, and only the machine's own is run.
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, exe: volar, archive: tar.gz, run: true }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: volar.exe, archive: zip, run: true }
-          - { os: macos-latest, target: aarch64-apple-darwin, exe: volar, archive: tar.gz, run: true }
-          # Built on the Apple-silicon runner for Intel Macs; not run there.
-          - { os: macos-latest, target: x86_64-apple-darwin, exe: volar, archive: tar.gz, run: false }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, exe: volar, archive: tar.gz, arch: X64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, exe: volar.exe, archive: zip, arch: X64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, exe: volar, archive: tar.gz, arch: ARM64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, exe: volar, archive: tar.gz, arch: X64 }
     defaults:
       run:
         shell: bash
@@ -60,7 +64,7 @@ jobs:
       - run: cargo build --release --locked -p volar-cli --target ${{ matrix.target }}
 
       - name: Smoke-test the binary
-        if: matrix.run
+        if: matrix.arch == runner.arch
         run: |
           bin=target/${{ matrix.target }}/release/${{ matrix.exe }}
           # `--version` is GNU style (T156): the program and its version on

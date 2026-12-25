@@ -23,7 +23,10 @@ env:
 jobs:
   wheel:
     name: wheel (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    # T2904 (Kaishi, 2026-12-25): a pull request's Mac job runs on an Intel
+    # Mac, since GitHub drops many Apple chip ones; main's run on Apple's
+    # (docs/ci-mac-jobs.md).
+    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'pull_request' && 'macos-15-intel' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:

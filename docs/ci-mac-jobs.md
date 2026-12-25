@@ -6,11 +6,28 @@ December 21, GitHub cancels many of them before they start, with the message
 attempts". Such a job says nothing about the code, but its pull request is
 not green, and VOLAR merges only green ones. This page counts the drops and
 lists what could be done. Kaishi picked the first option on December 23: retry
-dropped jobs until they run (see `CLAUDE.md`).
+dropped jobs until they run (see `CLAUDE.md`). On December 25 the fourth one
+came on top of it (see "Which Mac a job runs on").
+
+## Which Mac a job runs on
+
+| Started by | Machine | What it can miss |
+|------------|---------|------------------|
+| a pull request | `macos-15-intel`, an Intel Mac | a fault that only an Apple chip shows |
+| a merge into `main`, a release tag, a manual run | `macos-latest`, an Apple chip | nothing, but `main` already has the change |
+
+The jobs keep their names on both, `clippy + test (macos-latest)` too: the
+rules of `main` ask for a check of that name before a merge. Both kinds of
+machine build the packages for both kinds of Mac, and each machine tests the
+one it can run.
+
+After a merge, look at `main`'s Mac jobs: retry a dropped one, and fix a real
+failure before the next merge. A new merge cancels the run of the one before;
+its own run then covers both.
 
 ## The counts
 
-Every Mac job created from 2026-12-10 to 2026-12-24 22:00 UTC, retries
+From before that change, all on Apple chips: every Mac job created from 2026-12-10 to 2026-12-24 22:00 UTC, retries
 included. "Ran" is a job that ended in success or failure on a machine.
 Jobs that a newer push or a person cancelled are left out.
 
@@ -63,7 +80,7 @@ were not tried again.
 | Leave the rules, retry dropped jobs | Every pull request is checked on Mac in full | A dropped job can be dropped again; pull requests wait for hours |
 | Mac packaging on `main` only (`wheel`, both `extension` jobs) | Up to three fewer Mac jobs a pull request; the Mac tests stay | A packaging fault that only a Mac shows is found after the merge |
 | Mac packaging only with a label on the pull request | The same, and a pull request that changes packaging can still ask for it | Someone has to remember the label |
-| GitHub's Intel Mac machines (`macos-15-intel`) for the pull requests' Mac jobs, and the Apple chip ones on `main` | GitHub names only the Apple chip machines as short; the jobs stay as they are | The numbers are tested on an Apple chip only after the merge; not tried here yet; GitHub offers these machines [until August 2027](https://github.com/actions/runner-images/issues/13045) |
+| GitHub's Intel Mac machines (`macos-15-intel`) for the pull requests' Mac jobs, and the Apple chip ones on `main` | GitHub names only the Apple chip machines as short; the jobs stay as they are | The numbers are tested on an Apple chip only after the merge; GitHub offers these machines [until August 2027](https://github.com/actions/runner-images/issues/13045) |
 | A dropped packaging job doesn't hold a merge, if the Mac tests passed | No change to the workflows; the tests still decide | The same fault as above can slip through, but only when a drop happens |
 
 The Mac test job is in none of these: it is the job that finds Mac faults in

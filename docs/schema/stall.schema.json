@@ -100,6 +100,17 @@
   ],
   "oneOf": [
     {
+      "properties": {
+        "points": {
+          "$ref": "#/$defs/points"
+        },
+        "CLmax": {
+          "$ref": "#/$defs/CLmax"
+        },
+        "onset": {
+          "$ref": "#/$defs/onset"
+        }
+      },
       "required": [
         "points",
         "CLmax",
@@ -107,6 +118,14 @@
       ]
     },
     {
+      "properties": {
+        "control": {
+          "type": "string"
+        },
+        "deflections": {
+          "type": "array"
+        }
+      },
       "required": [
         "control",
         "deflections"

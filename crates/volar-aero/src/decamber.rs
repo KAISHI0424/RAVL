@@ -292,27 +292,7 @@ impl std::fmt::Display for DecamberError {
                 range.0,
                 range.1
             ),
-            Self::BadFlapTable(p) => match *p {
-                FlapTableProblem::Empty => write!(f, "flap table: no deflections"),
-                FlapTableProblem::Counts {
-                    deflections,
-                    polars,
-                } => write!(
-                    f,
-                    "flap table: {deflections} deflections but {polars} polars"
-                ),
-                FlapTableProblem::NotFinite => {
-                    write!(f, "flap table: a deflection is not a finite number")
-                }
-                FlapTableProblem::NotIncreasing { previous, next } => write!(
-                    f,
-                    "flap table: deflections must increase: {next} after {previous}"
-                ),
-                FlapTableProblem::AlphaRows { deflection, first } => write!(
-                    f,
-                    "flap table: the polar at {deflection} deg has other alpha rows than the one at {first} deg"
-                ),
-            },
+            Self::BadFlapTable(p) => p.fmt(f),
             Self::FlapOutside {
                 strip,
                 deflection,
@@ -330,36 +310,7 @@ impl std::fmt::Display for DecamberError {
 
 impl std::error::Error for DecamberError {}
 
-/// Why a [`FlapTable`] cannot be used (T1040).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum FlapTableProblem {
-    /// No deflections.
-    Empty,
-    /// The counts of deflections and polars differ.
-    Counts {
-        /// Deflections given.
-        deflections: usize,
-        /// Polars given.
-        polars: usize,
-    },
-    /// A deflection is NaN or infinite.
-    NotFinite,
-    /// `next` follows `previous` but is not larger.
-    NotIncreasing {
-        /// The earlier deflection, degrees.
-        previous: f64,
-        /// The deflection after it, degrees.
-        next: f64,
-    },
-    /// The polar at `deflection` has other alpha rows than the first one
-    /// (at `first`).
-    AlphaRows {
-        /// The deflection whose polar differs, degrees.
-        deflection: f64,
-        /// The table's first deflection, degrees.
-        first: f64,
-    },
-}
+pub use volar_io::polar_side::FlapTableProblem;
 
 impl LiftCurve {
     /// The lift curve of a polar set (alpha in degrees, as polar files
@@ -1493,31 +1444,7 @@ impl FlapTable {
         deflections: Vec<f64>,
         polars: Vec<volar_io::polar::PolarSet>,
     ) -> Result<Self, DecamberError> {
-        let bad = |p: FlapTableProblem| Err(DecamberError::BadFlapTable(p));
-        if deflections.is_empty() {
-            return bad(FlapTableProblem::Empty);
-        }
-        if deflections.len() != polars.len() {
-            return bad(FlapTableProblem::Counts {
-                deflections: deflections.len(),
-                polars: polars.len(),
-            });
-        }
-        if deflections.iter().any(|d| !d.is_finite()) {
-            return bad(FlapTableProblem::NotFinite);
-        }
-        if let Some(k) = (1..deflections.len()).find(|&k| deflections[k] <= deflections[k - 1]) {
-            return bad(FlapTableProblem::NotIncreasing {
-                previous: deflections[k - 1],
-                next: deflections[k],
-            });
-        }
-        if let Some(k) = (1..polars.len()).find(|&k| polars[k].alpha != polars[0].alpha) {
-            return bad(FlapTableProblem::AlphaRows {
-                deflection: deflections[k],
-                first: deflections[0],
-            });
-        }
+        FlapTableProblem::check(&deflections, &polars).map_err(DecamberError::BadFlapTable)?;
         Ok(Self {
             deflections,
             polars,

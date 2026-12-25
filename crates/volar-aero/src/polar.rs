@@ -638,133 +638,8 @@ pub fn strip_lookup(
     })
 }
 
-/// Why a section-polar side file could not be read. Line numbers count
-/// from 1.
-#[derive(Debug, Clone, PartialEq)]
-pub enum SideFileError {
-    /// A line is not `surface, section, file`.
-    Syntax {
-        /// The line.
-        line: usize,
-    },
-    /// No surface of the `.avl` file has this name.
-    UnknownSurface {
-        /// The line.
-        line: usize,
-        /// The name as written.
-        name: String,
-        /// The end of the message: the surface meant, or empty (T2981).
-        hint: String,
-    },
-    /// The section number is not 1 to the surface's count.
-    BadSection {
-        /// The line.
-        line: usize,
-        /// The number as written.
-        text: String,
-        /// The surface's section count.
-        count: usize,
-    },
-    /// A section named twice.
-    Repeated {
-        /// The second line.
-        line: usize,
-        /// The first.
-        first: usize,
-    },
-    /// A polar CSV that could not be read.
-    Csv {
-        /// The line naming it.
-        line: usize,
-        /// The file's path as tried.
-        path: std::path::PathBuf,
-        /// What went wrong (the reader's or the system's message).
-        message: String,
-    },
-    /// A flap line ([`crate::side_flaps`], T1594) that is refused.
-    Flap {
-        /// The line.
-        line: usize,
-        /// What is wrong with it.
-        problem: crate::side_flaps::FlapLineProblem,
-    },
-}
-
-impl SideFileError {
-    /// The line the reader stopped on, from 1.
-    #[must_use]
-    pub fn line(&self) -> usize {
-        match self {
-            Self::Syntax { line }
-            | Self::UnknownSurface { line, .. }
-            | Self::BadSection { line, .. }
-            | Self::Repeated { line, .. }
-            | Self::Csv { line, .. }
-            | Self::Flap { line, .. } => *line,
-        }
-    }
-}
-
-impl std::fmt::Display for SideFileError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Syntax { line } => {
-                write!(f, "line {line}: expected `surface, section, polar file`")
-            }
-            Self::UnknownSurface { line, name, hint } => {
-                write!(f, "line {line}: no surface is named {name}{hint}")
-            }
-            Self::BadSection { line, text, count } => write!(
-                f,
-                "line {line}: section {text} is not a number from 1 to {count}"
-            ),
-            Self::Repeated { line, first } => {
-                write!(
-                    f,
-                    "line {line}: this section already has a polar (line {first})"
-                )
-            }
-            Self::Csv {
-                line,
-                path,
-                message,
-            } => write!(f, "line {line}: {}: {message}", path.display()),
-            Self::Flap { line, problem } => write!(f, "line {line}: {problem}"),
-        }
-    }
-}
-
-impl std::error::Error for SideFileError {}
-
-/// One polar table from a file's text: a polar CSV
-/// ([`volar_io::polar::read_polar_csv`]) when its first line that is not
-/// blank or a `#` comment holds a comma, otherwise an XFOIL polar file
-/// ([`volar_io::polar::read_xfoil_polar`]) turned into one set
-/// ([`volar_io::polar::XfoilPolar::to_set`]).
-pub(crate) fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
-    let first = text
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty() && !l.starts_with('#'));
-    if first.is_some_and(|l| l.contains(',')) {
-        return volar_io::polar::read_polar_csv(text).map_err(|e| e.to_string());
-    }
-    let polar = volar_io::polar::read_xfoil_polar(text).map_err(|e| e.to_string())?;
-    let set = polar.to_set().map_err(|e| e.to_string())?;
-    Ok(vec![set])
-}
-
-/// The side-file line that switches on simple sweep theory
-/// ([`PolarSession::swept`]) for a case.
-pub const SWEPT_KEYWORD: &str = "swept";
-
-/// Whether a side file's text holds the [`SWEPT_KEYWORD`] line (a line
-/// that is only that word, spaces around it allowed). It reads nothing
-/// else: [`read_side_file`] checks the rest.
-#[must_use]
-pub fn side_file_swept(text: &str) -> bool {
-    text.lines().any(|l| l.trim() == SWEPT_KEYWORD)
-}
+use volar_io::polar_side::{FlapLines, SideLine, SideReader};
+pub use volar_io::polar_side::{SWEPT_KEYWORD, SideFileError, side_file_swept};
 
 /// Reads a section-polar side file: one `surface, section, file` line
 /// per section with a polar (the surface by its `.avl` name, the first
@@ -788,103 +663,48 @@ pub fn read_side_file(
     file: &volar_io::avl::AvlFile,
     dir: &std::path::Path,
 ) -> Result<SpanPolars, SideFileError> {
-    let mut polars = SpanPolars {
+    read_lines(text, file, dir, FlapLines::Refused).map(|(polars, _)| polars)
+}
+
+/// The polars and the flap tables of a side file's lines, up to the first
+/// refused one.
+pub(crate) fn read_lines(
+    text: &str,
+    file: &volar_io::avl::AvlFile,
+    dir: &std::path::Path,
+    flaps: FlapLines,
+) -> Result<(SpanPolars, Vec<crate::side_flaps::SideFlap>), SideFileError> {
+    let mut reader = SideReader::new(text, file, dir, flaps);
+    let count = |s: &volar_io::avl::Surface| vec![None; s.sections.len()];
+    let mut sections: Vec<Vec<Option<usize>>> = file.surfaces.iter().map(count).collect();
+    let mut tables = Vec::new();
+    for (i, l) in text.lines().enumerate() {
+        match reader.read(i + 1, l)? {
+            None => {}
+            Some(SideLine::Section {
+                surface,
+                section,
+                table,
+            }) => sections[surface][section] = Some(table),
+            Some(SideLine::Flap {
+                control,
+                deflections,
+                polars,
+            }) => tables.push(crate::side_flaps::SideFlap {
+                control,
+                table: crate::decamber::FlapTable::new(deflections, polars)
+                    .expect("the reader checked the table"),
+            }),
+        }
+    }
+    let polars = SpanPolars {
         sweep_cos: None,
         karman_tsien: false,
         wave_drag: None,
-        tables: Vec::new(),
-        sections: file
-            .surfaces
-            .iter()
-            .map(|s| vec![None; s.sections.len()])
-            .collect(),
+        tables: reader.into_tables(),
+        sections,
     };
-    let mut keys: Vec<Vec<std::path::PathBuf>> = Vec::new();
-    let mut lines_of: Vec<Vec<usize>> = polars.sections.iter().map(|s| vec![0; s.len()]).collect();
-    for (i, l) in text.lines().enumerate() {
-        let line = i + 1;
-        let t = l.trim();
-        if t.is_empty() || t.starts_with('#') || t == SWEPT_KEYWORD {
-            continue;
-        }
-        if crate::side_flaps::flap_line(t, file).is_some() {
-            let problem = crate::side_flaps::FlapLineProblem::NotUsed;
-            return Err(SideFileError::Flap { line, problem });
-        }
-        let parts: Vec<&str> = t.split(',').map(str::trim).collect();
-        let [name, section, csv] = parts[..] else {
-            return Err(SideFileError::Syntax { line });
-        };
-        if name.is_empty() || csv.is_empty() {
-            return Err(SideFileError::Syntax { line });
-        }
-        let s = file
-            .surfaces
-            .iter()
-            .position(|s| s.name == name)
-            .ok_or_else(|| SideFileError::UnknownSurface {
-                line,
-                name: name.to_string(),
-                hint: {
-                    let names: Vec<&str> = file.surfaces.iter().map(|s| s.name.as_str()).collect();
-                    volar_io::sweep::name_hint(name, &names)
-                },
-            })?;
-        let count = file.surfaces[s].sections.len();
-        let k = section
-            .parse::<usize>()
-            .ok()
-            .filter(|k| (1..=count).contains(k))
-            .ok_or_else(|| SideFileError::BadSection {
-                line,
-                text: section.to_string(),
-                count,
-            })?
-            - 1;
-        if lines_of[s][k] != 0 {
-            return Err(SideFileError::Repeated {
-                line,
-                first: lines_of[s][k],
-            });
-        }
-        lines_of[s][k] = line;
-        let files: Vec<std::path::PathBuf> =
-            csv.split(';').map(str::trim).map(|f| dir.join(f)).collect();
-        if csv.split(';').any(|f| f.trim().is_empty()) {
-            return Err(SideFileError::Syntax { line });
-        }
-        let table = match keys.iter().position(|p| *p == files) {
-            Some(t) => t,
-            None => {
-                let mut sets: Vec<PolarSet> = Vec::new();
-                for path in &files {
-                    let err = |message: String| SideFileError::Csv {
-                        line,
-                        path: path.clone(),
-                        message,
-                    };
-                    let text = std::fs::read_to_string(path).map_err(|e| err(e.to_string()))?;
-                    for set in read_table_text(&text).map_err(err)? {
-                        if sets
-                            .iter()
-                            .any(|o| o.reynolds == set.reynolds && o.mach == set.mach)
-                        {
-                            return Err(err(format!(
-                                "a second polar at Re {} and Mach {} for this section",
-                                set.reynolds, set.mach
-                            )));
-                        }
-                        sets.push(set);
-                    }
-                }
-                polars.tables.push(sets);
-                keys.push(files);
-                polars.tables.len() - 1
-            }
-        };
-        polars.sections[s][k] = Some(table);
-    }
-    Ok(polars)
+    Ok((polars, tables))
 }
 
 /// A section polar on a surface in the plane of symmetry whose cm is not

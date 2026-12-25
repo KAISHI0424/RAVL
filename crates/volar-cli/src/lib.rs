@@ -29,6 +29,7 @@ pub mod dynamics;
 pub mod grid_table;
 pub mod hinge_json;
 pub mod input;
+pub mod locus_rows;
 pub mod logcheck;
 pub mod mass;
 pub mod mass_file;

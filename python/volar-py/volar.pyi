@@ -1644,6 +1644,24 @@ def frequency_response(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
 ) -> dict[str, npt.NDArray[Any]]: ...
+# `velocity` or `mass` is float64, `eigenvalues` complex128, a row per value.
+def locus(
+    path: _Path,
+    case: int = 1,
+    *,
+    speed: Union[Sequence[float], _Floats, None] = None,
+    mass: Union[Sequence[float], _Floats, None] = None,
+    level: bool = False,
+    designs: Optional[Mapping[str, float]] = None,
+    approximate: bool = False,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
+) -> dict[str, npt.NDArray[Any]]: ...
 def write_csv(columns: _Columns, path: _Path, *, force: bool = False) -> None: ...
 @overload
 def read_csv(path: _Path) -> dict[str, object]: ...

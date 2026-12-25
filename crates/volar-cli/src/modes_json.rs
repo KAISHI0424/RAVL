@@ -662,8 +662,125 @@ pub fn file_cases_json_with(
     o: &CaseOptions,
     setup: &CaseSetup,
 ) -> Result<Vec<Result<(Value, Vec<String>), String>>, String> {
+    let (files, outcomes) = file_outcomes(path, wanted, o.cg_margin, setup)?;
+    let loaded = &files.loaded;
+    let refs = volar_aero::references(&loaded.file.header);
+    Ok(outcomes
+        .into_iter()
+        .map(|(k, outcome)| match outcome {
+            crate::dynamics::Outcome::System(cs) => {
+                let mut v = case_json(&cs, refs.bref, loaded.unitl, o)
+                    .map_err(|e| format!("run case {k} of {}: {e}", loaded.run_name))?;
+                if !setup.designs.is_empty() {
+                    v["designs"] = loaded.designs_json();
+                }
+                if setup.matrices {
+                    v["matrices"] = matrices_json(&cs.system, &loaded.file.control_names());
+                }
+                let notes = files.add_polars_json(path, &cs, setup, &mut v)?;
+                Ok((v, notes))
+            }
+            crate::dynamics::Outcome::Skipped(lines) => Err(lines.join("\n")),
+        })
+        .collect())
+}
+
+/// One case of [`file_cases_json_with`] as its system itself.
+#[derive(Debug, Clone)]
+pub struct FileCase {
+    /// The case's state, the inputs of its system and the system.
+    pub case: Box<crate::dynamics::CaseSystem>,
+    /// The controls' names, the columns of the system's `b`.
+    pub controls: Vec<String>,
+    /// The `.run` file's name for the messages.
+    pub run_name: String,
+    /// The texts beside the JSON of [`file_cases_json_with`].
+    pub notes: Vec<String>,
+}
+
+/// Run case `case` (from 1) of the configuration at `path`, trimmed and built
+/// as [`file_cases_json_with`] does it (T3036).
+///
+/// # Errors
+/// As [`file_cases_json_with`], and when the case gets no system.
+pub fn file_case_system(
+    path: &std::path::Path,
+    case: usize,
+    setup: &CaseSetup,
+) -> Result<FileCase, String> {
+    let (files, outcomes) = file_outcomes(path, &[case], false, setup)?;
+    let loaded = &files.loaded;
+    match outcomes.into_iter().next() {
+        Some((_, crate::dynamics::Outcome::System(cs))) => Ok(FileCase {
+            notes: files.add_polars_json(path, &cs, setup, &mut serde_json::json!({}))?,
+            case: cs,
+            controls: loaded
+                .file
+                .control_names()
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            run_name: loaded.run_name.clone(),
+        }),
+        Some((_, crate::dynamics::Outcome::Skipped(lines))) => Err(lines.join("\n")),
+        None => Err(format!("run case {case} got no system")),
+    }
+}
+
+/// The configuration behind [`file_outcomes`]' cases.
+struct CaseFiles {
+    loaded: crate::dynamics::Loaded,
+    polars: Option<crate::strip_polars::Polars>,
+}
+
+impl CaseFiles {
+    /// Adds to `v` what the section polars say of the trimmed state `cs`, and
+    /// returns the warnings about them (both empty without polars).
+    fn add_polars_json(
+        &self,
+        path: &std::path::Path,
+        cs: &CaseSystem,
+        setup: &CaseSetup,
+        v: &mut Value,
+    ) -> Result<Vec<String>, String> {
+        use crate::strip_polars::{add_state_json, clamp_note};
+        let mut notes = Vec::new();
+        if let (Some(p), Some(clamps)) = (&self.polars, &cs.clamped) {
+            add_state_json(v, clamps, &cs.re_range);
+            v["swept"] = Value::Bool(p.swept);
+            if !clamps.is_empty() {
+                notes.push(clamp_note(clamps));
+            }
+        }
+        let files = (&self.loaded.file, &self.loaded.mesh, path);
+        if let Some(kappa) = setup.karman_tsien
+            && let Some((critical, mach)) = crate::critical::case_criticals(files, cs, kappa)?
+        {
+            let (past, near) = crate::critical::critical_bands(&critical, mach);
+            v["karman_tsien"] = Value::Bool(true);
+            v["critical_mach_strips"] = past.into();
+            v["near_critical_strips"] = near.into();
+            notes.extend(crate::critical::critical_notes(&critical, mach));
+        }
+        if let (Some(kappa), Some(cdw)) = (setup.wave_drag, cs.cdw) {
+            v["wave_drag"] = kappa.into();
+            v["cdw"] = cdw.into();
+        }
+        Ok(notes)
+    }
+}
+
+/// The outcome of each case of `wanted` (from 1; every one when it is empty)
+/// of the configuration at `path`, trimmed as `setup` says.
+#[allow(clippy::type_complexity)]
+fn file_outcomes(
+    path: &std::path::Path,
+    wanted: &[usize],
+    cg_margin: bool,
+    setup: &CaseSetup,
+) -> Result<(CaseFiles, Vec<(usize, crate::dynamics::Outcome)>), String> {
     use crate::dynamics::{LagModel, session_systems_model};
-    use crate::strip_polars::{add_state_json, clamp_note, read_polars};
+    use crate::strip_polars::read_polars;
     if setup.polars.is_none() && setup.karman_tsien.is_some() {
         return Err("the Karman-Tsien rule needs section polars".to_string());
     }
@@ -673,7 +790,7 @@ pub fn file_cases_json_with(
     if setup.polars.is_some() && (setup.approximate || setup.rate_terms.is_some()) {
         return Err("section polars can't go with approximate or rate terms".to_string());
     }
-    if setup.apparent_about_cg && (setup.approximate || o.cg_margin) {
+    if setup.apparent_about_cg && (setup.approximate || cg_margin) {
         return Err(
             "the apparent inertia about the CG can't go with approximate or the CG margin"
                 .to_string(),
@@ -711,7 +828,6 @@ pub fn file_cases_json_with(
     loaded.designs =
         crate::names::design_values(&name, &loaded.file.design_names(), &setup.designs)
             .map_err(|(_, _, why)| why)?;
-    let refs = volar_aero::references(&loaded.file.header);
     let mut polars = setup
         .polars
         .as_deref()
@@ -742,44 +858,5 @@ pub fn file_cases_json_with(
     } else {
         outcomes
     };
-    Ok(outcomes
-        .into_iter()
-        .map(|(k, outcome)| match outcome {
-            crate::dynamics::Outcome::System(cs) => {
-                let mut v = case_json(&cs, refs.bref, loaded.unitl, o)
-                    .map_err(|e| format!("run case {k} of {}: {e}", loaded.run_name))?;
-                if !setup.designs.is_empty() {
-                    v["designs"] = loaded.designs_json();
-                }
-                if setup.matrices {
-                    v["matrices"] = matrices_json(&cs.system, &loaded.file.control_names());
-                }
-                let mut notes = Vec::new();
-                if let (Some(p), Some(clamps)) = (&polars, &cs.clamped) {
-                    add_state_json(&mut v, clamps, &cs.re_range);
-                    v["swept"] = Value::Bool(p.swept);
-                    if !clamps.is_empty() {
-                        notes.push(clamp_note(clamps));
-                    }
-                }
-                let files = (&loaded.file, &loaded.mesh, path);
-                if let Some(kappa) = setup.karman_tsien
-                    && let Some((critical, mach)) =
-                        crate::critical::case_criticals(files, &cs, kappa)?
-                {
-                    let (past, near) = crate::critical::critical_bands(&critical, mach);
-                    v["karman_tsien"] = Value::Bool(true);
-                    v["critical_mach_strips"] = past.into();
-                    v["near_critical_strips"] = near.into();
-                    notes.extend(crate::critical::critical_notes(&critical, mach));
-                }
-                if let (Some(kappa), Some(cdw)) = (setup.wave_drag, cs.cdw) {
-                    v["wave_drag"] = kappa.into();
-                    v["cdw"] = cdw.into();
-                }
-                Ok((v, notes))
-            }
-            crate::dynamics::Outcome::Skipped(lines) => Err(lines.join("\n")),
-        })
-        .collect())
+    Ok((CaseFiles { loaded, polars }, outcomes))
 }

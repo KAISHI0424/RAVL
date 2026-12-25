@@ -57,6 +57,38 @@ pub fn strip_cl_gamma(mesh: &Mesh, gam: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+/// The moment of the strips' lift coefficients `cl` about `reference`
+/// (T2722), in the geometry's axes (x aft, y right, z up): each strip's lift
+/// `cl` times its area acts at its quarter chord along its normal in the
+/// Trefftz plane (`ENSY`, `ENSZ`). It is referred to the freestream's
+/// dynamic pressure and the area of all the strips, as the lift of
+/// [`stall_sweep`] is, so it is a length: divided by the chord its `y`
+/// is a pitching moment coefficient (nose up), and divided by the span its
+/// `x` and `z`, the signs turned, are the rolling and yawing moments of
+/// AVL's body axes. The tilt of the lift with the angle of attack, the
+/// sideways part of a skewed freestream and all drag are left out.
+///
+/// # Panics
+/// If `cl` does not hold one value per strip of `mesh`.
+#[must_use]
+pub fn strip_lift_moment(mesh: &Mesh, cl: &[f64], reference: [f64; 3]) -> Vec3 {
+    assert_eq!(cl.len(), mesh.strips.len(), "one lift coefficient a strip");
+    let mut sum = Vec3::ZERO;
+    let mut total = 0.0;
+    for (c, s) in cl.iter().zip(&mesh.strips) {
+        let area = s.chord * s.width;
+        total += area;
+        let lift = c * area;
+        let (fy, fz) = (lift * s.trefftz_normal_y, lift * s.trefftz_normal_z);
+        let x = s.le.x + 0.25 * s.chord - reference[0];
+        let (y, z) = (s.le.y - reference[1], s.le.z - reference[2]);
+        sum.x += y * fz - z * fy;
+        sum.y -= x * fz;
+        sum.z += x * fy;
+    }
+    Vec3::new(sum.x / total, sum.y / total, sum.z / total)
+}
+
 /// Right-hand sides substituted at once by [`StripCamber::new`] (T1591).
 const BLOCK: usize = 48;
 
@@ -1102,6 +1134,20 @@ pub struct StateDerivative {
     pub cl: Vec<f64>,
     /// The wing's `d CL / d x` (area-weighted as in [`stall_sweep`]).
     pub wing: f64,
+}
+
+impl StateDerivative {
+    /// The moment's derivative with respect to the same variable about
+    /// `reference` (T2722): [`strip_lift_moment`] of [`Self::cl`]. Past
+    /// stall the roll damping (`x` for [`StateVariable::RotationX`], whose
+    /// unit is the reference length of `wrot`) can change its sign.
+    ///
+    /// # Panics
+    /// As [`strip_lift_moment`].
+    #[must_use]
+    pub fn moment(&self, mesh: &Mesh, reference: [f64; 3]) -> Vec3 {
+        strip_lift_moment(mesh, &self.cl, reference)
+    }
 }
 
 /// A variable of [`state_derivative`].

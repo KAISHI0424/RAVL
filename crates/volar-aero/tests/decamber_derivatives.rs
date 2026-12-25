@@ -10,8 +10,8 @@
 //! wing.
 
 use volar_aero::decamber::{
-    DecamberOptions, Decambered, StateVariable, StripSection, alpha_derivative, decamber,
-    state_derivative,
+    DecamberOptions, Decambered, StateDerivative, StateVariable, StripSection, alpha_derivative,
+    decamber, state_derivative, strip_lift_moment,
 };
 use volar_aero::exec::{OperatingPoint, Prepared};
 use volar_geom::Vec3;
@@ -133,6 +133,7 @@ fn state_derivatives_past_stall_match_central_differences() {
             }
             assert_eq!(d.wing, wing_cl(&mesh, &d.cl));
             assert_eq!(d.delta[11], 0.0);
+            moment_is_the_differences(&mesh, &d, (&up, &down, h));
             if variable == StateVariable::Alpha {
                 let same = alpha_derivative(&prep, &mesh, &camber, &at(x), &sections, &sol);
                 assert_eq!(same.unwrap(), d);
@@ -221,6 +222,7 @@ fn control_derivatives_past_stall_match_central_differences() {
         }
         assert_eq!(d.wing, wing_cl(&mesh, &d.cl));
         assert_eq!(d.delta[3], 0.0);
+        moment_is_the_differences(&mesh, &d, (&up, &down, h));
         // The unit solutions' change is the difference of two deflections'.
         let units = |deg: f64| {
             let mut c = [0.0; 2];
@@ -233,6 +235,122 @@ fn control_derivatives_past_stall_match_central_differences() {
             for (i, x) in own.iter().enumerate() {
                 assert!((x - (one[u][i] - none[u][i])).abs() <= 1e-14 * top.max(1e-300));
             }
+        }
+    }
+}
+
+/// T2722: the moment's derivative about two points against the central
+/// difference of the moments of the strips `up` and `down`, to 1e-6 of the
+/// moment that the largest strip change on the whole wing would have.
+fn moment_is_the_differences(
+    mesh: &Mesh,
+    d: &StateDerivative,
+    (up, down, h): (&Decambered, &Decambered, f64),
+) {
+    let peak = d.cl.iter().fold(0.0_f64, |m, c| m.max(c.abs()));
+    for r in [[0.25, 0.0, 0.0], [1.0, -0.5, 0.3]] {
+        let got = d.moment(mesh, r);
+        let (u, l) = (
+            strip_lift_moment(mesh, &up.cl, r),
+            strip_lift_moment(mesh, &down.cl, r),
+        );
+        for (axis, got, u, l) in [
+            ("x", got.x, u.x, l.x),
+            ("y", got.y, u.y, l.y),
+            ("z", got.z, u.z, l.z),
+        ] {
+            let fd = (u - l) / (2.0 * h);
+            assert!(
+                (got - fd).abs() <= 1e-6 * peak * 4.0,
+                "{axis}: {got} vs {fd} (peak {peak})"
+            );
+        }
+    }
+}
+
+/// T2722: without stall the pitching moment's slope, the roll damping and
+/// the ailerons' roll are the lattice's own within 0.3% (the strips' lift
+/// leaves out its tilt and the load's place along the chord), on a wing with
+/// ailerons, sweep and dihedral. The pitch damping of the wing alone lacks
+/// its own strips' moment about their quarter chords, a quarter of it; with
+/// a tail four chords behind, 3%.
+#[test]
+fn the_moments_without_stall_are_the_lattices() {
+    let tail = "SURFACE\nTail\n6 1.0 8 1.0\nYDUPLICATE\n0.0\n\
+                SECTION\n4 0 0.5 0.6 0\nSECTION\n4.1 1.5 0.5 0.5 0\n";
+    for (tail, damping) in [("", 0.26), (tail, 0.03)] {
+        moments_against_the_lattice(tail, damping);
+    }
+}
+
+fn moments_against_the_lattice(tail: &str, damping: f64) {
+    let text = "Aileron wing\n0.0\n0 0 0.0\n7.2 1.0 8.0\n0.25 0.0 0.0\n0.0\n\
+                SURFACE\nWing\n6 1.0 12 1.0\nYDUPLICATE\n0.0\n\
+                SECTION\n0 0 0 1 0\nSECTION\n0.3 2 0.1 0.9 0\n\
+                CONTROL\naileron 1.0 0.7 0 0 0 -1\n\
+                SECTION\n0.6 4 0.2 0.8 0\nCONTROL\naileron 1.0 0.7 0 0 0 -1\n";
+    let file = parse_avl(&format!("{text}{tail}")).unwrap();
+    let mesh = Mesh::from_avl(&file, std::path::Path::new("."), false).unwrap();
+    let r = [0.25, 0.0, 0.0];
+    let prep = Prepared::new(&file, &mesh, 0.0, r, r).unwrap();
+    let camber = prep.strip_camber(&mesh).unwrap();
+    // The strips keep the lattice's lift, or have a polar whose slope is
+    // the lattice section's own, 2 pi.
+    let line = StripSection::new(stalling()).unwrap();
+    let alpha = 2f64.to_radians();
+    let base = [alpha, 0.0, 0.0, 0.0];
+    let at = |x: [f64; 4]| OperatingPoint {
+        alpha: x[0],
+        beta: 0.0,
+        wrot: Vec3::new(x[1], x[2], 0.0),
+        delcon: vec![x[3]],
+        mach: 0.0,
+        xyz_ref: r,
+        cdref: 0.0,
+    };
+    let area: f64 = mesh.strips.iter().map(|s| s.chord * s.width).sum();
+    let h = file.header.sref / area;
+    let lattice = |x: [f64; 4]| {
+        let t = prep.solve(&file, &mesh, &at(x), &[]).unwrap().totals.loads;
+        // Lengths over the strips' area, as `strip_lift_moment`.
+        let (b, c) = (file.header.bref, file.header.cref);
+        Vec3::new(t.cm.x * b * h, t.cm.y * c * h, t.cm.z * b * h)
+    };
+    for sections in [
+        vec![None; mesh.strips.len()],
+        vec![Some(line); mesh.strips.len()],
+    ] {
+        let point = at(base);
+        let cl0 = prep.strip_cl0(&mesh, &point, &[]);
+        let s = camber.matrix(&mesh, volar_aero::vinfab(alpha, 0.0).v, point.wrot);
+        let start = vec![0.0; mesh.strips.len()];
+        let sol = decamber(&cl0, &s, &sections, &start, DecamberOptions::default()).unwrap();
+        for (k, variable, margin) in [
+            (0, StateVariable::Alpha, 0.003),
+            (1, StateVariable::RotationX, 0.003),
+            (2, StateVariable::RotationY, damping),
+            (3, StateVariable::Control(0), 0.003),
+        ] {
+            let d = state_derivative(&prep, &mesh, &camber, &point, &sections, &sol, variable);
+            let got = d.unwrap().moment(&mesh, r);
+            let step = 1e-3;
+            let moved = |h: f64| {
+                let mut y = base;
+                y[k] += h;
+                lattice(y)
+            };
+            let (u, l) = (moved(step), moved(-step));
+            let fd = |u: f64, l: f64| (u - l) / (2.0 * step);
+            // Roll for the roll rate and the ailerons, pitch for the rest.
+            let (got, want) = if k % 2 == 1 {
+                (got.x, fd(u.x, l.x))
+            } else {
+                (got.y, fd(u.y, l.y))
+            };
+            assert!(
+                (got / want - 1.0).abs() <= margin,
+                "{variable:?}: {got} vs {want}"
+            );
         }
     }
 }
@@ -279,6 +397,13 @@ fn alpha_derivatives_past_stall_match_central_differences() {
         let alpha = f64::from(deg).to_radians();
         let sol = solve(alpha, &start);
         start.clone_from(&sol.delta);
+        {
+            let x = StateVariable::RotationX;
+            let m = state_derivative(&prep, &mesh, &camber, &point(alpha), &sections, &sol, x)
+                .unwrap()
+                .moment(&mesh, r);
+            eprintln!("ROLL {deg} {}", m.x);
+        }
         if deg < 16 {
             continue;
         }

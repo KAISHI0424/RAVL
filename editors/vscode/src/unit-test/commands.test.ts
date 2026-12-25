@@ -31,6 +31,7 @@ import {
   sweepCommand,
   sweepDone,
   checkSweepCommand,
+  checkSweepDone,
   type Shell,
 } from "../commands/messages";
 import { ALL_CASES_QUANTITIES, readSettings } from "../settings";
@@ -464,6 +465,25 @@ test("Run Sweep's last message, exact", () => {
     text: "VOLAR: Run Sweep failed (exit code 1); its terminal says why.",
     failed: true,
   });
+});
+
+// T2700: what Check Sweep File says when done, by `volar check`'s exit code.
+test("Check Sweep File's message, exact", () => {
+  assert.deepStrictEqual(checkSweepDone("/r/fin.sweep.toml", 0), {
+    text: "VOLAR: fin.sweep.toml has no errors; its terminal shows any warnings.",
+    failed: false,
+  });
+  assert.deepStrictEqual(checkSweepDone("C:\\My Planes\\it's 50%.toml", 1), {
+    text: "VOLAR: it's 50%.toml can't run as it is (exit code 1); its terminal says why.",
+    failed: true,
+  });
+  // A usage error, and a shell that finds no volar program.
+  for (const code of [2, 127, -1073741510]) {
+    assert.deepStrictEqual(checkSweepDone("/r/fin.sweep.toml", code), {
+      text: `VOLAR: Check Sweep File failed (exit code ${code}); its terminal says why.`,
+      failed: true,
+    });
+  }
 });
 
 // T1721: what Run All Cases says when done.

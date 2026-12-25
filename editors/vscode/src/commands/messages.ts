@@ -218,6 +218,21 @@ export function checkSweepCommand(file: string, shell: Shell): string {
 }
 
 /**
+ * T2700: what Check Sweep File says once `volar check` on `file` ended with
+ * the exit code `code` (docs/cli-exit-codes.md: 0 also with warnings, 1 for
+ * a file that can't run).
+ */
+export function checkSweepDone(file: string, code: number): { text: string; failed: boolean } {
+  const name = file.replace(/^.*[\\/]/, "");
+  if (code === 0) {
+    return { text: `VOLAR: ${name} has no errors; its terminal shows any warnings.`, failed: false };
+  }
+  return code === 1
+    ? { text: `VOLAR: ${name} can't run as it is (exit code 1); its terminal says why.`, failed: true }
+    : { text: `VOLAR: Check Sweep File failed (exit code ${code}); its terminal says why.`, failed: true };
+}
+
+/**
  * T1721: what Run All Cases says when done, from each case's outcome in
  * order (true: solved): "5 cases run", "5 cases run, 1 failed (case 3)";
  * with `cancelled`, how many ran before the cancel.

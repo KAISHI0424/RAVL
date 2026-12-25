@@ -32,6 +32,7 @@ VOLAR is a GPL-3.0 Rust port of MIT's AVL 3.52 (Drela and Youngren). Read `TASKS
 - Merging into `main`: Kaishi approved on 2026-12-06 that Claude merges its own pull requests into `main` once the strict tests and CI are green on all three systems. Merge in stack order, with merge commits (not squash), so stacked branches stay clean.
 - One-step stack merges (Kaishi, 2026-12-07 00:56 UTC): a stack of pull requests may merge in one step. Retarget each of its pull requests to `main`, make sure the top branch holds every commit below it and the current `main`, and merge the top pull request once its CI is green on all three systems. GitHub then shows the lower pull requests as merged. The top pull request's run covers them all, so the lower ones need no run of their own.
 - Mac checks GitHub drops (Kaishi, 2026-12-23 17:39 UTC): when a Mac job is cancelled with "The job was not acquired by Runner", re-run it as often as it takes, on any pull request, without asking. It must still pass before the merge. This is only for jobs that never started, not for a test that failed.
+- Intel Macs for pull requests (Kaishi, 2026-12-25 04:38 UTC): a pull request's Mac jobs run on GitHub's Intel Macs, and `main`'s run on Apple chips after each merge (`docs/ci-mac-jobs.md`). After a merge, check `main`'s Mac jobs: re-run a dropped one, and fix a real failure before the next merge.
 
 ## Keeping the task list full
 

@@ -56,6 +56,55 @@ fn the_page_names_the_workflows_mac_jobs() {
     assert_eq!(named, with_mac);
 }
 
+/// T2904: a pull request's Mac jobs ask for an Intel Mac and all others for
+/// an Apple chip one, as the page says; a job that builds for one processor
+/// runs what it built only on such a machine.
+#[test]
+fn pull_requests_run_on_intel_macs() {
+    let page = read("docs/ci-mac-jobs.md");
+    let machines = table(&page, "| Started by | Machine |");
+    assert_eq!(machines.len(), 2);
+    let names = |r: &[String], os: &str| r[1].starts_with(&format!("`{os}`"));
+    assert!(names(&machines[0], "macos-15-intel") && machines[0][0] == "a pull request");
+    assert!(names(&machines[1], "macos-latest"));
+    let runs_on = "\n    runs-on: ${{ matrix.os == 'macos-latest' && \
+        github.event_name == 'pull_request' && 'macos-15-intel' || matrix.os }}\n";
+    let mut packages = 0;
+    for file in [
+        "ci.yml",
+        "python.yml",
+        "vscode.yml",
+        "release-py.yml",
+        "release.yml",
+    ] {
+        let text = read(&format!(".github/workflows/{file}"));
+        assert_eq!(text.matches(runs_on).count(), 1, "{file}");
+        assert!(!text.contains("runs-on: ${{ matrix.os }}"), "{file}");
+        assert!(!text.contains("runs-on: macos"), "{file}");
+        for line in text.lines().filter(|l| l.contains("target: ")) {
+            let Some((_, target)) = line.split_once("target: ") else {
+                continue;
+            };
+            let arch = match target.split_once('-').unwrap().0 {
+                "x86_64" => "X64",
+                "aarch64" => "ARM64",
+                // A cargo or vsce argument.
+                _ => continue,
+            };
+            assert!(line.ends_with(&format!(", arch: {arch} }}")), "{line}");
+            packages += 1;
+        }
+        // The steps that run the program or the extension's tests.
+        for step in ["npm test", "name: Smoke-test the binary"] {
+            for (at, _) in text.match_indices(step) {
+                let near = &text[at.saturating_sub(120)..(at + 80).min(text.len())];
+                assert!(near.contains("if: matrix.arch == runner.arch"), "{near}");
+            }
+        }
+    }
+    assert_eq!(packages, 8);
+}
+
 #[test]
 fn the_counts_agree() {
     let page = read("docs/ci-mac-jobs.md");

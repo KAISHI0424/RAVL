@@ -84,6 +84,48 @@ suite("sweep editor", () => {
     assert.ok(refused !== undefined && /^line 7: /.test(refused), refused);
     assert.strictEqual(doc.getText(), before);
   });
+  test("T2956: the form's tab has a name of its own, which follows the file's", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-tab-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    /** The folder's tabs: their names, and whether each is the form. */
+    const tabs = (): [string, boolean][] =>
+      vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .flatMap(({ input, label }): [string, boolean][] =>
+          (input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom) &&
+          input.uri.path.includes(path.basename(dir))
+            ? [[label, input instanceof vscode.TabInputCustom]]
+            : [],
+        );
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+    const drawnOf = (uri: vscode.Uri): Promise<unknown> =>
+      next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri.toString());
+    let drawn = drawnOf(file);
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    assert.deepStrictEqual(tabs().sort(), [
+      ["VOLAR Sweep: t.sweep.toml", true],
+      ["t.sweep.toml", false],
+    ]);
+    const renamed = vscode.Uri.file(path.join(dir, "u.sweep.toml"));
+    const edit = new vscode.WorkspaceEdit();
+    edit.renameFile(file, renamed);
+    drawn = drawnOf(renamed);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    // VS Code opens a renamed file as text.
+    drawn = drawnOf(renamed);
+    await vscode.commands.executeCommand("volar.openSweepEditor", renamed);
+    await drawn;
+    assert.deepStrictEqual(tabs().sort(), [
+      ["VOLAR Sweep: u.sweep.toml", true],
+      ["u.sweep.toml", false],
+    ]);
+  });
+
   test("T1741: a picked file sets its key, named relative to the sweep file", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

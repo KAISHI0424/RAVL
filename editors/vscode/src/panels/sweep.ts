@@ -155,6 +155,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     const media = vscode.Uri.joinPath(this.extensionUri, "media");
     panel.webview.options = { enableScripts: true, localResourceRoots: [media] };
     panel.webview.html = this.html(panel.webview, media);
+    // T2956: apart from the text's own tab.
+    panel.title = `VOLAR Sweep: ${document.uri.path.split("/").pop() ?? ""}`;
     let ready = false;
     const uri = document.uri.toString();
     const sendForm = async (): Promise<void> => {

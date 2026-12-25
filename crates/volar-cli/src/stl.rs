@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use volar_cli::cli::{Format, Scale};
-use volar_geom::loft::MeshOptions;
+use volar_geom::loft::{MeshOptions, thinnest_section};
 use volar_geom::overlap::{Contact, solid_contacts};
 use volar_geom::solids::{CaseSolids, SolidKind, case_solids, mass_file_metres};
 
@@ -235,11 +235,13 @@ pub fn notes(c: &CaseSolids, stl: bool) -> String {
 /// The lines `volar stl --info` prints after the summary (task T637): per
 /// solid, by its name in the STL, its [`volar_geom::solids::SolidInfo`]:
 /// triangle count, area, enclosed volume and the x, y and z ranges of its
-/// corners. Numbers print in Rust's shortest form that reads back exactly.
-pub fn info_lines(c: &CaseSolids) -> String {
+/// corners, and for a wing its thinnest section (`thin`, one per solid, from
+/// [`thinnest`]). Numbers print in Rust's shortest form that reads back
+/// exactly.
+pub fn info_lines(c: &CaseSolids, thin: &[Option<(usize, f64)>]) -> String {
     let names = c.stl_solids();
     let mut text = String::new();
-    for (s, stl) in c.solids.iter().zip(&names) {
+    for ((s, stl), thin) in c.solids.iter().zip(&names).zip(thin) {
         let i = s.info();
         let plural = if i.triangles == 1 { "" } else { "s" };
         text.push_str(&format!(
@@ -251,9 +253,36 @@ pub fn info_lines(c: &CaseSolids) -> String {
                 text.push_str(&format!(", {axis} {} to {}", lo[k], hi[k]));
             }
         }
+        if let Some((section, t)) = thin {
+            text.push_str(&format!(", thinnest section {section}: {t}"));
+        }
         text.push('\n');
     }
     text
+}
+
+/// For each solid of `c` that is a surface (or its image, or both merged),
+/// its thinnest section (task T2976, [`thinnest_section`]): the section's
+/// number (from 1) and its largest thickness, in the units of the file
+/// written (`factor` is the scale). `None` for a body, which ends in points.
+fn thinnest(
+    c: &CaseSolids,
+    file: &volar_io::avl::AvlFile,
+    dir: &Path,
+    options: &Options,
+    factor: f64,
+) -> Vec<Option<(usize, f64)>> {
+    c.solids
+        .iter()
+        .map(|s| match s.kind {
+            SolidKind::Surface { index } | SolidKind::SurfaceImage { index } => {
+                let surface = &file.surfaces[index];
+                let (k, t) = thinnest_section(surface, dir, options.flat_thickness)?;
+                Some((k + 1, factor * t))
+            }
+            SolidKind::Body { .. } | SolidKind::BodyImage { .. } => None,
+        })
+        .collect()
 }
 
 /// The airfoil lines of `volar stl --info` (task T2585): every section of
@@ -314,6 +343,7 @@ fn overlaps(c: &CaseSolids) -> Vec<[String; 2]> {
 fn json_info(
     mut about: serde_json::Value,
     c: &CaseSolids,
+    thin: &[Option<(usize, f64)>],
     file: &volar_io::avl::AvlFile,
     dir: &Path,
     options: &Options,
@@ -340,6 +370,7 @@ fn json_info(
             "area": i.area,
             "volume": i.volume,
             "bounds": bounds,
+            "thinnest": thin[k].map(|(n, t)| json!({ "section": n, "thickness": t })),
         })
     };
     let names = c.stl_solids();
@@ -460,6 +491,11 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
         eprintln!("volar stl: can't write {out_name}: {e}");
         return ExitCode::FAILURE;
     }
+    let thin = if options.info {
+        thinnest(&c, &file, dir, options, factor)
+    } else {
+        Vec::new()
+    };
     if options.json {
         let about = serde_json::json!({
             "file": name,
@@ -468,13 +504,13 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
             "replaced": replaced,
             "scale": factor,
         });
-        println!("{}", json_info(about, &c, &file, dir, options));
+        println!("{}", json_info(about, &c, &thin, &file, dir, options));
         return ExitCode::SUCCESS;
     }
     eprint!("{}", summary(&out_name, &c, replaced));
     if options.info {
         let airfoils = airfoil_lines(&file, dir, &options.skip);
-        eprint!("{}{airfoils}{}", info_lines(&c), overlap_lines(&c));
+        eprint!("{}{airfoils}{}", info_lines(&c, &thin), overlap_lines(&c));
     }
     ExitCode::SUCCESS
 }

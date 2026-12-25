@@ -78,6 +78,30 @@
               "z"
             ],
             "additionalProperties": false
+          },
+          "thinnest": {
+            "description": "A surface's thinnest section; null for a body",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "section": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The section's number in the .avl file"
+              },
+              "thickness": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Its largest thickness, after any scaling"
+              }
+            },
+            "required": [
+              "section",
+              "thickness"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -86,7 +110,8 @@
           "collapsed",
           "area",
           "volume",
-          "bounds"
+          "bounds",
+          "thinnest"
         ],
         "additionalProperties": false
       }

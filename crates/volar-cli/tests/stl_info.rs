@@ -4,6 +4,8 @@
 //!   `volar_testdata::exact_match_tol` of its quantity's size), and on every sample each line
 //!   carries the library's `SolidInfo` of the solid written (count, area,
 //!   volume, bounding box), in the STL's names and order.
+//! - A surface's line ends with its thinnest section and that section's
+//!   thickness, the library's times the scale; a body's doesn't (T2976).
 //! - After them comes a line per section with its airfoil, `volar check
 //!   --airfoils`' own words (T2585), on every sample; not for a surface
 //!   left out by `--skip`.
@@ -23,9 +25,9 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use assert_cmd::Command;
-use volar_geom::loft::MeshOptions;
+use volar_geom::loft::{MeshOptions, thinnest_section};
 use volar_geom::overlap::strictly_inside;
-use volar_geom::solids::{CaseSolids, case_solids};
+use volar_geom::solids::{CaseSolids, SolidKind, case_solids};
 use volar_testdata::runs_dir;
 
 fn volar(dir: &Path, args: &[&str]) -> Output {
@@ -105,6 +107,8 @@ struct Line {
     area: f64,
     volume: f64,
     bounds: [[f64; 3]; 2],
+    /// The thinnest section and its thickness (T2976).
+    thinnest: Option<(usize, f64)>,
 }
 
 /// The info lines of `volar stl --info`'s stderr (those after the summary,
@@ -122,7 +126,15 @@ fn info(err: &str) -> Vec<Line> {
             let rest = l.strip_prefix("volar stl: ").unwrap();
             let (name, rest) = rest.split_once(": ").unwrap();
             let parts: Vec<&str> = rest.split(", ").collect();
-            assert_eq!(parts.len(), 6, "{l}");
+            assert!(parts.len() == 6 || parts.len() == 7, "{l}");
+            let thinnest = parts.get(6).map(|p| {
+                let (k, t) = p
+                    .strip_prefix("thinnest section ")
+                    .unwrap()
+                    .split_once(": ")
+                    .unwrap();
+                (k.parse().unwrap(), t.parse().unwrap())
+            });
             let (n, word) = parts[0].split_once(' ').unwrap();
             let triangles: usize = n.parse().unwrap();
             assert_eq!(
@@ -148,6 +160,7 @@ fn info(err: &str) -> Vec<Line> {
                 area: num(parts[1], "area "),
                 volume: num(parts[2], "volume "),
                 bounds: [[x0, y0, z0], [x1, y1, z1]],
+                thinnest,
             }
         })
         .collect()
@@ -165,7 +178,7 @@ fn vanilla_exact() {
          volar stl: wrote {}: 1 solid, 590 triangles\n\
          volar stl: Wing: 590 triangles, area 16.58116515224191, volume 0.398339163006274, \
          x -0.000004601479952246578 to 0.9994084099850742, y -5 to 5, \
-         z -0.035400265309508704 to 1.0387460003713498\n\
+         z -0.035400265309508704 to 1.0387460003713498, thinnest section 2: 0.05545725579780401\n\
          volar stl: airfoil: surface 1 (Wing), section 1: AFILE sd7037.dat: \
          thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of the chord\n\
          volar stl: airfoil: surface 1 (Wing), section 2: AFILE sd7037.dat: \
@@ -198,6 +211,9 @@ fn vanilla_exact() {
                 assert_eq!((&g.name, g.triangles), (&w.name, w.triangles));
                 assert!((g.area - w.area).abs() <= tol * w.area, "{g:?}");
                 assert!((g.volume - w.volume).abs() <= tol * w.volume, "{g:?}");
+                let (gt, wt) = (g.thinnest.unwrap(), w.thinnest.unwrap());
+                assert_eq!(gt.0, wt.0);
+                assert!((gt.1 - wt.1).abs() <= tol * wt.1, "{g:?}");
                 let peak = w
                     .bounds
                     .iter()
@@ -219,7 +235,7 @@ fn vanilla_exact() {
 fn every_sample_is_the_librarys() {
     let dir = scratch("all");
     let out = dir.join("a.stl");
-    let (mut solids, mut sections) = (0, 0);
+    let (mut solids, mut wings, mut sections) = (0, 0, 0);
     for name in samples() {
         let c = expected(&name);
         let (bytes, err, code) = run_stl(&runs_dir(), &name, &["--info"], &out);
@@ -243,14 +259,25 @@ fn every_sample_is_the_librarys() {
         let got = info(&err);
         let names = c.stl_solids();
         assert_eq!(got.len(), c.solids.len(), "{name}");
+        let bytes_in = std::fs::read(runs_dir().join(&name)).unwrap();
+        let file = volar_geom::input::load_avl_bytes(&bytes_in, &runs_dir()).unwrap();
         for ((g, s), n) in got.iter().zip(&c.solids).zip(&names) {
             let i = s.info();
+            let thinnest = match s.kind {
+                SolidKind::Surface { index } | SolidKind::SurfaceImage { index } => {
+                    let thin = thinnest_section(&file.surfaces[index], &runs_dir(), None);
+                    thin.map(|(k, t)| (k + 1, t))
+                }
+                _ => None,
+            };
+            wings += usize::from(thinnest.is_some());
             let want = Line {
                 name: n.name.clone(),
                 triangles: i.triangles,
                 area: i.area,
                 volume: i.volume,
                 bounds: i.bounds.unwrap(),
+                thinnest,
             };
             assert_eq!(g, &want, "{name}");
             assert!(g.volume > 0.0 && g.area > 0.0, "{name} {}", g.name);
@@ -265,9 +292,10 @@ fn every_sample_is_the_librarys() {
             assert_eq!(g2.area, 4.0 * g.area, "{name} {}", g.name);
             assert_eq!(g2.volume, 8.0 * g.volume, "{name} {}", g.name);
             assert_eq!(g2.bounds, g.bounds.map(|p| p.map(|x| 2.0 * x)), "{name}");
+            assert_eq!(g2.thinnest, g.thinnest.map(|(k, t)| (k, 2.0 * t)), "{name}");
         }
     }
-    assert_eq!((solids, sections), (46, 360));
+    assert_eq!((solids, wings, sections), (46, 37, 360));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -586,6 +614,13 @@ fn json_says_what_the_lines_say() {
                 for axis in ["x", "y", "z"] {
                     let r = &s["bounds"][axis];
                     line += &format!(", {axis} {} to {}", num(&r[0]), num(&r[1]));
+                }
+                let thin = &s["thinnest"];
+                if !thin.is_null() {
+                    let t = num(&thin["thickness"]);
+                    line += &format!(", thinnest section {}: {t}", thin["section"]);
+                    // Every tail has a thickness here, given or its own.
+                    assert!(t > 0.0, "{name} {args:?}: {thin}");
                 }
                 lines.push(line);
             }

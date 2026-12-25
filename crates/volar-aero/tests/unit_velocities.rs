@@ -7,8 +7,11 @@
 //!   the unit velocities exactly;
 //! - at a state with every control and design variable deflected, the
 //!   per-unit, per-control, per-design and total horseshoe velocities equal
-//!   the sums of the unit velocities to 1e-13 of the compared array's peak.
+//!   the sums of the unit velocities to 1e-13 of the compared array's peak;
+//! - (T3039) every unit velocity is its row's sum in vortex order, bit for
+//!   bit, though several are summed side by side.
 
+use volar_aero::velsum::velsum_once;
 use volar_aero::{
     Flow, PointVelocities, UNITS, UnitVelocities, all_unit_solutions, core_size, gamsum,
     image_planes, normalwash_aic, prandtl_glauert, unit_velocities, velocity_matrices, velsum,
@@ -116,6 +119,23 @@ fn unit_velocities_sum_to_velsums_horseshoe_velocities() {
             flow.wrot.z,
         ];
 
+        // T3039: row by row, one vector at a time (two units of each set).
+        let plain = |w: &[Vec3], g: &[f64]| -> Vec<Vec3> {
+            let rows = w.chunks(n.max(1));
+            rows.map(|r| r.iter().zip(g).fold(Vec3::ZERO, |s, (a, g)| s + *a * *g))
+                .collect()
+        };
+        let sets = std::iter::once((&sol.g0, &uv.unit))
+            .chain(sol.gd.iter().zip(&uv.control))
+            .chain(sol.gg.iter().zip(&uv.design));
+        for (k, (g, v)) in sets.enumerate() {
+            for u in [k % UNITS, (k + 3) % UNITS] {
+                let want = (plain(&vm.at_control, &g[u]), plain(&vm.at_bound, &g[u]));
+                assert_eq!(v[u].control, want.0, "{case}: set {k}, unit {u}");
+                assert_eq!(v[u].bound, want.1, "{case}: set {k}, unit {u}");
+            }
+        }
+
         // Zero deflection: the per-unit velocities are the unit velocities.
         let zc = vec![0.0; m.n_controls];
         let zd = vec![0.0; m.n_designs];
@@ -133,6 +153,18 @@ fn unit_velocities_sum_to_velsums_horseshoe_velocities() {
         let deldes: Vec<f64> = (0..m.n_designs).map(|k| 0.25 * (k + 1) as f64).collect();
         let circ = gamsum(&sol.g0, &sol.gd, &sol.gg, &delcon, &deldes, &flow);
         let v = velsum(&vm, &circ, None, &flow);
+        // T3040: each of `velsum`'s sums too, with the matrices held or not.
+        let once = velsum_once(&m, (beta, &planes, &core), &circ, None, &flow);
+        assert_eq!(once, v, "{case}: velsum_once");
+        let gs = std::iter::once((&circ.gam, &v.horseshoes))
+            .chain(circ.gam_u.iter().zip(&v.horseshoes_unit))
+            .chain(circ.gam_d.iter().zip(&v.control))
+            .chain(circ.gam_g.iter().zip(&v.design));
+        assert_eq!(gs.clone().count(), 7 + m.n_controls + m.n_designs, "{case}");
+        for (k, (g, got)) in gs.enumerate() {
+            assert_eq!(got.control, plain(&vm.at_control, g), "{case}: sum {k}");
+            assert_eq!(got.bound, plain(&vm.at_bound, g), "{case}: sum {k}");
+        }
         let mut check = |what: String, got: &PointVelocities, want: &PointVelocities| {
             assert_eq!(
                 (got.control.len(), got.bound.len()),

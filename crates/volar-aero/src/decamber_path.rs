@@ -13,10 +13,16 @@
 //! side. It needs no step size and does not stop at a peak or in a stall
 //! jump, where `t` runs backwards for a while: there it can pass `t = 1`
 //! more than once, at attached, partly and fully stalled solutions. The
-//! first path starts at the start itself and ends at its first solution,
-//! the branch's own. Where it closes on itself instead, others start from
-//! those angles moved together by a degree or more, and then from the
-//! strips' zero-lift angles and from their polars' two ends, fully stalled.
+//! first path starts at the start itself. Where it has no solution near the
+//! start, others start from those angles moved together by a degree or more,
+//! and where there is still none, from the strips' zero-lift angles and from
+//! their polars' two ends, fully stalled. Of the solutions passed the one
+//! counts whose decambering differs least from the start's, summed over the
+//! strips (T2735): its strips mostly stay where they were, while one whose
+//! strips all jump a little, or far, has another lift than the states
+//! around it. One where only one of two mirror-image strips stalls comes
+//! after those that stay symmetric. A strip alone takes the first solution on
+//! its way along its lift curve.
 
 use crate::decamber::StripSection;
 use crate::linsolve::Lu;
@@ -37,12 +43,57 @@ const ENOUGH: usize = 2000;
 /// within a few hundred.
 const BRANCH_PIECES: usize = 2000;
 
+/// A solution this near the start (radians, the mean over the strips) needs
+/// no more paths.
+const NEAR: f64 = 0.02;
+
+/// How far a solution is from the start; the lesser is the nearer.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct Apart {
+    /// The pairs of mirror-image strips, alike at the start, that it parts.
+    broken: usize,
+    /// The change of decambering summed over the strips (radians).
+    change: f64,
+}
+
+impl Apart {
+    /// Whether the solution keeps the start's symmetry and the strips'
+    /// decambering changes by `mean` (radians) at most on average. One strip
+    /// alone has nothing to weigh: the first solution on its way is its own.
+    pub fn within(&self, mean: f64, sections: &[Option<StripSection>]) -> bool {
+        let strips = sections.iter().flatten().count() as f64;
+        strips <= 1.0 || self.broken == 0 && self.change <= mean * strips
+    }
+}
+
+/// The decambering `delta` against `start`, where the lattice's lift without
+/// either is `cl0`: two strips with the same lift and the same start are
+/// mirror images.
+pub fn apart(delta: &[f64], start: &[f64], cl0: &[f64]) -> Apart {
+    let same = |v: &[f64], i: usize, j: usize| (v[i] - v[j]).abs() <= ALIKE;
+    let n = delta.len();
+    let pairs = (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j)));
+    let broken = pairs
+        .filter(|&(i, j)| same(cl0, i, j) && same(start, i, j) && !same(delta, i, j))
+        .count();
+    let change = delta.iter().zip(start).map(|(a, b)| (a - b).abs()).sum();
+    Apart { broken, change }
+}
+
+/// Lift coefficients and angles (radians) this close are the same but for
+/// round-off.
+const ALIKE: f64 = 1e-7;
+
 /// How far (degrees) the start's angles are moved for the paths near it.
 const SHIFTS: [f64; 6] = [1.0, -1.0, 2.0, -2.0, 4.0, -4.0];
 
 /// Strips this close to a row (radians) when another reaches its own pass
 /// together: a symmetric wing's two sides, but for round-off.
 const TOGETHER: f64 = 1e-9;
+
+/// A path this close (radians) to where it started is back there: its other
+/// points at the same `t` are other combinations of the polars' intervals.
+const CLOSED: f64 = 1e-8;
 
 /// Where a path starts: the angle (radians) of a strip, by its number.
 type From<'a> = dyn Fn(usize, &StripSection) -> f64 + 'a;
@@ -90,33 +141,33 @@ impl Strip<'_> {
     }
 }
 
-/// The first solution on a path from the decambering `start`, or the
-/// nearest to it (by the largest difference of any strip) on the paths from
-/// zero lift and full stall; `delta` per strip and how many pieces the paths
-/// had. `None` where they pass no solution inside the polars.
+/// The solution nearest the decambering `start` ([`apart`]) on the paths from
+/// there, or else on those from zero lift and full stall; `delta` per strip
+/// and how many pieces the paths had. `None` where they pass no solution
+/// inside the polars.
 pub fn nearest(
     cl0: &[f64],
     s: &[Vec<f64>],
     sections: &[Option<StripSection>],
     start: &[f64],
 ) -> Option<(Vec<f64>, usize)> {
-    let mut best: Option<(f64, Vec<f64>)> = None;
+    let mut best: Option<(Apart, Vec<f64>)> = None;
     let problem = (cl0, s, sections);
-    // From the start itself: where that path gets to a solution, it is the
-    // branch's own.
     let from_start = |i: usize, s: &StripSection| {
         let cl = (0..cl0.len()).filter(|&j| sections[j].is_some());
         let cl = cl.fold(cl0[i], |c, j| c + problem.1[i][j] * start[j]);
         s.curve.effective_alpha(cl, start[i])
     };
-    let mut pieces = walk(problem, start, &from_start, (1, BRANCH_PIECES), &mut best)?;
+    let alone = sections.iter().flatten().count() == 1;
+    let branch = (if alone { 1 } else { BRANCH_PIECES }, BRANCH_PIECES);
+    let mut pieces = walk(problem, start, &from_start, branch, &mut best)?;
     // That path can close on itself: from the start's angles moved together.
     for shift in SHIFTS {
-        if best.is_some() {
+        if (best.as_ref()).is_some_and(|(far, _)| far.within(NEAR, sections)) {
             break;
         }
         let from = |i: usize, s: &StripSection| from_start(i, s) + shift.to_radians();
-        pieces += walk(problem, start, &from, (1, BRANCH_PIECES), &mut best)?;
+        pieces += walk(problem, start, &from, branch, &mut best)?;
     }
     if best.is_none() {
         let ends: [&From; 3] = [
@@ -145,7 +196,7 @@ fn walk(
     start: &[f64],
     from: &From,
     (enough, most): (usize, usize),
-    best: &mut Option<(f64, Vec<f64>)>,
+    best: &mut Option<(Apart, Vec<f64>)>,
 ) -> Option<usize> {
     let mut strips: Vec<Strip> = Vec::new();
     for (index, section) in sections.iter().enumerate() {
@@ -178,6 +229,7 @@ fn walk(
         .iter()
         .flat_map(|a| strips.iter().map(|b| s[a.index][b.index]))
         .collect();
+    let first = strips.clone();
     let mut system = System {
         strips,
         camber,
@@ -220,6 +272,18 @@ fn walk(
             .map(|(a, &v)| reach(a, v))
             .collect();
         let step = reaches.iter().copied().fold(f64::INFINITY, f64::min);
+        // Back at the start, in its intervals and on the way it left, the
+        // path is closed: it goes round again (T3044).
+        let to_start = -t / dt;
+        if pieces > 1 && dt > 0.0 && (0.0..=step).contains(&to_start) {
+            let at_start = |((a, v), first): ((&Strip, &f64), &Strip)| {
+                let angle = a.angle + v * to_start;
+                a.piece == first.piece && (angle - first.angle).abs() < CLOSED
+            };
+            if (system.strips.iter().zip(&way).zip(&first)).all(at_start) {
+                return Some(pieces);
+            }
+        }
         let to_solution = (1.0 - t) / dt;
         if to_solution >= 0.0 && to_solution <= step {
             let mut delta = vec![0.0; cl0.len()];
@@ -232,12 +296,12 @@ fn walk(
                 inside &= end.inside();
                 delta[a.index] = end.decambering();
             }
-            let far = system.strips.iter().fold(0.0_f64, |m, a| {
-                m.max((delta[a.index] - start[a.index]).abs())
-            });
             found |= inside;
-            if inside && best.as_ref().is_none_or(|(d, _)| far < *d) {
-                *best = Some((far, delta));
+            if inside {
+                let far = apart(&delta, start, cl0);
+                if best.as_ref().is_none_or(|(d, _)| far < *d) {
+                    *best = Some((far, delta));
+                }
             }
         }
         if !step.is_finite() {
@@ -268,7 +332,8 @@ struct System<'a> {
     strips: Vec<Strip<'a>>,
     /// The camber sensitivities between the strips, by row.
     camber: Vec<f64>,
-    /// `J`'s inverse, by row; `None` when `J` is singular.
+    /// `J`'s inverse, by column (T2721: its products with a vector are then
+    /// added up for all strips at once); `None` when `J` is singular.
     inverse: Option<Vec<f64>>,
     /// Interval changes since the inverse was made anew.
     changes: usize,
@@ -278,6 +343,17 @@ struct System<'a> {
 /// round-off (a fin without sideslip stays on its zero-lift row).
 fn still(share: f64) -> f64 {
     if share.abs() < 1e-12 { 0.0 } else { share }
+}
+
+/// The square matrix `columns` (by column) times `x`.
+fn times(columns: &[f64], x: &[f64]) -> Vec<f64> {
+    let mut out = vec![0.0; x.len()];
+    for (column, x) in columns.chunks(x.len().max(1)).zip(x) {
+        for (o, c) in out.iter_mut().zip(column) {
+            *o += c * x;
+        }
+    }
+    out
 }
 
 /// Interval changes after which [`System`] makes its inverse anew, so
@@ -302,13 +378,10 @@ impl System<'_> {
         self.inverse = Lu::from_rows(m, &jac).ok().and_then(|lu| {
             let mut inverse = vec![0.0; m * m];
             for b in 0..m {
-                let mut unit = vec![0.0; m];
-                unit[b] = 1.0;
-                lu.solve_in_place(&mut unit).ok()?;
-                for a in 0..m {
-                    inverse[a * m + b] = unit[a];
-                }
+                inverse[b * m + b] = 1.0;
             }
+            let columns = faer::MatMut::from_column_major_slice_mut(&mut inverse, m, m);
+            lu.solve_block_in_place(columns).ok()?;
             Some(inverse)
         });
     }
@@ -330,18 +403,16 @@ impl System<'_> {
                     change * (own - self.camber[a * m + k] / curve)
                 })
                 .collect();
-            let w: Vec<f64> = (0..m)
-                .map(|a| (0..m).map(|b| inverse[a * m + b] * u[b]).sum())
-                .collect();
+            let w = times(inverse, &u);
             let size = 1.0 + w[k];
             if size.abs() < 1e-6 {
                 return false;
             }
-            let row: Vec<f64> = inverse[k * m..(k + 1) * m].to_vec();
-            for a in 0..m {
-                let f = w[a] / size;
-                for b in 0..m {
-                    inverse[a * m + b] -= f * row[b];
+            let f: Vec<f64> = w.iter().map(|w| w / size).collect();
+            for column in inverse.chunks_mut(m) {
+                let own = column[k];
+                for (x, f) in column.iter_mut().zip(&f) {
+                    *x -= f * own;
                 }
             }
             true
@@ -354,11 +425,10 @@ impl System<'_> {
     /// The path's tangent with `t` growing, scaled so its largest part is
     /// 1; `None` when `J` is singular.
     fn tangent(&self, away: &[f64]) -> Option<(Vec<f64>, f64)> {
-        let m = self.strips.len();
-        let inverse = self.inverse.as_ref()?;
-        let v: Vec<f64> = (0..m)
-            .map(|a| -(0..m).map(|b| inverse[a * m + b] * away[b]).sum::<f64>())
-            .collect();
+        let mut v = times(self.inverse.as_ref()?, away);
+        for x in &mut v {
+            *x = -*x;
+        }
         let big = v.iter().fold(1.0_f64, |m, x| m.max(x.abs()));
         big.is_finite()
             .then(|| (v.iter().map(|x| still(x / big)).collect(), 1.0 / big))
@@ -403,5 +473,140 @@ impl System<'_> {
             self.shift(k, sign < 0.0);
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use volar_io::polar::PolarSet;
+
+    /// Lift curves of different peaks, bent at every row.
+    fn section(k: usize) -> StripSection {
+        let alpha: Vec<f64> = (-10..=20).map(f64::from).collect();
+        let peak = 1.1 + 0.05 * k as f64;
+        let cl = |a: &f64| peak * a / 10.0 * (1.5 - a.abs() / 25.0);
+        StripSection::new(PolarSet {
+            reynolds: 1e6,
+            mach: 0.0,
+            cl: alpha.iter().map(cl).collect(),
+            cd: vec![0.01; alpha.len()],
+            cm: vec![0.0; alpha.len()],
+            alpha,
+        })
+        .unwrap()
+    }
+
+    /// T2721: the inverse carried along as strips change interval, through
+    /// making it anew, times `J`'s columns is the unit matrix, and the
+    /// tangent solves `J v = -away`. `J` is not symmetric here, so an inverse
+    /// by row in place of by column fails.
+    #[test]
+    fn the_inverse_follows_the_strips_intervals() {
+        let m = 9;
+        let sections: Vec<StripSection> = (0..m).map(section).collect();
+        let strips: Vec<Strip> = sections
+            .iter()
+            .enumerate()
+            .map(|(index, section)| Strip {
+                section,
+                index,
+                angle: 0.0,
+                piece: 10 + index,
+            })
+            .collect();
+        let camber: Vec<f64> = (0..m * m)
+            .map(|k| {
+                let (a, b) = ((k / m) as f64, (k % m) as f64);
+                (3.0 + 0.2 * a) / (1.0 + (a - b) * (a - b) + 0.3 * b)
+            })
+            .collect();
+        let away: Vec<f64> = (0..m).map(|a| 0.3 - 0.1 * a as f64).collect();
+        let mut system = System {
+            strips,
+            camber,
+            inverse: None,
+            changes: 0,
+        };
+        system.refresh();
+        let mut anew = 0;
+        for n in 0..2 * REFRESH {
+            let k = (n * 5) % m;
+            system.shift(k, (n / m) % 2 == 0);
+            anew += usize::from(system.changes == 0);
+            // J from its definition, by column.
+            let j = |a: usize, b: usize| {
+                let strip = &system.strips[b];
+                let p = strip.slope();
+                let own = if a == b { p } else { 0.0 };
+                own - system.camber[a * m + b] * (p / strip.section.curve.slope - 1.0)
+            };
+            let inverse = system.inverse.as_ref().unwrap();
+            for b in 0..m {
+                let column: Vec<f64> = (0..m).map(|a| j(a, b)).collect();
+                for (a, x) in times(inverse, &column).into_iter().enumerate() {
+                    let unit = if a == b { 1.0 } else { 0.0 };
+                    assert!((x - unit).abs() < 1e-11, "change {n}: ({a}, {b}) {x}");
+                }
+            }
+            let (v, dt) = system.tangent(&away).unwrap();
+            for (a, away) in away.iter().enumerate() {
+                let sum: f64 = (0..m).map(|b| j(a, b) * v[b]).sum();
+                assert!((sum + dt * away).abs() < 1e-11, "change {n}: row {a}");
+            }
+        }
+        assert_eq!(anew, 2, "made anew every {REFRESH} changes");
+    }
+
+    /// T3044: a path that closes on itself stops when it is back at its
+    /// start: in small systems every path ends, there or past a polar's end,
+    /// long before the most pieces, and with one piece fewer it is not at an
+    /// end yet.
+    #[test]
+    fn a_closed_path_stops_at_its_start() {
+        // Lift to 12 deg, then a drop to under half of it.
+        let stalling = |k: usize| {
+            let alpha: Vec<f64> = (-10..=30).map(f64::from).collect();
+            let cl = |a: &f64| match *a {
+                a if a <= 12.0 => 0.1 * a,
+                a => (1.2 - (0.35 + 0.05 * k as f64) * (a - 12.0)).max(0.5),
+            };
+            StripSection::new(PolarSet {
+                cl: alpha.iter().map(cl).collect(),
+                cd: vec![0.01; alpha.len()],
+                cm: vec![0.0; alpha.len()],
+                alpha,
+                ..section(0).polar
+            })
+            .unwrap()
+        };
+        let sections: Vec<Option<StripSection>> = (0..4).map(|k| Some(stalling(k))).collect();
+        let mut closed = 0;
+        for n in 0..400 {
+            let x = |k: usize| ((n * 37 + k * 101) % 97) as f64 / 97.0;
+            let cl0: Vec<f64> = (0..4).map(|k| 0.9 + 0.8 * x(k)).collect();
+            let s: Vec<Vec<f64>> = (0..4)
+                .map(|a| {
+                    let of = |b: usize| if a == b { 4.5 } else { -0.8 * x(a + b + 5) };
+                    (0..4).map(of).collect()
+                })
+                .collect();
+            let start: Vec<f64> = (0..4).map(|k| -0.2 * x(k + 9)).collect();
+            let angle = |i: usize, sec: &StripSection| {
+                let cl = (0..4).fold(cl0[i], |c, j| c + s[i][j] * start[j]);
+                sec.curve.effective_alpha(cl, start[i])
+            };
+            let run = |most: usize| {
+                let problem = (&cl0[..], &s[..], &sections[..]);
+                let mut best = None;
+                let pieces = walk(problem, &start, &angle, (most, most), &mut best).unwrap();
+                (pieces, best)
+            };
+            let (pieces, best) = run(BRANCH_PIECES);
+            assert!(pieces < BRANCH_PIECES / 4, "path {n}: {pieces} pieces");
+            assert_eq!(run(pieces - 1).0, pieces - 1, "path {n}");
+            closed += usize::from(best.is_none());
+        }
+        assert!(closed > 40, "{closed} paths without a solution");
     }
 }

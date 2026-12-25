@@ -266,9 +266,9 @@ pub fn run(
         Err(msg) => return fail(msg),
     }
     if let LagModel::Named(names) = lag
-        && let Err(e) = volar_cli::dynamics::named_pairs(&loaded.mesh, names)
+        && let Err(e) = volar_cli::names::lag_pairs(&name, &loaded.mesh, names)
     {
-        return fail(format!("--lag-pairs: {e} in {name}"));
+        return fail(format!("--lag-pairs: {e}"));
     }
     // T1116: each case trimmed with the section polars from a fresh
     // session, as `volar trim --polars` trims it.
@@ -425,6 +425,14 @@ pub fn run(
                                 // T1613: the modes' handling-qualities levels.
                                 if let Some(l) = levels {
                                     t.push_str(&levels_text(&modes, &infos, &cs.inputs, l));
+                                } else if let Some(pair) =
+                                    volar_cli::modes_json::overdamped_pair(&infos)
+                                {
+                                    // T3026: without the levels, whose line says it.
+                                    t.push_str(&format!(
+                                        "   short period: two real roots, {}\n",
+                                        one_motion(pair)
+                                    ));
                                 }
                                 if about_cg {
                                     t.push_str(
@@ -806,18 +814,22 @@ fn levels_text(
 /// motion and its frequency and damping ratio, or that one of them grows.
 /// Empty for an oscillation.
 fn overdamped_note(infos: &[volar_dyn::names::ModeInfo]) -> String {
-    let real = |i: &&volar_dyn::names::ModeInfo| {
-        i.name == volar_dyn::ModeName::ShortPeriod && i.period.is_none()
-    };
-    if infos.iter().filter(real).count() != 2 {
-        return String::new();
+    match volar_cli::modes_json::overdamped_pair(infos) {
+        None => String::new(),
+        Some(pair) if pair.0.is_nan() => {
+            ", one of its two real roots grows (past the maneuver point): no frequency".into()
+        }
+        Some(pair) => format!(", its two real roots judged {}", one_motion(pair)),
     }
-    match volar_dyn::hq::short_period_pair(infos) {
-        Some((w, zeta)) if !w.is_nan() => format!(
-            ", its two real roots judged as one motion: frequency {w:.4e} rad/s, damping ratio {zeta:.4e}"
-        ),
-        _ => ", one of its two real roots grows (past the maneuver point): no frequency".into(),
+}
+
+/// T3026: a pair of real roots as one motion of frequency `w` and damping
+/// ratio `zeta`, or that one of them grows.
+fn one_motion((w, zeta): (f64, f64)) -> String {
+    if w.is_nan() {
+        return "one of which grows (past the maneuver point): no frequency".into();
     }
+    format!("as one motion: frequency {w:.4e} rad/s, damping ratio {zeta:.4e}")
 }
 
 /// T2236: a level and its meaning, `2 (acceptable)` or `worse (worse than
@@ -867,10 +879,11 @@ fn run_title(run: &RunFile, k: usize) -> String {
 ///
 /// `times` (task T943) are the movie's frame step and length, the MODE
 /// menu's `T` values `DTMOVIE` and `TMOVIE`; settings that give no frames
-/// are refused before any work with `FrameError`'s text.
+/// are refused before any work with `FrameError`'s text. `designs` (task
+/// T3030) are the design variables' values by name.
 pub fn animate(
     path: &Path,
-    (case, run_path): (CaseArg, Option<&Path>),
+    (case, run_path, designs): (CaseArg, Option<&Path>, &[(String, f64)]),
     (dir, force): (&Path, bool),
     quiet: bool,
     (dt_frame, movie_time): (f64, f64),
@@ -906,12 +919,16 @@ pub fn animate(
             if n == 1 { "" } else { "s" }
         ));
     };
+    let deldes = match crate::polars::design_values(&loaded.file, path, designs) {
+        Ok(d) => d,
+        Err(msg) => return fail(msg),
+    };
     let anim = match volar_aero::mode_animation(
         &mut volar_aero::Session::new(),
         &loaded.file,
         &loaded.mesh,
         &loaded.run,
-        k - 1,
+        (k - 1, &deldes),
         loaded.unitl,
         &session,
     ) {

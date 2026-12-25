@@ -43,13 +43,18 @@ New options:
   above that take them but the stall ones.
 - `damping=True`: the roll damping and the controls' rolling moments past
   stall, in `volar.stall_polar` and `Prepared.stall`.
+- `Prepared.evaluate_batch` and `Prepared.derivatives_batch` take their states
+  as one dict of arrays too, such as `{"alpha": alphas}`.
 - `columns=` in `Prepared.evaluate_batch` and `Prepared.derivatives_batch`: the
   numbers named, each as an array over the states.
 - `skip=True`: a list of run cases leaves out those that can't be trimmed, with
   a UserWarning each, in the functions that take several.
 - `designs=`: values for the model's design variables, in the functions above
   that solve a run case, in `volar.modes` and in `Model.prepare`;
-  `Model.designs` lists their names.
+  `Model.designs` lists their names. `Prepared.evaluate`,
+  `Prepared.evaluate_arrays`, `Prepared.derivatives` and the states of the
+  batches take them per state: fifty twists of supra in 0.18 s instead of the
+  2.2 s of preparing a setup for each.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
   `yaw_zero=`), the wake's lag (`rate_terms=`, `lag=`, `lag_pairs=`), the
   system's matrices (`matrices=`), Etkin's approximate equations of motion

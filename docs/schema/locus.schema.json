@@ -15,6 +15,11 @@
       "type": "integer",
       "minimum": 1
     },
+    "designs": {
+      "description": "Only with --design (T3030): every design variable of the model by name with its value, zero for those not given",
+      "type": "object",
+      "additionalProperties": {"type": "number"}
+    },
     "parameter": {
       "enum": [
         "velocity",

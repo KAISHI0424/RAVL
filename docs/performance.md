@@ -51,16 +51,47 @@ What the table shows:
   2026-12-23; 0.67 s until T1591, one at a time and refined once, which
   changes nothing above 1e-12 of the peak, T1585); the sensitivity matrix at a flight state then takes
   0.5 ms. A whole decambered state (strip lift, matrix and a warm-started
-  Newton solve) takes 0.77 ms on b737, 0.027 of an exact state, under
-  the plan's 5 ms (T1042; budgeted as `decamber_vs_exact` in
+  Newton solve) took 0.77 ms on b737, 0.027 of an exact state, under
+  the plan's 5 ms, and takes half of that since T3041 (2026-12-25: a Newton
+  step without a condition estimate, and Levenberg and Marquardt's steps by
+  Cholesky's factors in place of LU's; T1042; budgeted as `decamber_vs_exact` in
   `tools/bench/budget.txt`, run by `cargo run --release -p volar-aero
-  --example budget`).
+  --example budget`). A state Newton's steps don't reach is searched for
+  along the polars' rows (`DecamberOptions::follow`); a piece of such a
+  path took 80 to 140 microseconds on b737's 137 strips and takes 25 to 45
+  since T2721 (2026-12-25: the strips' inverse kept by column, so its
+  products run for all strips at once), and the whole state at 14, 17 and
+  18 deg 0.21 to 0.31 s instead of 0.36 to 0.57 s.
+- A `volar stall` sweep past the peak in small steps, 61 angles from 14 to
+  20 deg on `tests/data/flap-tables` with the flap at 10 deg: 1.0 s, 6.8 s
+  before T3044 and T3041 (2026-12-25, 4 cores). A path along the polars' rows that
+  closes on itself went round until its 2000 pieces were used up, four pieces
+  of five; now it stops when it is back at its start, and the states with a
+  little more or less lift are tried side by side.
 - **A moved surface** (T1604, T1605): `update_aic` recomputes only the
   moved vortices' AIC rows and columns, bit for bit the full matrix;
   after b737's fin moves (77 of 1505 vortices) that takes 3.9 ms instead
   of 51 ms (`aic_update_vs_full` in the budget). `Prepared::with_moved`
   builds the moved mesh's setup that way; the LU factorization and unit
   solutions are still built in full there (see `with_moved_fast` below).
+  When no vortex moves at all (a hinge line, a section's lift slope), it
+  shares the first setup's matrices and factors (T3039): 0.03 s on b737
+  instead of 0.21 s (`hinge_setup_vs_fresh` in the budget).
+- **Setups and shape sensitivities** (T3039, 2026-12-25, bit for bit the
+  numbers before): AVL's `SETUP` computes the velocities at the control
+  points twice, for the AIC matrix and for the forces; VOLAR takes the
+  matrix from the forces' ones, which saves a quarter of a setup. The unit
+  solutions' residuals and their velocities (`unit_velocities`) are summed
+  for eight right-hand sides side by side, each in AVL's order: b737's take
+  0.03 s instead of 0.12 s. `volar sweep --sensitivities` starts each edited
+  model from the unedited one's setup. Every dimension of the shape, 4 cores:
+  vanilla 4.5 s before and 2.3 s after, bd 10.1 and 5.8, supra 51 and 25;
+  two of b737's 4.0 and 2.4.
+- **An exact state** (T3040, 2026-12-25): `velsum` sums the velocities of the
+  state's circulation and its slopes (seven and one per control and design
+  variable) eight at a time too, in AVL's order: 45 ms before and 15 ms
+  after on b737, where a 25-alpha sweep with section polars takes 0.34 s
+  instead of 1.15 s; the two b737 dimensions above 1.6 s.
 - **Bordered LU** (T1607): `BorderedLu` factors the AIC's fixed block
   once; after a move it solves through the Schur complement of the
   moved vortices (`m` fixed-block solves and an `m` x `m` factorization

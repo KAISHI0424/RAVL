@@ -412,7 +412,8 @@ fn lag_pairs_in_responses_and_loci() {
         assert_eq!(
             String::from_utf8_lossy(&out.stderr),
             format!(
-                "volar {}: --lag-pairs: no surface named \"Tail\" in {p}\n",
+                "volar {}: --lag-pairs: {p} has no surface named \"Tail\" \
+                 (its surfaces: Wing, Stab, Fin, Fuselage H, Fuselage V Bottom, Fuselage V Top, Nacelle)\n",
                 cmd[0]
             )
         );

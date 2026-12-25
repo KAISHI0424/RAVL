@@ -13,7 +13,9 @@
 //! - the strips' camber solutions (T2709: `Prepared::strip_camber`) against
 //!   the setup;
 //! - the AIC matrix after the fin moves (T1605: `update_aic` on the fin's
-//!   rows and columns) against a full `normalwash_aic`.
+//!   rows and columns) against a full `normalwash_aic`;
+//! - a setup after a hinge line moves (T3039: `Prepared::with_moved` with the
+//!   first setup's matrices and factors) against a fresh one.
 //!
 //! It prints the timings and the ratios, and exits with status 1 when a
 //! ratio passes its limit in `tools/bench/budget.txt`. Ratios of timings
@@ -411,6 +413,25 @@ mod run {
             full * 1e3
         );
         ratios.insert(format!("{name}.aic_update_vs_full"), updated / full);
+        // T3039: a hinge line moves no vortex, so the moved setup shares the
+        // matrices and the factors and solves only the unit solutions.
+        if name == "b737" {
+            let hinge = "Stab.section1.elevator.xhinge";
+            let x = volar_io::avl::model_value(&case.avl, hinge).unwrap();
+            let mut f = case.avl.clone();
+            volar_io::avl::set_model_value(&mut f, hinge, x + 0.01).unwrap();
+            let m = volar_geom::mesh::Mesh::from_avl(&f, &dir, latin1).unwrap();
+            let shared = best(3, || {
+                std::hint::black_box(prep.with_moved(&mesh, &f, &m).unwrap());
+                std::thread::sleep(slowdown);
+            });
+            println!(
+                "{name}: setup after a hinge line moves {:.1} ms, fresh {:.1} ms",
+                shared * 1e3,
+                setup_off * 1e3
+            );
+            ratios.insert(format!("{name}.hinge_setup_vs_fresh"), shared / setup_off);
+        }
         // T1561: every unit, control and design right-hand side solved with
         // the stored factors (T1292) against building the factors. A
         // second factorization in there would show as a ratio past 1.
@@ -551,12 +572,13 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 19);
+        assert_eq!(b.len(), 20);
         assert!(b.contains_key("bd.grid_vs_fresh"));
         assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
         assert!(b.contains_key("b737.unit_solutions_vs_lu"));
         assert!(b.contains_key("b737.strip_camber_vs_setup"));
         assert!(b.contains_key("b737.follow_vs_exact"));
+        assert!(b.contains_key("b737.hinge_setup_vs_fresh"));
         for s in ["b737", "plane"] {
             for r in [
                 "fast_vs_exact",

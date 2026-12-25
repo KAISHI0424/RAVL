@@ -587,7 +587,10 @@ unscaled vectors, so its listing differs by a complex factor per mode;
 T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
 `roll` or `spiral`), `natural_frequency` (rad/s), `damping_ratio`,
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
-has none), as `volar modes --table` prints them; with `--conditions`
+has none), as `volar modes --table` prints them; T3026: a short period of
+two real roots `a` and `b` has `pair_frequency` and `pair_damping_ratio` on
+both, those of the two as one motion, `sqrt(a b)` and
+`-(a + b) / (2 sqrt(a b))`, `"NaN"` when one of them grows; with `--conditions`
 (T1191) also `condition`, the eigenvalue's condition number from
 `volar_dyn::eigen::condition_numbers`; with `--levels CAT,CLASS` (T1613)
 also `level`, the mode's MIL-F-8785C level (`"one"`, `"two"`,
@@ -650,7 +653,9 @@ The time history `volar response` writes as CSV, as one object:
 `file` and `run` name the `.avl` and run files, `case` the run case (from
 1). `columns` holds the CSV header's names in order (with `--degrees` the
 angles and rates carry `_deg`, as in the CSV), and `series` each column's
-values by name, the CSV's numbers bit for bit. With `--polars FILE`,
+values by name, the CSV's numbers bit for bit. With `--design NAME=VAL`
+(T3030), `designs` holds every design variable of the model with its value.
+With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
 went past a table's edge at the trimmed state, as `volar modes --json`
 names them (T1274), and `re_range` (T1485) and `re_range_at` (T2660) as there. `karman_tsien` (true) and `wave_drag` (the kappa) are
@@ -675,8 +680,8 @@ the swept quantity (`velocity` for `--speed`, also with `--level`, or
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
 mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
-swept with `--speed 1:200:5` shows some, T1394). With
-`--polars FILE`, `polars` names the side file, `clamped` the strips
+swept with `--speed 1:200:5` shows some, T1394). `designs` is as for
+`volar response --json` (T3030). With `--polars FILE`, `polars` names the side file, `clamped` the strips
 clamped at the trimmed state, `re_range` their Reynolds number range
 (T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and

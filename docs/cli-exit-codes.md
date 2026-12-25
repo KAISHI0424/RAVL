@@ -138,9 +138,11 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 --case 9` | vanilla.run has no run case 9 | 1 |
 | `volar survey vanilla.avl` | No points are given | 2 |
 | `volar survey vanilla.avl --line=-1,0,1:4,0,1:1` | A line has at least two points | 2 |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 --case all` | Several run cases need `--output DIR` | 1 |
 | `volar survey design.avl --line=0,0,1:1,0,1:2 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar pressures vanilla.avl` | Prints the pressures on vanilla's surfaces | 0 |
 | `volar pressures vanilla.avl --case 9` | vanilla.run has no run case 9 | 1 |
+| `volar pressures vanilla.avl --case 1,2` | Several run cases need `--output DIR` | 1 |
 | `volar pressures vanilla.avl --format dat` | No such format | 2 |
 | `volar pressures design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar run polar.run --design twist=1` | polar.avl has no design variables | 1 |
@@ -162,8 +164,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar grid test.avl --vary alpha=0:4` | The range needs a count | 2 |
 | `volar response plane.avl --control elevator --step 1` | Prints run case 1's time history after an elevator step, as CSV | 0 |
 | `volar response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
+| `volar response design.avl --control elevator --step 1 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar response plane.avl --gust w` | --step is missing | 2 |
 | `volar locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
+| `volar locus design.avl --speed 10:20:5 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
 | `volar locus plane.avl --speed 10:30` | The sweep needs a count | 2 |
 | `volar polars polar.avl --alpha 0,2` | Writes every strip's polar at alpha 0 and 2 as CSV | 0 |
@@ -280,6 +284,7 @@ folder as above.
 | `volar loads vanilla.avl --case 1,2 -o loads` | `loads/vanilla_case2.csv` | refused |
 | `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 -o survey.txt` | `survey.txt` | refused |
 | `volar pressures vanilla.avl -o cp.csv` | `cp.csv` | refused |
+| `volar pressures vanilla.avl --case 1,2 -o pressures` | `pressures/vanilla_case2.csv` | refused |
 | `volar grid vanilla.avl --vary alpha=0:2:2 -o grid.csv` | `grid.csv` | refused |
 | `volar grid vanilla.avl --vary alpha=0:2:2 --parquet grid.parquet` | `grid.parquet` | refused |
 | `volar response vanilla.avl --control elevator --step 1 -o step.txt` | `step.txt` | refused |

@@ -719,6 +719,60 @@ def test_prepared_derivatives_with_section_polars_equal_the_program(tmp_path):
             assert str(e.value) == text
 
 
+def test_batch_states_as_a_dict_of_arrays():
+    """T3034: `evaluate_batch` and `derivatives_batch` give a dict of arrays
+    what they give the list of its states' dicts, bit for bit."""
+    import numpy as np
+
+    setup = volar.load(RUNS / "supra.avl").prepare()
+    alpha, flap = (x.ravel() for x in np.meshgrid(np.radians([-2.0, 0.0, 6.0]), [0.0, 5.0], indexing="ij"))
+    delcon = np.zeros((6, 4))
+    delcon[:, 0] = flap
+    wrot = np.outer(np.arange(6.0), [1e-3, -2e-3, 5e-4])
+    one = [1.0, 0.0, -2.0, 0.5]
+    for table, dicts in [
+        ({"alpha": alpha, "beta": 0.02, "wrot": wrot, "delcon": delcon},
+         [{"alpha": a, "beta": 0.02, "wrot": w, "delcon": d} for a, w, d in zip(alpha.tolist(), wrot.tolist(), delcon.tolist())]),
+        # A row that holds for every state; lists and whole numbers.
+        ({"beta": [0, 1, -1], "wrot": [0, 0.01, 0], "delcon": one}, [{"beta": b, "wrot": [0.0, 0.01, 0.0], "delcon": one} for b in (0.0, 1.0, -1.0)]),
+        ({"delcon": delcon[::-1].T.copy().T, "alpha": np.float32(0.25)}, [{"delcon": d, "alpha": 0.25} for d in delcon[::-1].tolist()]),
+        # No array is one state, an empty array none.
+        ({}, [{}]),
+        ({"alpha": 0.1}, [{"alpha": 0.1}]),
+        ({"alpha": [0.1], "beta": np.array(0.1)}, [{"alpha": 0.1, "beta": 0.1}]),
+        ({"alpha": []}, []),
+        ({"alpha": 0.1, "delcon": np.zeros((0, 4))}, []),
+    ]:
+        for fast in [False, True]:
+            assert setup.evaluate_batch(table, fast=fast) == setup.evaluate_batch(dicts, fast=fast)
+            assert setup.derivatives_batch(table, fast=fast) == setup.derivatives_batch(dicts, fast=fast)
+        for method, names in [(setup.evaluate_batch, ["CL", "Cn"]), (setup.derivatives_batch, ["CLa", "Cm_d(flap)"])]:
+            got, want = method(table, columns=names), method(dicts, columns=names)
+            assert list(got) == names
+            for name in names:
+                assert got[name].shape == (len(dicts),) and got[name].tolist() == want[name].tolist()
+    for table, text in [
+        ({"alpha": [0.1, 0.2], "beta": [0.1]}, "the lengths of alpha (2) and beta (1) differ"),
+        ({"beta": [0.1] * 3, "delcon": delcon}, "the lengths of beta (3) and delcon (6) differ"),
+        ({"alpha": 0.1, "wrot": wrot, "delcon": delcon[:2]}, "the lengths of wrot (6) and delcon (2) differ"),
+        ({"wrot": 0.1}, "wrot is a number, not rows of 3"),
+        ({"wrot": np.zeros((2, 4))}, "wrot has rows of 4 numbers, not 3"),
+        ({"delcon": [0.0, 1.0]}, "delcon has rows of 2 numbers, not 4"),
+        ({"alpha": np.zeros((2, 3))}, "alpha has 2 dimensions for the states, not one"),
+        ({"delcon": np.zeros((2, 3, 4))}, "delcon has 2 dimensions for the states, not one"),
+        ({"alhpa": [0.1]}, 'unknown key "alhpa"; did you mean `alpha`?'),
+    ]:
+        for method in (setup.evaluate_batch, setup.derivatives_batch):
+            with pytest.raises(ValueError) as e:
+                method(table)
+            assert str(e.value) == f"states: {text}"
+    with pytest.raises(ValueError, match="could not convert string"):
+        setup.evaluate_batch({"alpha": "ten"})
+    for wrong in (1.0, [1.0], "alpha"):
+        with pytest.raises(TypeError):
+            setup.evaluate_batch(wrong)
+
+
 def test_batch_columns_are_the_dicts_numbers(tmp_path):
     """T2993: `columns=` of `evaluate_batch` and `derivatives_batch` gives the
     dicts' numbers, an array over the states each, bit for bit."""
@@ -2756,6 +2810,7 @@ def test_modes_matrices_equal_the_cli(sample, tmp_path):
 
 def test_modes_rate_term_refusals():
     path = RUNS / "plane.avl"
+    surfaces = "(its surfaces: WING, STAB, FIN)"
     on = {"rate_terms": True}
     for kwargs, said in [
         ({"lag": "along"}, "lag needs rate_terms=True"),
@@ -2765,7 +2820,8 @@ def test_modes_rate_term_refusals():
         ({**on, "lag_pairs": []}, "lag_pairs is empty"),
         ({**on, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
         ({"approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
-        ({**on, "lag_pairs": [("WING", "Tail")]}, f'lag_pairs: no surface named "Tail" in {path}'),
+        ({**on, "lag_pairs": [("WING", "Tail")]}, f'lag_pairs: {path} has no surface named "Tail" {surfaces}'),
+        ({**on, "lag_pairs": [("Wing", "FIN")]}, f'lag_pairs: {path} has no surface named "Wing" {surfaces}; did you mean `WING`?'),
     ]:
         with pytest.raises(ValueError) as e:
             volar.modes(path, 1, **kwargs)
@@ -4056,6 +4112,95 @@ def test_modes_with_design_variables_equal_the_programs(tmp_path):
         volar.modes(avl, 1, designs={"twist": math.inf})
 
 
+@pytest.mark.filterwarnings("ignore:state.*section polars read past:UserWarning")
+def test_designs_of_a_state(tmp_path):
+    """T3029: `designs=` of `Prepared.evaluate`, `evaluate_arrays` and
+    `derivatives`, and a state's `designs` in the batches, give what a setup
+    prepared with those values gives, bit for bit, on top of the setup's."""
+    import numpy as np
+
+    def same(a, b):
+        assert list(a) == list(b)
+        for key in a:
+            if hasattr(a[key], "tobytes"):
+                assert a[key].tobytes() == b[key].tobytes(), key
+            else:
+                assert a[key] == b[key], key
+
+    state = {"alpha": 0.05, "beta": 0.02}
+    # The wing whose root a design variable twists, with section polars.
+    stall_folder(tmp_path)
+    avl = (RUNS / "test.avl").read_text()
+    at = avl.index("AFILE")
+    (tmp_path / "test.avl").write_text(avl[:at] + "DESIGN\nroot 1.0\n" + avl[at:])
+    polars = {"polars": tmp_path / "test.polars"}
+    exact_and_fast = [{}, {"fast": True}]
+    for path, ways in [
+        (RUNS / "supra.avl", exact_and_fast),
+        (RUNS / "testdes.avl", exact_and_fast),
+        (tmp_path / "test.avl", [*exact_and_fast, polars]),
+    ]:
+        model = volar.load(path)
+        plain = model.prepare()
+        name, last = model.designs[0], model.designs[-1]
+        all_of = [{name: 1.5}, {last: -2.0}, {}, {name: 0.5, last: 3.0}]
+        want = [model.prepare(designs=d) for d in all_of]
+        for options in ways:
+            for designs, setup in zip(all_of, want):
+                assert plain.evaluate(**state, designs=designs, **options) == setup.evaluate(**state, **options)
+                assert plain.derivatives(**state, designs=designs, **options) == setup.derivatives(**state, **options)
+                same(plain.evaluate_arrays(**state, designs=designs, **options), setup.evaluate_arrays(**state, **options))
+            states = [{**state, "designs": d} for d in all_of]
+            for method in ["evaluate", "derivatives"]:
+                each = [getattr(s, method)(**state, **options) for s in want]
+                assert each[0] != each[2] and each[1] != each[2]
+                assert getattr(plain, f"{method}_batch")(states, **options) == each
+            # On top of the setup's own, which stay for the next state.
+            assert want[0].evaluate(**state, designs={}, **options) == want[0].evaluate(**state, **options)
+            assert want[0].evaluate(**state, designs={name: 0}, **options) == plain.evaluate(**state, **options)
+            if name != last:
+                both = model.prepare(designs={name: 1.5, last: -2.0})
+                assert want[0].evaluate(**state, designs={last: -2.0}, **options) == both.evaluate(**state, **options)
+            # A dict of arrays: a value per state, and one for all.
+            values = [-1.0, 0.0, 2.5]
+            table = {"alpha": 0.05, "designs": {name: np.array(values)}}
+            dicts = [{"alpha": 0.05, "designs": {name: v}} for v in values]
+            if name != last:
+                table["designs"][last] = 1
+                dicts = [{"alpha": 0.05, "designs": {name: v, last: 1.0}} for v in values]
+            assert plain.evaluate_batch(table, **options) == plain.evaluate_batch(dicts, **options)
+            columns = plain.derivatives_batch(table, columns=["CLa"], **options)
+            assert columns["CLa"].tolist() == [d["derivatives"]["CLa"] for d in plain.derivatives_batch(dicts, **options)]
+    # A wrong name says which state, in the programs' words.
+    path = RUNS / "supra.avl"
+    setup = volar.load(path).prepare()
+    unknown = f'{path} has no design variable named "twst" (its design variables: twist); did you mean `twist`?'
+    for call, head in [
+        (lambda d: setup.evaluate(designs=d), ""),
+        (lambda d: setup.evaluate_arrays(designs=d), ""),
+        (lambda d: setup.derivatives(designs=d), ""),
+        (lambda d: setup.evaluate_batch([{}, {"designs": d}]), "state 1: "),
+        (lambda d: setup.derivatives_batch([{}, {}, {"designs": d}]), "state 2: "),
+        (lambda d: setup.evaluate_batch({"alpha": [0.0, 0.1], "designs": d}), "states: "),
+    ]:
+        for designs, text in [({"twst": 1}, unknown), ({"twist": math.nan}, "twist must be finite")]:
+            with pytest.raises(ValueError) as e:
+                call(designs)
+            assert str(e.value) == head + text
+    for designs, text in [
+        ({"twist": [1.0, 2.0, 3.0]}, 'the lengths of alpha (2) and designs["twist"] (3) differ'),
+        ({"twist": [[1.0]]}, 'designs["twist"] has 2 dimensions for the states, not one'),
+        ({"twst": [1.0, 2.0]}, unknown),
+    ]:
+        with pytest.raises(ValueError) as e:
+            setup.evaluate_batch({"alpha": [0.0, 0.1], "designs": designs})
+        assert str(e.value) == f"states: {text}"
+    # A name is refused also when there is no state.
+    with pytest.raises(ValueError) as e:
+        setup.evaluate_batch({"alpha": [], "designs": {"twst": 1.0}})
+    assert str(e.value) == f"states: {unknown}"
+
+
 def test_misspelt_names_say_the_one_meant():
     """T2979: a control's name in another case, or a letter or two off, is
     refused with the one meant, in the command line's words."""
@@ -5133,10 +5278,11 @@ def test_stall_reads_flap_tables(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     model = volar.load("wing.avl")
     setup = model.prepare()
-    degrees = [2.0 * k for k in range(11)]
-    alphas = [math.radians(a) for a in degrees]
-    for flap in [0.0, 5.0, 17.5]:
-        args = ["--alpha=0:20:11", f"--control=flap={flap}"]
+    # Every state past stall too, in steps of 2 deg and of 1 (T3042).
+    for flap, count in [(0.0, 11), (5.0, 11), (17.5, 11), (10.0, 21)]:
+        degrees = [20.0 / (count - 1) * k for k in range(count)]
+        alphas = [math.radians(a) for a in degrees]
+        args = [f"--alpha=0:20:{count}", f"--control=flap={flap}"]
         want, _ = volar_json("stall", "wing.avl", *args)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

@@ -71,9 +71,12 @@ pub const STATE_NAMES: [(&str, usize); 12] = [
 /// unit-norm eigenvector (`volar_dyn::eigen::eigenmodes`), in the order of
 /// the eigenvalues, with its name and time scales (T742:
 /// `volar_dyn::names::mode_infos` at the speed `vee`; `null` where a mode
-/// has none).
+/// has none). T3026: a short period of two real roots has `pair_frequency`
+/// and `pair_damping_ratio` too, those of the two as one motion
+/// ([`overdamped_pair`]).
 pub fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
     let infos = mode_infos(modes, vee);
+    let pair = overdamped_pair(&infos);
     let opt = |v: Option<f64>| v.map_or(serde_json::Value::Null, number);
     modes
         .iter()
@@ -86,7 +89,7 @@ pub fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
                     serde_json::json!({"state": name, "re": number(c.re), "im": number(c.im)})
                 })
                 .collect();
-            serde_json::json!({
+            let mut mode = serde_json::json!({
                 "re": number(m.value.re),
                 "im": number(m.value.im),
                 "vector": vector,
@@ -96,9 +99,27 @@ pub fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
                 "period": opt(info.period),
                 "time_to_half": opt(info.time_to_half),
                 "time_to_double": opt(info.time_to_double),
-            })
+            });
+            if let (Some((w, zeta)), volar_dyn::ModeName::ShortPeriod) = (pair, info.name) {
+                mode["pair_frequency"] = number(w);
+                mode["pair_damping_ratio"] = number(zeta);
+            }
+            mode
         })
         .collect()
+}
+
+/// The natural frequency (rad/s) and damping ratio of a short period that is
+/// two real roots, as one motion ([`volar_dyn::hq::short_period_pair`]; both
+/// `NaN` when one of them grows). `None` for an oscillation.
+#[must_use]
+pub fn overdamped_pair(infos: &[volar_dyn::names::ModeInfo]) -> Option<(f64, f64)> {
+    let real = |i: &&volar_dyn::names::ModeInfo| {
+        i.name == volar_dyn::ModeName::ShortPeriod && i.period.is_none()
+    };
+    (infos.iter().filter(real).count() == 2)
+        .then(|| volar_dyn::hq::short_period_pair(infos))
+        .flatten()
 }
 
 /// `volar modes --system --json`'s `matrices` of a case (T2767): the state
@@ -641,7 +662,7 @@ pub fn file_cases_json_with(
     o: &CaseOptions,
     setup: &CaseSetup,
 ) -> Result<Vec<Result<(Value, Vec<String>), String>>, String> {
-    use crate::dynamics::{LagModel, named_pairs, session_systems_model};
+    use crate::dynamics::{LagModel, session_systems_model};
     use crate::strip_polars::{add_state_json, clamp_note, read_polars};
     if setup.polars.is_none() && setup.karman_tsien.is_some() {
         return Err("the Karman-Tsien rule needs section polars".to_string());
@@ -708,8 +729,8 @@ pub fn file_cases_json_with(
         Some(p) => crate::dynamics::polar_systems(&loaded, wanted, (&p.span, p.scales))?,
         None => {
             if let Some(LagModel::Named(names)) = &setup.rate_terms {
-                named_pairs(&loaded.mesh, names)
-                    .map_err(|e| format!("lag_pairs: {e} in {}", path.display()))?;
+                crate::names::lag_pairs(&path.display().to_string(), &loaded.mesh, names)
+                    .map_err(|e| format!("lag_pairs: {e}"))?;
             }
             let lag = setup.rate_terms.clone().unwrap_or_default();
             let rate_terms = setup.rate_terms.is_some();

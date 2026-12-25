@@ -1157,6 +1157,19 @@ fn modes_option_outputs() {
             assert_eq!(check_against(&design, &s), None);
             design["cases"][0]["designs"]["twist"] = json!("1");
             assert!(check_against(&design, &s).is_some());
+            // T3030: and `volar response` and `volar locus`.
+            for (command, more) in [
+                ("response", &["--gust", "w", "--step", "1"][..]),
+                ("locus", &["--speed", "20:30:2"]),
+            ] {
+                let args = [command, "--json", &file, "--design", "twist=1", "-q"];
+                let mut v = volar(&dir, &[&args[..], more].concat());
+                let s = schema(&format!("{command}.schema.json"));
+                assert_eq!(v["designs"], json!({"twist": 1.0}), "{command}");
+                assert_eq!(check_against(&v, &s), None, "{command}");
+                v["designs"]["twist"] = json!("1");
+                assert!(check_against(&v, &s).is_some(), "{command}");
+            }
         }
         if let Some(e) = check_against(&v, &s) {
             panic!("{name}: {e}");

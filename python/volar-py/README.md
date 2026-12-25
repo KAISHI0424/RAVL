@@ -26,7 +26,11 @@ setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
 
 `model.prepare(designs={"twist": 1.5})` sets design variables (the model's
 `DESIGN` lines, whose names are `model.designs`) for everything the setup
-solves, as the programs' `--design`; the others are zero.
+solves, as the programs' `--design`; the others are zero. For one state,
+`setup.evaluate(alpha=0.05, designs={"twist": 1.5})` sets them on top of the
+setup's, as do `evaluate_arrays`, `derivatives` and a state's `"designs"` in
+the batches: `setup.evaluate_batch({"designs": {"twist": twists}})` is a sweep
+of the twist.
 
 `setup.evaluate_arrays(...)` takes the same state and returns
 numpy arrays: each strip's `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`,
@@ -179,7 +183,9 @@ without a trim; `polars=FILE` solves it with section polars.
 returns their dicts, solved in parallel: a stability table over many angles.
 With `columns=["CLa", "Cma", "CL_d(elevator)"]` it returns numpy arrays
 instead, one per name with a number per state, and so does
-`evaluate_batch(states, columns=["CL", "CD"])`.
+`evaluate_batch(states, columns=["CL", "CD"])`. Both also take the states as
+one dict of arrays, such as `{"alpha": alphas, "delcon": rows}` with a row of
+`delcon` or `wrot` per state; a number, or one row, holds for every state.
 `volar.solve("plane.avl", 1)` solves run case 1 as `volar solve
 --json` does and returns the same dict: `["totals"]["CL"]`,
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the

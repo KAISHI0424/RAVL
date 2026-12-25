@@ -4,11 +4,15 @@
 //! ([`volar_io::avl::set_model_value`], such as `WING.section2.chord`), by
 //! central differences: the `.avl` file edited to `x + h` and `x - h`,
 //! each meshed and solved at the same state, `(f(x + h) - f(x - h)) / 2h`.
-//! The paths are done in parallel. A VOLAR addition; the adjoint is left
+//! The paths are done in parallel, each edited model's matrices taken from
+//! the unedited one's where the edit leaves them
+//! ([`crate::Prepared::with_moved`], T3039). A VOLAR addition; the adjoint is left
 //! for later (plan B6).
 
-use crate::exec::{AxisOptions, CaseValues, RunConstraints};
+use crate::Prepared;
+use crate::exec::{AxisOptions, CaseValues, RunConstraints, SolveError};
 use crate::sweep::{DERIVATIVES, OUTPUTS, PRINTED_MOMENTS, row_with_derivatives, solve_grid};
+use volar_geom::mesh::Mesh;
 
 /// The number of values a sensitivity holds: [`OUTPUTS`] then
 /// [`DERIVATIVES`].
@@ -49,11 +53,69 @@ pub fn outputs(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<[f64; COLUMNS], String> {
-    let mesh = volar_geom::mesh::Mesh::from_avl(file, model_dir, latin1)
-        .map_err(|e| format!("geometry: {e}"))?;
+    outputs_near(None, file, model_dir, latin1, base, deldes, axes, fast)
+}
+
+/// The unedited model's mesh and setup, which the edited ones take what
+/// they leave unchanged from (T3039).
+struct Near {
+    mesh: Mesh,
+    setup: Prepared,
+}
+
+impl Near {
+    /// `file`'s setup at the Mach number and reference point of the state
+    /// to solve, for `paths` sides: `None` for one path, whose two solves
+    /// would not pay for it, or when `file` can't be meshed or set up.
+    fn new(
+        file: &volar_io::avl::AvlFile,
+        model_dir: &std::path::Path,
+        latin1: bool,
+        (mach, xyz_ref): (f64, [f64; 3]),
+        paths: usize,
+    ) -> Option<Self> {
+        if paths < 2 {
+            return None;
+        }
+        let mesh = Mesh::from_avl(file, model_dir, latin1).ok()?;
+        let setup = Prepared::new(file, &mesh, mach, xyz_ref, xyz_ref).ok()?;
+        Some(Self { mesh, setup })
+    }
+
+    /// The setup of `mesh`, meshed from an edited `file`, bit for bit a new
+    /// one's.
+    fn setup(&self, file: &volar_io::avl::AvlFile, mesh: &Mesh) -> Result<Prepared, SolveError> {
+        self.setup.with_moved(&self.mesh, file, mesh)
+    }
+}
+
+/// [`outputs`], from `near`'s setup when given.
+#[allow(clippy::too_many_arguments)]
+fn outputs_near(
+    near: Option<&Near>,
+    file: &volar_io::avl::AvlFile,
+    model_dir: &std::path::Path,
+    latin1: bool,
+    base: &CaseValues,
+    deldes: &[f64],
+    axes: AxisOptions,
+    fast: bool,
+) -> Result<[f64; COLUMNS], String> {
+    let mesh = Mesh::from_avl(file, model_dir, latin1).map_err(|e| format!("geometry: {e}"))?;
     let p = base.point(&file.header, axes);
-    let (mut r, _) = solve_grid(file, &mesh, std::slice::from_ref(&p), deldes, fast);
-    let r = r.pop().expect("one state");
+    let r = match near {
+        Some(n) if n.setup.serves(&p) => n.setup(file, &mesh).and_then(|s| {
+            if fast {
+                s.solve_fast(file, &mesh, &p, deldes)
+            } else {
+                s.solve(file, &mesh, &p, deldes)
+            }
+        }),
+        _ => {
+            let (mut r, _) = solve_grid(file, &mesh, std::slice::from_ref(&p), deldes, fast);
+            r.pop().expect("one state")
+        }
+    };
     let refs = crate::exec::references(&file.header);
     let row = row_with_derivatives(&p, &r, refs, axes);
     let v = row.result?;
@@ -269,8 +331,20 @@ pub fn sensitivities(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<Vec<Sensitivity>, String> {
+    let state = (base.mach, base.xyz_ref);
+    let near = Near::new(file, model_dir, latin1, state, paths.len());
     let eval = |f: &volar_io::avl::AvlFile| {
-        outputs(f, model_dir, latin1, base, deldes, axes, fast).map(|v| v.to_vec())
+        outputs_near(
+            near.as_ref(),
+            f,
+            model_dir,
+            latin1,
+            base,
+            deldes,
+            axes,
+            fast,
+        )
+        .map(|v| v.to_vec())
     };
     let d = differences(file, paths, &eval)?;
     Ok(d.into_iter().map(Sensitivity::from).collect())
@@ -318,8 +392,20 @@ pub fn estimated_sensitivities(
     axes: AxisOptions,
     fast: bool,
 ) -> Result<Vec<Estimated>, String> {
+    let state = (base.mach, base.xyz_ref);
+    let near = Near::new(file, model_dir, latin1, state, paths.len());
     let eval = |f: &volar_io::avl::AvlFile| {
-        outputs(f, model_dir, latin1, base, deldes, axes, fast).map(|v| v.to_vec())
+        outputs_near(
+            near.as_ref(),
+            f,
+            model_dir,
+            latin1,
+            base,
+            deldes,
+            axes,
+            fast,
+        )
+        .map(|v| v.to_vec())
     };
     let d = estimated_differences(file, paths, tol, &eval)?;
     Ok(d.into_iter()
@@ -392,20 +478,42 @@ pub fn trimmed_outputs(
     deldes: &[f64],
     axes: AxisOptions,
 ) -> Result<Vec<f64>, String> {
-    let mesh = volar_geom::mesh::Mesh::from_avl(file, model_dir, latin1)
-        .map_err(|e| format!("geometry: {e}"))?;
+    trimmed_outputs_near(None, file, model_dir, latin1, base, deldes, axes)
+}
+
+/// [`trimmed_outputs`], from `near`'s setup when given.
+fn trimmed_outputs_near(
+    near: Option<&Near>,
+    file: &volar_io::avl::AvlFile,
+    model_dir: &std::path::Path,
+    latin1: bool,
+    base: &RunConstraints,
+    deldes: &[f64],
+    axes: AxisOptions,
+) -> Result<Vec<f64>, String> {
+    let mesh = Mesh::from_avl(file, model_dir, latin1).map_err(|e| format!("geometry: {e}"))?;
     let start = crate::exec::Session::new().start(base, file.control_names().len());
-    let t = crate::exec::exec(
-        file,
-        &mesh,
-        &base.icon,
-        &base.conval,
-        &start,
-        deldes,
-        crate::exec::TRIM_ITERATIONS,
-        axes,
-        base.xyz_ref,
-    )
+    let (icon, conval, niter) = (&base.icon, &base.conval, crate::exec::TRIM_ITERATIONS);
+    // A setup that can't be built is `exec`'s to refuse, in its own order.
+    let setup = near
+        .filter(|n| n.setup.serves(&start))
+        .and_then(|n| n.setup(file, &mesh).ok());
+    let t = match &setup {
+        Some(s) => {
+            crate::exec::exec_with_setup(s, file, &mesh, icon, conval, &start, deldes, niter, axes)
+        }
+        None => crate::exec::exec(
+            file,
+            &mesh,
+            icon,
+            conval,
+            &start,
+            deldes,
+            niter,
+            axes,
+            base.xyz_ref,
+        ),
+    }
     .map_err(|e| e.to_string().trim_end().to_string())?;
     let refs = crate::exec::references(&file.header);
     let moments = crate::sweep::printed_moments(&t.point, &t.solution, refs, axes);
@@ -441,8 +549,11 @@ pub fn trimmed_sensitivities(
     tol: Option<f64>,
     axes: AxisOptions,
 ) -> Result<Vec<TrimmedSensitivity>, String> {
-    let eval =
-        |f: &volar_io::avl::AvlFile| trimmed_outputs(f, model_dir, latin1, base, deldes, axes);
+    let state = (base.mach, base.xyz_ref);
+    let near = Near::new(file, model_dir, latin1, state, paths.len());
+    let eval = |f: &volar_io::avl::AvlFile| {
+        trimmed_outputs_near(near.as_ref(), f, model_dir, latin1, base, deldes, axes)
+    };
     let d = match tol {
         Some(tol) => estimated_differences(file, paths, tol, &eval)?,
         None => differences(file, paths, &eval)?,

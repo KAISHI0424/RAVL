@@ -86,6 +86,7 @@ struct Model {
 /// A setup about one Mach number and reference point
 /// (`volar_aero::Prepared`), made by `Model.prepare`.
 #[pyclass(frozen, module = "volar")]
+#[derive(Clone)]
 struct Prepared {
     model: Arc<Loaded>,
     prepared: Arc<RustPrepared>,
@@ -97,6 +98,9 @@ struct Prepared {
     xyz_ref: [f64; 3],
     cdref: f64,
 }
+
+/// `designs=`: design variables' values by name.
+type Designs = std::collections::BTreeMap<String, f64>;
 
 fn solve_err(e: &SolveError) -> PyErr {
     PyValueError::new_err(e.to_string())
@@ -231,7 +235,7 @@ impl Model {
         mach: Option<f64>,
         xyz_ref: Option<[f64; 3]>,
         cdref: Option<f64>,
-        designs: Option<std::collections::BTreeMap<String, f64>>,
+        designs: Option<Designs>,
     ) -> PyResult<Prepared> {
         let m = &self.inner;
         let deldes = match designs {
@@ -297,6 +301,21 @@ impl Prepared {
 
     fn deldes(&self) -> Vec<f64> {
         self.deldes.clone()
+    }
+
+    // T3029.
+    /// This setup with the design variables `designs` names at its values,
+    /// the others as they are.
+    fn with_designs(&self, designs: Option<Designs>) -> PyResult<Self> {
+        let mut setup = self.clone();
+        let m = &self.model;
+        let names = m.case.avl.design_names();
+        for (name, value) in designs.into_iter().flatten() {
+            m.design_values(&m.case.avl_path, &[(name.clone(), value)])?;
+            let at = names.iter().position(|n| *n == name);
+            setup.deldes[at.expect("the name was found")] = value;
+        }
+        Ok(setup)
     }
 
     /// EXEC on `run` from a fresh state, about this setup.
@@ -523,6 +542,8 @@ impl Prepared {
     /// Solve one state: `alpha` and `beta` in radians, `wrot` the rotation
     /// rate in geometry axes per unit speed and length (AVL's WROT),
     /// `delcon` the control deflections in degrees (zero when left out).
+    /// `designs`, a dict by name, sets design variables for this state, the
+    /// others being the setup's.
     /// Returns a dict of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e (the
     /// moments in geometry axes, as `volar grid` writes them).
     /// With `fast`, the velocities come from the stored unit velocities
@@ -534,7 +555,7 @@ impl Prepared {
     /// them (the strips read past a table's edge are named in a UserWarning
     /// too). Not with `fast`. `karman_tsien=True` (with `kappa=`) and
     /// `wave_drag=KAPPA` go with it as in `trim`.
-    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, designs = None, fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
     #[allow(clippy::too_many_arguments)]
     fn evaluate<'py>(
         &self,
@@ -543,6 +564,7 @@ impl Prepared {
         beta: f64,
         wrot: [f64; 3],
         delcon: Option<Vec<f64>>,
+        designs: Option<Designs>,
         fast: bool,
         polars: Option<std::path::PathBuf>,
         karman_tsien: bool,
@@ -550,18 +572,19 @@ impl Prepared {
         wave_drag: Option<f64>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
-        let p = self.point(alpha, beta, wrot, delcon)?;
-        if let Some(side) = self.side(args, self.case, fast)? {
-            let (s, clamps) = self
+        let setup = self.with_designs(designs)?;
+        let p = setup.point(alpha, beta, wrot, delcon)?;
+        if let Some(side) = setup.side(args, setup.case, fast)? {
+            let (s, clamps) = setup
                 .solve_with_polars(py, &p, &side.polars, &side.reynolds)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            let cdw = state_cdw(side.cdw(self, &p))?;
+            let cdw = state_cdw(side.cdw(&setup, &p))?;
             let d = outputs(py, &s)?;
-            side.add_to(py, &d, &self.model, (&p, &s, cdw), &clamps, "state")?;
+            side.add_to(py, &d, &setup.model, (&p, &s, cdw), &clamps, "state")?;
             return Ok(d);
         }
         let s = py
-            .detach(|| self.solve(&p, fast))
+            .detach(|| setup.solve(&p, fast))
             .map_err(|e| solve_err(&e))?;
         outputs(py, &s)
     }
@@ -575,9 +598,9 @@ impl Prepared {
     /// flight speed), `vortex_point` (N, 3), its bound leg's midpoint, and
     /// `vortex_force` (N, 3), the force there per unit dynamic pressure
     /// (`volar loads`' surface loads), plus `outputs`, `evaluate`'s dict.
-    /// `polars`, `karman_tsien`, `kappa` and `wave_drag` as for `evaluate`:
+    /// `designs`, `polars`, `karman_tsien`, `kappa` and `wave_drag` as for `evaluate`:
     /// the strips' `cd`, `cdv` and moments then hold the section polars', and the dict has the same keys more.
-    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, designs = None, fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
     #[allow(clippy::too_many_arguments)]
     fn evaluate_arrays<'py>(
         &self,
@@ -586,6 +609,7 @@ impl Prepared {
         beta: f64,
         wrot: [f64; 3],
         delcon: Option<Vec<f64>>,
+        designs: Option<Designs>,
         fast: bool,
         polars: Option<std::path::PathBuf>,
         karman_tsien: bool,
@@ -593,12 +617,13 @@ impl Prepared {
         wave_drag: Option<f64>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
-        let p = self.point(alpha, beta, wrot, delcon)?;
-        let (mesh, deldes) = (&self.model.mesh, self.deldes());
-        let side = self.side(args, self.case, fast)?;
+        let setup = self.with_designs(designs)?;
+        let p = setup.point(alpha, beta, wrot, delcon)?;
+        let (mesh, deldes) = (&setup.model.mesh, setup.deldes());
+        let side = setup.side(args, setup.case, fast)?;
         let with_side = side
             .as_ref()
-            .map(|side| self.solve_with_polars(py, &p, &side.polars, &side.reynolds))
+            .map(|side| setup.solve_with_polars(py, &p, &side.polars, &side.reynolds))
             .transpose()
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let (s, clamps) = with_side.unzip();
@@ -606,16 +631,16 @@ impl Prepared {
         let (s, gamma, forces) = py
             .detach(|| {
                 let forces = if fast {
-                    self.prepared.vortex_forces_fast(mesh, &p, &deldes)?
+                    setup.prepared.vortex_forces_fast(mesh, &p, &deldes)?
                 } else {
-                    self.prepared.vortex_forces(mesh, &p, &deldes)?
+                    setup.prepared.vortex_forces(mesh, &p, &deldes)?
                 };
-                let gamma = self.prepared.circulations(mesh, &p, &deldes)?;
-                let s = s.map_or_else(|| self.solve(&p, fast), Ok)?;
+                let gamma = setup.prepared.circulations(mesh, &p, &deldes)?;
+                let s = s.map_or_else(|| setup.solve(&p, fast), Ok)?;
                 Ok((s, gamma, forces))
             })
             .map_err(|e| solve_err(&e))?;
-        let d = arrays(py, &self.model, &s, self.xyz_ref)?;
+        let d = arrays(py, &setup.model, &s, setup.xyz_ref)?;
         let rows = |v: Vec<Vec<f64>>| {
             numpy::PyArray2::from_vec2(py, &v).map_err(|e| PyValueError::new_err(e.to_string()))
         };
@@ -629,8 +654,8 @@ impl Prepared {
         )?;
         d.set_item("outputs", outputs(py, &s)?)?;
         if let (Some(side), Some(clamps)) = (side, clamps) {
-            let cdw = state_cdw(side.cdw(self, &p))?;
-            side.add_to(py, &d, &self.model, (&p, &s, cdw), &clamps, "state")?;
+            let cdw = state_cdw(side.cdw(&setup, &p))?;
+            side.add_to(py, &d, &setup.model, (&p, &s, cdw), &clamps, "state")?;
         }
         Ok(d)
     }
@@ -742,7 +767,7 @@ impl Prepared {
     /// what `volar.derivatives` returns for the case. `polars` (with
     /// `karman_tsien` and `kappa`) solves with a side file's section polars
     /// and adds the same keys as `evaluate`'s; not with `fast`.
-    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, axes = "stability", fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+    #[pyo3(signature = (alpha = 0.0, beta = 0.0, wrot = [0.0, 0.0, 0.0], delcon = None, *, designs = None, axes = "stability", fast = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
     #[allow(clippy::too_many_arguments)]
     fn derivatives<'py>(
         &self,
@@ -751,6 +776,7 @@ impl Prepared {
         beta: f64,
         wrot: [f64; 3],
         delcon: Option<Vec<f64>>,
+        designs: Option<Designs>,
         axes: &str,
         fast: bool,
         polars: Option<std::path::PathBuf>,
@@ -761,21 +787,22 @@ impl Prepared {
         use volar_cli::derivs_json::derivs_json;
         let kind = derivative_axes(axes)?;
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
-        let p = self.point(alpha, beta, wrot, delcon)?;
-        let m = &self.model;
-        if let Some(side) = self.side(args, self.case, fast)? {
-            let (s, clamps) = self
+        let setup = self.with_designs(designs)?;
+        let p = setup.point(alpha, beta, wrot, delcon)?;
+        let m = &setup.model;
+        if let Some(side) = setup.side(args, setup.case, fast)? {
+            let (s, clamps) = setup
                 .solve_with_polars(py, &p, &side.polars, &side.reynolds)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            let v = json_loads(py, &derivs_json(&m.case.avl, kind, self.case, &p, &s))?;
-            let cdw = state_cdw(side.cdw(self, &p))?;
+            let v = json_loads(py, &derivs_json(&m.case.avl, kind, setup.case, &p, &s))?;
+            let cdw = state_cdw(side.cdw(&setup, &p))?;
             side.add_to(py, v.cast::<PyDict>()?, m, (&p, &s, cdw), &clamps, "state")?;
             return Ok(v);
         }
         let s = py
-            .detach(|| self.solve(&p, fast))
+            .detach(|| setup.solve(&p, fast))
             .map_err(|e| solve_err(&e))?;
-        json_loads(py, &derivs_json(&m.case.avl, kind, self.case, &p, &s))
+        json_loads(py, &derivs_json(&m.case.avl, kind, setup.case, &p, &s))
     }
 
     // T2710.
@@ -853,7 +880,9 @@ impl Prepared {
     /// Solve many states at once, in parallel over the states, each as
     /// `evaluate` solves it (bit for bit; with `fast`, as
     /// `Prepared::solve_batch`): `states` is a list of dicts with any of
-    /// `evaluate`'s state keywords. Returns one dict per state, in order;
+    /// `evaluate`'s state keywords, or one dict of arrays over the states
+    /// (`{"alpha": alphas, "delcon": rows}`; a number, or one row, is the
+    /// same for all; `designs` is a dict of such by name). Returns one dict per state, in order;
     /// a state that fails raises ValueError naming its index. With `polars`
     /// (and `karman_tsien` and `kappa`) each is solved with the side file's
     /// section polars as `evaluate` does, its warnings naming its index.
@@ -864,7 +893,7 @@ impl Prepared {
     fn evaluate_batch<'py>(
         &self,
         py: Python<'py>,
-        states: Vec<Bound<'py, PyDict>>,
+        states: StateList<'py>,
         fast: bool,
         polars: Option<std::path::PathBuf>,
         karman_tsien: bool,
@@ -873,21 +902,21 @@ impl Prepared {
         columns: Option<Vec<String>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
-        let points = self.states(py, &states)?;
+        let states = self.states(py, &states)?;
         let side = self.side(args, self.case, fast)?;
         let answer = |k: usize, (s, with_side): &SolvedState, told: bool| {
             let d = outputs(py, s)?;
             if told {
-                self.add_side_of(py, &d, (k, &points[k], s), side.as_ref(), with_side)?;
+                self.add_side_of(py, &d, (k, &states[k].point, s), side.as_ref(), with_side)?;
             }
             Ok(d)
         };
-        self.batch(py, &points, side.as_ref(), fast, columns.as_deref(), answer)
+        self.batch(py, &states, side.as_ref(), fast, columns.as_deref(), answer)
     }
 
     // T2708.
     /// `derivatives` at many states, solved in parallel as `evaluate_batch`
-    /// solves them: `states` is its list of dicts, and each state's dict,
+    /// solves them: `states` is its list of dicts or dict of arrays, and each state's dict,
     /// in order, is what `derivatives` gives there (bit for bit; with
     /// `fast`, as `Prepared::solve_batch`), for a stability table over
     /// many angles. A state that fails raises ValueError naming its index.
@@ -902,7 +931,7 @@ impl Prepared {
     fn derivatives_batch<'py>(
         &self,
         py: Python<'py>,
-        states: Vec<Bound<'py, PyDict>>,
+        states: StateList<'py>,
         axes: &str,
         fast: bool,
         polars: Option<std::path::PathBuf>,
@@ -914,19 +943,42 @@ impl Prepared {
         use volar_cli::derivs_json::derivs_json;
         let kind = derivative_axes(axes)?;
         let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
-        let points = self.states(py, &states)?;
+        let states = self.states(py, &states)?;
         let side = self.side(args, self.case, fast)?;
         let answer = |k: usize, (s, with_side): &SolvedState, told: bool| {
             let file = &self.model.case.avl;
-            let v = json_loads(py, &derivs_json(file, kind, self.case, &points[k], s))?;
+            let v = json_loads(py, &derivs_json(file, kind, self.case, &states[k].point, s))?;
             let d = v.cast_into::<PyDict>()?;
             if told {
-                self.add_side_of(py, &d, (k, &points[k], s), side.as_ref(), with_side)?;
+                self.add_side_of(py, &d, (k, &states[k].point, s), side.as_ref(), with_side)?;
             }
             Ok(d)
         };
-        self.batch(py, &points, side.as_ref(), fast, columns.as_deref(), answer)
+        self.batch(py, &states, side.as_ref(), fast, columns.as_deref(), answer)
     }
+}
+
+/// The states of `evaluate_batch`: a dict of arrays, or a list of dicts.
+#[derive(FromPyObject)]
+enum StateList<'py> {
+    #[pyo3(transparent)]
+    Arrays(Bound<'py, PyDict>),
+    #[pyo3(transparent)]
+    Dicts(Vec<Bound<'py, PyDict>>),
+}
+
+/// Refuses a key that no state has, the message after `head`.
+fn state_keys(state: &Bound<'_, PyDict>, head: &str) -> PyResult<()> {
+    let known = ["alpha", "beta", "wrot", "delcon", "designs"];
+    for key in state.keys() {
+        let key: String = key.extract()?;
+        if !known.contains(&key.as_str()) {
+            let hint = volar_io::sweep::name_hint(&key, &known);
+            let message = format!("{head}unknown key {key:?}{hint}");
+            return Err(PyValueError::new_err(message));
+        }
+    }
+    Ok(())
 }
 
 /// The numbers of a state's dict by the names `columns=` takes: its own
@@ -965,13 +1017,19 @@ fn state_numbers(d: &Bound<'_, PyDict>) -> PyResult<Vec<(String, f64)>> {
     Ok(numbers)
 }
 
+/// A state of `evaluate_batch`, and the setup with its design variables.
+struct State {
+    setup: Prepared,
+    point: OperatingPoint,
+}
+
 /// A state's solution, and with a side file the strips read past a table's
 /// edge and the wave drag's share of CD.
 type SolvedState = (Solution, Option<(StripClamps, Option<f64>)>);
 
 impl Prepared {
     // T2993.
-    /// `answer` of each state of `points` solved: a list of their dicts, or
+    /// `answer` of each of `states` solved: a list of their dicts, or
     /// with `columns` a dict of those numbers' arrays. `answer` takes the
     /// state's index, its solution and whether to add the side file's keys
     /// and give its warnings. A name that is no column is refused after the
@@ -979,17 +1037,17 @@ impl Prepared {
     fn batch<'py>(
         &self,
         py: Python<'py>,
-        points: &[OperatingPoint],
+        states: &[State],
         side: Option<&StateSide>,
         fast: bool,
         columns: Option<&[String]>,
         answer: impl Fn(usize, &SolvedState, bool) -> PyResult<Bound<'py, PyDict>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let wave = side.is_some_and(|s| s.polars.span.wave_drag.is_some());
-        if let (Some(columns), Some(first)) = (columns, points.get(..1)) {
+        if let (Some(columns), Some(first)) = (columns, states.get(..1)) {
             let numbers = state_numbers(&answer(
                 0,
-                &self.solve_states(py, first, side, fast)?[0],
+                &Self::solve_states(py, first, side, fast)?[0],
                 false,
             )?)?;
             let cdw = wave.then_some("cdw");
@@ -1002,7 +1060,7 @@ impl Prepared {
                 )));
             }
         }
-        let solved = self.solve_states(py, points, side, fast)?;
+        let solved = Self::solve_states(py, states, side, fast)?;
         let answers = solved.iter().enumerate();
         let Some(columns) = columns else {
             let list = pyo3::types::PyList::empty(py);
@@ -1011,7 +1069,7 @@ impl Prepared {
             }
             return Ok(list.into_any());
         };
-        let mut values = vec![Vec::with_capacity(points.len()); columns.len()];
+        let mut values = vec![Vec::with_capacity(states.len()); columns.len()];
         for (k, s) in answers {
             let numbers: std::collections::HashMap<String, f64> =
                 state_numbers(&answer(k, s, true)?)?.into_iter().collect();
@@ -1026,25 +1084,18 @@ impl Prepared {
         Ok(d.into_any())
     }
 
-    /// The states of `evaluate_batch`'s dicts.
-    fn states(
-        &self,
-        py: Python<'_>,
-        states: &[Bound<'_, PyDict>],
-    ) -> PyResult<Vec<OperatingPoint>> {
-        let mut points = Vec::with_capacity(states.len());
+    /// The states `evaluate_batch` is given, a message naming the first that
+    /// is wrong.
+    fn states(&self, py: Python<'_>, states: &StateList<'_>) -> PyResult<Vec<State>> {
+        let states = match states {
+            StateList::Dicts(states) => states,
+            StateList::Arrays(table) => return self.state_arrays(py, table),
+        };
+        let mut solved = Vec::with_capacity(states.len());
         for (k, s) in states.iter().enumerate() {
+            let head = format!("state {k}: ");
+            state_keys(s, &head)?;
             let get = |key: &str| -> PyResult<Option<Bound<'_, PyAny>>> { s.get_item(key) };
-            for key in s.keys() {
-                let key: String = key.extract()?;
-                let known = ["alpha", "beta", "wrot", "delcon"];
-                if !known.contains(&key.as_str()) {
-                    let hint = volar_io::sweep::name_hint(&key, &known);
-                    return Err(PyValueError::new_err(format!(
-                        "state {k}: unknown key {key:?}{hint}"
-                    )));
-                }
-            }
             let alpha = get("alpha")?
                 .map(|v| v.extract())
                 .transpose()?
@@ -1058,55 +1109,142 @@ impl Prepared {
                 .transpose()?
                 .unwrap_or([0.0; 3]);
             let delcon = get("delcon")?.map(|v| v.extract()).transpose()?;
-            points.push(
-                self.point(alpha, beta, wrot, delcon)
-                    .map_err(|e| PyValueError::new_err(format!("state {k}: {}", e.value(py))))?,
-            );
+            let designs: Option<Designs> = get("designs")?.map(|v| v.extract()).transpose()?;
+            let named = |e: PyErr| PyValueError::new_err(format!("{head}{}", e.value(py)));
+            solved.push(State {
+                point: self.point(alpha, beta, wrot, delcon).map_err(named)?,
+                setup: self.with_designs(designs).map_err(named)?,
+            });
         }
-        Ok(points)
+        Ok(solved)
     }
 
-    /// Every state of `points` solved in parallel, with `side`'s section
+    // T3034.
+    /// The states of a dict of arrays: `alpha` and `beta` a number each or
+    /// one per state, as each of `designs`' values, `wrot` and `delcon` a row
+    /// of numbers or one per state.
+    fn state_arrays(&self, py: Python<'_>, table: &Bound<'_, PyDict>) -> PyResult<Vec<State>> {
+        state_keys(table, "states: ")?;
+        let refuse = |why: String| Err(PyValueError::new_err(format!("states: {why}")));
+        let named = |e: PyErr| PyValueError::new_err(format!("states: {}", e.value(py)));
+        let asarray = py.import("numpy")?.getattr("asarray")?;
+        // Each key's rows, and whether it is one row for every state.
+        let mut columns = Vec::<(String, bool, Vec<Vec<f64>>)>::new();
+        let mut values = Vec::new();
+        for (key, width) in [
+            ("alpha", None),
+            ("beta", None),
+            ("wrot", Some(3)),
+            ("delcon", Some(self.model.mesh.n_controls)),
+        ] {
+            if let Some(value) = table.get_item(key)? {
+                values.push((key.to_string(), width, value));
+            }
+        }
+        let designs = table.get_item("designs")?;
+        let designs: std::collections::BTreeMap<String, Bound<'_, PyAny>> =
+            designs.map_or_else(|| Ok(Default::default()), |d| d.extract())?;
+        let names: Vec<String> = designs.keys().cloned().collect();
+        let of_design = |name: &str| format!("designs[{name:?}]");
+        // An unknown name is refused also when there is no state.
+        let zeros = names.iter().map(|n| (n.clone(), 0.0)).collect();
+        self.with_designs(Some(zeros)).map_err(named)?;
+        for (name, value) in designs {
+            values.push((of_design(&name), None, value));
+        }
+        for (key, width, value) in values {
+            let value = asarray.call1((value, "float64"))?;
+            let mut shape: Vec<usize> = value.getattr("shape")?.extract()?;
+            if let Some(width) = width {
+                match shape.pop() {
+                    None => return refuse(format!("{key} is a number, not rows of {width}")),
+                    Some(n) if n != width => {
+                        return refuse(format!("{key} has rows of {n} numbers, not {width}"));
+                    }
+                    Some(_) => {}
+                }
+            }
+            let rows = match shape[..] {
+                [] => vec![value.call_method0("ravel")?.extract()?],
+                [_] if width.is_some() => value.call_method0("tolist")?.extract()?,
+                [_] => {
+                    let numbers: Vec<f64> = value.extract()?;
+                    numbers.into_iter().map(|x| vec![x]).collect()
+                }
+                _ => {
+                    let n = shape.len();
+                    return refuse(format!("{key} has {n} dimensions for the states, not one"));
+                }
+            };
+            columns.push((key, shape.is_empty(), rows));
+        }
+        let mut lengths = columns
+            .iter()
+            .filter(|c| !c.1)
+            .map(|c| (c.0.as_str(), c.2.len()));
+        let count = lengths.next();
+        if let (Some((first, n)), Some((key, m))) =
+            (count, lengths.find(|l| Some(l.1) != count.map(|c| c.1)))
+        {
+            return refuse(format!(
+                "the lengths of {first} ({n}) and {key} ({m}) differ"
+            ));
+        }
+        let row = |key: &str, k: usize| {
+            let (_, constant, rows) = columns.iter().find(|c| c.0 == key)?;
+            Some(&rows[if *constant { 0 } else { k }])
+        };
+        (0..count.map_or(1, |c| c.1))
+            .map(|k| {
+                let number = |key: &str| row(key, k).map_or(0.0, |r| r[0]);
+                let wrot = row("wrot", k).map_or([0.0; 3], |r| [r[0], r[1], r[2]]);
+                let delcon = row("delcon", k).cloned();
+                let value = |name: &String| (name.clone(), number(&of_design(name)));
+                let designs = names.iter().map(value).collect();
+                Ok(State {
+                    point: self.point(number("alpha"), number("beta"), wrot, delcon)?,
+                    setup: self.with_designs(Some(designs)).map_err(named)?,
+                })
+            })
+            .collect()
+    }
+
+    /// Every one of `states` solved in parallel, with `side`'s section
     /// polars or without (`fast` or exact); a ValueError names the first
     /// state that fails.
     fn solve_states(
-        &self,
         py: Python<'_>,
-        points: &[OperatingPoint],
+        states: &[State],
         side: Option<&StateSide>,
         fast: bool,
     ) -> PyResult<Vec<SolvedState>> {
         use rayon::prelude::*;
-        let (m, deldes) = (&self.model, self.deldes());
         let solved: Vec<Result<SolvedState, String>> = py.detach(|| {
             if let Some(side) = side {
                 let polars = Some(&side.polars.span);
-                let solve = |p: &OperatingPoint| -> Result<SolvedState, PolarSolveError> {
+                let solve = |State { setup, point }: &State| {
+                    let m = &setup.model;
                     let (s, clamps) = solve_with_span_polars_clamps(
-                        &self.prepared,
+                        &setup.prepared,
                         &m.case.avl,
                         &m.mesh,
-                        p,
-                        &deldes,
+                        point,
+                        &setup.deldes(),
                         polars,
                         &side.reynolds,
                     )?;
-                    Ok((s, Some((clamps, side.cdw(self, p)?))))
+                    Ok((s, Some((clamps, side.cdw(setup, point)?))))
                 };
-                let solve = |p| solve(p).map_err(|e| e.to_string());
-                return points.par_iter().map(solve).collect();
+                let solve = |s| solve(s).map_err(|e: PolarSolveError| e.to_string());
+                return states.par_iter().map(solve).collect();
             }
-            let solved = if fast {
-                self.prepared
-                    .solve_batch(&m.case.avl, &m.mesh, points, &deldes)
-            } else {
-                points.par_iter().map(|p| self.solve(p, false)).collect()
-            };
-            let plain = |r: Result<Solution, SolveError>| r.map(|s| (s, None));
-            solved
-                .into_iter()
-                .map(|r| plain(r).map_err(|e| e.to_string()))
-                .collect()
+            if let (true, Some(first)) = (fast, states.first()) {
+                // Built once, before the states race for them.
+                let _ = first.setup.prepared.unit_velocities();
+            }
+            let solve = |s: &State| s.setup.solve(&s.point, fast).map(|s| (s, None));
+            let solve = |s| solve(s).map_err(|e| e.to_string());
+            states.par_iter().map(solve).collect()
         });
         let failed = |(k, e)| PyValueError::new_err(format!("state {k}: {e}"));
         solved
@@ -1491,7 +1629,7 @@ fn modes<'py>(
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     rate_terms: bool,
     lag: Option<&str>,
     lag_pairs: Option<Vec<(String, String)>>,
@@ -1785,7 +1923,7 @@ fn strip_polars<'py>(
     critical_mach: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     trim_with_polars: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
@@ -1878,7 +2016,7 @@ fn stall_polar<'py>(
     mach: Option<f64>,
     beta: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     karman_tsien: bool,
     kappa: Option<f64>,
     trim_with_polars: bool,
@@ -3127,7 +3265,7 @@ impl Overrides {
     }
 
     /// These with the design variables `designs`.
-    fn with_designs(self, designs: Option<std::collections::BTreeMap<String, f64>>) -> Self {
+    fn with_designs(self, designs: Option<Designs>) -> Self {
         let designs = designs.unwrap_or_default().into_iter().collect();
         Self { designs, ..self }
     }
@@ -3398,7 +3536,7 @@ fn solve<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     polars: Option<std::path::PathBuf>,
     critical_mach: bool,
     kappa: Option<f64>,
@@ -3591,7 +3729,7 @@ fn grid<'py>(
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     wave_drag: Option<f64>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_cli::grid_table::{
@@ -3755,7 +3893,7 @@ fn solve_table<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     wave_drag: Option<f64>,
@@ -3848,7 +3986,7 @@ fn hinge_moments<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     kappa: Option<f64>,
@@ -3915,7 +4053,7 @@ fn shear<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     polars: Option<std::path::PathBuf>,
     torsion: bool,
     at: Option<f64>,
@@ -4014,7 +4152,7 @@ fn loads<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     polars: Option<std::path::PathBuf>,
     couples: bool,
     per_strip: bool,
@@ -4195,7 +4333,7 @@ fn derivatives<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     kappa: Option<f64>,
@@ -4262,7 +4400,7 @@ fn survey<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::{PyArray1, PyArrayMethods};
@@ -4349,7 +4487,7 @@ fn pressures<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
-    designs: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<Designs>,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;

@@ -152,7 +152,8 @@ what it means, the short period's CAP, n/alpha and pair level, the
 number the others were judged by (T2746), and the requirement. When the
 short period is two real roots, its lines also say that they are judged
 as one motion, with its frequency and damping ratio, or that one of them
-grows (T2756).
+grows (T2756). Without `--levels` a line under the table says the same
+(T3026).
 
 ```text
    MIL-F-8785C levels, category A, class I:

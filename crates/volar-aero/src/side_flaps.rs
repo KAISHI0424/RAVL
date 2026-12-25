@@ -34,8 +34,9 @@ pub enum FlapLineProblem {
     Swept,
     /// Not `flap CONTROL, DEG = FILE; DEG = FILE; ...`.
     Syntax,
-    /// No control of the `.avl` file has this name.
-    UnknownControl(String),
+    /// No control of the `.avl` file has this name; and the end of the
+    /// message, the one meant or nothing (T2981).
+    UnknownControl(String, String),
     /// A control named on an earlier line, this one.
     Repeated(usize),
     /// A deflection that is not a finite number, as written.
@@ -64,7 +65,9 @@ impl std::fmt::Display for FlapLineProblem {
                 f,
                 "expected `flap control, degrees = polar file; degrees = polar file; ...`"
             ),
-            Self::UnknownControl(name) => write!(f, "no control is named {name}"),
+            Self::UnknownControl(name, hint) => {
+                write!(f, "no control is named {name}{hint}")
+            }
             Self::Repeated(first) => {
                 write!(f, "this control already has a flap table (line {first})")
             }
@@ -141,10 +144,10 @@ fn read_flaps(
         if name.is_empty() || entries.contains(',') {
             return Err(syntax());
         }
-        let control = names
-            .iter()
-            .position(|n| *n == name)
-            .ok_or_else(|| refuse(FlapLineProblem::UnknownControl(name.to_string())))?;
+        let control = names.iter().position(|n| *n == name).ok_or_else(|| {
+            let hint = volar_io::sweep::name_hint(name, &names);
+            refuse(FlapLineProblem::UnknownControl(name.to_string(), hint))
+        })?;
         if lines_of[control] != 0 {
             return Err(refuse(FlapLineProblem::Repeated(lines_of[control])));
         }

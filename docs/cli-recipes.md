@@ -288,6 +288,8 @@ vortex numbers). The second command writes the file of AVL's `CPOM`, digit for
 digit. Take care with its last two columns: AVL 3.52 has them swapped, so
 that the upper surface of a lifting wing gets the higher pressure. The CSV has
 them the right way round.
+With `--case all` and a folder after `-o`, `volar pressures` and `volar survey`
+write a file for each run case.
 
 The third command writes the two surfaces for ParaView, one quad below and one
 above per vortex element with its pressure `cp`, and `side` (0 below, 1 above),

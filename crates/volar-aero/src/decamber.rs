@@ -20,7 +20,7 @@ use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
 
 use crate::aic::Aic;
-use crate::linsolve::{Lu, LuError};
+use crate::linsolve::{Lu, LuError, solve_positive};
 use crate::unit::UNITS;
 
 /// The change of strip `j`'s control-point normals per radian of camber
@@ -572,29 +572,54 @@ fn newton_or_nearest(
     let DecamberError::NotConverged { iterations, .. } = error else {
         return Err(error);
     };
-    let Some((delta, pieces)) = crate::decamber_path::nearest(cl0, s, sections, start) else {
-        return around(cl0, s, sections, start, opts)
-            .map(|d| (d, true))
-            .ok_or(error);
-    };
-    // The path's solution is one but for round-off.
-    let mut found = newton(cl0, s, sections, &delta, opts).map_err(|_| error)?;
-    found.iterations += iterations + pieces;
+    let far = |d: &Decambered| crate::decamber_path::apart(&d.delta, start, cl0);
+    let mut found = on_path(cl0, s, sections, start, opts);
+    if (found.as_ref()).is_none_or(|d| !far(d).within(FAR, sections))
+        && let Some(beside) = around(cl0, s, sections, start, opts)
+        && found.as_ref().is_none_or(|d| far(&beside) < far(d))
+    {
+        found = Some(beside);
+    }
+    let mut found = found.ok_or(error)?;
+    found.iterations += iterations;
     Ok((found, true))
 }
+
+/// The solution nearest the decambering `from` on the paths from it
+/// ([`crate::decamber_path::nearest`]), with their pieces among its
+/// iterations.
+fn on_path(
+    cl0: &[f64],
+    s: &[Vec<f64>],
+    sections: &[Option<StripSection>],
+    from: &[f64],
+    opts: DecamberOptions,
+) -> Option<Decambered> {
+    let (delta, pieces) = crate::decamber_path::nearest(cl0, s, sections, from)?;
+    // The path's solution is one but for round-off.
+    let mut found = newton(cl0, s, sections, &delta, opts).ok()?;
+    found.iterations += pieces;
+    Some(found)
+}
+
+/// A solution on the paths this far from the start (radians, the mean over
+/// the strips) is compared with those that the states beside lead to
+/// ([`around`]): most strips jumped.
+const FAR: f64 = 0.05;
 
 /// How much [`around`] scales the lattice's lift: about 0.3 to 2 degrees at
 /// 16 degrees.
 const AROUND: [f64; 4] = [0.02, 0.04, 0.08, 0.12];
 
-/// The solution nearest `start` (by the largest difference of any strip)
-/// that Newton's steps reach by way of a state beside this one (T2729): the
+/// The solution nearest `start` ([`crate::decamber_path::apart`]) that
+/// Newton's steps reach by way of a state beside this one (T2729): the
 /// lattice's lift scaled up or down a few percent, as an angle of attack a
 /// little higher or lower does, solved from `start`, and from there back in
-/// quarters of the way. Between two neighbouring strips' stalls the state
-/// itself can have no solution that Newton's steps or a path from `start`
-/// reach, with one that the states around it lead to. `None` where they do
-/// not either.
+/// quarters of the way; and from each of those states' solutions along the
+/// polars' rows ([`on_path`], T2735). Between two neighbouring strips' stalls
+/// the state itself can have no solution that Newton's steps or a path from
+/// `start` reach, with one that the states around it lead to. `None` where
+/// they do not either.
 fn around(
     cl0: &[f64],
     s: &[Vec<f64>],
@@ -602,8 +627,9 @@ fn around(
     start: &[f64],
     opts: DecamberOptions,
 ) -> Option<Decambered> {
-    let mut best: Option<(f64, Decambered)> = None;
-    for part in AROUND.into_iter().flat_map(|p| [p, -p]) {
+    use rayon::prelude::*;
+    let by_way_of = |part: f64| -> Vec<Decambered> {
+        let mut found = Vec::new();
         let mut steps = 0;
         let mut from = start.to_vec();
         let mut last = None;
@@ -613,20 +639,34 @@ fn around(
             if let Some(d) = &last {
                 steps += d.iterations;
                 from.clone_from(&d.delta);
+                if left > 0.0
+                    && let Some(mut d) = on_path(cl0, s, sections, &from, opts)
+                {
+                    d.iterations += steps;
+                    found.push(d);
+                }
             } else if steps == 0 {
                 break; // No state beside this one to come back from.
             }
         }
         // The last one is this state's own.
-        let Some(mut found) = last else { continue };
-        found.iterations = steps;
-        let apart = found.delta.iter().zip(start).map(|(a, b)| (a - b).abs());
-        let far = apart.fold(0.0, f64::max);
-        if best.as_ref().is_none_or(|(d, _)| far < *d) {
-            best = Some((far, found));
+        if let Some(mut d) = last {
+            d.iterations = steps;
+            found.push(d);
+        }
+        found
+    };
+    // Each way side by side (T3044); of solutions as near, the first counts.
+    let parts: Vec<f64> = AROUND.into_iter().flat_map(|p| [p, -p]).collect();
+    let found: Vec<Vec<Decambered>> = parts.into_par_iter().map(by_way_of).collect();
+    let mut best: Option<(crate::decamber_path::Apart, Decambered)> = None;
+    for d in found.into_iter().flatten() {
+        let far = crate::decamber_path::apart(&d.delta, start, cl0);
+        if best.as_ref().is_none_or(|(least, _)| far < *least) {
+            best = Some((far, d));
         }
     }
-    best.map(|(_, found)| found)
+    best.map(|(_, d)| d)
 }
 
 /// [`decamber`]'s Newton iteration.
@@ -643,16 +683,19 @@ fn newton(
         "one row per strip"
     );
     let active: Vec<usize> = (0..n).filter(|&i| sections[i].is_some()).collect();
+    // `S` by column, so every strip's sum goes on at once (T2721).
+    let columns: Vec<Vec<f64>> = active
+        .iter()
+        .map(|&j| s.iter().map(|row| row[j]).collect())
+        .collect();
     let lift = |delta: &[f64]| -> Vec<f64> {
-        (0..n)
-            .map(|i| {
-                let mut c = cl0[i];
-                for &j in &active {
-                    c += s[i][j] * delta[j];
-                }
-                c
-            })
-            .collect()
+        let mut cl = cl0.to_vec();
+        for (column, &j) in columns.iter().zip(&active) {
+            for (c, s) in cl.iter_mut().zip(column) {
+                *c += s * delta[j];
+            }
+        }
+        cl
     };
     let largest = |r: &[f64]| r.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
     let squares = |r: &[f64]| r.iter().map(|x| x * x).sum::<f64>();
@@ -710,10 +753,8 @@ fn newton(
             step
         };
         let mut accepted = None;
-        if let Some(newton) = Lu::from_rows(m, &jac)
-            .ok()
-            .and_then(|lu| lu.solve(&rr.iter().map(|x| -x).collect::<Vec<_>>()).ok())
-        {
+        let back: Vec<f64> = rr.iter().map(|x| -x).collect();
+        if let Ok(newton) = Lu::solve_once(&jac, &back) {
             let mut step = clip(newton);
             for _ in 0..=8 {
                 if let Some(a) = try_step(&step) {
@@ -726,24 +767,23 @@ fn newton(
             }
         }
         if accepted.is_none() {
-            let mut jtj = vec![0.0; m * m];
-            let mut jtr = vec![0.0; m];
-            for a in 0..m {
-                for b in 0..m {
-                    jtj[a * m + b] = (0..m).map(|k| jac[k * m + a] * jac[k * m + b]).sum();
+            let j = faer::MatRef::from_row_major_slice(&jac, m, m);
+            let jtj = j.transpose() * j;
+            let mut down = vec![0.0; m];
+            for (row, r) in jac.chunks(m).zip(&rr) {
+                for (sum, x) in down.iter_mut().zip(row) {
+                    *sum -= x * r;
                 }
-                jtr[a] = (0..m).map(|k| jac[k * m + a] * rr[k]).sum();
             }
             let mut mu = 1e-4;
             for _ in 0..=40 {
                 let mut a = jtj.clone();
                 for d in 0..m {
-                    a[d * m + d] += mu * jtj[d * m + d].max(1e-12);
+                    a[(d, d)] += mu * jtj[(d, d)].max(1e-12);
                 }
-                let step = Lu::from_rows(m, &a)
-                    .ok()
-                    .and_then(|lu| lu.solve(&jtr.iter().map(|x| -x).collect::<Vec<_>>()).ok());
-                if let Some(step) = step
+                // Positive definite: Cholesky's factors take a quarter of the
+                // time of LU's (T3041).
+                if let Some(step) = solve_positive(a.as_ref(), &down)
                     && let Some(a) = try_step(&clip(step))
                 {
                     accepted = Some(a);

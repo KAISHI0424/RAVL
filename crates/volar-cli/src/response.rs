@@ -68,6 +68,7 @@ pub fn run(
     (end, dt): (f64, f64),
     (degrees, approximate, rate_terms, lag): (bool, bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
+    designs: &[(String, f64)],
     (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
 ) -> ExitCode {
     let name = path.display().to_string();
@@ -79,7 +80,7 @@ pub fn run(
     if let Some(msg) = crate::solve::refuse_existing(output) {
         return fail(msg);
     }
-    let loaded = match load(path, quiet, "response") {
+    let mut loaded = match load(path, quiet, "response") {
         Ok(l) => l,
         Err(code) => return code,
     };
@@ -89,6 +90,11 @@ pub fn run(
     };
     if let Err(msg) = wanted_cases(volar_cli::cli::CaseArg::One(case), n, &loaded.run_name) {
         return fail(msg);
+    }
+    // T3030: the design variables' values.
+    match crate::polars::design_values(&loaded.file, path, designs) {
+        Ok(d) => loaded.designs = d,
+        Err(msg) => return fail(msg),
     }
     let controls = loaded.file.control_names();
     let control = match input {
@@ -101,9 +107,9 @@ pub fn run(
         Input::Gust { .. } => None,
     };
     if let LagModel::Named(names) = lag
-        && let Err(e) = volar_cli::dynamics::named_pairs(&loaded.mesh, names)
+        && let Err(e) = volar_cli::names::lag_pairs(&name, &loaded.mesh, names)
     {
-        return fail(format!("--lag-pairs: {e} in {}", path.display()));
+        return fail(format!("--lag-pairs: {e}"));
     }
     // T1117: with --polars the case is trimmed with the section polars
     // from a fresh session, as `volar modes --polars` does.
@@ -200,6 +206,9 @@ pub fn run(
         v["file"] = serde_json::Value::String(name);
         v["run"] = serde_json::Value::String(loaded.run_name.clone());
         v["case"] = serde_json::json!(case);
+        if !designs.is_empty() {
+            v["designs"] = loaded.designs_json();
+        }
         if let Some(p) = polars {
             volar_cli::strip_polars::add_side_json(&mut v, p);
             if let Some(c) = &clamped {

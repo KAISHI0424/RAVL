@@ -39,6 +39,9 @@
 #                   found through the polar's rows (T1590), over an exact
 #                   state (b737 only: 320-350 of 25 ms; 120 with the
 #                   strips' inverse made anew at every row)   12.5-15
+#   hinge_setup_vs_fresh  the setup after a hinge line moves (T3039: the
+#                   first setup's matrices and factors, new unit solutions)
+#                   over a fresh one (b737 only: 30-33 of 212 ms)            0.14-0.16
 # Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy).
 b737.fast_vs_exact = 0.25
 b737.setup_with_fast = 2.0
@@ -61,3 +64,4 @@ b737.moved_sweep_vs_fresh = 0.5
 b737.unit_solutions_vs_lu = 1.0
 b737.strip_camber_vs_setup = 0.4
 b737.follow_vs_exact = 40
+b737.hinge_setup_vs_fresh = 0.5

@@ -1626,6 +1626,24 @@ def response(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
 ) -> dict[str, _Floats]: ...
+# `frequency` is float64 and each state complex128.
+def frequency_response(
+    path: _Path,
+    frequencies: Union[float, Sequence[float], _Floats],
+    case: int = 1,
+    *,
+    control: Optional[str] = None,
+    gust: Optional[Literal["u", "v", "w"]] = None,
+    designs: Optional[Mapping[str, float]] = None,
+    approximate: bool = False,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
+) -> dict[str, npt.NDArray[Any]]: ...
 def write_csv(columns: _Columns, path: _Path, *, force: bool = False) -> None: ...
 @overload
 def read_csv(path: _Path) -> dict[str, object]: ...

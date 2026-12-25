@@ -2216,6 +2216,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
         "derivatives": (lambda **k: volar.derivatives("two.avl", **k), lambda: skipped("derivs")),
         "modes": (lambda **k: volar.modes("two.avl", **k), lambda: skipped("modes")),
         "response": (lambda **k: volar.response("two.avl", control="elevator", step=1, **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
+        "frequency_response": (lambda **k: volar.frequency_response("two.avl", 1.0, control="elevator", **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
         "hinge_moments": (lambda **k: volar.hinge_moments("two.avl", **k), lambda: skipped("hinge")),
         "shear": (lambda **k: volar.shear("two.avl", **k), lambda: skipped("shear")),
         "loads": (lambda **k: volar.loads("two.avl", **k), lambda: says("loads", "two.avl", "--case=2")),
@@ -2910,6 +2911,65 @@ def test_response_refusals():
         with pytest.raises(ValueError) as e:
             volar.response(path, step=1, **kwargs)
         assert f"volar response: {e.value}\n" == out.stderr.replace("--design twist=1: ", "")
+
+
+@pytest.mark.parametrize("sample", ["plane", "supra"])
+def test_frequency_response_is_the_solution_with_the_matrices(sample):
+    """T2769: against numpy's own solution of `(i w I - A) x = b` with the
+    matrices of `volar.modes`, for each control, each gust and each way to
+    build the system."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    w = np.geomspace(0.01, 100, 25)
+    seen = []
+    for build in [{}, {"approximate": True}, {"rate_terms": True, "lag": "along"}]:
+        m = volar.modes(path, 1, matrices=True, **build)["matrices"]
+        a, b = np.array(m["a"]), np.array(m["b"])
+        names = ["theta" if n == "the" else n for n in m["states"]]
+        inputs = {("control", c): b[:, k] for k, c in enumerate(m["controls"])}
+        # A gust acts on the forces and moments as the airplane's own
+        # velocity the other way.
+        forces = np.array([n in ("u", "w", "q", "v", "p", "r") for n in names])
+        for axis in "uvw":
+            inputs["gust", axis] = np.where(forces, -a[:, names.index(axis)], 0.0)
+        assert len(inputs) >= 6
+        for (kind, name), column in inputs.items():
+            got = volar.frequency_response(path, w, **{kind: name}, **build)
+            assert list(got) == ["frequency", "u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi"]
+            assert got["frequency"].tolist() == w.tolist()
+            for k, f in enumerate(w):
+                want = np.linalg.solve(1j * f * np.eye(12) - a, column.astype(complex))
+                x = np.array([got[n][k] for n in names])
+                assert got["q"].dtype == complex
+                assert np.abs(x - want).max() <= 1e-9 * np.abs(want).max(), (build, name, f)
+                strong = np.abs(want) > 1e-6 * np.abs(want).max()
+                assert (np.abs(x - want)[strong] <= 1e-9 * np.abs(want)[strong]).all(), (build, name, f)
+            seen.append(got["q"].tobytes())
+    assert len(set(seen)) == len(seen)
+    one = volar.frequency_response(path, 2, 1, gust="w")
+    many = volar.frequency_response(path, [5.0, 2.0], gust="w")
+    assert one["w"].shape == (1,) and one["w"][0] == many["w"][1] != many["w"][0]
+
+
+def test_frequency_response_refusals():
+    path = RUNS / "plane.avl"
+    on = {"control": "elevator"}
+    for w, kwargs, said in [
+        (1.0, {}, "give control or gust"),
+        (1.0, {**on, "gust": "w"}, "give either control or gust"),
+        (1.0, {"gust": "x"}, 'gust must be "u", "v" or "w", not "x"'),
+        ([], on, "the list of frequencies is empty"),
+        (0, on, "each frequency must be a finite number above zero"),
+        ([1, -2], on, "each frequency must be a finite number above zero"),
+        ([1, math.nan], on, "each frequency must be a finite number above zero"),
+        (1.0, {**on, "lag": "x"}, "lag needs rate_terms=True"),
+        (1.0, {**on, "approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
+        (1.0, {"control": "Elevator"}, f'{path} has no control named "Elevator" (its controls: aileron, elevator, rudder); did you mean `elevator`?'),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.frequency_response(path, w, **kwargs)
+        assert str(e.value) == said
 
 
 def test_modes_rate_term_refusals():

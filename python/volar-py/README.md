@@ -90,7 +90,7 @@ large.  a = ...` or `Trim convergence failed`) comes back like this:
 
 | Functions | What you get |
 |-----------|--------------|
-| `solve`, `solve_table`, `derivatives`, `modes`, `response`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
+| `solve`, `solve_table`, `derivatives`, `modes`, `response`, `frequency_response`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
 | `Prepared.trim` | `ValueError` with the message, `run case 2: Cannot trim. ...` |
 | `sweep`, `sweep_csv`, `rerun_failed` | the point's row without outputs, the reason in `error` |
 | `sensitivities` | the path's `derivatives` None, the reason in its `error` |
@@ -181,6 +181,12 @@ for half a second and its negative for another half; `gust="w"` in place of
 `dt=0.1` set the times, and the options that build the system (`designs`,
 `approximate`, `rate_terms`, `lag`, `lag_pairs`, `polars` and those that go with
 it) are those of `volar.modes`.
+`volar.frequency_response("plane.avl", w, control="elevator")` returns how the
+same states answer a sine of the control at the frequencies `w` (rad/s, one or
+a list), or of the air with `gust=`: `frequency` and a complex array per state,
+the change per degree (or per unit of the air's velocity), so
+`20 * numpy.log10(abs(r["q"]))` and `numpy.angle(r["q"], deg=True)` are the
+Bode plot of the pitch rate.
 `volar.derivatives("plane.avl", 1)` returns run case 1's stability
 and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per

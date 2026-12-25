@@ -212,6 +212,8 @@ def main(folder: pathlib.Path) -> None:
     print(at_speeds[0]["state"], volar.modes("bd.avl", None, polars=side, cl=0.5)[0]["swept"])
     history = volar.response(folder / "bd.avl", 1, control="elevator", step=1, doublet=0.5, rate_terms=True, lag="along")
     print(history["t"][-1], float(volar.response("bd.avl", gust="w", step=2.0, degrees=True)["q_deg"].max()))
+    bode = volar.frequency_response(folder / "bd.avl", np.geomspace(0.1, 10, 5), control="elevator")
+    print(abs(bode["q"]).max(), volar.frequency_response("bd.avl", 2.0, 1, gust="w")["w"][0].real)
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])
     print(alpha, len(every), listed[0]["case"], every[0]["eigenvalues"][0]["im"])

@@ -745,21 +745,175 @@ proptest! {
     }
 }
 
+/// T2925: a refusal names the key meant by one a letter or two off, of each
+/// kind of key, and the section by one off or cut short; none where two are
+/// as near or the word is too short for a slip.
+#[test]
+fn keys_a_letter_off_are_named() {
+    let (plane, bd) = (runs("plane.avl"), runs("bd.avl"));
+    let surface = "is not a SURFACE key (angle, cspace, ydup, scale_x, scale_y, scale_z, \
+                   translate_x, translate_y, translate_z, or sectionK.key)";
+    let section = "is not a section key (xle, yle, zle, chord, ainc, claf, or CONTROL.key)";
+    let control = "is not a CONTROL key (gain, xhinge, hinge_x, hinge_y, hinge_z, sgndup)";
+    let body = "is not a BODY key (ydup, scale_x, scale_y, scale_z, translate_x, translate_y, \
+                translate_z)";
+    for (avl, start, word, says, meant, path) in [
+        (&plane, "WING.", "angel", surface, "angle", "WING.angle"),
+        (&plane, "WING.", "Angel", surface, "angle", "WING.angle"),
+        (
+            &plane,
+            "WING.",
+            "translte_x",
+            surface,
+            "translate_x",
+            "WING.translate_x",
+        ),
+        (&plane, "WING.", "translate_w", surface, "", ""),
+        (
+            &plane,
+            "WING.",
+            "scalex",
+            surface,
+            "scale_x",
+            "WING.scale_x",
+        ),
+        (&plane, "WING.", "scale", surface, "", ""),
+        (&plane, "WING.", "cspac", surface, "cspace", "WING.cspace"),
+        // A section's key: the section is still to be written.
+        (&plane, "WING.", "chrod", surface, "sectionK.chord", ""),
+        (&plane, "WING.", "anic", surface, "sectionK.ainc", ""),
+        (
+            &plane,
+            "WING.section2.",
+            "chrod",
+            section,
+            "chord",
+            "WING.section2.chord",
+        ),
+        (
+            &plane,
+            "WING.section2.",
+            "cord",
+            section,
+            "chord",
+            "WING.section2.chord",
+        ),
+        (
+            &plane,
+            "WING.section2.",
+            "anic",
+            section,
+            "ainc",
+            "WING.section2.ainc",
+        ),
+        (&plane, "WING.section2.", "yl", section, "", ""),
+        (&plane, "WING.section2.", "wle", section, "", ""),
+        (
+            &plane,
+            "WING.section1.aileron.",
+            "gian",
+            control,
+            "gain",
+            "WING.section1.aileron.gain",
+        ),
+        (
+            &plane,
+            "WING.section1.aileron.",
+            "xhigne",
+            control,
+            "xhinge",
+            "WING.section1.aileron.xhinge",
+        ),
+        (&plane, "WING.section1.aileron.", "hinge_w", control, "", ""),
+        (
+            &bd,
+            "Fuse pod.",
+            "translte_z",
+            body,
+            "translate_z",
+            "Fuse pod.translate_z",
+        ),
+        (&bd, "Fuse pod.", "scale_w", body, "", ""),
+        // The section itself, with its number.
+        (
+            &plane,
+            "WING.",
+            "Section2.chord",
+            surface,
+            "section2",
+            "WING.section2.chord",
+        ),
+        (
+            &plane,
+            "WING.",
+            "sction2.chrod",
+            surface,
+            "section2",
+            "WING.section2.chord",
+        ),
+        (
+            &plane,
+            "WING.",
+            "sec2.chord",
+            surface,
+            "section2",
+            "WING.section2.chord",
+        ),
+        // Four words to put right, and a section the surface has not.
+        (
+            &plane,
+            "WING.",
+            "SECT1.Aileron.Gain",
+            surface,
+            "section1",
+            "WING.section1.aileron.gain",
+        ),
+        (&plane, "WING.", "sec9.chord", surface, "section9", ""),
+        (&plane, "WING.", "section.chord", surface, "", ""),
+        (&plane, "WING.", "panel2.chord", surface, "", ""),
+        (
+            &plane,
+            "WING.",
+            "2.chord",
+            surface,
+            "section2",
+            "WING.section2.chord",
+        ),
+        (&plane, "WING.", "9.8", surface, "section9", ""),
+        (&plane, "WING.", ".chord", surface, "sectionK.chord", ""),
+    ] {
+        let whole = format!("{start}{word}");
+        let hint = if meant.is_empty() {
+            String::new()
+        } else {
+            format!("; did you mean `{meant}`?")
+        };
+        assert_eq!(
+            model_value(avl, &whole).unwrap_err(),
+            format!("`{whole}`: `{word}` {says}{hint}")
+        );
+        assert_eq!(path_meant(avl, &whole).unwrap_or_default(), path, "{whole}");
+        if !path.is_empty() {
+            assert!(model_value(avl, path).is_ok(), "{path}");
+        }
+    }
+    assert_eq!(
+        path_meant(&plane, "wnig.Section1.Ailreon.Gian").as_deref(),
+        Some("WING.section1.aileron.gain")
+    );
+}
+
 proptest! {
-    /// T2922: a path of the model in capitals is meant for that path, and one
-    /// with a slip in it for a path of the model, if for any.
+    /// T2922: a path of the model in capitals (T2925: `SECTION2` too) is meant
+    /// for that path, and one with a slip in it for a path of the model, if
+    /// for any.
     #[test]
     fn a_path_meant_is_one_of_the_models(k in 0usize..1000, at in 0usize..60, to in "[a-z.# ]") {
         for avl in [grounded_plane(), runs("bd.avl"), runs("supra.avl")] {
             let paths = model_paths(&avl);
             let path = &paths[k % paths.len()];
             prop_assert_eq!(path_meant(&avl, path), None, "nothing to change in {}", path);
-            // `section2` stays: its number is no name.
-            let upper: Vec<String> = path
-                .split('.')
-                .map(|w| if w.starts_with("section") { w.to_string() } else { w.to_uppercase() })
-                .collect();
-            let upper = upper.join(".");
+            let upper = path.to_uppercase();
             if &upper != path && model_value(&avl, &upper).is_err() {
                 prop_assert_eq!(path_meant(&avl, &upper), Some(path.clone()));
             }

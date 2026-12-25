@@ -195,8 +195,8 @@ pub fn model_value(avl: &AvlFile, path: &str) -> Result<f64, String> {
 pub fn path_meant(avl: &AvlFile, path: &str) -> Option<String> {
     let mut copy = avl.clone();
     let mut meant = path.to_string();
-    // The surface, the control and the key: three words at most.
-    for _ in 0..3 {
+    // The surface, the section, the control and the key: four words at most.
+    for _ in 0..4 {
         meant = slot(&mut copy, &meant).err()?.meant?;
         if slot(&mut copy, &meant).is_ok() {
             return Some(meant);
@@ -470,13 +470,19 @@ fn section_word(word: &str) -> Option<&'static str> {
     })
 }
 
+/// The key of `keys` that `word` is a letter or two off (T2925).
+fn key_near(word: &str, keys: &[&str]) -> Option<String> {
+    meant_of(word, &[keys])
+}
+
 /// The end of a refusal that knows what was meant.
 pub(crate) fn meant(key: Option<String>) -> String {
     key.map_or_else(String::new, |k| format!("; did you mean `{k}`?"))
 }
 
 /// The key meant by a word after a surface's name: its own in another case or
-/// by an everyday word, else a section's (`sectionK.chord`).
+/// by an everyday word, else a section's (`sectionK.chord`); else the nearest
+/// of both that is a letter or two off (T2925).
 fn surface_word(word: &str) -> Option<String> {
     let lower = word.to_ascii_lowercase();
     let own = SURFACE_KEYS.iter().find(|k| **k == lower).copied();
@@ -486,8 +492,28 @@ fn surface_word(word: &str) -> Option<String> {
             "incidence" | "dainc" => Some("angle"),
             _ => None,
         });
+    let section = |k: &str| format!("sectionK.{k}");
     own.map(str::to_string)
-        .or_else(|| section_word(word).map(|k| format!("sectionK.{k}")))
+        .or_else(|| section_word(word).map(section))
+        .or_else(|| {
+            let near = meant_of(word, &[&SURFACE_KEYS, &SECTION_KEYS])?;
+            Some(if SURFACE_KEYS.contains(&near.as_str()) {
+                near
+            } else {
+                section(&near)
+            })
+        })
+}
+
+/// The `sectionK` meant by the part of a path between a surface's name and
+/// the next dot (T2925), after that part: `Section2`, `sction2`, `sec2`, `2`.
+fn section_meant(rest: &str) -> Option<(&str, String)> {
+    let (part, _) = rest.split_once('.')?;
+    let word = part.trim_end_matches(|c: char| c.is_ascii_digit());
+    let number = &part[word.len()..];
+    let meant = matches!(word.to_ascii_lowercase().as_str(), "" | "sec" | "sect")
+        || meant_of(word, &[&["section"]]).is_some();
+    (meant && !number.is_empty()).then(|| (part, format!("section{number}")))
 }
 
 fn surface_slot<'a>(s: &'a mut Surface, path: &str, rest: &str) -> Result<&'a mut f64, Refusal> {
@@ -509,7 +535,10 @@ fn surface_slot<'a>(s: &'a mut Surface, path: &str, rest: &str) -> Result<&'a mu
             "`{path}`: `{rest}` is not a SURFACE key ({}, or sectionK.key)",
             SURFACE_KEYS.join(", ")
         );
-        refusal(&message, path, rest, rest, surface_word(rest))
+        match section_meant(rest) {
+            Some((part, section)) => refusal(&message, path, rest, part, Some(section)),
+            None => refusal(&message, path, rest, rest, surface_word(rest)),
+        }
     })?;
     Ok(match k {
         0 => &mut s.angle_deg,
@@ -553,13 +582,9 @@ fn section_slot<'a>(
                 "`{path}`: `{key}` is not a CONTROL key ({})",
                 CONTROL_KEYS.join(", ")
             );
-            refusal(
-                &message,
-                path,
-                key,
-                key,
-                control_word(key).map(str::to_string),
-            )
+            let near = control_word(key).map(str::to_string);
+            let near = near.or_else(|| key_near(key, &CONTROL_KEYS));
+            refusal(&message, path, key, key, near)
         })?;
         return Ok(match k {
             0 => &mut c.gain,
@@ -572,13 +597,9 @@ fn section_slot<'a>(
         "`{path}`: `{rest}` is not a section key ({}, or CONTROL.key)",
         SECTION_KEYS.join(", ")
     );
-    Err(refusal(
-        &message,
-        path,
-        rest,
-        rest,
-        section_word(rest).map(str::to_string),
-    ))
+    let near = section_word(rest).map(str::to_string);
+    let near = near.or_else(|| key_near(rest, &SECTION_KEYS));
+    Err(refusal(&message, path, rest, rest, near))
 }
 
 fn body_slot<'a>(b: &'a mut Body, path: &str, rest: &str) -> Result<&'a mut f64, Refusal> {
@@ -588,13 +609,9 @@ fn body_slot<'a>(b: &'a mut Body, path: &str, rest: &str) -> Result<&'a mut f64,
             "`{path}`: `{rest}` is not a BODY key ({})",
             BODY_KEYS.join(", ")
         );
-        refusal(
-            &message,
-            path,
-            rest,
-            rest,
-            placement_word(rest).map(str::to_string),
-        )
+        let near = placement_word(rest).map(str::to_string);
+        let near = near.or_else(|| key_near(rest, &BODY_KEYS));
+        refusal(&message, path, rest, rest, near)
     })?;
     Ok(match k {
         0 => b

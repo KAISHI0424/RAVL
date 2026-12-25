@@ -614,9 +614,10 @@ For example `WING.section2.chord`, `STAB.translate_x` or
 `Fuse pod.translate_x` (names may hold blanks and dots). A path two
 blocks' names can start is refused as ambiguous; every refusal names the
 path and what is wrong, and what was meant by a name in another case or a
-letter or two off (`WINK.angle`: did you mean `WING`?) or by an everyday
-word for a key (`twist` for `ainc`, `hinge` for `xhinge`). `is_model_path` tells a model path (a header key
-or anything with a dot) from a run-case, control or design name, and
+letter or two off (`WINK.angle`: did you mean `WING`?), by a key or a
+section written so (`angel`, `Section2.chrod`, `sec2.chord`) or by an
+everyday word for a key (`twist` for `ainc`, `hinge` for `xhinge`).
+`is_model_path` tells a model path (a header key or anything with a dot) from a run-case, control or design name, and
 `volar_io::avl::key_meaning(path)` (T2278) says what the path's key sets
 (`ainc`: the section's incidence angle, in degrees, and so on); the
 editor's hover on a model path's `values` line shows it with the model

@@ -737,6 +737,7 @@ Usage: `volar replay [OPTIONS] <FILE> <KEYS>`
 | `--round-off` |  |  | With --check: let a line differ in round-off numbers (below 1e-9 on both sides, one unit in AVL's last printed digit, or 15-digit numbers within 1e-12 relative); everything else stays exact |
 | `--skip-mode-shapes` |  |  | With --check: let the numbers of MODE's eigenvector lines (the four lines after each "mode N:" line) differ, since an eigenvector's scale and sign are not unique; their labels stay exact. Eigenvalue lines stay exact, so two real modes listed in the other order (bd2 and bdc's later run cases) still differ |
 | `--json` |  |  | With --check: print the verdict as one JSON object on standard output instead of the menus' text (docs/schema/replay.schema.json) |
+| `--progress` |  |  | Print the commands (keystroke lines) read so far on stderr as the replay runs, a line for each whole percent |
 
 ## `volar airfoil`
 

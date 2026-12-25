@@ -1,4 +1,5 @@
-//! The lines of `--progress` (`volar sweep`, T2808; `volar grid`, T2806).
+//! The lines of `--progress` (`volar sweep`, T2808; `volar grid`, T2806;
+//! `volar replay`, T2815).
 
 /// Which calls of a progress callback print a line: those that change the
 /// whole percent (every batch of up to 100 points does; the last reaches
@@ -12,10 +13,15 @@ impl Lines {
     /// `N of M points` with `done` of `total` points solved, or `None` when
     /// the whole percent is still the last call's.
     pub fn next(&mut self, done: usize, total: usize) -> Option<String> {
+        self.next_of(done, total, "points")
+    }
+
+    /// [`Lines::next`] for other things than points: `N of M {things}`.
+    pub fn next_of(&mut self, done: usize, total: usize, things: &str) -> Option<String> {
         let now = done * 100 / total.max(1);
         let changed = now != self.percent;
         self.percent = now;
-        changed.then(|| format!("{done} of {total} points"))
+        changed.then(|| format!("{done} of {total} {things}"))
     }
 }
 

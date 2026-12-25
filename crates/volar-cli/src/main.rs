@@ -1046,6 +1046,7 @@ fn run(cli: Cli) -> ExitCode {
             skip_mode_shapes,
             json,
             start_up,
+            progress,
         } => replay::run(
             &file,
             &keys,
@@ -1055,7 +1056,7 @@ fn run(cli: Cli) -> ExitCode {
                 round_off,
                 skip_mode_shapes,
             },
-            (json, start_up),
+            (json, start_up, progress),
         ),
         Command::Airfoil {
             designation,

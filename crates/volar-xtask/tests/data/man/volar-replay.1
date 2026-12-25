@@ -4,7 +4,7 @@
 .SH NAME
 volar\-replay \- Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR\*(Aqs replays of AVL\*(Aqs OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2
 .SH SYNOPSIS
-\fBvolar replay\fR [\fB\-\-dir\fR] [\fB\-\-check\fR] [\fB\-\-start\-up\fR] [\fB\-\-round\-off\fR] [\fB\-\-skip\-mode\-shapes\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> <\fIKEYS\fR> 
+\fBvolar replay\fR [\fB\-\-dir\fR] [\fB\-\-check\fR] [\fB\-\-start\-up\fR] [\fB\-\-round\-off\fR] [\fB\-\-skip\-mode\-shapes\fR] [\fB\-\-json\fR] [\fB\-\-progress\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> <\fIKEYS\fR> 
 .SH DESCRIPTION
 Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR\*(Aqs replays of AVL\*(Aqs OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2
 .PP
@@ -28,6 +28,9 @@ With \-\-check: let the numbers of MODE\*(Aqs eigenvector lines (the four lines 
 .TP
 \fB\-\-json\fR
 With \-\-check: print the verdict as one JSON object on standard output instead of the menus\*(Aq text (docs/schema/replay.schema.json)
+.TP
+\fB\-\-progress\fR
+Print the commands (keystroke lines) read so far on stderr as the replay runs, a line for each whole percent
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help (see a summary with \*(Aq\-h\*(Aq)

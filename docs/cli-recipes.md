@@ -441,7 +441,8 @@ $ volar response plane.avl --control elevator --step 1 --approximate
 `avl plane`) through VOLAR's replays of the OPER and MODE menus and prints
 their text. Here `plane-xfail.keys` (from `tests/data/operxfail`; the test
 copies it beside the samples) asks OPER for a CL the wing can't reach,
-then for two that it can:
+then for two that it can (`--progress` counts the lines of a long session on
+stderr as they are read):
 
 ```console
 $ volar replay plane.avl plane-xfail.keys

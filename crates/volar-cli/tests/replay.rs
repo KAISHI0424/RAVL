@@ -2324,3 +2324,60 @@ fn cpom_leaves_later_solutions_alone() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T2815: `--progress` counts the keystroke lines on stderr as they are
+/// read, a line for each whole percent; standard output is the same.
+#[test]
+fn progress_counts_the_commands() {
+    let dir = scratch("progress");
+    let run = |avl: &str, keys: &Path, more: &[&str]| {
+        // An empty folder each time: the menus ask before they write over a file.
+        let files = dir.join("files");
+        let _ = std::fs::remove_dir_all(&files);
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .arg("replay")
+            .arg(runs_dir().join(avl))
+            .arg(keys)
+            .arg("--dir")
+            .arg(&files)
+            .args(more)
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        let err = err.lines().map(str::to_string).collect::<Vec<_>>();
+        (out.status.code(), out.stdout, err)
+    };
+    let line = |n: usize, m: usize| format!("volar replay: {n} of {m} commands");
+    // A recorded session of under 100 lines: one line for each.
+    let keys = workspace_root().join("tests/data/offbody/bd-moves.keys");
+    let count = std::fs::read_to_string(&keys).unwrap().lines().count();
+    assert_eq!(count, 72);
+    let (code, text, quiet) = run("bd.avl", &keys, &[]);
+    assert_eq!((code, quiet), (Some(0), vec![]));
+    let (code, same, err) = run("bd.avl", &keys, &["--progress"]);
+    assert_eq!((code, same == text), (Some(0), true));
+    assert_eq!(err, (1..=72).map(|n| line(n, 72)).collect::<Vec<_>>());
+
+    // A long one: 100 lines, the last with all of them.
+    let long = dir.join("long.keys");
+    std::fs::write(&long, format!("{}quit\n", "\n".repeat(399))).unwrap();
+    let (code, _, err) = run("plane.avl", &long, &["--progress"]);
+    assert_eq!((code, err.len()), (Some(0), 100));
+    assert_eq!((&err[0], &err[99]), (&line(4, 400), &line(400, 400)));
+
+    // It ends where the replay does: at a command it doesn't have, whose
+    // words come after the count, and at `quit` before the file's end.
+    let stops = dir.join("stops.keys");
+    std::fs::write(&stops, "oper\n\nplop\nquit\n").unwrap();
+    let (code, _, err) = run("plane.avl", &stops, &["--progress"]);
+    assert_eq!((code, err.len()), (Some(2), 4), "{err:?}");
+    assert_eq!(err[..3], [line(1, 4), line(2, 4), line(3, 4)]);
+    assert!(err[3].contains("PLOP"), "{err:?}");
+    std::fs::write(&stops, "oper\n\nquit\nleft\n").unwrap();
+    let (code, _, err) = run("plane.avl", &stops, &["--progress"]);
+    assert_eq!(
+        (code, err),
+        (Some(0), vec![line(1, 4), line(2, 4), line(3, 4)])
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

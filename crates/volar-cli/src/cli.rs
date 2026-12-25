@@ -2016,6 +2016,10 @@ pub enum Command {
         /// output instead of the menus' text (docs/schema/replay.schema.json)
         #[arg(long, requires = "check")]
         json: bool,
+        /// Print the commands (keystroke lines) read so far on stderr as
+        /// the replay runs, a line for each whole percent
+        #[arg(long)]
+        progress: bool,
     },
     /// Write a NACA 4- or 5-digit airfoil's coordinates, for an AFILE line
     /// of a .avl file (AVL's own NACA line knows 4 digits only) (a VOLAR

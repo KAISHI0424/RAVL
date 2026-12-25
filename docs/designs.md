@@ -20,6 +20,7 @@ These subcommands take `--design`:
 - `volar shear`
 - `volar run`
 - `volar loads`
+- `volar modes`
 - `volar survey`
 - `volar pressures`
 - `volar grid`

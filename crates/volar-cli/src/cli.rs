@@ -706,7 +706,8 @@ pub enum Command {
         approximate: bool,
         /// Add VOLAR's alpha-dot and beta-dot terms (from the lagged wake;
         /// not in AVL) to each case's system, as the MODE menu's N and C
-        /// build it with the O menu's RT switch on
+        /// build it with the O menu's RT switch on; --table then also lists
+        /// each mode's damping without and with them
         #[arg(long = "rate-terms")]
         rate_terms: bool,
         /// How --rate-terms measures the wake lag: x (Etkin's tail lag, the

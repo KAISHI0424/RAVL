@@ -88,6 +88,8 @@ pub struct CaseSystem {
     /// trimmed state that `system` holds (T1109: a root locus adds them
     /// to each row's system).
     pub rate_terms: Option<volar_dyn::lagterms::RateTerms>,
+    /// With rate terms (T2753), the system before they went in.
+    pub without_rate_terms: Option<StateSpace>,
     /// With section polars (T1274), the strips whose lookups went past a
     /// table's edge at the trimmed state.
     pub clamped: Option<volar_aero::polar::StripClamps>,
@@ -167,6 +169,7 @@ pub fn apparent_about_cg(l: &Loaded, outcomes: Vec<(usize, Outcome)>) -> Vec<(us
             lines.join(" ")
         })?;
         if let Some(t) = &cs.rate_terms {
+            cs.without_rate_terms = Some(cs.system.clone());
             cs.system = volar_dyn::lagterms::with_rate_terms(&cs.system, &cs.inputs, t)
                 .map_err(|e| format!("no rate terms: {e}"))?;
         }
@@ -351,6 +354,7 @@ pub fn polar_systems(
                         inputs,
                         system,
                         rate_terms: None,
+                        without_rate_terms: None,
                         clamped: Some(clamps),
                         strip_cl: Some((strip_cl, trimmed.point.mach)),
                         cdw,
@@ -569,12 +573,13 @@ pub fn session_systems_model(
                 Ok(system)
             }
         });
-        let mut terms = None;
+        let (mut terms, mut without) = (None, None);
         let built = match built {
             Ok(system) if rate_terms => {
                 match with_rate_terms(file, mesh, &trimmed.point, &deldes, &inputs, &system, lag) {
                     Ok((s, t)) => {
                         terms = Some(t);
+                        without = Some(system);
                         Ok(s)
                     }
                     Err(e) => {
@@ -601,6 +606,7 @@ pub fn session_systems_model(
                         inputs,
                         system,
                         rate_terms: terms,
+                        without_rate_terms: without,
                         clamped: None,
                         strip_cl: None,
                         cdw: None,

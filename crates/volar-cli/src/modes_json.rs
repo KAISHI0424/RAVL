@@ -274,6 +274,79 @@ pub struct CaseOptions {
     pub cg_margin: bool,
 }
 
+/// A mode and its info without the rate terms, if there is one (T2753).
+pub type ModeBefore = Option<(Mode, volar_dyn::names::ModeInfo)>;
+
+/// T2753: `volar modes --rate-terms`: for each of `modes` the same mode, with
+/// its info, of the case's system before the rate terms went in: the one of
+/// its name and of the same sign of the imaginary part, in the same place
+/// among those in [`order`]. A pair that stopped or began to oscillate has
+/// the other kind's, by name alone, and a name that is not there `None`.
+/// `None` in all for a case without rate terms.
+#[must_use]
+pub fn without_rate_terms(cs: &CaseSystem, modes: &[Mode]) -> Option<Vec<ModeBefore>> {
+    let a = &cs.without_rate_terms.as_ref()?.a;
+    let (vee, i) = (cs.parval[ip::VEE], &cs.inputs);
+    let mut before = eigenmodes(a, vee, i.bref, i.unitl).unwrap_or_default();
+    before.sort_by(|a, b| order(&a.value, &b.value));
+    let (now, then) = (mode_infos(modes, vee), mode_infos(&before, vee));
+    let named = |infos: &[volar_dyn::names::ModeInfo], name| -> Vec<usize> {
+        let of_name = infos.iter().enumerate().filter(|(_, i)| i.name == name);
+        of_name.map(|(j, _)| j).collect()
+    };
+    let sign = |m: &Mode| m.value.im.partial_cmp(&0.0);
+    let same = |k: usize| {
+        let mut ours = named(&now, now[k].name);
+        ours.sort_by(|&i, &j| order(&modes[i].value, &modes[j].value));
+        let all = named(&then, now[k].name);
+        let mut theirs = all.clone();
+        theirs.retain(|&j| sign(&before[j]) == sign(&modes[k]));
+        if theirs.is_empty() {
+            theirs = all;
+        } else {
+            ours.retain(|&j| sign(&modes[j]) == sign(&modes[k]));
+        }
+        let j = theirs.get(ours.iter().position(|&j| j == k)?)?;
+        Some((before[*j].clone(), then[*j]))
+    };
+    Some((0..modes.len()).map(same).collect())
+}
+
+/// T2753: under the mode table, what the rate terms moved: each named mode's
+/// real part (1/s) and an oscillation's damping ratio, without them and with
+/// them, a conjugate pair in one line.
+#[must_use]
+pub fn rate_terms_text(
+    modes: &[Mode],
+    infos: &[volar_dyn::names::ModeInfo],
+    before: &[ModeBefore],
+) -> String {
+    let mut out = format!(
+        "   {:<13}{:>12}{:>12}{:>16}{:>10}\n",
+        "rate terms", "real before", "after", "damping before", "after"
+    );
+    for ((m, i), b) in modes.iter().zip(infos).zip(before) {
+        if m.value.im < 0.0 {
+            continue;
+        }
+        let ratio = |i: &volar_dyn::names::ModeInfo| match i.period {
+            Some(_) => format!("{:.4}", i.damping_ratio),
+            None => "-".to_string(),
+        };
+        let (real, damping) = b.as_ref().map_or_else(
+            || ("-".to_string(), "-".to_string()),
+            |(m, i)| (format!("{:.4e}", m.value.re), ratio(i)),
+        );
+        out.push_str(&format!(
+            "   {:<13}{real:>12}{:>12.4e}{damping:>16}{:>10}\n",
+            i.name.label(),
+            m.value.re,
+            ratio(i)
+        ));
+    }
+    out
+}
+
 /// `volar modes --cg-margin` (T2817): how far aft a case's CG can move
 /// before the number of its unstable modes changes
 /// ([`volar_dyn::eigen::cg_margin`]), looked for every fortieth of `CREF`
@@ -345,6 +418,20 @@ pub fn modes_value(
         for (m, kappa) in list.iter_mut().zip(c) {
             m["condition"] = number(*kappa);
         }
+    }
+    // T2753: the same mode without the rate terms.
+    for (m, b) in list
+        .iter_mut()
+        .zip(without_rate_terms(cs, modes).into_iter().flatten())
+    {
+        m["without_rate_terms"] = b.map_or(Value::Null, |(b, i)| {
+            serde_json::json!({
+                "re": number(b.value.re),
+                "im": number(b.value.im),
+                "natural_frequency": number(i.natural_frequency),
+                "damping_ratio": number(i.damping_ratio),
+            })
+        });
     }
     // T1906: each mode's eigenvalue change per unit of each mass property.
     if o.mass_sensitivities {

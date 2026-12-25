@@ -434,6 +434,14 @@ pub fn run(
                                         one_motion(pair)
                                     ));
                                 }
+                                // T2753: what the rate terms moved.
+                                if let Some(b) =
+                                    volar_cli::modes_json::without_rate_terms(&cs, &modes)
+                                {
+                                    t.push_str(&volar_cli::modes_json::rate_terms_text(
+                                        &modes, &infos, &b,
+                                    ));
+                                }
                                 if about_cg {
                                     t.push_str(
                                         "   the air's apparent inertia is about the CG (AVL's is about the file's origin)\n",

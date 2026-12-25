@@ -1857,7 +1857,9 @@ pub(crate) fn run_file_value(
     cref: f64,
     axes: AxisOptions,
 ) -> f64 {
-    let rtd = 180.0 / std::f64::consts::PI;
+    // AVL's own conversion (OUTTOT: ALFA/DTR), so that a sweep's angle is the
+    // listing's to the last digit.
+    let dtr = std::f64::consts::PI / 180.0;
     let dir = axes.dir();
     let (ca, sa) = if axes.stability_axis_rates {
         (p.alpha.pcos(), p.alpha.psin())
@@ -1866,8 +1868,8 @@ pub(crate) fn run_file_value(
     };
     let (w, ivtot) = (p.wrot, volar_io::run::tables::IVTOT);
     match v {
-        0 => p.alpha * rtd,
-        1 => p.beta * rtd,
+        0 => p.alpha / dtr,
+        1 => p.beta / dtr,
         2 => dir * (w.x * ca + w.z * sa) * bref / 2.0,
         3 => w.y * cref / 2.0,
         4 => dir * (w.z * ca - w.x * sa) * bref / 2.0,

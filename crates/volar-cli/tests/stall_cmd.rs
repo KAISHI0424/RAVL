@@ -732,9 +732,13 @@ fn the_page_shows_the_commands_output() {
     } else {
         // Newton's iterations end 1e-10 or less from the polars.
         assert_eq!(block.lines().count(), csv.lines().count());
+        let drag = |l: &str| l.split(',').nth(3).unwrap().parse::<f64>().unwrap();
+        let peak = csv.lines().skip(1).map(drag).fold(0.0, f64::max);
         for (a, b) in block.lines().zip(csv.lines()).skip(1) {
+            let (x, y) = (drag(a), drag(b));
+            assert!((x - y).abs() <= 1e-12 * peak, "CDvis {x} {y}");
             let (a, b): (Vec<&str>, Vec<&str>) = (a.split(',').collect(), b.split(',').collect());
-            assert_eq!((a[0], &a[3..]), (b[0], &b[3..]));
+            assert_eq!((a[0], &a[4..]), (b[0], &b[4..]));
             for i in [1, 2] {
                 let (x, y): (f64, f64) = (a[i].parse().unwrap(), b[i].parse().unwrap());
                 assert!((x - y).abs() <= 1e-9, "{x} {y}");

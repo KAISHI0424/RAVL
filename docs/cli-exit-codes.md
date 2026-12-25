@@ -242,3 +242,53 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar polars polar.avl --alpha 0 -q` | Writes the strips' polars without the files' warnings | 0 |
 | `volar stall polar.avl --polars stall.polars --alpha 0 -q` | Writes the lift curve without the files' warnings | 0 |
 | `volar sweep plane.sweep.toml -q --no-summary` | Prints the sweep's CSV without the model's warnings (`plane.sweep.toml` sweeps plane's alpha over 0 and 2) | 0 |
+
+## Files that exist already
+
+What each option that writes a file does when that file is there already.
+"Refused" is exit code 1 with nothing written and nothing changed, and
+`--force` replaces the file; "replaced" is done without asking. Each row is
+run by a test (`crates/volar-cli/tests/existing_files.rs`), twice, in the same
+folder as above.
+
+| Command line | Writes | A file of that name |
+|--------------|--------|---------------------|
+| `volar stl vanilla.avl -o wing.stl` | `wing.stl` | replaced |
+| `volar solve vanilla.avl -o ft.txt` | `ft.txt` | refused |
+| `volar solve vanilla.avl --mrf solved` | `solved/ft-1.txt` | replaced |
+| `volar derivs vanilla.avl -o st.txt` | `st.txt` | refused |
+| `volar derivs vanilla.avl --mrf st.mrf` | `st.mrf` | replaced |
+| `volar hinge vanilla.avl -o hm.txt` | `hm.txt` | refused |
+| `volar hinge vanilla.avl --mrf hm.mrf` | `hm.mrf` | replaced |
+| `volar modes plane.avl -o modes.txt` | `modes.txt` | refused |
+| `volar modes plane.avl --eig plane.eig` | `plane.eig` | refused |
+| `volar modes plane.avl --locus roots.csv` | `roots.csv` | refused |
+| `volar modes plane.avl --system plane.sys` | `plane.sys` | refused |
+| `volar modes plane.avl --case 1 --animate frames` | `frames/plane_mode1.csv` | replaced |
+| `volar trim vanilla.avl -o trim.txt` | `trim.txt` | refused |
+| `volar trim vanilla.avl --mrf trimmed` | `trimmed/ft-1.txt` | replaced |
+| `volar shear vanilla.avl -o vm.txt` | `vm.txt` | refused |
+| `volar shear vanilla.avl --mrf vm.mrf` | `vm.mrf` | replaced |
+| `volar run vanilla.run -o run.txt` | `run.txt` | refused |
+| `volar loads vanilla.avl -o loads.csv` | `loads.csv` | refused |
+| `volar loads vanilla.avl --case 1,2 -o loads` | `loads/vanilla_case2.csv` | refused |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 -o survey.txt` | `survey.txt` | refused |
+| `volar pressures vanilla.avl -o cp.csv` | `cp.csv` | refused |
+| `volar grid vanilla.avl --vary alpha=0:2:2 -o grid.csv` | `grid.csv` | refused |
+| `volar grid vanilla.avl --vary alpha=0:2:2 --parquet grid.parquet` | `grid.parquet` | refused |
+| `volar response vanilla.avl --control elevator --step 1 -o step.txt` | `step.txt` | refused |
+| `volar locus vanilla.avl --speed 10:20:5 -o speeds.txt` | `speeds.txt` | refused |
+| `volar polars polar.avl --alpha 0 -o strips.csv` | `strips.csv` | refused |
+| `volar polars polar.avl --alpha 0 --case all -o strips` | `strips/polar_case1.csv` | refused |
+| `volar polars polar.avl --alpha 0 --parquet strips.parquet` | `strips.parquet` | refused |
+| `volar stall polar.avl --polars stall.polars --alpha 0 -o lift.csv` | `lift.csv` | refused |
+| `volar sweep plane.sweep.toml -o sweep.csv` | `sweep.csv` | refused |
+| `volar sweep plane.sweep.toml --parquet sweep.parquet` | `sweep.parquet` | refused |
+| `volar sweep plane.sweep.toml --models models` | `models/model-1.avl` | refused |
+| `volar airfoil 2412 -o naca2412.dat` | `naca2412.dat` | refused |
+
+`volar sweep --models` needs the folder to be there, and leaves a model that
+has the same text already alone. `volar stl` says which it did ("wrote" or "replaced"). `volar fmt --write`
+rewrites its own input and refuses when `FILE.bak`, where it keeps the
+original, exists. The keystrokes of `volar replay` are asked before they
+replace a file, as AVL asks.

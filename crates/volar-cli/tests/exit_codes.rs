@@ -16,7 +16,8 @@ fn page() -> String {
 
 /// (command line, code) of each row of the "Every case" table.
 fn rows(page: &str) -> Vec<(String, i32)> {
-    let table = &page[page.find("## Every case").unwrap()..];
+    let (_, table) = page.split_once("## Every case").unwrap();
+    let (table, _) = table.split_once("\n## ").unwrap();
     table
         .lines()
         .filter(|l| l.starts_with("| `volar"))

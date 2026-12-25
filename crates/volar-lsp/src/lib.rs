@@ -732,6 +732,16 @@ impl Server {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);
                     run::run_constraint_completion(doc.text(), path.as_deref(), tp.position)
                 }
+                // T3063: a side file's surfaces, sections and polar files.
+                Some((doc, language)) if language == SIDE_LANGUAGE => {
+                    let side = diagnostics::uri_to_path(&tp.text_document.uri);
+                    let items = side.map(|side| {
+                        self.with_side_model(&side, |dir, model| {
+                            side_file::side_completion(doc.text(), dir, model, tp.position)
+                        })
+                    });
+                    items.unwrap_or_default()
+                }
                 // T2280: the names a sweep parameter's path may take.
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);

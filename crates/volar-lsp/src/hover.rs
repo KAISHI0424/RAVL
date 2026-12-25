@@ -257,7 +257,7 @@ pub(crate) fn naca_text(digits: &str) -> Option<String> {
 }
 
 /// The 0-based character column of UTF-16 offset `utf16` in `line`.
-fn char_column(line: &str, utf16: u32) -> usize {
+pub(crate) fn char_column(line: &str, utf16: u32) -> usize {
     let mut units = 0u32;
     for (i, ch) in line.chars().enumerate() {
         units += ch.len_utf16() as u32;

@@ -43,6 +43,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   such surface or section, a polar file that is missing or can't be read).
   The polar files it names open with Ctrl+click, and hovering a name lists
   that file's polars with their Reynolds numbers, Mach numbers and ranges.
+  Completion (Ctrl+Space) offers the surfaces and sections that have no line
+  yet, the controls, and the folder's polar files.
 
 **Surfaces:**
 

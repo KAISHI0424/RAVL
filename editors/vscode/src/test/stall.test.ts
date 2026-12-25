@@ -182,6 +182,37 @@ suite("Stall curve panel", () => {
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
   });
 
+  test("T3063: completion fills in a section polars file's line", async () => {
+    await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    const side = await vscode.workspace.openTextDocument(path.join(dir, "test.polars"));
+    const editor = await vscode.window.showTextDocument(side);
+    const offered = async (at: vscode.Position) => {
+      const end = Date.now() + 20000;
+      for (;;) {
+        const got = await vscode.commands.executeCommand<vscode.CompletionList>(
+          "vscode.executeCompletionItemProvider",
+          side.uri,
+          at,
+        );
+        // VS Code's own word completion answers too, without a detail.
+        const items = got.items.filter((i) => i.detail !== undefined);
+        if (items.length > 0 || Date.now() > end) {
+          return items.map((i) => (typeof i.label === "string" ? i.label : i.label.label));
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    };
+    const type = (text: string) => editor.edit((e) => e.insert(new vscode.Position(5, 0), text));
+    assert.strictEqual(side.lineCount, 6);
+    // The wing's and the stabilizer's sections have their lines.
+    assert.deepStrictEqual(await offered(new vscode.Position(5, 0)), ["V-stab", "flap", "swept"]);
+    await type("V-stab, ");
+    assert.deepStrictEqual(await offered(new vscode.Position(5, 8)), ["1", "2"]);
+    await editor.edit((e) => e.insert(new vscode.Position(5, 8), "1, st"));
+    assert.deepStrictEqual(await offered(new vscode.Position(5, 13)), ["stall.csv"]);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  });
+
   test("T3009: a model without polars says how to add them", async () => {
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(api?.stall);

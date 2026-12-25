@@ -2,19 +2,21 @@
 //! the extension's "New Section Polars File" starts for a model: a line for
 //! every section, commented out until its polar is there. T3066: and the
 //! marks on such a file in the editor; T3067: the links and hovers of the
-//! polar files it names.
+//! polar files it names; T3063: completion of its lines.
 
 use std::path::{Path, PathBuf};
 
 use lsp_types::{
-    Diagnostic, DiagnosticSeverity, DocumentLink, Hover, HoverContents, MarkupContent, MarkupKind,
-    Position, Range,
+    CompletionItem, CompletionItemKind, CompletionTextEdit, Diagnostic, DiagnosticSeverity,
+    DocumentLink, Hover, HoverContents, MarkupContent, MarkupKind, Position, Range, TextEdit,
 };
 use serde_json::{Value, json};
 use volar_io::avl::{Airfoil, AvlFile, parse_avl};
 use volar_io::case::companion_path;
 use volar_io::polar::PolarSet;
-use volar_io::polar_side::{FlapLines, polar_file_spans, read_table_text, refused_lines};
+use volar_io::polar_side::{
+    FLAP_KEYWORD, FlapLines, SWEPT_KEYWORD, polar_file_spans, read_table_text, refused_lines,
+};
 
 /// The request of "New Section Polars File".
 pub const METHOD: &str = "volar/polarsFile";
@@ -253,4 +255,167 @@ pub fn side_hover(text: &str, dir: &Path, model: Option<&AvlFile>, at: Position)
         }),
         range: Some(range),
     })
+}
+
+/// The largest file that completion reads to see whether it is a polar.
+const LARGEST_POLAR: u64 = 4 << 20;
+
+/// T3063: what can stand at `at` in the side file `text` in `dir`: at a
+/// line's start the model's surfaces that have a section without a line, and
+/// the words `flap` and `swept`; after a surface its sections that have no
+/// line yet; after `flap` the controls that have none; and where a polar file
+/// goes, those of the folder and one down that read as one. Each takes the
+/// place of what stands between the commas (or `;` and `=`) around `at`.
+pub fn side_completion(
+    text: &str,
+    dir: &Path,
+    model: Option<&AvlFile>,
+    at: Position,
+) -> Vec<CompletionItem> {
+    let lines = crate::layout::lsp_lines(text);
+    let Some(&raw) = lines.get(at.line as usize) else {
+        return Vec::new();
+    };
+    let cursor: usize = {
+        let column = crate::hover::char_column(raw, at.character);
+        raw.chars().take(column).map(char::len_utf8).sum()
+    };
+    let (before, after) = raw.split_at(cursor);
+    if before.trim_start().starts_with('#') {
+        return Vec::new();
+    }
+    let surfaces = model.map_or(&[][..], |m| &m.surfaces);
+    let others = || {
+        let lines = lines.iter().enumerate();
+        lines
+            .filter(|(k, _)| *k != at.line as usize)
+            .map(|(_, l)| l.trim())
+    };
+    // The line of a flap table, unless a surface has the word's name.
+    let first = raw.split(',').next().unwrap_or_default().trim();
+    let named = surfaces.iter().any(|s| s.name == first);
+    let control = |line: &str| -> Option<String> {
+        let rest = line.trim_start().strip_prefix(FLAP_KEYWORD)?;
+        let name = rest.split(',').next()?;
+        name.starts_with(char::is_whitespace)
+            .then(|| name.trim().to_string())
+    };
+    let flap = !named && control(before).is_some();
+    let commas = before.matches(',').count();
+    // What the item takes the place of: from the mark before the cursor.
+    let marks: &[char] = if flap { &[',', ';', '='] } else { &[',', ';'] };
+    let mut start = before.rfind(marks).map_or(0, |k| k + 1);
+    if flap && commas == 0 {
+        start = before.len() - before.trim_start().len() + FLAP_KEYWORD.len();
+    }
+    let end = cursor + after.find(marks).unwrap_or(after.len());
+    let field = &raw[start..end];
+    let start = (start + field.len() - field.trim_start().len()).min(cursor);
+    let end = (start + raw[start..end].trim_end().len()).max(cursor);
+    let position = |byte: usize| {
+        let column = raw[..byte].chars().count();
+        Position::new(at.line, crate::hover::utf16_column(raw, column))
+    };
+    let range = Range::new(position(start), position(end));
+    let mut items: Vec<CompletionItem> = Vec::new();
+    let mut offer = |label: String, kind, detail: String| {
+        items.push(CompletionItem {
+            // In this order, which for section 10 is not the letters'.
+            sort_text: Some(format!("{:04}", items.len())),
+            text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(
+                range,
+                label.clone(),
+            ))),
+            label,
+            kind: Some(kind),
+            detail: Some(detail),
+            ..CompletionItem::default()
+        });
+    };
+    // The sections of `name` that no other line gives a polar.
+    let open = |name: &str, count: usize| -> Vec<usize> {
+        let taken: Vec<usize> = others()
+            .filter(|l| !l.starts_with('#'))
+            .filter_map(|l| {
+                let mut parts = l.split(',').map(str::trim);
+                (parts.next()? == name).then(|| parts.next()?.parse().ok())?
+            })
+            .collect();
+        (1..=count).filter(|k| !taken.contains(k)).collect()
+    };
+    match (flap, commas) {
+        (true, 0) => {
+            let taken: Vec<String> = others().filter_map(control).collect();
+            let names = model.map(AvlFile::control_names).unwrap_or_default();
+            for name in names {
+                if !name.contains(',') && !taken.iter().any(|t| t == name) {
+                    let detail = "control without a flap table".to_string();
+                    offer(name.to_string(), CompletionItemKind::VARIABLE, detail);
+                }
+            }
+        }
+        (false, 0) => {
+            for (k, s) in surfaces.iter().enumerate() {
+                // The reader takes the first surface of a name.
+                let again = surfaces[..k].iter().any(|o| o.name == s.name);
+                let left = open(&s.name, s.sections.len()).len();
+                if again || left == 0 || s.name.contains(',') || s.name.trim() != s.name {
+                    continue;
+                }
+                let of = s.sections.len();
+                let detail = format!("surface: {left} of {of} sections without a polar");
+                offer(s.name.clone(), CompletionItemKind::CLASS, detail);
+            }
+            let words = [
+                (FLAP_KEYWORD, "a control's polars, one per deflection"),
+                (SWEPT_KEYWORD, "simple sweep theory for every polar"),
+            ];
+            for (word, detail) in words {
+                if word != SWEPT_KEYWORD || others().all(|l| l != SWEPT_KEYWORD) {
+                    offer(
+                        word.to_string(),
+                        CompletionItemKind::KEYWORD,
+                        detail.to_string(),
+                    );
+                }
+            }
+        }
+        (false, 1) => {
+            let surface = surfaces.iter().find(|s| s.name == first);
+            if let Some(s) = surface {
+                for k in open(first, s.sections.len()) {
+                    let section = &s.sections[k - 1];
+                    let [_, y, z] = section.xle;
+                    let detail = format!("section at y {y}, z {z}, chord {}", section.chord);
+                    offer(k.to_string(), CompletionItemKind::VALUE, detail);
+                }
+            }
+        }
+        // After a deflection's `=`, or a section's number.
+        (true, 1) if before[..start].trim_end().ends_with('=') => {
+            polar_items(dir, &mut offer);
+        }
+        (false, 2) => polar_items(dir, &mut offer),
+        _ => {}
+    }
+    items
+}
+
+/// Offers the polar files of `dir` and one folder down.
+fn polar_items(dir: &Path, offer: &mut impl FnMut(String, CompletionItemKind, String)) {
+    let mut names: Vec<String> = ["csv", "pol", "txt"]
+        .iter()
+        .flat_map(|ext| crate::sweep::files_of_kind(dir, ext))
+        .filter(|n| !n.contains([',', ';']) && n.trim() == n)
+        .collect();
+    // The folder's own first, as they are found.
+    names.sort_by_key(|n| (n.contains('/'), n.clone()));
+    for name in names {
+        let path = dir.join(&name);
+        let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= LARGEST_POLAR);
+        if let Some(sets) = small.then(|| polar_file(&path).ok()).flatten() {
+            let detail = format!("polar file: {}", polars(sets.len()));
+            offer(name, CompletionItemKind::FILE, detail);
+        }
+    }
 }

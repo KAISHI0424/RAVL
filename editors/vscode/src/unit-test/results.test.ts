@@ -2125,54 +2125,79 @@ test("the All cases table counts the strips past their critical Mach number", ()
   }
 });
 
-// T2901: vanilla against a version of it with a longer, finer wing and one
-// more surface: rows match by surface and strip, and what only one of the two
-// has gets no difference, whichever is shown.
+// T2901: vanilla against a version of it with a finer wing, an image with
+// other loads and one more surface: surfaces match by name, what only one of
+// the two has gets no difference, whichever is shown. T2958: strips match by
+// their place on the surface (AVL numbers them through the whole airplane),
+// and a surface with another count of them has no differences and says so.
 test("two versions of an airplane compare by their surfaces' names", () => {
-  type Strip = Record<string, unknown> & { number: number; cl: number };
+  type Strip = Record<string, unknown> & { number: number; cl: number; dcp?: number[] };
   type Surface = { name: string; CL: number; strips: Strip[] };
   const version = (change: (surfaces: Surface[]) => void): Results => {
     const a = load("vanilla-strip-table");
-    change((a as unknown as { result: { cases: { surfaces: Surface[] }[] } }).result.cases[0].surfaces);
+    const { surfaces } = (a as unknown as { result: { cases: { surfaces: Surface[] }[] } }).result.cases[0];
+    change(surfaces);
+    let n = 0;
+    surfaces.forEach((f) => f.strips.forEach((s) => ((s.number = ++n), (s.dcp = [s.cl, 1]))));
     return resultTables(a, 1);
   };
-  let [wing, count, strips] = ["", 0, 0];
-  const first = version((f) => ([wing, count, strips] = [f[0].name, f.length, f[0].strips.length]));
+  let names: string[] = [];
+  let strips = 0;
+  const first = version((f) => ([names, strips] = [f.map((x) => x.name), f[0].strips.length]));
+  const [wing, image] = names;
   const second = version((f) => {
-    f[0].strips = f[0].strips.map((s) => ({ ...s, cl: s.cl + 0.25 }));
-    f[0].strips.push({ ...f[0].strips[strips - 1], number: strips + 1 });
-    // The new surface stands first, so that nothing matches by its place.
+    f[0].strips.push({ ...f[0].strips[strips - 1] });
+    f[1].strips = f[1].strips.map((s) => ({ ...s, cl: s.cl + 0.25 }));
+    // The new surface stands first, so that no surface keeps its place.
     f.unshift({ ...f[1], name: "Canard", strips: f[1].strips.map((s) => ({ ...s })) });
   });
   const of = (r: Results, title: string) => {
     const t = r.tables.find((x) => x.title === title);
     assert.ok(t?.diffs, title);
-    return { rows: t.rows, diffs: t.diffs, cl: t.columns.indexOf("cl") };
+    return { ...t, diffs: t.diffs };
   };
+  const blank = (d: readonly (readonly string[])[]) => d.every((r) => r.every((x) => x === ""));
   for (const [now, was, sign, more] of [
     [second, first, "+", true],
     [first, second, "-", false],
   ] as const) {
     const r = comparedCases(now, was, 1, undefined, "absolute", "file:///r/other.avl");
-    const w = of(r, stripTableTitle(wing));
-    assert.strictEqual(w.rows.length, strips + (more ? 1 : 0));
-    w.diffs.slice(0, strips).forEach((d, j) => {
-      assert.strictEqual(d[w.cl], `${sign}0.2500`, `strip ${j + 1}`);
-      assert.ok(
-        d.every((x, k) => k === w.cl || x === ""),
-        `strip ${j + 1}`,
+    const counts = more ? [strips + 1, strips] : [strips, strips + 1];
+    for (const title of [stripTableTitle, dcpTableTitle]) {
+      const w = of(r, title(wing));
+      assert.strictEqual(w.rows.length, counts[0]);
+      assert.ok(blank(w.diffs));
+      assert.strictEqual(w.caption, `Strips not compared: ${counts[0]} here, ${counts[1]} in the other run`);
+      // The image has as many strips, under other numbers.
+      const m = of(r, title(image));
+      assert.strictEqual(m.rows.length, strips);
+      assert.strictEqual(m.rows[0][0], String(more ? 2 * strips + 2 : strips + 1));
+      assert.strictEqual(m.caption, undefined);
+      const at = title === stripTableTitle ? m.columns.indexOf("cl") : 1;
+      const change = title === stripTableTitle ? `${sign}0.2500` : `${sign}0.25000`;
+      m.diffs.forEach((d, j) =>
+        assert.deepStrictEqual(
+          d,
+          d.map((_, k) => (k === at ? change : "")),
+          `strip ${j + 1}`,
+        ),
       );
-    });
-    assert.ok(w.diffs.slice(strips).every((d) => d.every((x) => x === "")));
-    // The Strips table: the wing's strip count changed where they differ, the others' numbers nowhere.
+      // The tails keep every number.
+      names.slice(2).forEach((n) => {
+        assert.ok(blank(of(r, title(n)).diffs), n);
+        assert.strictEqual(of(r, title(n)).caption, undefined);
+      });
+    }
+    // The Strips table: the wing's strip count changed, the others' numbers nowhere.
     const s = of(r, STRIPS_TABLE);
-    assert.strictEqual(s.rows.length, count + (more ? 1 : 0));
+    assert.strictEqual(s.rows.length, names.length + (more ? 1 : 0));
     for (const [i, row] of s.rows.entries()) {
       const want = row[0] === wing ? ["", `${sign}1`, "", ""] : ["", "", "", ""];
       assert.deepStrictEqual(s.diffs[i].slice(0, 4), want, row[0]);
     }
     const canard = r.tables.find((t) => t.title === stripTableTitle("Canard"));
     assert.strictEqual(canard !== undefined, more);
-    assert.ok((canard?.diffs ?? []).every((d) => d.every((x) => x === "")));
+    assert.ok(blank(canard?.diffs ?? []));
+    assert.strictEqual(canard?.caption, undefined);
   }
 });

@@ -44,6 +44,11 @@ export interface Table {
   readonly diffs?: readonly (readonly string[])[];
   /** T1632: the panel shows the table folded until it is opened (each surface's strips). */
   readonly folded?: boolean;
+  /**
+   * T2958: the rows are a surface's strips. AVL numbers strips through the
+   * whole airplane, so two runs' are compared by their place on the surface.
+   */
+  readonly strips?: true;
   /** T1640: each row has a button that animates its mode in the 3D view (the modes table). */
   readonly animated?: true;
   /** T1637: per row, the title of the table its first cell opens (the Strips and modes tables). */
@@ -1071,6 +1076,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
           : [num(t.mcr, 4), critical.past.has(t.number) ? "past" : critical.near.has(t.number) ? "near" : ""]),
       ]),
       folded: true,
+      strips: true,
       ...(critical === null ? {} : factorCaption([obj(a.result).kappa])),
     });
   }
@@ -1092,6 +1098,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         ...Array.from({ length: n }, (_, i) => num(Array.isArray(t.dcp) ? t.dcp[i] : undefined, 5)),
       ]),
       folded: true,
+      strips: true,
       ...(strips.some((t) => Array.isArray(t.x_c)) ? { points: strips.map(dcpPoints) } : {}),
     });
   }
@@ -1495,6 +1502,8 @@ export function movedRoots(own: unknown, other: unknown): Move[] {
  * T2906: a row's charted points have those of its row in `before` beside them (`was`).
  * T2952: tables with critical Mach numbers name both runs' technology factors when these differ.
  * T2895: rows of one name match in order; T2896: a mode's by {@link sameModes}, and its shape's table with it.
+ * T2958: a surface's strips match in order, whatever their numbers; with another count of them there are no
+ * differences, since they stand at other places, and the caption says so.
  */
 export function withDifferences(now: Results, before: Results, mode: DifferenceMode = "absolute"): Results {
   const modesOf = (r: Results) => r.tables.find((t) => t.title === MODES_TABLE)?.rows ?? [];
@@ -1511,10 +1520,8 @@ export function withDifferences(now: Results, before: Results, mode: DifferenceM
   const [factor, oldFactor] = [now.technologyFactor, before.technologyFactor];
   const factors =
     factor !== undefined && oldFactor !== undefined && factor !== oldFactor
-      ? {
-          caption: `Critical Mach numbers for technology factor ${factor}, compared with ${oldFactor} (volar.technologyFactor)`,
-        }
-      : {};
+      ? `Critical Mach numbers for technology factor ${factor}, compared with ${oldFactor} (volar.technologyFactor)`
+      : undefined;
   const hasMcr = (t: Table) => t.columns.some((c) => c === PAST_MCR || CRITICAL_COLUMNS.some((x) => x === c));
   const tables = now.tables.map((t) => {
     if (t.title === MODES_TABLE) {
@@ -1531,10 +1538,17 @@ export function withDifferences(now: Results, before: Results, mode: DifferenceM
     const old = before.tables.find((x) => x.title === title);
     const rowsOf = new Map<string, number[]>();
     (old?.rows ?? []).forEach((r, i) => rowsOf.set(r[0], [...(rowsOf.get(r[0]) ?? []), i]));
-    const at = t.rows.map((r) => rowsOf.get(r[0])?.shift() ?? -1);
+    const uneven = t.strips === true && old !== undefined && old.rows.length !== t.rows.length;
+    const at = t.rows.map((r, i) => (t.strips !== true ? (rowsOf.get(r[0])?.shift() ?? -1) : uneven ? -1 : i));
     const diffs = t.rows.map((r, i) => cells(t, r, old, old?.rows[at[i]]));
     const was = t.points === undefined ? {} : { was: at.map((i) => old?.points?.[i] ?? null) };
-    return { ...t, diffs, ...was, ...(old !== undefined && hasMcr(t) ? factors : {}) };
+    const caption = [
+      ...(uneven ? [`Strips not compared: ${t.rows.length} here, ${old.rows.length} in the other run`] : []),
+      ...[old !== undefined && !uneven && hasMcr(t) ? (factors ?? t.caption) : t.caption].filter(
+        (x) => x !== undefined,
+      ),
+    ];
+    return { ...t, diffs, ...was, ...(caption.length === 0 ? {} : { caption: caption.join("\n") }) };
   });
   return { ...now, tables, compared: true };
 }

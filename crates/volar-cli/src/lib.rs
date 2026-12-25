@@ -18,6 +18,7 @@
 //! the states and rows of `volar grid`'s table ([`grid_table`]).
 
 pub mod cli;
+pub mod compare;
 pub mod critical;
 pub mod decambered;
 pub mod derivs_json;

@@ -418,6 +418,9 @@ Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit
 code 1.
 
+`volar compare FIRST.json SECOND.json` (T2960) puts two such files side by
+side: each number of both and its change, by run case and by surface name.
+
 ## `volar trim --json <file.avl>` (T739)
 
 The run cases `volar trim` trims (`--case N`, default 1, or `--case all`),

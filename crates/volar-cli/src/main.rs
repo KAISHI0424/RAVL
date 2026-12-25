@@ -5,6 +5,7 @@
 
 mod airfoil;
 mod check;
+mod compare_cmd;
 mod diagnostic;
 mod diff_mrf;
 mod fmt;
@@ -112,6 +113,12 @@ fn run(cli: Cli) -> ExitCode {
             case,
         } => runcases::run(&file, avl.as_deref(), json, needs_trim, &case),
         Command::DiffMrf { a, b, tol } => diff_mrf::run(&a, &b, tol),
+        Command::Compare {
+            first,
+            second,
+            case,
+            strips,
+        } => compare_cmd::run(&first, &second, case, strips),
         Command::Solve {
             // T1671: read through volar_cli::mass_file.
             mass: _,

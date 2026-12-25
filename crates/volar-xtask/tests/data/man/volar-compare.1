@@ -1,0 +1,34 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH volar-compare 1  "volar-compare 0.0.1" 
+.SH NAME
+volar\-compare \- Compare the results of two `volar solve \-\-json` files, such as two versions of an airplane\*(Aqs: each number of both and its change
+.SH SYNOPSIS
+\fBvolar compare\fR [\fB\-\-case\fR] [\fB\-\-strips\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFIRST\fR> <\fISECOND\fR> 
+.SH DESCRIPTION
+Compare the results of two `volar solve \-\-json` files, such as two versions of an airplane\*(Aqs: each number of both and its change
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N>\fR
+Compare this run case only (without it, every case that both files have; two files of one case each are compared whatever its number)
+.TP
+\fB\-\-strips\fR
+Print each strip\*(Aqs coefficients too, strips matched by their place on the surface
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFIRST\fR>
+The file whose changes are shown
+.TP
+<\fISECOND\fR>
+The file it is compared with
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

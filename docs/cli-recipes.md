@@ -136,6 +136,21 @@ every number is equal
 mrf/ft-1.txt and trimmed/ft-1.txt agree to 1e-6: 28 lines, 33 numbers
 ```
 
+## Compare two versions of an airplane
+
+`volar compare` puts the results of two `volar solve --json` files side by
+side: each number of the first, the second's and the change from the second to
+the first, surfaces matched by their names. Save the results before you change
+the airplane and compare them with the new ones, or compare two run cases, as
+here:
+
+```console
+$ volar solve vanilla.avl --case 1 --json --output before.json
+$ volar solve vanilla.avl --case 2 --json --output after.json
+$ volar compare after.json before.json
+$ volar compare after.json before.json --strips
+```
+
 ## Hinge moments, loads and eigenvalues
 
 ```console

@@ -248,6 +248,22 @@ pub enum Command {
         #[arg(long, value_name = "X", default_value_t = 1e-6, value_parser = tolerance)]
         tol: f64,
     },
+    /// Compare the results of two `volar solve --json` files, such as two
+    /// versions of an airplane's: each number of both and its change
+    Compare {
+        /// The file whose changes are shown
+        first: PathBuf,
+        /// The file it is compared with
+        second: PathBuf,
+        /// Compare this run case only (without it, every case that both files
+        /// have; two files of one case each are compared whatever its number)
+        #[arg(long, value_name = "N", value_parser = at_least::<1>)]
+        case: Option<usize>,
+        /// Print each strip's coefficients too, strips matched by their place
+        /// on the surface
+        #[arg(long)]
+        strips: bool,
+    },
     /// Run one run case of a configuration (.avl, with the .run file beside
     /// it) and print AVL's total forces (the FT listing)
     #[command(after_help = SOLVE_EXAMPLES, group = clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true))]
@@ -2463,7 +2479,8 @@ impl Command {
             | Command::Replay { .. }
             | Command::Trim { .. }
             | Command::Modes { .. }
-            | Command::Airfoil { .. } => None,
+            | Command::Airfoil { .. }
+            | Command::Compare { .. } => None,
         }
     }
 }

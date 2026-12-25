@@ -97,6 +97,7 @@ import {
   keptSelection,
   SHOW_NOTHING,
 } from "./geometry-scene.js";
+import { framePacer, glFence } from "./frame-pacer.js";
 import {
   defaultSurvey,
   hidingTriangles,
@@ -137,6 +138,11 @@ try {
   rendererError = String(e && e.message ? e.message : e);
   renderer = null;
 }
+/** T2966: the frames, drawn as fast as the graphics card finishes them. */
+const frames =
+  renderer === null ? null : framePacer(() => renderer.render(scene3, camera), glFence(renderer.getContext()));
+/** The drawing's size, as "width height". */
+let drawnSize = "";
 
 const scene3 = new THREE.Scene();
 // T1640: the airplane with the lines on it, which a mode's animation moves,
@@ -279,7 +285,8 @@ let scaleRoom = null;
 /** What the colour scale shows, or null without colours. */
 let scaleShown = null;
 
-function render() {
+/** Shows the state as it is now; `atOnce` draws the picture before this returns. */
+function render(atOnce = false) {
   // T2859: a run's controls can make the toolbar a line higher, which leaves the drawing less room.
   if (head.offsetHeight !== headHeight) {
     headHeight = head.offsetHeight;
@@ -306,12 +313,24 @@ function render() {
   }
   const { w, h } = area();
   document.body.style.setProperty("--head", `${head.offsetHeight}px`);
-  renderer.setSize(w, h);
+  // Setting the size empties the drawing, so only a new one, drawn at once.
+  const resized = drawnSize !== `${w} ${h}`;
+  if (resized) {
+    drawnSize = `${w} ${h}`;
+    renderer.setSize(w, h);
+  }
   layNotes(w, h);
   drawTriad();
   placeCamera();
   dashSteady(h);
-  renderer.render(scene3, camera);
+  // What is where, for the labels and the mouse before the frame is drawn.
+  scene3.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  if (atOnce || resized || player.saving) {
+    frames.now();
+  } else {
+    frames.soon();
+  }
   placeLabels(w, h);
 }
 
@@ -995,7 +1014,7 @@ async function saveFrames() {
     error = `frame ${count + 1}: ${e instanceof Error ? e.message : String(e)}`;
   } finally {
     renderer?.setPixelRatio(window.devicePixelRatio);
-    render();
+    render(true);
   }
   vscode.postMessage({ type: "frames", count, complete, error });
 }
@@ -1029,13 +1048,13 @@ async function pictureNow() {
   // T2942: a frame being saved was drawn at this size this very turn.
   if (!player.saving) {
     renderer.setPixelRatio(PICTURE_SCALE);
-    render();
+    render(true);
   }
   // At once: the page's canvas is empty again after this turn.
   context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
   if (!player.saving) {
     renderer.setPixelRatio(window.devicePixelRatio);
-    render();
+    render(true);
   }
   const image = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   context.drawImage(image, 0, 0, picture.width, picture.height);

@@ -21,6 +21,8 @@ These subcommands take `--design`:
 - `volar run`
 - `volar loads`
 - `volar modes`
+- `volar response`
+- `volar locus`
 - `volar survey`
 - `volar pressures`
 - `volar grid`
@@ -29,8 +31,8 @@ These subcommands take `--design`:
 
 The design variables apply to every state the command solves. When a run
 case needs trim, the trim is done with them too, so the trimmed controls
-and angles are those of the changed geometry. `volar grid` can also sweep a
-design variable as one of its `--vary` axes.
+and angles are those of the changed geometry. `volar grid` holds them at
+the values given in every state of the grid; it can't sweep one yet.
 
 ## Examples
 

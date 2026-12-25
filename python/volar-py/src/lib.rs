@@ -203,7 +203,7 @@ impl Model {
             .collect()
     }
 
-    /// The design variables' names, which `designs=` takes (T2731).
+    /// The design variables' names, which `designs=` takes.
     #[getter]
     fn designs(&self) -> Vec<String> {
         let names = self.inner.case.avl.design_names();
@@ -1352,6 +1352,8 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// --velocity` and `--cl` do; give one of them. `cm_zero`, `roll_zero` and
 /// `yaw_zero` name the control, or a list of controls, trimmed to zero
 /// pitching, rolling or yawing moment, as the options of those names.
+/// `designs`, a dict of values by name, sets design variables, as `--design`
+/// does (zero for the rest); the dict then has them all, `designs`.
 /// `rate_terms=True` adds the alpha-dot and beta-dot terms of the lagged
 /// wake, `lag="along"` measuring the lags along the freestream instead of x
 /// and `lag_pairs=[("WING", "STAB")]` between those surfaces, and
@@ -1373,7 +1375,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// or has no modes (the message `volar modes` prints).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, apparent_about_cg = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, apparent_about_cg = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1391,6 +1393,7 @@ fn modes<'py>(
     cm_zero: Option<Names>,
     roll_zero: Option<Names>,
     yaw_zero: Option<Names>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
     rate_terms: bool,
     lag: Option<&str>,
     lag_pairs: Option<Vec<(String, String)>>,
@@ -1438,6 +1441,8 @@ fn modes<'py>(
     if cl.is_some_and(|c| !c.is_finite()) {
         return Err(PyValueError::new_err("cl must be finite"));
     }
+    let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
+    all_finite(designs.iter().map(|(n, v)| (n.as_str(), *v)))?;
     let targets = TrimTargets {
         cl,
         velocity,
@@ -1481,6 +1486,7 @@ fn modes<'py>(
         polars: args.file,
         targets,
         zero_moments,
+        designs,
         approximate,
         rate_terms: rate_terms.then_some(lag),
         apparent_about_cg,

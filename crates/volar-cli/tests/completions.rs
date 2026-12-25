@@ -200,6 +200,7 @@ fn design_completes_on_every_subcommand_that_takes_it() {
         "grid",
         "polars",
         "stall",
+        "modes",
     ];
     let cmd = Cli::command();
     let mut have: Vec<&str> = cmd

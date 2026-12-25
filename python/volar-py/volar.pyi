@@ -390,6 +390,8 @@ class _MatricesKey(TypedDict, total=False):
     matrices: _SystemMatrices
     # Only with cg_margin=True.
     cg_margin: Optional[_CgMargin]
+    # Only with designs=.
+    designs: dict[str, float]
 
 # The polar keys (`clamped`, ...) are _PolarModesCase's.
 class _ModesCase(_MatricesKey):
@@ -1473,6 +1475,7 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    designs: Optional[Mapping[str, float]] = None,
     rate_terms: bool = False,
     lag: Optional[Literal["x", "along"]] = None,
     lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
@@ -1499,6 +1502,7 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    designs: Optional[Mapping[str, float]] = None,
     matrices: bool = False,
     cg_margin: bool = False,
     apparent_about_cg: bool = False,
@@ -1518,6 +1522,7 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    designs: Optional[Mapping[str, float]] = None,
     rate_terms: bool = False,
     lag: Optional[Literal["x", "along"]] = None,
     lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
@@ -1544,6 +1549,7 @@ def modes(
     cm_zero: Union[str, Sequence[str], None] = None,
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
+    designs: Optional[Mapping[str, float]] = None,
     matrices: bool = False,
     cg_margin: bool = False,
     apparent_about_cg: bool = False,

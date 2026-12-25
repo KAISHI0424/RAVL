@@ -35,9 +35,28 @@ pub struct Loaded {
     pub run_name: String,
     /// AVL's `UNITL`: the mass file's `Lunit`, 1 without a mass file.
     pub unitl: f64,
+    /// The design variables' values (AVL's `DELDES`, which OPER's `DE`
+    /// sets and MODE keeps, T2986), zero past the end.
+    pub designs: Vec<f64>,
 }
 
 impl Loaded {
+    /// `DELDES`: a value per design variable of the mesh.
+    fn deldes(&self) -> Vec<f64> {
+        let mut values = self.designs.clone();
+        values.resize(self.mesh.n_designs, 0.0);
+        values
+    }
+
+    /// The design variables by name with their values, as the JSON's
+    /// `designs`.
+    #[must_use]
+    pub fn designs_json(&self) -> serde_json::Value {
+        let names = self.file.design_names().into_iter().map(str::to_string);
+        let values = self.deldes().into_iter().map(crate::modes_json::number);
+        serde_json::Value::Object(names.zip(values).collect())
+    }
+
     /// `UNITL` for the configuration at `avl_path`: the `Lunit` of the
     /// `.mass` file beside it, else 1.
     #[must_use]
@@ -206,7 +225,7 @@ pub fn polar_systems(
     };
     refuse_empty(mesh)?;
     let app = apparent_mass(mesh, l.unitl);
-    let deldes = vec![0.0; mesh.n_designs];
+    let deldes = l.deldes();
     let n = mesh.n_controls;
     let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
     let mut out = Vec::new();
@@ -490,7 +509,7 @@ pub fn session_systems_model(
     let n = tables.nrun;
     refuse_empty(mesh)?;
     let app = apparent_mass(mesh, l.unitl);
-    let deldes = vec![0.0; mesh.n_designs];
+    let deldes = l.deldes();
     let axes = AxisOptions::default();
     let mut session = Session::new();
     let mut exec = |ir: usize, niter: usize| {

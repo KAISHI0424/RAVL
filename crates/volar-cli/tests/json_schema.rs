@@ -1150,6 +1150,14 @@ fn modes_option_outputs() {
         );
         assert_eq!(about["apparent_about_cg"], json!(true));
         assert_eq!(check_against(&about, &s), None, "{name}");
+        if name == "supra" {
+            let design = ["modes", "--json", &file, "--design", "twist=1", "-q"];
+            let mut design = volar(&dir, &design);
+            assert_eq!(design["cases"][0]["designs"], json!({"twist": 1.0}));
+            assert_eq!(check_against(&design, &s), None);
+            design["cases"][0]["designs"]["twist"] = json!("1");
+            assert!(check_against(&design, &s).is_some());
+        }
         if let Some(e) = check_against(&v, &s) {
             panic!("{name}: {e}");
         }

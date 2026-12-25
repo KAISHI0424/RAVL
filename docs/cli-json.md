@@ -628,7 +628,9 @@ above, the order of the rows and of A's columns), `controls` (the order of
 B's columns, deflections in degrees), `a` and `b` (row by row). Their axes
 are those of `vector`, so `a` times a mode's vector is its eigenvalue times
 the vector; the file prints u, w, p, r, x and z with the other sign, as AVL
-does. With `--cg-margin` (T2817) each case holds `cg_margin`: how far aft the
+does. With `--design NAME=VAL` (T2986) each case holds `designs`, every
+design variable of the model with its value (zero for those not given), as
+OPER's `DE` command sets them for MODE too. With `--cg-margin` (T2817) each case holds `cg_margin`: how far aft the
 CG can move, the trim held by a couple, before the number of unstable modes
 changes, or `null` when it doesn't within one Cref: `offset` (the `.avl`
 file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`

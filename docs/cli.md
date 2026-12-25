@@ -316,6 +316,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--cm-zero` | `<CONTROL>` |  | Trim this control of each case to zero pitching moment (Cm), as volar trim --cm-zero does; may be repeated |
 | `--roll-zero` | `<CONTROL>` |  | Trim this control of each case to zero rolling moment, as volar trim --roll-zero does; may be repeated |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control of each case to zero yawing moment, as volar trim --yaw-zero does; may be repeated |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale), as OPER's DE command does before MODE; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--animate` | `<DIR>` |  | Instead, write each mode's animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE's N does, and list the files with each mode's name (a VOLAR addition) |
 | `--dt-frame` | `<SECONDS>` | `0.05` | With --animate: the time between two frames, seconds (the MODE menu's T value DTMOVIE) |
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |

@@ -99,6 +99,7 @@ pub(crate) fn load_with_run(
         run,
         run_name,
         unitl: Loaded::unitl_for(path),
+        designs: Vec::new(),
     })
 }
 
@@ -202,6 +203,8 @@ pub struct Targets {
     /// `--cm-zero`, `--roll-zero` and `--yaw-zero` (constraint, control,
     /// option).
     pub zero_moments: Vec<(volar_io::run::tables::Constraint, String, &'static str)>,
+    /// `--design` (T2986): design variables' values by name.
+    pub designs: Vec<(String, f64)>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -257,6 +260,10 @@ pub fn run(
     // T1663: the wanted cases edited for volar trim's targets.
     if let Err(msg) = edit_for_targets(&mut loaded, path, &wanted, targets) {
         return fail(msg);
+    }
+    match crate::polars::design_values(&loaded.file, path, &targets.designs) {
+        Ok(d) => loaded.designs = d,
+        Err(msg) => return fail(msg),
     }
     if let LagModel::Named(names) = lag
         && let Err(e) = volar_cli::dynamics::named_pairs(&loaded.mesh, names)
@@ -546,6 +553,10 @@ pub fn run(
                     // T2817: with --cg-margin.
                     if let Some(margin) = margin {
                         c["cg_margin"] = margin;
+                    }
+                    // T2986: with --design, every design variable's value.
+                    if !targets.designs.is_empty() {
+                        c["designs"] = loaded.designs_json();
                     }
                     // T2767: with --system, its matrices.
                     if system.is_some() {

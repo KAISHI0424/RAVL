@@ -201,6 +201,11 @@
             "$ref": "#/$defs/mode"
           }
         },
+        "designs": {
+          "description": "Only with --design (T2986): every design variable of the model by name with its value, zero for those not given",
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/float"}
+        },
         "cdw": {
           "description": "Only with --polars and --wave-drag (T1418): Lock's wave drag's share of CD at the trimmed state, as volar trim --json gives it (T1412)",
           "type": "number"

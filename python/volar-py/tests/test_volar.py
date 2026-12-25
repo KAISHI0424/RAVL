@@ -1654,7 +1654,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 41  # check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 42  # Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2936,7 +2936,7 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin"}
+    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin", "designs"}
     assert dicts["_CgMargin"][0] == set(defs["case"]["properties"]["cg_margin"]["required"])
     req, opt, lits = dicts["_SystemMatrices"]
     matrices = defs["case"]["properties"]["matrices"]
@@ -3873,6 +3873,30 @@ def test_prepared_design_variables_equal_the_programs(sample, designs):
     assert str(e.value).endswith(f"; did you mean `{first}`?")
     with pytest.raises(ValueError, match=f"^{first} must be finite$"):
         model.prepare(designs={first: math.nan})
+
+
+def test_modes_with_design_variables_equal_the_programs(tmp_path):
+    """T2986: `volar.modes(designs=)` is `volar modes --design`, whose systems
+    are real AVL's (crates/volar-cli/tests/modes_design.rs)."""
+    avl = RUNS / "supra.avl"
+    args = ["--design=twist=1.5", f"--system={tmp_path / 'supra.sys'}"]
+    want = derivs_json(avl, *args, command="modes")["cases"]
+    got = volar.modes(avl, None, designs={"twist": 1.5}, matrices=True)
+    assert len(got) == len(want) == 5
+    for mine, printed in zip(got, want):
+        assert mine["designs"] == {"twist": 1.5}
+        for key in ["state", "eigenvalues", "matrices", "designs"]:
+            assert json.dumps(mine[key]) == json.dumps(printed[key]), key
+    plain = volar.modes(avl, 1)
+    assert "designs" not in plain and plain["eigenvalues"] != got[0]["eigenvalues"]
+    assert volar.modes(avl, 1, designs={}) == plain
+    assert volar.modes(avl, 1, designs={"twist": 0})["eigenvalues"] == plain["eigenvalues"]
+    with pytest.raises(ValueError) as e:
+        volar.modes(avl, 1, designs={"twst": 1})
+    want = f'{avl} has no design variable named "twst" (its design variables: twist); did you mean `twist`?'
+    assert str(e.value) == want
+    with pytest.raises(ValueError, match="^twist must be finite$"):
+        volar.modes(avl, 1, designs={"twist": math.inf})
 
 
 def test_misspelt_names_say_the_one_meant():

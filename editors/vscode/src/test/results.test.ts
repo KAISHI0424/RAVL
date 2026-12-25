@@ -1473,7 +1473,9 @@ suite("results panel", () => {
       }
     } finally {
       await config().update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);
-      fs.rmSync(dir, { recursive: true, force: true });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      // Windows may still hold a file of the folder for a moment: retry.
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
   test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {

@@ -329,6 +329,9 @@ class _ModeBase(TypedDict):
     time_to_double: Optional[float]
 
 class _Mode(_ModeBase, total=False):
+    # Only on a short period of two real roots: the two as one motion.
+    pair_frequency: float
+    pair_damping_ratio: float
     # Only with conditions=True.
     condition: float
     # Only with levels (cap, n_alpha and pair_level on the short period).

@@ -458,16 +458,38 @@ export function cgMarginNote(margin: unknown, text: (x: unknown) => string): str
  * oscillation.
  */
 export function overdampedNote(modes: Json[], text: (x: number) => string): string {
+  const pair = oneMotion(modes, text);
+  if (pair === null) {
+    return "";
+  }
+  return pair === "grows"
+    ? "; one of its two real roots grows (past the maneuver point), so it has no CAP"
+    : `; its two real roots are judged as one motion: ${pair}`;
+}
+
+/** T3026: the line without the levels, as `volar modes --table` prints it; null for an oscillation. */
+export function overdampedLine(modes: Json[], text: (x: number) => string): string | null {
+  const pair = oneMotion(modes, text);
+  if (pair === null) {
+    return null;
+  }
+  return pair === "grows"
+    ? "short period: two real roots, one of which grows (past the maneuver point): no frequency"
+    : `short period: two real roots, as one motion: ${pair}`;
+}
+
+/** The two real roots of a short period as one motion, "grows" where one of them does, null for an oscillation. */
+function oneMotion(modes: Json[], text: (x: number) => string): string | null {
   const real = modes.filter((k) => k.name === "short_period" && k.im === 0).map((k) => k.re);
   const [a, b] = real;
   if (real.length !== 2 || typeof a !== "number" || typeof b !== "number") {
-    return "";
+    return null;
   }
   if (a * b < 0) {
-    return "; one of its two real roots grows (past the maneuver point), so it has no CAP";
+    return "grows";
   }
   const w = Math.sqrt(a * b);
-  return `; its two real roots are judged as one motion: frequency ${text(w)} rad/s, damping ratio ${text(-(a + b) / (2 * w))}`;
+  return `frequency ${text(w)} rad/s, damping ratio ${text(-(a + b) / (2 * w))}`;
 }
 
 /**
@@ -995,7 +1017,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         ? `MIL-F-8785C levels, category ${lv.category}, class ${named(lv.class)}`
         : null,
       sp === undefined
-        ? null
+        ? overdampedLine(m.modes as Json[], (x) => v(x, 4))
         : `short period: n/alpha ${v(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)${overdampedNote(m.modes as Json[], (x) => v(x, 4))}`,
       // T2732: the Dutch roll's |phi/beta|, and the limits it raised.
       dr === undefined

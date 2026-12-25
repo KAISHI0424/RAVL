@@ -587,7 +587,10 @@ unscaled vectors, so its listing differs by a complex factor per mode;
 T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
 `roll` or `spiral`), `natural_frequency` (rad/s), `damping_ratio`,
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
-has none), as `volar modes --table` prints them; with `--conditions`
+has none), as `volar modes --table` prints them; T3026: a short period of
+two real roots `a` and `b` has `pair_frequency` and `pair_damping_ratio` on
+both, those of the two as one motion, `sqrt(a b)` and
+`-(a + b) / (2 sqrt(a b))`, `"NaN"` when one of them grows; with `--conditions`
 (T1191) also `condition`, the eigenvalue's condition number from
 `volar_dyn::eigen::condition_numbers`; with `--levels CAT,CLASS` (T1613)
 also `level`, the mode's MIL-F-8785C level (`"one"`, `"two"`,

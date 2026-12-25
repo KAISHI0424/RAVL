@@ -52,6 +52,7 @@ import {
   copiedTable,
   resultsCsv,
   resultsMarkdown,
+  overdampedLine,
   overdampedNote,
   resultTables,
   orderedResults,
@@ -376,6 +377,18 @@ test("modes table with levels", () => {
     note(roots(-8, 0.5)),
     "; one of its two real roots grows (past the maneuver point), so it has no CAP",
   );
+  // T3026: without the levels, in the words of `volar modes --table`.
+  const line = (...re: [number, number]) =>
+    overdampedLine(
+      re.map((x) => ({ name: "short_period", re: x, im: 0 })),
+      (x) => x.toFixed(4),
+    );
+  assert.equal(
+    line(-8, -2),
+    "short period: two real roots, as one motion: frequency 4.0000 rad/s, damping ratio 1.2500",
+  );
+  assert.equal(line(-8, 2), "short period: two real roots, one of which grows (past the maneuver point): no frequency");
+  assert.equal(overdampedLine([{ name: "short_period", re: -1, im: 2 }], String), null);
   assert.strictEqual(note(roots(-2, -8).slice(0, 2)), "");
   assert.strictEqual(
     note([

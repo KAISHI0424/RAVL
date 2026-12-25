@@ -3,7 +3,7 @@
 //! A small validator below (the JSON Schema 2020-12 keywords the schemas
 //! use: `type`, `const`, `enum`, `properties`, `required`,
 //! `additionalProperties` (`false` or a schema), `items`, `minItems`, `maxItems`,
-//! `minimum`, `maximum`, `oneOf`, local `$ref`) is tested on its own, then:
+//! `minimum`, `exclusiveMinimum`, `maximum`, `oneOf`, local `$ref`) is tested on its own, then:
 //!
 //! - `volar check --json` (plain, and with `--controls --limits`) of every
 //!   sample and scenario `.avl` file, and of a missing file, validates
@@ -25,6 +25,8 @@
 //!   against `shear.schema.json` (T737);
 //! - `volar compare --json` of two versions of vanilla, with and without
 //!   `--strips`, against `compare.schema.json` (T2964);
+//! - `volar stl --info --json` of b737, bd and suprabad against
+//!   `stl.schema.json` (T2698);
 //! - `volar survey --json` of vanilla, supra and a geometry with a design
 //!   variable against `survey.schema.json` (T2793);
 //! - `volar pressures --json` of vanilla, supra and d81 against
@@ -106,6 +108,11 @@ fn invalid(v: &Value, schema: &Value, root: &Value, path: &str) -> Option<String
             && n < m
         {
             return Some(format!("{path}: {v} is below {m}"));
+        }
+        if let Some(m) = s.get("exclusiveMinimum").and_then(Value::as_f64)
+            && n <= m
+        {
+            return Some(format!("{path}: {v} is not above {m}"));
         }
         if let Some(m) = s.get("maximum").and_then(Value::as_f64)
             && n > m
@@ -224,6 +231,15 @@ fn validator() {
     });
     let ok = |v: Value| check_against(&v, &s);
     assert_eq!(ok(json!({"a": 1, "b": [1.5, "NaN"]})), None);
+    let above = json!({"type": "number", "exclusiveMinimum": 0});
+    assert_eq!(check_against(&json!(1e-300), &above), None);
+    for low in [json!(0), json!(-0.0), json!(-1)] {
+        assert!(
+            check_against(&low, &above)
+                .unwrap()
+                .ends_with("is not above 0")
+        );
+    }
     // T1218: `additionalProperties` as a schema checks every other key.
     let map = json!({"type": "object", "properties": {"k": {"type": "string"}},
         "additionalProperties": {"type": "number"}});
@@ -906,6 +922,43 @@ fn derivs_outputs() {
     let mut bad = ok;
     bad["cases"][0]["case"] = json!(0);
     assert!(check_against(&bad, &s).is_some());
+}
+
+/// T2698: solids that overlap, a skipped surface, and a file with warnings.
+#[test]
+fn stl_outputs() {
+    let s = schema("stl.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-stl-json-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("a.stl").display().to_string();
+    let stl = |args: &[&str]| {
+        let all = [&["stl", "--info", "--json", "-o", &out], args].concat();
+        let v = volar(&runs_dir(), &all);
+        assert_eq!(check_against(&v, &s), None, "{args:?}");
+        assert_mutations_fail(&v, &s, "stl");
+        v
+    };
+    let bd = stl(&["bd.avl"]);
+    let bad = stl(&["suprabad.avl", "--format", "vtk"]);
+    let b737 = stl(&["b737.avl", "--flat-thickness", "0.12", "--scale", "m"]);
+    for (v, ptr, wrong) in [
+        (&bd, "/skipped/0/kind", json!("wing")),
+        (&bd, "/skipped/0/reason", json!("")),
+        (&bd, "/format", json!("ply")),
+        (&bad, "/warnings/0/line", json!(0)),
+        (&b737, "/scale", json!(0)),
+        (&b737, "/solids", json!([])),
+        (&b737, "/solids/0/triangles", json!(0)),
+        (&b737, "/solids/0/area", json!(0)),
+        (&b737, "/solids/0/bounds/z", json!([1.0])),
+        (&b737, "/overlaps/0", json!(["Wing"])),
+        (&b737, "/airfoils/0/section", json!(0)),
+    ] {
+        let mut v = v.clone();
+        *v.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&v, &s).is_some(), "{ptr}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// T2964: vanilla compared with a version that lacks a surface and has a
@@ -3886,7 +3939,7 @@ fn every_schema_is_checked() {
 
 /// The schema keywords [`invalid`] checks, and the annotations it may
 /// skip (T1406).
-const KNOWN_KEYWORDS: [&str; 19] = [
+const KNOWN_KEYWORDS: [&str; 20] = [
     "$ref",
     "additionalProperties",
     "const",
@@ -3897,6 +3950,7 @@ const KNOWN_KEYWORDS: [&str; 19] = [
     "minItems",
     "minLength",
     "minimum",
+    "exclusiveMinimum",
     "oneOf",
     "properties",
     "required",

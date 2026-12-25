@@ -1083,6 +1083,7 @@ fn run(cli: Cli) -> ExitCode {
             body_points,
             scale,
             info,
+            json,
             quiet,
         } => stl::run(
             &file,
@@ -1097,6 +1098,7 @@ fn run(cli: Cli) -> ExitCode {
                 body_points,
                 scale,
                 info,
+                json,
                 quiet,
             },
         ),

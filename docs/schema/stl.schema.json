@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/stl.schema.json",
+  "title": "volar stl --info --json",
+  "description": "The mesh that volar stl has written: its solids, what was left out, the airfoils and the solids that overlap. See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "description": "The .avl file as given"
+    },
+    "output": {
+      "type": "string",
+      "description": "The file written"
+    },
+    "format": {
+      "enum": [
+        "stl",
+        "obj",
+        "vtk"
+      ]
+    },
+    "replaced": {
+      "type": "boolean",
+      "description": "Whether the output replaced a file"
+    },
+    "scale": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "The factor of every coordinate: 1 without --scale, metres per Lunit with --scale m"
+    },
+    "solids": {
+      "description": "Each solid of the file written, after any scaling",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Its name in the file written"
+          },
+          "triangles": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "collapsed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Triangles that collapse in the STL's single precision; 0 for OBJ and VTK"
+          },
+          "area": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "volume": {
+            "type": "number",
+            "description": "The enclosed volume"
+          },
+          "bounds": {
+            "type": "object",
+            "description": "The lowest and highest coordinates of its corners",
+            "properties": {
+              "x": {
+                "$ref": "#/$defs/range"
+              },
+              "y": {
+                "$ref": "#/$defs/range"
+              },
+              "z": {
+                "$ref": "#/$defs/range"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "z"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name",
+          "triangles",
+          "collapsed",
+          "area",
+          "volume",
+          "bounds"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "skipped": {
+      "description": "Surfaces and bodies that can't be meshed; those left out by --skip aren't listed",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "surface",
+              "body"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "airfoils": {
+      "description": "The airfoil of each section of the surfaces that --skip doesn't leave out, as volar check --airfoils --json lists them",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "surface": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "surface_name": {
+            "type": "string"
+          },
+          "section": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "keyword": {
+            "enum": [
+              "NACA",
+              "AIRFOIL",
+              "AFILE",
+              null
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "x_range": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "thickness": {
+            "$ref": "#/$defs/airfoil_peak"
+          },
+          "camber": {
+            "$ref": "#/$defs/airfoil_peak"
+          }
+        },
+        "required": [
+          "surface",
+          "surface_name",
+          "section",
+          "keyword",
+          "name",
+          "x_range",
+          "thickness",
+          "camber"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "overlaps": {
+      "description": "The names of each two solids whose insides overlap",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      }
+    },
+    "warnings": {
+      "description": "The .avl file's warnings, also with --quiet",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/warning"
+      }
+    }
+  },
+  "required": [
+    "file",
+    "output",
+    "format",
+    "replaced",
+    "scale",
+    "solids",
+    "skipped",
+    "airfoils",
+    "overlaps",
+    "warnings"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "range": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "airfoil_peak": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "value",
+        "x"
+      ],
+      "additionalProperties": false
+    },
+    "warning": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

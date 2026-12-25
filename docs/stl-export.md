@@ -14,7 +14,7 @@ volar stl supra.avl --format vtk      # writes supra.vtk for ParaView
 
 The file is loaded exactly as `volar check` loads it, and its warnings are
 printed the same way. Everything `volar stl` reports goes to standard error;
-standard output stays empty.
+standard output stays empty (except with `--info --json`).
 
 ## Surfaces
 
@@ -103,6 +103,7 @@ per solid.
 | `--body-points N` | 24 | Points around each body ring; N is at least 3 |
 | `--scale K` or `--scale m` | no scaling | Multiply every coordinate by K, or convert to metres with the `Lunit` of the `.mass` file beside the `.avl` file (same name, extension `.mass`; units `m`, `cm`, `mm`, `ft`, `in`, as written) |
 | `--info` | off | After writing, print one line per solid: its triangle count, area, enclosed volume and the x, y and z ranges of its corners, after any scaling. Then one line per section of the surfaces that were not left out by name gives its airfoil with its thickness and camber, in the words of `volar check`'s airfoil listing, so a section that is flat by mistake shows. Last, a note names each pair of solids that overlap, since a CFD mesher wants them apart or merged |
+| `--json` | off | Together with the row above: print all of it, the notes and the warnings too, as one JSON object on standard output instead ([its keys](cli-json.md#volar-stl---json---info-fileavl-t2698)), for a script that checks a mesh before a CFD run |
 | `-q`, `--quiet` | off | Leave out the `.avl` file's warnings on stderr; errors, skipped surfaces and the summary are still printed |
 
 A bad count, fraction or factor is a usage error (exit code 2). A file

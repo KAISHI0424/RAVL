@@ -116,6 +116,10 @@
         "url": "./out/schemas/stall.schema.json"
       },
       {
+        "fileMatch": "*.volar-stl.json",
+        "url": "./out/schemas/stl.schema.json"
+      },
+      {
         "fileMatch": "*.volar-survey.json",
         "url": "./out/schemas/survey.schema.json"
       },

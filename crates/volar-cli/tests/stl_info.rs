@@ -13,6 +13,8 @@
 //!   by 2 (the sums scale exactly with a power of two).
 //! - `--info` doesn't change the file, and prints nothing when no file is
 //!   written.
+//! - `--info --json` (T2698) gives the same facts, notes and warnings as one
+//!   JSON object on stdout, with nothing on stderr.
 //! - A generated prolate ellipsoid body (semi-axes 5 and 1) converges to the
 //!   analytic area and volume at second order as the body's nodes and ring
 //!   points double together.
@@ -479,5 +481,173 @@ fn asondnaca_airfoils_exact() {
         let got: Vec<&str> = err.lines().filter(|l| l.contains("airfoil: ")).collect();
         assert_eq!(got, want, "{args:?}");
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `volar stl NAME ARGS --info --json`'s object and the file it wrote; its
+/// stderr is empty.
+fn run_json(name: &str, args: &[&str], out: &Path) -> (serde_json::Value, Vec<u8>) {
+    let o = out.display().to_string();
+    let mut all = vec!["stl", name, "--info", "--json", "-o", &o];
+    all.extend_from_slice(args);
+    let r = volar(&runs_dir(), &all);
+    assert_eq!(text(&r.stderr), "", "{name} {args:?}");
+    assert_eq!(r.status.code(), Some(0), "{name} {args:?}");
+    let stdout = text(&r.stdout);
+    assert_eq!(stdout.lines().count(), 1);
+    let v = serde_json::from_str(&stdout).unwrap();
+    (v, std::fs::read(out).unwrap())
+}
+
+/// T2698: what `--info --json` prints is what `--info` prints, line by line.
+#[test]
+fn json_says_what_the_lines_say() {
+    let dir = scratch("json");
+    let out = dir.join("a.stl");
+    let o = out.display().to_string();
+    let flat = ["--flat-thickness", "0.12"];
+    let few = ["--format", "obj", "--scale", "0.3048", "--skip", " wing "];
+    let small = ["--scale", "1e-46"];
+    let (mut solids, mut skipped, mut overlaps, mut collapsed, mut warned) = (0, 0, 0, 0, 0);
+    for name in samples() {
+        for args in [&[][..], &flat, &few, &small, &["-q"]] {
+            let (_, err, code) = run_stl(&runs_dir(), &name, &[&["--info"], args].concat(), &out);
+            if code != 0 {
+                // Nothing to write: the same words on stderr, no JSON.
+                let mut all = vec!["stl", &name, "--info", "--json", "-o", &o];
+                all.extend_from_slice(args);
+                let r = volar(&runs_dir(), &all);
+                assert_eq!((r.status.code(), r.stdout.len()), (Some(1), 0), "{name}");
+                let notes: Vec<&str> = err.lines().filter(|l| l.starts_with("volar ")).collect();
+                assert_eq!(text(&r.stderr).lines().collect::<Vec<_>>(), notes, "{name}");
+                assert!(!out.exists());
+                continue;
+            }
+            let plain = std::fs::read(&out).unwrap();
+            let (v, bytes) = run_json(&name, args, &out);
+            assert!(bytes == plain, "{name} {args:?}: the file differs");
+            assert_eq!(v["file"], *name);
+            assert_eq!(v["output"], *o);
+            assert_eq!(v["replaced"], true);
+            assert_eq!(v["format"], if args == few { "obj" } else { "stl" });
+            let scale = match args {
+                a if a == few => 0.3048,
+                a if a == small => 1e-46,
+                _ => 1.0,
+            };
+            assert_eq!(v["scale"], scale);
+
+            // The lines, written from the object.
+            let list = |key: &str| v[key].as_array().unwrap().clone();
+            let word = |x: &serde_json::Value| x.as_str().unwrap().to_string();
+            let mut lines = Vec::new();
+            for w in list("warnings") {
+                warned += 1;
+                if args != ["-q"] {
+                    lines.push(format!(
+                        "{name}:{}: warning: {}",
+                        w["line"],
+                        word(&w["message"])
+                    ));
+                }
+            }
+            for s in list("skipped") {
+                skipped += 1;
+                let (kind, name, why) = (word(&s["kind"]), word(&s["name"]), word(&s["reason"]));
+                lines.push(format!("volar stl: skipped {kind} {name}: {why}"));
+            }
+            for s in list("solids") {
+                let n = s["collapsed"].as_u64().unwrap();
+                if n > 0 {
+                    collapsed += 1;
+                    lines.push(format!(
+                        "volar stl: warning: {n} triangles of {} collapse in the STL's f32 coordinates",
+                        word(&s["name"])
+                    ));
+                }
+            }
+            let of = |s: &serde_json::Value| s["triangles"].as_u64().unwrap();
+            let triangles: u64 = list("solids").iter().map(of).sum();
+            let count = list("solids").len();
+            lines.push(format!(
+                "volar stl: wrote {o}: {count} solid{}, {triangles} triangles",
+                if count == 1 { "" } else { "s" }
+            ));
+            for s in list("solids") {
+                solids += 1;
+                let num = |x: &serde_json::Value| x.as_f64().unwrap();
+                let mut line = format!(
+                    "volar stl: {}: {} triangles, area {}, volume {}",
+                    word(&s["name"]),
+                    of(&s),
+                    num(&s["area"]),
+                    num(&s["volume"])
+                );
+                for axis in ["x", "y", "z"] {
+                    let r = &s["bounds"][axis];
+                    line += &format!(", {axis} {} to {}", num(&r[0]), num(&r[1]));
+                }
+                lines.push(line);
+            }
+            for p in list("overlaps") {
+                overlaps += 1;
+                lines.push(format!(
+                    "volar stl: note: {} and {} overlap",
+                    word(&p[0]),
+                    word(&p[1])
+                ));
+            }
+            // The note on collapsed triangles has the names as AVL gives them.
+            let in_file = |l: &str| -> Option<String> {
+                let (head, rest) = l.split_once(" triangles of ")?;
+                let (name, tail) = rest.split_once(" collapse in ")?;
+                let safe = |c: char| c.is_ascii_alphanumeric() || "_-.".contains(c);
+                let parts: Vec<&str> = name.split(|c| !safe(c)).filter(|p| !p.is_empty()).collect();
+                let name = parts.join("_");
+                Some(format!("{head} triangles of {name} collapse in {tail}"))
+            };
+            let got: Vec<String> = err
+                .lines()
+                .filter(|l| !l.starts_with(AIRFOIL))
+                .map(|l| in_file(l).unwrap_or_else(|| l.to_string()))
+                .collect();
+            assert_eq!(lines, got, "{name} {args:?}");
+
+            // The airfoils: `volar check --airfoils --json`'s, without the skipped surface's.
+            let check = volar(&runs_dir(), &["check", &name, "--airfoils", "--json"]);
+            let check: serde_json::Value = serde_json::from_slice(&check.stdout).unwrap();
+            let mut want = check["airfoils"].as_array().unwrap().clone();
+            if args == few {
+                want.retain(|a| {
+                    a["surface_name"].as_str().unwrap().trim().to_lowercase() != "wing"
+                });
+            }
+            assert_eq!(list("airfoils"), want, "{name} {args:?}");
+        }
+    }
+    assert_eq!(
+        (solids, skipped, overlaps, collapsed, warned),
+        (284, 151, 27, 46, 13)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2698: a new file, `--scale m`'s factor, and `--json` without `--info`.
+#[test]
+fn json_scale_and_use() {
+    let dir = scratch("json-use");
+    let out = dir.join("new.vtk");
+    let (v, _) = run_json("bd.avl", &["--scale", "m", "--format", "vtk"], &out);
+    assert_eq!(
+        (&v["replaced"], &v["format"]),
+        (&false.into(), &"vtk".into())
+    );
+    let factor = volar_geom::solids::mass_file_metres(&runs_dir().join("bd.mass")).unwrap();
+    assert_eq!(v["scale"], factor);
+    let c = expected("bd.avl").scaled(factor).unwrap();
+    assert_eq!(v["solids"][0]["area"], c.solids[0].info().area);
+    let r = volar(&runs_dir(), &["stl", "bd.avl", "--json", "-o", "x.stl"]);
+    assert_eq!((r.status.code(), r.stdout.len()), (Some(2), 0));
+    assert!(text(&r.stderr).contains("--info"), "{}", text(&r.stderr));
     std::fs::remove_dir_all(&dir).unwrap();
 }

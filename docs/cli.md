@@ -132,6 +132,7 @@ Usage: `volar stl [OPTIONS] <FILE>`
 | `--body-points` | `<N>` | `24` | Points around each body ring |
 | `--scale` | `<K\|m>` |  | Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in) |
 | `--info` |  |  | Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) and each section's airfoil on stderr, and name the pairs of solids that overlap |
+| `--json` |  |  | With --info, print it all, the notes and the warnings too, as one JSON object on standard output instead |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
 ## `volar diff-mrf`

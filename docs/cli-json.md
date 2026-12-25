@@ -1099,3 +1099,22 @@ Each comparison:
 Each number is an object: `first` and `second` (null in a file that doesn't
 have it) and `change`, the first minus the second (null unless both are finite
 numbers).
+
+## `volar stl --json --info <file.avl>` (T2698)
+
+`volar stl` writes its file as always; with `--info --json` it then prints
+what `--info`, the notes and the summary say as one JSON object (schema
+[`schema/stl.schema.json`](schema/stl.schema.json)), so a script can check a
+mesh before a CFD run. Standard error stays empty unless no file is written,
+which prints the usual message there, nothing on standard output, and exits 1.
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file`, `output`, `format` | string | The `.avl` file as given, the file written and its format (`stl`, `obj` or `vtk`) |
+| `replaced` | bool | Whether the output replaced a file |
+| `scale` | number | The factor of every coordinate: `--scale`'s, with `--scale m` the metres per `Lunit`, 1 without it |
+| `solids` | array | Each solid of the file, after any scaling: `name` (as in the file), `triangles`, `area`, `volume` (the enclosed one), `bounds` (`x`, `y` and `z`, each the lowest and highest) and `collapsed` (its triangles that collapse in an STL's single precision; 0 for the other formats) |
+| `skipped` | array | The surfaces and bodies that can't be meshed: `kind` (`surface` or `body`), `name` and `reason`. Those that `--skip` leaves out aren't listed |
+| `airfoils` | array | Each section's airfoil, as `volar check --airfoils --json` gives it, without the surfaces that `--skip` leaves out |
+| `overlaps` | array | The names of each two solids whose insides overlap: an empty list is what a CFD mesher wants |
+| `warnings` | array | The `.avl` file's warnings, `line` and `message`, also with `--quiet` |

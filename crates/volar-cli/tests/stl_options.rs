@@ -396,6 +396,7 @@ fn help_text() {
          \x20     --body-points <N>            Points around each body ring [default: 24]\n\
          \x20     --scale <K|m>                Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in)\n\
          \x20     --info                       Also print each solid's triangle count, area, enclosed volume and bounding box (after any scaling) and each section's airfoil on stderr, and name the pairs of solids that overlap\n\
+         \x20     --json                       With --info, print it all, the notes and the warnings too, as one JSON object on standard output instead\n\
          \x20 -q, --quiet                      Leave out the .avl and .run files' warnings on stderr (errors are still printed)\n\
          \x20 -h, --help                       Print help\n\
          \x20 -V, --version                    Print version\n"

@@ -2,7 +2,7 @@ check --json --controls --designs --airfoils --limits --names --solve --polars
 mass --avl --json --apparent
 fmt --check --write -q --quiet
 runcases --avl --json --needs-trim --case
-stl -o --output --format --ascii --chord-points --sharp-te --flat-thickness --skip --body-points --scale --info -q --quiet
+stl -o --output --format --ascii --chord-points --sharp-te --flat-thickness --skip --body-points --scale --info --json -q --quiet
 diff-mrf --tol
 compare --case --strips --json
 solve --case --run --mass --alpha --beta --mach --control --design --polars --karman-tsien --wave-drag --kappa --critical-mach --decamber --convergence --surfaces --strips --elements --bodies --json --mrf --trace --timing --listing -o --output --force -q --quiet

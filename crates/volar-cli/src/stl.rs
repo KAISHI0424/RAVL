@@ -51,6 +51,9 @@ pub struct Options {
     /// Print [`info_lines`], [`airfoil_lines`] and [`overlap_lines`] after the summary (tasks
     /// T637, T2563).
     pub info: bool,
+    /// With `info`: one JSON object on stdout ([`json_info`]) instead of
+    /// all the lines on stderr (task T2698).
+    pub json: bool,
     /// `--quiet` (T1515): no `.avl` warnings on stderr.
     pub quiet: bool,
 }
@@ -67,6 +70,7 @@ impl Default for Options {
             body_points: BODY_POINTS,
             scale: None,
             info: false,
+            json: false,
             quiet: false,
         }
     }
@@ -169,8 +173,8 @@ pub fn mass_path(file: &Path) -> PathBuf {
     file.with_extension("mass")
 }
 
-/// `c` scaled as `scale` says, with the note `volar stl` prints for
-/// `--scale m` (empty for a plain factor or no scale).
+/// `c` scaled as `scale` says, the factor (1 without a scale) and the note
+/// `volar stl` prints for `--scale m` (empty for a plain factor or no scale).
 ///
 /// # Errors
 /// The text of the [`volar_geom::solids::ScaleError`]: a `.mass` file that
@@ -179,9 +183,9 @@ pub fn apply_scale(
     c: CaseSolids,
     file: &Path,
     scale: Option<Scale>,
-) -> Result<(CaseSolids, String), String> {
+) -> Result<(CaseSolids, f64, String), String> {
     let (k, note) = match scale {
-        None => return Ok((c, String::new())),
+        None => return Ok((c, 1.0, String::new())),
         Some(Scale::Factor(k)) => (k, String::new()),
         Some(Scale::Metres) => {
             let mass = mass_path(file);
@@ -196,7 +200,7 @@ pub fn apply_scale(
         }
     };
     let c = c.scaled(k).map_err(|e| e.to_string())?;
-    Ok((c, note))
+    Ok((c, k, note))
 }
 
 /// The notes `volar stl` prints before writing: one per skipped surface or
@@ -256,18 +260,35 @@ pub fn info_lines(c: &CaseSolids) -> String {
 /// the surfaces `skip` does not leave out, as `volar check --airfoils` words
 /// it, so also those of a surface with no thickness to mesh.
 pub fn airfoil_lines(file: &volar_io::avl::AvlFile, dir: &Path, skip: &[String]) -> String {
+    crate::check::airfoils_text("volar stl", &written_airfoils(file, dir, skip))
+}
+
+/// The sections of the surfaces `skip` does not leave out.
+fn written_airfoils<'a>(
+    file: &'a volar_io::avl::AvlFile,
+    dir: &Path,
+    skip: &[String],
+) -> Vec<crate::check::AirfoilUse<'a>> {
     let mut uses = crate::check::airfoil_uses(file, dir);
     uses.retain(|u| !skip.iter().any(|s| skip_means(s, u.surface_name)));
-    crate::check::airfoils_text("volar stl", &uses)
+    uses
 }
 
 /// The notes `volar stl --info` ends with (task T2563): a line per pair of
-/// solids whose insides overlap ([`volar_geom::overlap::solid_contacts`]), by
-/// their names in the STL. Solids that only touch get none. The corners are
-/// compared as a binary STL holds them, in `f32`: two surfaces that share a
-/// section (supra's inner and outer wing) differ there by `f64` rounding
-/// only, which is no overlap.
+/// solids that overlap ([`overlaps`]).
 pub fn overlap_lines(c: &CaseSolids) -> String {
+    overlaps(c)
+        .iter()
+        .map(|[a, b]| format!("volar stl: note: {a} and {b} overlap\n"))
+        .collect()
+}
+
+/// The pairs of solids whose insides overlap
+/// ([`volar_geom::overlap::solid_contacts`]), by their names in the STL.
+/// Solids that only touch are none. The corners are compared as a binary STL
+/// holds them, in `f32`: two surfaces that share a section (supra's inner and
+/// outer wing) differ there by `f64` rounding only, which is no overlap.
+fn overlaps(c: &CaseSolids) -> Vec<[String; 2]> {
     let names = c.stl_solids();
     let mut solids = c.solids.clone();
     for x in solids
@@ -281,13 +302,57 @@ pub fn overlap_lines(c: &CaseSolids) -> String {
     solid_contacts(&solids)
         .iter()
         .filter(|p| p.contact == Contact::Overlap)
-        .map(|p| {
-            format!(
-                "volar stl: note: {} and {} overlap\n",
-                names[p.first].name, names[p.second].name
-            )
-        })
+        .map(|p| [p.first, p.second].map(|k| names[k].name.clone()))
         .collect()
+}
+
+/// What `volar stl --info --json` prints (task T2698, schema
+/// `docs/schema/stl.schema.json`): `about` (the `.avl` file, the file
+/// written, its format, whether it replaced one and the scale) with the
+/// numbers and names of [`info_lines`], [`notes`], [`airfoil_lines`],
+/// [`overlap_lines`] and the file's warnings.
+fn json_info(
+    mut about: serde_json::Value,
+    c: &CaseSolids,
+    file: &volar_io::avl::AvlFile,
+    dir: &Path,
+    options: &Options,
+) -> serde_json::Value {
+    use serde_json::json;
+    let collapsed = if options.format == Format::Stl {
+        c.f32_collapsed()
+    } else {
+        Vec::new()
+    };
+    let solid = |(k, (s, stl)): (
+        usize,
+        (&volar_geom::solids::NamedSolid, &volar_io::stl::Solid),
+    )| {
+        let i = s.info();
+        let bounds = i.bounds.map(|[lo, hi]| {
+            let axis = |k: usize| [lo[k], hi[k]];
+            json!({ "x": axis(0), "y": axis(1), "z": axis(2) })
+        });
+        json!({
+            "name": stl.name,
+            "triangles": i.triangles,
+            "collapsed": collapsed.iter().filter(|(n, _)| *n == k).count(),
+            "area": i.area,
+            "volume": i.volume,
+            "bounds": bounds,
+        })
+    };
+    let names = c.stl_solids();
+    about["solids"] = c.solids.iter().zip(&names).enumerate().map(solid).collect();
+    about["skipped"] = c
+        .skipped
+        .iter()
+        .map(|s| json!({ "kind": kind_word(s.kind), "name": s.name, "reason": s.reason }))
+        .collect();
+    about["airfoils"] = crate::check::json_airfoils(&written_airfoils(file, dir, &options.skip));
+    about["overlaps"] = json!(overlaps(c));
+    about["warnings"] = crate::check::json_warnings(file);
+    about
 }
 
 /// The line `volar stl` prints after writing `out_name`.
@@ -306,7 +371,9 @@ pub fn summary(out_name: &str, c: &CaseSolids, replaced: bool) -> String {
 /// Runs `volar stl`: the file's warnings (as `volar check` prints them;
 /// none with `options.quiet`, T1515),
 /// [`notes`] and, once written, [`summary`] on stderr; the STL (binary, or
-/// ASCII with `options.ascii`) in `output` (default `<file>.stl`). Exit code 1, with no file written, when the file can't
+/// ASCII with `options.ascii`) in `output` (default `<file>.stl`). With
+/// `options.json` a run that writes the file prints [`json_info`] on stdout
+/// and nothing on stderr. Exit code 1, with no file written, when the file can't
 /// be read or is refused, or when nothing in it can be meshed.
 pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
     if options.ascii && options.format != Format::Stl {
@@ -336,7 +403,7 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if !options.quiet {
+    if !options.quiet && !options.json {
         let _ = std::io::stderr()
             .lock()
             .write_all(&warning_lines(&name, &file, latin1));
@@ -352,10 +419,12 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let c = match apply_scale(c, path, options.scale) {
-        Ok((c, note)) => {
-            eprint!("{note}");
-            c
+    let (c, factor) = match apply_scale(c, path, options.scale) {
+        Ok((c, factor, note)) => {
+            if !options.json {
+                eprint!("{note}");
+            }
+            (c, factor)
         }
         Err(e) => {
             eprintln!("volar stl: can't scale {name}: {e}");
@@ -363,7 +432,9 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
         }
     };
     let label = options.format.label();
-    eprint!("{}", notes(&c, options.format == Format::Stl));
+    if !options.json || c.solids.is_empty() {
+        eprint!("{}", notes(&c, options.format == Format::Stl));
+    }
     if c.solids.is_empty() {
         eprintln!("volar stl: nothing in {name} can be meshed; no {label} written");
         return ExitCode::FAILURE;
@@ -388,6 +459,17 @@ pub fn run(path: &Path, output: Option<&Path>, options: &Options) -> ExitCode {
     if let Err(e) = std::fs::write(&out, &stl) {
         eprintln!("volar stl: can't write {out_name}: {e}");
         return ExitCode::FAILURE;
+    }
+    if options.json {
+        let about = serde_json::json!({
+            "file": name,
+            "output": out_name,
+            "format": options.format.extension(),
+            "replaced": replaced,
+            "scale": factor,
+        });
+        println!("{}", json_info(about, &c, &file, dir, options));
+        return ExitCode::SUCCESS;
     }
     eprint!("{}", summary(&out_name, &c, replaced));
     if options.info {

@@ -231,6 +231,10 @@ pub enum Command {
         /// on stderr, and name the pairs of solids that overlap
         #[arg(long)]
         info: bool,
+        /// With --info, print it all, the notes and the warnings too, as
+        /// one JSON object on standard output instead
+        #[arg(long, requires = "info")]
+        json: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
@@ -2553,6 +2557,7 @@ mod tests {
                 "runcases",
                 "stl",
                 "diff-mrf",
+                "compare",
                 "solve",
                 "derivs",
                 "hinge",

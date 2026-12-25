@@ -75,6 +75,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar stl vanilla.avl --scale 0` | A scale that isn't positive | 2 |
 | `volar stl vanilla.avl --format ply` | Unknown format | 2 |
 | `volar stl vanilla.avl --ascii --format obj` | `--ascii` is for STL only | 2 |
+| `volar stl vanilla.avl --info --json` | Writes the STL and prints its facts as JSON | 0 |
+| `volar stl vanilla.avl --json` | `--json` goes with `--info` | 2 |
 | `volar diff-mrf fs.txt fs.txt` | The files agree | 0 |
 | `volar diff-mrf fs.txt vanilla.avl` | The files differ (here in their line counts) | 1 |
 | `volar diff-mrf fs.txt missing.txt` | A file can't be read | 1 |

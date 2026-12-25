@@ -5278,10 +5278,11 @@ def test_stall_reads_flap_tables(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     model = volar.load("wing.avl")
     setup = model.prepare()
-    degrees = [2.0 * k for k in range(11)]
-    alphas = [math.radians(a) for a in degrees]
-    for flap in [0.0, 5.0, 17.5]:
-        args = ["--alpha=0:20:11", f"--control=flap={flap}"]
+    # Every state past stall too, in steps of 2 deg and of 1 (T3042).
+    for flap, count in [(0.0, 11), (5.0, 11), (17.5, 11), (10.0, 21)]:
+        degrees = [20.0 / (count - 1) * k for k in range(count)]
+        alphas = [math.radians(a) for a in degrees]
+        args = [f"--alpha=0:20:{count}", f"--control=flap={flap}"]
         want, _ = volar_json("stall", "wing.avl", *args)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

@@ -287,6 +287,34 @@ fn no_angle_past_stall_falls_out_of_line() {
     }
 }
 
+/// T3042: `volar solve --decamber` goes up from 0 deg a degree at a time, so
+/// past the peak too it gives `volar stall`'s lift and stalled strips at the
+/// same angles in whole degrees from 0, bit for bit.
+#[test]
+fn volar_solve_is_volar_stall_in_whole_degrees() {
+    for (flap, first) in [("flap=0", 17), ("flap=10", 16)] {
+        let args = ["stall", "wing.avl", "--alpha=0:20:21", "--control", flap];
+        let (code, out, _) = volar(&data(), &[&args[..], &["--json", "-q"]].concat());
+        assert_eq!(code, Some(0), "{flap}");
+        let stall: Value = serde_json::from_str(&out).unwrap();
+        for alpha in [8, 16, 17, 18, 19, 20] {
+            let at = format!("{flap}, alpha {alpha}");
+            let state = [format!("--alpha={alpha}"), format!("--control={flap}")];
+            let args = ["solve", "wing.avl", "--polars=wing.polars", "--decamber"];
+            let more = [&*state[0], &*state[1], "--json", "-q"];
+            let (code, out, err) = volar(&data(), &[&args[..], &more].concat());
+            assert_eq!(code, Some(0), "{at}: {err}");
+            let v: Value = serde_json::from_str(&out).unwrap();
+            let solved = &v["cases"][0]["decambered"];
+            let point = &stall["points"][alpha];
+            assert!(point["CL"].is_f64() && solved["CL"] == point["CL"], "{at}");
+            assert_eq!(solved["stalled"], point["stalled"], "{at}");
+            let past = point["stalled"].as_array().unwrap();
+            assert_eq!(past.is_empty(), alpha < first, "{at}");
+        }
+    }
+}
+
 /// docs/decambering.md's example is what the program prints.
 #[test]
 fn the_page_shows_the_commands_output() {

@@ -341,7 +341,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     };
     // T2845: the root locus of a file's run cases; T2846: a click on a root
     // shows its mode in the results panel, which runs the case for it.
-    const locus = new RootsPanel(context.extensionUri, client);
+    const locus = new RootsPanel(context.extensionUri, client, () => settings().sectionPolars);
     roots = locus;
     context.subscriptions.push(
       locus,

@@ -1669,7 +1669,8 @@ fn critical_mach_gives_each_strip_its_critical_mach_number() {
 /// state too), the modes and the shear are those commands' JSON with
 /// `--polars`, and the polars' profile drag is in CD; the mesh error, which
 /// `volar solve --polars` refuses, stays the lattice's. Without the option,
-/// or without the side file, every answer is the run's without polars.
+/// or without the side file, every answer is the run's without polars. And
+/// `volar/roots` with it is `volar modes --polars` of every case (T3005).
 #[test]
 fn section_polars_go_to_every_command() {
     let dir = std::env::temp_dir().join(format!("volar-lsp-polars-{}", volar_testdata::test_id()));
@@ -1692,6 +1693,50 @@ fn section_polars_go_to_every_command() {
         "textDocument/didOpen".to_string(),
         json!({"textDocument": {"uri": uri, "languageId": "avl", "version": 1, "text": text}}),
     ));
+    // T3005: the root locus plot's numbers.
+    let mut roots = |more: Value| -> Result<Value, String> {
+        let mut p = json!({"textDocument": {"uri": uri}});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let id = RequestId::from(8);
+        s.handle_request(Request::new(
+            id,
+            volar_lsp::run::ROOTS_METHOD.to_string(),
+            p,
+        ))
+        .response_result
+        .map_err(|e| e.message)
+    };
+    let all_cases = |extra: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(&dir)
+            .arg("modes")
+            .arg(&avl)
+            .args(["--json", "--quiet"])
+            .args(extra)
+            .output()
+            .unwrap();
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let with = roots(json!({"sectionPolars": true})).unwrap();
+    assert_eq!(with["ok"], json!(true), "{with}");
+    assert_eq!(with["result"], all_cases(&["--polars", "test.polars"]));
+    assert_eq!(with["result"]["polars"], json!("test.polars"));
+    for off in [json!({}), json!({"sectionPolars": false})] {
+        let without = roots(off).unwrap();
+        assert_eq!(without["result"], all_cases(&[]));
+        assert_ne!(
+            without["result"]["cases"][0]["eigenvalues"],
+            with["result"]["cases"][0]["eigenvalues"]
+        );
+    }
+    for bad in [json!(null), json!(1), json!("test.polars")] {
+        assert_eq!(
+            roots(json!({ "sectionPolars": bad })).unwrap_err(),
+            "bad volar/roots parameters"
+        );
+    }
     let mut ask = |more: Value| -> Value {
         let mut p = json!({"textDocument": {"uri": uri}, "case": 1});
         for (k, v) in more.as_object().unwrap() {
@@ -1882,7 +1927,7 @@ fn roots_are_volar_modes_json() {
         .unwrap_err();
     assert_eq!(err.message, "bad volar/roots parameters");
     // Without the volar program, and with a file that has no run cases.
-    let gone = volar_lsp::run::roots(None, &path, &avl, None, None);
+    let gone = volar_lsp::run::roots(None, &path, &avl, None, None, false);
     assert_eq!(
         (&gone["ok"], &gone["result"]),
         (&json!(false), &Value::Null)
@@ -1894,6 +1939,7 @@ fn roots_are_volar_modes_json() {
         &avl,
         None,
         None,
+        false,
     );
     assert_eq!(none["ok"], json!(false));
     assert!(none["error"].as_str().unwrap().contains("bd.run"), "{none}");

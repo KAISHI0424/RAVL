@@ -557,13 +557,14 @@ pub const ROOTS_METHOD: &str = "volar/roots";
 /// `volar/run`'s answer: `ok` when a case has eigenvalues, `error` the
 /// command's message or, for the cases that have none, why (`skipped` in the
 /// result). `run_text` and `mass_text` are the companion files' open editors,
-/// as in [`RunOptions`].
+/// as in [`RunOptions`], and so is `section_polars` (T3005).
 pub fn roots(
     cli: Option<&Path>,
     avl: &Path,
     text: &str,
     run_text: Option<&str>,
     mass_text: Option<&str>,
+    section_polars: bool,
 ) -> Value {
     let mut stale = std::fs::read(avl)
         .map(|disk| volar_io::text::decode(&disk).text != text)
@@ -582,7 +583,10 @@ pub fn roots(
         }
     }
     stale |= !unsaved.is_empty();
-    let extra: Vec<String> = unsaved.iter().flat_map(Unsaved::args).collect();
+    let mut extra: Vec<String> = unsaved.iter().flat_map(Unsaved::args).collect();
+    if section_polars {
+        extra.extend(polars_args(avl));
+    }
     let (_, result, stderr) = match volar_json_of(cli, "modes", avl, "all", &extra) {
         Ok(r) => r,
         Err(e) => return failure(e, stale),

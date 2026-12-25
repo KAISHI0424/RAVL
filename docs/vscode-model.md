@@ -398,7 +398,8 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 
 # `volar/roots`: every case's eigenvalues (T2845)
 
-The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`.
+The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`,
+and T3005: optionally `"sectionPolars"`, as `volar/run` takes it.
 The server runs `volar modes FILE --json --quiet` for the open `.avl`
 document (every run case trimmed in order, as AVL's `MODE` does with its
 `N`), with an unsaved `.run` or `.mass` editor's text as `volar/run` takes

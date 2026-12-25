@@ -1169,9 +1169,15 @@ impl Server {
             };
         }
         if r.method == run::ROOTS_METHOD {
-            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
                 r.params.get("textDocument").cloned().unwrap_or_default(),
-            ) else {
+            );
+            // T3005: `sectionPolars`, optional, as in `volar/run`.
+            let section_polars = r
+                .params
+                .get("sectionPolars")
+                .map_or(Some(false), serde_json::Value::as_bool);
+            let (Ok(p), Some(section_polars)) = (doc_id, section_polars) else {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
@@ -1191,6 +1197,7 @@ impl Server {
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),
+                            section_polars,
                         ),
                     )
                 }

@@ -310,11 +310,12 @@ for supercritical sections; the tables name a factor other than 0.87.
 **Section polars:** with the `volar.sectionPolars` setting on, a model
 `NAME.avl` that has a `NAME.polars` beside it (the airfoils' measured or
 computed lift, drag and moment, as `volar solve --polars` reads them) runs
-with them: its cases, trims, stability derivatives, modes and vortex forces.
-The results' heading then names the file, and a line above the tables lists
-the strips whose lift or Reynolds number is outside their airfoil's table.
-When not every strip's drag comes from a polar, the strip tables have a column
-`drag from`: `polar`, `CDCL` (the strip's own line in the file) or `none`.
+with them: its cases, trims, stability derivatives, modes, vortex forces and
+root locus plot. The results' and the plot's headings then name the file, and
+a line above the results' tables lists the strips whose lift or Reynolds
+number is outside their airfoil's table. When not every strip's drag comes
+from a polar, the strip tables have a column `drag from`: `polar`, `CDCL` (the
+strip's own line in the file) or `none`.
 
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.

@@ -1393,8 +1393,21 @@ suite("results panel", () => {
     await vscode.window.showTextDocument(vscode.Uri.file(path.join(dir, "test.avl")));
     const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
     assert.ok(ext);
-    const { results, runner } = await ext.activate();
-    assert.ok(results && runner);
+    const { results, runner, roots } = await ext.activate();
+    assert.ok(results && runner && roots);
+    // T3005: the root locus plot of test.avl, once its heading is `heading`.
+    const plot = async (heading: string) => {
+      const drawn = new Promise<void>((resolve) => {
+        const d = roots.onDidDraw((r) => {
+          if (r.title === heading) {
+            d.dispose();
+            resolve();
+          }
+        });
+      });
+      await roots.show(vscode.Uri.file(path.join(dir, "test.avl")));
+      await drawn;
+    };
     const run = async (name: string) => {
       const uri = vscode.Uri.file(path.join(dir, name));
       const answer = await runner.run(uri, 1);
@@ -1403,6 +1416,7 @@ suite("results panel", () => {
     };
     const config = () => vscode.workspace.getConfiguration("volar");
     const plain = await run("test.avl");
+    await plot("test.avl, every run case");
     await config().update("sectionPolars", true, vscode.ConfigurationTarget.Global);
     try {
       const got = await run("test.avl");
@@ -1418,6 +1432,7 @@ suite("results panel", () => {
         const from = resultTables(got.answer as RunAnswer, 1)
           .tables.filter((t) => t.title.startsWith("Strips: "))
           .flatMap((t) => t.rows.map((r) => r[t.columns.indexOf("drag from")]));
+        await plot("test.avl, every run case, with test.polars");
         assert.deepStrictEqual(from, [...Array<string>(36).fill("polar"), ...Array<string>(5).fill("none")]);
       }
     } finally {

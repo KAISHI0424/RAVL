@@ -342,7 +342,8 @@ case (`volar_aero::exec::CaseValues`, in the run file's units) and the
 design changes: the names `alpha`, `beta` (degrees), `pb2V`, `qc2V`,
 `rb2V`, `Mach` and `CDo` (`RUN_CASE_NAMES`), then the `.avl` file's
 control names, then its design names. Any other name is refused with its
-parameter's line. `CaseValues::point` gives the operating point, as
+parameter's line and the name meant (`alpah`: did you mean `alpha`?).
+`CaseValues::point` gives the operating point, as
 `operating_point` does for a run case.
 
 A base run case that needs trim (`alpha -> CL`, `elevator -> Cm

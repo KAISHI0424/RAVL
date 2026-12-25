@@ -2848,9 +2848,10 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
                 // T1560.
                 target_error(&p.path, s, path)?
             } else {
-                format!(
-                    "`{}` is not a run-case variable, control or design variable",
-                    p.path
+                volar_io::sweep::unknown_parameter(
+                    &p.path,
+                    &avl.control_names(),
+                    &avl.design_names(),
                 )
             };
             Some((p.line, message))

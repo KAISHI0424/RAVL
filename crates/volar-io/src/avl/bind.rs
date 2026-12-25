@@ -301,10 +301,10 @@ fn letters_off(a: &str, b: &str) -> usize {
     rows[a.len()][b.len()]
 }
 
-/// The one name of `names` that is written in another case or a letter off
-/// (two from six letters on) in the word beside it (T2610): the nearest, or
-/// none when two names are as near.
-fn name_meant<'a>(names: impl Iterator<Item = (&'a str, &'a str)>) -> Option<String> {
+/// The names of `names` nearest the word beside them, and how many letters
+/// off they are (T2610): in another case, or a letter off (two from six
+/// letters on).
+fn nearest<'a>(names: impl Iterator<Item = (&'a str, &'a str)>) -> Option<(usize, Vec<&'a str>)> {
     let mut best: Option<(usize, Vec<&str>)> = None;
     for (word, name) in names {
         let off = letters_off(word, name);
@@ -326,10 +326,31 @@ fn name_meant<'a>(names: impl Iterator<Item = (&'a str, &'a str)>) -> Option<Str
             _ => best = Some((off, vec![name])),
         }
     }
-    match best {
-        Some((_, near)) if near.len() == 1 => Some(near[0].to_string()),
+    best
+}
+
+/// The one name [`nearest`] its word, or none when two are as near.
+fn name_meant<'a>(names: impl Iterator<Item = (&'a str, &'a str)>) -> Option<String> {
+    match nearest(names)?.1.as_slice() {
+        [one] => Some((*one).to_string()),
         _ => None,
     }
+}
+
+/// Why a sweep parameter's `name` is refused when it is none of `groups`'
+/// names nor a model path (T2921), ending in the name meant by a word in
+/// another case or a letter or two off: the nearest, of the first group on a
+/// tie, and none when that group has two as near.
+pub(crate) fn unknown_parameter(name: &str, groups: &[&[&str]]) -> String {
+    let near = groups
+        .iter()
+        .filter_map(|g| nearest(g.iter().map(|n| (name, *n))))
+        .min_by_key(|(off, _)| *off);
+    let one = near.filter(|(_, names)| names.len() == 1);
+    format!(
+        "`{name}` is not a run-case variable, control or design variable{}",
+        meant(one.map(|(_, names)| names[0].to_string()))
+    )
 }
 
 /// What a path that names nothing may start with (T2610): the header value

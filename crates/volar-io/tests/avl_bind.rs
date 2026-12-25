@@ -678,3 +678,69 @@ fn everyday_words_name_a_body_or_control_key() {
         }
     }
 }
+
+/// T2921: a sweep parameter that is no name of the case nor a model path is
+/// refused with the name meant, the case's own before the header's.
+#[test]
+fn a_parameter_a_letter_off_is_named() {
+    let controls = ["flap", "aileron", "rudder"];
+    let designs = ["twist1", "twist2", "bend"];
+    let mut hinted = 0;
+    for (name, meant) in [
+        // The run-case variables, the rates by AVL's names.
+        ("Alpha", Some("alpha")),
+        ("alpah", Some("alpha")),
+        ("mach", Some("Mach")),
+        ("pb/2V", Some("pb2V")),
+        ("QC2v", Some("qc2V")),
+        ("CD0", Some("CDo")),
+        // Controls, design variables, a trim target and header values.
+        ("Flap", Some("flap")),
+        ("alieron", Some("aileron")),
+        ("ruder", Some("rudder")),
+        ("bent", Some("bend")),
+        ("cy", Some("CY")),
+        ("sref", Some("Sref")),
+        ("Xreff", Some("Xref")),
+        // Near two of them, or none.
+        ("twist3", None),
+        ("qb2V", None),
+        ("cl", None),
+        ("Aref", None),
+        ("CD", None),
+        ("elevator", None),
+        ("", None),
+    ] {
+        let hint = meant.map_or(String::new(), |n| format!("; did you mean `{n}`?"));
+        assert_eq!(
+            volar_io::sweep::unknown_parameter(name, &controls, &designs),
+            format!("`{name}` is not a run-case variable, control or design variable{hint}")
+        );
+        hinted += usize::from(meant.is_some());
+    }
+    assert_eq!(hinted, 13);
+    // Only of what the model has.
+    assert_eq!(
+        volar_io::sweep::unknown_parameter("Flap", &[], &[]),
+        "`Flap` is not a run-case variable, control or design variable"
+    );
+}
+
+proptest! {
+    /// T2921: one letter of a name changed for one no name holds, or two
+    /// neighbours swapped, still names it.
+    #[test]
+    fn one_slip_in_a_long_name_is_seen(k in 0usize..3, at in 0usize..5, swap: bool) {
+        let controls = ["aileron", "elevator", "spoiler"];
+        let mut letters: Vec<char> = controls[k].chars().collect();
+        if swap {
+            letters.swap(at, at + 1);
+        } else {
+            letters[at] = '#';
+        }
+        let slip: String = letters.into_iter().collect();
+        let message = volar_io::sweep::unknown_parameter(&slip, &controls, &[]);
+        let end = format!("; did you mean `{}`?", controls[k]);
+        prop_assert!(slip == controls[k] || message.ends_with(&end), "{}", message);
+    }
+}

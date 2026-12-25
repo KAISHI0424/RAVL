@@ -79,12 +79,12 @@ fn unknown_names_are_refused() {
         e,
         BindError {
             line: 6,
-            message: "`Alpha` is not a run-case variable, control or design variable".into()
+            message: "`Alpha` is not a run-case variable, control or design variable; did you mean `alpha`?".into()
         }
     );
     assert_eq!(
         e.to_string(),
-        "line 6: `Alpha` is not a run-case variable, control or design variable"
+        "line 6: `Alpha` is not a run-case variable, control or design variable; did you mean `alpha`?"
     );
 }
 

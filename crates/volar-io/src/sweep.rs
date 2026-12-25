@@ -1479,6 +1479,24 @@ pub fn target_refusal(name: &str, dropped: Option<&str>) -> String {
     }
 }
 
+/// Why a sweep file's parameter `name` is refused when it names nothing in
+/// a model with these `controls` and `designs` (T2921), with the run-case
+/// variable, trim target, control, design variable or header value meant.
+#[must_use]
+pub fn unknown_parameter(name: &str, controls: &[&str], designs: &[&str]) -> String {
+    let targets = TARGET_NAMES.map(|(n, _)| n);
+    crate::avl::bind::unknown_parameter(
+        name,
+        &[
+            &RUN_CASE_NAMES,
+            controls,
+            designs,
+            &targets,
+            &crate::avl::bind::HEADER_KEYS,
+        ],
+    )
+}
+
 /// The CSV column of the parameter `path`: the path itself, or for a
 /// [`TARGET_NAMES`] name `target(CL)`, apart from the output column `CL`
 /// (T1560).

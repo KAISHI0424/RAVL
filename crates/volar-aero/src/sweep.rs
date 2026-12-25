@@ -716,7 +716,7 @@ fn bind_rows(
                 let message = if volar_io::sweep::target_constraint(name).is_some() {
                     volar_io::sweep::target_refusal(name, None)
                 } else {
-                    format!("`{name}` is not a run-case variable, control or design variable")
+                    volar_io::sweep::unknown_parameter(name, control_names, design_names)
                 };
                 Err(BindError {
                     line: p.line,
@@ -1937,8 +1937,8 @@ pub fn sweep_file_csv_trimmed(
                 volar_io::avl::model_value(file, name).map_err(bind)?;
                 Slot::Model
             } else {
-                return Err(bind(format!(
-                    "`{name}` is not a run-case variable, control or design variable"
+                return Err(bind(volar_io::sweep::unknown_parameter(
+                    name, &controls, &designs,
                 )));
             },
         );
@@ -3548,8 +3548,8 @@ pub fn sweep_models(path: &std::path::Path) -> Result<SweepModels, RunSweepError
             model.push(k);
             volar_io::avl::model_value(file, name).err()
         } else {
-            Some(format!(
-                "`{name}` is not a run-case variable, control or design variable"
+            Some(volar_io::sweep::unknown_parameter(
+                name, &controls, &designs,
             ))
         };
         if let Some(message) = message {

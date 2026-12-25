@@ -518,11 +518,20 @@ suite("model tree", () => {
     let runsAfter = 0;
     const noRuns = a.runner.onDidRun(() => runsAfter++);
     try {
-      const picked = await vscode.commands.executeCommand<string[]>("volar.allCasesColumns", ["spiral", "alpha"]);
-      assert.deepStrictEqual(picked, ["alpha", "spiral"]);
-      assert.deepStrictEqual(vscode.workspace.getConfiguration("volar").get("allCasesColumns"), ["alpha", "spiral"]);
-      assert.deepStrictEqual(rp.current?.tables[0]?.columns, ["case", "title", "alpha", "spiral"]);
-      assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
+      const picked = await vscode.commands.executeCommand<string[]>("volar.allCasesColumns", [
+        "past Mcr",
+        "spiral",
+        "alpha",
+      ]);
+      const ordered = ["alpha", "spiral", "past Mcr"];
+      assert.deepStrictEqual(picked, ordered);
+      assert.deepStrictEqual(vscode.workspace.getConfiguration("volar").get("allCasesColumns"), ordered);
+      assert.deepStrictEqual(rp.current?.tables[0]?.columns, ["case", "title", ...ordered]);
+      // T2943: no strip is past anything at vanilla's Mach 0.
+      assert.deepStrictEqual(
+        rp.current?.tables[0]?.rows.map((r) => r[4]),
+        ["", "", "", "", ""],
+      );
       assert.strictEqual(runsAfter, 0);
     } finally {
       noRuns.dispose();

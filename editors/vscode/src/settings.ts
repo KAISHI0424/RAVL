@@ -34,6 +34,7 @@ export const ALL_CASES_QUANTITIES = [
   "e",
   "Xnp",
   "spiral",
+  "past Mcr",
 ] as const;
 
 export interface Settings {

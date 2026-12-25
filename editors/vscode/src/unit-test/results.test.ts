@@ -2023,3 +2023,28 @@ test("strip tables name the strips past their critical Mach number", () => {
     }
   }
 });
+
+// T2943: the count of strips past it as a column of the All cases table.
+test("the All cases table counts the strips past their critical Mach number", () => {
+  const at = (mach: number, past: number[]): RunAnswer => {
+    const a = load("b737-critical");
+    const c = (a as unknown as { result: { cases: { state: { Mach: number }; critical_mach_strips: number[] }[] } })
+      .result.cases[0];
+    c.state.Mach = mach;
+    c.critical_mach_strips = past.length === 0 ? past : c.critical_mach_strips.concat(past);
+    return a;
+  };
+  const runs = [at(0.7, [23]), at(0, []), at(0.6, []), load("bd")].map((answer, i) => ({ n: i + 1, answer }));
+  for (const format of ["avl", "significant"] as const) {
+    const t = allCasesTables(runs, format, undefined, [5], ["past Mcr", "Mach"]).tables[0];
+    assert.deepStrictEqual(t.columns, ["case", "title", "past Mcr", "Mach"]);
+    // 44 of the fixture's strips and the one added; none counted at Mach 0,
+    // nor by a program that doesn't say (bd's fixture).
+    assert.deepStrictEqual(
+      t.rows.map((r) => r[2]),
+      ["45", "", "0", "", ""],
+    );
+    assert.strictEqual(t.footer?.[2], "0 to 45");
+    assert.strictEqual(t.footerRows?.[2]?.note, "low: case 3, high: case 1");
+  }
+});

@@ -631,9 +631,13 @@ export const ALL_CASES_TABLE = "All cases";
 /** T1732: the quantity columns by default (the `volar.allCasesColumns` setting). */
 const ALL_CASES_QUANTITIES = ["alpha", "CL", "CD", "Cm", "e"];
 
+/** T2943: the count of a case's strips past their critical Mach number, in the All cases table. */
+const PAST_MCR = "past Mcr";
+
 /**
  * T1732: quantity `name` of a run: from its flight state, its totals, or
- * its derivatives (Xnp: the neutral point; spiral).
+ * its derivatives (Xnp: the neutral point; spiral); T2943: or from its
+ * strips (none at Mach 0).
  */
 function quantityOf(c: Json, d: Json, name: string): unknown {
   const state = obj(c.state);
@@ -643,6 +647,9 @@ function quantityOf(c: Json, d: Json, name: string): unknown {
   }
   if (name in totals) {
     return totals[name];
+  }
+  if (name === PAST_MCR) {
+    return criticalStrips(c)?.past.size;
   }
   return name === "Xnp" ? d.neutral_point : name === "spiral" ? d.spiral : undefined;
 }
@@ -709,7 +716,11 @@ export function allCasesTables(
   note = "",
   apart: ReadonlyMap<number, string> = new Map(),
 ): Results {
-  const num = (v: unknown) => (v === undefined || v === null ? "" : formatNumber(v, 5, format));
+  // Counts have no decimals.
+  const texts = quantities.map(
+    (q) => (v: unknown) =>
+      v === undefined || v === null ? "" : q === PAST_MCR ? avlNumber(v, 0) : formatNumber(v, 5, format),
+  );
   const blank = quantities.map(() => "");
   let config = "";
   // T1797: a failed case's whole error, shown on hover over its row.
@@ -732,18 +743,18 @@ export function allCasesTables(
     const title = typeof c.title === "string" ? c.title.trim() : "";
     const values = quantities.map((q) => quantityOf(c, d, q));
     solved.push({ n, row, values });
-    return [String(n), titleApart(title, apart.get(n) ?? ""), ...values.map(num)];
+    return [String(n), titleApart(title, apart.get(n) ?? ""), ...values.map((v, j) => texts[j](v))];
   });
   const ranges = quantities.map((_, j) =>
     rangeText(
       solved.map((s) => s.values[j]),
-      num,
+      texts[j],
     ),
   );
   const cases = quantities.map((_, j) =>
     rangeCases(
       solved.map(({ n, row, values }) => ({ n, row, value: values[j] })),
-      num,
+      texts[j],
     ),
   );
   // T1730: the cases still to run, while Run All Cases runs.

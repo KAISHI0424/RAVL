@@ -53,6 +53,17 @@ const NOT_ARITHMETIC: [&str; 44] = [
     "zerocopy-derive",
 ];
 
+/// The crates that make the property tests' inputs: random numbers, and
+/// strings of a regular expression.
+const PROPERTY_TESTS: [&str; 6] = [
+    "chacha20",
+    "proptest",
+    "rand",
+    "rand_core",
+    "rand_xorshift",
+    "regex-syntax",
+];
+
 fn root(file: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -122,9 +133,27 @@ fn every_matrix_crate_is_optimised_in_debug_builds() {
     for name in NOT_ARITHMETIC {
         assert!(tree.contains(name), "{name} is no longer below faer");
     }
-    // Nothing on Cargo.toml's list that is neither ours nor below faer.
+    // Nothing on Cargo.toml's list that is neither ours, below faer, nor
+    // what makes the property tests' inputs.
     for name in &optimised {
-        assert!(name.starts_with("volar-") || tree.contains(name), "{name}");
+        assert!(
+            name.starts_with("volar-")
+                || tree.contains(name)
+                || PROPERTY_TESTS.contains(&name.as_str()),
+            "{name}"
+        );
+    }
+}
+
+/// T2937: `tests/run_write_warnings.rs` of volar-io takes 59 seconds
+/// without these, and 3 with them.
+#[test]
+fn the_crates_that_make_the_property_tests_inputs_are_optimised() {
+    let below = below(&lock_graph(&root("Cargo.lock")), "proptest");
+    let optimised = optimised(&root("Cargo.toml"));
+    for name in PROPERTY_TESTS {
+        assert!(below.contains(name), "{name} is no longer below proptest");
+        assert!(optimised.contains(name), "{name}");
     }
 }
 

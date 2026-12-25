@@ -4300,6 +4300,48 @@ def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
     assert one["CL"].tolist() == [float(rows[0]["CL"])] and one["message"] == [None]
 
 
+def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):
+    """T2984: `designs=` of `volar.stall_polar` and `volar.strip_polars` is the
+    programs' `--design`, in the trim and at every angle; a name the model
+    doesn't have is refused with the one meant."""
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    # The wing's two sections turned by two design variables.
+    lines = (tmp_path / "test.avl").read_text().split("\n")
+    at = [k for k, line in enumerate(lines) if line.split()[:1] == ["AFILE"]][:2]
+    assert len(at) == 2
+    for name, k in reversed(list(zip(["Root", "Tip"], at))):
+        lines[k:k] = ["DESIGN", f"{name} 1.0"]
+    (tmp_path / "test.avl").write_text("\n".join(lines))
+    seen = []
+    for designs in [{}, {"Root": 2.0}, {"Root": -1.5, "Tip": 3}]:
+        args = [f"--design={n}={v}" for n, v in designs.items()]
+        rows, _, _ = stall_csv("test.avl", "--alpha=0,8,14", "--polars=stall.polars", *args)
+        strips, _, _ = polars_csv("test.avl", "--alpha=0,8", "-q", *args)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            lift = volar.stall_polar("test.avl", [0, 8, 14], polars="stall.polars", designs=designs)
+            table = volar.strip_polars("test.avl", [0, 8], designs=designs)
+        for key in ["CL", "CL_lattice", "stalled"]:
+            assert lift[key].tolist() == [float(r[key]) for r in rows], (key, designs)
+        for key in ["cl", "cd", "cm"]:
+            assert table[key].tolist() == [float(r[key]) for r in strips], (key, designs)
+        seen.append(lift["CL"].tolist())
+    assert seen[0] != seen[1] != seen[2]
+    want = 'test.avl has no design variable named "root" (its design variables: Root, Tip); did you mean `Root`?'
+    for call in [
+        lambda **kw: volar.stall_polar("test.avl", 0, polars="stall.polars", **kw),
+        lambda **kw: volar.strip_polars("test.avl", 0, **kw),
+    ]:
+        with pytest.raises(ValueError) as e:
+            call(designs={"root": 1})
+        assert str(e.value) == want
+        with pytest.raises(ValueError, match="^Tip must be finite$"):
+            call(designs={"Tip": math.nan})
+    _, _, err = polars_csv("test.avl", "--alpha=0", "-q", "--design=root=1", code=1)
+    assert err == f"volar polars: --design root=1: {want}\n"
+
+
 def test_stall_polar_that_is_refused(tmp_path, monkeypatch):
     """T2726: a refusal has `volar stall`'s message."""
     stall_folder(tmp_path)

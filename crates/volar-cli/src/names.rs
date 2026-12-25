@@ -14,6 +14,26 @@ pub fn no_design(file: &str, wanted: &str, names: &[&str]) -> String {
     missing(file, "design variable", wanted, names)
 }
 
+/// The design variables `names` (AVL's DELDES) of the configuration `file`
+/// (as given) with the values `given` by name, zero for the rest (T2984).
+///
+/// # Errors
+/// The first name it doesn't have, with its value and [`no_design`]'s words.
+pub fn design_values(
+    file: &str,
+    names: &[&str],
+    given: &[(String, f64)],
+) -> Result<Vec<f64>, (String, f64, String)> {
+    let mut deldes = vec![0.0; names.len()];
+    for (wanted, value) in given {
+        match names.iter().position(|d| d == wanted) {
+            Some(i) => deldes[i] = *value,
+            None => return Err((wanted.clone(), *value, no_design(file, wanted, names))),
+        }
+    }
+    Ok(deldes)
+}
+
 fn missing(file: &str, kind: &str, wanted: &str, names: &[&str]) -> String {
     let list = if names.is_empty() {
         "it has none".to_string()

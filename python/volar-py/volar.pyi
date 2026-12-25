@@ -1273,6 +1273,7 @@ def strip_polars(
     karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
+    designs: Optional[dict[str, float]] = None,
 ) -> _StripPolars: ...
 def stall_polar(
     path: _Path,
@@ -1283,6 +1284,7 @@ def stall_polar(
     mach: Optional[float] = None,
     beta: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
 ) -> _StallPolar: ...

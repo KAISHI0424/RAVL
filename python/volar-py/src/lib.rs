@@ -1411,12 +1411,13 @@ impl Alphas {
 /// `karman_tsien=True` reads the tables, measured at Mach 0, with the
 /// Karman-Tsien rule, as `volar polars --karman-tsien` does.
 /// `critical_mach=True` adds the column `mcr`, each row's Korn critical Mach
-/// number, `kappa` its technology factor (0.87 when left out).
+/// number, `kappa` its technology factor (0.87 when left out). `designs` (a
+/// dict of names and values) sets design variables, as `--design` does.
 /// Raises OSError when a file is missing, and ValueError with `volar
 /// polars`' message when a file, the run case or a state is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, karman_tsien = false, critical_mach = false, kappa = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, karman_tsien = false, critical_mach = false, kappa = None, designs = None))]
 fn strip_polars<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1426,10 +1427,13 @@ fn strip_polars<'py>(
     karman_tsien: bool,
     critical_mach: bool,
     kappa: Option<f64>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{Refused, file_case_csv};
     let alphas = alpha.list()?;
+    let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
+    all_finite(designs.iter().map(|(n, v)| (n.as_str(), *v)))?;
     let kappa = critical_kappa(critical_mach, kappa)?;
     let critical = critical_mach.then_some(kappa);
     let (csv, warnings) = py
@@ -1439,8 +1443,8 @@ fn strip_polars<'py>(
                 &alphas,
                 case,
                 polars.as_deref(),
-                karman_tsien,
-                critical,
+                (karman_tsien, critical),
+                &designs,
             )
         })
         .map_err(|e| match e {
@@ -1489,6 +1493,7 @@ fn strip_polars<'py>(
 /// A run case that trims is trimmed first, and its trimmed controls, rates
 /// and sideslip hold at every angle; `beta` and `controls` (a dict of names
 /// and deflections), in degrees, replace them, and `mach` its Mach number.
+/// `designs` (a dict too) sets design variables, for the trim as well.
 /// `polars` names the side file, NAME.polars beside the .avl file when left
 /// out. `karman_tsien=True` and `kappa` are `Prepared.stall`'s, which also
 /// gives each strip's numbers and where stall starts; the strips past or near
@@ -1498,7 +1503,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, karman_tsien = false, kappa = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1508,6 +1513,7 @@ fn stall_polar<'py>(
     mach: Option<f64>,
     beta: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
     karman_tsien: bool,
     kappa: Option<f64>,
 ) -> PyResult<Bound<'py, PyDict>> {
@@ -1515,13 +1521,12 @@ fn stall_polar<'py>(
     use volar_cli::strip_polars::{base_state, no_side_file};
     let degrees = alpha.list()?;
     let controls = controls.unwrap_or_default();
+    let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
     let numbers = [("mach", mach), ("beta", beta)];
     let numbers = numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?)));
-    for (name, value) in numbers.chain(controls.iter().map(|(n, v)| (n.as_str(), *v))) {
-        if !value.is_finite() {
-            return Err(PyValueError::new_err(format!("{name} must be finite")));
-        }
-    }
+    let deflections = controls.iter().map(|(n, v)| (n.as_str(), *v));
+    let values = designs.iter().map(|(n, v)| (n.as_str(), *v));
+    all_finite(numbers.chain(deflections).chain(values))?;
     let side = match polars {
         Some(side) => side,
         None => {
@@ -1569,7 +1574,8 @@ fn stall_polar<'py>(
     if let (Some(mach), RunFile::Read { tables, .. }) = (mach, &mut m.case.run) {
         tables.parval[case - 1][volar_io::run::tables::Parameter::Mach as usize] = mach;
     }
-    let deldes = vec![0.0; m.mesh.n_designs];
+    let deldes = volar_cli::names::design_values(&name, &m.case.avl.design_names(), &designs)
+        .map_err(|(_, _, why)| PyValueError::new_err(why))?;
     let (mut point, _) = py
         .detach(|| base_state(&m.case, &m.mesh, case, &run_name, &deldes))
         .map_err(PyValueError::new_err)?;
@@ -1586,7 +1592,8 @@ fn stall_polar<'py>(
         point.xyz_ref,
         point.xyz_ref,
     )
-    .map_err(|e| PyValueError::new_err(format!("run case {case} of {name}: {e}")))?;
+    .map_err(|e| PyValueError::new_err(format!("run case {case} of {name}: {e}")))?
+    .twisted(&deldes);
     let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
     let (table, _) = stall_table(py, m, &prepared, case, &point, &radians, &side, &args)?;
     let points = &table.sweep.points;
@@ -2488,6 +2495,14 @@ fn solved_case(
     })
 }
 
+/// A ValueError naming the first of `numbers` that is not finite.
+fn all_finite<'a>(mut numbers: impl Iterator<Item = (&'a str, f64)>) -> PyResult<()> {
+    match numbers.find(|(_, value)| !value.is_finite()) {
+        Some((name, _)) => Err(PyValueError::new_err(format!("{name} must be finite"))),
+        None => Ok(()),
+    }
+}
+
 // T2646.
 /// `volar solve`'s `--alpha`, `--beta`, `--mach` and `--control`: angles
 /// and deflections in degrees.
@@ -2537,11 +2552,7 @@ impl Overrides {
         ];
         let numbers = numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?)));
         let controls = self.controls.iter().map(|(n, v)| (n.as_str(), *v));
-        for (name, value) in numbers.chain(controls) {
-            if !value.is_finite() {
-                return Err(PyValueError::new_err(format!("{name} must be finite")));
-            }
-        }
+        all_finite(numbers.chain(controls))?;
         let loaded = Arc::get_mut(&mut model.inner).expect("a model just read has one owner");
         let names = loaded.case.avl.control_names();
         let name = path.display().to_string();

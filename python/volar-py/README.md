@@ -207,7 +207,8 @@ table past an edge give a `UserWarning`.
 `volar stall`'s table the same way: at each angle (degrees) the lift
 coefficient `CL` of the strips held to their polars, the lattice's own
 `CL_lattice`, and how many strips are `stalled`, at the run case's trimmed
-controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's.
+controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
+and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `Prepared.stall`, above, also gives each strip's numbers.
 `derivatives`, `solve`, `hinge_moments`, `shear`, `loads`, `survey` and
 `pressures` take several run

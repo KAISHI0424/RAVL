@@ -12,7 +12,7 @@ use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::CaseArg;
-use volar_cli::names::{no_control, no_design};
+use volar_cli::names::no_control;
 use volar_cli::strip_polars::StripTables;
 use volar_geom::mesh::Mesh;
 
@@ -600,14 +600,7 @@ pub(crate) fn design_values(
     path: &Path,
     designs: &[(String, f64)],
 ) -> Result<Vec<f64>, String> {
-    let names = file.design_names();
-    let mut deldes = vec![0.0; names.len()];
-    for (wanted, value) in designs {
-        let Some(i) = names.iter().position(|d| d == wanted) else {
-            let why = no_design(&path.display().to_string(), wanted, &names);
-            return Err(format!("--design {wanted}={value}: {why}"));
-        };
-        deldes[i] = *value;
-    }
-    Ok(deldes)
+    let name = path.display().to_string();
+    volar_cli::names::design_values(&name, &file.design_names(), designs)
+        .map_err(|(wanted, value, why)| format!("--design {wanted}={value}: {why}"))
 }

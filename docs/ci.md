@@ -53,3 +53,13 @@ the run's page gives their number, and the log their names. On this project's cl
 |--------|--------------|--------------|
 | volar-geom and volar-dyn | 68 s | 25 s |
 | volar-lsp and volar-xtask | 63 s | 40 s |
+
+## Snapshots
+
+Many tests compare an output with a committed file. After a change that adds
+or changes numbers on purpose, `tools/update_snapshots.py` (T3055) writes all
+of those files again in about a minute and a half and names each changed one,
+a JSON file with the keys that came, went or changed; look at them before
+committing. `tools/update_snapshots.py --check` puts the files back and ends
+with exit code 1 when one would change. #744's test jobs failed for one file
+that a new JSON key had left behind.

@@ -4110,6 +4110,95 @@ def test_modes_with_design_variables_equal_the_programs(tmp_path):
         volar.modes(avl, 1, designs={"twist": math.inf})
 
 
+@pytest.mark.filterwarnings("ignore:state.*section polars read past:UserWarning")
+def test_designs_of_a_state(tmp_path):
+    """T3029: `designs=` of `Prepared.evaluate`, `evaluate_arrays` and
+    `derivatives`, and a state's `designs` in the batches, give what a setup
+    prepared with those values gives, bit for bit, on top of the setup's."""
+    import numpy as np
+
+    def same(a, b):
+        assert list(a) == list(b)
+        for key in a:
+            if hasattr(a[key], "tobytes"):
+                assert a[key].tobytes() == b[key].tobytes(), key
+            else:
+                assert a[key] == b[key], key
+
+    state = {"alpha": 0.05, "beta": 0.02}
+    # The wing whose root a design variable twists, with section polars.
+    stall_folder(tmp_path)
+    avl = (RUNS / "test.avl").read_text()
+    at = avl.index("AFILE")
+    (tmp_path / "test.avl").write_text(avl[:at] + "DESIGN\nroot 1.0\n" + avl[at:])
+    polars = {"polars": tmp_path / "test.polars"}
+    exact_and_fast = [{}, {"fast": True}]
+    for path, ways in [
+        (RUNS / "supra.avl", exact_and_fast),
+        (RUNS / "testdes.avl", exact_and_fast),
+        (tmp_path / "test.avl", [*exact_and_fast, polars]),
+    ]:
+        model = volar.load(path)
+        plain = model.prepare()
+        name, last = model.designs[0], model.designs[-1]
+        all_of = [{name: 1.5}, {last: -2.0}, {}, {name: 0.5, last: 3.0}]
+        want = [model.prepare(designs=d) for d in all_of]
+        for options in ways:
+            for designs, setup in zip(all_of, want):
+                assert plain.evaluate(**state, designs=designs, **options) == setup.evaluate(**state, **options)
+                assert plain.derivatives(**state, designs=designs, **options) == setup.derivatives(**state, **options)
+                same(plain.evaluate_arrays(**state, designs=designs, **options), setup.evaluate_arrays(**state, **options))
+            states = [{**state, "designs": d} for d in all_of]
+            for method in ["evaluate", "derivatives"]:
+                each = [getattr(s, method)(**state, **options) for s in want]
+                assert each[0] != each[2] and each[1] != each[2]
+                assert getattr(plain, f"{method}_batch")(states, **options) == each
+            # On top of the setup's own, which stay for the next state.
+            assert want[0].evaluate(**state, designs={}, **options) == want[0].evaluate(**state, **options)
+            assert want[0].evaluate(**state, designs={name: 0}, **options) == plain.evaluate(**state, **options)
+            if name != last:
+                both = model.prepare(designs={name: 1.5, last: -2.0})
+                assert want[0].evaluate(**state, designs={last: -2.0}, **options) == both.evaluate(**state, **options)
+            # A dict of arrays: a value per state, and one for all.
+            values = [-1.0, 0.0, 2.5]
+            table = {"alpha": 0.05, "designs": {name: np.array(values)}}
+            dicts = [{"alpha": 0.05, "designs": {name: v}} for v in values]
+            if name != last:
+                table["designs"][last] = 1
+                dicts = [{"alpha": 0.05, "designs": {name: v, last: 1.0}} for v in values]
+            assert plain.evaluate_batch(table, **options) == plain.evaluate_batch(dicts, **options)
+            columns = plain.derivatives_batch(table, columns=["CLa"], **options)
+            assert columns["CLa"].tolist() == [d["derivatives"]["CLa"] for d in plain.derivatives_batch(dicts, **options)]
+    # A wrong name says which state, in the programs' words.
+    path = RUNS / "supra.avl"
+    setup = volar.load(path).prepare()
+    unknown = f'{path} has no design variable named "twst" (its design variables: twist); did you mean `twist`?'
+    for call, head in [
+        (lambda d: setup.evaluate(designs=d), ""),
+        (lambda d: setup.evaluate_arrays(designs=d), ""),
+        (lambda d: setup.derivatives(designs=d), ""),
+        (lambda d: setup.evaluate_batch([{}, {"designs": d}]), "state 1: "),
+        (lambda d: setup.derivatives_batch([{}, {}, {"designs": d}]), "state 2: "),
+        (lambda d: setup.evaluate_batch({"alpha": [0.0, 0.1], "designs": d}), "states: "),
+    ]:
+        for designs, text in [({"twst": 1}, unknown), ({"twist": math.nan}, "twist must be finite")]:
+            with pytest.raises(ValueError) as e:
+                call(designs)
+            assert str(e.value) == head + text
+    for designs, text in [
+        ({"twist": [1.0, 2.0, 3.0]}, 'the lengths of alpha (2) and designs["twist"] (3) differ'),
+        ({"twist": [[1.0]]}, 'designs["twist"] has 2 dimensions for the states, not one'),
+        ({"twst": [1.0, 2.0]}, unknown),
+    ]:
+        with pytest.raises(ValueError) as e:
+            setup.evaluate_batch({"alpha": [0.0, 0.1], "designs": designs})
+        assert str(e.value) == f"states: {text}"
+    # A name is refused also when there is no state.
+    with pytest.raises(ValueError) as e:
+        setup.evaluate_batch({"alpha": [], "designs": {"twst": 1.0}})
+    assert str(e.value) == f"states: {unknown}"
+
+
 def test_misspelt_names_say_the_one_meant():
     """T2979: a control's name in another case, or a letter or two off, is
     refused with the one meant, in the command line's words."""

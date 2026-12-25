@@ -51,7 +51,10 @@ New options:
   a UserWarning each, in the functions that take several.
 - `designs=`: values for the model's design variables, in the functions above
   that solve a run case, in `volar.modes` and in `Model.prepare`;
-  `Model.designs` lists their names.
+  `Model.designs` lists their names. `Prepared.evaluate`,
+  `Prepared.evaluate_arrays`, `Prepared.derivatives` and the states of the
+  batches take them per state: fifty twists of supra in 0.18 s instead of the
+  2.2 s of preparing a setup for each.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
   `yaw_zero=`), the wake's lag (`rate_terms=`, `lag=`, `lag_pairs=`), the
   system's matrices (`matrices=`), Etkin's approximate equations of motion

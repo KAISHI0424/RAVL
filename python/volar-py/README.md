@@ -26,7 +26,11 @@ setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
 
 `model.prepare(designs={"twist": 1.5})` sets design variables (the model's
 `DESIGN` lines, whose names are `model.designs`) for everything the setup
-solves, as the programs' `--design`; the others are zero.
+solves, as the programs' `--design`; the others are zero. For one state,
+`setup.evaluate(alpha=0.05, designs={"twist": 1.5})` sets them on top of the
+setup's, as do `evaluate_arrays`, `derivatives` and a state's `"designs"` in
+the batches: `setup.evaluate_batch({"designs": {"twist": twists}})` is a sweep
+of the twist.
 
 `setup.evaluate_arrays(...)` takes the same state and returns
 numpy arrays: each strip's `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`,

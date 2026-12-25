@@ -3,6 +3,8 @@
 //! that file, it either replaces it with the same bytes, or refuses, changes
 //! nothing in the folder and replaces it with `--force`. Every option of
 //! `docs/cli.md` that takes a file or a folder to write has a row.
+//! T2972: one file of several refuses the whole run, and a mistyped `--mrf`
+//! can't cost the run file.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -133,7 +135,7 @@ fn every_row_does_what_it_says() {
             "{line}: not as the first run wrote it"
         );
     }
-    assert_eq!((replaced_rows, refused_rows), (7, 26));
+    assert_eq!((replaced_rows, refused_rows), (1, 32));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -179,4 +181,63 @@ fn every_option_that_writes_has_a_row() {
         in_table.insert((args[0].clone(), long.to_string()));
     }
     assert_eq!(in_table, writes);
+}
+
+/// T2972: `--mrf DIR` of three run cases and `--animate DIR` with one file
+/// there already: nothing on stdout and nothing else in the folder, until
+/// `--force`; `--mrf` on the run file leaves it alone.
+#[test]
+fn one_existing_file_refuses_them_all() {
+    let dir = std::env::temp_dir().join(format!("volar-one-file-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("out")).unwrap();
+    for f in ["vanilla.avl", "vanilla.run", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    for f in ["plane.avl", "plane.run", "plane.mass"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let words = |s: &str| -> Vec<String> { s.split(' ').map(str::to_string).collect() };
+    for (line, kept, files) in [
+        ("solve vanilla.avl --case 1-3 --mrf out", "sb-2.txt", 18),
+        ("trim vanilla.avl --case all --mrf out", "fs-5.txt", 30),
+        (
+            "modes plane.avl --case 1 --animate out",
+            "plane_mode7.csv",
+            8,
+        ),
+    ] {
+        let out = dir.join("out");
+        std::fs::remove_dir_all(&out).unwrap();
+        std::fs::create_dir(&out).unwrap();
+        std::fs::write(out.join(kept), "mine\n").unwrap();
+        let before = contents(&dir);
+        let r = volar(&dir, &words(line));
+        assert_eq!((r.status.code(), r.stdout.len()), (Some(1), 0), "{line}");
+        let err = String::from_utf8_lossy(&r.stderr);
+        let name = Path::new("out").join(kept);
+        let want = format!("{} exists; add --force to replace it\n", name.display());
+        assert!(
+            err.ends_with(&want) && err.lines().count() == 1,
+            "{line}: {err}"
+        );
+        assert!(contents(&dir) == before, "{line}");
+        let r = volar(&dir, &words(&format!("{line} --force")));
+        assert_eq!(r.status.code(), Some(0), "{line}");
+        assert_eq!(contents(&out).len(), files, "{line}");
+        assert_ne!(std::fs::read(out.join(kept)).unwrap(), b"mine\n");
+    }
+    let before = contents(&dir);
+    for command in ["derivs", "hinge", "shear"] {
+        let r = volar(
+            &dir,
+            &words(&format!("{command} vanilla.avl --mrf vanilla.run")),
+        );
+        assert_eq!((r.status.code(), r.stdout.len()), (Some(1), 0), "{command}");
+        // `--force` alone has nothing to replace.
+        let r = volar(&dir, &words(&format!("{command} vanilla.avl --force")));
+        assert_eq!(r.status.code(), Some(2), "{command}");
+    }
+    assert!(contents(&dir) == before);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

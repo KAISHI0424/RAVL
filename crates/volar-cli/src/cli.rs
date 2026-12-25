@@ -273,7 +273,7 @@ pub enum Command {
     },
     /// Run one run case of a configuration (.avl, with the .run file beside
     /// it) and print AVL's total forces (the FT listing)
-    #[command(after_help = SOLVE_EXAMPLES, group = clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true))]
+    #[command(after_help = SOLVE_EXAMPLES, group(clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true)), group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Solve {
         /// The .avl file
         file: PathBuf,
@@ -405,8 +405,8 @@ pub enum Command {
         /// an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Replace existing --output and --mrf files
+        #[arg(long, requires = "files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
@@ -416,7 +416,7 @@ pub enum Command {
     /// Run one run case of a configuration and print AVL's total forces and
     /// stability-axis derivatives (the ST listing), or the geometry-axis
     /// derivatives (SB) with --body
-    #[command(after_help = DERIVS_EXAMPLES)]
+    #[command(after_help = DERIVS_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Derivs {
         /// The .avl file
         file: PathBuf,
@@ -530,8 +530,8 @@ pub enum Command {
         /// an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Replace existing --output and --mrf files
+        #[arg(long, requires = "files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
@@ -540,7 +540,7 @@ pub enum Command {
     },
     /// Run one run case of a configuration and print AVL's control hinge
     /// moment table (the HM listing)
-    #[command(after_help = HINGE_EXAMPLES)]
+    #[command(after_help = HINGE_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Hinge {
         /// The .avl file
         file: PathBuf,
@@ -599,8 +599,8 @@ pub enum Command {
         /// an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Replace existing --output and --mrf files
+        #[arg(long, requires = "files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
@@ -610,7 +610,7 @@ pub enum Command {
     /// Trim every run case of a configuration as AVL's session does before
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
     /// AVL's eigenvalue file (eig.txt) holds them
-    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus", "system"])))]
+    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus", "system", "animate"])))]
     #[command(group(clap::ArgGroup::new("listed").multiple(true).args(["json", "table"])))]
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
@@ -788,15 +788,16 @@ pub enum Command {
         /// standard output; an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output, --eig, --locus or --system file
-        /// (AVL's W and S commands ask before they overwrite one)
+        /// Replace an existing --output, --eig, --locus or --system file, or
+        /// --animate's files (AVL's W and S commands ask before they
+        /// overwrite one)
         #[arg(long, requires = "written")]
         force: bool,
     },
     /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
     /// as OPER's X command does, also for a case that needs no trim) and
     /// print its iteration listing and the total forces (FT)
-    #[command(after_help = TRIM_EXAMPLES, group = clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true))]
+    #[command(after_help = TRIM_EXAMPLES, group(clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true)), group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Trim {
         /// The .avl file
         file: PathBuf,
@@ -904,8 +905,8 @@ pub enum Command {
         /// an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Replace existing --output and --mrf files
+        #[arg(long, requires = "files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
@@ -914,7 +915,7 @@ pub enum Command {
     },
     /// Run one run case of a configuration and print AVL's shear force and
     /// bending moment along the span of each surface (the VM listing)
-    #[command(after_help = SHEAR_EXAMPLES)]
+    #[command(after_help = SHEAR_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Shear {
         /// The .avl file
         file: PathBuf,
@@ -988,8 +989,8 @@ pub enum Command {
         /// an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Replace existing --output and --mrf files
+        #[arg(long, requires = "files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)

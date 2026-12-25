@@ -255,20 +255,20 @@ folder as above.
 |--------------|--------|---------------------|
 | `volar stl vanilla.avl -o wing.stl` | `wing.stl` | replaced |
 | `volar solve vanilla.avl -o ft.txt` | `ft.txt` | refused |
-| `volar solve vanilla.avl --mrf solved` | `solved/ft-1.txt` | replaced |
+| `volar solve vanilla.avl --mrf solved` | `solved/ft-1.txt` | refused |
 | `volar derivs vanilla.avl -o st.txt` | `st.txt` | refused |
-| `volar derivs vanilla.avl --mrf st.mrf` | `st.mrf` | replaced |
+| `volar derivs vanilla.avl --mrf st.mrf` | `st.mrf` | refused |
 | `volar hinge vanilla.avl -o hm.txt` | `hm.txt` | refused |
-| `volar hinge vanilla.avl --mrf hm.mrf` | `hm.mrf` | replaced |
+| `volar hinge vanilla.avl --mrf hm.mrf` | `hm.mrf` | refused |
 | `volar modes plane.avl -o modes.txt` | `modes.txt` | refused |
 | `volar modes plane.avl --eig plane.eig` | `plane.eig` | refused |
 | `volar modes plane.avl --locus roots.csv` | `roots.csv` | refused |
 | `volar modes plane.avl --system plane.sys` | `plane.sys` | refused |
-| `volar modes plane.avl --case 1 --animate frames` | `frames/plane_mode1.csv` | replaced |
+| `volar modes plane.avl --case 1 --animate frames` | `frames/plane_mode1.csv` | refused |
 | `volar trim vanilla.avl -o trim.txt` | `trim.txt` | refused |
-| `volar trim vanilla.avl --mrf trimmed` | `trimmed/ft-1.txt` | replaced |
+| `volar trim vanilla.avl --mrf trimmed` | `trimmed/ft-1.txt` | refused |
 | `volar shear vanilla.avl -o vm.txt` | `vm.txt` | refused |
-| `volar shear vanilla.avl --mrf vm.mrf` | `vm.mrf` | replaced |
+| `volar shear vanilla.avl --mrf vm.mrf` | `vm.mrf` | refused |
 | `volar run vanilla.run -o run.txt` | `run.txt` | refused |
 | `volar loads vanilla.avl -o loads.csv` | `loads.csv` | refused |
 | `volar loads vanilla.avl --case 1,2 -o loads` | `loads/vanilla_case2.csv` | refused |

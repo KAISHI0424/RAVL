@@ -789,7 +789,7 @@ fn run(cli: Cli) -> ExitCode {
             Some(dir) => modes::animate(
                 &file,
                 (case, run.as_deref()),
-                &dir,
+                (&dir, force),
                 quiet,
                 (dt_frame, movie_time),
             ),

@@ -4,17 +4,11 @@
 // browser then draws in software) that is asked for a frame at every change
 // falls further and further behind, until the page itself stops and waits.
 
-/** How long, in milliseconds, between looks at whether the last frame is finished. */
-export const LOOK_EVERY = 8;
 /** After this many milliseconds a frame counts as finished, for a card that never says so. */
 export const LONGEST_WAIT = 5000;
 
-/** The page's clock; a browser's timers only work when called as functions of the window's own. */
-const CLOCK = {
-  now: () => performance.now(),
-  later: (run, wait) => setTimeout(run, wait),
-  cancel: (timer) => clearTimeout(timer),
-};
+/** The page's clock: `later(run)` runs `run` with the screen's next frame and gives what calls that off. */
+const CLOCK = { now: () => performance.now(), later: (run) => nextFrame(run) };
 
 /**
  * The view's frames. `draw()` draws what there is to show then and `fence()`
@@ -24,7 +18,7 @@ const CLOCK = {
 export function framePacer(draw, fence, clock = CLOCK) {
   /** The last frame's fence and when it was drawn, or null when it is finished. */
   let last = null;
-  /** The timer of a frame that waits for the last one, or null. */
+  /** Calls off the look at whether the last frame is finished, or null when no frame waits for it. */
   let waiting = null;
   const finished = () => {
     if (last !== null && (last.done() || clock.now() - last.at >= LONGEST_WAIT)) {
@@ -35,7 +29,7 @@ export function framePacer(draw, fence, clock = CLOCK) {
   /** Draws at once, whatever the card still has to do. */
   const now = () => {
     if (waiting !== null) {
-      clock.cancel(waiting);
+      waiting();
       waiting = null;
     }
     draw();
@@ -46,7 +40,7 @@ export function framePacer(draw, fence, clock = CLOCK) {
     if (finished()) {
       now();
     } else {
-      waiting = clock.later(look, LOOK_EVERY);
+      waiting = clock.later(look);
     }
   };
   /** Draws at once when the last frame is finished, and otherwise once it is: one frame, however often this is asked. */

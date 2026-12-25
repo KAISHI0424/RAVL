@@ -12,7 +12,6 @@ interface Pacer {
   soon(): void;
 }
 interface Module {
-  readonly LOOK_EVERY: number;
   readonly LONGEST_WAIT: number;
   framePacer(draw: () => void, fence: () => () => boolean, clock: object): Pacer;
   readonly NO_FRAME: number;
@@ -21,6 +20,9 @@ interface Module {
 }
 const media = async () =>
   (await import(pathToFileURL(path.join(ROOT, "media", "frame-pacer.js")).href)) as unknown as Module;
+
+/** How long, in milliseconds, between two frames of the tests' screen. */
+const SCREEN = 16;
 
 /** A card that needs `cost` milliseconds for each frame, one after the other, on a clock of its own. */
 async function card(cost: number) {
@@ -44,13 +46,13 @@ async function card(cost: number) {
   };
   const pacer = framePacer(draw, fence, {
     now: () => time,
-    later: (run: () => void, wait: number) => {
+    later: (run: () => void) => {
       id += 1;
-      timers.push({ id, at: time + wait, run });
-      return id;
-    },
-    cancel: (which: number) => {
-      timers = timers.filter((t) => t.id !== which);
+      const mine = id;
+      timers.push({ id: mine, at: (Math.floor(time / SCREEN) + 1) * SCREEN, run });
+      return () => {
+        timers = timers.filter((t) => t.id !== mine);
+      };
     },
   });
   /** Lets `wait` milliseconds pass. */
@@ -86,7 +88,6 @@ test("T2966: a card that keeps up draws every frame at once", async () => {
 });
 
 test("T2966: a slow card is never more than a frame behind, and shows the last state", async () => {
-  const { LOOK_EVERY } = await media();
   const { pacer, page, frames, pass, timers } = await card(1400);
   // Thirty changes at once, then the turn's twelve steps.
   for (let k = 1; k <= 30; k++) {
@@ -103,7 +104,7 @@ test("T2966: a slow card is never more than a frame behind, and shows the last s
   assert.strictEqual(frames.length, 2);
   assert.strictEqual(frames[1].shows, 42);
   assert.strictEqual(frames[1].behind, 0);
-  assert.ok(frames[1].at >= 1400 && frames[1].at < 1400 + LOOK_EVERY, String(frames[1].at));
+  assert.ok(frames[1].at >= 1400 && frames[1].at < 1400 + SCREEN, String(frames[1].at));
   assert.strictEqual(timers(), 0, "nothing left to draw");
 });
 
@@ -125,14 +126,14 @@ test("T2966: a frame drawn at once takes the waiting one's place", async () => {
 });
 
 test("T2966: a card that never says it is finished still gets a frame now and then", async () => {
-  const { LONGEST_WAIT, LOOK_EVERY } = await media();
+  const { LONGEST_WAIT } = await media();
   const { pacer, page, frames, pass } = await card(Infinity);
   pacer.soon();
   page.state = 1;
   pacer.soon();
-  pass(LONGEST_WAIT - LOOK_EVERY);
+  pass(LONGEST_WAIT - SCREEN);
   assert.strictEqual(frames.length, 1);
-  pass(2 * LOOK_EVERY);
+  pass(2 * SCREEN);
   assert.deepStrictEqual(
     frames.map((f) => f.shows),
     [0, 1],

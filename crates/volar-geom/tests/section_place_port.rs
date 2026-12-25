@@ -9,6 +9,7 @@ use proptest::prelude::*;
 use volar_geom::Vec3;
 use volar_geom::placement::{DTR, Placement, SectionInput, place_interval, surface_intervals};
 use volar_io::avl::parse_avl_in;
+use volar_math::Portable;
 use volar_testdata::{probe_text, workspace_root};
 
 struct Case {
@@ -243,11 +244,10 @@ proptest! {
         prop_assert_eq!(iv.right.le, Vec3::new(b.le[0], b.le[1], b.le[2]));
         prop_assert_eq!((iv.left.chord, iv.right.chord), (a.chord, b.chord));
         prop_assert_eq!((iv.left.ainc, iv.right.ainc), (a.ainc, b.ainc));
-        // `place` takes the sine and the cosine of one angle, which the
-        // compiler may fuse into one `sincos` call (Apple's differs from
-        // `sin` alone in the last bit), so compare with `sin_cos` too.
-        let (sa, ca) = a.ainc.sin_cos();
-        let (sb, cb) = b.ainc.sin_cos();
+        // The functions `place` calls: another math library's can differ in
+        // the last bit.
+        let (sa, ca) = a.ainc.psin_cos();
+        let (sb, cb) = b.ainc.psin_cos();
         prop_assert_eq!((iv.left.chsin, iv.left.chcos), (a.chord * sa, a.chord * ca));
         prop_assert_eq!((iv.right.chsin, iv.right.chcos), (b.chord * sb, b.chord * cb));
     }

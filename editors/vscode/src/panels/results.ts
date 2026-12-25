@@ -21,7 +21,9 @@ import {
   csvFileName,
   orderedResults,
   canGoBack,
+  caseOf,
   comparingLine,
+  fileNameOf,
   notComparedLine,
   caseOfRow,
   rowOfCase,
@@ -112,6 +114,10 @@ export type ResultsReport =
       /** T2927: how far the page goes to the right, and the left and right edges in the view of everything but the tables wider than it. */
       readonly right: number;
       readonly edges: readonly (readonly [number, number])[];
+      /** T2953: and the left edges of those tables' first columns. */
+      readonly firsts: readonly number[];
+      /** T2745: the numbers a click on the range row marked: row, column, the mark drawn beside each (CSS content) and the cell's own text. */
+      readonly marks: readonly (readonly [number, number, string, string])[];
       readonly further: number;
       readonly lastTitle: string | null;
       readonly lastTop: number | null;
@@ -189,6 +195,14 @@ export type ResultsReport =
       readonly descending: boolean;
       readonly order: readonly number[];
     }
+  /** T2739: after a click on a cell of the range row: the rows marked, those of the lowest and of the highest number. */
+  | {
+      readonly type: "marked";
+      readonly title: string;
+      readonly column: number;
+      readonly low: readonly number[];
+      readonly high: readonly number[];
+    }
   /** T1708: after the chart's Flip button: whether Delta Cp is drawn negative up now. */
   | { readonly type: "chart-flipped"; readonly flip: boolean }
   /** T1724: after Back to all cases: whether the All cases table shows now. */
@@ -207,6 +221,8 @@ export type ResultsReport =
       readonly unknownColumn?: string;
       /** T1667: the note under the filter box (only when there is one). */
       readonly note?: string;
+      /** T2974: only the rows that differ from the run compared with are among them (only then). */
+      readonly onlyChanged?: true;
     };
 
 export class ResultsPanel implements vscode.Disposable {
@@ -241,7 +257,12 @@ export class ResultsPanel implements vscode.Disposable {
   readonly onDidCompare = this.compares.event;
   /** T2893: the comparison whose case is still being solved (undefined: none). */
   private waiting: object | undefined;
-  private readonly needComparison = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
+  private readonly needComparison = new vscode.EventEmitter<{
+    readonly uri: string;
+    readonly case: number;
+    /** T2901: the case's file, when it isn't `uri`, the shown run's. */
+    readonly file?: string;
+  }>();
   /** T1653: fires when a new run of a compared case needs the other case's answer again. */
   readonly onDidNeedComparison = this.needComparison.event;
   private readonly cameBack = new vscode.EventEmitter<RunShown>();
@@ -359,8 +380,9 @@ export class ResultsPanel implements vscode.Disposable {
     // again (onDidNeedComparison) and compareWhen shows the new differences.
     const other = this.history.comparing;
     if (other !== undefined && fresh.tables.length > 0) {
-      this.shown = { ...this.shown, comparing: comparingLine(other) };
-      this.needComparison.fire({ uri: e.uri, case: other });
+      const file = this.history.comparingFile;
+      this.shown = { ...this.shown, comparing: comparingLine(other, file && fileNameOf(file)) };
+      this.needComparison.fire({ uri: e.uri, case: other, ...(file === undefined ? {} : { file }) });
     }
     if (this.panel === undefined) {
       this.open();
@@ -464,6 +486,7 @@ export class ResultsPanel implements vscode.Disposable {
         comparedText?: string;
         marked?: number;
         unknownColumn?: string | null;
+        onlyChanged?: boolean;
         note?: string;
         focusedTitle?: string | null;
         filterFocused?: boolean;
@@ -489,6 +512,10 @@ export class ResultsPanel implements vscode.Disposable {
         left?: number;
         right?: number;
         edges?: [number, number][];
+        firsts?: number[];
+        marks?: [number, number, string, string][];
+        low?: number[];
+        high?: number[];
         further?: number;
         lastTitle?: string | null;
         lastTop?: number | null;
@@ -501,7 +528,7 @@ export class ResultsPanel implements vscode.Disposable {
           this.post();
           if (m.was !== undefined && m.was !== null && this.shown === undefined) {
             if (m.was.with !== undefined) {
-              this.history.resume(`${m.was.case} ${m.was.uri}`, m.was.with);
+              this.history.resume(`${m.was.case} ${m.was.uri}`, m.was.with, m.was.withFile);
             }
             this.cameBack.fire(m.was);
           } else if (m.all !== undefined && m.all !== null && this.shown === undefined) {
@@ -536,6 +563,8 @@ export class ResultsPanel implements vscode.Disposable {
             left: Number(m.left),
             right: Number(m.right),
             edges: m.edges ?? [],
+            firsts: m.firsts ?? [],
+            marks: m.marks ?? [],
             further: Number(m.further),
             lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
             lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
@@ -561,6 +590,14 @@ export class ResultsPanel implements vscode.Disposable {
             type: "focused",
             title: typeof m.title === "string" ? m.title : null,
             filter: m.filter === true,
+          });
+        } else if (m.type === "marked") {
+          this.reports.fire({
+            type: "marked",
+            title: String(m.title),
+            column: Number(m.column),
+            low: m.low ?? [],
+            high: m.high ?? [],
           });
         } else if (m.type === "row") {
           const title = String(m.title);
@@ -607,6 +644,7 @@ export class ResultsPanel implements vscode.Disposable {
             marked: Number(m.marked ?? 0),
             ...(typeof m.unknownColumn === "string" ? { unknownColumn: m.unknownColumn } : {}),
             ...(typeof m.note === "string" && m.note !== "" ? { note: m.note } : {}),
+            ...(m.onlyChanged === true ? { onlyChanged: true } : {}),
           });
         } else if (m.type === "folds") {
           this.reports.fire({ type: "folds", title: String(m.title), folded: Number(m.folded) });
@@ -873,6 +911,11 @@ export class ResultsPanel implements vscode.Disposable {
     void this.panel?.webview.postMessage({ type: "click-row", title, row });
   }
 
+  /** T2745, for tests: click cell `column` (from 0) of the range row of the table titled `title`. */
+  clickRange(title: string, column: number): void {
+    void this.panel?.webview.postMessage({ type: "click-range", title, column });
+  }
+
   /** T1704, for tests: click dot `dot` of line `line` of the Delta Cp chart. */
   clickDot(line: number, dot: number): void {
     void this.panel?.webview.postMessage({ type: "click-dot", line, dot });
@@ -892,10 +935,16 @@ export class ResultsPanel implements vscode.Disposable {
    * T1642: show each number's difference from run case `n` of the same
    * file, whose answer is `answer` (run in the background); false when the
    * panel shows no tables, `n` is the case shown, or `answer` has none.
+   * T2901: or of the other file `file` (its URI), any case of it.
    */
-  compareWith(n: number, answer: RunEvent["answer"]): boolean {
+  compareWith(n: number, answer: RunEvent["answer"], file?: string): boolean {
     const plain = this.history.last;
-    if (this.last === undefined || n === this.last.case || plain === undefined || plain.tables.length === 0) {
+    if (
+      this.last === undefined ||
+      (file === undefined && n === this.last.case) ||
+      plain === undefined ||
+      plain.tables.length === 0
+    ) {
       return false;
     }
     const other = answer === null ? undefined : resultTables(answer, n, this.format());
@@ -905,12 +954,12 @@ export class ResultsPanel implements vscode.Disposable {
     this.waiting = undefined;
     // T1675: the other case was trimmed to this run's targets.
     const as = trimmedAs(this.last);
-    this.shown = comparedCases(plain, other, n, as, this.differences());
-    this.redo = (m) => comparedCases(plain, other, n, as, m);
+    this.redo = (m) => comparedCases(plain, other, n, as, m, file, answer?.casesFrom);
+    this.shown = this.redo(this.differences());
     this.shownMode = this.differences();
     this.other = answer;
     // T1653: later runs of the case compare with case n again.
-    this.history.compareWith(n);
+    this.history.compareWith(n, file);
     if (this.panel === undefined) {
       this.open();
     }
@@ -924,22 +973,32 @@ export class ResultsPanel implements vscode.Disposable {
    * meanwhile: another run or comparison is shown, or Clear ended this one.
    * T2893: the panel says that it waits, and why the comparison failed.
    */
-  async compareWhen(n: number, answer: Promise<RunEvent["answer"]>): Promise<"compared" | "failed" | "stopped"> {
-    if (this.last === undefined || n === this.last.case) {
+  async compareWhen(
+    n: number,
+    answer: Promise<RunEvent["answer"]>,
+    file?: string,
+  ): Promise<"compared" | "failed" | "stopped"> {
+    if (this.last === undefined || (file === undefined && n === this.last.case)) {
       return "failed";
     }
     const mine = (this.waiting = {});
-    this.sayComparing(comparingLine(n));
+    const name = file && fileNameOf(file);
+    this.sayComparing(comparingLine(n, name));
     const other = await answer;
     if (this.waiting !== mine) {
       return "stopped";
     }
     this.waiting = undefined;
-    if (this.compareWith(n, other)) {
+    if (this.compareWith(n, other, file)) {
       return "compared";
     }
-    this.sayComparing(notComparedLine(n, other?.error));
+    this.sayComparing(notComparedLine(n, other?.error, name));
     return "failed";
+  }
+
+  /** T2901: the other file (its URI) that the runs of the case shown are compared with, or undefined. */
+  get comparingFile(): string | undefined {
+    return this.history.comparingFile;
   }
 
   private sayComparing(line: string): void {
@@ -1223,6 +1282,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "chart-copy-svg"
       | "chart-copy-picture"
       | "diff-mode"
+      | "only-changed"
       | "back"
       | "sort"
       | "columns"
@@ -1277,7 +1337,7 @@ export class ResultsPanel implements vscode.Disposable {
     const at = { uri: last.uri, case: last.case, own: last.answer };
     if (shown.comparedWith !== undefined) {
       const as = shown.comparedAs === undefined ? "" : `, ${shown.comparedAs}`;
-      return { ...at, label: `case ${shown.comparedWith}${as}`, answer: this.other };
+      return { ...at, label: `case ${caseOf(shown.comparedWith, shown.comparedFile)}${as}`, answer: this.other };
     }
     const base = this.history.pinnedBase;
     return base === undefined ? undefined : { ...at, label: "the pinned run", answer: this.answers.get(base) ?? null };
@@ -1298,7 +1358,10 @@ export class ResultsPanel implements vscode.Disposable {
           ...this.shown,
           file: this.last?.uri ?? this.shown.allCasesOf,
           // T2919: kept by the page, to make the run again after a restart.
-          run: this.last === undefined ? undefined : runShown(this.last, this.history.comparing),
+          run:
+            this.last === undefined
+              ? undefined
+              : runShown(this.last, this.history.comparing, this.history.comparingFile),
         },
         differences: this.shownMode,
         // T1724: the run shown came from a click on its file's All cases table.
@@ -1330,6 +1393,10 @@ export class ResultsPanel implements vscode.Disposable {
   body { width: max-content; min-width: 100%; box-sizing: border-box; }
   body > :not(#tables, script), #tables > :not(table), #tables > table.fits { position: sticky; left: 16px; max-width: var(--wide, calc(100vw - 32px)); box-sizing: border-box; }
   #tables > h2.fold, #tables > table.fold.fits { left: 32px; max-width: calc(var(--wide, calc(100vw - 32px)) - 16px); }
+  /* T2953: and the first column of such a table, over the others, with a line that shows where they pass under it (its row's colour on the panel's own, since a theme's row colours let through what is under them). */
+  #tables > table:not(.fits) tr:not(.chart) > :first-child { position: sticky; left: 0; z-index: 1; background: linear-gradient(to left, var(--vscode-descriptionForeground) 1px, transparent 1px), linear-gradient(var(--row, transparent), var(--row, transparent)), var(--vscode-editor-background); }
+  tr.alt { --row: var(--vscode-list-hoverBackground); }
+  tr.picked { --row: var(--vscode-list-activeSelectionBackground); }
   h1 { font-size: 1.2em; font-weight: 600; margin: 4px 0 8px; }
   h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   th.sort { cursor: pointer; }
@@ -1351,7 +1418,12 @@ export class ResultsPanel implements vscode.Disposable {
   h2.fold > span::before { content: "▸ "; }
   h2.fold.open > span::before { content: "▾ "; }
   table.fold { margin-left: 16px; }
+  table.fold :is(th, td) { padding: 2px 7px; }
   tr.range td.cases { cursor: pointer; }
+  /* T2745: which of the marked rows hold the lowest and the highest number. */
+  td.lowest::before { content: "\\25BC"; }
+  td.highest::before { content: "\\25B2"; }
+  td:is(.lowest, .highest)::before { margin-right: 0.4em; font-size: 0.75em; }
   tr.range td { color: var(--vscode-descriptionForeground); border-top: 1px solid var(--vscode-panel-border); }
   p.caption { color: var(--vscode-descriptionForeground); margin: 4px 0 0; white-space: pre-line; }
   details.noted-list { color: var(--vscode-descriptionForeground); margin: 4px 0 0; }
@@ -1398,9 +1470,10 @@ export class ResultsPanel implements vscode.Disposable {
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="trefftz" hidden title="Show AVL's Trefftz plane plot of this run">Trefftz plane</button>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
-<button id="compare" hidden title="Show each number's difference from another run case of this file">Compare...</button>
+<button id="compare" hidden title="Show each number's difference from another run case, of this file or of another .avl file in its folder">Compare...</button>
 <button id="clear" hidden title="Hide the differences">Clear differences</button>
 <button id="diff-mode" hidden title="Show the differences as percentages or as plain changes">Percent</button>
+<button id="only-changed" hidden title="Leave out the rows that are the same in both runs, or show every row">Only changes</button>
 <input id="filter" type="search" hidden placeholder="Filter rows (name, &gt;0.5)" title="A row name or table title (cl); a number past a bound in any column (&gt;0.5, &lt;-1e-3) or in one column (alpha&gt;0.5); up to 4 conditions, all met (cl alpha&gt;0 alpha&lt;1)" aria-label="Filter rows by name or table title, or by value">
 <select id="recent" hidden title="Recent filters" aria-label="Recent filters"></select>
 <span id="filter-note" hidden role="status"></span>

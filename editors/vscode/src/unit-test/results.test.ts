@@ -11,6 +11,7 @@ import { pathToFileURL } from "url";
 import type { RunAnswer } from "../commands/report";
 import { comparedCases, withPinned } from "../panels/history";
 import {
+  DRAG_FROM,
   ALL_CASES_TABLE,
   allCasesTables,
   errorsText,
@@ -45,11 +46,13 @@ import {
   modeShapeTitle,
   movedRoots,
   comparingLine,
+  fileNameOf,
   comparisonLine,
   notComparedLine,
   copiedTable,
   resultsCsv,
   resultsMarkdown,
+  overdampedLine,
   overdampedNote,
   resultTables,
   orderedResults,
@@ -374,6 +377,18 @@ test("modes table with levels", () => {
     note(roots(-8, 0.5)),
     "; one of its two real roots grows (past the maneuver point), so it has no CAP",
   );
+  // T3026: without the levels, in the words of `volar modes --table`.
+  const line = (...re: [number, number]) =>
+    overdampedLine(
+      re.map((x) => ({ name: "short_period", re: x, im: 0 })),
+      (x) => x.toFixed(4),
+    );
+  assert.equal(
+    line(-8, -2),
+    "short period: two real roots, as one motion: frequency 4.0000 rad/s, damping ratio 1.2500",
+  );
+  assert.equal(line(-8, 2), "short period: two real roots, one of which grows (past the maneuver point): no frequency");
+  assert.equal(overdampedLine([{ name: "short_period", re: -1, im: 2 }], String), null);
   assert.strictEqual(note(roots(-2, -8).slice(0, 2)), "");
   assert.strictEqual(
     note([
@@ -680,12 +695,83 @@ test("differences between two bd runs, exact", () => {
   assert.ok(same.tables.every((t) => t.diffs?.every((row) => row.every((x) => x === ""))));
 });
 
+// T2974: the rows Only changes leaves: vanilla against itself, and against
+// a version of it with one strip's cl past the last digit shown and another's below it.
+test("Only changes keeps the rows whose shown numbers differ", async () => {
+  const f = (await import(pathToFileURL(path.join(__dirname, "..", "..", "media", "results-filter.js")).href)) as {
+    changedRows(t: ResultTable): number[];
+  };
+  const left = (r: Results) => r.tables.flatMap((t) => f.changedRows(t).map((i) => `${t.title} / ${t.rows[i][0]}`));
+  const now = resultTables(load("vanilla-strip-table"), 1);
+  assert.ok(now.tables.some((t) => t.strips === true));
+  const same = withDifferences(now, now);
+  assert.deepStrictEqual(left(same), []);
+  assert.ok(same.tables.every((t) => t.unlike === undefined));
+  const edited = load("vanilla-strip-table");
+  type Case = { surfaces: { strips: { number: number; cl: number }[] }[] };
+  const strips = (edited.result as { cases: Case[] }).cases[0].surfaces[0].strips;
+  strips[2].cl += 0.001;
+  // Shown with 4 decimals: the shown number, off by less than half of the last one.
+  strips[4].cl = Number(strips[4].cl.toFixed(4)) + 1e-5;
+  const before = resultTables(edited, 1);
+  const want = [`${stripTableTitle("Wing")} / ${strips[2].number}`];
+  assert.deepStrictEqual(left(withDifferences(now, before)), want);
+  assert.deepStrictEqual(left(withDifferences(now, before, "relative")), want);
+  // A row, or a whole table, that only this run has stays; so does a cell that is a number in one run only.
+  const of = (title: string, rows: string[][]) => ({ title, columns: ["", "a", "b"], rows });
+  const results = (...tables: ResultTable[]): Results => ({ heading: "h", tables, error: null, stale: false });
+  const r = withDifferences(
+    results(
+      of("T", [
+        ["same", "1.0", "x"],
+        ["new", "1.0", "x"],
+        ["was none", "2.0", "x"],
+        ["is none", "-", "x"],
+        ["words", "1.0", "y"],
+        ["minus zero", "-0.0", "x"],
+      ]),
+      of("U", [["only here", "1.0", "x"]]),
+    ),
+    results(
+      of("T", [
+        ["same", "1.0", "x"],
+        ["was none", "-", "x"],
+        ["is none", "2.0", "x"],
+        ["words", "1.0", "x"],
+        ["minus zero", "0.0", "x"],
+      ]),
+    ),
+  );
+  assert.deepStrictEqual(r.tables[0].unlike, [1, 2, 3, 4]);
+  assert.deepStrictEqual(left(r), ["T / new", "T / was none", "T / is none", "T / words", "U / only here"]);
+  // Sorted with its rows.
+  const sorted = orderedResults(r, new Map([["T", [5, 4, 3, 2, 1, 0]]]));
+  assert.deepStrictEqual(sorted.tables[0].unlike, [1, 2, 3, 4]);
+  const turned = orderedResults(r, new Map([["T", [1, 0, 5, 2, 3, 4]]]));
+  assert.deepStrictEqual(turned.tables[0].unlike, [0, 3, 4, 5]);
+  // A mode more than before is one, too.
+  const modes = (rows: string[][]) => results({ title: MODES_TABLE, columns: ["mode", "real", "imag"], rows });
+  const m = withDifferences(modes([["roll", "-1", "0"], ["roll", "-2", "0"]]), modes([["roll", "-2", "0"]])); // prettier-ignore
+  assert.deepStrictEqual(f.changedRows(m.tables[0]), [0]);
+});
+
 test("cell differences: sign, decimals, blanks", () => {
   assert.strictEqual(cellDifference("1.00000", "0.99000"), "+0.01000");
   assert.strictEqual(cellDifference("-0.00000", "0.00000"), "");
   assert.strictEqual(cellDifference("0.000004", "0.000001"), "+0.000003");
   assert.strictEqual(cellDifference("0.10000", "0.100004"), "");
   assert.strictEqual(cellDifference("1.23457e+6", "1.23e+6"), "+4.57e+3");
+  // T2901: counts.
+  assert.deepStrictEqual(
+    [
+      ["13", "12"],
+      ["12", "1300"],
+      ["12", "12"],
+      ["2", "1.5"],
+      ["2.0", "1"],
+    ].map(([now, was]) => cellDifference(now, was)),
+    ["+1", "-1288", "", "+0.500", "+1.0"],
+  );
   assert.strictEqual(cellDifference("NaN", "1.0"), "");
   assert.strictEqual(cellDifference("", "1.0"), "");
   assert.strictEqual(cellDifference("short period", "1.0"), "");
@@ -839,6 +925,18 @@ test("bd FT and ST tables as Markdown, exact; pipes escaped", () => {
     tableMarkdown({ title: "T", columns: ["a|b", "v"], rows: [["x\\y", "1"]] }),
     "### T\n\n| a\\|b | v |\n| --- | ---: |\n| x\\\\y | 1 |\n",
   );
+  // T2990: line ends inside cells don't end the row; the report writes the table the same way.
+  const broken = {
+    title: "T",
+    columns: ["a", "b\nc"],
+    rows: [
+      ["one\r\n  two\n", "1"],
+      ["\n\nx  y", "2\r3"],
+    ],
+  };
+  const mended = "### T\n\n| a | b c |\n| --- | ---: |\n| one two  | 1 |\n|  x  y | 2 3 |\n";
+  assert.strictEqual(tableMarkdown(broken), mended);
+  assert.ok(resultsMarkdown({ heading: "H", tables: [broken], error: null, stale: false }).endsWith(mended));
 });
 
 // T1637: the Strips table's surface names open their strip tables; with
@@ -914,6 +1012,13 @@ test("bd case 1 compared with case 2: report and CSV", () => {
   // T2893: while a case is solved for a comparison, and when it gave none; the exports leave it out.
   assert.strictEqual(comparingLine(2), "Comparing with run case 2...");
   assert.strictEqual(notComparedLine(2, " trim failed \nmore"), "Not compared with run case 2: trim failed");
+  assert.strictEqual(comparingLine(2, "b.avl"), "Comparing with run case 2 of b.avl...");
+  assert.strictEqual(notComparedLine(2, "why", "b.avl"), "Not compared with run case 2 of b.avl: why");
+  assert.deepStrictEqual(["file:///a/b%20c.avl", "file:///50%.avl", "d.avl"].map(fileNameOf), [
+    "b c.avl",
+    "50%.avl",
+    "d.avl",
+  ]);
   for (const none of [null, undefined, "", " \n"]) {
     assert.strictEqual(notComparedLine(3, none), "Not compared with run case 3: no answer");
   }
@@ -1188,8 +1293,8 @@ test("the All cases table from five answers, one failed, exact", () => {
       Number(a[k]) === Number(b[k])
         ? null
         : Number(a[k]) < Number(b[k])
-          ? { rows: [0, 4, 1], note: "low: cases 1 and 5, high: case 2" }
-          : { rows: [1, 0, 4], note: "low: case 2, high: cases 1 and 5" },
+          ? { low: [0, 4], high: [1], note: "low: cases 1 and 5, high: case 2" }
+          : { low: [1], high: [0, 4], note: "low: case 2, high: cases 1 and 5" },
     ),
   ]);
   assert.strictEqual("footerRows" in allCasesTables([{ n: 1, answer: bd }]).tables[0], false);
@@ -1261,10 +1366,10 @@ test("T2739: the cases behind a range, exact", () => {
     [[1.5, undefined, null, NaN], null],
     [[2, 2, undefined, 2], null],
     [[-1e-9, 1e-9], null],
-    [[1, 2], { rows: [0, 1], note: "low: case 2, high: case 3" }],
-    [[2, 1, undefined, 0.5], { rows: [3, 0], note: "low: case 7, high: case 2" }],
-    [[1, 3, undefined, 1.000001], { rows: [0, 3, 1], note: "low: cases 2 and 7, high: case 3" }],
-    [[0, 5, 5, 5], { rows: [0, 1, 2, 3], note: "low: case 2, high: cases 3, 4 and 7" }],
+    [[1, 2], { low: [0], high: [1], note: "low: case 2, high: case 3" }],
+    [[2, 1, undefined, 0.5], { low: [3], high: [0], note: "low: case 7, high: case 2" }],
+    [[1, 3, undefined, 1.000001], { low: [0, 3], high: [1], note: "low: cases 2 and 7, high: case 3" }],
+    [[0, 5, 5, 5], { low: [0], high: [1, 2, 3], note: "low: case 2, high: cases 3, 4 and 7" }],
   ] as [unknown[], unknown][]) {
     assert.deepStrictEqual(rangeCases(at(values), text), want, JSON.stringify(values));
     assert.strictEqual(want !== null, rangeText(values, text).includes(" to "), JSON.stringify(values));
@@ -2021,5 +2126,217 @@ test("strip tables name the strips past their critical Mach number", () => {
       assert.ok(!t.columns.some((l) => added.includes(l) || l === "past Mcr"), t.title);
       assert.ok(t.rows.every((r) => r.length === t.columns.length));
     }
+  }
+});
+
+// T3003: a run with section polars says where each strip's profile drag comes
+// from when that isn't the same for every strip, in the copies too.
+test("strip tables say where the strips' profile drag comes from", () => {
+  type Strip = { number: number; drag_source?: string | null };
+  const sourced = (source?: (n: number) => string | null): RunAnswer => {
+    const a = load("b737-critical");
+    const c = (a as unknown as { result: { cases: { surfaces: { strips: Strip[] }[] }[] } }).result.cases[0];
+    for (const s of c.surfaces.flatMap((f) => f.strips)) {
+      if (source !== undefined) {
+        s.drag_source = source(s.number);
+      }
+    }
+    return a;
+  };
+  const strips = (a: RunAnswer) => resultTables(a, 1).tables.filter((t) => t.title.startsWith("Strips: "));
+  const plain = strips(sourced());
+  const words = ["polar", "cdcl", null];
+  const mixed = strips(sourced((n) => words[n % 3]));
+  assert.strictEqual(mixed.length, plain.length);
+  mixed.forEach((t, k) => {
+    // Before the critical Mach columns; the other columns are as they were.
+    const at = t.columns.indexOf(DRAG_FROM);
+    assert.strictEqual(at, t.columns.length - 3, t.title);
+    assert.deepStrictEqual(
+      t.columns.filter((_, j) => j !== at),
+      plain[k].columns,
+    );
+    assert.deepStrictEqual(
+      t.rows.map((r) => r.filter((_, j) => j !== at)),
+      plain[k].rows,
+    );
+    assert.deepStrictEqual(
+      t.rows.map((r) => r[at]),
+      t.rows.map((r) => ["polar", "CDCL", "none"][Number(r[0]) % 3]),
+      t.title,
+    );
+    assert.strictEqual(tableText(t).split("\n")[1].split("\t")[at], "drag from");
+    assert.match(tableMarkdown(t), /\| drag from \|/);
+  });
+  // One strip apart is enough, on whichever surface; none apart: no column.
+  const last = plain.flatMap((t) => t.rows).length;
+  assert.ok(strips(sourced((n) => (n === last ? null : "polar"))).every((t) => t.columns.includes(DRAG_FROM)));
+  for (const same of words) {
+    assert.deepStrictEqual(strips(sourced(() => same)), plain, String(same));
+  }
+});
+
+// T2944: the tables say a technology factor that isn't a conventional section's.
+test("tables with critical Mach numbers name an unusual technology factor", () => {
+  const at = (kappa: number, mach = 0.7): RunAnswer => {
+    const a = load("b737-critical");
+    const r = (a as unknown as { result: { kappa: number; cases: { state: { Mach: number } }[] } }).result;
+    assert.strictEqual(r.kappa, 0.87);
+    r.kappa = kappa;
+    r.cases[0].state.Mach = mach;
+    return a;
+  };
+  const said = (k: string) => `Critical Mach numbers for technology factor ${k} (volar.technologyFactor)`;
+  const captions = (a: RunAnswer) => {
+    const t = resultTables(a, 1).tables.filter((x) => x.columns.includes("past Mcr") || x.columns.includes("Mcr"));
+    return [t.length, ...new Set(t.map((x) => x.caption))];
+  };
+  const [tables] = captions(at(0.87));
+  assert.ok(Number(tables) > 2);
+  assert.deepStrictEqual(captions(at(0.87)), [tables, undefined]);
+  assert.deepStrictEqual(captions(at(0.95)), [tables, said("0.95")]);
+  // Only tables with those columns: none at Mach 0.
+  assert.ok(
+    resultTables(at(0.95), 1).tables.every((t) => t.columns.some((c) => /Mcr$/.test(c)) || t.caption !== said("0.95")),
+  );
+  assert.ok(resultTables(at(0.95, 0), 1).tables.every((t) => t.caption === undefined));
+  // All cases: of the cases with a count, when the column is shown.
+  const all = (answers: (RunAnswer | null)[], columns = ["past Mcr"]) =>
+    allCasesTables(
+      answers.map((answer, i) => ({ n: i + 1, answer })),
+      "avl",
+      undefined,
+      [],
+      columns,
+    ).tables[0].caption;
+  assert.strictEqual(all([at(0.87), at(0.95, 0), null]), undefined);
+  assert.strictEqual(all([at(0.95), null, load("bd")]), said("0.95"));
+  assert.strictEqual(all([at(0.95), at(0.87), at(0.95)]), said("0.87 and 0.95"));
+  assert.strictEqual(all([at(0.95)], ["CL"]), undefined);
+  // T2952: compared with a run of another factor, both are named, in those tables only.
+  const compared = (a: RunAnswer, b: RunAnswer) =>
+    withDifferences(resultTables(a, 1), resultTables(b, 1)).tables.filter((t) => t.caption !== undefined);
+  const both = (now: string, was: string) =>
+    `Critical Mach numbers for technology factor ${now}, compared with ${was} (volar.technologyFactor)`;
+  for (const [now, was] of [
+    [0.95, 0.87],
+    [0.87, 0.95],
+  ]) {
+    const t = compared(at(now), at(was));
+    assert.strictEqual(t.length, tables);
+    assert.ok(t.every((x) => x.caption === both(String(now), String(was)) && x.columns.some((c) => /Mcr$/.test(c))));
+  }
+  // The same factor, or a run without one: as when not compared.
+  assert.deepStrictEqual(compared(at(0.87), at(0.87)), []);
+  assert.deepStrictEqual([...new Set(compared(at(0.95), at(0.95)).map((t) => t.caption))], [said("0.95")]);
+  assert.deepStrictEqual([...new Set(compared(at(0.95), at(0.87, 0)).map((t) => t.caption))], [said("0.95")]);
+  assert.deepStrictEqual(compared(at(0.87), load("bd")), []);
+});
+
+// T2943: the count of strips past it as a column of the All cases table.
+test("the All cases table counts the strips past their critical Mach number", () => {
+  const at = (mach: number, past: number[]): RunAnswer => {
+    const a = load("b737-critical");
+    const c = (a as unknown as { result: { cases: { state: { Mach: number }; critical_mach_strips: number[] }[] } })
+      .result.cases[0];
+    c.state.Mach = mach;
+    c.critical_mach_strips = past.length === 0 ? past : c.critical_mach_strips.concat(past);
+    return a;
+  };
+  const runs = [at(0.7, [23]), at(0, []), at(0.6, []), load("bd")].map((answer, i) => ({ n: i + 1, answer }));
+  for (const format of ["avl", "significant"] as const) {
+    const t = allCasesTables(runs, format, undefined, [5], ["past Mcr", "Mach"]).tables[0];
+    assert.deepStrictEqual(t.columns, ["case", "title", "past Mcr", "Mach"]);
+    // 44 of the fixture's strips and the one added; none counted at Mach 0,
+    // nor by a program that doesn't say (bd's fixture).
+    assert.deepStrictEqual(
+      t.rows.map((r) => r[2]),
+      ["45", "", "0", "", ""],
+    );
+    assert.strictEqual(t.footer?.[2], "0 to 45");
+    assert.strictEqual(t.footerRows?.[2]?.note, "low: case 3, high: case 1");
+  }
+});
+
+// T2901: vanilla against a version of it with a finer wing, an image with
+// other loads and one more surface: surfaces match by name, what only one of
+// the two has gets no difference, whichever is shown. T2958: strips match by
+// their place on the surface (AVL numbers them through the whole airplane),
+// and a surface with another count of them has no differences and says so.
+test("two versions of an airplane compare by their surfaces' names", () => {
+  type Strip = Record<string, unknown> & { number: number; cl: number; dcp?: number[] };
+  type Surface = { name: string; CL: number; strips: Strip[] };
+  const version = (change: (surfaces: Surface[]) => void): Results => {
+    const a = load("vanilla-strip-table");
+    const { surfaces } = (a as unknown as { result: { cases: { surfaces: Surface[] }[] } }).result.cases[0];
+    change(surfaces);
+    let n = 0;
+    surfaces.forEach((f) => f.strips.forEach((s) => ((s.number = ++n), (s.dcp = [s.cl, 1]))));
+    return resultTables(a, 1);
+  };
+  let names: string[] = [];
+  let strips = 0;
+  const first = version((f) => ([names, strips] = [f.map((x) => x.name), f[0].strips.length]));
+  const [wing, image] = names;
+  const second = version((f) => {
+    f[0].strips.push({ ...f[0].strips[strips - 1] });
+    f[1].strips = f[1].strips.map((s) => ({ ...s, cl: s.cl + 0.25 }));
+    // The new surface stands first, so that no surface keeps its place.
+    f.unshift({ ...f[1], name: "Canard", strips: f[1].strips.map((s) => ({ ...s })) });
+  });
+  // T2959: of two surfaces of one name, the one without a twin is the other run's own.
+  const twins = version((f) => f.push({ ...f[0], strips: [] }, { ...f[1], strips: [], name: "Fin" }));
+  const alone = comparedCases(first, twins, 1).tables.find((t) => t.title === STRIPS_TABLE);
+  assert.strictEqual(alone?.caption, `Only in the other run: ${wing}, Fin`);
+  const of = (r: Results, title: string) => {
+    const t = r.tables.find((x) => x.title === title);
+    assert.ok(t?.diffs, title);
+    return { ...t, diffs: t.diffs };
+  };
+  const blank = (d: readonly (readonly string[])[]) => d.every((r) => r.every((x) => x === ""));
+  for (const [now, was, sign, more] of [
+    [second, first, "+", true],
+    [first, second, "-", false],
+  ] as const) {
+    const r = comparedCases(now, was, 1, undefined, "absolute", "file:///r/other.avl");
+    const counts = more ? [strips + 1, strips] : [strips, strips + 1];
+    for (const title of [stripTableTitle, dcpTableTitle]) {
+      const w = of(r, title(wing));
+      assert.strictEqual(w.rows.length, counts[0]);
+      assert.ok(blank(w.diffs));
+      assert.strictEqual(w.caption, `Strips not compared: ${counts[0]} here, ${counts[1]} in the other run`);
+      // The image has as many strips, under other numbers.
+      const m = of(r, title(image));
+      assert.strictEqual(m.rows.length, strips);
+      assert.strictEqual(m.rows[0][0], String(more ? 2 * strips + 2 : strips + 1));
+      assert.strictEqual(m.caption, undefined);
+      const at = title === stripTableTitle ? m.columns.indexOf("cl") : 1;
+      const change = title === stripTableTitle ? `${sign}0.2500` : `${sign}0.25000`;
+      m.diffs.forEach((d, j) =>
+        assert.deepStrictEqual(
+          d,
+          d.map((_, k) => (k === at ? change : "")),
+          `strip ${j + 1}`,
+        ),
+      );
+      // The tails keep every number.
+      names.slice(2).forEach((n) => {
+        assert.ok(blank(of(r, title(n)).diffs), n);
+        assert.strictEqual(of(r, title(n)).caption, undefined);
+      });
+    }
+    // The Strips table: the wing's strip count changed, the others' numbers nowhere.
+    const s = of(r, STRIPS_TABLE);
+    assert.strictEqual(s.rows.length, names.length + (more ? 1 : 0));
+    for (const [i, row] of s.rows.entries()) {
+      const want = row[0] === wing ? ["", `${sign}1`, "", ""] : ["", "", "", ""];
+      assert.deepStrictEqual(s.diffs[i].slice(0, 4), want, row[0]);
+    }
+    // T2959: a surface that only the other version has is named there.
+    assert.strictEqual(s.caption, more ? undefined : "Only in the other run: Canard");
+    const canard = r.tables.find((t) => t.title === stripTableTitle("Canard"));
+    assert.strictEqual(canard !== undefined, more);
+    assert.ok(blank(canard?.diffs ?? []));
+    assert.strictEqual(canard?.caption, undefined);
   }
 });

@@ -457,6 +457,11 @@ fn b737_side_files(tag: &str) -> PathBuf {
             std::fs::copy(&p, d.join(&n)).unwrap();
         }
     }
+    // The polars and the surfaces decide the warnings, not the vortices: two
+    // along each chord solve in a tenth of the time (T2725).
+    let text = std::fs::read_to_string(d.join("b737.avl")).unwrap();
+    let coarse = volar_testdata::with_chordwise(&text, 2);
+    std::fs::write(d.join("b737.avl"), coarse).unwrap();
     std::fs::write(
         d.join("cambered.csv"),
         "re,mach,alpha,cl,cd,cm\n1e6,0,-8,-0.6,0.0105,-0.045\n\

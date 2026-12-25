@@ -63,9 +63,7 @@ fn the_twist_is_on_every_state() {
     let csv = std::fs::read_to_string(d.join("up.csv")).unwrap();
     let polar = volar_io::polar::read_polar_csv(&csv).unwrap().remove(0);
     let sections = vec![Some(StripSection::new(polar).unwrap()); mesh.strips.len()];
-    let area: Vec<f64> = mesh.strips.iter().map(|s| s.chord * s.width).collect();
-    let total: f64 = area.iter().sum();
-    let mean = |cl: &[f64]| cl.iter().zip(&area).map(|(c, a)| c * a).sum::<f64>() / total;
+    let lift = |cl: &[f64]| volar_cli::decambered::airplane_lift((&file, &mesh), cl);
     let degrees: Vec<f64> = (0..10).map(|k| 2.0 * f64::from(k)).collect();
     let alphas: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
     let opts = DecamberOptions {
@@ -96,12 +94,13 @@ fn the_twist_is_on_every_state() {
         let sweep = stall_sweep(&prep, &mesh, &camber, &state, &alphas, &sections, opts);
         for (k, p) in v["points"].as_array().unwrap().iter().enumerate() {
             let at = format!("washout {washout}, alpha {}", degrees[k]);
-            assert_eq!(p["CL"], json!(sweep.points[k].cl.unwrap()), "{at}");
+            let strips = &sweep.points[k].solution.as_ref().unwrap().cl;
+            assert_eq!(p["CL"], json!(lift(strips)), "{at}");
             let here = volar_aero::OperatingPoint {
                 alpha: alphas[k],
                 ..state.clone()
             };
-            let want = mean(&untwisted.strip_cl0(&mesh, &here, &[washout]));
+            let want = lift(&untwisted.strip_cl0(&mesh, &here, &[washout]));
             let got = p["CL_lattice"].as_f64().unwrap();
             assert!((got - want).abs() <= 1e-13, "{at}: {got} vs {want}");
         }

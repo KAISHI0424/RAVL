@@ -145,6 +145,47 @@ fn parallel_equals_serial() {
     }
 }
 
+/// T3039: many paths take their sides' matrices from the unedited model's
+/// setup, one path alone builds its own: the same numbers bit for bit, for
+/// every path of plane's shape and its reference values, exact and fast,
+/// with a tolerance, and trimmed.
+#[test]
+fn many_paths_equal_each_path_alone() {
+    use volar_aero::geomsens::{estimated_sensitivities, trimmed_sensitivities};
+    let (avl, base) = plane();
+    let axes = AxisOptions::default();
+    let mut names = volar_io::avl::shape_paths(&avl);
+    assert!(names.len() > 40, "{}", names.len());
+    names.extend(["Sref", "Bref", "Xref"].map(String::from));
+    let paths: Vec<(String, Option<f64>)> = names.into_iter().map(|p| (p, None)).collect();
+    for fast in [false, true] {
+        let run = |p| sensitivities(&avl, &runs(), false, &base, &[], p, axes, fast).unwrap();
+        let all = run(&paths);
+        assert_eq!(all.len(), paths.len());
+        for (one, got) in paths.iter().zip(&all) {
+            assert!(got.derivatives.is_ok(), "{}", one.0);
+            assert_eq!(&run(std::slice::from_ref(one))[0], got, "{} {fast}", one.0);
+        }
+    }
+    let few = &paths[..12];
+    let run = |p| {
+        estimated_sensitivities(&avl, &runs(), false, &base, &[], p, 1e-6, axes, false).unwrap()
+    };
+    for (one, got) in few.iter().zip(run(few)) {
+        assert_eq!(run(std::slice::from_ref(one))[0], got, "{}", one.0);
+    }
+    let case = volar_io::case::load(&runs().join("plane.avl")).unwrap();
+    let n = avl.control_names().len();
+    let c = volar_aero::exec::case_constraints(&case.run, &avl.header, n, 0).unwrap();
+    let run = |p| trimmed_sensitivities(&avl, &runs(), false, &c, &[], p, None, axes).unwrap();
+    for (one, got) in few.iter().zip(run(few)) {
+        // Whole rows hold a NaN: there is no error bound without a tolerance.
+        assert!(got.derivatives.is_ok(), "{}", one.0);
+        let alone = &run(std::slice::from_ref(one))[0];
+        assert_eq!(alone.derivatives, got.derivatives, "{}", one.0);
+    }
+}
+
 #[test]
 fn refusals_and_failed_sides() {
     let (avl, base) = plane();

@@ -14,6 +14,7 @@ use volar_io::run::tables::Parameter;
 use volar_cli::cli::CaseArg;
 use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
 use volar_cli::modes_json::number;
+use volar_cli::names::no_control;
 use volar_cli::stall_table::stall_table;
 
 use crate::modes::{load_with_run, wanted_cases};
@@ -35,10 +36,15 @@ pub struct State<'a> {
     /// `--design NAME=VAL` (T2724): design variables (DELDES) set on every
     /// state and in the trim.
     pub designs: &'a [(String, f64)],
+    /// `--trim-with-polars` (T3006): the trim's drag is the polars'.
+    pub trim_with_polars: bool,
     /// `--karman-tsien` (T2734): the polars were measured at Mach 0.
     pub karman_tsien: bool,
     /// `--kappa`: the technology factor of the critical Mach check then.
     pub kappa: Option<f64>,
+    /// `--damping` (T3010): the roll damping and the controls' rolling
+    /// moments at every angle.
+    pub damping: bool,
 }
 
 /// Runs `volar stall`: the table (or JSON) on stdout or into `output`, the
@@ -92,15 +98,8 @@ fn table(
     let mut deflections = Vec::new();
     for (wanted, deg) in state.controls {
         let Some(i) = names.iter().position(|c| c == wanted) else {
-            let list = if names.is_empty() {
-                "it has none".to_string()
-            } else {
-                format!("its controls: {}", names.join(", "))
-            };
-            return Err(Some(format!(
-                "--control {wanted}={deg}: {} has no control named {wanted:?} ({list})",
-                path.display()
-            )));
+            let why = no_control(&path.display().to_string(), wanted, &names);
+            return Err(Some(format!("--control {wanted}={deg}: {why}")));
         };
         deflections.push((i, *deg));
     }
@@ -128,8 +127,17 @@ fn table(
     if !quiet {
         warn_symmetry_plane("volar stall", &side, &session.polars, file);
     }
-    let (mut point, _) =
-        volar_cli::strip_polars::base_state(&case, mesh, k, &loaded.run_name, &deldes)?;
+    // T3007: with the side file's `swept` line (a swept session keeps its
+    // cosines out of `session.polars`).
+    let polars = polars.with_mesh(mesh);
+    let mut point = volar_cli::strip_polars::stall_state(
+        &case,
+        mesh,
+        k,
+        &loaded.run_name,
+        &deldes,
+        state.trim_with_polars.then_some((&polars, &session)),
+    )?;
     if let Some(b) = state.beta {
         point.beta = b.to_radians();
     }
@@ -145,10 +153,11 @@ fn table(
     let table = stall_table(
         &prep,
         (file, mesh),
-        (&session.polars, &polars.flaps),
+        (&polars.span, &polars.flaps),
         reynolds,
         &point,
         &radians,
+        state.damping,
     )
     .map_err(in_case)?;
     // T2734: the critical Mach numbers at the largest lift.
@@ -164,6 +173,7 @@ fn table(
         v["run"] = Value::String(loaded.run_name.clone());
         v["case"] = k.into();
         v["polars"] = Value::String(side.display().to_string());
+        v["swept"] = polars.swept.into();
         v["Mach"] = number(point.mach);
         v["beta"] = number(point.beta.to_degrees());
         let designs = file.design_names().into_iter().zip(&deldes);
@@ -171,6 +181,9 @@ fn table(
             .map(|(name, x)| (name.to_string(), number(*x)))
             .collect::<serde_json::Map<_, _>>()
             .into();
+        if state.trim_with_polars {
+            v["trim_with_polars"] = Value::Bool(true);
+        }
         if state.karman_tsien {
             v["karman_tsien"] = Value::Bool(true);
             add_lists_json(&mut v, &critical, point.mach);
@@ -181,6 +194,9 @@ fn table(
     };
     emit(&text, output)?;
     if let Some(note) = table.clamp_note() {
+        eprintln!("volar stall: warning: {note}");
+    }
+    if let Some(note) = table.roll_note() {
         eprintln!("volar stall: warning: {note}");
     }
     let machs: Vec<f64> = critical.iter().map(|r| r.mach).collect();

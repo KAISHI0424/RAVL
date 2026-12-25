@@ -280,28 +280,40 @@ suite("commands", () => {
       await run(COMMANDS.checkSweep, good);
       await run(COMMANDS.checkSweep, bad);
       // Where the shell tells its commands' ends (always on the CI's Linux): the exit codes.
-      const told = await until(() => codes.length >= 4, process.platform === "linux" ? 40_000 : 15_000);
+      // Elsewhere VS Code may report an end without its code (its shell scripts do when the
+      // shell gives them no command line, and so it was once on GitHub's Mac): no message
+      // comes for that command then, and the codes and messages of the others are right.
+      const withCode = () => codes.filter(([, code]) => code !== undefined);
+      const told = await until(() => withCode().length >= 4, process.platform === "linux" ? 40_000 : 15_000);
       if (process.platform === "linux") {
-        assert.ok(told, JSON.stringify(codes));
+        assert.ok(told, JSON.stringify([codes, lines]));
+        assert.strictEqual(codes.length, 4, JSON.stringify([codes, lines]));
       }
+      const wanted = [
+        ["VOLAR check", 0],
+        ["VOLAR check", 1],
+        ["VOLAR STL", 0],
+        ["VOLAR sweep", 0],
+      ];
+      const messages = [
+        // T2700: one message for each checked file.
+        "VOLAR: good.sweep.toml has no errors; its terminal shows any warnings.",
+        "error: VOLAR: bad.sweep.toml can't run as it is (exit code 1); its terminal says why.",
+        // T2970: with what the mesh lacks, as the server's program says it.
+        "VOLAR: wrote vanilla.stl. Left out, with no thickness: H-stab, V-stab (see the setting volar.stlFlatThickness). Thinnest wing section: 0.0555 in the model's units (Wing, section 2).",
+        "VOLAR: 2 points: 2 solved, 0 failed; wrote good.csv.",
+      ];
+      const ran = withCode().sort((a, b) => a[0].localeCompare(b[0]) || (a[1] ?? 0) - (b[1] ?? 0));
+      const all = JSON.stringify([codes, lines, said]);
+      const at = ran.map((r) => wanted.findIndex((w) => w[0] === r[0] && w[1] === r[1]));
+      assert.ok(!at.includes(-1), all);
+      assert.strictEqual(new Set(at).size, at.length, all);
       if (told) {
-        assert.deepStrictEqual(
-          codes.slice().sort((a, b) => a[0].localeCompare(b[0]) || (a[1] ?? 0) - (b[1] ?? 0)),
-          [
-            ["VOLAR check", 0],
-            ["VOLAR check", 1],
-            ["VOLAR STL", 0],
-            ["VOLAR sweep", 0],
-          ],
-        );
-        assert.ok(await until(() => said.length >= 4, 10_000), JSON.stringify([said, lines]));
-        assert.deepStrictEqual(said.sort(), [
-          "VOLAR: 2 points: 2 solved, 0 failed; wrote good.csv.",
-          // T2700: one message for each checked file.
-          "VOLAR: good.sweep.toml has no errors; its terminal shows any warnings.",
-          "VOLAR: wrote vanilla.stl.",
-          "error: VOLAR: bad.sweep.toml can't run as it is (exit code 1); its terminal says why.",
-        ]);
+        assert.deepStrictEqual(ran, wanted);
+      }
+      if (codes.length >= 4) {
+        assert.ok(await until(() => said.length >= ran.length, 10_000), all);
+        assert.deepStrictEqual(said.sort(), at.map((k) => messages[k]).sort(), all);
       }
       // Only these files: nothing written elsewhere under a misread name.
       assert.deepStrictEqual(fs.readdirSync(base), [path.basename(dir)]);
@@ -336,9 +348,15 @@ suite("commands", () => {
     fs.copyFileSync(path.join(folder.uri.fsPath, "bd.avl"), path.join(dir, "bd.avl"));
     const program = path.join(dir, windows ? "volar.cmd" : "volar");
     const args = path.join(dir, "args.txt");
-    fs.writeFileSync(program, windows ? "@echo %*> args.txt\r\n" : '#!/bin/sh\nprintf "%s\\n" "$@" > args.txt\n', {
-      mode: 0o755,
-    });
+    fs.writeFileSync(
+      program,
+      windows
+        ? "@echo %*> args.txt\r\n"
+        : '#!/bin/sh\ncase "$*" in *--json*) exit 1;; esac\nprintf "%s\\n" "$@" > args.txt\n',
+      {
+        mode: 0o755,
+      },
+    );
     const config = vscode.workspace.getConfiguration("volar");
     const before = vscode.window.terminals.length;
     const said: string[][] = [];
@@ -387,11 +405,20 @@ suite("commands", () => {
         return said.splice(0);
       };
       if (process.platform === "linux") {
+        // T2982: the server's own program says it, where there is one.
+        const thinnest =
+          process.env.VOLAR_EXPECT_BUNDLED === "1"
+            ? " Thinnest wing section: 0.36 in the model's units (Horizontal_tail, section 2)."
+            : "";
         said.length = 0;
-        assert.deepStrictEqual(await tells(avl, before + 1), [["info", "VOLAR: wrote bd.stl.", "Show in Folder"]]);
+        assert.deepStrictEqual(await tells(avl, before + 1), [
+          ["info", `VOLAR: wrote bd.stl.${thinnest}`, "Show in Folder"],
+        ]);
         // T2574: with the file there already.
         fs.writeFileSync(path.join(dir, "bd.stl"), "solid old\nendsolid old\n");
-        assert.deepStrictEqual(await tells(avl, before + 2), [["info", "VOLAR: replaced bd.stl.", "Show in Folder"]]);
+        assert.deepStrictEqual(await tells(avl, before + 2), [
+          ["info", `VOLAR: replaced bd.stl.${thinnest}`, "Show in Folder"],
+        ]);
         fs.writeFileSync(program, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
         assert.deepStrictEqual(await tells(avl, before + 3), [
           ["error", "VOLAR: Export STL failed (exit code 3); its terminal says why."],

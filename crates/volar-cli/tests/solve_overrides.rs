@@ -225,7 +225,7 @@ fn unknown_controls_and_malformed_values() {
     assert_eq!(
         text(&out.stderr),
         "volar solve: --control flapp=2: test.avl has no control named \"flapp\" (its controls: \
-         flap, aileron, elevator, rudder)\n"
+         flap, aileron, elevator, rudder); did you mean `flap`?\n"
     );
     let out = volar(&dir, &["solve", "circle.avl", "--control", "flap=1"]);
     assert_eq!(out.status.code(), Some(1));

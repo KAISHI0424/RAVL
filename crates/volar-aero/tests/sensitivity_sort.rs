@@ -5,7 +5,7 @@
 
 use proptest::prelude::*;
 use volar_aero::geomsens::TrimmedSensitivity;
-use volar_aero::sweep::{RunSweepError, sort_sensitivities};
+use volar_aero::sweep::{RunSweepError, pick_sensitivity_columns, sort_sensitivities};
 
 fn columns() -> Vec<String> {
     ["CL", "CD"].map(str::to_string).to_vec()
@@ -70,10 +70,20 @@ fn the_strongest_path_first() {
     // More than there are.
     let sorted = sort_sensitivities(&columns(), rows.clone(), "CL", Some(100)).unwrap();
     assert_eq!(sorted.len(), rows.len());
-    for name in ["cl", "", "path", "value"] {
+    for (name, hint) in [
+        ("cl", "; did you mean `CL`?"),
+        ("CDtot", "; did you mean `CD`?"),
+        ("Cmtot", ""),
+        ("", ""),
+        ("path", ""),
+        ("value", ""),
+    ] {
+        let want = format!("`{name}` is not a column (CL, CD){hint}");
         let e = sort_sensitivities(&columns(), rows.clone(), name, None).unwrap_err();
         assert!(matches!(e, RunSweepError::Sensitivity(_)));
-        assert_eq!(e.to_string(), format!("`{name}` is not a column (CL, CD)"));
+        assert_eq!(e.to_string(), want);
+        let e = pick_sensitivity_columns(&columns(), rows.clone(), &[name.to_string()]);
+        assert_eq!(e.unwrap_err().to_string(), want);
     }
 }
 

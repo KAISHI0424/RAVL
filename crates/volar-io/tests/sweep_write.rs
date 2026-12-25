@@ -55,6 +55,10 @@ fn with_written_lines(f: &SweepFile, text: &str) -> SweepFile {
         ("model = ", &mut g.model_line),
         ("mass = ", &mut g.mass_line),
         ("run = ", &mut g.run_line),
+        (
+            "polars = ",
+            g.polars.as_mut().map_or(&mut 0, |p| &mut p.line),
+        ),
     ] {
         *line = text
             .lines()
@@ -167,6 +171,7 @@ fn small_files_exact() {
         mode_system: volar_io::sweep::ModeSystem::default(),
         lag_pair_lines: Vec::new(),
         kappa: None,
+        polars: None,
     };
     assert_eq!(
         write_sweep(&f),
@@ -366,6 +371,7 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
                     mode_system: volar_io::sweep::ModeSystem::default(),
                     lag_pair_lines: Vec::new(),
                     kappa: None,
+                    polars: None,
                 }
             },
         )
@@ -411,6 +417,32 @@ fn sweep_file() -> impl Strategy<Value = SweepFile> {
         .prop_flat_map(|f| (Just(f), prop::option::of(1e-300..1e300f64)))
         .prop_map(|(mut f, kappa)| {
             f.kappa = kappa;
+            f
+        })
+        // T2992: section polars with their options, in a file that has
+        // nothing they can't go with.
+        .prop_flat_map(|f| {
+            let polars = (
+                "[^\\s]{1,8}",
+                any::<bool>(),
+                prop::option::of(1e-300..1e300f64),
+            );
+            (Just(f), prop::option::of(polars))
+        })
+        .prop_map(|(mut f, polars)| {
+            if let Some((file, karman_tsien, wave_drag)) = polars {
+                f.sensitivities.clear();
+                f.sensitivity_lines.clear();
+                f.sensitivity_control = volar_io::sweep::SensitivityControl::default();
+                f.mode_system = volar_io::sweep::ModeSystem::default();
+                f.kappa = f.kappa.filter(|_| wave_drag.is_none());
+                f.polars = Some(volar_io::sweep::SweepPolars {
+                    file,
+                    line: 0,
+                    karman_tsien,
+                    wave_drag,
+                });
+            }
             f
         })
         // T1559: steps for the sensitivity paths, a tolerance, or both.

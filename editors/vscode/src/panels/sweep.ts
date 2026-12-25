@@ -6,6 +6,7 @@
 // error shows above the form; "Run sweep" runs `volar sweep` on the file in
 // a terminal (trusted folders only).
 
+import { execFile } from "child_process";
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
@@ -14,7 +15,8 @@ import { FOLDER_FILES } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import { plotFileName } from "./file-names";
-import { NOTE_STYLE, type NoteAct, type PlotNote } from "./plot";
+import { NOTE_STYLE } from "./note-style";
+import { type NoteAct, type PlotNote } from "./plot";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture } from "./save-plot";
 import {
   PICKED_FILES,
@@ -24,6 +26,9 @@ import {
   parameterBlocks,
   parseParameterBlocks,
   rerunNotice,
+  STRONGEST_TITLE,
+  strongestAnswer,
+  strongestArgs,
   SweepForm,
   failedPoints,
   freeSweepName,
@@ -49,14 +54,29 @@ export type SweepReport =
   | { readonly type: "drawn"; readonly uri: string; readonly fields: number }
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
   /** T2928: `beyond`, here and in "summarised": how far the page itself goes to the right (pixels). */
-  | { readonly type: "previewed"; readonly uri: string; readonly rows: number; readonly beyond: number }
+  /** T2929: `farRight`, here and in "summarised": how far the table goes in its box, and its first column's distance from the box's left edge there (pixels). */
+  | {
+      readonly type: "previewed";
+      readonly uri: string;
+      readonly rows: number;
+      readonly beyond: number;
+      readonly farRight: readonly [number, number];
+    }
   | {
       readonly type: "summarised";
       readonly uri: string;
       readonly rows: number;
       readonly caption: string;
       readonly beyond: number;
+      readonly farRight: readonly [number, number];
     }
+  | {
+      readonly type: "strongest-shown";
+      readonly uri: string;
+      readonly caption: string;
+      readonly dimensions: readonly { path: string; value: number; change: number; sweep: boolean }[];
+    }
+  | { readonly type: "reached"; readonly uri: string; readonly lines: readonly string[] }
   | {
       readonly type: "results-shown";
       readonly uri: string;
@@ -141,12 +161,16 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly client: LanguageClient,
+    /** The `volar` program (T2643). */
+    private readonly program: () => string,
   ) {}
 
   async resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): Promise<void> {
     const media = vscode.Uri.joinPath(this.extensionUri, "media");
     panel.webview.options = { enableScripts: true, localResourceRoots: [media] };
     panel.webview.html = this.html(panel.webview, media);
+    // T2956: apart from the text's own tab.
+    panel.title = `VOLAR Sweep: ${document.uri.path.split("/").pop() ?? ""}`;
     let ready = false;
     const uri = document.uri.toString();
     const sendForm = async (): Promise<void> => {
@@ -280,6 +304,23 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         } else if (m.type === "summary") {
           // T1771: the summary of the CSV the sweep wrote.
           await sendSummary();
+        } else if (m.type === "first") {
+          // T2702: where an output of that CSV reaches a value.
+          const { column, value, per } = m;
+          const reply = await this.ask(document, "volar/sweepFirst", { column, value, per });
+          void panel.webview.postMessage({ type: "first", reply });
+        } else if (m.type === "strongest") {
+          const reply = await this.strongest(document, String(m.column));
+          void panel.webview.postMessage({ type: "strongest", reply });
+        } else if (m.type === "strongest-shown") {
+          this.reports.fire({
+            type: "strongest-shown",
+            uri,
+            caption: String(m.caption),
+            dimensions: m.dimensions as [],
+          });
+        } else if (m.type === "reached") {
+          this.reports.fire({ type: "reached", uri, lines: (m.lines as unknown[]).map(String) });
         } else if (m.type === "rerun-failed") {
           // T1788: complete the CSV in place, or a new sweep file (T1786).
           const pick = await vscode.window.showQuickPick(RERUN_CHOICES, { title: "Rerun failed points" });
@@ -296,6 +337,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             rows: Number(m.rows),
             caption: String(m.caption),
             beyond: Number(m.beyond),
+            farRight: (m.farRight ?? [0, 0]) as [number, number],
           });
         } else if (m.type === "copy-text") {
           // T1750: the points preview as tab-separated text.
@@ -318,7 +360,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         } else if (m.type === "notes") {
           this.reports.fire({ type: "notes", uri, notes: m.notes as PlotNote[] });
         } else if (m.type === "previewed") {
-          this.reports.fire({ type: "previewed", uri, rows: Number(m.rows), beyond: Number(m.beyond) });
+          this.reports.fire({
+            type: "previewed",
+            uri,
+            rows: Number(m.rows),
+            beyond: Number(m.beyond),
+            farRight: (m.farRight ?? [0, 0]) as [number, number],
+          });
         } else if (m.type === "results-shown") {
           this.reports.fire({
             type: "results-shown",
@@ -462,6 +510,52 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   }
 
   /**
+   * T2643: the ten dimensions of the model that `column` changes most with,
+   * as `{column, json}` with the program's JSON, or `{column, error}` with why
+   * there is none. Run here and not by the server, which would answer
+   * nothing else for the minutes a large model takes.
+   */
+  async strongest(
+    document: vscode.TextDocument,
+    column: string,
+  ): Promise<{ readonly column: string; readonly json?: unknown; readonly error?: string }> {
+    if (!vscode.workspace.isTrusted) {
+      return { column, error: "Trust the folder to run volar." };
+    }
+    // The program reads the saved file.
+    if (document.isDirty && !(await document.save())) {
+      return { column, error: "Save the sweep file first." };
+    }
+    const file = document.uri.fsPath;
+    const options = {
+      location: vscode.ProgressLocation.Notification,
+      title: STRONGEST_TITLE(column),
+      cancellable: true,
+    };
+    return vscode.window.withProgress(options, (_progress, cancel) => {
+      const abort = new AbortController();
+      cancel.onCancellationRequested(() => abort.abort());
+      return new Promise((resolve) => {
+        const more = { cwd: path.dirname(file), signal: abort.signal, maxBuffer: 1 << 26, windowsHide: true };
+        execFile(this.program(), strongestArgs(file, column), more, (e, stdout, stderr) => {
+          resolve({ column, ...strongestAnswer(e, stdout, stderr) });
+        });
+      });
+    });
+  }
+
+  /** T2643: press "Strongest dimensions" and find `column`'s in `document`'s sweep editor, or press "Sweep this" of `row` (from 0) (for the tests). */
+  pressStrongest(document: vscode.TextDocument, press: { readonly column: string } | { readonly row: number }): void {
+    const type = "row" in press ? "press-sweep-this" : "press-strongest";
+    this.resultShowers.get(document.uri.toString())?.post({ type, ...press });
+  }
+
+  /** T2702: fill in and press "Find" under the summary of `document`'s sweep editor (for the tests). */
+  findReach(document: vscode.TextDocument, column: string, value: string, per?: string): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "ask-first", column, value, per });
+  }
+
+  /**
    * T2928: press "Preview points" in the open sweep editor of `document`
    * (false when none is open).
    */
@@ -587,10 +681,16 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   }
 
   /** T1771: the `volar/sweepSummary` answer for `document` (null on failure). */
-  async sweepSummary(document: vscode.TextDocument): Promise<unknown> {
+  sweepSummary(document: vscode.TextDocument): Promise<unknown> {
+    return this.ask(document, "volar/sweepSummary");
+  }
+
+  /** The server's answer to `method` for `document`, with `more` asked (null on failure). */
+  private async ask(document: vscode.TextDocument, method: string, more: object = {}): Promise<unknown> {
     try {
-      return await this.client.sendRequest<unknown>("volar/sweepSummary", {
+      return await this.client.sendRequest<unknown>(method, {
         textDocument: { uri: document.uri.toString() },
+        ...more,
       });
     } catch {
       return null;
@@ -639,6 +739,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
     await show.send();
     return true;
+  }
+
+  /** T2744, for tests: press the MD button of one of the tables in the open sweep editor of `document`. */
+  copyMarkdown(document: vscode.TextDocument, table: "preview" | "summary" | "results"): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "press-markdown", table });
   }
 
   /** T2884, for tests: press "Copy picture" in the open sweep editor of `document`. */
@@ -715,6 +820,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   #title { color: var(--vscode-descriptionForeground); margin: 4px 0 8px; }
   table.preview { border-collapse: collapse; margin-top: 4px; }
   .wide { overflow-x: auto; }
+  /* T2929: the first column stays, with a line where the others pass under it (a collapsed border would scroll away, and half of the left one is outside the cell). */
+  .wide :is(th, td):first-child { position: sticky; left: -1px; z-index: 1; background: linear-gradient(to left, var(--vscode-descriptionForeground) 1px, transparent 1px), var(--vscode-editor-background); }
   table.results td { white-space: nowrap; }
   table.results td:last-child, table.results th:last-child { text-align: left; }
   button.sort { background: none; border: none; color: inherit; font-weight: 600; margin: 0; padding: 0; }
@@ -726,6 +833,9 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
 ${NOTE_STYLE}
   .plot circle { cursor: pointer; }
 ${LINE_COLOURS.map((c, k) => `  .plot .line-${k} path { stroke: ${c}; } .plot .line-${k} circle { fill: ${c}; } .plot-legend .line-${k}::before { color: ${c}; }`).join("\n")}
+  .reaches { margin-top: 8px; }
+  .reach-value { width: 8em; }
+  .reached p { margin: 4px 0; white-space: pre-line; }
   .plot-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 0; padding: 0; }
   .plot-legend li::before { content: "●"; margin-right: 4px; }
   .plot-note { color: var(--vscode-descriptionForeground); }

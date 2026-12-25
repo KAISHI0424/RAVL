@@ -75,6 +75,9 @@ fn help_lists_every_subcommand() {
                 "  diff-mrf     Compare two MRF files (AVL's machine-readable output) as VOLAR's tests do: equal text and layout, numbers within a tolerance",
             ))
             .stdout(predicate::str::contains(
+                "  compare      Compare the results of two `volar solve --json` files, such as two versions of an airplane's: each number of both and its change",
+            ))
+            .stdout(predicate::str::contains(
                 "  solve        Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing)",
             ))
             .stdout(predicate::str::contains(

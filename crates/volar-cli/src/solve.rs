@@ -37,12 +37,15 @@ use serde_json::{Value, json};
 use volar_cli::cli::CaseArg;
 use volar_cli::derivs_json::{Derivs, derivs_json, stability_parts};
 use volar_cli::hinge_json::{density_velocity, hinge_json, hinge_rows};
+use volar_cli::names::no_design;
 use volar_cli::shear_json::shear_json;
 use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json};
 pub(crate) use volar_cli::strip_polars::{
     Polars, clamp_note, clamped_json, polar_loads, read_polars, read_polars_with_flaps, strip_runs,
 };
-use volar_cli::strip_polars::{ReRange, StripTables, add_side_json, add_state_json};
+use volar_cli::strip_polars::{
+    ReRange, StripTables, add_drag_sources_json, add_side_json, add_state_json,
+};
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_io::avl::AvlFile;
 
@@ -119,19 +122,20 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     if !listings.json && listings.elements.is_some_and(|e| e.needs_json()) {
         return fail("--elements=gamma,force adds to the JSON: give --json too".to_string());
     }
-    // `volar loads` for several cases (T942): `--output` is a folder.
-    let loads_dir = listings.loads.is_some() && !matches!(case, CaseArg::One(_));
-    if loads_dir && listings.output.is_none() {
-        // T1213: the files are JSON with `--json` (T1211).
-        let ext = if listings.loads_json { "json" } else { "csv" };
+    // `volar loads`, `survey` and `pressures` for several cases (T942,
+    // T3033): `--output` is a folder.
+    let case_file = listings
+        .case_file()
+        .filter(|_| !matches!(case, CaseArg::One(_)));
+    if let (Some((what, ext)), None) = (case_file, &listings.output) {
         return fail(format!(
-            "several run cases need --output DIR: each case's loads go into DIR/NAME_case<k>.{ext}"
+            "several run cases need --output DIR: each case's {what} into DIR/NAME_case<k>.{ext}"
         ));
     }
     // `--output FILE` (T904): refuse an existing file before any work
     // unless `--force`.
     if let Some(out) = &listings.output
-        && !loads_dir
+        && case_file.is_none()
         && !listings.force
         && std::fs::symlink_metadata(out).is_ok()
     {
@@ -140,10 +144,12 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
             out.display()
         ));
     }
-    // T1580: and the grid's Parquet file.
+    // T1580: and the grid's Parquet file; T2972: and `--mrf FILE`.
     let parquet = listings.grid.as_ref().and_then(|g| g.parquet.as_deref());
-    if let Some(msg) = refuse_existing(parquet.map(|p| (p, listings.force))) {
-        return fail(msg);
+    for file in [parquet, listings.mrf_file.as_deref()] {
+        if let Some(msg) = refuse_existing(file.map(|p| (p, listings.force))) {
+            return fail(msg);
+        }
     }
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
@@ -235,15 +241,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         match design_names.iter().position(|d| d == wanted) {
             Some(i) => deldes[i] = *value,
             None => {
-                let list = if design_names.is_empty() {
-                    "it has none".to_string()
-                } else {
-                    format!("its design variables: {}", design_names.join(", "))
-                };
-                return fail(format!(
-                    "--design {wanted}={value}: {name} has no design variable named {wanted:?} \
-                     ({list})"
-                ));
+                let why = no_design(&name.to_string(), wanted, &design_names);
+                return fail(format!("--design {wanted}={value}: {why}"));
             }
         }
     }
@@ -305,8 +304,19 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     {
         warn_symmetry_plane(model.command(), side, &p.span, &file);
     }
-    if loads_dir {
-        return model.loads_files(case, &run, &fail);
+    if let Some((_, ext)) = case_file {
+        return model.case_files(case, &run, ext, &fail);
+    }
+    // T2972: a file of `--mrf DIR` that exists refuses the whole run.
+    if let Some(folder) = &model.listings.mrf {
+        for file in case_numbers(&case, &run)
+            .iter()
+            .flat_map(|&k| mrf_files(folder, k))
+        {
+            if let Some(msg) = refuse_existing(Some((&file, model.listings.force))) {
+                return fail(msg);
+            }
+        }
     }
     let mut code = model.print_cases(case, &run, &fail);
     // `volar grid` (T950): the table is written whole, failed states with
@@ -336,6 +346,23 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         }
     }
     code
+}
+
+/// The run cases `case` asks for (none only for all of a file without any).
+fn case_numbers(case: &CaseArg, run: &RunFile) -> Vec<usize> {
+    match case {
+        CaseArg::One(k) => vec![*k],
+        CaseArg::List(ks) => ks.clone(),
+        CaseArg::All => match run {
+            RunFile::Read { tables, .. } => (1..=tables.nrun).collect(),
+            _ => vec![1],
+        },
+    }
+}
+
+/// The files `--mrf DIR` writes for run case `case`: FT, ST, SB, SM, FN, FS.
+fn mrf_files(folder: &Path, case: usize) -> [std::path::PathBuf; 6] {
+    ["ft", "st", "sb", "sm", "fn", "fs"].map(|kind| folder.join(format!("{kind}-{case}.txt")))
 }
 
 impl Model<'_> {
@@ -384,22 +411,10 @@ impl Model<'_> {
                 Err(Stop::Error(msg)) => return fail(msg),
             },
             CaseArg::All | CaseArg::List(_) => {
-                let cases: Vec<usize> = match case {
-                    CaseArg::List(ks) => ks,
-                    _ => {
-                        let n = match run {
-                            RunFile::Read { tables, .. } => tables.nrun,
-                            _ => 1,
-                        };
-                        if n == 0 {
-                            return fail(format!(
-                                "{} holds no run cases",
-                                model.run_path.display()
-                            ));
-                        }
-                        (1..=n).collect()
-                    }
-                };
+                let cases = case_numbers(&case, run);
+                if cases.is_empty() {
+                    return fail(format!("{} holds no run cases", model.run_path.display()));
+                }
                 let n = cases.len();
                 let mut skipped = 0;
                 for case in cases {
@@ -975,6 +990,35 @@ pub struct Grid {
     pub parquet: Option<PathBuf>,
 }
 
+impl Listings {
+    /// For the commands that write each of several run cases into its own
+    /// file, what goes into the files and their extension: `volar loads`
+    /// (JSON with `--json`, T1211), `survey` and `pressures` (T3033).
+    fn case_file(&self) -> Option<(&'static str, &'static str)> {
+        use volar_cli::cli::PressureFormat;
+        use volar_cli::survey::SurveyFormat;
+        if self.loads.is_some() {
+            return Some(("loads go", if self.loads_json { "json" } else { "csv" }));
+        }
+        if let Some((_, format)) = &self.survey {
+            let ext = match format {
+                SurveyFormat::Listing => "txt",
+                SurveyFormat::Csv => "csv",
+                SurveyFormat::Json => "json",
+                SurveyFormat::Vtk(_) => "vtk",
+            };
+            return Some(("survey goes", ext));
+        }
+        let ext = match self.pressures? {
+            None => "json",
+            Some(PressureFormat::Csv) => "csv",
+            Some(PressureFormat::Avl) => "dat",
+            Some(PressureFormat::Vtk) => "vtk",
+        };
+        Some(("pressures go", ext))
+    }
+}
+
 /// ST's columns of the controls or design variables.
 fn columns<'a>(
     names: &[&'a str],
@@ -1077,8 +1121,8 @@ impl Model<'_> {
         let prep = volar_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
             .map_err(fail)?;
         let (a, b) = if !self.listings.lag_pairs.is_empty() {
-            let pairs = volar_aero::operx::named_pairs(mesh, &self.listings.lag_pairs)
-                .map_err(|e| Stop::Error(format!("--lag-pairs: {e} in {}", self.name)))?;
+            let pairs = volar_cli::names::lag_pairs(self.name, mesh, &self.listings.lag_pairs)
+                .map_err(|e| Stop::Error(format!("--lag-pairs: {e}")))?;
             (
                 volar_aero::lag::alpha_dot_derivatives_with(
                     &prep,
@@ -1788,10 +1832,17 @@ impl Model<'_> {
         }
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).
-        if self.polars.is_some() {
+        if let Some(polars) = &self.polars {
             // T1484: with the strips' Reynolds number range (as `volar
             // polars --json` has it, T1453).
             add_state_json(&mut case, &s.clamps, &self.case_re_range(s.case)?);
+            // T3001: and where each strip's profile drag comes from.
+            add_drag_sources_json(&mut case, self.file, &polars.span).map_err(|e| {
+                Stop::Error(format!(
+                    "can't solve run case {} of {}: {e}",
+                    s.case, self.name
+                ))
+            })?;
         }
         self.add_critical_json(s, &mut case)?;
         // T1412: with --wave-drag, Lock's wave drag's share of CD (as T1371
@@ -2548,18 +2599,20 @@ impl Model<'_> {
         format!("{v}\n")
     }
 
-    /// `volar loads --case all|LIST --output DIR` (T942): each run case's
-    /// loads CSV as `DIR/NAME_case<k>.csv` (an existing file refused
-    /// unless `--force`), each path listed on stdout; a case whose trim
-    /// fails is named on stderr and skipped, exit code 1 at the end.
-    fn loads_files(
+    /// `volar loads`, `survey` or `pressures` with `--case all|LIST
+    /// --output DIR` (T942, T3033): each run case's file as
+    /// `DIR/NAME_case<k>.EXT` (an existing file refused unless `--force`),
+    /// each path listed on stdout; a case whose trim fails is named on
+    /// stderr and skipped, exit code 1 at the end.
+    fn case_files(
         &self,
         case: CaseArg,
         run: &RunFile,
+        ext: &str,
         fail: &dyn Fn(String) -> ExitCode,
     ) -> ExitCode {
         let dir = self.listings.output.as_deref().expect("checked by run");
-        let q = self.listings.loads.expect("volar loads");
+        let command = self.command();
         let cases: Vec<usize> = match case {
             CaseArg::List(ks) => ks,
             _ => {
@@ -2576,36 +2629,27 @@ impl Model<'_> {
         let stem = self
             .path
             .file_stem()
-            .map_or_else(|| "loads".into(), |s| s.to_string_lossy().into_owned());
+            .map_or_else(|| "volar".into(), |s| s.to_string_lossy().into_owned());
         let mut skipped = 0;
         for &k in &cases {
-            let s = match self.solved(k) {
-                Ok(s) => s,
+            let text = match self.listing(k) {
+                Ok(t) => t,
                 Err(Stop::TrimFailed(why)) => {
-                    eprintln!("volar loads: skipped {why}");
+                    eprintln!("{command}: skipped {why}");
                     skipped += 1;
                     continue;
                 }
                 Err(Stop::Error(msg)) => return fail(msg),
             };
-            let csv = match self.loads_csv(k, (&s.point, &s.solution), q, &s.clamps) {
-                Ok(c) => c,
-                Err(Stop::TrimFailed(msg) | Stop::Error(msg)) => return fail(msg),
-            };
-            let ext = if self.listings.loads_json {
-                "json"
-            } else {
-                "csv"
-            };
             let file = dir.join(format!("{stem}_case{k}.{ext}"));
             let written = if self.listings.force {
-                std::fs::write(&file, csv.as_bytes())
+                std::fs::write(&file, text.as_bytes())
             } else {
                 std::fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .open(&file)
-                    .and_then(|mut f| f.write_all(csv.as_bytes()))
+                    .and_then(|mut f| f.write_all(text.as_bytes()))
             };
             if let Err(e) = written {
                 let why = if e.kind() == std::io::ErrorKind::AlreadyExists {
@@ -2879,16 +2923,9 @@ impl Model<'_> {
             std::fs::create_dir_all(folder).map_err(|e| {
                 Stop::Error(format!("can't make the folder {}: {e}", folder.display()))
             })?;
-            for (kind, text) in [
-                ("ft", tot("TOT")),
-                ("st", st),
-                ("sb", sb),
-                ("sm", sm),
-                ("fn", fn_),
-                ("fs", fs_),
-            ] {
-                let path = folder.join(format!("{kind}-{case}.txt"));
-                std::fs::write(&path, text)
+            let texts = [tot("TOT"), st, sb, sm, fn_, fs_];
+            for (path, text) in mrf_files(folder, case).iter().zip(texts) {
+                std::fs::write(path, text)
                     .map_err(|e| Stop::Error(format!("can't write {}: {e}", path.display())))?;
             }
         }

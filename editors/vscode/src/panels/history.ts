@@ -3,7 +3,7 @@
 // Free of the vscode module so unit tests can load it.
 
 import type { DifferenceMode } from "../settings";
-import { withDifferences, type Results } from "./results-tables";
+import { fileNameOf, withDifferences, type Results } from "./results-tables";
 
 export class RunHistory {
   private key: string | undefined;
@@ -13,6 +13,8 @@ export class RunHistory {
   private pinned: Results | undefined;
   /** T1653: the other run case the case is compared with, if any. */
   private other: number | undefined;
+  /** T2901: that case's file, when it isn't the shown case's own. */
+  private otherFile: string | undefined;
   /** T1684: what the last run was compared with (for a redraw in the other mode). */
   private base: Results | undefined;
   /** T2903: whether that was the pinned baseline (it may be unpinned since). */
@@ -29,7 +31,7 @@ export class RunHistory {
       this.key = key;
       this.plain = undefined;
       this.pinned = undefined;
-      this.other = undefined;
+      this.compareWith(undefined);
     }
     const before = this.pinned ?? this.plain;
     const compare = before !== undefined && before.tables.length > 0 && fresh.tables.length > 0;
@@ -54,7 +56,7 @@ export class RunHistory {
 
   /** The last tables without differences (the Clear differences button; T1653: it also ends a comparison with another case). */
   cleared(): Results | undefined {
-    this.other = undefined;
+    this.compareWith(undefined);
     this.base = undefined;
     return this.plain === undefined ? undefined : this.mark(this.plain);
   }
@@ -64,22 +66,28 @@ export class RunHistory {
     return this.plain === undefined ? undefined : this.mark(this.plain);
   }
 
-  /** T1653: compare later runs of the case with run case `n` until cleared or another case is shown. */
-  compareWith(n: number): void {
+  /** T1653: compare later runs of the case with run case `n` (T2901: of `file`) until cleared or another case is shown. */
+  compareWith(n: number | undefined, file?: string): void {
     this.other = n;
+    this.otherFile = file;
   }
 
-  /** T2919: after a restart, take up the comparison of case `key`'s runs with run case `n`; nothing once a run was shown. */
-  resume(key: string, n: number): void {
+  /** T2919: after a restart, take up the comparison of case `key`'s runs with run case `n` (T2901: of `file`); nothing once a run was shown. */
+  resume(key: string, n: number, file?: string): void {
     if (this.key === undefined) {
       this.key = key;
-      this.other = n;
+      this.compareWith(n, file);
     }
   }
 
   /** T1653: the other run case the case is compared with, or undefined. */
   get comparing(): number | undefined {
     return this.other;
+  }
+
+  /** T2901: the file of {@link comparing}, or undefined for the shown case's own. */
+  get comparingFile(): string | undefined {
+    return this.otherFile;
   }
 
   /** T2903: the baseline the last run is compared with (undefined: none, or the run before it). */
@@ -122,7 +130,8 @@ export function withPinned(r: Results, pinned: boolean): Results {
 
 /**
  * T1642: `now` (tables without differences) with each number's difference
- * from the tables of run case `n`, `other`, marked as compared with it.
+ * from the tables of run case `n`, `other`, marked as compared with it
+ * (T2901: `of` the file `file`; T2961: with the run cases of the files `cases`).
  */
 export function comparedCases(
   now: Results,
@@ -130,6 +139,14 @@ export function comparedCases(
   n: number,
   as?: string,
   mode: DifferenceMode = "absolute",
+  file?: string,
+  cases?: string,
 ): Results {
-  return { ...withDifferences(now, other, mode), comparedWith: n, ...(as === undefined ? {} : { comparedAs: as }) };
+  const name = file === undefined ? undefined : fileNameOf(file);
+  return {
+    ...withDifferences(now, other, mode),
+    comparedWith: n,
+    ...(as === undefined ? {} : { comparedAs: as }),
+    ...(name === undefined ? {} : { comparedFile: cases === undefined ? name : `${name} with ${cases}` }),
+  };
 }

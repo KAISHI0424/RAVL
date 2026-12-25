@@ -3,7 +3,7 @@
 //! A small validator below (the JSON Schema 2020-12 keywords the schemas
 //! use: `type`, `const`, `enum`, `properties`, `required`,
 //! `additionalProperties` (`false` or a schema), `items`, `minItems`, `maxItems`,
-//! `minimum`, `maximum`, `oneOf`, local `$ref`) is tested on its own, then:
+//! `minimum`, `exclusiveMinimum`, `maximum`, `oneOf`, local `$ref`) is tested on its own, then:
 //!
 //! - `volar check --json` (plain, and with `--controls --limits`) of every
 //!   sample and scenario `.avl` file, and of a missing file, validates
@@ -23,6 +23,10 @@
 //!   `solve.schema.json` too (T739);
 //! - `volar shear --json` of vanilla (`--case all`), bd and testdes
 //!   against `shear.schema.json` (T737);
+//! - `volar compare --json` of two versions of vanilla, with and without
+//!   `--strips`, against `compare.schema.json` (T2964);
+//! - `volar stl --info --json` of b737, bd and suprabad against
+//!   `stl.schema.json` (T2698);
 //! - `volar survey --json` of vanilla, supra and a geometry with a design
 //!   variable against `survey.schema.json` (T2793);
 //! - `volar pressures --json` of vanilla, supra and d81 against
@@ -104,6 +108,11 @@ fn invalid(v: &Value, schema: &Value, root: &Value, path: &str) -> Option<String
             && n < m
         {
             return Some(format!("{path}: {v} is below {m}"));
+        }
+        if let Some(m) = s.get("exclusiveMinimum").and_then(Value::as_f64)
+            && n <= m
+        {
+            return Some(format!("{path}: {v} is not above {m}"));
         }
         if let Some(m) = s.get("maximum").and_then(Value::as_f64)
             && n > m
@@ -222,6 +231,15 @@ fn validator() {
     });
     let ok = |v: Value| check_against(&v, &s);
     assert_eq!(ok(json!({"a": 1, "b": [1.5, "NaN"]})), None);
+    let above = json!({"type": "number", "exclusiveMinimum": 0});
+    assert_eq!(check_against(&json!(1e-300), &above), None);
+    for low in [json!(0), json!(-0.0), json!(-1)] {
+        assert!(
+            check_against(&low, &above)
+                .unwrap()
+                .ends_with("is not above 0")
+        );
+    }
     // T1218: `additionalProperties` as a schema checks every other key.
     let map = json!({"type": "object", "properties": {"k": {"type": "string"}},
         "additionalProperties": {"type": "number"}});
@@ -326,8 +344,8 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
         let mut m = o.clone();
         m.remove(k);
         let e = check_against(&Value::Object(m), s);
-        // Optional keys (`controls`, `limits`) may go.
-        if !["controls", "limits"].contains(&k.as_str()) {
+        // Optional keys may go.
+        if !["controls", "limits", "wake_cores"].contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
         }
     }
@@ -906,6 +924,114 @@ fn derivs_outputs() {
     assert!(check_against(&bad, &s).is_some());
 }
 
+/// T2698: solids that overlap, a skipped surface, and a file with warnings.
+#[test]
+fn stl_outputs() {
+    let s = schema("stl.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-stl-json-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("a.stl").display().to_string();
+    let stl = |args: &[&str]| {
+        let all = [&["stl", "--info", "--json", "-o", &out], args].concat();
+        let v = volar(&runs_dir(), &all);
+        assert_eq!(check_against(&v, &s), None, "{args:?}");
+        assert_mutations_fail(&v, &s, "stl");
+        v
+    };
+    let bd = stl(&["bd.avl"]);
+    let bad = stl(&["suprabad.avl", "--format", "vtk"]);
+    let b737 = stl(&["b737.avl", "--flat-thickness", "0.12", "--scale", "m"]);
+    for (v, ptr, wrong) in [
+        (&bd, "/skipped/0/kind", json!("wing")),
+        (&bd, "/skipped/0/reason", json!("")),
+        (&bd, "/format", json!("ply")),
+        (&bad, "/warnings/0/line", json!(0)),
+        (&b737, "/scale", json!(0)),
+        (&b737, "/solids", json!([])),
+        (&b737, "/solids/0/triangles", json!(0)),
+        (&b737, "/solids/0/area", json!(0)),
+        (&b737, "/solids/0/bounds/z", json!([1.0])),
+        (&b737, "/overlaps/0", json!(["Wing"])),
+        (&b737, "/airfoils/0/section", json!(0)),
+    ] {
+        let mut v = v.clone();
+        *v.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&v, &s).is_some(), "{ptr}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2964: vanilla compared with a version that lacks a surface and has a
+/// number that isn't finite.
+#[test]
+fn compare_outputs() {
+    let s = schema("compare.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-compare-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let first = volar(&runs_dir(), &["solve", "vanilla.avl", "--json", "-q"]);
+    let mut second = first.clone();
+    let case = &mut second["cases"][0];
+    case["surfaces"].as_array_mut().unwrap().pop();
+    case["totals"]["CL"] = json!("NaN");
+    case["designs"] = json!([{ "name": "twist", "deflection": 1.5 }]);
+    std::fs::write(dir.join("a.json"), first.to_string()).unwrap();
+    std::fs::write(dir.join("b.json"), second.to_string()).unwrap();
+    for args in [
+        &["compare", "a.json", "b.json", "--json"][..],
+        &["compare", "b.json", "a.json", "--json", "--strips"],
+    ] {
+        let v = volar(&dir, args);
+        assert_eq!(check_against(&v, &s), None, "{args:?}");
+        assert_mutations_fail(&v, &s, "compare");
+    }
+    let v = volar(&dir, &["compare", "a.json", "b.json", "--json", "--strips"]);
+    for (ptr, wrong) in [
+        ("/cases", json!([])),
+        ("/cases/0/first/case", json!(0)),
+        ("/cases/0/state/alpha/change", json!("NaN")),
+        ("/cases/0/state/alpha", json!(1.0)),
+        ("/cases/0/totals/CL/second", json!("nan")),
+        ("/cases/0/designs/0/first", json!(true)),
+        ("/cases/0/surfaces/0/CL", json!(null)),
+        ("/cases/0/surfaces/0/strip_counts/first", json!(-1)),
+        ("/cases/0/surfaces/0/strips/0/Yle", json!(null)),
+        ("/cases/0/only_first/0", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    for ptr in [
+        "/cases/0",
+        "/cases/0/first",
+        "/cases/0/state/alpha",
+        "/cases/0/controls/0",
+        "/cases/0/surfaces/0/strip_counts",
+        "/cases/0/surfaces/0/strips/0",
+    ] {
+        let keys: Vec<String> = v
+            .pointer(ptr)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        for k in keys {
+            let mut bad = v.clone();
+            bad.pointer_mut(ptr)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(&k);
+            assert!(check_against(&bad, &s).is_some(), "{ptr} without {k}");
+        }
+        let mut bad = v.clone();
+        bad.pointer_mut(ptr).unwrap()["extra"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "{ptr} extra");
+    }
+}
+
 #[test]
 fn shear_outputs() {
     let s = schema("shear.schema.json");
@@ -1024,6 +1150,27 @@ fn modes_option_outputs() {
         );
         assert_eq!(about["apparent_about_cg"], json!(true));
         assert_eq!(check_against(&about, &s), None, "{name}");
+        if name == "supra" {
+            let design = ["modes", "--json", &file, "--design", "twist=1", "-q"];
+            let mut design = volar(&dir, &design);
+            assert_eq!(design["cases"][0]["designs"], json!({"twist": 1.0}));
+            assert_eq!(check_against(&design, &s), None);
+            design["cases"][0]["designs"]["twist"] = json!("1");
+            assert!(check_against(&design, &s).is_some());
+            // T3030: and `volar response` and `volar locus`.
+            for (command, more) in [
+                ("response", &["--gust", "w", "--step", "1"][..]),
+                ("locus", &["--speed", "20:30:2"]),
+            ] {
+                let args = [command, "--json", &file, "--design", "twist=1", "-q"];
+                let mut v = volar(&dir, &[&args[..], more].concat());
+                let s = schema(&format!("{command}.schema.json"));
+                assert_eq!(v["designs"], json!({"twist": 1.0}), "{command}");
+                assert_eq!(check_against(&v, &s), None, "{command}");
+                v["designs"]["twist"] = json!("1");
+                assert!(check_against(&v, &s).is_some(), "{command}");
+            }
+        }
         if let Some(e) = check_against(&v, &s) {
             panic!("{name}: {e}");
         }
@@ -1813,7 +1960,7 @@ fn solve_decambered() {
     let past = solve("all.polars", "22");
     for v in [&calm, &past] {
         assert_eq!(check_against(v, &s), None);
-        for key in ["CL", "stalled", "warning", "strips"] {
+        for key in ["CL", "CDvis", "stalled", "warning", "strips"] {
             let mut bad = v.clone();
             let d = bad.pointer_mut("/cases/0/decambered").unwrap();
             d.as_object_mut().unwrap().remove(key).unwrap();
@@ -1837,10 +1984,12 @@ fn solve_decambered() {
     assert!(past["cases"][0]["decambered"]["warning"].is_string());
     for (at, wrong) in [
         ("CL", json!(null)),
+        ("CDvis", json!(null)),
         ("stalled", json!([0])),
         ("warning", json!("")),
         ("strips/0/strip", json!(0)),
         ("strips/0/cl", json!(null)),
+        ("strips/0/cd", json!("0.01")),
         ("strips/0/margin", json!("small")),
         ("strips/0/alpha_eff", json!([1.0])),
     ] {
@@ -1852,6 +2001,7 @@ fn solve_decambered() {
     for key in [
         "strip",
         "cl",
+        "cd",
         "decambering",
         "alpha_eff",
         "alpha_stall",
@@ -1904,13 +2054,32 @@ fn stall_output() {
     assert!(stall("60", 1)["CLmax"].is_null());
     assert!(stall("0,4", 0)["onset"].is_null());
     assert!(stall("14", 0)["onset"]["below"].is_null());
+    // T3010: the two keys of --damping.
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["stall", "test.avl", "--polars", "stall.polars", "--json"])
+        .args(["--alpha", "0,24", "--damping"])
+        .output()
+        .unwrap();
+    let rolling: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&rolling, &s), None);
+    assert!(rolling["points"][0]["Clp"].is_number() && rolling["points"][1]["Clp"].is_null());
+    for (key, wrong) in [("Clp", json!("-0.5")), ("Cl_d", json!({"flap": "0"}))] {
+        let mut bad = rolling.clone();
+        bad["points"][0][key] = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{key}");
+    }
     // T2734: the rule's three keys.
     let mut rule = v.clone();
+    rule["trim_with_polars"] = json!(true);
     rule["karman_tsien"] = json!(true);
     rule["critical_mach_strips"] = json!([1, 2]);
     rule["near_critical_strips"] = json!([]);
     assert_eq!(check_against(&rule, &s), None);
     for (key, wrong) in [
+        ("swept", json!("no")),
+        ("trim_with_polars", json!(false)),
         ("karman_tsien", json!(false)),
         ("critical_mach_strips", json!([0])),
         ("near_critical_strips", json!(null)),
@@ -1934,7 +2103,7 @@ fn stall_output() {
         bad.pointer_mut(at).unwrap()["more"] = json!(1);
         assert!(check_against(&bad, &s).is_some(), "{at} with an extra key");
     }
-    assert_eq!(checked, 10 + 7 + 2 + 4 + 3);
+    assert_eq!(checked, 11 + 8 + 2 + 4 + 3);
     for (at, wrong) in [
         ("/file", json!("")),
         ("/case", json!(0)),
@@ -1944,6 +2113,7 @@ fn stall_output() {
         ("/points", json!([])),
         ("/points/0/alpha", json!("0")),
         ("/points/0/CL_lattice", json!(null)),
+        ("/points/0/CDvis", json!("0.01")),
         ("/points/0/stalled", json!([0])),
         ("/points/0/on_branch", json!("yes")),
         ("/points/11/message", json!("")),
@@ -1958,6 +2128,93 @@ fn stall_output() {
         assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3001: with `--polars` each strip of `volar solve --json` and of `volar
+/// trim --json` says where its profile drag comes from (`drag_source`): on
+/// test.avl with a `CDCL` line on its fin, the wing's and tail's strips a
+/// section polar, the fin's their line, and without the lines nowhere;
+/// each word is `StripWeight::drag_source`'s of that strip. Without
+/// `--polars` no strip has the key; the schema refuses another word.
+#[test]
+fn solve_polars_drag_source() {
+    use volar_aero::polar::{DragSource, read_side_file, strip_weights};
+    let s = schema("solve.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-source-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.polars", "test.run", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let model = std::fs::read_to_string(runs_dir().join("test.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut fin = model.clone();
+    for line in [
+        "0.0     0.     0.0     0.7     0.    0          0\n",
+        "0.14    0.     1.0     0.42    0.    0          0\n",
+    ] {
+        assert_eq!(fin.matches(line).count(), 1, "{line}");
+        fin = fin.replace(line, &format!("{line}CDCL\n-1.0 0.02 0.0 0.009 1.0 0.03\n"));
+    }
+    std::fs::write(dir.join("test.avl"), &model).unwrap();
+    std::fs::write(dir.join("fin.avl"), &fin).unwrap();
+    let json_of = |args: &[&str]| -> Value {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .args(["--run", "test.run", "--json", "-q"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let sources = |case: &Value| -> Vec<Option<Value>> {
+        let surfaces = case["surfaces"].as_array().unwrap();
+        let strips = surfaces
+            .iter()
+            .flat_map(|s| s["strips"].as_array().unwrap());
+        strips.map(|s| s.get("drag_source").cloned()).collect()
+    };
+    for (model, counts) in [("test.avl", [36, 0, 5]), ("fin.avl", [36, 5, 0])] {
+        let case = volar_io::case::load(&dir.join(model)).unwrap();
+        let text = std::fs::read_to_string(dir.join("test.polars")).unwrap();
+        let side = read_side_file(&text, &case.avl, &dir).unwrap();
+        let mut n = [0; 3];
+        let want: Vec<Option<Value>> = strip_weights(&case.avl)
+            .unwrap()
+            .iter()
+            .map(|w| {
+                let k = w.drag_source(&side);
+                n[k as usize] += 1;
+                Some(match k {
+                    DragSource::Polar => json!("polar"),
+                    DragSource::Cdcl => json!("cdcl"),
+                    DragSource::None => Value::Null,
+                })
+            })
+            .collect();
+        assert_eq!(n, counts, "{model}");
+        let polars = ["--polars", "test.polars"];
+        for command in [&["solve", model][..], &["trim", model, "--cl", "0.3"]] {
+            let v = json_of(&[command, &polars].concat());
+            assert_eq!(check_against(&v, &s), None, "{command:?}");
+            assert_eq!(sources(&v["cases"][0]), want, "{command:?}");
+            let plain = json_of(command);
+            assert_eq!(check_against(&plain, &s), None, "{command:?}");
+            assert_eq!(
+                sources(&plain["cases"][0]),
+                vec![None; want.len()],
+                "{command:?}"
+            );
+        }
+        let mut wrong = json_of(&[&["solve", model][..], &polars].concat());
+        wrong["cases"][0]["surfaces"][0]["strips"][0]["drag_source"] = json!("none");
+        assert!(check_against(&wrong, &s).is_some());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// T1172: `volar grid --json --polars` gives each row its clamped strips
@@ -2881,6 +3138,7 @@ fn polars_critical_mach_output() {
             "0,4",
             "--json",
             "--critical-mach",
+            "--trim-with-polars",
         ])
         .output()
         .unwrap();
@@ -2888,6 +3146,11 @@ fn polars_critical_mach_output() {
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(v["alphas"][1]["strips"][0]["mcr"].is_number());
     assert_eq!(check_against(&v, &s), None);
+    // T2629: `trim_with_polars` is there as true or not at all.
+    assert_eq!(v["trim_with_polars"], true);
+    let mut bad = v.clone();
+    bad["trim_with_polars"] = json!(false);
+    assert!(check_against(&bad, &s).is_some());
     let mut bad = v.clone();
     bad["alphas"][1]["strips"][0]["mcr"] = json!("0.6");
     assert!(check_against(&bad, &s).is_some());
@@ -3813,7 +4076,7 @@ fn every_schema_is_checked() {
 
 /// The schema keywords [`invalid`] checks, and the annotations it may
 /// skip (T1406).
-const KNOWN_KEYWORDS: [&str; 19] = [
+const KNOWN_KEYWORDS: [&str; 20] = [
     "$ref",
     "additionalProperties",
     "const",
@@ -3824,6 +4087,7 @@ const KNOWN_KEYWORDS: [&str; 19] = [
     "minItems",
     "minLength",
     "minimum",
+    "exclusiveMinimum",
     "oneOf",
     "properties",
     "required",

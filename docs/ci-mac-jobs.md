@@ -21,7 +21,8 @@ rules of `main` ask for a check of that name before a merge. Both kinds of
 machine build the packages for both kinds of Mac, and each machine tests the
 one it can run.
 
-After a merge, look at `main`'s Mac jobs: retry a dropped one, and fix a real
+After a merge, look at `main`'s Mac jobs (`tools/mac_jobs.py main` lists
+them): retry a dropped one, and fix a real
 failure before the next merge. A new merge cancels the run of the one before;
 its own run then covers both.
 
@@ -109,6 +110,21 @@ which the tests are, left `gemm` unoptimised: a product of two 600 x 600
 matrices took 1.97 seconds, and 0.026 optimised. `Cargo.toml` now optimises
 each crate that does the solver's arithmetic. Release builds always did.
 
+The first full run after that, on
+[December 25](https://github.com/KAISHI0424/VOLAR/actions/runs/51719949901):
+
+| Test programs' time | Mac | Linux |
+|---------------------|-----|-------|
+| December 24 | 219 minutes | 31 minutes |
+| December 25 | 32 minutes | 33 minutes |
+| `bordered_lu.rs`, December 24 | 269 seconds | 8 seconds |
+| `bordered_lu.rs`, December 25 | 10 seconds | 6 seconds |
+
+The whole Mac job, with its builds, then took 51 minutes. No file takes the
+Mac twice as long as Linux any more, of those that cost it ten seconds or
+more. That frees the machines sooner, but a job that GitHub drops never gets
+one, so the choice of machine matters as before.
+
 ## What the two kinds of Mac calculate
 
 The first test run on an Intel Mac (December 25, pull request #740) failed 14
@@ -122,6 +138,27 @@ without glibc (`crates/volar-math`), so Windows, both kinds of Mac and musl
 give the same numbers bit for bit, and what the CI job `test off glibc (musl
 libm)` finds on Linux holds for all of them. Linux keeps glibc's, with which
 AVL's reference outputs were made.
+
+## The extension's test window on an Intel Mac
+
+One of the extension's 124 tests, the 3D view's turn to a strip, failed on
+the Intel Macs only: the page's timers and animation frames both stood still
+until something outside the page woke it, which was the test's own limit of 20
+seconds. Nobody looks at that window, so Chromium lowers the priority of its
+page. The test was run on such a machine with one change at a time:
+
+| Change | The test |
+|--------|----------|
+| none | fails |
+| `--disable-renderer-backgrounding` | passes |
+| `--disable-background-timer-throttling` | fails |
+| `--disable-backgrounding-occluded-windows` | fails |
+| macOS kept awake (`caffeinate`) | fails |
+| macOS's App Nap turned off | fails |
+| all three flags | passes, twice; so do all 124 tests |
+
+`editors/vscode/.vscode-test.mjs` starts VS Code with the first flag. A window
+that someone works in is in front, so the extension itself needs nothing.
 
 ## How it was counted
 

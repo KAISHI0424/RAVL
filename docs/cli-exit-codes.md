@@ -75,12 +75,22 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar stl vanilla.avl --scale 0` | A scale that isn't positive | 2 |
 | `volar stl vanilla.avl --format ply` | Unknown format | 2 |
 | `volar stl vanilla.avl --ascii --format obj` | `--ascii` is for STL only | 2 |
+| `volar stl vanilla.avl --info --json` | Writes the STL and prints its facts as JSON | 0 |
+| `volar stl vanilla.avl --json` | `--json` goes with `--info` | 2 |
 | `volar diff-mrf fs.txt fs.txt` | The files agree | 0 |
 | `volar diff-mrf fs.txt vanilla.avl` | The files differ (here in their line counts) | 1 |
 | `volar diff-mrf fs.txt missing.txt` | A file can't be read | 1 |
 | `volar diff-mrf fs.txt` | Only one file given | 2 |
 | `volar diff-mrf fs.txt fs.txt --tol=-1` | A negative tolerance | 2 |
 | `volar diff-mrf fs.txt fs.txt --tol 1e-10 --tol 1e-6` | `--tol` given twice | 2 |
+| `volar compare cases.json cases.json` | Prints both files' numbers and their changes, none here | 0 |
+| `volar compare cases.json cases.json --case 2 --strips` | Prints run case 2's, with each strip's | 0 |
+| `volar compare cases.json cases.json --changed` | Says that no number differs | 0 |
+| `volar compare cases.json cases.json --changed --json` | The JSON always has every number | 2 |
+| `volar compare cases.json missing.json` | A file can't be read | 1 |
+| `volar compare vanilla.avl cases.json` | A file that isn't a `volar solve --json` file | 1 |
+| `volar compare cases.json cases.json --case 99` | No such run case | 1 |
+| `volar compare cases.json` | Only one file given | 2 |
 | `volar solve testdes.avl` | Prints the total forces of run case 1 | 0 |
 | `volar solve vanilla.avl` | Trims run case 1 and prints its total forces | 0 |
 | `volar solve plane.avl --convergence` | Prints how far CL and CDind are from a fine mesh's too | 0 |
@@ -128,9 +138,11 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 --case 9` | vanilla.run has no run case 9 | 1 |
 | `volar survey vanilla.avl` | No points are given | 2 |
 | `volar survey vanilla.avl --line=-1,0,1:4,0,1:1` | A line has at least two points | 2 |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 --case all` | Several run cases need `--output DIR` | 1 |
 | `volar survey design.avl --line=0,0,1:1,0,1:2 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar pressures vanilla.avl` | Prints the pressures on vanilla's surfaces | 0 |
 | `volar pressures vanilla.avl --case 9` | vanilla.run has no run case 9 | 1 |
+| `volar pressures vanilla.avl --case 1,2` | Several run cases need `--output DIR` | 1 |
 | `volar pressures vanilla.avl --format dat` | No such format | 2 |
 | `volar pressures design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar run polar.run --design twist=1` | polar.avl has no design variables | 1 |
@@ -152,8 +164,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar grid test.avl --vary alpha=0:4` | The range needs a count | 2 |
 | `volar response plane.avl --control elevator --step 1` | Prints run case 1's time history after an elevator step, as CSV | 0 |
 | `volar response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
+| `volar response design.avl --control elevator --step 1 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar response plane.avl --gust w` | --step is missing | 2 |
 | `volar locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
+| `volar locus design.avl --speed 10:20:5 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
 | `volar locus plane.avl --speed 10:30` | The sweep needs a count | 2 |
 | `volar polars polar.avl --alpha 0,2` | Writes every strip's polar at alpha 0 and 2 as CSV | 0 |
@@ -161,15 +175,19 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar polars vanilla.avl` | The sweep needs `--alpha` | 2 |
 | `volar polars polar.avl --alpha 0 --case all` | Several run cases need `--output DIR` | 1 |
 | `volar polars polar.avl --alpha 0 --run missing.run` | The `--run` file can't be read | 1 |
+| `volar polars polar.avl --alpha 0 --trim-with-polars` | Trims the case with the polars before the sweep | 0 |
 | `volar polars polar.avl --alpha 0 --strips 99` | polar.avl has 41 strips, not 99 | 1 |
 | `volar polars polar.avl --alpha 0 --strips 3-1` | The strip range goes down | 2 |
 | `volar polars polar.avl --alpha 0 --control slat=1` | polar.avl has no control named slat | 1 |
 | `volar polars polar.avl --alpha 0 --polars missing.polars` | The `--polars` side file can't be read | 1 |
+| `volar modes polar.avl --design twist=1` | polar.avl has no design variables | 1 |
+| `volar modes design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar polars polar.avl --alpha 0 --design twist=1` | polar.avl has no design variables | 1 |
 | `volar polars design.avl --alpha 0 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar polars polar.avl --alpha 0 --design twist` | `--design` needs NAME=VAL | 2 |
 | `volar stall polar.avl --polars stall.polars --alpha 0:12:3` | Writes the lift curve past stall as CSV | 0 |
 | `volar stall polar.avl --polars stall.polars --alpha 0,24` | At alpha 24 a strip is past its polar's last row; the table is written | 1 |
+| `volar stall polar.avl --polars stall.polars --alpha 0 --trim-with-polars` | Trims the case with the polars before the sweep | 0 |
 | `volar stall vanilla.avl --alpha 1` | vanilla.avl has no `vanilla.polars` beside it | 1 |
 | `volar stall polar.avl --polars stall.polars` | The sweep needs `--alpha` | 2 |
 | `volar replay plane.avl oper.keys` | Prints OPER's text for the keystrokes | 0 |
@@ -234,3 +252,54 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar polars polar.avl --alpha 0 -q` | Writes the strips' polars without the files' warnings | 0 |
 | `volar stall polar.avl --polars stall.polars --alpha 0 -q` | Writes the lift curve without the files' warnings | 0 |
 | `volar sweep plane.sweep.toml -q --no-summary` | Prints the sweep's CSV without the model's warnings (`plane.sweep.toml` sweeps plane's alpha over 0 and 2) | 0 |
+
+## Files that exist already
+
+What each option that writes a file does when that file is there already.
+"Refused" is exit code 1 with nothing written and nothing changed, and
+`--force` replaces the file; "replaced" is done without asking. Each row is
+run by a test (`crates/volar-cli/tests/existing_files.rs`), twice, in the same
+folder as above.
+
+| Command line | Writes | A file of that name |
+|--------------|--------|---------------------|
+| `volar stl vanilla.avl -o wing.stl` | `wing.stl` | replaced |
+| `volar solve vanilla.avl -o ft.txt` | `ft.txt` | refused |
+| `volar solve vanilla.avl --mrf solved` | `solved/ft-1.txt` | refused |
+| `volar derivs vanilla.avl -o st.txt` | `st.txt` | refused |
+| `volar derivs vanilla.avl --mrf st.mrf` | `st.mrf` | refused |
+| `volar hinge vanilla.avl -o hm.txt` | `hm.txt` | refused |
+| `volar hinge vanilla.avl --mrf hm.mrf` | `hm.mrf` | refused |
+| `volar modes plane.avl -o modes.txt` | `modes.txt` | refused |
+| `volar modes plane.avl --eig plane.eig` | `plane.eig` | refused |
+| `volar modes plane.avl --locus roots.csv` | `roots.csv` | refused |
+| `volar modes plane.avl --system plane.sys` | `plane.sys` | refused |
+| `volar modes plane.avl --case 1 --animate frames` | `frames/plane_mode1.csv` | refused |
+| `volar trim vanilla.avl -o trim.txt` | `trim.txt` | refused |
+| `volar trim vanilla.avl --mrf trimmed` | `trimmed/ft-1.txt` | refused |
+| `volar shear vanilla.avl -o vm.txt` | `vm.txt` | refused |
+| `volar shear vanilla.avl --mrf vm.mrf` | `vm.mrf` | refused |
+| `volar run vanilla.run -o run.txt` | `run.txt` | refused |
+| `volar loads vanilla.avl -o loads.csv` | `loads.csv` | refused |
+| `volar loads vanilla.avl --case 1,2 -o loads` | `loads/vanilla_case2.csv` | refused |
+| `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 -o survey.txt` | `survey.txt` | refused |
+| `volar pressures vanilla.avl -o cp.csv` | `cp.csv` | refused |
+| `volar pressures vanilla.avl --case 1,2 -o pressures` | `pressures/vanilla_case2.csv` | refused |
+| `volar grid vanilla.avl --vary alpha=0:2:2 -o grid.csv` | `grid.csv` | refused |
+| `volar grid vanilla.avl --vary alpha=0:2:2 --parquet grid.parquet` | `grid.parquet` | refused |
+| `volar response vanilla.avl --control elevator --step 1 -o step.txt` | `step.txt` | refused |
+| `volar locus vanilla.avl --speed 10:20:5 -o speeds.txt` | `speeds.txt` | refused |
+| `volar polars polar.avl --alpha 0 -o strips.csv` | `strips.csv` | refused |
+| `volar polars polar.avl --alpha 0 --case all -o strips` | `strips/polar_case1.csv` | refused |
+| `volar polars polar.avl --alpha 0 --parquet strips.parquet` | `strips.parquet` | refused |
+| `volar stall polar.avl --polars stall.polars --alpha 0 -o lift.csv` | `lift.csv` | refused |
+| `volar sweep plane.sweep.toml -o sweep.csv` | `sweep.csv` | refused |
+| `volar sweep plane.sweep.toml --parquet sweep.parquet` | `sweep.parquet` | refused |
+| `volar sweep plane.sweep.toml --models models` | `models/model-1.avl` | refused |
+| `volar airfoil 2412 -o naca2412.dat` | `naca2412.dat` | refused |
+
+`volar sweep --models` needs the folder to be there, and leaves a model that
+has the same text already alone. `volar stl` says which it did ("wrote" or "replaced"). `volar fmt --write`
+rewrites its own input and refuses when `FILE.bak`, where it keeps the
+original, exists. The keystrokes of `volar replay` are asked before they
+replace a file, as AVL asks.

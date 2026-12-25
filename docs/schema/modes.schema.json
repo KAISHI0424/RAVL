@@ -201,6 +201,11 @@
             "$ref": "#/$defs/mode"
           }
         },
+        "designs": {
+          "description": "Only with --design (T2986): every design variable of the model by name with its value, zero for those not given",
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/float"}
+        },
         "cdw": {
           "description": "Only with --polars and --wave-drag (T1418): Lock's wave drag's share of CD at the trimmed state, as volar trim --json gives it (T1412)",
           "type": "number"
@@ -514,6 +519,14 @@
         },
         "time_to_double": {
           "$ref": "#/$defs/optional_float"
+        },
+        "pair_frequency": {
+          "description": "Only on a short period of two real roots (T3026): the natural frequency of the two as one motion, rad/s; NaN when one of them grows",
+          "$ref": "#/$defs/float"
+        },
+        "pair_damping_ratio": {
+          "description": "Only on a short period of two real roots (T3026): the damping ratio of the two as one motion, over 1; NaN when one of them grows",
+          "$ref": "#/$defs/float"
         },
         "condition": {
           "description": "Only with --conditions (T1191): the eigenvalue's condition number (volar_dyn::eigen::condition_numbers; a VOLAR addition)",

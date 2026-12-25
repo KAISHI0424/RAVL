@@ -253,6 +253,31 @@ fn refusals() {
         "volar grid: --vary: no control is named \"flap\"; vary alpha, beta, wx, wy, wz, mach, \
          xref or a control of plane.avl (its controls: aileron, elevator, rudder)\n"
     );
+    // T2931: the variable or control meant, in another case or a letter off;
+    // none for a name of a control the airplane doesn't have.
+    for (wrong, hint) in [
+        ("Alpha", "; did you mean `alpha`?"),
+        ("elevatr", "; did you mean `elevator`?"),
+        ("betta", "; did you mean `beta`?"),
+        ("WX", "; did you mean `wx`?"),
+        ("wk", ""),
+        ("spoiler", ""),
+    ] {
+        let out = volar(
+            &runs_dir(),
+            &["plane.avl", "--vary", &format!("{wrong}=0:1:2")],
+        );
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            format!(
+                "volar grid: --vary: no control is named \"{wrong}\"; vary alpha, beta, wx, wy, \
+                 wz, mach, xref or a control of plane.avl (its controls: aileron, elevator, \
+                 rudder){hint}\n"
+            )
+        );
+    }
     for (arg, msg) in [
         (
             "alpha=0:1",

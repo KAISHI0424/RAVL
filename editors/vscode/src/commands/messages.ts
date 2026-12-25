@@ -31,6 +31,7 @@ export const MESSAGES = {
   noSweep: "VOLAR: open a .sweep.toml file first.",
   untrusted: "VOLAR: trust this folder to run the volar program from it.",
   noCases: "VOLAR: this file has no run cases.",
+  nothingToCompare: "VOLAR: this file has no other run case, and its folder no other .avl file, to compare with.",
   noResults: "VOLAR: run a case first; Compare with Case compares the results panel's case with another.",
   noAllCases: "VOLAR: run all cases first; Run Failed Cases runs again the ones that failed then.",
   noFailed: "VOLAR: no case failed in the last Run All Cases.",
@@ -161,12 +162,48 @@ export const SHOW_FILE = "Show in Folder";
 
 /**
  * T2567: what Export STL says once `volar stl` ended with the exit code
- * `code`; T2574: `replaced`: whether `out` was there before.
+ * `code`; T2574: `replaced`: whether `out` was there before; T2970: `facts`:
+ * the server's `volar/stlFacts` answer.
  */
-export function stlDone(out: string, code: number, replaced: boolean): string {
+export function stlDone(out: string, code: number, replaced: boolean, facts?: unknown): string {
   return code === 0
-    ? `VOLAR: ${replaced ? "replaced" : "wrote"} ${out.replace(/^.*[\\/]/, "")}.`
+    ? `VOLAR: ${replaced ? "replaced" : "wrote"} ${out.replace(/^.*[\\/]/, "")}.${stlFacts(facts)}`
     : `VOLAR: Export STL failed (exit code ${code}); its terminal says why.`;
+}
+
+/** The first `most` of `items` and how many more there are. */
+function someOf(items: readonly string[], most: number): string {
+  const more = items.length - most;
+  return items.slice(0, most).join(", ") + (more > 0 ? ` and ${more} more` : "");
+}
+
+/**
+ * T2970: what a CFD mesher would stumble over, from the server's
+ * `volar/stlFacts` answer: the surfaces and bodies left out, the solids that
+ * overlap and (T2982) the thinnest wing section.
+ */
+function stlFacts(facts: unknown): string {
+  const {
+    skipped = [],
+    overlaps = [],
+    thinnest,
+  } = (facts ?? {}) as {
+    skipped?: readonly { name: string; reason: string }[];
+    overlaps?: readonly (readonly [string, string])[];
+    thinnest?: { name: string; section: number; thickness: number } | null;
+  };
+  const flat = skipped.filter((s) => s.reason.endsWith("section has no thickness")).map((s) => s.name);
+  const other = skipped.filter((s) => !flat.includes(s.name)).map((s) => `${s.name} (${s.reason})`);
+  const pairs = overlaps.map(([a, b]) => `${a} with ${b}`);
+  return [
+    flat.length > 0 ? ` Left out, with no thickness: ${someOf(flat, 4)} (see the setting volar.stlFlatThickness).` : "",
+    other.length > 0 ? ` Left out: ${someOf(other, 2)}.` : "",
+    pairs.length > 0 ? ` Solids that overlap: ${someOf(pairs, 3)}.` : "",
+    thinnest
+      ? ` Thinnest wing section: ${Number(thinnest.thickness.toPrecision(3))} in the model's units` +
+        ` (${thinnest.name}, section ${thinnest.section}).`
+      : "",
+  ].join("");
 }
 
 /** T2570: the button that opens the CSV a sweep wrote. */
@@ -281,6 +318,7 @@ export const QUANTITY_NOTES: Readonly<Record<string, string>> = {
   e: "span efficiency",
   Xnp: "neutral point x",
   spiral: "spiral stability, Clb Cnr / Clr Cnb",
+  "past Mcr": "strips past their critical Mach number (blank at Mach 0)",
 };
 
 /**

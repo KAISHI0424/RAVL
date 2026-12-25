@@ -212,6 +212,110 @@ fn trimmed_case_sweeps_about_the_trim() {
     assert_eq!(text(&out.stdout), library(&d, "test", &[0.0, 2.0, 4.0]));
 }
 
+/// T2629: with `--trim-with-polars` the sweep is about the state `volar trim
+/// --polars` reaches: at the trimmed angle every strip's cl, cd and cm are
+/// `volar solve --polars`'s bit for bit (test.avl's run case, whose angle is
+/// given; with a swept side file and the Karman-Tsien rule too), and with
+/// alpha trimmed to a CL, where the angle goes through degrees, to 1e-12.
+/// Without it the elevator is trimmed with the file's own drag, so the cl
+/// differ. A case that needs no trim gives the same bytes either way; one
+/// that can't be trimmed stops with `volar trim --polars`'s words.
+#[test]
+fn trim_with_polars_is_the_solves_state() {
+    let d = scratch("polar-trim");
+    let side = std::fs::read_to_string(d.join("test.polars")).unwrap();
+    std::fs::write(d.join("swept.polars"), format!("swept\n{side}")).unwrap();
+    let run = std::fs::read_to_string(d.join("test.run")).unwrap();
+    let edited = |from: &str, to: &str, name: &str| {
+        assert_eq!(run.matches(from).count(), 1, "{from}");
+        std::fs::write(d.join(name), run.replace(from, to)).unwrap();
+    };
+    let alpha = " alpha        ->  alpha       =   4.00000";
+    edited(alpha, " alpha        ->  CL          =   0.50000", "cl.run");
+    edited(
+        alpha,
+        " alpha        ->  CL          =   30.0000",
+        "far.run",
+    );
+    let rows = |csv: &str| -> Vec<[f64; 3]> {
+        csv.lines()
+            .skip(1)
+            .map(|l| {
+                let f: Vec<&str> = l.split(',').collect();
+                [4, 5, 6].map(|k| f[k].parse().unwrap())
+            })
+            .collect()
+    };
+    for (run, extra, bits) in [
+        ("test.run", &["--polars", "test.polars"][..], true),
+        (
+            "test.run",
+            &["--polars", "swept.polars", "--karman-tsien"],
+            true,
+        ),
+        ("cl.run", &["--polars", "test.polars"], false),
+    ] {
+        let at = format!("{run} {extra:?}");
+        let common = [&["test.avl", "--run", run, "-q"], extra].concat();
+        let solved = volar(&d, &[&["solve", "--json"], &common[..]].concat());
+        assert_eq!(solved.status.code(), Some(0), "{at}");
+        let v: serde_json::Value = serde_json::from_slice(&solved.stdout).unwrap();
+        let case = &v["cases"][0];
+        let want: Vec<[f64; 3]> = case["surfaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|s| s["strips"].as_array().unwrap())
+            .map(|s| ["cl", "cd", "cm_c4"].map(|k| s[k].as_f64().unwrap()))
+            .collect();
+        let angle = format!("--alpha={}", case["state"]["alpha"]);
+        let sweep = |more: &[&str]| -> String {
+            let out = volar(&d, &[&["polars", &angle], &common[..], more].concat());
+            assert_eq!(out.status.code(), Some(0), "{at}: {}", text(&out.stderr));
+            text(&out.stdout)
+        };
+        let got = rows(&sweep(&["--trim-with-polars"]));
+        assert_eq!(got.len(), 41, "{at}");
+        if bits {
+            assert_eq!(got, want, "{at}");
+        }
+        let largest = |a: &[[f64; 3]], b: &[[f64; 3]]| -> f64 {
+            assert_eq!(a.len(), b.len());
+            let differ = |(x, y): (&f64, &f64)| (x - y).abs();
+            let all = a.as_flattened().iter().zip(b.as_flattened());
+            all.map(differ).fold(0.0, f64::max)
+        };
+        assert!(largest(&got, &want) < 1e-12, "{at}");
+        let own = largest(&rows(&sweep(&[])), &want);
+        assert!(own > 1e-5, "{at}: {own}");
+        // The JSON says so.
+        let json: serde_json::Value =
+            serde_json::from_str(&sweep(&["--trim-with-polars", "--json"])).unwrap();
+        assert_eq!(json["trim_with_polars"], true, "{at}");
+        let strips = json["alphas"][0]["strips"].as_array().unwrap();
+        let cl: Vec<f64> = strips.iter().map(|s| s["cl"].as_f64().unwrap()).collect();
+        assert_eq!(cl, got.iter().map(|r| r[0]).collect::<Vec<_>>(), "{at}");
+        let plain: serde_json::Value = serde_json::from_str(&sweep(&["--json"])).unwrap();
+        assert_eq!(plain.get("trim_with_polars"), None, "{at}");
+    }
+    let direct = ["polars", "testcdcl-section.avl", "--alpha=-2,4"];
+    let with = [&direct[..], &["--trim-with-polars"]].concat();
+    assert_eq!(ok(&d, &direct), ok(&d, &with));
+    let far = ["test.avl", "--run", "far.run", "-q"];
+    let more = ["polars", "--alpha=0", "--trim-with-polars"];
+    let got = volar(&d, &[&more[..], &far].concat());
+    let trim = [&["trim"][..], &far, &["--polars", "test.polars"]].concat();
+    let want = volar(&d, &trim);
+    assert_eq!(
+        (got.status.code(), text(&got.stdout)),
+        (Some(1), String::new())
+    );
+    let why = text(&want.stderr).replace("volar trim: ", "volar polars: ");
+    assert!(why.contains("Cannot trim."), "{why}");
+    assert_eq!(text(&got.stderr), why);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn refusals() {
     let d = scratch("refusals");
@@ -914,25 +1018,30 @@ fn control_deflection_on_every_point() {
     assert_eq!(text(&out.stdout), want);
     let plain = volar(&d, &["polars", "test.avl", "--alpha", "0,4", "-q"]);
     assert_ne!(text(&plain.stdout), want);
-    let out = volar(
-        &d,
-        &[
-            "polars",
-            "test.avl",
-            "--alpha",
-            "0",
-            "--control",
-            "slat=10",
-            "-q",
-        ],
-    );
-    assert_eq!(out.status.code(), Some(1));
-    assert_eq!(text(&out.stdout), "");
-    assert_eq!(
-        text(&out.stderr),
-        "volar polars: --control slat=10: test.avl has no control named \"slat\" \
-         (its controls: flap, aileron, elevator, rudder)\n"
-    );
+    for (given, hint) in [("slat=10", ""), ("flpa=10", "; did you mean `flap`?")] {
+        let name = given.split_once('=').unwrap().0;
+        let out = volar(
+            &d,
+            &[
+                "polars",
+                "test.avl",
+                "--alpha",
+                "0",
+                "--control",
+                given,
+                "-q",
+            ],
+        );
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(text(&out.stdout), "");
+        assert_eq!(
+            text(&out.stderr),
+            format!(
+                "volar polars: --control {given}: test.avl has no control named {name:?} \
+             (its controls: flap, aileron, elevator, rudder){hint}\n"
+            )
+        );
+    }
 }
 
 /// T1207: `--timing` prints each case's stages on stderr, in the order

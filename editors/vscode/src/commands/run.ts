@@ -52,9 +52,16 @@ export class CaseRunner implements vscode.Disposable {
   /**
    * T1642: case `n`'s answer without showing it (no output channel, no
    * run event), for a comparison; T1675: trimmed to `opts`' targets;
-   * T2924: or for what `why` ends the progress message with.
+   * T2924: or for what `why` ends the progress message with. T2961: a file
+   * without a `.run` file flies the case of the file `casesOf`.
    */
-  async answer(uri: vscode.Uri, n: number, opts: RunOptions = {}, why = " to compare"): Promise<RunAnswer | null> {
+  async answer(
+    uri: vscode.Uri,
+    n: number,
+    opts: RunOptions = {},
+    why = " to compare",
+    casesOf?: string,
+  ): Promise<RunAnswer | null> {
     const name = uri.path.split("/").pop() ?? uri.toString();
     return vscode.window.withProgress(
       {
@@ -65,7 +72,7 @@ export class CaseRunner implements vscode.Disposable {
         await openForServer(uri);
         return this.client.sendRequest<RunAnswer | null>(
           "volar/run",
-          runParams(uri.toString(), n, opts, this.modesSettings()),
+          runParams(uri.toString(), n, opts, this.modesSettings(), casesOf),
         );
       },
     );

@@ -143,18 +143,101 @@ fn the_counts_agree() {
     }
 }
 
+/// T2951: `main`'s Mac jobs after its last merges, from GitHub's saved
+/// answers (a `gh` that reads them stands in for the real one): every state,
+/// a retry (its last attempt counts), and a commit older than the last three
+/// (left out). The exit code follows the newest run of each job: the older
+/// failure of the tests is covered by the run that is going on.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_script_shows_mains_jobs() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("volar-main-jobs-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let gh = dir.join("gh");
+    std::fs::write(
+        &gh,
+        "#!/usr/bin/env python3\nimport json, os, sys\nassert sys.argv[1] == 'api'\n\
+         print(json.dumps(json.load(open(os.environ['ANSWERS']))[sys.argv[2]]))\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let saved = workspace_root().join("tests/data/ci/main-answers.json");
+    let run = |answers: &std::path::Path| {
+        let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+        let out = std::process::Command::new("python3")
+            .arg(workspace_root().join("tools/mac_jobs.py"))
+            .arg("main")
+            .env("PATH", path)
+            .env("ANSWERS", answers)
+            .env("VOLAR_CI_REPO", "o/r")
+            .output()
+            .expect("run python3");
+        assert!(
+            out.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (
+            String::from_utf8(out.stdout).unwrap(),
+            out.status.code().unwrap(),
+        )
+    };
+    let url = "https://github.com/o/r/actions/runs";
+    let want = format!(
+        "\
+aaaaaaa:
+  failed    clippy + test (macos-latest)  {url}/11/job/111
+  passed    wheel (macos-latest)  {url}/21/job/212
+  passed    extension (darwin-arm64)  {url}/31/job/311
+  passed    extension (darwin-x64)  {url}/31/job/312
+bbbbbbb:
+  cancelled clippy + test (macos-latest)  {url}/12/job/122
+  passed    wheel (macos-latest)  {url}/22/job/221
+ccccccc:
+  running   clippy + test (macos-latest)  {url}/13/job/131
+  dropped   wheel (macos-latest)  {url}/23/job/231
+  waiting   extension (darwin-arm64)  {url}/33/job/331
+  failed    extension (darwin-x64)  {url}/33/job/332
+The newest run of each job: 2 failed or dropped.
+"
+    );
+    assert_eq!(run(&saved), (want.clone(), 1));
+    // Both passed instead: nothing to look at.
+    let text = std::fs::read_to_string(&saved).unwrap();
+    let (before, after) = text.split_once("\"id\": 231,").unwrap();
+    let after = after.replacen("\"cancelled\"", "\"success\"", 1).replacen(
+        "\"timed_out\"",
+        "\"success\"",
+        1,
+    );
+    let later = dir.join("later.json");
+    std::fs::write(&later, format!("{before}\"id\": 231,{after}")).unwrap();
+    let want = want
+        .replace(
+            "dropped   wheel (macos-latest)",
+            "passed    wheel (macos-latest)",
+        )
+        .replace("failed    extension", "passed    extension")
+        .replace("2 failed", "none failed");
+    assert_eq!(run(&later), (want, 0));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// T2898: the script behind the counts, on saved jobs of four runs: retries
 /// of a dropped job, jobs that passed copied into a re-run's list (counted
 /// once), a job that failed, and one cancelled by a newer push (left out).
+/// T2954: jobs saved with their labels are counted by machine too.
 /// Linux only, as the other tests that need python3.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_script_counts_saved_jobs() {
-    let count = |more: &[&str]| {
+    let saved = workspace_root().join("tests/data/ci/mac-jobs.json");
+    let count_of = |jobs: &std::path::Path, more: &[&str]| {
         let out = std::process::Command::new("python3")
             .arg(workspace_root().join("tools/mac_jobs.py"))
             .arg("count")
-            .arg(workspace_root().join("tests/data/ci/mac-jobs.json"))
+            .arg(jobs)
             .args(more)
             .output()
             .expect("run python3");
@@ -165,6 +248,7 @@ fn the_script_counts_saved_jobs() {
         );
         String::from_utf8(out.stdout).unwrap()
     };
+    let count = |more: &[&str]| count_of(&saved, more);
     let all = "\
 | Job | Workflow | Ran | Dropped | Share dropped |
 |-----|----------|-----|---------|---------------|
@@ -195,4 +279,47 @@ From the drop until the job started: 1.9 hours in the middle case, 4.0 at most.
         "{none}"
     );
     assert!(!none.contains("ci.yml"), "{none}");
+
+    // T2954: the test job's last try and one extension on an Intel Mac, the
+    // others on an Apple chip, and the wheels saved without labels.
+    let text = std::fs::read_to_string(&saved).unwrap();
+    let mut labelled = String::new();
+    for (k, part) in text.split("\"id\": ").enumerate() {
+        if k > 0 {
+            let id = part.split(',').next().unwrap();
+            labelled += match id {
+                "158926112115" | "158763481976" => "\"labels\": [\"macos-15-intel\"], \"id\": ",
+                "158732743615" | "158245847638" | "158258832708" => "\"id\": ",
+                _ => "\"labels\": [\"macos-latest\"], \"id\": ",
+            };
+        }
+        labelled += part;
+    }
+    let path = std::env::temp_dir().join(format!("volar-mac-{}.json", volar_testdata::test_id()));
+    std::fs::write(&path, labelled).unwrap();
+    let got = count_of(&path, &[]);
+    std::fs::remove_file(&path).unwrap();
+    let (tables, rest) = got.split_once("| Day |").unwrap();
+    assert_eq!(
+        tables,
+        "\
+| Job | Workflow | Machine | Ran | Dropped | Share dropped |
+|-----|----------|---------|-----|---------|---------------|
+| clippy + test (macos-latest) | `ci.yml` | Apple | 0 | 6 | 100% |
+| clippy + test (macos-latest) | `ci.yml` | Intel | 1 | 0 | 0% |
+| wheel (macos-latest) | `python.yml` | unknown | 1 | 1 | 50% |
+| extension (darwin-arm64) | `vscode.yml` | Apple | 1 | 3 | 75% |
+| extension (darwin-arm64) | `vscode.yml` | Intel | 0 | 1 | 100% |
+| extension (darwin-x64) | `vscode.yml` | Apple | 1 | 3 | 75% |
+
+| Machine | Ran | Dropped | Share dropped |
+|---------|-----|---------|---------------|
+| unknown | 1 | 1 | 50% |
+| Apple | 2 | 12 | 86% |
+| Intel | 1 | 1 | 50% |
+
+"
+    );
+    // The days and the retries are the same.
+    assert_eq!(rest, all.split_once("| Day |").unwrap().1);
 }

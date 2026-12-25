@@ -22,6 +22,7 @@ $ volar check test.avl
     4 Control variables
     0 Design parameters
 test.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings
+test.avl: note: the wake of Wing passes 0.0908 from H-stab, inside its vortex cores (radius up to 1.06), so the downwash there depends on the mesh; strips of Wing no wider than 0.045 or `CORE` 0 0.22 1 keep them apart
 test.run: 1 run case, 0 warnings
 ```
 
@@ -134,6 +135,22 @@ $ volar trim plane.avl --mrf trimmed
 $ volar diff-mrf mrf/ft-1.txt trimmed/ft-1.txt
 every number is equal
 mrf/ft-1.txt and trimmed/ft-1.txt agree to 1e-6: 28 lines, 33 numbers
+```
+
+## Compare two versions of an airplane
+
+`volar compare` puts the results of two `volar solve --json` files side by
+side: each number of the first, the second's and the change from the second to
+the first, surfaces matched by their names. Save the results before you change
+the airplane and compare them with the new ones, or compare two run cases, as
+here:
+
+```console
+$ volar solve vanilla.avl --case 1 --json --output before.json
+$ volar solve vanilla.avl --case 2 --json --output after.json
+$ volar compare after.json before.json
+$ volar compare after.json before.json --strips
+$ volar compare after.json before.json --changed
 ```
 
 ## Hinge moments, loads and eigenvalues
@@ -271,6 +288,8 @@ vortex numbers). The second command writes the file of AVL's `CPOM`, digit for
 digit. Take care with its last two columns: AVL 3.52 has them swapped, so
 that the upper surface of a lifting wing gets the higher pressure. The CSV has
 them the right way round.
+With `--case all` and a folder after `-o`, `volar pressures` and `volar survey`
+write a file for each run case.
 
 The third command writes the two surfaces for ParaView, one quad below and one
 above per vortex element with its pressure `cp`, and `side` (0 below, 1 above),
@@ -284,6 +303,94 @@ prints random numbers there (three strips on each side of d81's fuselage).
 
 The thickness part is AVL's own estimate: a two-dimensional solution in each
 strip, at zero incidence and without compressibility.
+
+## Check a mesh before a CFD run
+
+`volar stl --info --json` prints what the file it wrote holds, so a script
+can stop a run before the mesher does. This one stops for what a mesher
+would trip over: a surface that was left out, two solids that overlap and
+triangles that collapse in the file's single precision. It also stops when
+the span is not the one you expect, which is how a forgotten scale shows,
+and, given the size of the mesh's cells at the wing, when a wing's thinnest
+section is less than 10 of them thick. Save it as `check_mesh.py`:
+
+```python
+"""volar stl MODEL.avl --info --json | python3 check_mesh.py SPAN [CELL]"""
+import json
+import sys
+
+mesh = json.load(sys.stdin)
+wrong = [f"{s['name']} is left out: {s['reason']}" for s in mesh["skipped"]]
+wrong += [f"{a} and {b} overlap" for a, b in mesh["overlaps"]]
+wrong += [
+    f"{s['name']}: {s['collapsed']} triangles collapse"
+    for s in mesh["solids"]
+    if s["collapsed"] > 0
+]
+sides = [y for s in mesh["solids"] for y in s["bounds"]["y"]]
+span = max(sides, default=0.0) - min(sides, default=0.0)
+if abs(span - float(sys.argv[1])) > 0.01 * float(sys.argv[1]):
+    wrong.append(f"the span is {span:.4g}, not {sys.argv[1]}")
+if len(sys.argv) > 2:
+    cell = float(sys.argv[2])
+    thin = [(s["name"], s["thinnest"]) for s in mesh["solids"] if s["thinnest"]]
+    wrong += [
+        f"{name}: section {t['section']} is only {t['thickness'] / cell:.1f} cells thick"
+        for name, t in thin
+        if t["thickness"] < 10 * cell
+    ]
+if wrong:
+    sys.exit("\n".join(wrong))
+print(f"{mesh['output']}: {len(mesh['solids'])} solids, span {span:.4g}")
+```
+
+The model `supra.avl` is drawn in inches and its tails are flat. In metres,
+and with a thickness for the tails, it passes with its span of 3.4 m:
+
+```sh
+volar stl supra.avl --scale m --flat-thickness 0.09 --info --json | python3 check_mesh.py 3.4
+```
+
+```text
+supra.stl: 6 solids, span 3.404
+```
+
+Without either option the script stops, with exit code 1:
+
+```sh
+volar stl supra.avl --info --json | python3 check_mesh.py 3.4
+```
+
+```text
+Stab is left out: section at line 184: section has no thickness
+Fin is left out: section at line 234: section has no thickness
+the span is 134, not 3.4
+```
+
+A tail that crosses the fin has to be joined with it in a CAD program or in
+the mesher first:
+
+```sh
+volar stl plane.avl --flat-thickness 0.12 --info --json | python3 check_mesh.py 15
+```
+
+```text
+STAB and FIN overlap
+```
+
+Supra's tail is 2.3 mm thick at its tips, too thin for cells of 0.3 mm. With
+cells of 0.2 mm the mesh passes:
+
+```sh
+volar stl supra.avl --scale m --flat-thickness 0.09 --info --json | python3 check_mesh.py 3.4 0.0003
+```
+
+```text
+Stab: section 6 is only 7.6 cells thick
+```
+
+Ten cells are a rule of thumb for this check, not a promise of an accurate
+drag: change the number to what your mesh needs.
 
 ## Where the time goes
 
@@ -503,6 +610,15 @@ $ volar grid testdes.avl --vary alpha=0:4:3 --design Des2=3 -o designs.csv
 $ volar grid plane.avl --vary alpha=0:4:3 --json -o carpet.json
 $ volar grid vanilla.avl --vary mach=0:0.6:4 --vary xref=0:1:2 --fast --timing
 $ volar grid plane.avl --states pitch.csv --derivatives -o pitch-derivatives.csv
+```
+
+`volar sweep --summary` reads a grid's CSV as it does a sweep's. The range of
+every column of the carpet, then for each angle of attack (radians in the
+table) the row with the least drag:
+
+```console
+$ volar sweep --summary carpet.csv
+$ volar sweep --summary carpet.csv --best CD --per alpha
 ```
 
 ## The trimmed drag polar
@@ -814,6 +930,119 @@ are still past at 29.7 degrees. The answer also holds only for this lift
 coefficient, Mach number and thickness: at a higher `CL` the wing needs more
 sweep.
 
+## The Mach number where the drag takes off
+
+An airplane can cruise a little past the critical Mach number of its wing,
+until each step in speed costs too much drag. A common mark for that point,
+the drag divergence Mach number, is where `CD` rises by 0.1 per unit of Mach
+number at one lift coefficient. This loop trims b737 at `CL` 0.5 at seven Mach
+numbers, with the section polars of [the drag-rise grid](#profile-drag-from-section-polars)
+and Lock's wave drag:
+
+```sh
+for m in 0.70 0.72 0.74 0.76 0.78 0.80 0.82; do
+  volar trim b737.avl --cl 0.5 --mach $m --polars b737-wing.polars --wave-drag 0.87 --json
+done | python3 drag_divergence.py
+```
+
+Each run prints one line, and this script, saved as `drag_divergence.py`,
+takes the slope between neighbours and reads off where it passes 0.1:
+
+```python
+"""One `volar trim --json` line per Mach number on stdin."""
+import json
+import sys
+
+runs = [json.loads(line)["cases"][0] for line in sys.stdin]
+points = [(c["state"]["Mach"], c["totals"]["CD"], c["cdw"]) for c in runs]
+print("Mach  CD       of it wave drag")
+for mach, cd, wave in points:
+    print(f"{mach:.2f}  {cd:.5f}  {wave:.5f}")
+# The slope between two Mach numbers stands at their middle.
+slopes = [((a[0] + b[0]) / 2, (b[1] - a[1]) / (b[0] - a[0])) for a, b in zip(points, points[1:])]
+for (m, s), (m2, s2) in zip(slopes, slopes[1:]):
+    if s < 0.1 <= s2:
+        print(f"Drag divergence at Mach {m + (0.1 - s) / (s2 - s) * (m2 - m):.3f}")
+        break
+else:
+    sys.exit("dCD/dM doesn't reach 0.1 between these Mach numbers")
+```
+
+```text
+Mach  CD       of it wave drag
+0.70  0.01735  0.00004
+0.72  0.01747  0.00018
+0.74  0.01782  0.00056
+0.76  0.01862  0.00139
+0.78  0.02014  0.00294
+0.80  0.02274  0.00557
+0.82  0.02682  0.00969
+Drag divergence at Mach 0.779
+```
+
+A grid at one alpha would not do: its lift grows with the Mach number, and
+with it the drag. With a supercritical section's `--wave-drag 0.95` the drag
+takes off at Mach 0.865 (seven runs from 0.78 to 0.90). Both numbers are
+estimates from Korn's equation, good for comparing wings and for knowing how
+far the vortex lattice can be trusted, not a transonic solution.
+
+A [sweep file](sweep.md) does the same runs at several lift coefficients at
+once. This one is saved as `b737-takeoff.toml`:
+
+```toml
+# CD against Mach number at three lift coefficients, trimmed with section
+# polars and Lock's wave drag.
+[sweep]
+model = "b737.avl"
+polars = "b737-wing.polars"
+wave_drag = 0.87
+
+[[parameter]]
+path = "Mach"
+values = [0.70, 0.72, 0.74, 0.76, 0.78, 0.80, 0.82]
+
+[[parameter]]
+path = "CL"
+values = [0.4, 0.5, 0.6]
+
+[output]
+columns = ["CD"]
+```
+
+```sh
+volar sweep b737-takeoff.toml | python3 takeoff.py
+```
+
+`takeoff.py` reads the CSV, one row per point, and finds each lift
+coefficient's Mach number as above:
+
+```python
+"""The CSV of a sweep over Mach and CL on stdin."""
+import csv
+import sys
+
+curves = {}
+for row in csv.DictReader(sys.stdin):
+    if not row["error"]:
+        curves.setdefault(row["target(CL)"], []).append((float(row["Mach"]), float(row["CD"])))
+for cl, points in curves.items():
+    slopes = [((a[0] + b[0]) / 2, (b[1] - a[1]) / (b[0] - a[0])) for a, b in zip(points, points[1:])]
+    answer = "not between these Mach numbers"
+    for (m, s), (m2, s2) in zip(slopes, slopes[1:]):
+        if s < 0.1 <= s2:
+            answer = f"at Mach {m + (0.1 - s) / (s2 - s) * (m2 - m):.3f}"
+            break
+    print(f"CL {cl}: drag divergence {answer}")
+```
+
+```text
+CL 0.4: drag divergence at Mach 0.791
+CL 0.5: drag divergence at Mach 0.779
+CL 0.6: drag divergence at Mach 0.768
+```
+
+The more lift the wing carries, the sooner its drag takes off.
+
 ## Profile drag from section polars
 
 `volar solve --polars FILE` takes each strip's profile drag and section
@@ -952,8 +1181,9 @@ python3 tools/plot/plot_json.py l.json --save locus.png
 ```
 
 `volar polars` writes every strip's polar over an alpha sweep, about the
-run case's state (trimmed with the polars when the case needs trim): each
-strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section
+run case's state (trimmed when the case needs it, with the file's own drag;
+`--trim-with-polars` trims with the polars, so that a strip's numbers at the
+trimmed angle are those `volar trim --polars` gives): each strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section
 table's cd and cm at that cl. It reads the side file beside the .avl file,
 so here `wing-stab.polars` is copied to `test-polars.polars` first:
 

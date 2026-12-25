@@ -8,10 +8,14 @@
 //! - a 48-state batch (`Prepared::solve_batch`) against 48 exact states;
 //! - a decambered state (T1042: `decamber::decamber` with its lattice lift
 //!   and sensitivity matrix) against an exact state;
+//! - a decambered state past Newton's reach (T2723:
+//!   `DecamberOptions::follow`) against an exact state;
 //! - the strips' camber solutions (T2709: `Prepared::strip_camber`) against
 //!   the setup;
 //! - the AIC matrix after the fin moves (T1605: `update_aic` on the fin's
-//!   rows and columns) against a full `normalwash_aic`.
+//!   rows and columns) against a full `normalwash_aic`;
+//! - a setup after a hinge line moves (T3039: `Prepared::with_moved` with the
+//!   first setup's matrices and factors) against a fresh one.
 //!
 //! It prints the timings and the ratios, and exits with status 1 when a
 //! ratio passes its limit in `tools/bench/budget.txt`. Ratios of timings
@@ -329,6 +333,53 @@ mod run {
             mesh.strips.len()
         );
         ratios.insert(format!("{name}.decamber_vs_exact"), decamber_state / exact);
+        // T2723: the first state that Newton's steps don't reach, found by
+        // following the strips' equations through the polar's rows (T1590),
+        // with a polar that peaks at 22.5 deg; b737 only, whose 137 strips
+        // make it slow.
+        if name == "b737" {
+            let set = volar_io::polar::PolarSet {
+                reynolds: 1e6,
+                mach: 0.0,
+                alpha: (-22..=40).map(f64::from).collect(),
+                cl: (-22..=40)
+                    .map(|a| 1.5 * (4.0 * f64::from(a).to_radians()).sin())
+                    .collect(),
+                cd: vec![0.01; 63],
+                cm: vec![0.0; 63],
+            };
+            let section = volar_aero::decamber::StripSection::new(set).unwrap();
+            let sections = vec![Some(section); mesh.strips.len()];
+            let state = |deg: u8, start: &[f64], follow: bool| {
+                let p = OperatingPoint {
+                    alpha: f64::from(deg) * dtr,
+                    ..points[0].clone()
+                };
+                let cl0 = prep.strip_cl0(&mesh, &p, &d);
+                let s = camber.matrix(&mesh, volar_aero::vinfab(p.alpha, p.beta).v, p.wrot);
+                let opts = volar_aero::decamber::DecamberOptions {
+                    follow,
+                    ..volar_aero::decamber::DecamberOptions::default()
+                };
+                volar_aero::decamber::decamber(&cl0, &s, &sections, start, opts)
+            };
+            let mut start = vec![0.0; mesh.strips.len()];
+            let mut first = 0;
+            while let Ok(r) = state(first, &start, false) {
+                start = r.delta;
+                first += 1;
+            }
+            let followed = best(3, || {
+                let r = state(first, &start, true);
+                drop(r.unwrap_or_else(|e| panic!("{name} at {first} deg: {e}")));
+                std::thread::sleep(slowdown);
+            });
+            println!(
+                "{name}: the first state past Newton's reach, {first} deg, {:.1} ms",
+                followed * 1e3
+            );
+            ratios.insert(format!("{name}.follow_vs_exact"), followed / exact);
+        }
         // T1605 (plan B8a): the AIC matrix after the fin moves, by
         // updating its rows and columns over a full assembly.
         let fin = if name == "b737" { "Fin" } else { "FIN" };
@@ -362,6 +413,25 @@ mod run {
             full * 1e3
         );
         ratios.insert(format!("{name}.aic_update_vs_full"), updated / full);
+        // T3039: a hinge line moves no vortex, so the moved setup shares the
+        // matrices and the factors and solves only the unit solutions.
+        if name == "b737" {
+            let hinge = "Stab.section1.elevator.xhinge";
+            let x = volar_io::avl::model_value(&case.avl, hinge).unwrap();
+            let mut f = case.avl.clone();
+            volar_io::avl::set_model_value(&mut f, hinge, x + 0.01).unwrap();
+            let m = volar_geom::mesh::Mesh::from_avl(&f, &dir, latin1).unwrap();
+            let shared = best(3, || {
+                std::hint::black_box(prep.with_moved(&mesh, &f, &m).unwrap());
+                std::thread::sleep(slowdown);
+            });
+            println!(
+                "{name}: setup after a hinge line moves {:.1} ms, fresh {:.1} ms",
+                shared * 1e3,
+                setup_off * 1e3
+            );
+            ratios.insert(format!("{name}.hinge_setup_vs_fresh"), shared / setup_off);
+        }
         // T1561: every unit, control and design right-hand side solved with
         // the stored factors (T1292) against building the factors. A
         // second factorization in there would show as a ratio past 1.
@@ -502,11 +572,13 @@ mod tests {
         )
         .unwrap();
         let b = parse_budget(&text).unwrap();
-        assert_eq!(b.len(), 18);
+        assert_eq!(b.len(), 20);
         assert!(b.contains_key("bd.grid_vs_fresh"));
         assert!(b.contains_key("b737.moved_sweep_vs_fresh"));
         assert!(b.contains_key("b737.unit_solutions_vs_lu"));
         assert!(b.contains_key("b737.strip_camber_vs_setup"));
+        assert!(b.contains_key("b737.follow_vs_exact"));
+        assert!(b.contains_key("b737.hinge_setup_vs_fresh"));
         for s in ["b737", "plane"] {
             for r in [
                 "fast_vs_exact",

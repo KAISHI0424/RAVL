@@ -3,22 +3,33 @@
 
     tools/mac_jobs.py fetch 2026-12-10 jobs.json   # asks GitHub, with `gh api`
     tools/mac_jobs.py count jobs.json [UNTIL]      # prints the page's tables
+    tools/mac_jobs.py main [main.json]             # the Mac jobs of main's last merges
 
 `fetch` saves every Mac job of the workflows with one, all attempts; `count`
 reads that file (up to UNTIL, such as 2026-12-25, not included). A job was
 dropped if GitHub cancelled it with "The job was not acquired by Runner". A
 re-run copies the jobs that had passed into its own list, with their old
-times: such a copy counts once, as the job it is.
+times: such a copy counts once, as the job it is. Pull requests' jobs run on
+Intel Macs and `main`'s on Apple chips under the same names, so jobs saved
+with their `labels` are counted by machine too.
+
+`main` is the look after each merge that CLAUDE.md asks for: the state of each
+Mac job of `main`'s last three commits, from GitHub or from a saved file. It
+ends with exit code 1 when a job's newest run failed or was dropped: a later
+commit holds the ones before it, so its run stands for theirs too.
+
+VOLAR_CI_REPO names another repository than KAISHI0424/VOLAR.
 """
 
 import json
+import os
 import statistics
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-REPO = "repos/KAISHI0424/VOLAR"
+REPO = "repos/" + os.environ.get("VOLAR_CI_REPO", "KAISHI0424/VOLAR")
 WORKFLOWS = ["ci.yml", "python.yml", "vscode.yml", "release-py.yml", "release.yml"]
 JOB_FIELDS = ["id", "name", "status", "conclusion", "created_at", "started_at", "completed_at", "run_attempt"]
 
@@ -48,7 +59,7 @@ def mac_jobs(repo, workflow, run):
     for j in pages(f"{repo}/actions/runs/{run}/jobs?filter=all", "jobs"):
         if "macos" not in j["name"] and "darwin" not in j["name"]:
             continue
-        job = {"workflow": workflow, "run": run, **{k: j[k] for k in JOB_FIELDS}}
+        job = {"workflow": workflow, "run": run, **{k: j[k] for k in JOB_FIELDS}, "labels": j.get("labels", [])}
         if j["conclusion"] == "cancelled" and not j["runner_name"]:
             job["annotations"] = [a["message"] for a in api(f"{repo}/check-runs/{j['id']}/annotations")]
         jobs.append(job)
@@ -67,6 +78,55 @@ def fetch(since, repo=REPO):
         return [j for jobs in found for j in jobs]
 
 
+def fetch_main(commits=3, repo=REPO):
+    """The Mac jobs of the last `commits` commits of main that started a run."""
+    runs = [
+        (r["head_sha"], r["created_at"], w, r["id"])
+        for w in WORKFLOWS
+        for r in api(f"{repo}/actions/workflows/{w}/runs?branch=main&event=push&per_page={commits}")["workflow_runs"]
+    ]
+    first = {}
+    for sha, created, _, _ in runs:
+        first[sha] = min(created, first.get(sha, created))
+    last = sorted(first, key=first.get)[-commits:]
+    found = []
+    for sha, _, workflow, run in sorted(runs, key=lambda r: (first[r[0]], WORKFLOWS.index(r[2]))):
+        if sha in last:
+            found += [{**j, "commit": sha} for j in mac_jobs(repo, workflow, run)]
+    return found
+
+
+def state(job):
+    """What came of a job, in a word."""
+    if job["status"] != "completed":
+        return "running" if job["status"] == "in_progress" else "waiting"
+    if job["conclusion"] == "success":
+        return "passed"
+    if job["conclusion"] == "cancelled":
+        return "dropped" if any("not acquired" in a for a in job.get("annotations", [])) else "cancelled"
+    return "failed"
+
+
+def report_main(jobs):
+    """Each commit's Mac jobs with the state of their last attempt, and whether one needs a look."""
+    last = {}
+    for j in jobs:
+        key = (j["commit"], j["workflow"], j["name"])
+        if key not in last or (j["run_attempt"], j["id"]) > (last[key]["run_attempt"], last[key]["id"]):
+            last[key] = j
+    lines, commit = [], None
+    for (sha, _, name), j in last.items():
+        if sha != commit:
+            lines.append(f"{sha[:7]}:")
+            commit = sha
+        url = f"https://github.com/{REPO.removeprefix('repos/')}/actions/runs/{j['run']}/job/{j['id']}"
+        lines.append(f"  {state(j):<9} {name}  {url}")
+    newest = {(w, name): j for (_, w, name), j in last.items()}
+    look = sum(state(j) in ("failed", "dropped") for j in newest.values())
+    lines.append(f"The newest run of each job: {look or 'none'} failed or dropped.")
+    return "\n".join(lines), look
+
+
 def time(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
@@ -82,19 +142,30 @@ def outcome(job):
     return None
 
 
+def machine(job):
+    """The machine a job asked for: "Intel" or "Apple", or "" for one saved without its labels."""
+    labels = job.get("labels", [])
+    return "Intel" if any("intel" in x for x in labels) else "Apple" if labels else ""
+
+
 def share(ran, dropped):
     return f"{100 * dropped / (ran + dropped):.0f}%" if ran + dropped else "-"
 
 
 def count(jobs, until=None):
-    """The counts of `jobs`: by job, by day, the retries of each dropped job, and the hours until it ran."""
+    """The counts of `jobs`: by job and machine, by day, by machine, the retries of each dropped job, and the hours until it ran."""
     kept = [j for j in jobs if until is None or j["created_at"] < until]
-    by_job, by_day, chains = {}, {}, {}
+    by_job, by_day, by_machine, chains = {}, {}, {}, {}
     for j in sorted(kept, key=lambda j: (j["created_at"], j["run_attempt"], j["id"])):
         o = outcome(j)
         if o is None:
             continue
-        for table, key in ((by_job, (j["name"], j["workflow"])), (by_day, j["created_at"][:10])):
+        counted = (
+            (by_job, (j["name"], j["workflow"], machine(j))),
+            (by_day, j["created_at"][:10]),
+            (by_machine, machine(j)),
+        )
+        for table, key in counted:
             table.setdefault(key, {"ran": 0, "dropped": 0})[o] += 1
         chains.setdefault((j["run"], j["name"]), []).append((o, j))
     tries, hours, never = {}, [], 0
@@ -107,14 +178,34 @@ def count(jobs, until=None):
             continue
         tries[ran] = tries.get(ran, 0) + 1
         hours.append((time(chain[ran][1]["started_at"]) - time(chain[0][1]["created_at"])).total_seconds() / 3600)
-    return {"jobs": by_job, "days": by_day, "tries": dict(sorted(tries.items())), "never": never, "hours": hours}
+    return {
+        "jobs": by_job,
+        "days": by_day,
+        "machines": by_machine,
+        "tries": dict(sorted(tries.items())),
+        "never": never,
+        "hours": hours,
+    }
 
 
 def report(c):
     """The counts as Markdown tables."""
-    lines = ["| Job | Workflow | Ran | Dropped | Share dropped |", "|-----|----------|-----|---------|---------------|"]
-    for (name, workflow), n in sorted(c["jobs"].items(), key=lambda x: (WORKFLOWS.index(x[0][1]), x[0][0])):
-        lines.append(f"| {name} | `{workflow}` | {n['ran']} | {n['dropped']} | {share(**n)} |")
+    # A column for the machine, when any job was saved with it.
+    apart = any(c["machines"].keys() - {""})
+    head, rule = ("Machine | ", "---------|") if apart else ("", "")
+    lines = [
+        f"| Job | Workflow | {head}Ran | Dropped | Share dropped |",
+        f"|-----|----------|{rule}-----|---------|---------------|",
+    ]
+    for (name, workflow, mac), n in sorted(
+        c["jobs"].items(), key=lambda x: (WORKFLOWS.index(x[0][1]), x[0][0], x[0][2])
+    ):
+        cell = f"{mac or 'unknown'} | " if apart else ""
+        lines.append(f"| {name} | `{workflow}` | {cell}{n['ran']} | {n['dropped']} | {share(**n)} |")
+    if apart:
+        lines += ["", "| Machine | Ran | Dropped | Share dropped |", "|---------|-----|---------|---------------|"]
+        for mac, n in sorted(c["machines"].items()):
+            lines.append(f"| {mac or 'unknown'} | {n['ran']} | {n['dropped']} | {share(**n)} |")
     lines += ["", "| Day | Ran | Dropped | Share dropped |", "|-----|-----|---------|---------------|"]
     for day, n in sorted(c["days"].items()):
         lines.append(f"| {day} | {n['ran']} | {n['dropped']} | {share(**n)} |")
@@ -136,6 +227,15 @@ def main(args):
     elif len(args) in (2, 3) and args[0] == "count":
         with open(args[1], encoding="utf-8") as f:
             print(report(count(json.load(f), *args[2:])))
+    elif len(args) in (1, 2) and args[0] == "main":
+        if len(args) == 2:
+            with open(args[1], encoding="utf-8") as f:
+                jobs = json.load(f)
+        else:
+            jobs = fetch_main()
+        text, look = report_main(jobs)
+        print(text)
+        sys.exit(1 if look else 0)
     else:
         sys.exit(__doc__)
 

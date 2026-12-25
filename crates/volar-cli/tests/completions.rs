@@ -86,6 +86,7 @@ fn polars_options_complete() {
         "run",
         "mass",
         "polars",
+        "trim-with-polars",
         "karman-tsien",
         "wave-drag",
         "critical-mach",
@@ -144,6 +145,7 @@ fn stall_options_complete() {
         "run",
         "mass",
         "polars",
+        "trim-with-polars",
         "karman-tsien",
         "kappa",
         "alpha",
@@ -151,6 +153,7 @@ fn stall_options_complete() {
         "beta",
         "control",
         "design",
+        "damping",
         "output",
         "force",
         "json",
@@ -197,6 +200,9 @@ fn design_completes_on_every_subcommand_that_takes_it() {
         "grid",
         "polars",
         "stall",
+        "modes",
+        "response",
+        "locus",
     ];
     let cmd = Cli::command();
     let mut have: Vec<&str> = cmd

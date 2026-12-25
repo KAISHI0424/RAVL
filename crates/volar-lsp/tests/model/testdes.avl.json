@@ -86,6 +86,13 @@
       "endLine": 47,
       "line": 14,
       "name": "WING",
+      "noThickness": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
       "sections": [
         {
           "airfoil": null,

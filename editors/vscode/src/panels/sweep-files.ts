@@ -19,6 +19,8 @@ export const PICKED_FILES: Readonly<Record<string, PickedFile>> = {
   model: { label: "AVL geometry", extension: "avl", table: "sweep", save: false },
   mass: { label: "AVL mass file", extension: "mass", table: "sweep", save: false },
   run: { label: "AVL run cases", extension: "run", table: "sweep", save: false },
+  // T2994: the section polars' side file.
+  polars: { label: "Section polars", extension: "polars", table: "sweep", save: false },
   csv: { label: "CSV", extension: "csv", table: "output", save: true },
 };
 
@@ -216,6 +218,12 @@ export interface SweepForm {
   } | null;
   /** T2680: the past_mcr column's technology factor (absent from an older server). */
   readonly kappa?: number | null;
+  /** T2992: the section polars and their options (absent from an older server). */
+  readonly polars?: {
+    readonly file: string;
+    readonly karman_tsien: boolean;
+    readonly wave_drag: number | null;
+  } | null;
 }
 
 /**
@@ -260,6 +268,17 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
   }
   if (sweep.fast !== null) {
     out.push(`fast = ${sweep.fast}`);
+  }
+  // T2992: the points' drag and trim hang on the polars.
+  const polars = sweep.polars ?? null;
+  if (polars !== null) {
+    out.push(`polars = ${str(polars.file)}`);
+    if (polars.karman_tsien) {
+      out.push("karman_tsien = true");
+    }
+    if (polars.wave_drag !== null) {
+      out.push(`wave_drag = ${polars.wave_drag}`);
+    }
   }
   if (sweep.parameters.length > 0) {
     out.push("", parameterBlocks(sweep, points).trimEnd());
@@ -446,4 +465,35 @@ export function parseParameterBlocks(
     out.push({ path: p, values: { kind: "list", values } });
   }
   return out;
+}
+
+/** T2643: the notification while the program looks for the strongest dimensions. */
+export const STRONGEST_TITLE = (column: string): string => `VOLAR: finding the dimensions ${column} changes most with`;
+
+/** T2643: `volar`'s arguments for the ten dimensions `column` changes most with, in the sweep file `file`. */
+export function strongestArgs(file: string, column: string): string[] {
+  return ["sweep", file, "--sensitivities", "shape", "--sort", column, "--top", "10", "--columns", column, "--json"];
+}
+
+/** T2643: what that run gave: the program's JSON, or why there is none. */
+export function strongestAnswer(
+  e: (Error & { readonly code?: unknown }) | null,
+  stdout: string,
+  stderr: string,
+): { readonly json?: unknown; readonly error?: string } {
+  if (e?.name === "AbortError") {
+    return { error: "Cancelled." };
+  }
+  if (e?.code === "ENOENT") {
+    return { error: "can't find the volar program: set volar.cliPath, or add it to PATH" };
+  }
+  if (e !== null) {
+    // A program that did not start wrote nothing.
+    return { error: stderr.trimEnd() === "" ? e.message : stderr.trimEnd() };
+  }
+  try {
+    return { json: JSON.parse(stdout) as unknown };
+  } catch {
+    return { error: "volar sweep did not answer in JSON: is it this version's?" };
+  }
 }

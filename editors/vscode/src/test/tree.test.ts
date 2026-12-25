@@ -63,6 +63,20 @@ suite("model tree", () => {
       surfaces.map((n) => n.label),
       ["Wing", "H-stab", "V-stab"],
     );
+    // T2971: what Export STL does with the flat tails, by the setting.
+    const tips = () => tree.getChildren(tree.getChildren()[1]).map((n) => tree.getTreeItem(n).tooltip);
+    const leaves = "No thickness: Export STL leaves the surface out (setting volar.stlFlatThickness)";
+    assert.deepStrictEqual(tips(), [undefined, leaves, leaves]);
+    const stl = vscode.workspace.getConfiguration("volar");
+    await stl.update("stlFlatThickness", 0.12, vscode.ConfigurationTarget.Global);
+    try {
+      const gives = "No thickness: Export STL gives it 12 % of the chord (setting volar.stlFlatThickness)";
+      await until("the new tooltips", () => (tips()[1] === gives ? true : undefined));
+      assert.deepStrictEqual(tips(), [undefined, gives, gives]);
+    } finally {
+      await stl.update("stlFlatThickness", undefined, vscode.ConfigurationTarget.Global);
+    }
+    await until("the old tooltips", () => (tips()[1] === leaves ? true : undefined));
     const sections = tree.getChildren(surfaces[0]);
     assert.deepStrictEqual(
       sections.map((n) => `${n.label} ${n.description}`),
@@ -518,11 +532,20 @@ suite("model tree", () => {
     let runsAfter = 0;
     const noRuns = a.runner.onDidRun(() => runsAfter++);
     try {
-      const picked = await vscode.commands.executeCommand<string[]>("volar.allCasesColumns", ["spiral", "alpha"]);
-      assert.deepStrictEqual(picked, ["alpha", "spiral"]);
-      assert.deepStrictEqual(vscode.workspace.getConfiguration("volar").get("allCasesColumns"), ["alpha", "spiral"]);
-      assert.deepStrictEqual(rp.current?.tables[0]?.columns, ["case", "title", "alpha", "spiral"]);
-      assert.strictEqual(rp.current?.tables[0]?.rows.length, 5);
+      const picked = await vscode.commands.executeCommand<string[]>("volar.allCasesColumns", [
+        "past Mcr",
+        "spiral",
+        "alpha",
+      ]);
+      const ordered = ["alpha", "spiral", "past Mcr"];
+      assert.deepStrictEqual(picked, ordered);
+      assert.deepStrictEqual(vscode.workspace.getConfiguration("volar").get("allCasesColumns"), ordered);
+      assert.deepStrictEqual(rp.current?.tables[0]?.columns, ["case", "title", ...ordered]);
+      // T2943: no strip is past anything at vanilla's Mach 0.
+      assert.deepStrictEqual(
+        rp.current?.tables[0]?.rows.map((r) => r[4]),
+        ["", "", "", "", ""],
+      );
       assert.strictEqual(runsAfter, 0);
     } finally {
       noRuns.dispose();

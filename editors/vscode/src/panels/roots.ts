@@ -5,7 +5,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { openForServer } from "../commands/run";
-import type { ComparedRun, RunAnswer } from "../commands/report";
+import { ranPolars, type ComparedRun, type RunAnswer } from "../commands/report";
 import type { AnimationWanted, ModesCase } from "./geometry";
 import { PlotPanel, fileName, type PlotPlace } from "./plot";
 import { casesApart } from "./ran-files";
@@ -84,6 +84,8 @@ export class RootsPanel extends PlotPanel {
   constructor(
     extensionUri: vscode.Uri,
     private readonly client: LanguageClient,
+    /** T3005: whether the runs take section polars (`volar.sectionPolars`), read at each plot. */
+    private readonly sectionPolars: () => boolean = () => false,
   ) {
     super(extensionUri, PAGE);
   }
@@ -95,7 +97,10 @@ export class RootsPanel extends PlotPanel {
       { location: vscode.ProgressLocation.Window, title: `VOLAR: finding the roots of ${name}` },
       async () => {
         await openForServer(uri);
-        const document = { textDocument: { uri: uri.toString() } };
+        const document = {
+          textDocument: { uri: uri.toString() },
+          ...(this.sectionPolars() ? { sectionPolars: true } : {}),
+        };
         return Promise.all([
           this.client.sendRequest<RunAnswer | null>("volar/roots", document),
           casesApart(this.client, uri.toString()),
@@ -107,12 +112,13 @@ export class RootsPanel extends PlotPanel {
       return null;
     }
     this.shownUri = uri.toString();
+    const polars = ranPolars(answer);
     await this.open();
     this.post(
       {
         type: "plot",
         uri: uri.toString(),
-        heading: `${name}, every run case`,
+        heading: `${name}, every run case${polars === undefined ? "" : `, with ${polars}`}`,
         result: answer.result,
         error: answer.error,
         stale: answer.stale,

@@ -653,6 +653,8 @@ pub enum SideFileError {
         line: usize,
         /// The name as written.
         name: String,
+        /// The end of the message: the surface meant, or empty (T2981).
+        hint: String,
     },
     /// The section number is not 1 to the surface's count.
     BadSection {
@@ -709,8 +711,8 @@ impl std::fmt::Display for SideFileError {
             Self::Syntax { line } => {
                 write!(f, "line {line}: expected `surface, section, polar file`")
             }
-            Self::UnknownSurface { line, name } => {
-                write!(f, "line {line}: no surface is named {name}")
+            Self::UnknownSurface { line, name, hint } => {
+                write!(f, "line {line}: no surface is named {name}{hint}")
             }
             Self::BadSection { line, text, count } => write!(
                 f,
@@ -823,6 +825,10 @@ pub fn read_side_file(
             .ok_or_else(|| SideFileError::UnknownSurface {
                 line,
                 name: name.to_string(),
+                hint: {
+                    let names: Vec<&str> = file.surfaces.iter().map(|s| s.name.as_str()).collect();
+                    volar_io::sweep::name_hint(name, &names)
+                },
             })?;
         let count = file.surfaces[s].sections.len();
         let k = section

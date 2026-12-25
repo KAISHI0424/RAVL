@@ -46,6 +46,7 @@ fn loaded(path: &Path) -> Loaded {
         run: RunFile::Read { tables, report },
         run_name: run_path.display().to_string(),
         unitl: Loaded::unitl_for(path),
+        designs: Vec::new(),
     }
 }
 
@@ -189,7 +190,8 @@ fn lag_pairs_refusals() {
     assert!(out.stdout.is_empty());
     assert_eq!(
         String::from_utf8_lossy(&out.stderr),
-        "volar modes: --lag-pairs: no surface named \"Tail\" in b737.avl\n"
+        "volar modes: --lag-pairs: b737.avl has no surface named \"Tail\" \
+         (its surfaces: Wing, Stab, Fin, Fuselage H, Fuselage V Bottom, Fuselage V Top, Nacelle)\n"
     );
     for bad in [
         vec!["--rate-terms", "--lag-pairs", "Wing"],

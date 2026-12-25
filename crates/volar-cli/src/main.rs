@@ -4,13 +4,10 @@
 //! done yet are listed so `--help` shows the plan, and say so when run.
 
 mod airfoil;
-mod check;
-mod diagnostic;
+mod compare_cmd;
 mod diff_mrf;
 mod fmt;
-mod input;
 mod locus;
-mod mass;
 mod modes;
 mod polars;
 mod replay;
@@ -28,6 +25,8 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use volar_cli::cli::{Cli, Command};
+// These modules are the library's; the program's own ask for them here.
+use volar_cli::{check, input, mass};
 
 fn run(cli: Cli) -> ExitCode {
     if let Some((name, task)) = cli.command.pending_task() {
@@ -112,6 +111,14 @@ fn run(cli: Cli) -> ExitCode {
             case,
         } => runcases::run(&file, avl.as_deref(), json, needs_trim, &case),
         Command::DiffMrf { a, b, tol } => diff_mrf::run(&a, &b, tol),
+        Command::Compare {
+            first,
+            second,
+            case,
+            strips,
+            changed,
+            json,
+        } => compare_cmd::run(&first, &second, case, strips, (changed, json)),
         Command::Solve {
             // T1671: read through volar_cli::mass_file.
             mass: _,
@@ -338,6 +345,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            designs,
             json,
             quiet,
             output,
@@ -355,6 +363,7 @@ fn run(cli: Cli) -> ExitCode {
                 swept,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
+                &designs,
                 (quiet, json, output.as_deref().map(|p| (p, force))),
             )
         }
@@ -372,6 +381,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             designs,
             timing,
+            trim_with_polars,
             karman_tsien,
             wave_drag,
             critical_mach,
@@ -392,6 +402,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls: &controls,
                 designs: &designs,
                 timing,
+                trim_with_polars,
                 karman_tsien,
                 wave_drag,
                 kappa,
@@ -407,6 +418,7 @@ fn run(cli: Cli) -> ExitCode {
             case,
             run,
             polars,
+            trim_with_polars,
             karman_tsien,
             kappa,
             alpha,
@@ -414,6 +426,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             controls,
             designs,
+            damping,
             output,
             force,
             json,
@@ -428,8 +441,10 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 controls: &controls,
                 designs: &designs,
+                trim_with_polars,
                 karman_tsien,
                 kappa,
+                damping,
             },
             (output.as_deref(), force),
             (json, quiet),
@@ -545,7 +560,6 @@ fn run(cli: Cli) -> ExitCode {
             quiet,
         } => {
             use volar_cli::survey::{Shape, SurveyFormat};
-            let case = volar_cli::cli::CaseArg::One(case);
             // T2855: the state another command's JSON holds, as `derivs` reads it.
             let (alpha, beta, rates, controls) = match &state_from {
                 None => (alpha, beta, [None; 3], controls),
@@ -620,7 +634,7 @@ fn run(cli: Cli) -> ExitCode {
             quiet,
         } => solve::run(
             &file,
-            volar_cli::cli::CaseArg::One(case),
+            case,
             &solve::Overrides {
                 alpha,
                 beta,
@@ -711,6 +725,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            designs,
             json,
             quiet,
             output,
@@ -738,6 +753,7 @@ fn run(cli: Cli) -> ExitCode {
                 (time, dt),
                 (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
+                &designs,
                 (quiet, json, output.as_deref().map(|p| (p, force))),
             )
         }
@@ -772,6 +788,7 @@ fn run(cli: Cli) -> ExitCode {
             cm_zero,
             roll_zero,
             yaw_zero,
+            designs,
             animate,
             dt_frame,
             movie_time,
@@ -780,8 +797,8 @@ fn run(cli: Cli) -> ExitCode {
         } => match animate {
             Some(dir) => modes::animate(
                 &file,
-                (case, run.as_deref()),
-                &dir,
+                (case, run.as_deref(), &designs),
+                (&dir, force),
                 quiet,
                 (dt_frame, movie_time),
             ),
@@ -812,6 +829,7 @@ fn run(cli: Cli) -> ExitCode {
                     cl,
                     velocity,
                     zero_moments: zero_moments(&cm_zero, &roll_zero, &yaw_zero),
+                    designs,
                 },
                 output.as_deref().map(|p| (p, force)),
             ),
@@ -1075,6 +1093,7 @@ fn run(cli: Cli) -> ExitCode {
             body_points,
             scale,
             info,
+            json,
             quiet,
         } => stl::run(
             &file,
@@ -1089,6 +1108,7 @@ fn run(cli: Cli) -> ExitCode {
                 body_points,
                 scale,
                 info,
+                json,
                 quiet,
             },
         ),

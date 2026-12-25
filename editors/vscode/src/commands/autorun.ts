@@ -36,6 +36,40 @@ export function affects(saved: string, avl: string, links: readonly string[], wi
 }
 
 /**
+ * T3004: the files that a run of `avl` with its section polars reads beside
+ * those of {@link affects}: NAME.polars and the polar files that its lines
+ * (`surface, section, file; file`) name, relative to its folder. `read` gives
+ * a file's text, undefined when there is none: then only the side file, which
+ * the next run reads when it is saved for the first time.
+ */
+export function polarFiles(avl: string, read: (path: string) => string | undefined): string[] {
+  const side = companionPath(avl, "polars");
+  const folder = side.slice(0, Math.max(side.lastIndexOf("/"), side.lastIndexOf("\\")) + 1);
+  const named = (read(side) ?? "")
+    .split(/\r?\n/)
+    .filter((l) => !l.trimStart().startsWith("#"))
+    .flatMap((l) => l.split(",")[2]?.split(";") ?? [])
+    .map((f) => f.trim())
+    .filter((f) => f !== "");
+  return [side, ...new Set(named.map((f) => (/^([\\/]|[A-Za-z]:)/.test(f) ? f : joined(folder, f))))];
+}
+
+/** `file`, a relative path, from `folder` (with its last slash), its `.` and `..` steps taken. */
+function joined(folder: string, file: string): string {
+  let dir = folder;
+  let rest = file;
+  for (let m; (m = /^(\.{1,2})[\\/]+/.exec(rest)) !== null; rest = rest.slice(m[0].length)) {
+    dir = m[1] === ".." ? dir.replace(/[^\\/]+[\\/]+$/, "") : dir;
+  }
+  return dir + rest;
+}
+
+/** T2901: the other `.avl` files among a folder's file names, in order, for the file named `own`. */
+export function otherModels(names: readonly string[], own: string): string[] {
+  return names.filter((n) => /\.avl$/i.test(n) && n !== own).sort((a, b) => a.localeCompare(b, "en"));
+}
+
+/**
  * T2554: the `.avl` file whose run cases the `.run` file `run` holds: the
  * `known` one (the VOLAR Model tree's) when `run` is its companion, else the
  * `.avl` file of the same name beside it, when `exists` finds it.

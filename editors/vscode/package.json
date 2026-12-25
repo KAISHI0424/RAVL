@@ -48,6 +48,10 @@
         "url": "./out/schemas/check-sweep.schema.json"
       },
       {
+        "fileMatch": "*.volar-compare.json",
+        "url": "./out/schemas/compare.schema.json"
+      },
+      {
         "fileMatch": "*.volar-derivs.json",
         "url": "./out/schemas/derivs.schema.json"
       },
@@ -110,6 +114,10 @@
       {
         "fileMatch": "*.volar-stall.json",
         "url": "./out/schemas/stall.schema.json"
+      },
+      {
+        "fileMatch": "*.volar-stl.json",
+        "url": "./out/schemas/stl.schema.json"
       },
       {
         "fileMatch": "*.volar-survey.json",
@@ -456,11 +464,12 @@
                 "Cn",
                 "e",
                 "Xnp",
-                "spiral"
+                "spiral",
+                "past Mcr"
             ]
           },
           "uniqueItems": true,
-          "markdownDescription": "The numbers the **All cases** table shows for each run case, in order: flight state (`alpha`, `beta`, `Mach`, rates), totals (`CL`, `CD`, `CDind`, `CDvis`, `Cl`, `Cm`, `Cn`, `e`, ...), the neutral point `Xnp` and the `spiral` stability parameter. Unknown names are ignored; none left gives the default."
+          "markdownDescription": "The numbers the **All cases** table shows for each run case, in order: flight state (`alpha`, `beta`, `Mach`, rates), totals (`CL`, `CD`, `CDind`, `CDvis`, `Cl`, `Cm`, `Cn`, `e`, ...), the neutral point `Xnp`, the `spiral` stability parameter and `past Mcr`, how many strips are past their critical Mach number. Unknown names are ignored; none left gives the default."
         },
         "volar.levels": {
           "type": "string",
@@ -485,6 +494,17 @@
           "minimum": 0,
           "maximum": 1,
           "markdownDescription": "The thickness **VOLAR: Export STL** gives surfaces that have no airfoil, such as flat tails and fins, as a fraction of the chord (`volar stl --flat-thickness`): `0.12` makes them NACA 0012. `0` leaves them out of the file."
+        },
+        "volar.technologyFactor": {
+          "type": "number",
+          "default": 0.87,
+          "exclusiveMinimum": 0,
+          "markdownDescription": "Korn's technology factor for the strips' critical Mach numbers in the results panel and the 3D view, from the next run on (`volar solve --critical-mach --kappa`): `0.87` for a conventional section, `0.95` for a supercritical one."
+        },
+        "volar.sectionPolars": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Run a model `NAME.avl` that has a `NAME.polars` beside it with those section polars, from the next run on: each strip's profile drag and moment come from its airfoils' tables (`volar solve --polars`), also in trims, stability derivatives and modes. The results' heading then names the file."
         }
       }
     },
@@ -783,7 +803,7 @@
   "scripts": {
     "compile": "tsc -p ./ && node scripts/copy-vendor.mjs",
     "watch": "tsc -watch -p ./",
-    "lint": "eslint src",
+    "lint": "eslint src media",
     "pretest": "npm run compile",
     "test": "vscode-test",
     "package": "vsce package --out volar.vsix",

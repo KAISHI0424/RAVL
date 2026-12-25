@@ -1,108 +1,54 @@
 name: VS Code extension
 
-# T500, T510: build, lint, test and pack the extension in editors/vscode, with
-# the volar-lsp server and the volar program it runs cases with (T1618)
-# bundled, as one .vsix per platform. Tests run inside a real VS Code
-# (downloaded by @vscode/test-electron) with the bundled programs.
-
-# Runs only when the extension, its server or what they build from changes
-# (Kaishi, 2026-12-06): solver-only pull requests skip these four jobs, though
-# the bundled volar holds the solver; main's next run brings it up to date.
+# Diagnostics only, not for merging: why the sensitivities of a small model
+# take Windows many times longer than Linux.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "editors/vscode/**"
-      - "crates/volar-lsp/**"
-      - "crates/volar-cli/**"
-      - "crates/volar-io/**"
-      - "crates/volar-geom/**"
-      - "crates/volar-math/**"
-      - "reference/avl-3.52/runs/**"
-      - "docs/schema/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".github/workflows/vscode.yml"
-  pull_request:
-    paths:
-      - "editors/vscode/**"
-      - "crates/volar-lsp/**"
-      - "crates/volar-cli/**"
-      - "crates/volar-io/**"
-      - "crates/volar-geom/**"
-      - "crates/volar-math/**"
-      - "reference/avl-3.52/runs/**"
-      - "docs/schema/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".github/workflows/vscode.yml"
   workflow_dispatch:
 
-concurrency:
-  group: vscode-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  extension:
-    name: extension (${{ matrix.vsce }})
-    # T2904 (Kaishi, 2026-12-25): a pull request's Mac job runs on an Intel
-    # Mac, since GitHub drops many Apple chip ones; main's run on Apple's
-    # (docs/ci-mac-jobs.md).
-    runs-on: macos-15-intel
+  time:
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # `arch` is the processor each package is for: both Mac ones are built
-        # on one kind of machine, and only the machine's own is tested.
-        include:
-          - { os: macos-latest, target: x86_64-apple-darwin, vsce: darwin-x64, exe: "", arch: X64 }
-    defaults:
-      run:
-        working-directory: editors/vscode
-        shell: bash
+        os: [windows-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: editors/vscode/package-lock.json
-      - name: Build volar-lsp and volar and bundle them
-        working-directory: .
+      - name: build
+        shell: bash
         run: |
           rustup show active-toolchain || rustup toolchain install
-          rustup target add ${{ matrix.target }}
-          cargo build --release -p volar-lsp -p volar-cli --target ${{ matrix.target }}
-          mkdir -p editors/vscode/server
-          cp target/${{ matrix.target }}/release/volar{-lsp,}${{ matrix.exe }} editors/vscode/server/
-      - run: npm ci
-      - run: npm run compile
-      - name: Test (Linux, virtual display)
-        if: matrix.arch == runner.arch && runner.os == 'Linux'
-        run: xvfb-run -a npm test
-        env:
-          VOLAR_EXPECT_BUNDLED: "1"
-      - name: Test
-        if: matrix.arch == runner.arch && runner.os != 'Linux'
+          cargo build --release -p volar-cli
+          mkdir -p w && cp target/release/volar w/ 2>/dev/null || cp target/release/volar.exe w/
+      - name: times
+        shell: pwsh
         run: |
-          one() { echo "VARIANT $1 $(date -u +%T)"; npx vscode-test --label main --grep 'T138: a run' 2>&1 | grep -a "TRACE\|passing\|failing\|timed out" || true; }
-          F="--disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows"
-          sed -i.bak 's/^const BEATS = false;/const BEATS = true;/' media/geometry.js
-          one "beats"
-          mv media/geometry.js.bak media/geometry.js
-          one "as it is"
-          EXTRA="$F" one "three flags"
-          EXTRA="$F" one "three flags again"
-          EXTRA="--disable-renderer-backgrounding" one "renderer only"
-          EXTRA="--disable-background-timer-throttling" one "timers only"
-          EXTRA="--disable-backgrounding-occluded-windows" one "occluded only"
-          caffeinate -dimsu -t 100 & one "caffeinate"
-          defaults write NSGlobalDomain NSAppSleepDisabled -bool YES
-          one "no app nap"
-          one "no app nap again"
-          echo "VARIANT whole, no app nap and flags"
-          EXTRA="$F" npx vscode-test --label main 2>&1 | grep -a "TRACE\|passing\|failing\|timed out\|ms)" || true
-        env:
-          VOLAR_EXPECT_BUNDLED: "1"
+          cd w
+          $runs = "../reference/avl-3.52/runs"
+          Copy-Item "$runs/sd7037.dat" .
+          $t = Get-Content -Raw "$runs/vanilla.avl"
+          [IO.File]::WriteAllText("$PWD/vanilla.avl", ($t -replace '(?m)^(#Nchordwise.*\r?\n *)\d+', '${1}2'))
+          [IO.File]::WriteAllText("$PWD/t.sweep.toml", "[sweep]`nmodel = `"vanilla.avl`"`n`n[[parameter]]`npath = `"alpha`"`nvalues = [0, 2, 4]`n")
+          $exe = if ($IsWindows) { "$PWD/volar.exe" } else { "$PWD/volar" }
+          function run($threads, $label, $cmd) {
+            $env:RAYON_NUM_THREADS = $threads
+            foreach ($k in 1..2) {
+              $w = [Diagnostics.Stopwatch]::StartNew()
+              $p = Start-Process -FilePath $exe -ArgumentList $cmd -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+              $h = $p.Handle
+              $peak = 0
+              $p.WaitForExit()
+              $w.Stop()
+              "{0,-28} threads {1} wall {2,7:n2} user {3,7:n2} kernel {4,7:n2} exit {5}" -f $label, $threads, $w.Elapsed.TotalSeconds, $p.UserProcessorTime.TotalSeconds, $p.PrivilegedProcessorTime.TotalSeconds, $p.ExitCode
+            }
+          }
+          $sens = "sweep t.sweep.toml --sensitivities shape --sort CL --top 10 --columns CL --json"
+          "cores $([Environment]::ProcessorCount)"
+          foreach ($n in 1,2,3,4) { run $n "sensitivities" $sens }
+          foreach ($n in 1,2,4) { run $n "solve b737" "solve $runs/b737.avl --json" }
+          foreach ($n in 1,2,4) { run $n "modes bd" "modes $runs/bd.avl --json" }
+          "beside two busy programs"
+          $busy = 1..2 | ForEach-Object { Start-Process -FilePath node -ArgumentList '-e "for(;;){}"' -NoNewWindow -PassThru }
+          foreach ($n in 1,2,3,4) { run $n "sensitivities, busy" $sens }
+          foreach ($n in 1,2,4) { run $n "solve b737, busy" "solve $runs/b737.avl --json" }
+          $busy | Stop-Process

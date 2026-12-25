@@ -106,7 +106,6 @@ fn volar_stall_is_the_librarys_sweep_on_the_flapped_polars() {
     .unwrap();
     let alphas: Vec<f64> = (0..=10).map(|k| 2.0 * f64::from(k)).collect();
     let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
-    let area: f64 = mesh.strips.iter().map(|s| s.chord * s.width).sum();
     let mut largest = Vec::new();
     for flap in [0.0, 5.0, 10.0, 17.5] {
         let state = volar_aero::OperatingPoint {
@@ -137,13 +136,10 @@ fn volar_stall_is_the_librarys_sweep_on_the_flapped_polars() {
         for (k, p) in points.iter().enumerate() {
             let at = format!("flap {flap}, alpha {}", alphas[k]);
             let want = sweep.points[k].solution.as_ref().unwrap();
-            let cl: f64 = want
-                .cl
-                .iter()
-                .zip(&mesh.strips)
-                .map(|(cl, s)| cl * (s.chord * s.width))
-                .sum::<f64>()
-                / area;
+            // A flat wing: its strips' lift over Sref.
+            let lift = want.cl.iter().zip(&mesh.strips);
+            let lift: f64 = lift.map(|(cl, s)| cl * (s.chord * s.width)).sum();
+            let cl = lift / file.header.sref;
             assert_eq!(p["alpha"], json!(alphas[k]), "{at}");
             assert_eq!(p["CL"], json!(cl), "{at}");
             let past: Vec<usize> = stall_margins(&sections, want)
@@ -243,6 +239,78 @@ fn every_angle_between_two_strips_stalls_solves() {
         assert_eq!(rows.len(), points, "{flap}");
         for r in rows {
             assert!(r["CL"].is_f64(), "{flap}: {r}");
+        }
+    }
+}
+
+/// T2735: of the solutions past the peak the one with the least change of
+/// decambering counts, so no angle's lift falls out of line with the angles
+/// beside it (it did by up to 1.09 of CL), and both halves of the wing stall
+/// alike.
+#[test]
+fn no_angle_past_stall_falls_out_of_line() {
+    // The largest step of CL between angles 0.25 deg apart, found and bound.
+    for (flap, bound) in [
+        ("flap=0", 0.06),
+        ("flap=5", 0.18),
+        ("flap=10", 0.13),
+        ("flap=15", 0.21),
+    ] {
+        let args = ["stall", "wing.avl", "--alpha", "13:20:29", "--control"];
+        let (code, out, err) = volar(&data(), &[&args[..], &[flap, "--json"]].concat());
+        assert_eq!(code, Some(0), "{flap}: {err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let rows = v["points"].as_array().unwrap();
+        let cl: Vec<f64> = rows.iter().map(|r| r["CL"].as_f64().unwrap()).collect();
+        for (k, pair) in cl.windows(2).enumerate() {
+            let step = (pair[1] - pair[0]).abs();
+            assert!(step <= bound, "{flap}: {step} after {}", rows[k]["alpha"]);
+        }
+        // Newton's steps alone do not get to all of them.
+        assert!(rows.iter().any(|r| r["on_branch"] == false), "{flap}");
+        for r in rows {
+            let strips = r["stalled"].as_array().unwrap().iter();
+            let mut strips: Vec<u64> = strips.map(|s| s.as_u64().unwrap()).collect();
+            // Strips 1 to 16 are the right half, 17 to 32 their images.
+            let mut images: Vec<u64> = strips.iter().map(|s| (s + 15) % 32 + 1).collect();
+            strips.sort_unstable();
+            images.sort_unstable();
+            assert_eq!(strips, images, "{flap}, alpha {}", r["alpha"]);
+        }
+        if flap == "flap=10" {
+            // 16.5 deg, where the largest change of any strip chose 1.07.
+            let at = rows.iter().position(|r| r["alpha"] == json!(16.5)).unwrap();
+            for beside in [cl[at - 1], cl[at + 1]] {
+                assert!((cl[at] - beside).abs() < 0.05, "{} by {beside}", cl[at]);
+            }
+        }
+    }
+}
+
+/// T3042: `volar solve --decamber` goes up from 0 deg a degree at a time, so
+/// past the peak too it gives `volar stall`'s lift and stalled strips at the
+/// same angles in whole degrees from 0, bit for bit.
+#[test]
+fn volar_solve_is_volar_stall_in_whole_degrees() {
+    for (flap, first) in [("flap=0", 17), ("flap=10", 16)] {
+        let args = ["stall", "wing.avl", "--alpha=0:20:21", "--control", flap];
+        let (code, out, _) = volar(&data(), &[&args[..], &["--json", "-q"]].concat());
+        assert_eq!(code, Some(0), "{flap}");
+        let stall: Value = serde_json::from_str(&out).unwrap();
+        for alpha in [8, 16, 17, 18, 19, 20] {
+            let at = format!("{flap}, alpha {alpha}");
+            let state = [format!("--alpha={alpha}"), format!("--control={flap}")];
+            let args = ["solve", "wing.avl", "--polars=wing.polars", "--decamber"];
+            let more = [&*state[0], &*state[1], "--json", "-q"];
+            let (code, out, err) = volar(&data(), &[&args[..], &more].concat());
+            assert_eq!(code, Some(0), "{at}: {err}");
+            let v: Value = serde_json::from_str(&out).unwrap();
+            let solved = &v["cases"][0]["decambered"];
+            let point = &stall["points"][alpha];
+            assert!(point["CL"].is_f64() && solved["CL"] == point["CL"], "{at}");
+            assert_eq!(solved["stalled"], point["stalled"], "{at}");
+            let past = point["stalled"].as_array().unwrap();
+            assert_eq!(past.is_empty(), alpha < first, "{at}");
         }
     }
 }
@@ -436,5 +504,21 @@ fn volar_check_names_the_tables() {
         assert_eq!(code, Some(1));
         assert!(out.contains(problem), "{out}");
     }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// T3006: a trim reads no flap tables, so `--trim-with-polars` refuses a
+/// side file that has them, for a case that needs no trim too.
+#[test]
+fn a_trim_with_flap_tables_is_refused() {
+    let d = scratch("trim");
+    let args = ["stall", "wing.avl", "--alpha=0", "-q"];
+    assert_eq!(volar(&d, &args).0, Some(0));
+    let (code, out, err) = volar(&d, &[&args[..], &["--trim-with-polars"]].concat());
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "volar stall: a trim with the polars can't read the side file's flap tables\n"
+    );
     std::fs::remove_dir_all(&d).unwrap();
 }

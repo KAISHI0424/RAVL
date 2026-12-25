@@ -71,7 +71,8 @@ impl std::error::Error for AnimationError {}
 /// [`MODE_ITERATIONS`] (as MODE's `N`), its system matrices from the
 /// trimmed state, its eigenmodes, and every mode's frames at
 /// `mode_session`'s `T` movie frames; `unitl` is the mass file's length
-/// unit.
+/// unit and `deldes` the design variables' values (AVL's `DELDES`, zero
+/// past its end).
 ///
 /// # Errors
 /// [`AnimationError`] when no run file was read, the run case does not exist, the trim fails,
@@ -82,7 +83,7 @@ pub fn mode_animation(
     file: &AvlFile,
     mesh: &Mesh,
     run: &RunFile,
-    ir: usize,
+    (ir, deldes): (usize, &[f64]),
     unitl: f64,
     mode_session: &ModeSession,
 ) -> Result<ModeAnimation, AnimationError> {
@@ -91,7 +92,8 @@ pub fn mode_animation(
     };
     let constraints =
         case_constraints(run, &file.header, mesh.n_controls, ir).map_err(AnimationError::Case)?;
-    let deldes = vec![0.0; mesh.n_designs];
+    let mut deldes = deldes.to_vec();
+    deldes.resize(mesh.n_designs, 0.0);
     let trimmed = session
         .exec(
             file,

@@ -44,7 +44,7 @@ export function listText(xs) {
 
 /**
  * T1745: the "Run sweep" button's state for an answer: `{disabled, title}`.
- * It is off in an untrusted folder, while the model, mass or run file
+ * It is off in an untrusted folder, while the model, mass, run or polars file
  * does not read (the first such message is its tooltip), (T1938) while a
  * derived expression divides by zero, and (T1747) when the sweep has more
  * points than `max_points`.
@@ -53,7 +53,7 @@ export function runState(answer, trusted) {
   if (!trusted) {
     return { disabled: true, title: "Trust this folder to run sweeps" };
   }
-  for (const key of ["model", "mass", "run"]) {
+  for (const key of ["model", "mass", "run", "polars"]) {
     const message = answer?.files?.[key];
     if (typeof message === "string") {
       return { disabled: true, title: message };
@@ -189,9 +189,9 @@ export function refusedNote(id, message) {
   // T1965: and the run case; T1966: and the CSV file; T1967: and the
   // Levels for field; T1968: and the model, mass and run files; T2608:
   // and the sensitivities' steps and tolerance; T2687: and the factor;
-  // T2597: and the mode columns' options.
+  // T2597: and the mode columns' options; T2994: and the section polars.
   const fields =
-    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|sensitivity_(steps|tol)|approximate|rate_terms|lag|lag_pairs|kappa|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run))$/;
+    /^(derived\.\d+\.(path|expr)|parameter\.\d+\.[a-z]+|output\.(columns|sensitivities|sensitivity_(steps|tol)|approximate|rate_terms|lag|lag_pairs|kappa|csv|hq)|sweep\.(sampling|samples|seed|case|model|mass|run|polars|karman_tsien|wave_drag))$/;
   if (typeof id !== "string" || !fields.test(id)) {
     return null;
   }
@@ -503,6 +503,22 @@ export function previewText(preview) {
 }
 
 /**
+ * T2744: the same table (`{header, rows}`) as Markdown under the heading
+ * `title`, as the results panel's MD buttons write theirs: the first column
+ * to the left, the others to the right, `|` and `\\` escaped and a cell's
+ * line ends as spaces; "" without rows.
+ */
+export function previewMarkdown(title, preview) {
+  if (preview.rows.length === 0) {
+    return "";
+  }
+  const cell = (c) => String(c).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\s*[\r\n]+\s*/g, " ");
+  const line = (cells) => `| ${cells.map(cell).join(" | ")} |\n`;
+  const rule = `|${preview.header.map((_, k) => (k === 0 ? " --- " : " ---: ")).join("|")}|\n`;
+  return [`### ${title}\n\n`, line(preview.header), rule, ...preview.rows.map(line)].join("");
+}
+
+/**
  * T1749: the key of the sweep an answer describes (its parsed `sweep`),
  * so a preview is kept across a redraw only while the sweep is the same;
  * null for an answer without a sweep.
@@ -562,6 +578,15 @@ export const FIELD_HINTS = {
   kappa:
     "Korn's technology factor for the past_mcr column: 0.87 (the default) for a conventional section, " +
     "0.95 for a supercritical one; a larger factor raises every strip's critical Mach number",
+  // T2994: the section polars and their options.
+  polars:
+    "the side file that names each section's polar, relative to the sweep file's folder: every point is trimmed " +
+    "with their drag and moments, as volar trim --polars; empty: the model's own profile drag",
+  karman_tsien:
+    "yes when the polars were measured at Mach 0: they are read with the Karman-Tsien rule, as --karman-tsien (default no)",
+  wave_drag:
+    "add Lock's wave drag with this technology factor, as --wave-drag: 0.87 for a conventional section, " +
+    "0.95 for a supercritical one; empty: none",
 };
 
 /**
@@ -634,6 +659,15 @@ export function fieldsOf(answer) {
   add("sweep.model", "Model (.avl)", "text", s.model, 0, note("model", s.model));
   add("sweep.mass", "Mass file", "text", s.mass ?? "", 0, { ...note("mass", s.mass), ...companion(answer, "mass") });
   add("sweep.run", "Run file", "text", s.run ?? "", 0, { ...note("run", s.run), ...companion(answer, "run") });
+  // T2994: the section polars, with their options once there is a file.
+  const polars = polarsOf(answer);
+  add("sweep.polars", "Section polars", "text", polars.file ?? "", 0, note("polars", polars.file ?? ""));
+  if (polars.file !== null) {
+    add("sweep.karman_tsien", "Mach 0 polars", "bool", polars.karman_tsien ? "true" : "", 0, {
+      hint: FIELD_HINTS.karman_tsien,
+    });
+    add("sweep.wave_drag", "Wave drag factor", "text", numberText(polars.wave_drag), 0, { hint: FIELD_HINTS.wave_drag });
+  }
   add("sweep.case", "Run case", "integer", numberText(s.case), 0, {
     hint: FIELD_HINTS.case,
     ...caseNote(answer, s.case ?? 1),
@@ -735,8 +769,9 @@ export function fieldsOf(answer) {
     }
   }
   // T2687: with the past_mcr column (or a factor left without it).
+  // T2994: a wave drag's factor is the column's too.
   const kappa = s.kappa ?? null;
-  if (kappa !== null || s.columns.some((c) => c.name === "past_mcr")) {
+  if (kappa !== null || (polars.wave_drag === null && s.columns.some((c) => c.name === "past_mcr"))) {
     add("output.kappa", "Technology factor", "text", numberText(kappa), 0, {
       hint: FIELD_HINTS.kappa,
       ...(kappa === null ? { placeholder: "0.87" } : {}),
@@ -857,6 +892,15 @@ function valuesWith(p, key, text) {
 }
 
 /**
+ * T2994: the sweep's section polars as `{file, karman_tsien, wave_drag}`, the
+ * file `null` without them (or from an older server).
+ */
+export function polarsOf(answer) {
+  const p = answer?.sweep?.polars ?? null;
+  return { file: p?.file ?? null, karman_tsien: p?.karman_tsien === true, wave_drag: p?.wave_drag ?? null };
+}
+
+/**
  * The `volar/sweepEdit` change for field `id` given `text`, as
  * `{change}`, or `{error}` for text the field cannot take; `answer` is
  * the `volar/sweep` answer the form shows.
@@ -894,6 +938,33 @@ export function changeOf(answer, id, text) {
     case "sweep.run":
     case "output.csv":
       return set(head, key, t === "" ? null : t);
+    // T2994: the file with its options, which can't stay without it.
+    case "sweep.polars":
+    case "sweep.karman_tsien":
+    case "sweep.wave_drag": {
+      const p = polarsOf(answer);
+      if (id === "sweep.polars") {
+        p.file = t === "" ? null : t;
+      } else if (id === "sweep.karman_tsien") {
+        p.karman_tsien = t === "true";
+      } else if (t === "") {
+        p.wave_drag = null;
+      } else {
+        const n = parseNumber(t, "Wave drag factor");
+        if (n.error !== undefined) {
+          return n;
+        }
+        p.wave_drag = n.value;
+      }
+      return {
+        change: {
+          op: "setPolars",
+          file: p.file,
+          karman_tsien: p.file !== null && p.karman_tsien ? true : null,
+          wave_drag: p.file === null ? null : p.wave_drag,
+        },
+      };
+    }
     case "sweep.case":
     case "sweep.max_points":
     case "sweep.samples":
@@ -1076,4 +1147,108 @@ export function summaryCsv(reply) {
   }
   const waiting = typeof reply.error === "string" && reply.error.endsWith(" is not written yet: run the sweep");
   return waiting ? null : reply.csv;
+}
+
+/**
+ * T2702: what "Reaches" asks: the outputs of the summary, the parameters
+ * one of which "for each" may name (none for a sweep of one), and the
+ * second parameter as the first choice, since `volar sweep --between` needs
+ * one that varies alone.
+ */
+export function reachChoices(reply, answer) {
+  const columns = (reply?.summary?.columns ?? []).map((c) => c.name);
+  const paths = (answer?.sweep?.parameters ?? []).map((p) => p.path);
+  return { columns, per: paths.length > 1 ? paths : [], chosen: paths.length > 1 ? paths[1] : "" };
+}
+
+/** A number as the sweep editor's sentences write it: six digits at most. */
+export function shortNumber(v) {
+  return String(Number(v.toPrecision(6)));
+}
+
+/**
+ * T2702: a `volar/sweepFirst` answer as lines `{text, row}`: where the
+ * output meets the value on the line between two rows of the CSV, with the
+ * row found (from 1) to open, or null for a line without one. What never
+ * reaches the value, and what the program refuses, is in its own words.
+ */
+export function reachLines(reply) {
+  if (reply === null || reply === undefined) {
+    return [{ text: "No answer from the language server.", row: null }];
+  }
+  if (reply.first === null || reply.first === undefined) {
+    return [{ text: String(reply.error), row: null }];
+  }
+  const { column, value, per, rows, unreached } = reply.first;
+  const at = (v) => (per === null ? "" : `at ${per} = ${v}, `);
+  return [
+    ...rows.map((r) => {
+      const b = r.between;
+      const where = b.before === null ? `in row ${r.row}` : `between rows ${b.before} and ${r.row}`;
+      const place = b.at === null ? "" : `at ${b.parameter} = ${shortNumber(b.at)}, `;
+      return { text: `${at(r.parameters[per])}${column} reaches ${value} ${place}${where}`, row: r.row };
+    }),
+    ...unreached.map((u) => {
+      const range =
+        u.least === null
+          ? "no solved row has a value"
+          : u.least === u.greatest
+            ? `it stays ${u.least}`
+            : `it goes from ${u.least} to ${u.greatest}`;
+      return { text: `${at(u.at)}${column} never reaches ${value} (${range})`, row: null };
+    }),
+  ];
+}
+
+/** T2643: the outputs whose strongest dimensions the form can ask for: the file's columns, else AVL's totals and derivatives. */
+export function strongestOutputs(answer) {
+  const own = (answer?.sweep?.columns ?? []).map((c) => c.name).filter((c) => !isModeColumn(c));
+  return own.length > 0
+    ? own
+    : ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e", "CLa", "CYb", "Clp", "Cmq", "Cnr", "Cma"];
+}
+
+/** The parameter that sweeps `path` from one percent under `value` to one percent over it. */
+export function onePercentParameter(answer, path, value) {
+  // Twelve digits: 1.01 times 0.6 is 0.606, not 0.6060000000000001.
+  const [low, high] = [0.99, 1.01].map((f) => Number((f * value).toPrecision(12))).sort((a, b) => a - b);
+  const sampling = answer?.sweep?.sampling?.kind;
+  const first = answer?.sweep?.parameters?.[0]?.values;
+  const count = first?.kind === "list" ? first.values.length : first?.count;
+  const values =
+    sampling === "lhs"
+      ? { kind: "bounds", start: low, stop: high }
+      : sampling === "zip" && count > 1
+        ? { kind: "count", start: low, stop: high, count }
+        : { kind: "list", values: [low, value, high] };
+  return { op: "addParameter", path, values };
+}
+
+/**
+ * T2643: the answer to "Strongest dimensions" (`{column, json, error}`, with
+ * `json` what `volar sweep FILE --sensitivities shape --sort COLUMN --top 10
+ * --columns COLUMN --json` prints) as a caption and rows: each path, its
+ * value, how much the output changes for one percent more of it, and
+ * whether it can be swept (its value is not zero and the sweep doesn't have
+ * it yet).
+ */
+export function strongestRows(reply, answer) {
+  if (typeof reply?.error === "string") {
+    return { caption: reply.error, rows: [] };
+  }
+  const { column, json } = reply;
+  const swept = new Set((answer?.sweep?.parameters ?? []).map((p) => p.path));
+  const rows = json.paths
+    .filter((p) => p.error === null && typeof p.derivatives?.[column] === "number")
+    .map((p) => ({
+      path: p.path,
+      value: p.value,
+      change: 0.01 * p.value * p.derivatives[column],
+      sweep: p.value !== 0 && !swept.has(p.path),
+    }));
+  const caption =
+    rows.length === 0
+      ? `No dimension of the model changes ${column}.`
+      : `${column} in run case ${json.case} changes most with these dimensions:`;
+  return { caption, rows };
 }

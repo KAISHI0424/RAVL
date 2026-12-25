@@ -1,0 +1,696 @@
+//! T2960: `volar compare FIRST SECOND [--case N] [--strips]` prints the
+//! differences of two `volar solve --json` files.
+//!
+//! - vanilla against itself: every number of the file's cases, both columns
+//!   equal, no change;
+//! - vanilla against a version with another wing: every line is read back and
+//!   checked against the two JSON files' numbers and their subtraction, and
+//!   every number of the state, totals, controls, surfaces and strips has
+//!   its line;
+//! - a renamed surface and another strip count are named, with no numbers
+//!   compared across them;
+//! - which run cases go together: by number, one case of each file whatever
+//!   its number, `--case`;
+//! - numbers that only one file has, NaN written as text, and two surfaces
+//!   of the same name (made by hand);
+//! - files that can't be compared: the exact message, exit 1;
+//! - T2967: `--changed` prints the same without the lines whose two numbers
+//!   have the same digits, and without the tables that this leaves empty;
+//! - T2964: `--json` holds each number of the two files bit for bit, their
+//!   subtraction, and nothing the files don't have.
+
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use assert_cmd::Command;
+use serde_json::{Value, json};
+use volar_testdata::runs_dir;
+
+fn volar(dir: &Path, args: &[&str]) -> Output {
+    Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// What `volar compare ARGS` prints; it must exit 0 with nothing on stderr.
+fn compared(dir: &Path, args: &[&str]) -> String {
+    let out = volar(dir, &[&["compare"], args].concat());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{args:?}: {err}");
+    assert_eq!(err, "", "{args:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// A folder with vanilla, its airfoil and run cases.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-compare-{name}-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["vanilla.avl", "vanilla.run", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    dir
+}
+
+/// Writes `name`.avl, vanilla with `edits` (each found once), and its run cases.
+fn version(dir: &Path, name: &str, edits: &[(&str, &str)]) {
+    let mut text = std::fs::read_to_string(dir.join("vanilla.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for (old, new) in edits {
+        assert_eq!(text.matches(old).count(), 1, "{old:?}");
+        text = text.replace(old, new);
+    }
+    std::fs::write(dir.join(format!("{name}.avl")), text).unwrap();
+    std::fs::copy(dir.join("vanilla.run"), dir.join(format!("{name}.run"))).unwrap();
+}
+
+/// Solves `cases` of `name`.avl into `name`.json, and reads it.
+fn solved(dir: &Path, name: &str, cases: &str) -> Value {
+    let (avl, json) = (format!("{name}.avl"), format!("{name}.json"));
+    let out = volar(
+        dir,
+        &[
+            "solve", &avl, "--json", "--case", cases, "--output", &json, "-q",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&std::fs::read(dir.join(json)).unwrap()).unwrap()
+}
+
+const TIP: &str = "0.2     5.0    1.0     0.6     0.0   0          0";
+
+/// The change that a line shows (0 when blank) is `a - b` to 5 decimals.
+#[track_caller]
+fn check(line: &str, shown: [&str; 2], change: Option<&str>, a: f64, b: f64) {
+    for (s, x) in shown.iter().zip([a, b]) {
+        assert!((s.parse::<f64>().unwrap() - x).abs() <= 5.1e-6, "{line}");
+        assert_ne!(*s, "-0.00000", "{line}");
+    }
+    if let Some(c) = change {
+        assert!(c.starts_with(['+', '-']), "{line}");
+        assert_ne!(c.trim_start_matches(['+', '-']), "0.00000", "{line}");
+    }
+    let c = change.map_or(0.0, |c| c.parse().unwrap());
+    assert!((c - (a - b)).abs() <= 5.1e-6, "{line}: {}", a - b);
+}
+
+/// Reads `text`, the comparison of case `a` with `b`, back against them;
+/// the number of lines of numbers.
+fn read_back(text: &str, a: &Value, b: &Value) -> usize {
+    let mut table = String::new();
+    let mut lines = 0;
+    let mut names: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if line.starts_with("first: ") || line.starts_with("second: ") || line.is_empty() {
+            continue;
+        }
+        if !line.starts_with(' ') {
+            table = line.split("  ").next().unwrap().trim().to_string();
+            continue;
+        }
+        let cells: Vec<&str> = line.split_whitespace().collect();
+        let surface = |c: &Value| {
+            let all = c["surfaces"].as_array().unwrap();
+            all.iter().find(|s| s["name"] == table.as_str()).cloned()
+        };
+        let number = |v: &Value| v.as_f64().unwrap_or_else(|| panic!("{line}: {v}"));
+        if cells[0] == "strip" {
+            assert_eq!(
+                line,
+                "  strip       Yle        cl    change      c_cl    change        cd    change     cm_c4    change"
+            );
+            names.clear();
+            continue;
+        }
+        lines += 1;
+        if let Ok(n) = cells[0].parse::<usize>() {
+            // A strip: the columns by their places, for a blank change.
+            let (p, q) = (surface(a).unwrap(), surface(b).unwrap());
+            let (p, q) = (&p["strips"][n - 1], &q["strips"][n - 1]);
+            let at = |i: usize| line.get(i..(i + 10).min(line.len())).unwrap_or("").trim();
+            assert!((at(7).parse::<f64>().unwrap() - number(&p["Yle"])).abs() <= 5.1e-6);
+            for (k, key) in ["cl", "c_cl", "cd", "cm_c4"].iter().enumerate() {
+                let (u, v) = (number(&p[*key]), number(&q[*key]));
+                let change = Some(at(27 + 20 * k)).filter(|c| !c.is_empty());
+                let first = at(17 + 20 * k);
+                check(line, [first, &format!("{v}")], change, u, v);
+            }
+            continue;
+        }
+        let name = cells[0];
+        let of = |c: &Value| match table.as_str() {
+            "State" => number(&c["state"][name]),
+            "Totals" => number(&c["totals"][name]),
+            "Controls (deg)" => {
+                let all = c["controls"].as_array().unwrap();
+                let one = all.iter().find(|x| x["name"] == name).unwrap();
+                number(&one["deflection"])
+            }
+            _ => number(&surface(c).unwrap_or_else(|| panic!("table {table}"))[name]),
+        };
+        check(
+            line,
+            [cells[1], cells[2]],
+            cells.get(3).copied(),
+            of(a),
+            of(b),
+        );
+    }
+    lines
+}
+
+/// The lines of numbers that a comparison of `a` with a case of the same
+/// surfaces has.
+fn expected_lines(a: &Value, strips: bool) -> usize {
+    let len = |k: &str| a[k].as_object().unwrap().len();
+    let surfaces = a["surfaces"].as_array().unwrap();
+    let of_strips: usize = surfaces
+        .iter()
+        .map(|s| s["strips"].as_array().unwrap().len())
+        .sum();
+    len("state")
+        + len("totals")
+        + a["controls"].as_array().unwrap().len()
+        + 8 * surfaces.len()
+        + if strips { of_strips } else { 0 }
+}
+
+#[test]
+fn a_file_with_itself_has_no_change() {
+    let dir = folder("itself");
+    let v = solved(&dir, "vanilla", "all");
+    let cases = v["cases"].as_array().unwrap();
+    assert!(cases.len() > 1);
+    let text = compared(&dir, &["vanilla.json", "vanilla.json", "--strips"]);
+    let parts: Vec<String> = text
+        .split("\nfirst: ")
+        .map(|p| format!("first: {}", p.trim_start_matches("first: ")))
+        .collect();
+    assert_eq!(parts.len(), cases.len());
+    for (part, c) in parts.iter().zip(cases) {
+        assert_eq!(read_back(part, c, c), expected_lines(c, true));
+        assert!(!part.contains('+'), "{part}");
+        let heading = format!(
+            "Plane Vanilla, run case {}: {}",
+            c["case"],
+            c["title"].as_str().unwrap()
+        );
+        assert!(
+            part.starts_with(&format!("first:  {heading}\nsecond: {heading}\n\nState ")),
+            "{part}"
+        );
+    }
+}
+
+#[test]
+fn every_number_of_two_versions_is_compared() {
+    let dir = folder("versions");
+    version(&dir, "v2", &[(TIP, &TIP.replace("0.6 ", "0.75"))]);
+    let a = solved(&dir, "v2", "all");
+    let b = solved(&dir, "vanilla", "all");
+    for n in 1..=a["cases"].as_array().unwrap().len() {
+        let (x, y) = (&a["cases"][n - 1], &b["cases"][n - 1]);
+        let case = n.to_string();
+        for strips in [false, true] {
+            let mut args = vec!["v2.json", "vanilla.json", "--case", &case];
+            if strips {
+                args.push("--strips");
+            }
+            let text = compared(&dir, &args);
+            assert_eq!(read_back(&text, x, y), expected_lines(x, strips), "{text}");
+            // The wing's area grew, so there is a change to see.
+            assert!(text.contains('+'), "{text}");
+            assert!(!text.contains("Only in"), "{text}");
+        }
+        // The other way round, the same changes with the other sign.
+        let back = compared(&dir, &["vanilla.json", "v2.json", "--case", &case]);
+        assert_eq!(read_back(&back, y, x), expected_lines(y, false));
+    }
+}
+
+#[test]
+fn surfaces_and_strips_of_one_file_only_are_named() {
+    let dir = folder("surfaces");
+    version(
+        &dir,
+        "v2",
+        &[
+            ("SURFACE\nV-stab\n", "SURFACE\nFin\n"),
+            ("6           1.0      6 ", "6           1.0      8 "),
+        ],
+    );
+    let a = solved(&dir, "v2", "1")["cases"][0].clone();
+    let b = solved(&dir, "vanilla", "1")["cases"][0].clone();
+    let text = compared(&dir, &["v2.json", "vanilla.json", "--strips"]);
+    assert!(
+        text.ends_with("\nOnly in the first: Fin\n\nOnly in the second: V-stab\n"),
+        "{text}"
+    );
+    let note = "  strips not compared: 8 in the first, 6 in the second\n";
+    // H-stab and its mirror image; the wing's strips are still compared.
+    assert_eq!(text.matches(note).count(), 2, "{text}");
+    let numbers: String = text
+        .lines()
+        .take_while(|l| !l.starts_with("Only in"))
+        .filter(|l| !l.contains("strips not compared"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let fixed = a["state"].as_object().unwrap().len() + a["totals"].as_object().unwrap().len();
+    let wing = a["surfaces"][0]["strips"].as_array().unwrap().len();
+    assert_eq!(read_back(&numbers, &a, &b), fixed + 4 + 4 * 8 + 2 * wing);
+}
+
+#[test]
+fn cases_go_together_by_number() {
+    let dir = folder("cases");
+    let all = solved(&dir, "vanilla", "all");
+    let write = |name: &str, cases: &[usize]| {
+        let cases: Vec<Value> = cases.iter().map(|&n| all["cases"][n - 1].clone()).collect();
+        let text = json!({ "cases": cases }).to_string();
+        std::fs::write(dir.join(name), text).unwrap();
+    };
+    write("a.json", &[1, 3, 2]);
+    write("b.json", &[2, 4, 3]);
+    write("one.json", &[1]);
+    write("four.json", &[4]);
+    let numbers = |args: &[&str]| -> Vec<(String, String)> {
+        let text = compared(&dir, args);
+        let of = |start: &str| -> Vec<String> {
+            text.lines()
+                .filter_map(|l| l.strip_prefix(start))
+                .map(|l| l.split("run case ").nth(1).unwrap()[..1].to_string())
+                .collect()
+        };
+        of("first: ").into_iter().zip(of("second: ")).collect()
+    };
+    let same = |n: &[&str]| -> Vec<(String, String)> {
+        n.iter().map(|n| (n.to_string(), n.to_string())).collect()
+    };
+    assert_eq!(numbers(&["a.json", "b.json"]), same(&["3", "2"]));
+    assert_eq!(numbers(&["b.json", "a.json"]), same(&["2", "3"]));
+    assert_eq!(numbers(&["a.json", "b.json", "--case", "2"]), same(&["2"]));
+    assert_eq!(numbers(&["a.json", "one.json"]), same(&["1"]));
+    // One case each: compared, whatever the numbers.
+    assert_eq!(
+        numbers(&["one.json", "four.json"]),
+        [("1".to_string(), "4".to_string())]
+    );
+    refused(
+        &dir,
+        &["a.json", "four.json"],
+        "the two files have no run case of the same number",
+    );
+    refused(
+        &dir,
+        &["a.json", "b.json", "--case", "4"],
+        "the first file has no run case 4",
+    );
+    refused(
+        &dir,
+        &["a.json", "b.json", "--case", "1"],
+        "the second file has no run case 1",
+    );
+    // With --case the numbers must be equal, for one case each too.
+    refused(
+        &dir,
+        &["one.json", "four.json", "--case", "1"],
+        "the second file has no run case 1",
+    );
+}
+
+#[track_caller]
+fn refused(dir: &Path, args: &[&str], message: &str) {
+    let out = volar(dir, &[&["compare"], args].concat());
+    assert_eq!(out.status.code(), Some(1), "{args:?}");
+    assert!(out.stdout.is_empty(), "{args:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        format!("volar compare: {message}\n")
+    );
+}
+
+/// The whole text of two small cases made by hand.
+#[test]
+fn numbers_of_one_file_only_stand_alone() {
+    let dir = folder("alone");
+    let strip = |cl: f64| json!({ "Yle": 0.5, "cl": cl, "c_cl": 1.0, "cd": 0.0, "cm_c4": -0.1 });
+    let surface = |name: &str, area: f64, strips: Value| {
+        json!({ "name": name, "area": area, "CL": 0.5, "CD": 0.0, "CY": 0.0, "Cl": 0.0, "Cm": 0.0,
+                "Cn": 0.0, "CL_surface": 0.5, "strips": strips })
+    };
+    let a = json!({ "cases": [{
+        "case": 1, "configuration": "A", "title": "cruise",
+        "state": { "alpha": 1.0, "Mach": -0.000001 },
+        "totals": { "CL": 0.123456, "e": "NaN" },
+        "controls": [{ "name": "flap", "deflection": 5.0 }],
+        "designs": [{ "name": "twist", "deflection": 1.0 }],
+        "surfaces": [surface("Tail", 1.0, json!([strip(0.25)])), surface("Tail", 2.0, json!([]))],
+    }]});
+    let b = json!({ "cases": [{
+        "case": 7, "configuration": "B", "title": "climb",
+        "state": { "alpha": 2.5, "beta": 1.0, "Mach": 0.0 },
+        "totals": { "CL": 0.123459, "e": 0.9 },
+        "controls": [{ "name": "rudder", "deflection": -2.0 }],
+        "designs": [],
+        "surfaces": [surface("Tail", 1.5, json!([strip(0.5)])), surface("Tail", 1.75, json!([]))],
+    }]});
+    std::fs::write(dir.join("a.json"), a.to_string()).unwrap();
+    std::fs::write(dir.join("b.json"), b.to_string()).unwrap();
+    let head = |title: &str| format!("{title:<18}       first      second      change\n");
+    let same = "  CL                   0.50000     0.50000
+  CD                   0.00000     0.00000
+  CY                   0.00000     0.00000
+  Cl                   0.00000     0.00000
+  Cm                   0.00000     0.00000
+  Cn                   0.00000     0.00000
+  CL_surface           0.50000     0.50000
+";
+    let want = [
+        "first:  A, run case 1: cruise\nsecond: B, run case 7: climb\n\n",
+        &head("State"),
+        "  Mach                 0.00000     0.00000\n",
+        "  alpha                1.00000     2.50000    -1.50000\n",
+        "  beta                       -     1.00000\n\n",
+        &head("Totals"),
+        "  CL                   0.12346     0.12346\n",
+        "  e                        NaN     0.90000\n\n",
+        &head("Controls (deg)"),
+        "  flap                 5.00000           -\n",
+        "  rudder                     -    -2.00000\n\n",
+        &head("Design variables"),
+        "  twist                1.00000           -\n\n",
+        &head("Tail"),
+        "  area                 1.00000     1.50000    -0.50000\n",
+        same,
+        "\n",
+        &head("Tail"),
+        "  area                 2.00000     1.75000    +0.25000\n",
+        same,
+    ]
+    .concat();
+    assert_eq!(compared(&dir, &["a.json", "b.json"]), want);
+    // T2967: a change too small to print keeps its line when it shows in a
+    // number's last digit; numbers of one file only stay.
+    let mut c = b.clone();
+    c["cases"][0]["totals"]["CL"] = json!(0.1234649);
+    std::fs::write(dir.join("c.json"), c.to_string()).unwrap();
+    let changed = [
+        "first:  A, run case 1: cruise\nsecond: B, run case 7: climb\n\n",
+        &head("State"),
+        "  alpha                1.00000     2.50000    -1.50000\n",
+        "  beta                       -     1.00000\n\n",
+        &head("Totals"),
+        "  e                        NaN     0.90000\n\n",
+        &head("Controls (deg)"),
+        "  flap                 5.00000           -\n",
+        "  rudder                     -    -2.00000\n\n",
+        &head("Design variables"),
+        "  twist                1.00000           -\n\n",
+        &head("Tail"),
+        "  area                 1.00000     1.50000    -0.50000\n\n",
+        "  strip       Yle        cl    change      c_cl    change        cd    change     cm_c4    change\n",
+        "      1   0.50000   0.25000  -0.25000   1.00000             0.00000            -0.10000\n\n",
+        &head("Tail"),
+        "  area                 2.00000     1.75000    +0.25000\n",
+    ]
+    .concat();
+    let args = ["a.json", "b.json", "--strips", "--changed"];
+    assert_eq!(compared(&dir, &args), changed);
+    let last_digit = "  CL                   0.12346     0.12346\n";
+    assert!(!compared(&dir, &["a.json", "c.json", "--changed"]).contains(last_digit));
+    c["cases"][0]["totals"]["CL"] = json!(0.123454);
+    std::fs::write(dir.join("c.json"), c.to_string()).unwrap();
+    assert!(
+        compared(&dir, &["a.json", "c.json", "--changed"])
+            .contains("  CL                   0.12346     0.12345\n")
+    );
+    let strips = compared(&dir, &["a.json", "b.json", "--strips"]);
+    assert!(
+        strips.contains(
+            "      1   0.50000   0.25000  -0.25000   1.00000             0.00000            -0.10000\n"
+        ),
+        "{strips}"
+    );
+}
+
+#[test]
+fn files_that_are_no_solve_are_refused() {
+    let dir = folder("refused");
+    solved(&dir, "vanilla", "1");
+    let not = |name: &str| format!("{name} is not a `volar solve --json` file");
+    std::fs::write(dir.join("empty.json"), "{\"cases\": []}").unwrap();
+    std::fs::write(dir.join("list.json"), "[1, 2]").unwrap();
+    std::fs::write(dir.join("other.json"), "{\"cases\": [{\"case\": 1}]}").unwrap();
+    // Another command's cases.
+    let hinge = volar(&dir, &["hinge", "vanilla.avl", "--json", "-q"]);
+    assert!(hinge.status.success());
+    std::fs::write(dir.join("hinge.json"), hinge.stdout).unwrap();
+    for name in ["list.json", "other.json", "hinge.json"] {
+        refused(&dir, &[name, "vanilla.json"], &not(name));
+        refused(&dir, &["vanilla.json", name], &not(name));
+    }
+    refused(
+        &dir,
+        &["empty.json", "vanilla.json"],
+        "empty.json holds no solved run case",
+    );
+    let out = volar(&dir, &["compare", "vanilla.avl", "vanilla.json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.starts_with("volar compare: vanilla.avl is not a JSON file: "),
+        "{err}"
+    );
+    let out = volar(&dir, &["compare", "vanilla.json", "missing.json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.starts_with("volar compare: can't read missing.json: "),
+        "{err}"
+    );
+    for args in [
+        &["vanilla.json"][..],
+        &["vanilla.json", "vanilla.json", "--case", "0"],
+    ] {
+        let out = volar(&dir, &[&["compare"], args].concat());
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+    }
+}
+
+/// Checks `pair` (T2964) against the two numbers it stands for; 1.
+#[track_caller]
+fn check_pair(pair: &Value, a: &Value, b: &Value) -> usize {
+    let change = match (a.as_f64(), b.as_f64()) {
+        (Some(a), Some(b)) => json!(a - b),
+        _ => Value::Null,
+    };
+    assert_eq!([&pair["first"], &pair["second"]], [a, b]);
+    assert_eq!(pair["change"], change);
+    1
+}
+
+/// Checks one comparison of `volar compare --json` against the two cases of
+/// the same surfaces it is of; how many numbers it holds.
+fn check_json(c: &Value, a: &Value, b: &Value, strips: bool) -> usize {
+    let mut n = 0;
+    for (of, case) in [("first", a), ("second", b)] {
+        assert_eq!(
+            c[of],
+            json!({ "case": case["case"], "configuration": case["configuration"],
+                    "title": case["title"] })
+        );
+    }
+    for key in ["state", "totals"] {
+        for (k, pair) in c[key].as_object().unwrap() {
+            n += check_pair(pair, &a[key][k], &b[key][k]);
+        }
+    }
+    for (j, pair) in c["controls"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(pair["name"], a["controls"][j]["name"]);
+        let of = |x: &Value| x["controls"][j]["deflection"].clone();
+        n += check_pair(pair, &of(a), &of(b));
+    }
+    for (j, s) in c["surfaces"].as_array().unwrap().iter().enumerate() {
+        let (p, q) = (&a["surfaces"][j], &b["surfaces"][j]);
+        assert_eq!(s["name"], p["name"]);
+        for (k, pair) in s.as_object().unwrap() {
+            if !["name", "strips", "strip_counts"].contains(&k.as_str()) {
+                n += check_pair(pair, &p[k], &q[k]);
+            }
+        }
+        let count = |x: &Value| x["strips"].as_array().unwrap().len();
+        let counts = json!({ "first": count(p), "second": count(q) });
+        assert_eq!(s["strip_counts"], counts);
+        if !strips {
+            assert!(s.get("strips").is_none());
+            continue;
+        }
+        assert_eq!(count(s), count(p));
+        for (i, row) in s["strips"].as_array().unwrap().iter().enumerate() {
+            let (u, v) = (&p["strips"][i], &q["strips"][i]);
+            assert_eq!(row["Yle"], u["Yle"]);
+            for key in ["cl", "c_cl", "cd", "cm_c4"] {
+                check_pair(&row[key], &u[key], &v[key]);
+            }
+            assert_eq!(row.as_object().unwrap().len(), 5);
+            n += 1;
+        }
+    }
+    assert_eq!([&c["only_first"], &c["only_second"]], [&json!([]); 2]);
+    n
+}
+
+#[test]
+fn json_holds_the_files_numbers_bit_for_bit() {
+    let dir = folder("json");
+    version(&dir, "v2", &[(TIP, &TIP.replace("0.6 ", "0.75"))]);
+    let a = solved(&dir, "v2", "all");
+    let b = solved(&dir, "vanilla", "all");
+    let cases = a["cases"].as_array().unwrap();
+    for strips in [false, true] {
+        let mut args = vec!["v2.json", "vanilla.json", "--json"];
+        if strips {
+            args.push("--strips");
+        }
+        let text = compared(&dir, &args);
+        assert_eq!(text.lines().count(), 1);
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!([&v["first"], &v["second"]], ["v2.json", "vanilla.json"]);
+        assert_eq!(v["cases"].as_array().unwrap().len(), cases.len());
+        for (n, c) in cases.iter().enumerate() {
+            let found = check_json(&v["cases"][n], c, &b["cases"][n], strips);
+            assert_eq!(found, expected_lines(c, strips));
+        }
+    }
+    // A refusal has no JSON.
+    refused(
+        &dir,
+        &["v2.json", "vanilla.json", "--json", "--case", "99"],
+        "the first file has no run case 99",
+    );
+}
+
+/// What only one file has is null in the other, and a surface of one file
+/// only is named.
+#[test]
+fn json_of_different_airplanes() {
+    let dir = folder("json-different");
+    version(&dir, "v2", &[("SURFACE\nV-stab\n", "SURFACE\nFin\n")]);
+    solved(&dir, "v2", "1");
+    let mut b = solved(&dir, "vanilla", "1");
+    b["cases"][0]["totals"]["CL"] = json!("NaN");
+    b["cases"][0]["controls"][3]["name"] = json!("yaw");
+    std::fs::write(dir.join("vanilla.json"), b.to_string()).unwrap();
+    let text = compared(&dir, &["v2.json", "vanilla.json", "--json"]);
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let c = &v["cases"][0];
+    assert_eq!(c["only_first"], json!(["Fin"]));
+    assert_eq!(c["only_second"], json!(["V-stab"]));
+    assert_eq!(c["surfaces"].as_array().unwrap().len(), 4);
+    assert_eq!(c["totals"]["CL"]["second"], "NaN");
+    assert!(c["totals"]["CL"]["first"].is_f64());
+    assert!(c["totals"]["CL"]["change"].is_null());
+    let controls = c["controls"].as_array().unwrap();
+    assert_eq!(controls.len(), 5);
+    assert_eq!(controls[3]["name"], "rudder");
+    assert!(controls[3]["first"].is_f64() && controls[3]["second"].is_null());
+    assert_eq!(controls[4]["name"], "yaw");
+    assert!(controls[4]["first"].is_null() && controls[4]["second"].is_f64());
+    assert!(controls[3]["change"].is_null() && controls[4]["change"].is_null());
+}
+
+/// T2967: the full text without the lines of equal numbers, by the text's
+/// own digits and, for the strips' second numbers, the files'.
+#[test]
+fn changed_is_the_text_without_equal_lines() {
+    let dir = folder("changed");
+    version(&dir, "v2", &[(TIP, &TIP.replace("0.6 ", "0.75"))]);
+    let a = solved(&dir, "v2", "all");
+    let b = solved(&dir, "vanilla", "all");
+    let digits = |x: &Value| {
+        let s = format!("{:.5}", x.as_f64().unwrap());
+        if s == "-0.00000" {
+            "0.00000".to_string()
+        } else {
+            s
+        }
+    };
+    let (mut kept, mut left_out) = (0, 0);
+    for n in 1..=a["cases"].as_array().unwrap().len() {
+        let (x, y) = (&a["cases"][n - 1], &b["cases"][n - 1]);
+        let case = n.to_string();
+        let args = ["v2.json", "vanilla.json", "--case", &case, "--strips"];
+        let full = compared(&dir, &args);
+        let mut want: Vec<String> = Vec::new();
+        // A table's blank line and heading, until one of its lines is kept.
+        let mut heading: Vec<String> = Vec::new();
+        let mut surface = String::new();
+        for line in full.lines() {
+            let cells: Vec<&str> = line.split_whitespace().collect();
+            let differs = if line.is_empty() {
+                // The strips' table goes with its surface's.
+                heading.retain(|h| !h.is_empty() && h.starts_with(&surface) && !surface.is_empty());
+                heading.push(String::new());
+                continue;
+            } else if line.starts_with("first: ") || line.starts_with("second: ") {
+                true
+            } else if !line.starts_with(' ') || cells[0] == "strip" {
+                if cells[0] != "strip" {
+                    surface = line.split("  ").next().unwrap().to_string();
+                }
+                heading.push(line.to_string());
+                continue;
+            } else if let Ok(j) = cells[0].parse::<usize>() {
+                let strip = |c: &Value| {
+                    let all = c["surfaces"].as_array().unwrap();
+                    let s = all.iter().find(|s| s["name"] == surface.as_str());
+                    s.unwrap()["strips"][j - 1].clone()
+                };
+                let (p, q) = (strip(x), strip(y));
+                ["cl", "c_cl", "cd", "cm_c4"].iter().any(|k| {
+                    let change = p[*k].as_f64().unwrap() - q[*k].as_f64().unwrap();
+                    digits(&p[*k]) != digits(&q[*k]) || digits(&json!(change)) != "0.00000"
+                })
+            } else {
+                cells.len() > 3 || cells[1] != cells[2]
+            };
+            if differs {
+                kept += 1;
+                want.append(&mut heading);
+                want.push(line.to_string());
+            } else {
+                left_out += 1;
+            }
+        }
+        let got = compared(&dir, &[&args[..], &["--changed"]].concat());
+        assert_eq!(got.lines().collect::<Vec<_>>(), want, "case {n}");
+    }
+    assert!(kept > 400 && left_out > 50, "{kept} {left_out}");
+    // Nothing differs from itself.
+    let same = compared(
+        &dir,
+        &["v2.json", "v2.json", "--case", "2", "--changed", "--strips"],
+    );
+    let title = a["cases"][1]["title"].as_str().unwrap();
+    let heading = format!("Plane Vanilla, run case 2: {title}");
+    assert_eq!(
+        same,
+        format!("first:  {heading}\nsecond: {heading}\n\nNo number differs.\n")
+    );
+    let out = volar(
+        &dir,
+        &["compare", "v2.json", "v2.json", "--changed", "--json"],
+    );
+    assert_eq!(out.status.code(), Some(2));
+}

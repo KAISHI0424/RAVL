@@ -796,6 +796,39 @@ fn wing_mesh_options(
     loft_rings(&rings).map_err(WingMeshError::Loft)
 }
 
+/// The section of `surface` with the least largest thickness, as its number
+/// (from 0) and that thickness in the file's units: its share of the chord
+/// ([`SectionShape::largest_thickness`]) times the placed chord (task T2976).
+/// A section without thickness counts with `flat_thickness`, as
+/// [`MeshOptions::flat_thickness`] gives it one, else as 0. The first of
+/// equally thin sections; `None` for a surface with fewer than two sections
+/// or a section without a shape, which has no mesh.
+///
+/// Only the sections are looked at: between two of them the wing is their
+/// straight blend, which can be thinner than both where their airfoils are
+/// thickest at different places along the chord.
+pub fn thinnest_section(
+    surface: &volar_io::avl::Surface,
+    dir: &std::path::Path,
+    flat_thickness: Option<f64>,
+) -> Option<(usize, f64)> {
+    let intervals = crate::placement::surface_intervals(surface);
+    let placed = (intervals.iter().map(|i| i.left)).chain(intervals.last().map(|i| i.right));
+    let mut thinnest: Option<(usize, f64)> = None;
+    for (k, (section, at)) in surface.sections.iter().zip(placed).enumerate() {
+        let shape = crate::section::solid_shape(section, dir).ok()?;
+        let share = match shape.largest_thickness() {
+            Some([_, t]) => t,
+            None => flat_thickness.unwrap_or(0.0),
+        };
+        let t = share * at.chord.abs();
+        if thinnest.is_none_or(|(_, least)| t < least) {
+            thinnest = Some((k, t));
+        }
+    }
+    thinnest
+}
+
 /// Cosine-spaced chord fractions `0.5 (1 - cos(pi j / (n - 1)))`, `j = 0..n`:
 /// exactly 0 first and exactly 1 last, dense at both edges. `n >= 2`.
 pub fn cosine_stations(n: usize) -> Vec<f64> {

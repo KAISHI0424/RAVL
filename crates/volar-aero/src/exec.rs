@@ -1913,6 +1913,61 @@ impl SetupMemory {
     }
 }
 
+/// What [`Prepared::build`] solves the unit solutions with.
+enum Factors<'a> {
+    /// A new factorization of the AIC matrix.
+    New,
+    /// Another setup's factorization of the same matrix (T3039).
+    Kept(std::sync::Arc<std::sync::OnceLock<crate::linsolve::Lu>>),
+    /// The Schur complement of the moved vortices (T1608).
+    Bordered(&'a crate::linsolve::BorderedSolve<'a>),
+}
+
+/// A setup's matrices brought up to a moved mesh.
+struct Moved<'a> {
+    aic: std::sync::Arc<crate::aic::Aic>,
+    mats: std::sync::Arc<crate::velsum::VelocityMatrices>,
+    /// [`crate::aic::changed_vortices`].
+    changed: Vec<usize>,
+    /// [`Factors::Kept`] when none changed.
+    factors: Factors<'a>,
+}
+
+impl<'a> Moved<'a> {
+    /// `aic` and `mats` of `old` with the vortices `changed` recomputed for
+    /// `mesh`, copied first only when they change and are shared.
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        mut aic: std::sync::Arc<crate::aic::Aic>,
+        mut mats: std::sync::Arc<crate::velsum::VelocityMatrices>,
+        old: &Mesh,
+        mesh: &Mesh,
+        beta: f64,
+        planes: &crate::ImagePlanes,
+        core: &crate::CoreSize,
+        changed: Vec<usize>,
+        factors: Factors<'a>,
+    ) -> Self {
+        use std::sync::Arc;
+        // The velocities have no normal in them: a twist leaves them.
+        let displaced = crate::aic::displaced_vortices(old, mesh, &changed);
+        if !displaced.is_empty() {
+            let mats = Arc::make_mut(&mut mats);
+            crate::velsum::update_velocity_matrices(mats, mesh, beta, planes, core, &displaced);
+        }
+        if !changed.is_empty() {
+            let aic = Arc::make_mut(&mut aic);
+            crate::aic::update_aic_from(aic, mesh, &mats.at_control, &changed);
+        }
+        Self {
+            aic,
+            mats,
+            changed,
+            factors,
+        }
+    }
+}
+
 impl Prepared {
     /// The state-independent part of the chain at Mach number `mach`,
     /// reference point `xyz_ref` and the bodies' setup point `body_ref`.
@@ -1931,9 +1986,9 @@ impl Prepared {
         let beta = prandtl_glauert(mach).map_err(SolveError::Mach)?;
         let planes = image_planes(&file.header);
         let core = core_size(&file.header);
-        let aic = normalwash_aic(mesh, beta, &planes, &core);
         let mats = velocity_matrices(mesh, beta, &planes, &core);
-        Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, None)
+        let aic = crate::aic::normalwash_aic_from(mesh, &mats.at_control);
+        Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, Factors::New)
     }
 
     /// [`Prepared::new`] without the velocity matrices, two thirds of its
@@ -1956,7 +2011,7 @@ impl Prepared {
             at_control: Vec::new(),
             at_bound: Vec::new(),
         };
-        Self::build(file, mesh, mach, xyz_ref, body_ref, aic, none, None)
+        Self::build(file, mesh, mach, xyz_ref, body_ref, aic, none, Factors::New)
     }
 
     /// This setup with OPER's force options `forces` (its menu's `T`, `V` and
@@ -1982,7 +2037,9 @@ impl Prepared {
     /// [`crate::velsum::update_velocity_matrices`], recomputing only the
     /// rows and columns of the vortices that moved
     /// ([`crate::aic::changed_vortices`]); the factorization, unit
-    /// solutions and the rest are built as `new` builds them. Bit for bit
+    /// solutions and the rest are built as `new` builds them. When no
+    /// vortex moved (a hinge line, a section polar), the matrices and the
+    /// factorization are this setup's own, shared (T3039). Bit for bit
     /// [`Prepared::new`]`(file, mesh, ...)`. When the meshes differ in
     /// layout or `file`'s image planes or cores differ from this setup's,
     /// it is `new` itself.
@@ -1991,15 +2048,15 @@ impl Prepared {
     /// As [`Prepared::new`].
     pub fn with_moved(&self, old: &Mesh, file: &AvlFile, mesh: &Mesh) -> Result<Self, SolveError> {
         match self.moved_matrices(old, file, mesh) {
-            Some((aic, mats, _)) => Self::build(
+            Some(m) => Self::build(
                 file,
                 mesh,
                 self.mach,
                 self.xyz_ref,
                 self.body_ref,
-                aic,
-                mats,
-                None,
+                m.aic,
+                m.mats,
+                m.factors,
             ),
             None => Self::new(file, mesh, self.mach, self.xyz_ref, self.body_ref),
         }
@@ -2039,7 +2096,10 @@ impl Prepared {
         file: &AvlFile,
         mesh: &Mesh,
     ) -> Result<Self, SolveError> {
-        let Some((aic, mats, changed)) = self.moved_matrices(old, file, mesh) else {
+        let Some(Moved {
+            aic, mats, changed, ..
+        }) = self.moved_matrices(old, file, mesh)
+        else {
             return Self::new(file, mesh, self.mach, self.xyz_ref, self.body_ref)
                 .map(|p| p.with_force_options(self.forces));
         };
@@ -2064,7 +2124,7 @@ impl Prepared {
             self.body_ref,
             aic,
             mats,
-            Some(&solver),
+            Factors::Bordered(&solver),
         )
         .map(|p| p.with_force_options(self.forces))
     }
@@ -2080,9 +2140,9 @@ impl Prepared {
         let (mach, xyz_ref, body_ref) = (self.mach, self.xyz_ref, self.body_ref);
         let forces = self.forces;
         match self.into_moved_matrices(old, file, mesh) {
-            Some((aic, mats, _)) => {
-                Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, None)
-            }
+            Some(m) => Self::build(
+                file, mesh, mach, xyz_ref, body_ref, m.aic, m.mats, m.factors,
+            ),
             None => Self::new(file, mesh, mach, xyz_ref, body_ref),
         }
         .map(|p| p.with_force_options(forces))
@@ -2106,11 +2166,18 @@ impl Prepared {
         let (mach, xyz_ref, body_ref) = (self.mach, self.xyz_ref, self.body_ref);
         let forces = self.forces;
         let kept = move |p: Self| p.with_force_options(forces);
-        let Some((aic, mats, changed)) = self.into_moved_matrices(old, file, mesh) else {
+        let Some(Moved {
+            aic,
+            mats,
+            changed,
+            factors,
+        }) = self.into_moved_matrices(old, file, mesh)
+        else {
             return Self::new(file, mesh, mach, xyz_ref, body_ref).map(kept);
         };
-        let exact =
-            |aic, mats| Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, None).map(kept);
+        let exact = |aic, mats| {
+            Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, factors).map(kept)
+        };
         if bordered.dim() != mesh.vortices.len() {
             return exact(aic, mats);
         }
@@ -2130,7 +2197,7 @@ impl Prepared {
                 body_ref,
                 aic,
                 mats,
-                Some(&solver),
+                Factors::Bordered(&solver),
             )
             .map(kept),
             Err(_) => exact(aic, mats),
@@ -2143,68 +2210,55 @@ impl Prepared {
         old: &Mesh,
         file: &AvlFile,
         mesh: &Mesh,
-    ) -> Option<(crate::aic::Aic, crate::velsum::VelocityMatrices, Vec<usize>)> {
-        if setup_options(&file.header) != self.options {
-            return None;
-        }
-        let changed = crate::aic::changed_vortices(old, mesh)?;
-        let mut aic = std::sync::Arc::try_unwrap(self.aic).unwrap_or_else(|a| (*a).clone());
-        crate::aic::update_aic(
-            &mut aic,
-            mesh,
-            self.beta,
-            &self.planes,
-            &self.core,
-            &changed,
-        );
-        let mut mats = std::sync::Arc::try_unwrap(self.mats).unwrap_or_else(|m| (*m).clone());
-        crate::velsum::update_velocity_matrices(
-            &mut mats,
-            mesh,
-            self.beta,
-            &self.planes,
-            &self.core,
-            &changed,
-        );
-        Some((aic, mats, changed))
+    ) -> Option<Moved<'static>> {
+        let changed = self.moved_vortices(old, file, mesh)?;
+        let factors = self.kept_factors(&changed);
+        let (beta, planes, core) = (self.beta, self.planes, self.core);
+        let (aic, mats) = (self.aic, self.mats);
+        Some(Moved::new(
+            aic, mats, old, mesh, beta, &planes, &core, changed, factors,
+        ))
     }
 
     /// This setup's AIC and velocity matrices updated to `mesh` and the
     /// vortices that moved, or `None` when only a new setup fits.
-    fn moved_matrices(
-        &self,
-        old: &Mesh,
-        file: &AvlFile,
-        mesh: &Mesh,
-    ) -> Option<(crate::aic::Aic, crate::velsum::VelocityMatrices, Vec<usize>)> {
+    fn moved_matrices(&self, old: &Mesh, file: &AvlFile, mesh: &Mesh) -> Option<Moved<'static>> {
+        let changed = self.moved_vortices(old, file, mesh)?;
+        let factors = self.kept_factors(&changed);
+        Some(Moved::new(
+            self.aic.clone(),
+            self.mats.clone(),
+            old,
+            mesh,
+            self.beta,
+            &self.planes,
+            &self.core,
+            changed,
+            factors,
+        ))
+    }
+
+    /// The vortices of `mesh` that moved from `old`, `None` when `file`'s
+    /// image planes or cores or the layout are others.
+    fn moved_vortices(&self, old: &Mesh, file: &AvlFile, mesh: &Mesh) -> Option<Vec<usize>> {
         if setup_options(&file.header) != self.options {
             return None;
         }
-        let changed = crate::aic::changed_vortices(old, mesh)?;
-        let mut aic = (*self.aic).clone();
-        crate::aic::update_aic(
-            &mut aic,
-            mesh,
-            self.beta,
-            &self.planes,
-            &self.core,
-            &changed,
-        );
-        let mut mats = (*self.mats).clone();
-        crate::velsum::update_velocity_matrices(
-            &mut mats,
-            mesh,
-            self.beta,
-            &self.planes,
-            &self.core,
-            &changed,
-        );
-        Some((aic, mats, changed))
+        crate::aic::changed_vortices(old, mesh)
+    }
+
+    /// This setup's own factorization for a mesh in which the vortices
+    /// `changed` moved: the same matrix when none did.
+    fn kept_factors(&self, changed: &[usize]) -> Factors<'static> {
+        if changed.is_empty() && self.lu.get().is_some() {
+            Factors::Kept(self.lu.clone())
+        } else {
+            Factors::New
+        }
     }
 
     /// [`Prepared::new`] around the AIC matrix `aic` and the velocity
-    /// matrices `mats` of `mesh`, the unit solutions through `bordered`
-    /// when given, else a full factorization.
+    /// matrices `mats` of `mesh`, the unit solutions through `factors`.
     #[allow(clippy::too_many_arguments)]
     fn build(
         file: &AvlFile,
@@ -2212,10 +2266,11 @@ impl Prepared {
         mach: f64,
         xyz_ref: [f64; 3],
         body_ref: [f64; 3],
-        aic: crate::aic::Aic,
-        mats: crate::velsum::VelocityMatrices,
-        bordered: Option<&crate::linsolve::BorderedSolve<'_>>,
+        aic: impl Into<std::sync::Arc<crate::aic::Aic>>,
+        mats: impl Into<std::sync::Arc<crate::velsum::VelocityMatrices>>,
+        factors: Factors<'_>,
     ) -> Result<Self, SolveError> {
+        let aic = aic.into();
         let header = &file.header;
         let r = xyz_ref;
         let rv = Vec3::new(body_ref[0], body_ref[1], body_ref[2]);
@@ -2233,16 +2288,22 @@ impl Prepared {
                 warning,
             },
             lu,
-        ) = match bordered {
-            None => {
+        ) = match factors {
+            Factors::New => {
                 let (s, lu) = all_unit_solutions_with_lu(mesh, &aic, r, at_control)
                     .map_err(SolveError::Singular)?;
-                (s, std::sync::OnceLock::from(lu))
+                (s, std::sync::Arc::new(std::sync::OnceLock::from(lu)))
             }
-            Some(b) => (
+            Factors::Kept(kept) => {
+                let lu = kept.get().expect("factored");
+                let s = crate::unit::all_unit_solutions_from_lu(mesh, &aic, lu, r, at_control)
+                    .map_err(SolveError::Singular)?;
+                (s, kept)
+            }
+            Factors::Bordered(b) => (
                 crate::unit::all_unit_solutions_bordered(mesh, &aic, b, r, at_control)
                     .map_err(SolveError::Singular)?,
-                std::sync::OnceLock::new(),
+                std::sync::Arc::default(),
             ),
         };
         let lines = body_lines(mesh, beta, rv, planes.iysym);
@@ -2262,10 +2323,10 @@ impl Prepared {
             gd,
             gg,
             warning,
-            mats: std::sync::Arc::new(mats),
+            mats: mats.into(),
             unit_v: std::sync::OnceLock::new(),
-            aic: std::sync::Arc::new(aic),
-            lu: std::sync::Arc::new(lu),
+            aic,
+            lu,
             lines,
             lines_ref: body_ref,
             trace,

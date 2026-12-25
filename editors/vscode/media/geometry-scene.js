@@ -269,6 +269,25 @@ export function legendTitle(quantity) {
   return titles[quantity] ?? QUANTITIES[quantity] ?? quantity;
 }
 
+/** Korn's technology factor that `volar solve --critical-mach` takes by itself, a conventional section's. */
+const USUAL_FACTOR = 0.87;
+
+/**
+ * T2948: the line under the colour scale of `m_mcr` that names the technology
+ * factor (`kappa`) of a run's `result`, when it isn't the usual one or, for
+ * the change from the run `before`, not that run's. In a list; empty for none.
+ */
+export function factorNotes(quantity, result, before = undefined) {
+  const [now, was] = [result?.kappa, before?.kappa];
+  if (quantity !== "m_mcr" || typeof now !== "number") {
+    return [];
+  }
+  if (typeof was === "number" && was !== now) {
+    return [`Technology factor ${now} (was ${was})`];
+  }
+  return now === USUAL_FACTOR ? [] : [`Technology factor ${now}`];
+}
+
 /** T2905: the colour scale's title for the change of `quantity` from the compared run. */
 export function changeTitle(quantity) {
   const name = QUANTITIES[quantity] ?? quantity;
@@ -325,19 +344,44 @@ export function panelValues(geometry, result, quantity) {
 
 /**
  * T2905: `panelValues` of the change of `quantity` from the run of `other`
- * to the run of `result`; `null` when either gives none for `geometry` (the
- * compared run may be of the file before its strips changed).
+ * to the run of `result`; `null` when `result` gives none for `geometry` or
+ * no panel has a change. T2957: the compared run may be of another file, or
+ * of this one before its strips changed: a surface changes from the one of
+ * its name (the second of that name from the second), and `apart` names
+ * those whose strips (for `dcp`, vortices) `other` doesn't have alike, with NaN.
  */
 export function panelChanges(geometry, result, other, quantity) {
   const now = panelValues(geometry, result, quantity);
-  const then = panelValues(geometry, other, quantity);
-  if (now === null || then === null) {
+  const theirs = other?.cases?.[0]?.surfaces;
+  if (now === null || !Array.isArray(theirs)) {
     return null;
   }
-  const values = now.values.map((per, i) => per.map((v, k) => v - then.values[i][k]));
+  const own = result.cases[0].surfaces;
+  const apart = [];
+  const values = now.values.map((per, i) => {
+    const nth = own.slice(0, i).filter((s) => s.name === own[i].name).length;
+    const twin = theirs.filter((s) => s.name === own[i].name)[nth];
+    const s = geometry.surfaces[i];
+    const then =
+      twin === undefined
+        ? null
+        : panelValues({ surfaces: [s] }, { cases: [{ ...other.cases[0], surfaces: [twin] }] }, quantity);
+    if (then === null || (quantity === "dcp" && twin.strips.some((t) => t.dcp?.length !== s.chordwise))) {
+      apart.push(s.name);
+      return per.map(() => NaN);
+    }
+    return per.map((v, k) => v - then.values[0][k]);
+  });
   const known = values.flat().filter(Number.isFinite);
   const [min, max] = known.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)], [Infinity, -Infinity]);
-  return known.length === 0 ? null : { quantity, min, max, values };
+  return known.length === 0 ? null : { quantity, min, max, values, apart };
+}
+
+/** T2957: the line under the colour scale that names the surfaces `apart` (see {@link panelChanges}); in a list, empty for none. */
+export function apartNotes(apart) {
+  const more = apart.length - 2;
+  const names = more > 1 ? [...apart.slice(0, 2), `${more} more`] : apart;
+  return names.length === 0 ? [] : [`Grey, other strips: ${names.join(", ")}`];
 }
 
 /**
@@ -512,11 +556,14 @@ export function pointCamera(camera, view, fovDeg, aspect, reach) {
   camera.updateMatrixWorld();
 }
 
+/** T2957: the colour of a panel without a value, on no colour map. */
+const NO_VALUE = [128, 128, 128];
+
 /**
  * Vertex colours (r, g, b in 0..1, 6 vertices per panel, as
  * `quadTriangles` draws them: panels with a non-finite corner are left
  * out) for one surface's panels coloured by `values` on `map` over
- * [min, max].
+ * [min, max]; T2957: a panel without a value is grey.
  */
 export function panelColours(panels, values, map, min, max) {
   const out = [];
@@ -524,7 +571,7 @@ export function panelColours(panels, values, map, min, max) {
     if (q.length !== 4 || !q.every(finite)) {
       return;
     }
-    const [r, g, b] = colourAt(map, fraction(values[k], min, max));
+    const [r, g, b] = Number.isFinite(values[k]) ? colourAt(map, fraction(values[k], min, max)) : NO_VALUE;
     for (let v = 0; v < 6; v++) {
       out.push(r / 255, g / 255, b / 255);
     }

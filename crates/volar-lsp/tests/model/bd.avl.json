@@ -78,6 +78,7 @@
       "endLine": 62,
       "line": 21,
       "name": "WING",
+      "noThickness": [],
       "sections": [
         {
           "airfoil": "AFILE ag35.dat: thickness 8.72 % at 28 % of the chord, camber 2.40 % at 37 % of the chord",
@@ -140,6 +141,10 @@
       "endLine": 86,
       "line": 65,
       "name": "Horizontal tail",
+      "noThickness": [
+        1,
+        2
+      ],
       "sections": [
         {
           "airfoil": null,
@@ -176,6 +181,11 @@
       "endLine": 115,
       "line": 89,
       "name": "Vertical tail",
+      "noThickness": [
+        1,
+        2,
+        3
+      ],
       "sections": [
         {
           "airfoil": null,

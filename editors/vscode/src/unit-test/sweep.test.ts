@@ -25,8 +25,11 @@ import {
   starterSweep,
   sweepCsvName,
   sweepKinds,
+  strongestAnswer,
+  strongestArgs,
   summaryWatch,
 } from "../panels/sweep-files";
+import { tableMarkdown } from "../panels/results-tables";
 
 interface Field {
   id: string;
@@ -77,6 +80,7 @@ interface FormModule {
   listCompletions(text: string, names: string[]): string[];
   namesFor(a: unknown, id: string): string[];
   previewText(p: { caption: string; header: string[]; rows: string[][] }): string;
+  previewMarkdown(title: string, p: { header: string[]; rows: string[][] }): string;
   keepPreview(key: string | null, a: unknown): boolean;
   previewOf(p: unknown): { caption: string; header: string[]; rows: string[][] };
   OUTSIDE_HINT: string;
@@ -85,11 +89,22 @@ interface FormModule {
   LEVEL_CHOICES: string[];
   summaryState(a: unknown): { disabled: boolean; title: string };
   summaryCsv(r: unknown): string | null;
+  reachChoices(r: unknown, a: unknown): { columns: string[]; per: string[]; chosen: string };
+  strongestOutputs(a: unknown): string[];
+  onePercentParameter(a: unknown, path: string, value: number): unknown;
+  strongestRows(
+    r: unknown,
+    a: unknown,
+  ): { caption: string; rows: { path: string; value: number; change: number; sweep: boolean }[] };
+  reachLines(r: unknown): { text: string; row: number | null }[];
   captionLinks(r: unknown): { before: string; rows: number[]; after: string } | null;
 }
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const FILE_IDS = ["sweep.model", "sweep.mass", "sweep.run"];
+const POLARS_HINT =
+  "the side file that names each section's polar, relative to the sweep file's folder: every point is trimmed " +
+  "with their drag and moments, as volar trim --polars; empty: the model's own profile drag";
 const SNAPS = path.resolve(ROOT, "..", "..", "crates", "volar-lsp", "tests", "sweep");
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 
@@ -111,6 +126,7 @@ test("full.json: every field, in order, with its value", async () => {
       ["sweep.model", "plane.avl"],
       ["sweep.mass", "plane.mass"],
       ["sweep.run", "plane.run"],
+      ["sweep.polars", ""],
       ["sweep.case", "2"],
       ["sweep.sampling", "lhs"],
       ["sweep.samples", "5"],
@@ -272,7 +288,7 @@ test("the manifest offers the sweep editor for *.sweep.toml", () => {
 test("T1740: a named file that does not read gets a note under its field", async () => {
   const f = await form();
   const full = answer("full") as Answer & { files: Record<string, string | null> };
-  assert.deepStrictEqual(full.files, { model: null, mass: null, run: null });
+  assert.deepStrictEqual(full.files, { model: null, mass: null, run: null, polars: null });
   assert.deepStrictEqual(
     f.fieldsOf(full).fields.filter((x) => x.note !== undefined),
     [],
@@ -307,6 +323,7 @@ test("T1741: a picked file's name is relative to the sweep file, with / between 
     model: { label: "AVL geometry", extension: "avl", table: "sweep", save: false },
     mass: { label: "AVL mass file", extension: "mass", table: "sweep", save: false },
     run: { label: "AVL run cases", extension: "run", table: "sweep", save: false },
+    polars: { label: "Section polars", extension: "polars", table: "sweep", save: false },
     csv: { label: "CSV", extension: "csv", table: "output", save: true },
   });
 });
@@ -643,6 +660,32 @@ test("T1750: the preview copies as tab-separated text", async () => {
   });
   assert.strictEqual(f.previewText(p), "#\talpha\tWING.section2.chord\n1\t0\t0.5\n2\t2.5\t-1e-7\n");
   assert.strictEqual(f.previewText(f.previewOf(null)), "");
+  assert.strictEqual(
+    f.previewMarkdown("Points", p),
+    "### Points\n\n| # | alpha | WING.section2.chord |\n| --- | ---: | ---: |\n| 1 | 0 | 0.5 |\n| 2 | 2.5 | -1e-7 |\n",
+  );
+  assert.strictEqual(f.previewMarkdown("Points", f.previewOf(null)), "");
+});
+
+test("T2744: a sweep editor's table as Markdown is written as the results panel's", async () => {
+  const f = await form();
+  const header = ["#", "a|b", "error"];
+  const rows = [
+    ["1", "0.5", ""],
+    ["2", "", "no | trim\\\\ found"],
+    ["3", "", "two\r\n  lines"],
+  ];
+  const text = f.previewMarkdown("out|1.csv", { header, rows });
+  assert.strictEqual(
+    text,
+    "### out|1.csv\n\n| # | a\\|b | error |\n| --- | ---: | ---: |\n" +
+      "| 1 | 0.5 |  |\n| 2 |  | no \\| trim\\\\\\\\ found |\n| 3 |  | two lines |\n",
+  );
+  // The same writing as the results panel's MD button.
+  assert.strictEqual(
+    f.previewMarkdown("Totals", { header, rows }),
+    tableMarkdown({ title: "Totals", columns: header, rows }),
+  );
 });
 
 test("T1751: the parameter path suggestions", async () => {
@@ -973,7 +1016,7 @@ test("T1968: a refused model, mass or run change is that field's note", async ()
   const f = await form();
   // `volar sweep --dry-run` on a sweep file with `mass = ""`.
   const msg = "line 3: `mass` must be a non-empty string";
-  for (const id of ["sweep.model", "sweep.mass", "sweep.run"]) {
+  for (const id of [...FILE_IDS, "sweep.polars", "sweep.karman_tsien", "sweep.wave_drag"]) {
     assert.strictEqual(f.refusedNote(id, msg), msg, id);
   }
   assert.strictEqual(f.refusedNote("sweep.masses", msg), null);
@@ -1372,6 +1415,7 @@ test("T1757: the explained fields carry their hints", async () => {
     ["sweep.model", "the .avl file, a name relative to the sweep file's folder"],
     ["sweep.mass", "the mass file, relative to the sweep file's folder; empty: the model's companion .mass file"],
     ["sweep.run", "the run file, relative to the sweep file's folder; empty: the model's companion .run file"],
+    ["sweep.polars", POLARS_HINT],
     // T1977: the run case.
     ["sweep.case", "the base run case of the run file, from 1 (default 1)"],
     [
@@ -1730,6 +1774,17 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
       '\nrate_terms = true\nlag_pairs = ["Wing:Stab", "Main \\"wing\\":Fin"]\nkappa = 0.95\n',
     ),
   );
+  // T2992: with the section polars that shape every point.
+  const withPolars = (karman_tsien: boolean, wave_drag: number | null) =>
+    rerunSweepText(
+      { ...full.sweep, polars: { file: "p/w.polars", karman_tsien, wave_drag } },
+      points,
+      "plane.sweep.toml",
+    );
+  assert.ok(
+    withPolars(true, 0.95).includes('\nfast = true\npolars = "p/w.polars"\nkarman_tsien = true\nwave_drag = 0.95\n\n['),
+  );
+  assert.ok(withPolars(false, null).includes('\nfast = true\npolars = "p/w.polars"\n\n['));
   // T1800: Copy as parameters copies the same tables.
   assert.ok(rerunSweepText(full.sweep, points, "plane.sweep.toml").includes(parameterBlocks(full.sweep, points)));
   // Without the optional keys.
@@ -2091,6 +2146,67 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   }
 });
 
+test("T2994: the section polars' file with its options, written together", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown>; files: Record<string, string | null> };
+  const at = (polars: unknown, columns: string[] = [], kappa: number | null = null) => ({
+    ...full,
+    sweep: { ...full.sweep, polars, kappa, columns: columns.map((name) => ({ name, line: 9 })) },
+  });
+  const ids = ["sweep.polars", "sweep.karman_tsien", "sweep.wave_drag", "output.kappa"];
+  const fields = (a: unknown) =>
+    f
+      .fieldsOf(a)
+      .fields.filter((x) => ids.includes(x.id))
+      .map((x) => [x.id, x.kind, x.value]);
+  const none = ["sweep.polars", "text", ""];
+  for (const polars of [null, undefined]) {
+    assert.deepStrictEqual(fields(at(polars)), [none]);
+  }
+  const plain = at({ file: "w.polars", karman_tsien: false, wave_drag: null });
+  assert.deepStrictEqual(fields(plain), [
+    ["sweep.polars", "text", "w.polars"],
+    ["sweep.karman_tsien", "bool", ""],
+    ["sweep.wave_drag", "text", ""],
+  ]);
+  const both = { file: "w.polars", karman_tsien: true, wave_drag: 0.95 };
+  const with_wave = [
+    ["sweep.polars", "text", "w.polars"],
+    ["sweep.karman_tsien", "bool", "true"],
+    ["sweep.wave_drag", "text", "0.95"],
+  ];
+  assert.deepStrictEqual(fields(at(both)), with_wave);
+  // The wave drag's factor is the past_mcr column's: no second one to give,
+  // unless the file has it (which the parser refuses, so it can be removed).
+  assert.deepStrictEqual(fields(at(both, ["past_mcr"])), with_wave);
+  assert.deepStrictEqual(fields(at(both, ["past_mcr"], 0.9))[3], ["output.kappa", "text", "0.9"]);
+  assert.deepStrictEqual(fields(at({ ...both, wave_drag: null }, ["past_mcr"]))[3], ["output.kappa", "text", ""]);
+
+  const set = (file: string | null, karman_tsien: boolean | null, wave_drag: number | null) => ({
+    change: { op: "setPolars", file, karman_tsien, wave_drag },
+  });
+  assert.deepStrictEqual(f.changeOf(at(null), "sweep.polars", " p/w.polars "), set("p/w.polars", null, null));
+  assert.deepStrictEqual(f.changeOf(at(both), "sweep.polars", "x.polars"), set("x.polars", true, 0.95));
+  assert.deepStrictEqual(f.changeOf(at(both), "sweep.polars", " "), set(null, null, null));
+  assert.deepStrictEqual(f.changeOf(at(both), "sweep.karman_tsien", "false"), set("w.polars", null, 0.95));
+  assert.deepStrictEqual(f.changeOf(plain, "sweep.karman_tsien", "true"), set("w.polars", true, null));
+  assert.deepStrictEqual(f.changeOf(plain, "sweep.wave_drag", "0.87"), set("w.polars", null, 0.87));
+  assert.deepStrictEqual(f.changeOf(at(both), "sweep.wave_drag", ""), set("w.polars", true, null));
+  assert.deepStrictEqual(f.changeOf(plain, "sweep.wave_drag", "high"), {
+    error: 'Wave drag factor: "high" is not a number',
+  });
+
+  // A file that does not read is the field's note and turns Run sweep off.
+  const missing = "polars file /w/w.polars: No such file or directory (os error 2)";
+  const gone = { ...plain, files: { ...full.files, polars: missing } };
+  const note = f.fieldsOf(gone).fields.find((x) => x.id === "sweep.polars")?.note;
+  assert.strictEqual(note, missing);
+  assert.deepStrictEqual(f.runState(gone, true), { disabled: true, title: missing });
+  // Open has a file only when one is named: the model has no polars of its own.
+  assert.strictEqual(f.openTarget(plain, "polars", "w.polars"), "w.polars");
+  assert.strictEqual(f.openTarget(at(null), "polars", ""), null);
+});
+
 test("T2611: a path whose surface name holds a space stays one name", async () => {
   const f = await form();
   const full = answer("full") as Answer & { sweep: Record<string, unknown> };
@@ -2130,4 +2246,128 @@ test("T2611: a path whose surface name holds a space stays one name", async () =
   assert.deepStrictEqual(f.changeOf(withModel, "output.columns", "CL CD,Cmm  Cm"), {
     change: { op: "set", table: "output", key: "columns", value: ["CL", "CD", "Cmm", "Cm"] },
   });
+});
+
+test("T2702: where an output reaches a value, in sentences", async () => {
+  const f = await form();
+  const columns = [{ name: "CL" }, { name: "CD" }];
+  const two = { sweep: { parameters: [{ path: "alpha" }, { path: "Mach" }] } };
+  assert.deepStrictEqual(f.reachChoices({ summary: { columns } }, two), {
+    columns: ["CL", "CD"],
+    per: ["alpha", "Mach"],
+    chosen: "Mach",
+  });
+  const one = { sweep: { parameters: [{ path: "alpha" }] } };
+  assert.deepStrictEqual(f.reachChoices({ summary: { columns } }, one), { columns: ["CL", "CD"], per: [], chosen: "" });
+  assert.deepStrictEqual(f.reachChoices(null, null), { columns: [], per: [], chosen: "" });
+
+  const row = (n: number, at: number | null, before: number | null, Mach = 0) => ({
+    row: n,
+    parameters: { alpha: 1, Mach },
+    outputs: {},
+    between: { parameter: "alpha", at, before },
+  });
+  const first = (more: object) => ({
+    csv: "/w/out.csv",
+    first: { column: "CL", value: 0.1, per: null, rows: [], unreached: [], ...more },
+    error: null,
+  });
+  // Between two rows, in a row itself, and between rows without a finite value.
+  assert.deepStrictEqual(f.reachLines(first({ rows: [row(3, 2.170212345678, 2)] })), [
+    { text: "CL reaches 0.1 at alpha = 2.17021, between rows 2 and 3", row: 3 },
+  ]);
+  assert.deepStrictEqual(f.reachLines(first({ rows: [row(1, 0, null)] })), [
+    { text: "CL reaches 0.1 at alpha = 0, in row 1", row: 1 },
+  ]);
+  assert.deepStrictEqual(f.reachLines(first({ rows: [row(4, null, 1)] })), [
+    { text: "CL reaches 0.1 between rows 1 and 4", row: 4 },
+  ]);
+  // For each Mach number: the ones that never get there in the program's words.
+  const unreached = [
+    { at: 0.5, least: -0.25, greatest: 0.05 },
+    { at: 0.6, least: 0.3, greatest: 0.3 },
+    { at: 0.7, least: null, greatest: null },
+  ];
+  assert.deepStrictEqual(f.reachLines(first({ per: "Mach", rows: [row(3, 2.5, 2, 0.3)], unreached })), [
+    { text: "at Mach = 0.3, CL reaches 0.1 at alpha = 2.5, between rows 2 and 3", row: 3 },
+    { text: "at Mach = 0.5, CL never reaches 0.1 (it goes from -0.25 to 0.05)", row: null },
+    { text: "at Mach = 0.6, CL never reaches 0.1 (it stays 0.3)", row: null },
+    { text: "at Mach = 0.7, CL never reaches 0.1 (no solved row has a value)", row: null },
+  ]);
+  const refused = "volar sweep: out.csv: `CL` never reaches 9 (it goes from 0 to 1)";
+  assert.deepStrictEqual(f.reachLines({ csv: "/w/out.csv", first: null, error: refused }), [
+    { text: refused, row: null },
+  ]);
+  assert.deepStrictEqual(f.reachLines(null), [{ text: "No answer from the language server.", row: null }]);
+});
+
+test("T2643: the strongest dimensions and the parameter each becomes", async () => {
+  const f = await form();
+  // full.json's columns; without any, AVL's own; never a mode's.
+  assert.deepStrictEqual(f.strongestOutputs(answer("full")), ["CL", "Cm"]);
+  const named = (names: string[]) => ({ sweep: { columns: names.map((name) => ({ name })) } });
+  assert.deepStrictEqual(f.strongestOutputs(named(["phugoid.zeta", "CD"])), ["CD"]);
+  assert.strictEqual(f.strongestOutputs(named(["phugoid.zeta"]))[0], "CL");
+  assert.strictEqual(f.strongestOutputs(null).length, 14);
+
+  const sweep = (kind: string, values: unknown) => ({
+    sweep: { sampling: { kind }, parameters: [{ path: "A.x", values }] },
+  });
+  const list = { kind: "list", values: [1, 2, 3, 4] };
+  const add = (a: unknown, value: number) => (f.onePercentParameter(a, "B.y", value) as { values: unknown }).values;
+  assert.deepStrictEqual(f.onePercentParameter(sweep("factorial", list), "B.y", 0.6), {
+    op: "addParameter",
+    path: "B.y",
+    values: { kind: "list", values: [0.594, 0.6, 0.606] },
+  });
+  // Least first, also under zero.
+  assert.deepStrictEqual(add(sweep("factorial", list), -2), { kind: "list", values: [-2.02, -2, -1.98] });
+  // As many values as the others' for zip, the ends for a Latin hypercube.
+  assert.deepStrictEqual(add(sweep("zip", list), 10), { kind: "count", start: 9.9, stop: 10.1, count: 4 });
+  const count = { kind: "count", start: 0, stop: 1, count: 7 };
+  assert.deepStrictEqual(add(sweep("zip", count), 10), { kind: "count", start: 9.9, stop: 10.1, count: 7 });
+  assert.deepStrictEqual(add(sweep("lhs", { kind: "bounds" }), 10), { kind: "bounds", start: 9.9, stop: 10.1 });
+
+  const path = (p: string, value: number, CL: number | null, error: string | null = null) => ({
+    path: p,
+    value,
+    derivatives: error === null ? { CL } : null,
+    error,
+  });
+  const json = {
+    case: 2,
+    paths: [path("B.y", 5, 0.069), path("A.x", 2, -0.5), path("C.z", 0, 3), path("D", 1, null), path("E", 1, 1, "no")],
+  };
+  const got = f.strongestRows({ column: "CL", json }, sweep("factorial", list));
+  assert.strictEqual(got.caption, "CL in run case 2 changes most with these dimensions:");
+  assert.deepStrictEqual(
+    got.rows.map((r) => [r.path, r.value, Number(r.change.toPrecision(12)), r.sweep]),
+    [
+      ["B.y", 5, 0.00345, true],
+      ["A.x", 2, -0.01, false],
+      ["C.z", 0, 0, false],
+    ],
+  );
+  assert.deepStrictEqual(f.strongestRows({ column: "CL", json: { case: 1, paths: [] } }, null), {
+    caption: "No dimension of the model changes CL.",
+    rows: [],
+  });
+  assert.deepStrictEqual(f.strongestRows({ column: "CL", error: "Cancelled." }, null), {
+    caption: "Cancelled.",
+    rows: [],
+  });
+});
+
+test("T2643: the program's arguments and its answer", () => {
+  const args = strongestArgs("/w/a b.sweep.toml", "CLa").join(" ");
+  assert.strictEqual(args, "sweep /w/a b.sweep.toml --sensitivities shape --sort CLa --top 10 --columns CLa --json");
+  assert.deepStrictEqual(strongestAnswer(null, '{"case":1}\n', "a note\n"), { json: { case: 1 } });
+  assert.match(strongestAnswer(null, "path,value\n", "").error ?? "", /^volar sweep did not answer in JSON/);
+  const failed = Object.assign(new Error("Command failed: volar"), { code: 1 });
+  assert.deepStrictEqual(strongestAnswer(failed, "", "volar sweep: no\n"), { error: "volar sweep: no" });
+  assert.deepStrictEqual(strongestAnswer(failed, "", ""), { error: "Command failed: volar" });
+  const missing = Object.assign(new Error("spawn volar ENOENT"), { code: "ENOENT" });
+  assert.match(strongestAnswer(missing, "", "").error ?? "", /^can't find the volar program: /);
+  const cancelled = Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+  assert.deepStrictEqual(strongestAnswer(cancelled, "", "half"), { error: "Cancelled." });
 });

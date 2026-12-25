@@ -226,11 +226,16 @@ pub enum Command {
         /// .mass; units m, cm, mm, ft, in)
         #[arg(long, value_name = "K|m", value_parser = scale)]
         scale: Option<Scale>,
-        /// Also print each solid's triangle count, area, enclosed volume
-        /// and bounding box (after any scaling) and each section's airfoil
-        /// on stderr, and name the pairs of solids that overlap
+        /// Also print each solid's triangle count, area, enclosed volume,
+        /// bounding box and thinnest section (after any scaling) and each
+        /// section's airfoil on stderr, and name the pairs of solids that
+        /// overlap
         #[arg(long)]
         info: bool,
+        /// With --info, print it all, the notes and the warnings too, as
+        /// one JSON object on standard output instead
+        #[arg(long, requires = "info")]
+        json: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
         #[arg(short, long)]
@@ -248,9 +253,31 @@ pub enum Command {
         #[arg(long, value_name = "X", default_value_t = 1e-6, value_parser = tolerance)]
         tol: f64,
     },
+    /// Compare the results of two `volar solve --json` files, such as two
+    /// versions of an airplane's: each number of both and its change
+    Compare {
+        /// The file whose changes are shown
+        first: PathBuf,
+        /// The file it is compared with
+        second: PathBuf,
+        /// Compare this run case only (without it, every case that both files
+        /// have; two files of one case each are compared whatever its number)
+        #[arg(long, value_name = "N", value_parser = at_least::<1>)]
+        case: Option<usize>,
+        /// Print each strip's coefficients too, strips matched by their place
+        /// on the surface
+        #[arg(long)]
+        strips: bool,
+        /// Leave out every line whose two numbers are the same as printed
+        #[arg(long, conflicts_with = "json")]
+        changed: bool,
+        /// Print the comparison as JSON, at full precision
+        #[arg(long)]
+        json: bool,
+    },
     /// Run one run case of a configuration (.avl, with the .run file beside
     /// it) and print AVL's total forces (the FT listing)
-    #[command(after_help = SOLVE_EXAMPLES, group = clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true))]
+    #[command(after_help = SOLVE_EXAMPLES, group(clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true)), group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Solve {
         /// The .avl file
         file: PathBuf,
@@ -382,8 +409,8 @@ pub enum Command {
         /// an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Replace existing --output and --mrf files
+        #[arg(long, requires = "files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
@@ -393,7 +420,7 @@ pub enum Command {
     /// Run one run case of a configuration and print AVL's total forces and
     /// stability-axis derivatives (the ST listing), or the geometry-axis
     /// derivatives (SB) with --body
-    #[command(after_help = DERIVS_EXAMPLES)]
+    #[command(after_help = DERIVS_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Derivs {
         /// The .avl file
         file: PathBuf,
@@ -507,8 +534,8 @@ pub enum Command {
         /// an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Replace existing --output and --mrf files
+        #[arg(long, requires = "files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
@@ -517,7 +544,7 @@ pub enum Command {
     },
     /// Run one run case of a configuration and print AVL's control hinge
     /// moment table (the HM listing)
-    #[command(after_help = HINGE_EXAMPLES)]
+    #[command(after_help = HINGE_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Hinge {
         /// The .avl file
         file: PathBuf,
@@ -576,8 +603,8 @@ pub enum Command {
         /// an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Replace existing --output and --mrf files
+        #[arg(long, requires = "files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
@@ -587,7 +614,7 @@ pub enum Command {
     /// Trim every run case of a configuration as AVL's session does before
     /// its MODE menu, and print the eigenvalues of each case's dynamics as
     /// AVL's eigenvalue file (eig.txt) holds them
-    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus", "system"])))]
+    #[command(group(clap::ArgGroup::new("written").multiple(true).args(["output", "eig", "locus", "system", "animate"])))]
     #[command(group(clap::ArgGroup::new("listed").multiple(true).args(["json", "table"])))]
     Modes {
         /// The .avl file (with the .run file, and the .mass file for the
@@ -730,6 +757,12 @@ pub enum Command {
         /// trim --yaw-zero does; may be repeated
         #[arg(long = "yaw-zero", value_name = "CONTROL")]
         yaw_zero: Vec<String>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale), as OPER's DE command does before MODE; may
+        /// be given once per design variable (they are zero otherwise, as
+        /// in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Instead, write each mode's animation frames of the one run case
         /// asked for (time, position and angles, as CSV for a viewer) into
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
@@ -765,15 +798,16 @@ pub enum Command {
         /// standard output; an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output, --eig, --locus or --system file
-        /// (AVL's W and S commands ask before they overwrite one)
+        /// Replace an existing --output, --eig, --locus or --system file, or
+        /// --animate's files (AVL's W and S commands ask before they
+        /// overwrite one)
         #[arg(long, requires = "written")]
         force: bool,
     },
     /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
     /// as OPER's X command does, also for a case that needs no trim) and
     /// print its iteration listing and the total forces (FT)
-    #[command(after_help = TRIM_EXAMPLES, group = clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true))]
+    #[command(after_help = TRIM_EXAMPLES, group(clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true)), group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Trim {
         /// The .avl file
         file: PathBuf,
@@ -881,8 +915,8 @@ pub enum Command {
         /// an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Replace existing --output and --mrf files
+        #[arg(long, requires = "files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
@@ -891,7 +925,7 @@ pub enum Command {
     },
     /// Run one run case of a configuration and print AVL's shear force and
     /// bending moment along the span of each surface (the VM listing)
-    #[command(after_help = SHEAR_EXAMPLES)]
+    #[command(after_help = SHEAR_EXAMPLES, group(clap::ArgGroup::new("files").args(["output", "mrf"]).multiple(true)))]
     Shear {
         /// The .avl file
         file: PathBuf,
@@ -965,8 +999,8 @@ pub enum Command {
         /// an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Replace existing --output and --mrf files
+        #[arg(long, requires = "files")]
         force: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors
         /// are still printed)
@@ -1125,9 +1159,12 @@ pub enum Command {
     Survey {
         /// The .avl file (with the .run file beside it)
         file: PathBuf,
-        /// The run case, from 1
-        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
-        case: usize,
+        /// The run case, from 1; or all, or a list of cases and ranges such
+        /// as 1,3 or 2-4, each written as NAME_caseK.EXT (K the case) into
+        /// the folder --output names (cases whose trim fails are named on
+        /// stderr)
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
         /// Read the points from this file: x y z on each line, apart by
         /// blanks or commas (`!` and `#` start a comment); may be given
         /// more than once
@@ -1223,9 +1260,12 @@ pub enum Command {
     Pressures {
         /// The .avl file (with the .run file beside it)
         file: PathBuf,
-        /// The run case, from 1
-        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
-        case: usize,
+        /// The run case, from 1; or all, or a list of cases and ranges such
+        /// as 1,3 or 2-4, each written as NAME_caseK.EXT (K the case) into
+        /// the folder --output names (cases whose trim fails are named on
+        /// stderr)
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]
@@ -1462,6 +1502,11 @@ pub enum Command {
         wave_drag: Option<f64>,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
         kappa: Option<f64>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale), as volar modes --design does; may be given
+        /// once per design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Print one JSON object instead of the CSV: the file, run file and
         /// case, the CSV's column names in order (columns) and each
         /// column's values (series), and with --polars the side file and
@@ -1544,6 +1589,11 @@ pub enum Command {
         wave_drag: Option<f64>,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
         kappa: Option<f64>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale), as volar modes --design does; may be given
+        /// once per design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
         /// Print one JSON object instead of the table: the file, run file,
         /// case and swept parameter, the column names in order (columns)
         /// and each column's values at full precision (series; null where
@@ -1592,6 +1642,12 @@ pub enum Command {
         /// NAME.polars beside the .avl file
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Trim a run case that needs it with the section polars, as volar
+        /// trim --polars does, so that the sweep is about that state;
+        /// without it the case is trimmed with the .avl file's own drag
+        /// (VOLAR's own)
+        #[arg(long = "trim-with-polars")]
+        trim_with_polars: bool,
         /// Read the section polars (the side file beside the .avl file or
         /// --polars FILE) with the Karman-Tsien rule at each strip's Mach
         /// number: the tables were measured at Mach 0 (VOLAR's own)
@@ -1702,6 +1758,11 @@ pub enum Command {
         /// NAME.polars beside the .avl file
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Trim a run case that needs it with the section polars, as volar
+        /// trim --polars does, so that the curve is about that state;
+        /// without it the case is trimmed with the .avl file's own drag
+        #[arg(long = "trim-with-polars")]
+        trim_with_polars: bool,
         #[arg(long = "karman-tsien", help = KARMAN_TSIEN_STALL_HELP)]
         karman_tsien: bool,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", help = KAPPA_STALL_HELP)]
@@ -1733,6 +1794,12 @@ pub enum Command {
         /// once per design variable (they are zero otherwise, as in AVL)
         #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
         designs: Vec<(String, f64)>,
+        /// Add the roll damping Clp and each control's rolling moment per
+        /// degree, Cl_d(NAME), at every angle, in the stability axes of
+        /// volar derivs: past stall both fall as strips stall. For a whole
+        /// airplane (iYsym 0)
+        #[arg(long)]
+        damping: bool,
         /// Write the table (or the JSON) into this file instead of standard
         /// output
         #[arg(short, long, value_name = "FILE")]
@@ -1768,8 +1835,8 @@ pub enum Command {
         /// relative to its folder
         #[arg(required_unless_present = "summary")]
         file: Option<PathBuf>,
-        /// Instead of running a sweep, print the summary of a CSV it wrote
-        /// (points solved and failed, each column's range) on standard
+        /// Instead of running a sweep, print the summary of a CSV it or
+        /// volar grid wrote (points solved and failed, each column's range) on standard
         /// output, without solving again
         #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         summary: Option<PathBuf>,
@@ -2463,7 +2530,8 @@ impl Command {
             | Command::Replay { .. }
             | Command::Trim { .. }
             | Command::Modes { .. }
-            | Command::Airfoil { .. } => None,
+            | Command::Airfoil { .. }
+            | Command::Compare { .. } => None,
         }
     }
 }
@@ -2533,6 +2601,7 @@ mod tests {
                 "runcases",
                 "stl",
                 "diff-mrf",
+                "compare",
                 "solve",
                 "derivs",
                 "hinge",

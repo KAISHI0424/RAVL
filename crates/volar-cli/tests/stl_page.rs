@@ -75,6 +75,7 @@ fn options_match_the_help() {
             "--flat-thickness",
             "--format",
             "--info",
+            "--json",
             "--output",
             "--quiet",
             "--scale",

@@ -12,6 +12,7 @@ use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
 use volar_cli::cli::CaseArg;
+use volar_cli::names::no_control;
 use volar_cli::strip_polars::StripTables;
 use volar_geom::mesh::Mesh;
 
@@ -36,6 +37,9 @@ pub struct State<'a> {
     pub designs: &'a [(String, f64)],
     /// `--timing` (T1207): each case's stages on stderr.
     pub timing: bool,
+    /// `--trim-with-polars` (T2629): a case that needs trim is trimmed with
+    /// the section polars.
+    pub trim_with_polars: bool,
     /// `--karman-tsien` (T1342): the tables read with the Karman-Tsien
     /// rule at each strip's Mach number.
     pub karman_tsien: bool,
@@ -77,6 +81,7 @@ pub fn run(
         controls,
         designs,
         timing,
+        trim_with_polars,
         karman_tsien,
         critical_mach,
         wave_drag,
@@ -132,15 +137,9 @@ pub fn run(
         match control_names.iter().position(|c| c == wanted) {
             Some(i) => deflections.push((i, *deg)),
             None => {
-                let list = if control_names.is_empty() {
-                    "it has none".to_string()
-                } else {
-                    format!("its controls: {}", control_names.join(", "))
-                };
-                return fail(format!(
-                    "--control {wanted}={deg}: {} has no control named {wanted:?} ({list})",
-                    path.display()
-                ));
+                let file = path.display().to_string();
+                let why = no_control(&file, wanted, &control_names);
+                return fail(format!("--control {wanted}={deg}: {why}"));
             }
         }
     }
@@ -206,6 +205,7 @@ pub fn run(
         deflections: &deflections,
         deldes: &deldes,
         timing,
+        trim_with_polars,
         karman_tsien,
         critical_mach,
         kappa: wave.as_ref().map_or(
@@ -299,6 +299,8 @@ struct Sweep<'a> {
     deldes: &'a [f64],
     /// `--timing` (T1207).
     timing: bool,
+    /// `--trim-with-polars` (T2629).
+    trim_with_polars: bool,
     /// `--karman-tsien` (T1342).
     karman_tsien: bool,
     /// `--critical-mach` (T1348).
@@ -327,8 +329,16 @@ impl Sweep<'_> {
         let deldes = self.deldes;
         let mut stages: Vec<(&str, std::time::Duration)> = Vec::new();
         let begun = std::time::Instant::now();
-        let (base, trim) =
-            volar_cli::strip_polars::base_state(self.case, mesh, k, self.run_name, deldes)?;
+        // T2629: with the section polars when asked.
+        let with = self.trim_with_polars.then_some(&session);
+        let (base, trim) = volar_cli::strip_polars::trimmed_state(
+            self.case,
+            mesh,
+            k,
+            self.run_name,
+            deldes,
+            with,
+        )?;
         stages.extend(trim.map(|t| (TRIM_STAGE, t)));
         let points: Vec<_> = self
             .alphas
@@ -442,6 +452,9 @@ impl Sweep<'_> {
             );
             // T1574: whose tables the ends of `re_range` read.
             v["re_range_at"] = re_range_at(&v, file, &session.polars, &session.weights);
+            if self.trim_with_polars {
+                v["trim_with_polars"] = serde_json::Value::Bool(true);
+            }
             if self.karman_tsien {
                 v["karman_tsien"] = serde_json::Value::Bool(true);
             }
@@ -605,21 +618,7 @@ pub(crate) fn design_values(
     path: &Path,
     designs: &[(String, f64)],
 ) -> Result<Vec<f64>, String> {
-    let names = file.design_names();
-    let mut deldes = vec![0.0; names.len()];
-    for (wanted, value) in designs {
-        let Some(i) = names.iter().position(|d| d == wanted) else {
-            let list = if names.is_empty() {
-                "it has none".to_string()
-            } else {
-                format!("its design variables: {}", names.join(", "))
-            };
-            return Err(format!(
-                "--design {wanted}={value}: {} has no design variable named {wanted:?} ({list})",
-                path.display()
-            ));
-        };
-        deldes[i] = *value;
-    }
-    Ok(deldes)
+    let name = path.display().to_string();
+    volar_cli::names::design_values(&name, &file.design_names(), designs)
+        .map_err(|(wanted, value, why)| format!("--design {wanted}={value}: {why}"))
 }

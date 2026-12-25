@@ -17,6 +17,7 @@ import os
 import pathlib
 import re
 import shlex
+import shutil
 import subprocess
 import warnings
 
@@ -512,6 +513,92 @@ def test_karman_tsien_in_every_listing_equals_the_programs(tmp_path):
     assert past[0.3, None] == [] and len(past[0.78, 0.95]) < len(past[0.78, None])
 
 
+def test_wave_drag_in_every_listing_equals_the_programs(tmp_path):
+    """T2988: b737 at Mach 0.78 with its side file and `wave_drag=`: each
+    function's numbers are its program's bit for bit, `wave_drag` and `cdw`
+    with them, and so are those of the prepared setups."""
+    data = ROOT / "tests" / "data"
+    for f in ["polars-b737/b737.polars", "polars/root.csv"]:
+        (tmp_path / pathlib.Path(f).name).write_bytes((data / f).read_bytes())
+    for f in [RUNS / "b737.avl", RUNS / "b737.mass", *RUNS.glob("*.dat")]:
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    run_text = (RUNS / "b737.run").read_text()
+    (line,) = [x for x in run_text.splitlines() if x.strip().startswith("Mach ")]
+    (tmp_path / "b737.run").write_text(run_text.replace(line, " Mach      =  0.78"))
+    avl, side = tmp_path / "b737.avl", tmp_path / "b737.polars"
+    warnings.simplefilter("ignore")
+    kwargs = {"polars": side, "wave_drag": 0.8}
+    options = [f"--polars={side}", "--wave-drag=0.8"]
+    once = ["karman_tsien", "swept", "wave_drag"]
+    cdw = volar.solve(avl, **kwargs)["cdw"]
+    assert cdw > 1e-4
+
+    def program(command, *flags):
+        args = [VOLAR, command, str(avl), "--json", "-q", *options, *flags]
+        whole = json.loads(subprocess.run(args, capture_output=True, text=True, check=True).stdout)
+        assert whole["wave_drag"] == 0.8
+        return whole, (whole if command == "loads" else whole["cases"][0])
+
+    for name, command, more, flags in [
+        ("derivatives", "derivs", {}, []),
+        ("derivatives", "derivs", {"axes": "body", "karman_tsien": True}, ["--body", "--karman-tsien"]),
+        ("hinge_moments", "hinge", {}, []),
+        ("shear", "shear", {}, []),
+        ("loads", "loads", {}, []),
+        ("modes", "modes", {}, []),
+        ("modes", "modes", {"karman_tsien": True}, ["--karman-tsien"]),
+    ]:
+        whole, want = program(command, *flags)
+        got = getattr(volar, name)(avl, **kwargs, **more)
+        assert got["wave_drag"] == 0.8, name
+        assert got["cdw"] == want["cdw"], name
+        if name in ("derivatives", "hinge_moments", "modes"):
+            tops = {k: whole[k] for k in once if k in whole}
+            assert got == {**want, **tops}, name
+        elif name == "loads":
+            assert got["force"].tolist() == [x["force"] for x in want["loads"]]
+        else:
+            assert got["CL"] == want["CL"]
+        if "karman_tsien" not in more:
+            assert got["cdw"] == cdw, name
+            assert not {"wave_drag", "cdw"} & set(getattr(volar, name)(avl, polars=side)), name
+    table = volar.solve_table(avl, **kwargs)
+    assert table["cdw"].tolist() == [cdw]
+    assert "cdw" not in volar.solve_table(avl, polars=side)
+
+    # A prepared setup: trimmed, and at that state.
+    setup = volar.load(avl).prepare()
+    trimmed = setup.trim(**kwargs)
+    _, want = program("trim")
+    assert (trimmed["wave_drag"], trimmed["cdw"]) == (0.8, want["cdw"])
+    assert trimmed["outputs"]["CD"] == want["totals"]["CD"]
+    state = trimmed["state"]
+    of_state = setup.derivatives(**state, **kwargs)
+    assert of_state == volar.derivatives(avl, **kwargs)
+    # Other states against the grid, whose JSON holds each row's share.
+    states = [{**state, "alpha": math.radians(a)} for a in [0.0, 2.0, 4.0]]
+    rows = derivs_json(avl, *options, "--vary=alpha=0:4:3", command="grid")["rows"]
+    batch = setup.evaluate_batch(states, **kwargs)
+    for state, row, got in zip(states, rows, batch):
+        assert got == setup.evaluate(**state, **kwargs)
+        assert (got["wave_drag"], got["cdw"], got["CD"]) == (0.8, row["cdw"], row["outputs"]["CD"])
+        assert setup.evaluate_arrays(**state, **kwargs)["cdw"] == row["cdw"]
+    assert len({got["cdw"] for got in batch}) == len(rows) == 3
+
+    calls = [getattr(volar, n) for n in ["derivatives", "hinge_moments", "shear", "loads", "modes", "solve_table"]]
+    calls = [lambda c=c, **k: c(avl, **k) for c in calls]
+    calls += [setup.trim, setup.evaluate, setup.evaluate_arrays, setup.derivatives]
+    calls.append(lambda **k: setup.evaluate_batch([{}], **k))
+    for call in calls:
+        for bad, text in [
+            ({"wave_drag": 0.9}, "wave_drag needs polars"),
+            ({"polars": side, "wave_drag": -1.0}, "wave_drag must be a finite number above zero"),
+        ]:
+            with pytest.raises(ValueError) as e:
+                call(**bad)
+            assert str(e.value) == text
+
+
 def test_karman_tsien_refusals(tmp_path):
     polar_folder(tmp_path, "test")
     avl, side = tmp_path / "test.avl", tmp_path / "test.polars"
@@ -630,6 +717,178 @@ def test_prepared_derivatives_with_section_polars_equal_the_program(tmp_path):
             with pytest.raises(ValueError) as e:
                 setup.derivatives(**kwargs)
             assert str(e.value) == text
+
+
+def test_batch_states_as_a_dict_of_arrays():
+    """T3034: `evaluate_batch` and `derivatives_batch` give a dict of arrays
+    what they give the list of its states' dicts, bit for bit."""
+    import numpy as np
+
+    setup = volar.load(RUNS / "supra.avl").prepare()
+    alpha, flap = (x.ravel() for x in np.meshgrid(np.radians([-2.0, 0.0, 6.0]), [0.0, 5.0], indexing="ij"))
+    delcon = np.zeros((6, 4))
+    delcon[:, 0] = flap
+    wrot = np.outer(np.arange(6.0), [1e-3, -2e-3, 5e-4])
+    one = [1.0, 0.0, -2.0, 0.5]
+    for table, dicts in [
+        ({"alpha": alpha, "beta": 0.02, "wrot": wrot, "delcon": delcon},
+         [{"alpha": a, "beta": 0.02, "wrot": w, "delcon": d} for a, w, d in zip(alpha.tolist(), wrot.tolist(), delcon.tolist())]),
+        # A row that holds for every state; lists and whole numbers.
+        ({"beta": [0, 1, -1], "wrot": [0, 0.01, 0], "delcon": one}, [{"beta": b, "wrot": [0.0, 0.01, 0.0], "delcon": one} for b in (0.0, 1.0, -1.0)]),
+        ({"delcon": delcon[::-1].T.copy().T, "alpha": np.float32(0.25)}, [{"delcon": d, "alpha": 0.25} for d in delcon[::-1].tolist()]),
+        # No array is one state, an empty array none.
+        ({}, [{}]),
+        ({"alpha": 0.1}, [{"alpha": 0.1}]),
+        ({"alpha": [0.1], "beta": np.array(0.1)}, [{"alpha": 0.1, "beta": 0.1}]),
+        ({"alpha": []}, []),
+        ({"alpha": 0.1, "delcon": np.zeros((0, 4))}, []),
+    ]:
+        for fast in [False, True]:
+            assert setup.evaluate_batch(table, fast=fast) == setup.evaluate_batch(dicts, fast=fast)
+            assert setup.derivatives_batch(table, fast=fast) == setup.derivatives_batch(dicts, fast=fast)
+        for method, names in [(setup.evaluate_batch, ["CL", "Cn"]), (setup.derivatives_batch, ["CLa", "Cm_d(flap)"])]:
+            got, want = method(table, columns=names), method(dicts, columns=names)
+            assert list(got) == names
+            for name in names:
+                assert got[name].shape == (len(dicts),) and got[name].tolist() == want[name].tolist()
+    for table, text in [
+        ({"alpha": [0.1, 0.2], "beta": [0.1]}, "the lengths of alpha (2) and beta (1) differ"),
+        ({"beta": [0.1] * 3, "delcon": delcon}, "the lengths of beta (3) and delcon (6) differ"),
+        ({"alpha": 0.1, "wrot": wrot, "delcon": delcon[:2]}, "the lengths of wrot (6) and delcon (2) differ"),
+        ({"wrot": 0.1}, "wrot is a number, not rows of 3"),
+        ({"wrot": np.zeros((2, 4))}, "wrot has rows of 4 numbers, not 3"),
+        ({"delcon": [0.0, 1.0]}, "delcon has rows of 2 numbers, not 4"),
+        ({"alpha": np.zeros((2, 3))}, "alpha has 2 dimensions for the states, not one"),
+        ({"delcon": np.zeros((2, 3, 4))}, "delcon has 2 dimensions for the states, not one"),
+        ({"alhpa": [0.1]}, 'unknown key "alhpa"; did you mean `alpha`?'),
+    ]:
+        for method in (setup.evaluate_batch, setup.derivatives_batch):
+            with pytest.raises(ValueError) as e:
+                method(table)
+            assert str(e.value) == f"states: {text}"
+    with pytest.raises(ValueError, match="could not convert string"):
+        setup.evaluate_batch({"alpha": "ten"})
+    for wrong in (1.0, [1.0], "alpha"):
+        with pytest.raises(TypeError):
+            setup.evaluate_batch(wrong)
+
+
+def test_batch_columns_are_the_dicts_numbers(tmp_path):
+    """T2993: `columns=` of `evaluate_batch` and `derivatives_batch` gives the
+    dicts' numbers, an array over the states each, bit for bit."""
+    import numpy as np
+
+    setup = volar.load(RUNS / "supra.avl").prepare()
+    states = [{"alpha": a, "delcon": [3.0, 0.0, -1.0, 0.0]} for a in np.radians([-2.0, 0.0, 3.0, 8.0])]
+    for fast in [False, True]:
+        dicts = setup.evaluate_batch(states, fast=fast)
+        table = setup.evaluate_batch(states, fast=fast, columns=["Cm", "CL", "e"])
+        assert list(table) == ["Cm", "CL", "e"]
+        for name, column in table.items():
+            assert column.dtype == np.float64 and column.tolist() == [d[name] for d in dicts]
+    for axes in ["stability", "mixed", "body"]:
+        dicts = setup.derivatives_batch(states, axes=axes)
+        names = list(dicts[0]["derivatives"])
+        controls = [(f"{c}_d({x['name']})", "controls", k, c) for k, x in enumerate(dicts[0]["controls"]) for c in x if c != "name"]
+        designs = [(f"{c}_g(twist)", "designs", 0, c) for c in dicts[0]["designs"][0] if c != "name"]
+        assert len(controls) == 4 * len(designs) and ("CL_d(flap)" in dict.fromkeys(c[0] for c in controls)) == (axes != "body")
+        more = [] if axes == "body" else ["neutral_point", "spiral"]
+        table = setup.derivatives_batch(states, axes=axes, columns=names + more + [c[0] for c in controls + designs])
+        assert len(table) == len(names) + len(more) + len(controls) + len(designs)
+        for name in names:
+            assert table[name].tolist() == [d["derivatives"][name] for d in dicts], name
+        for name in more:
+            assert table[name].tolist() == [math.nan if d[name] is None else d[name] for d in dicts], name
+        for name, of, k, c in controls + designs:
+            assert table[name].tolist() == [d[of][k][c] for d in dicts], name
+    # A dict's None is NaN: no spiral parameter without sideslip derivatives.
+    flat = volar.load(RUNS / "testdes.avl").prepare()
+    assert flat.derivatives()["spiral"] is None
+    assert np.isnan(flat.derivatives_batch([{}, {}], columns=["spiral"])["spiral"]).all()
+    # No state, no name.
+    assert setup.evaluate_batch([], columns=["CL"])["CL"].shape == (0,)
+    assert setup.evaluate_batch(states, columns=[]) == {}
+    # With section polars: the drag's numbers, `cdw` too, and each warning once.
+    stall_folder(tmp_path)
+    side = tmp_path / "stall.polars"
+    wing = volar.load(tmp_path / "test.avl").prepare(mach=0.6)
+    options = {"polars": side, "wave_drag": 0.87}
+    states = [{"alpha": 0.0}, {"alpha": 0.35}]
+    with warnings.catch_warnings(record=True) as before:
+        warnings.simplefilter("always")
+        dicts = wing.evaluate_batch(states, **options)
+    with warnings.catch_warnings(record=True) as after:
+        warnings.simplefilter("always")
+        table = wing.evaluate_batch(states, columns=["CD", "cdw"], **options)
+    assert [str(w.message) for w in after] == [str(w.message) for w in before] != []
+    assert {k: v.tolist() for k, v in table.items()} == {k: [d[k] for d in dicts] for k in ["CD", "cdw"]}
+    # A name that is no column, before the other states are solved.
+    with pytest.raises(ValueError) as e:
+        setup.derivatives_batch(states, columns=["CLa", "Cla", "neutral_pont"])
+    assert str(e.value).startswith('columns: "neutral_pont" is none of neutral_point, spiral, CDa, CDb, ')
+    assert str(e.value).endswith("; did you mean `neutral_point`?")
+    with pytest.raises(ValueError, match='^columns: "case" is none of CL, CD, CY, Cl, Cm, Cn, CLff, CDff, CYff, e$'):
+        setup.evaluate_batch(states, columns=["case"])
+
+
+def test_derivatives_batch_is_derivatives_at_each_state(tmp_path):
+    """T2708: each state's dict is `derivatives`' bit for bit, in the states'
+    order, for the three axes, exact and fast, with section polars and the
+    corrections, with the warnings under the state's index; `fast` is the
+    exact answer to 1e-9."""
+    for f in ["polars-b737/b737.polars", "polars/root.csv"]:
+        (tmp_path / pathlib.Path(f).name).write_bytes((ROOT / "tests" / "data" / f).read_bytes())
+    side = tmp_path / "b737.polars"
+    setup = volar.load(RUNS / "b737.avl").prepare(mach=0.78)
+    states = [
+        {"alpha": math.radians(a), "beta": math.radians(b), "wrot": [0.0, q, 0.0]}
+        for a, b, q in [(4.0, 0.0, 0.0), (0.0, 0.0, 0.0), (2.0, 3.0, 0.01), (-3.0, -3.0, 0.0)]
+    ]
+    states.append({"alpha": 0.03, "delcon": [0.0, 5.0, 0.0, -2.0, 0.0]})
+    for kwargs in [
+        {},
+        {"axes": "mixed"},
+        {"axes": "body"},
+        {"fast": True},
+        {"polars": side},
+        {"polars": side, "wave_drag": 0.87, "karman_tsien": True, "axes": "body"},
+    ]:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            batch = setup.derivatives_batch(states, **kwargs)
+            said, caught[:] = [str(w.message) for w in caught], []
+            one = [setup.derivatives(**s, **kwargs) for s in states]
+            alone = [str(w.message) for w in caught]
+        assert batch == one, kwargs
+        assert len({json.dumps(d["derivatives"]) for d in batch}) == len(states)
+        assert len(said) == len(alone) and len(said) >= ("polars" in kwargs) * len(states)
+        assert [w.split(": ", 1)[1] for w in said] == [w.split(": ", 1)[1] for w in alone]
+        assert all(w.startswith("state: ") for w in alone)
+        assert sorted({w.split(": ")[0] for w in said}) == [f"state {k}" for k in range(5 if said else 0)]
+
+    def numbers(v):
+        if isinstance(v, dict):
+            return [x for y in v.values() for x in numbers(y)]
+        if isinstance(v, list):
+            return [x for y in v for x in numbers(y)]
+        return [v] if isinstance(v, float) else []
+
+    exact, fast = setup.derivatives_batch(states), setup.derivatives_batch(states, fast=True)
+    for a, b in zip(exact, fast):
+        a, b = numbers(a["derivatives"]), numbers(b["derivatives"])
+        assert len(a) == len(b) > 25
+        assert b == pytest.approx(a, abs=1e-9 * max(map(abs, a)), rel=0)
+    assert setup.derivatives_batch([]) == []
+    for bad, kwargs, text in [
+        ([{}, {"alfa": 1.0}], {}, "state 1: unknown key \"alfa\""),
+        ([{}, {}, {"delcon": [1.0]}], {}, "state 2: "),
+        ([{}], {"axes": "wind"}, "axes"),
+        ([{}], {"polars": side, "fast": True}, "give either fast or polars"),
+        ([{}], {"wave_drag": 0.9}, "wave_drag needs polars"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            setup.derivatives_batch(bad, **kwargs)
+        assert str(e.value).startswith(text), text
 
 
 def test_karman_tsien_modes_and_strip_polars_equal_the_program(tmp_path):
@@ -1507,7 +1766,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 37  # survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 44  # read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -1910,6 +2169,193 @@ def test_ci_fails_on_unasserted_warnings():
     workflow = (ROOT / ".github" / "workflows" / "python.yml").read_text(encoding="utf-8")
     steps = [line for line in workflow.splitlines() if "python -m pytest" in line]
     assert steps and all("-W error::UserWarning" in s for s in steps), steps
+
+
+def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
+    """Every function that takes a run case, on a file whose second case asks
+    for a CL of 50: what the README's table says, with the program's message."""
+    for f in [*RUNS.glob("*.dat"), *(ROOT / "tests" / "data" / "polars").glob("*.csv")]:
+        shutil.copy(f, tmp_path)
+    shutil.copy(RUNS / "test.avl", tmp_path / "two.avl")
+    shutil.copy(ROOT / "tests" / "data" / "polars" / "test.polars", tmp_path / "two.polars")
+    run = (ROOT / "tests" / "data" / "polars" / "test.run").read_text(encoding="utf-8")
+    alpha, lift = " alpha        ->  alpha       =   4.00000", " alpha        ->  CL          =   50.0000"
+    assert run.count(alpha) == run.count("Run case  1") == 1
+    second = run[run.index(" ---") :].replace(alpha, lift).replace("Run case  1", "Run case  2")
+    (tmp_path / "two.run").write_text(run.rstrip() + "\n\n" + second, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "s.toml").write_text(
+        '[sweep]\nmodel = "two.avl"\ncase = 2\n\n[[parameter]]\npath = "Mach"\nvalues = [0.0, 0.1]\n\n[output]\ncolumns = ["CL"]\n'
+    )
+
+    def says(*args):
+        got = subprocess.run([VOLAR, *args], capture_output=True, text=True)
+        assert got.returncode == 1 and got.stdout == "", got
+        [line] = got.stderr.splitlines()
+        return line.split(": ", 1)[1]
+
+    def skipped(command):
+        got = json.loads(subprocess.run([VOLAR, command, "two.avl", "--case", "2", "--json"], capture_output=True).stdout)
+        assert got["cases"] == []
+        [s] = got["skipped"]
+        return s["message"]
+
+    readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
+    table = readme[readme.index("| Functions | What you get |") :].split("\n\n")[0].splitlines()[2:]
+    rows = [re.findall(r"`([\w.]+)`", line.split("|")[1]) for line in table]
+    assert len(rows) == 5
+    raising, prepared_trim, sweeps, sens, untrimmed = rows
+
+    # The first row: each function's call and the program's message.
+    alphas = ["--alpha", "0,2"]
+    points = [[1.0, 0.0, 0.5]]
+    (tmp_path / "points.csv").write_text("x,y,z\n1,0,0.5\n")
+    calls = {
+        "solve": (lambda **k: volar.solve("two.avl", **k), lambda: skipped("solve")),
+        "solve_table": (lambda **k: volar.solve_table("two.avl", **k), lambda: skipped("solve")),
+        "derivatives": (lambda **k: volar.derivatives("two.avl", **k), lambda: skipped("derivs")),
+        "modes": (lambda **k: volar.modes("two.avl", **k), lambda: skipped("modes")),
+        "hinge_moments": (lambda **k: volar.hinge_moments("two.avl", **k), lambda: skipped("hinge")),
+        "shear": (lambda **k: volar.shear("two.avl", **k), lambda: skipped("shear")),
+        "loads": (lambda **k: volar.loads("two.avl", **k), lambda: says("loads", "two.avl", "--case=2")),
+        "survey": (lambda **k: volar.survey("two.avl", points, **k), lambda: says("survey", "two.avl", "--case=2", "--points=points.csv")),
+        "pressures": (lambda **k: volar.pressures("two.avl", **k), lambda: says("pressures", "two.avl", "--case=2")),
+        "strip_polars": (lambda **k: volar.strip_polars("two.avl", [0.0, 2.0], **k), lambda: says("polars", "two.avl", "--case=2", *alphas)),
+        "stall_polar": (lambda **k: volar.stall_polar("two.avl", [0.0, 2.0], polars="two.polars", **k), lambda: says("stall", "two.avl", "--case=2", *alphas)),
+        "grid": (lambda **k: volar.grid("two.avl", {"alpha": [0.0]}, **k), lambda: says("grid", "two.avl", "--case=2", "--vary=alpha=0:1:2")),
+    }
+    assert raising == list(calls)
+    def digits(answer):
+        numbers = {k: v.tolist() if hasattr(v, "tolist") else v for k, v in answer.items()}
+        return repr(numbers)
+
+    lists = ["solve", "solve_table", "derivatives", "modes", "hinge_moments", "shear", "loads", "survey", "pressures"]
+    for name, (call, message) in calls.items():
+        want = message()
+        assert want.startswith("run case 2 of two.run: Cannot trim.  Alpha too large.  a = "), (name, want)
+        for case in [2, None, [1, 2]] if name in lists else [2]:
+            with pytest.raises(ValueError) as e:
+                call(case=case)
+            assert str(e.value) == want, (name, case)
+        # The first case alone is no trouble.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            alone = call(case=1)
+        if name not in lists:
+            continue
+        # T3018: `skip=True` leaves the second out, with the message.
+        for case in [None, [2, 1]]:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                kept = call(case=case, skip=True)
+            assert [str(w.message) for w in caught] == [want], name
+            if name != "solve_table":
+                [kept] = kept
+            assert digits(kept) == digits(alone), name
+        # None left, one case, or a case that isn't there: as without it.
+        for case, text in [([2], want), (2, want), ([1, 3], None)]:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                with pytest.raises(ValueError) as e:
+                    call(case=case, skip=True)
+            assert (str(e.value) == text) if text else (str(e.value) != want), (name, case)
+
+    # Prepared.trim, and what trims nothing.
+    model = volar.load("two.avl")
+    setup = model.prepare(case=2)
+    with pytest.raises(ValueError, match=r"^run case 2: Cannot trim.  Alpha too large.  a = "):
+        setup.trim()
+    assert prepared_trim == ["Prepared.trim"]
+    state = {
+        "Prepared.evaluate": lambda: setup.evaluate(0.1),
+        "Prepared.evaluate_batch": lambda: setup.evaluate_batch([{"alpha": 0.1}]),
+        "Prepared.evaluate_arrays": lambda: setup.evaluate_arrays(0.1),
+        "Prepared.derivatives": lambda: setup.derivatives(0.1),
+        "Prepared.derivatives_batch": lambda: setup.derivatives_batch([{"alpha": 0.1}]),
+        "Prepared.stall": lambda: setup.stall([0.0], polars="two.polars"),
+    }
+    assert untrimmed == ["Model.prepare", *state]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for call in state.values():
+            call()
+
+    # The sweeps' rows and the sensitivities' path.
+    assert sweeps == ["sweep", "sweep_csv", "rerun_failed"] and sens == ["sensitivities"]
+    text = volar.sweep_csv("s.toml")
+    (tmp_path / "s.csv").write_bytes(text.encode())  # not CR LF on Windows: the answer keeps the file's
+    assert volar.rerun_failed("s.toml", "s.csv") == text
+    columns = volar.sweep("s.toml")
+    assert all(math.isnan(x) for x in columns["CL"]) and len(columns["CL"]) == 2
+    assert all(e.startswith("Cannot trim.  Alpha too large.  a = ") for e in columns["error"])
+    [path] = volar.sensitivities("s.toml", ["Mach"])["paths"]
+    assert path["derivatives"] is None and path["error"] == columns["error"][0].rstrip()
+
+    # Every other public function solves no run case.
+    others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
+    others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
+    assert others - {n for row in rows for n in row} == {
+        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
+    }
+
+
+def test_check_equals_the_cli(tmp_path, monkeypatch):
+    """`volar.check` is `volar check --json FILE.avl`'s object: every sample,
+    a refused and a missing file, a side file given, beside the model and
+    refused; the wakes whose cores reach a tail (21 samples, not b737)."""
+    monkeypatch.chdir(RUNS)
+    with_cores = []
+    for f in sorted(RUNS.glob("*.avl")):
+        want = json.loads(subprocess.run([VOLAR, "check", "--json", f.name], capture_output=True).stdout)
+        got = volar.check(f.name)
+        assert got == want and got["status"] == "loaded", f.name
+        with_cores += [f.stem] if "wake_cores" in got else []
+    assert len(with_cores) == 21 and "vanilla" in with_cores and "b737" not in with_cores
+    assert volar.check("b737.avl")["no_wake_lag"]["lag_pairs"] == [["Wing", "Stab"], ["Wing", "Fin"]]
+    [w] = volar.check(RUNS / "vanilla.avl")["wake_cores"]
+    assert [w["upstream"], w["downstream"]] == ["Wing", "H-stab"] and 0.22 < w["core"][1] < 0.23
+
+    shutil.copy("sd7037.dat", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    text = (RUNS / "vanilla.avl").read_text()
+    pathlib.Path("v.avl").write_text(text)
+    pathlib.Path("bad.avl").write_text(text.replace("9.0     0.9", "9.0     x", 1))
+    # The CORE line it names, with the width cut short, ends the note.
+    i = text.index("SURFACE")
+    pathlib.Path("core.avl").write_text(f"{text[:i]}CORE\n0 {w['core'][1] * (1 - 1e-12)!r} 1\n{text[i:]}")
+    assert "wake_cores" not in volar.check("core.avl")
+    side = '[[polar]]\nsurface = "Wing"\nsections = [1]\nre = 1e6\nalpha = [-5, 5]\ncl = [-0.5, 0.5]\ncd = [0.01, 0.01]\n'
+    pathlib.Path("other.polars").write_text(side)
+    pathlib.Path("wrong.polars").write_text("nonsense")
+    pathlib.Path("core.polars").write_text(side)
+    for name, more in [("bad.avl", None), ("gone.avl", None), ("v.avl", "other.polars"), ("v.avl", "wrong.polars"), ("core.avl", None)]:
+        args = [] if more is None else ["--polars", more]
+        want = json.loads(subprocess.run([VOLAR, "check", "--json", name, *args], capture_output=True).stdout)
+        assert volar.check(name, polars=more) == want, (name, more)
+        assert ("polars" in want) == (more is not None or name == "core.avl"), want
+        assert ("error" in want) == (name in ("bad.avl", "gone.avl")), want
+    with pytest.raises(TypeError):
+        volar.check("v.avl", "other.polars")
+
+
+def test_check_stub_follows_the_schema():
+    """`volar.check`'s TypedDicts name docs/schema/check.schema.json's keys."""
+    dicts = _stub_dicts()
+    defs = json.loads((ROOT / "docs" / "schema" / "check.schema.json").read_text(encoding="utf-8"))["$defs"]
+    loaded, error = defs["loaded"], defs["error"]
+    req, opt = dicts["_Check"][:2]
+    # The lists of --controls, --designs, --airfoils and --limits are the program's.
+    lists = {"controls", "designs_used", "airfoils", "limits"}
+    assert req == {"file", "status"}
+    assert req | opt == (set(loaded["properties"]) - lists) | set(error["properties"])
+    for item, stub in [
+        (defs["warning"], "_FileWarning"),
+        (error["properties"]["error"], "_FileError"),
+        (loaded["properties"]["wake_cores"]["items"], "_WakeCore"),
+        (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
+    ]:
+        req, opt = dicts[stub][:2]
+        assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
 
 
 def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
@@ -2364,6 +2810,7 @@ def test_modes_matrices_equal_the_cli(sample, tmp_path):
 
 def test_modes_rate_term_refusals():
     path = RUNS / "plane.avl"
+    surfaces = "(its surfaces: WING, STAB, FIN)"
     on = {"rate_terms": True}
     for kwargs, said in [
         ({"lag": "along"}, "lag needs rate_terms=True"),
@@ -2373,7 +2820,8 @@ def test_modes_rate_term_refusals():
         ({**on, "lag_pairs": []}, "lag_pairs is empty"),
         ({**on, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
         ({"approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
-        ({**on, "lag_pairs": [("WING", "Tail")]}, f'lag_pairs: no surface named "Tail" in {path}'),
+        ({**on, "lag_pairs": [("WING", "Tail")]}, f'lag_pairs: {path} has no surface named "Tail" {surfaces}'),
+        ({**on, "lag_pairs": [("Wing", "FIN")]}, f'lag_pairs: {path} has no surface named "Wing" {surfaces}; did you mean `WING`?'),
     ]:
         with pytest.raises(ValueError) as e:
             volar.modes(path, 1, **kwargs)
@@ -2624,7 +3072,7 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin"}
+    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin", "designs"}
     assert dicts["_CgMargin"][0] == set(defs["case"]["properties"]["cg_margin"]["required"])
     req, opt, lits = dicts["_SystemMatrices"]
     matrices = defs["case"]["properties"]["matrices"]
@@ -2919,6 +3367,152 @@ def test_sweep_best_equals_the_cli(tmp_path):
         "rows": [{"row": 2, "parameters": {"target(CL)": 1.0}, "outputs": {"CL": 0.2, "CD": 0.5}}],
     }
     assert volar.sweep_best(bad, "CL")["rows"][0]["outputs"]["CD"] is None
+
+
+def test_a_grids_columns_equal_its_csv(tmp_path):
+    """`sweep_summary`, `sweep_best` and `sweep_first` on the columns
+    `volar.grid` and `volar.sweep` return give what they give on the CSV the
+    program writes: failed states, every output, infinite and NaN cells."""
+    pd = pytest.importorskip("pandas")
+    vary = {"alpha": [0.0, 2.0, 4.0], "mach": [0.0, 0.75, 1.5]}
+    grid = volar.grid(RUNS / "b737.avl", vary, derivatives=True, critical_mach=True)
+    out = tmp_path / "grid.csv"
+    args = ["--vary=alpha=0:4:3", "--vary=mach=0:1.5:3", "--derivatives", "--critical-mach"]
+    text = subprocess.run([VOLAR, "grid", str(RUNS / "b737.avl"), "-q", *args], capture_output=True, text=True).stdout
+    out.write_text(text)
+    names = text.split("\n")[0].split(",")
+    assert list(grid) == names and sum(e is not None for e in grid["error"]) == 3
+    swept = volar.sweep(sweep_folder(tmp_path))
+    csv_text = volar.sweep_csv(sweep_folder(tmp_path / "again"))
+    for table, of in [(grid, text), (swept, csv_text), (pd.DataFrame(grid), text), ({k: list(v) for k, v in grid.items()}, text)]:
+        want = volar.sweep_summary(text=of)
+        assert volar.sweep_summary(table) == want
+        for c in want["columns"]:
+            name = c["name"]
+            for greatest in [False, True]:
+                for per in [None, of.split(",")[0]]:
+                    if c["least"] is None:
+                        with pytest.raises(ValueError):
+                            volar.sweep_best(table, name, greatest=greatest, per=per)
+                        continue
+                    got = volar.sweep_best(table, name, greatest=greatest, per=per)
+                    assert got == volar.sweep_best(text=of, column=name, greatest=greatest, per=per)
+    [best] = volar.sweep_best(grid, "CL", greatest=True)["rows"]
+    assert best == cli_best(out, "--best=CL", "--greatest")["rows"][0]
+    got = volar.sweep_first(grid, "CL", 0.5, per="mach", between=True)
+    assert got == volar.sweep_first(out, "CL", 0.5, per="mach", between=True)
+    # Without `error`, as after a filter, every row is a solved one.
+    solved = pd.DataFrame(grid)
+    solved = solved[solved["error"].isna()].drop(columns="error")
+    assert volar.sweep_summary(solved)["solved"] == 6
+    odd = {"p": [1.0, 2.0, 3.0], "CL": [math.inf, math.nan, -0.0], "error": [None, None, "a, b\nc"]}
+    s = volar.sweep_summary(odd)
+    assert (s["solved"], s["failed_rows"]) == (2, [3]) and s == volar.sweep_summary(text="p,CL,error\n1,inf,\n2,NaN,\n3,,a, b c\n")
+
+
+def test_write_csv_is_the_programs_file(tmp_path):
+    """T3017: `volar.write_csv` on what `volar.grid` and `volar.sweep` return,
+    or a DataFrame of it, is the CSV the program writes, byte for byte, with
+    failed states, infinite and empty cells; a file there is kept."""
+    pd = pytest.importorskip("pandas")
+    vary = {"alpha": [0.0, 2.0, 4.0], "mach": [0.0, 0.75, 1.5]}
+    grid = volar.grid(RUNS / "b737.avl", vary, derivatives=True, critical_mach=True)
+    args = ["--vary=alpha=0:4:3", "--vary=mach=0:1.5:3", "--derivatives", "--critical-mach"]
+    want = subprocess.run([VOLAR, "grid", str(RUNS / "b737.avl"), "-q", *args], capture_output=True).stdout
+    assert sum(e is not None for e in grid["error"]) == 3 and want.count(b"\n") == 10
+    swept = volar.sweep(sweep_folder(tmp_path))
+    sweep_text = volar.sweep_csv(sweep_folder(tmp_path / "again")).encode()
+    out = tmp_path / "out.csv"
+    for table, text in [(grid, want), (pd.DataFrame(grid), want), (swept, sweep_text)]:
+        assert volar.write_csv(table, out, force=True) is None
+        assert out.read_bytes() == text
+    # The program reads it back.
+    assert cli_best(out, "--best=CL")["rows"] == volar.sweep_best(swept, "CL")["rows"]
+    # A file there is kept, whatever it holds.
+    out.write_text("mine")
+    with pytest.raises(FileExistsError) as e:
+        volar.write_csv(grid, out)
+    assert str(e.value) == f"{out} exists; give force=True to replace it" and out.read_text() == "mine"
+    fresh = tmp_path / "fresh.csv"
+    volar.write_csv(grid, fresh)
+    assert fresh.read_bytes() == want
+    # A table that is refused leaves the file as it was, or no file.
+    for path in [out, tmp_path / "none.csv"]:
+        with pytest.raises(ValueError, match="^the column `CL` has 1 rows and `p` has 2$"):
+            volar.write_csv({"p": [1.0, 2.0], "CL": [0.1]}, path, force=True)
+    assert out.read_text() == "mine" and not (tmp_path / "none.csv").exists()
+    with pytest.raises(TypeError, match="the columns of a sweep"):
+        volar.write_csv("out.csv", out, force=True)
+    with pytest.raises(OSError, match="^can't write "):
+        volar.write_csv(grid, tmp_path / "nowhere" / "x.csv")
+
+
+def test_read_csv_gives_the_columns_back(tmp_path):
+    """T3031: `volar.read_csv` on a CSV the programs or `volar.write_csv`
+    wrote is the dict `volar.sweep` and `volar.grid` return, bit for bit,
+    failed states included, and written again it is the same file."""
+    import numpy as np
+
+    vary = {"alpha": [0.0, 2.0, 4.0], "mach": [0.0, 0.75, 1.5]}
+    grid = volar.grid(RUNS / "b737.avl", vary, critical_mach=True)
+    out = tmp_path / "grid.csv"
+    args = ["--vary=alpha=0:4:3", "--vary=mach=0:1.5:3", "--critical-mach", "-o", str(out)]
+    subprocess.run([VOLAR, "grid", str(RUNS / "b737.avl"), "-q", *args])
+    path = sweep_folder(tmp_path)
+    swept = volar.sweep(path)
+    (tmp_path / "sweep.csv").write_bytes(volar.sweep_csv(path).encode())
+    for table, file in [(grid, out), (swept, tmp_path / "sweep.csv")]:
+        text = file.read_bytes().decode()
+        for got in [volar.read_csv(file), volar.read_csv(str(file)), volar.read_csv(text=text)]:
+            assert list(got) == list(table) and got["error"] == table["error"]
+            for name, column in got.items():
+                if name != "error":
+                    assert column.dtype == np.float64 == table[name].dtype
+                    assert np.array_equal(column, table[name], equal_nan=True), name
+        volar.write_csv(got, tmp_path / "again.csv", force=True)
+        assert (tmp_path / "again.csv").read_bytes() == file.read_bytes()
+    # A CRLF file, as a spreadsheet saves it, reads the same.
+    crlf = volar.read_csv(text=text.replace("\n", "\r\n"))
+    assert crlf["error"] == swept["error"] and crlf["CL"].tolist() == swept["CL"].tolist()
+    other = tmp_path / "other.csv"
+    other.write_text("not a sweep\n")
+    with pytest.raises(ValueError) as e:
+        volar.read_csv(other)
+    assert str(e.value) == cli_best(other, "--best=CL", code=1)
+    with pytest.raises(OSError, match="^can't read "):
+        volar.read_csv(tmp_path / "none.csv")
+    with pytest.raises(TypeError, match="give a CSV path or text=, not both"):
+        volar.read_csv(other, text="a,CL,error\n")
+    with pytest.raises(TypeError, match="give a CSV path or text="):
+        volar.read_csv()
+
+
+def test_refused_columns(tmp_path):
+    """What is no sweep's columns is refused, each with its reason."""
+    good = {"p": [1.0, 2.0], "CL": [0.1, 0.2], "error": [None, None]}
+    assert volar.sweep_best(good, "CL")["rows"][0]["row"] == 1
+    for change, message in [
+        ({"CL": [0.1]}, "the column `CL` has 1 rows and `p` has 2"),
+        ({"error": [None]}, "the column `error` has 1 rows and `p` has 2"),
+        ({"CL": ["a", "b"]}, "the column `CL` is not a list of numbers"),
+        ({"CL": 0.1}, "the column `CL` is not a list of numbers"),
+        ({"q,r": [1.0, 2.0]}, "`q,r` is no column of a sweep"),
+        ({"note": [1.0, 2.0]}, "no output column before 'error'"),
+    ]:
+        for f in [volar.sweep_summary, lambda t: volar.sweep_best(t, "CL"), lambda t: volar.sweep_first(t, "CL", 0)]:
+            with pytest.raises(ValueError) as e:
+                f({**good, **change})
+            assert str(e.value) == message
+    with pytest.raises(ValueError):
+        volar.sweep_best({}, "CL")
+    with pytest.raises(ValueError, match="no column `CD`|CD"):
+        volar.sweep_best(good, "CD")
+    with pytest.raises(TypeError, match="not both"):
+        volar.sweep_best(good, "CL", text="p,CL,error\n")
+    with pytest.raises(TypeError, match="give a CSV path or the columns of a sweep"):
+        volar.sweep_best(3, "CL")
+    nan = {**good, "error": [math.nan, "gone"]}
+    assert volar.sweep_summary(nan)["failed_rows"] == [2]
 
 
 def test_sweep_best_refusals(tmp_path):
@@ -3384,6 +3978,260 @@ def test_overrides_of_the_other_functions(sample, control):
             getattr(volar, name)(avl, mach=math.nan)
 
 
+@pytest.mark.parametrize(
+    "sample, case, designs",
+    [
+        ("supra", 1, {"twist": 1.5}),
+        ("supra", 4, {"twist": -2}),
+        ("testdes", 1, {"Des1": 1, "Des3": -2.5}),
+        ("testdes", 1, {"Des2": 0.5}),
+    ],
+)
+def test_design_variables_equal_the_programs(sample, case, designs):
+    """T2985: `designs=` is the programs' `--design`, bit for bit, in every
+    function that has it, and without it the design variables are zero."""
+    avl = RUNS / f"{sample}.avl"
+    options = [f"--design={name}={value}" for name, value in designs.items()]
+
+    def cases(command):
+        return derivs_json(avl, f"--case={case}", *options, command=command)
+
+    solved = volar.solve(avl, case, designs=designs)
+    assert json.dumps(solved) == json.dumps(cases("solve")["cases"][0])
+    values = {d["name"]: d["deflection"] for d in solved["designs"]}
+    assert values == {**dict.fromkeys(values, 0.0), **designs} and set(designs) <= set(values)
+    plain = volar.solve(avl, case)
+    assert plain == volar.solve(avl, case, designs={}) and plain["totals"]["CD"] != solved["totals"]["CD"]
+    for function, command in [("derivatives", "derivs"), ("hinge_moments", "hinge")]:
+        got = getattr(volar, function)(avl, case, designs=designs)
+        assert json.dumps(got) == json.dumps(cases(command)["cases"][0]), function
+        assert got != getattr(volar, function)(avl, case) or got["hinges"] == [], function
+    got, want = volar.shear(avl, case, designs=designs), cases("shear")["cases"][0]
+    assert got["CL"] == want["CL"]
+    assert len(got["surfaces"]) == len(want["surfaces"])
+    for mine, printed in zip(got["surfaces"], want["surfaces"]):
+        for key in ["shear", "moment"]:
+            assert mine["stations"][key].tolist() == [s[key] for s in printed["stations"]], key
+    table = volar.solve_table(avl, case, designs=designs)
+    assert table["CD"].tolist() == [solved["totals"]["CD"]]
+    got, want = volar.loads(avl, case, designs=designs), cases("loads")["loads"]
+    assert got["force"].tolist() == [x["force"] for x in want]
+    assert got["point"].tolist() == [x["point"] for x in want]
+    got, want = volar.pressures(avl, case, designs=designs), cases("pressures")["elements"]
+    for side in ["lower", "upper"]:
+        assert got[f"cp_{side}"].tolist() == [e[side]["cp"] for e in want], side
+    points = [[3.0, 1.0, 0.5], [4.0, 1.0, 0.5]]
+    want = derivs_json(avl, f"--case={case}", *options, "--line=3,1,0.5:4,1,0.5:2", command="survey")["points"]
+    assert volar.survey(avl, points, case, designs=designs)["velocity"].tolist() == [p["velocity"] for p in want]
+    args = [f"--case={case}", "--vary", "alpha=-2:6:3", *options]
+    got = volar.grid(avl, {"alpha": [-2, 2, 6]}, case=case, designs=designs)
+    same_table(got, cli_grid(avl, *args))
+    fast = volar.grid(avl, {"alpha": [-2, 2, 6]}, case=case, designs=designs, fast=True)
+    same_table(fast, cli_grid(avl, *args, "--fast"))
+    # Another misspelt name, and a value that is no number.
+    first = next(iter(designs))
+    for call in [volar.solve, volar.loads, volar.pressures, lambda *a, **k: volar.grid(a[0], {"alpha": [0]}, **k)]:
+        with pytest.raises(ValueError) as e:
+            call(avl, designs={first.upper(): 1})
+        assert str(e.value).startswith(f'{avl} has no design variable named "{first.upper()}" (its design variables: ')
+        assert str(e.value).endswith(f"; did you mean `{first}`?")
+        with pytest.raises(ValueError, match=f"^{first} must be finite$"):
+            call(avl, designs={first: math.inf})
+
+
+@pytest.mark.parametrize(
+    "sample, designs",
+    [("testdes", {"Des1": 1, "Des3": -2.5}), ("testdes", {"Des2": 0.5}), ("supra", {"twist": 1.5})],
+)
+def test_prepared_design_variables_equal_the_programs(sample, designs):
+    """T2731: `Model.prepare(designs=)` is the programs' `--design`, bit for
+    bit, in every method of the setup; zero for the rest and without it."""
+    import numpy as np
+
+    avl = RUNS / f"{sample}.avl"
+    options = [f"--design={name}={value}" for name, value in designs.items()]
+    model = volar.load(avl)
+    setup, plain = model.prepare(designs=designs), model.prepare()
+    assert set(designs) <= set(model.designs)
+    solved = derivs_json(avl, "--case=1", *options, command="solve")["cases"][0]
+    assert model.designs == [d["name"] for d in solved["designs"]]
+    # The trim, and the program's numbers at its state.
+    trimmed = setup.trim()
+    state, out = trimmed["state"], trimmed["outputs"]
+    assert (out["CL"], out["CD"]) == (solved["totals"]["CL"], solved["totals"]["CD"])
+    assert out["CD"] != plain.trim()["outputs"]["CD"]
+    assert setup.evaluate(**state) == out != plain.evaluate(**state)
+    assert setup.evaluate_batch([state, state]) == [out, out]
+    arrays = setup.evaluate_arrays(**state)
+    assert arrays["outputs"] == out
+    strips = [s for surface in solved["surfaces"] for s in surface["strips"]]
+    assert arrays["c_cl"].tolist() == [s["c_cl"] for s in strips]
+    # `volar loads`' forces, at a dynamic pressure of 1.
+    loads = derivs_json(avl, "--case=1", "--q=1", *options, command="loads")["loads"]
+    forces = [x["force"] for x in loads if x["kind"] == "surface"]
+    assert sorted(arrays["vortex_force"].tolist()) == sorted(forces)
+    # The derivatives, one at a time and in a batch.
+    ours = setup.derivatives(**state)
+    assert setup.derivatives_batch([state])[0] == ours != plain.derivatives(**state)
+    printed = derivs_json(avl, "--case=1", *options, command="derivs")["cases"][0]
+    assert json.dumps(ours) == json.dumps(printed)
+    # Without design variables, and with zeros, the setup is the plain one.
+    for zero in [{}, None, dict.fromkeys(designs, 0.0)]:
+        assert model.prepare(designs=zero).evaluate(**state) == plain.evaluate(**state)
+    # A name the model doesn't have, and a value that is no number.
+    first = next(iter(designs))
+    with pytest.raises(ValueError) as e:
+        model.prepare(designs={first.upper(): 1})
+    assert str(e.value).startswith(f'{avl} has no design variable named "{first.upper()}" (its design variables: ')
+    assert str(e.value).endswith(f"; did you mean `{first}`?")
+    with pytest.raises(ValueError, match=f"^{first} must be finite$"):
+        model.prepare(designs={first: math.nan})
+
+
+def test_modes_with_design_variables_equal_the_programs(tmp_path):
+    """T2986: `volar.modes(designs=)` is `volar modes --design`, whose systems
+    are real AVL's (crates/volar-cli/tests/modes_design.rs)."""
+    avl = RUNS / "supra.avl"
+    args = ["--design=twist=1.5", f"--system={tmp_path / 'supra.sys'}"]
+    want = derivs_json(avl, *args, command="modes")["cases"]
+    got = volar.modes(avl, None, designs={"twist": 1.5}, matrices=True)
+    assert len(got) == len(want) == 5
+    for mine, printed in zip(got, want):
+        assert mine["designs"] == {"twist": 1.5}
+        for key in ["state", "eigenvalues", "matrices", "designs"]:
+            assert json.dumps(mine[key]) == json.dumps(printed[key]), key
+    plain = volar.modes(avl, 1)
+    assert "designs" not in plain and plain["eigenvalues"] != got[0]["eigenvalues"]
+    assert volar.modes(avl, 1, designs={}) == plain
+    assert volar.modes(avl, 1, designs={"twist": 0})["eigenvalues"] == plain["eigenvalues"]
+    with pytest.raises(ValueError) as e:
+        volar.modes(avl, 1, designs={"twst": 1})
+    want = f'{avl} has no design variable named "twst" (its design variables: twist); did you mean `twist`?'
+    assert str(e.value) == want
+    with pytest.raises(ValueError, match="^twist must be finite$"):
+        volar.modes(avl, 1, designs={"twist": math.inf})
+
+
+@pytest.mark.filterwarnings("ignore:state.*section polars read past:UserWarning")
+def test_designs_of_a_state(tmp_path):
+    """T3029: `designs=` of `Prepared.evaluate`, `evaluate_arrays` and
+    `derivatives`, and a state's `designs` in the batches, give what a setup
+    prepared with those values gives, bit for bit, on top of the setup's."""
+    import numpy as np
+
+    def same(a, b):
+        assert list(a) == list(b)
+        for key in a:
+            if hasattr(a[key], "tobytes"):
+                assert a[key].tobytes() == b[key].tobytes(), key
+            else:
+                assert a[key] == b[key], key
+
+    state = {"alpha": 0.05, "beta": 0.02}
+    # The wing whose root a design variable twists, with section polars.
+    stall_folder(tmp_path)
+    avl = (RUNS / "test.avl").read_text()
+    at = avl.index("AFILE")
+    (tmp_path / "test.avl").write_text(avl[:at] + "DESIGN\nroot 1.0\n" + avl[at:])
+    polars = {"polars": tmp_path / "test.polars"}
+    exact_and_fast = [{}, {"fast": True}]
+    for path, ways in [
+        (RUNS / "supra.avl", exact_and_fast),
+        (RUNS / "testdes.avl", exact_and_fast),
+        (tmp_path / "test.avl", [*exact_and_fast, polars]),
+    ]:
+        model = volar.load(path)
+        plain = model.prepare()
+        name, last = model.designs[0], model.designs[-1]
+        all_of = [{name: 1.5}, {last: -2.0}, {}, {name: 0.5, last: 3.0}]
+        want = [model.prepare(designs=d) for d in all_of]
+        for options in ways:
+            for designs, setup in zip(all_of, want):
+                assert plain.evaluate(**state, designs=designs, **options) == setup.evaluate(**state, **options)
+                assert plain.derivatives(**state, designs=designs, **options) == setup.derivatives(**state, **options)
+                same(plain.evaluate_arrays(**state, designs=designs, **options), setup.evaluate_arrays(**state, **options))
+            states = [{**state, "designs": d} for d in all_of]
+            for method in ["evaluate", "derivatives"]:
+                each = [getattr(s, method)(**state, **options) for s in want]
+                assert each[0] != each[2] and each[1] != each[2]
+                assert getattr(plain, f"{method}_batch")(states, **options) == each
+            # On top of the setup's own, which stay for the next state.
+            assert want[0].evaluate(**state, designs={}, **options) == want[0].evaluate(**state, **options)
+            assert want[0].evaluate(**state, designs={name: 0}, **options) == plain.evaluate(**state, **options)
+            if name != last:
+                both = model.prepare(designs={name: 1.5, last: -2.0})
+                assert want[0].evaluate(**state, designs={last: -2.0}, **options) == both.evaluate(**state, **options)
+            # A dict of arrays: a value per state, and one for all.
+            values = [-1.0, 0.0, 2.5]
+            table = {"alpha": 0.05, "designs": {name: np.array(values)}}
+            dicts = [{"alpha": 0.05, "designs": {name: v}} for v in values]
+            if name != last:
+                table["designs"][last] = 1
+                dicts = [{"alpha": 0.05, "designs": {name: v, last: 1.0}} for v in values]
+            assert plain.evaluate_batch(table, **options) == plain.evaluate_batch(dicts, **options)
+            columns = plain.derivatives_batch(table, columns=["CLa"], **options)
+            assert columns["CLa"].tolist() == [d["derivatives"]["CLa"] for d in plain.derivatives_batch(dicts, **options)]
+    # A wrong name says which state, in the programs' words.
+    path = RUNS / "supra.avl"
+    setup = volar.load(path).prepare()
+    unknown = f'{path} has no design variable named "twst" (its design variables: twist); did you mean `twist`?'
+    for call, head in [
+        (lambda d: setup.evaluate(designs=d), ""),
+        (lambda d: setup.evaluate_arrays(designs=d), ""),
+        (lambda d: setup.derivatives(designs=d), ""),
+        (lambda d: setup.evaluate_batch([{}, {"designs": d}]), "state 1: "),
+        (lambda d: setup.derivatives_batch([{}, {}, {"designs": d}]), "state 2: "),
+        (lambda d: setup.evaluate_batch({"alpha": [0.0, 0.1], "designs": d}), "states: "),
+    ]:
+        for designs, text in [({"twst": 1}, unknown), ({"twist": math.nan}, "twist must be finite")]:
+            with pytest.raises(ValueError) as e:
+                call(designs)
+            assert str(e.value) == head + text
+    for designs, text in [
+        ({"twist": [1.0, 2.0, 3.0]}, 'the lengths of alpha (2) and designs["twist"] (3) differ'),
+        ({"twist": [[1.0]]}, 'designs["twist"] has 2 dimensions for the states, not one'),
+        ({"twst": [1.0, 2.0]}, unknown),
+    ]:
+        with pytest.raises(ValueError) as e:
+            setup.evaluate_batch({"alpha": [0.0, 0.1], "designs": designs})
+        assert str(e.value) == f"states: {text}"
+    # A name is refused also when there is no state.
+    with pytest.raises(ValueError) as e:
+        setup.evaluate_batch({"alpha": [], "designs": {"twst": 1.0}})
+    assert str(e.value) == f"states: {unknown}"
+
+
+def test_misspelt_names_say_the_one_meant():
+    """T2979: a control's name in another case, or a letter or two off, is
+    refused with the one meant, in the command line's words."""
+    avl = RUNS / "bd.avl"
+    listed = f"{avl} has no control named {{}} (its controls: elevator, rudder){{}}"
+    for name, hint in [
+        ("elevatr", "; did you mean `elevator`?"),
+        ("Rudder", "; did you mean `rudder`?"),
+        ("flop", ""),
+    ]:
+        want = listed.format(f'"{name}"', hint)
+        for function in ["solve", "derivatives", "hinge_moments", "shear", "loads", "solve_table"]:
+            with pytest.raises(ValueError) as e:
+                getattr(volar, function)(avl, controls={name: 1})
+            assert str(e.value) == want, function
+        printed = derivs_json(avl, f"--control={name}=1", code=1, command="solve")
+        assert printed == f"volar solve: --control {name}=1: {want}\n"
+        for argument in ["cm_zero", "roll_zero", "yaw_zero"]:
+            with pytest.raises(ValueError) as e:
+                volar.modes(avl, 1, **{argument: name})
+            option = "--" + argument.replace("_", "-")
+            printed = derivs_json(avl, "--case=1", f"{option}={name}", code=1, command="modes")
+            assert str(e.value).endswith(want)
+            assert printed.endswith(want + "\n")
+    setup = volar.load(avl).prepare(case=1)
+    for key, hint in [("alpa", "; did you mean `alpha`?"), ("Beta", "; did you mean `beta`?"), ("mach", "")]:
+        with pytest.raises(ValueError) as e:
+            setup.evaluate_batch([{"alpha": 0.1}, {key: 0.1}])
+        assert str(e.value) == f'state 1: unknown key "{key}"{hint}'
+
+
 # The stub's dicts hold the schema's keys, case object and strips alike.
 def test_solve_stub_matches_the_schema():
     dicts = _stub_dicts()
@@ -3460,6 +4308,10 @@ def test_solve_critical_mach_equals_the_cli(tmp_path):
         got = volar.solve(avl, polars=side, critical_mach=True)
     program = derivs_json(avl, f"--polars={side}", "--critical-mach", command="solve")
     assert got == {**program["cases"][0], "kappa": 0.87, "swept": False}
+    # The fin has neither a section polar nor a CDCL line.
+    sources = [s["drag_source"] for f in got["surfaces"] for s in f["strips"]]
+    assert sources == ["polar"] * 36 + [None] * 5
+    assert "drag_source" not in listed[0]["surfaces"][0]["strips"][0]
 
 
 def cli_grid(path, *args, code=0):
@@ -4118,6 +4970,19 @@ def test_strip_polars_equal_volar_polars(tmp_path, monkeypatch, sample, empty):
     third = got["alpha"] == 4.25
     for column in got:
         assert np.array_equal(one[column], got[column][third], equal_nan=column != "strip"), column
+    # Trimmed with the polars: the strips of the solve at its own angle.
+    if sample == "test":
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            solved = volar.solve(name, polars="other.polars")
+            alpha = solved["state"]["alpha"]
+            kw = {"polars": "other.polars"}
+            trimmed = volar.strip_polars(name, alpha, trim_with_polars=True, **kw)
+            plain = volar.strip_polars(name, alpha, **kw)
+        strips = [s for f in solved["surfaces"] for s in f["strips"]]
+        for column, key in [("cl", "cl"), ("cd", "cd"), ("cm", "cm_c4")]:
+            assert trimmed[column].tolist() == [s[key] for s in strips], column
+            assert trimmed[column].tolist() != plain[column].tolist(), column
 
 
 def stall_folder(folder):
@@ -4160,10 +5025,10 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
     assert [str(w.message) for w in caught] == [f"run case 1 of test.avl: {note}"]
     n, strips = len(degrees), 41
     assert got["alpha"].tolist() == [math.radians(a) for a in degrees]
-    for key in ["CL", "CL_lattice", "on_branch"]:
+    for key in ["CL", "CL_lattice", "CDvis", "on_branch"]:
         assert got[key].shape == (n,)
         assert got[key].tolist() == [p[key] for p in want["points"]], key
-    for key in ["cl", "decambering", "alpha_eff", "stalled"]:
+    for key in ["cl", "cd", "decambering", "alpha_eff", "stalled"]:
         assert got[key].shape == (n, strips), key
     assert got["on_branch"].dtype == got["stalled"].dtype == np.bool_
     past = [(np.flatnonzero(row) + 1).tolist() for row in got["stalled"]]
@@ -4194,13 +5059,215 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
             assert row["decambering"] is None
             assert np.isnan(got["alpha_eff"][:, j]).all() and np.isnan(got["alpha_stall"][j])
             assert (got["decambering"][:, j] == 0.0).all() and not got["stalled"][:, j].any()
+            assert np.isnan(got["cd"][:, j]).all()
             bare += 1
         else:
             assert math.degrees(got["decambering"][-1, j]) == row["decambering"]
             assert math.degrees(got["alpha_eff"][-1, j]) == row["alpha_eff"]
             assert math.isclose(math.degrees(got["alpha_stall"][j]), row["alpha_stall"], rel_tol=1e-15)
+            # The side file's one table, a row a degree: linear between them.
+            table = np.genfromtxt("stall.csv", delimiter=",", names=True)
+            want_cd = np.interp(np.degrees(got["alpha_eff"][:, j]), table["alpha"], table["cd"])
+            assert np.allclose(got["cd"][:, j], want_cd, rtol=1e-12, atol=0.0)
     # The fin has no polar.
     assert bare == 5
+
+
+def stall_csv(*args, code=0):
+    out = subprocess.run([VOLAR, "stall", *args, "-q"], capture_output=True, text=True)
+    assert out.returncode == code, out.stderr
+    head = "volar stall: warning: "
+    notes = [line.removeprefix(head) for line in out.stderr.splitlines() if line.startswith(head)]
+    return list(csv.DictReader(io.StringIO(out.stdout))), notes, out.stderr
+
+
+def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
+    """T2726: `volar.stall_polar`: every cell of `volar stall`'s CSV and its
+    warnings, of a run case that trims and one that doesn't, up past stall and
+    back, with an angle that has no solution."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    first = (tmp_path / "test.run").read_text()
+    second = first
+    for old, new in [
+        ("Run case  1:", "Run case  2:"),
+        ("elevator     ->  Cm pitchmom =   0.00000", "elevator     ->  elevator    =  -2.50000"),
+        ("beta         ->  beta        =   0.00000", "beta         ->  beta        =   3.00000"),
+        ("Mach      =   0.00000", "Mach      =  0.300000"),
+    ]:
+        assert second.count(old) == 1
+        second = second.replace(old, new)
+    (tmp_path / "test.run").write_text(first + second)
+    degrees = [0.0, 6.0, 12.0, 60.0, 15.0, 6.0]
+    angles = "--alpha=" + ",".join(map(str, degrees))
+    seen = []
+    for case, options, args in [
+        (1, {}, []),
+        (2, {}, []),
+        (1, {"mach": 0.4, "beta": -2.0}, ["--mach=0.4", "--beta=-2"]),
+        (2, {"controls": {"flap": 5, "aileron": -1.5}}, ["--control=flap=5", "--control=aileron=-1.5"]),
+        (2, {"karman_tsien": True, "mach": 0.6}, ["--karman-tsien", "--mach=0.6"]),
+        (2, {"karman_tsien": True, "kappa": 0.95}, ["--karman-tsien", "--kappa=0.95"]),
+        (1, {"trim_with_polars": True}, ["--trim-with-polars"]),
+        (1, {"trim_with_polars": True, "mach": 0.4}, ["--trim-with-polars", "--mach=0.4"]),
+    ]:
+        rows, notes, _ = stall_csv("test.avl", angles, f"--case={case}", "--polars=stall.polars", *args, code=1)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            got = volar.stall_polar("test.avl", degrees, case, polars="stall.polars", **options)
+        assert [str(w.message) for w in caught] == [f"run case {case} of test.avl: {n}" for n in notes]
+        assert list(got) == list(rows[0])
+        assert got["alpha"].tolist() == degrees
+        for key in ["CL", "CL_lattice", "CDvis", "stalled"]:
+            assert got[key].dtype == np.float64
+            want = [float(r[key] or "nan") for r in rows]
+            assert np.array_equal(got[key], want, equal_nan=True), (key, options)
+        assert got["on_branch"].tolist() == [r["on_branch"] == "yes" for r in rows]
+        assert got["message"] == [r["message"] or None for r in rows]
+        assert np.isnan(got["CL"]).tolist() == [d == 60.0 for d in degrees]
+        assert got["stalled"][2] > 5 and got["stalled"][0] == 0
+        seen.append(tuple(got["CL"][:3]))
+    assert len(set(seen)) == len(seen)
+
+    # One angle, and the side file beside the model.
+    (tmp_path / "test.polars").write_bytes((tmp_path / "stall.polars").read_bytes())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        one = volar.stall_polar(tmp_path / "test.avl", 6)
+    rows, _, _ = stall_csv("test.avl", "--alpha=6")
+    assert one["CL"].tolist() == [float(rows[0]["CL"])] and one["message"] == [None]
+
+
+def test_roll_damping_past_stall(tmp_path, monkeypatch):
+    """T3010: `damping=True` of `volar.stall_polar` and `Prepared.stall`: every
+    cell of `volar stall --damping`'s columns, NaN for the angle without a
+    solution, no key without it, and the flap table's warning."""
+    import numpy as np
+
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    degrees = [0.0, 10.0, 16.0, 60.0]
+    args = ["--alpha=0,10,16,60", "--polars=stall.polars"]
+    case = "--control=elevator=0"
+    rows, _, _ = stall_csv("test.avl", *args, case, "--damping", code=1)
+    names = ["Clp", "Cl_d(flap)", "Cl_d(aileron)", "Cl_d(elevator)", "Cl_d(rudder)"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        side = {"polars": "stall.polars"}
+        got = volar.stall_polar("test.avl", degrees, controls={"elevator": 0}, damping=True, **side)
+        plain = volar.stall_polar("test.avl", degrees, controls={"elevator": 0}, **side)
+        setup = volar.load("test.avl").prepare(1)
+        whole = setup.stall([math.radians(a) for a in degrees], damping=True, **side)
+        without = setup.stall([math.radians(a) for a in degrees], **side)
+    assert list(got) == list(rows[0]) and list(got)[6:11] == names
+    assert [n for n in got if n not in names] == list(plain)
+    assert [n for n in whole if n not in names] == list(without)
+    for name in names:
+        want = [float(r[name] or "nan") for r in rows]
+        assert np.array_equal(got[name], want, equal_nan=True), name
+        assert np.array_equal(whole[name], want, equal_nan=True), name
+        assert np.isnan(want).tolist() == [False, False, False, True]
+    assert got["Clp"][0] < -0.4 and got["Clp"][2] > 0
+
+    monkeypatch.chdir(ROOT / "tests/data/flap-tables")
+    _, notes, _ = stall_csv("wing.avl", "--alpha=0", "--damping")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        got = volar.stall_polar("wing.avl", 0, damping=True)
+    said = [str(w.message) for w in caught]
+    assert said == [f"run case 1 of wing.avl: {n}" for n in notes]
+    assert "no Cl_d(flap) column" in said[-1] and "Cl_d(flap)" not in got and "Clp" in got
+
+
+def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):
+    """T2984: `designs=` of `volar.stall_polar` and `volar.strip_polars` is the
+    programs' `--design`, in the trim and at every angle; a name the model
+    doesn't have is refused with the one meant."""
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    # The wing's two sections turned by two design variables.
+    lines = (tmp_path / "test.avl").read_text().split("\n")
+    at = [k for k, line in enumerate(lines) if line.split()[:1] == ["AFILE"]][:2]
+    assert len(at) == 2
+    for name, k in reversed(list(zip(["Root", "Tip"], at))):
+        lines[k:k] = ["DESIGN", f"{name} 1.0"]
+    (tmp_path / "test.avl").write_text("\n".join(lines))
+    seen = []
+    for designs in [{}, {"Root": 2.0}, {"Root": -1.5, "Tip": 3}]:
+        args = [f"--design={n}={v}" for n, v in designs.items()]
+        rows, _, _ = stall_csv("test.avl", "--alpha=0,8,14", "--polars=stall.polars", *args)
+        strips, _, _ = polars_csv("test.avl", "--alpha=0,8", "-q", *args)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            lift = volar.stall_polar("test.avl", [0, 8, 14], polars="stall.polars", designs=designs)
+            table = volar.strip_polars("test.avl", [0, 8], designs=designs)
+            setup = volar.load("test.avl").prepare(designs=designs)
+            state = setup.trim()["state"]
+            state["alpha"] = [math.radians(a) for a in [0, 8, 14]]
+            prepared = setup.stall(**state, polars="stall.polars")
+        for key in ["CL", "CL_lattice", "CDvis", "stalled"]:
+            assert lift[key].tolist() == [float(r[key]) for r in rows], (key, designs)
+        for key in ["cl", "cd", "cm"]:
+            assert table[key].tolist() == [float(r[key]) for r in strips], (key, designs)
+        # T2731: a prepared setup's has the twist too.
+        for key in ["CL", "CL_lattice", "CDvis"]:
+            assert prepared[key].tolist() == lift[key].tolist(), (key, designs)
+        assert prepared["stalled"].sum(axis=1).tolist() == lift["stalled"].tolist(), designs
+        seen.append(lift["CL"].tolist())
+    assert seen[0] != seen[1] != seen[2]
+    want = 'test.avl has no design variable named "root" (its design variables: Root, Tip); did you mean `Root`?'
+    for call in [
+        lambda **kw: volar.stall_polar("test.avl", 0, polars="stall.polars", **kw),
+        lambda **kw: volar.strip_polars("test.avl", 0, **kw),
+    ]:
+        with pytest.raises(ValueError) as e:
+            call(designs={"root": 1})
+        assert str(e.value) == want
+        with pytest.raises(ValueError, match="^Tip must be finite$"):
+            call(designs={"Tip": math.nan})
+    _, _, err = polars_csv("test.avl", "--alpha=0", "-q", "--design=root=1", code=1)
+    assert err == f"volar polars: --design root=1: {want}\n"
+
+
+def test_stall_polar_that_is_refused(tmp_path, monkeypatch):
+    """T2726: a refusal has `volar stall`'s message."""
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    def message(kind, *args, **kw):
+        with pytest.raises(kind) as e:
+            volar.stall_polar(*args, **kw)
+        return str(e.value)
+
+    def printed(*args):
+        return stall_csv("test.avl", "--alpha=0", *args, code=1)[2].removesuffix("\n").removeprefix("volar stall: ")
+
+    side = {"polars": "stall.polars"}
+    assert printed("--case=9", "--polars=stall.polars") == message(ValueError, "test.avl", 0, 9, **side)
+    assert message(ValueError, "test.avl", 0, 0, **side) == "run cases count from 1"
+    want = printed("--control=flp=1", "--polars=stall.polars").removeprefix("--control flp=1: ")
+    assert want == message(ValueError, "test.avl", 0, controls={"flp": 1}, **side)
+    assert want.endswith("; did you mean `flap`?")
+    assert printed("--polars=no.polars") == message(OSError, "test.avl", 0, polars="no.polars")
+    (tmp_path / "bad.polars").write_text("Wing 1\n")
+    assert printed("--polars=bad.polars") == message(ValueError, "test.avl", 0, polars="bad.polars")
+    (tmp_path / "test.polars").unlink()
+    assert printed() == message(OSError, "test.avl", 0)
+    assert message(ValueError, "test.avl", [], **side) == "the list of alphas is empty"
+    for name, options in [
+        ("alpha", {"alpha": math.nan}),
+        ("mach", {"mach": math.inf}),
+        ("beta", {"beta": math.nan}),
+        ("flap", {"controls": {"flap": math.nan}}),
+    ]:
+        kw = {"alpha": 0.0, **side, **options}
+        assert message(ValueError, "test.avl", **kw) == f"{name} must be finite"
+    assert message(ValueError, "test.avl", 0, kappa=0.9, **side) == "kappa needs karman_tsien=True"
+    assert message(OSError, "none.avl", 0, **side).startswith("can't read none.avl: ")
+    (tmp_path / "test.run").unlink()
+    assert printed("--polars=stall.polars") == message(ValueError, "test.avl", 0, **side)
 
 
 def test_stall_reads_flap_tables(tmp_path, monkeypatch):
@@ -4211,10 +5278,11 @@ def test_stall_reads_flap_tables(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     model = volar.load("wing.avl")
     setup = model.prepare()
-    degrees = [2.0 * k for k in range(11)]
-    alphas = [math.radians(a) for a in degrees]
-    for flap in [0.0, 5.0, 17.5]:
-        args = ["--alpha=0:20:11", f"--control=flap={flap}"]
+    # Every state past stall too, in steps of 2 deg and of 1 (T3042).
+    for flap, count in [(0.0, 11), (5.0, 11), (17.5, 11), (10.0, 21)]:
+        degrees = [20.0 / (count - 1) * k for k in range(count)]
+        alphas = [math.radians(a) for a in degrees]
+        args = [f"--alpha=0:20:{count}", f"--control=flap={flap}"]
         want, _ = volar_json("stall", "wing.avl", *args)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -4285,8 +5353,9 @@ def test_stall_without_a_solution_and_refusals(tmp_path, monkeypatch):
     assert got["message"] == [p["message"] for p in points] and isinstance(got["message"][2], str)
     assert np.isnan(got["CL"]).tolist() == [False, False, True, False]
     assert got["CL_lattice"].tolist() == [p["CL_lattice"] for p in points]
-    for key in ["cl", "decambering", "alpha_eff"]:
+    for key in ["cl", "cd", "decambering", "alpha_eff"]:
         assert np.isnan(got[key][2]).all() and not np.isnan(got[key][3]).all(), key
+    assert np.isnan(got["CDvis"]).tolist() == [False, False, True, False]
     assert not got["stalled"][2].any() and not got["on_branch"][2] and got["on_branch"][3]
     assert (none["CLmax"], none["onset"]) == (None, None)
     assert calm["CLmax"] == {"CL": got["CL"][0], "alpha": 0.0} and calm["onset"] is None
@@ -4339,6 +5408,90 @@ def test_strip_polars_critical_mach_equals_the_program(tmp_path):
         with pytest.raises(ValueError) as e:
             volar.strip_polars(avl, 0.0, polars=side, **kwargs)
         assert str(e.value) == text
+
+
+def test_wave_drag_equals_the_programs(tmp_path):
+    """T2707: `wave_drag=` in `solve` and `strip_polars` is the programs'
+    `--wave-drag`, bit for bit, on b737 below and past its strips' critical
+    Mach numbers, alone and with the Karman-Tsien rule and `critical_mach`."""
+    for f in ["polars-b737/b737.polars", "polars/root.csv"]:
+        (tmp_path / pathlib.Path(f).name).write_bytes((ROOT / "tests" / "data" / f).read_bytes())
+    side = tmp_path / "b737.polars"
+    shares = {}
+    for mach in [0.3, 0.78]:
+        for kappa in [0.8, 0.95]:
+            for more, flags in [
+                ({}, []),
+                ({"karman_tsien": True}, ["--karman-tsien"]),
+                ({"critical_mach": True, "elements": "gamma"}, ["--critical-mach", "--elements=gamma"]),
+            ]:
+                at = (mach, kappa, list(more))
+                out = subprocess.run(
+                    [VOLAR, "solve", str(RUNS / "b737.avl"), "--json", "-q"]
+                    + [f"--mach={mach}", f"--polars={side}", f"--wave-drag={kappa}", *flags],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                whole = json.loads(out.stdout)
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    got = volar.solve(RUNS / "b737.avl", mach=mach, polars=side, wave_drag=kappa, **more)
+                    plain = volar.solve(RUNS / "b737.avl", mach=mach, polars=side, **more)
+                head = "volar solve: warning: "
+                printed = [x.removeprefix(head) for x in out.stderr.splitlines() if x.startswith(head)]
+                assert [str(w.message) for w in caught[: len(printed)]] == printed, at
+                once = ["karman_tsien", "swept", "wave_drag", "kappa"]
+                assert {k: v for k, v in got.items() if k not in once} == whole["cases"][0], at
+                for key in once:
+                    assert got.get(key) == whole.get(key), (at, key)
+                assert got["wave_drag"] == kappa
+                assert not {"wave_drag", "cdw"} & set(plain)
+                shares[mach, kappa] = got["cdw"]
+    # At a state without a trim, the share is what the rule adds to CD.
+    at = {"alpha": 2.0, "mach": 0.78, "controls": {"elevator": -1.0}, "polars": side}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        got, plain = volar.solve(RUNS / "b737.avl", **at, wave_drag=0.8), volar.solve(RUNS / "b737.avl", **at)
+    assert abs(got["totals"]["CD"] - plain["totals"]["CD"] - got["cdw"]) <= 1e-12 * got["totals"]["CD"]
+    assert shares[0.3, 0.95] == 0.0 and shares[0.78, 0.8] > shares[0.78, 0.95] > 0.0
+
+    # The strips' table, at the run case's own Mach number and past it.
+    avl = tmp_path / "b737.avl"
+    avl.write_bytes((RUNS / "b737.avl").read_bytes())
+    for f in RUNS.glob("*.dat"):
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    run = (RUNS / "b737.run").read_text()
+    moved = re.sub(r"(Mach\s*=\s*)\S+", r"\g<1>0.780000", run)
+    assert moved != run
+    (tmp_path / "b737.run").write_text(moved)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        plain = volar.strip_polars(avl, [-2.0, 1.0, 6.5], polars=side)
+        for kwargs, flags, added in [
+            ({"wave_drag": 0.87}, [], []),
+            ({"wave_drag": 0.8, "karman_tsien": True}, ["--karman-tsien"], []),
+            ({"wave_drag": 0.87, "critical_mach": True}, ["--critical-mach"], ["mcr", "cdw"]),
+        ]:
+            args = ["--alpha=-2,1,6.5", "-q", f"--polars={side}", f"--wave-drag={kwargs['wave_drag']}"]
+            rows, _, _ = polars_csv(str(avl), *args, *flags)
+            got = volar.strip_polars(avl, [-2.0, 1.0, 6.5], polars=side, **kwargs)
+            assert list(got) == list(rows[0]) == [*plain, *added]
+            for column in ["cd", *added]:
+                assert "" not in [r[column] for r in rows]
+                assert got[column].tolist() == [float(r[column]) for r in rows], (kwargs, column)
+            assert got["cd"].max() > plain["cd"].max()
+    for call in [volar.solve, lambda f, **k: volar.strip_polars(f, 0.0, **k)]:
+        for kwargs, text in [
+            ({"wave_drag": 0.0}, "wave_drag must be a finite number above zero"),
+            ({"wave_drag": math.nan}, "wave_drag must be a finite number above zero"),
+            ({"wave_drag": 0.9, "critical_mach": True, "kappa": 0.9}, "give either wave_drag or kappa"),
+        ]:
+            with pytest.raises(ValueError) as e:
+                call(avl, polars=side, **kwargs)
+            assert str(e.value) == text
+    with pytest.raises(ValueError, match="^wave_drag needs polars$"):
+        volar.solve(avl, wave_drag=0.9)
 
 
 def test_strip_polars_that_are_refused(tmp_path, monkeypatch):
@@ -4665,16 +5818,90 @@ def test_ctrl_c_stops_a_sweep(tmp_path):
     """T1583: Ctrl-C between two points raises KeyboardInterrupt, without a
     `progress` too, long before the sweep would end."""
     import _thread
+    import signal
     import threading
     import time
 
     path = twist_sweep(tmp_path, [n / 1000 for n in range(5000)])
     start = time.perf_counter()
     timer = threading.Timer(0.3, _thread.interrupt_main)
+    # A shell starts a program in the background with Ctrl-C ignored.
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
     timer.start()
     try:
         with pytest.raises(KeyboardInterrupt):
             volar.sweep_csv(path)
     finally:
         timer.cancel()
+        signal.signal(signal.SIGINT, before)
     assert time.perf_counter() - start < 5
+
+
+def two_versions(tmp_path):
+    """vanilla.avl, and v2.avl beside it with a wider wing tip."""
+    for name in ["vanilla.avl", "vanilla.run", "sd7037.dat"]:
+        shutil.copy(RUNS / name, tmp_path / name)
+    text = (tmp_path / "vanilla.avl").read_text()
+    tip = "0.2     5.0    1.0     0.6 "
+    assert text.count(tip) == 1
+    (tmp_path / "v2.avl").write_text(text.replace(tip, "0.2     5.0    1.0     0.75"))
+    shutil.copy(tmp_path / "vanilla.run", tmp_path / "v2.run")
+    return tmp_path / "v2.avl", tmp_path / "vanilla.avl"
+
+
+def test_compare_equals_the_cli(tmp_path):
+    """T2965: compare gives volar compare --json's comparisons, from the
+    results of solve, from the files, and from one of each."""
+    new, old = two_versions(tmp_path)
+    files = []
+    for avl in (new, old):
+        files.append(avl.with_suffix(".json"))
+        args = [VOLAR, "solve", str(avl), "--json", "--case", "all", "-q", "--output", str(files[-1])]
+        subprocess.run(args, check=True)
+    cases = json.loads(files[0].read_text())["cases"]
+    assert len(cases) > 1
+    results = [volar.solve(avl, None) for avl in (new, old)]
+    for strips in (False, True):
+        args = [VOLAR, "compare", str(files[0]), str(files[1]), "--json"] + ["--strips"] * strips
+        want = json.loads(subprocess.run(args, check=True, capture_output=True, text=True).stdout)["cases"]
+        assert len(want) == len(cases)
+        for first in (files[0], str(files[0]), results[0]):
+            for second in (files[1], results[1]):
+                assert volar.compare(first, second, strips=strips) == want
+        for k, one in enumerate(want):
+            assert volar.compare(files[0], results[1], k + 1, strips=strips) == [one]
+            assert volar.compare(results[0][k], results[1][k], strips=strips) == one
+    pair = volar.compare(results[0][0], results[1][0])["totals"]["CDind"]
+    first, second = (r[0]["totals"]["CDind"] for r in results)
+    assert pair == {"first": first, "second": second, "change": first - second}
+    assert first != second
+    # Two dicts are compared whatever their cases; a dict and a list by number.
+    mixed = volar.compare(results[0][0], results[1][1])
+    assert (mixed["first"]["case"], mixed["second"]["case"]) == (1, 2)
+    assert volar.compare(results[0][1], results[1]) == volar.compare(files[0], files[1], 2)
+
+
+def test_compare_errors(tmp_path):
+    """T2965: what can't be compared raises, with the reason."""
+    new, old = two_versions(tmp_path)
+    a, b = volar.solve(new, None), volar.solve(old, None)
+    for case, side in [(99, "first"), (0, "first")]:
+        with pytest.raises(ValueError, match=f"^the {side} file has no run case {case}$"):
+            volar.compare(a, b, case)
+    with pytest.raises(ValueError, match="^the second file has no run case 2$"):
+        volar.compare(a, b[:1], 2)
+    with pytest.raises(ValueError, match="^the two files have no run case of the same number$"):
+        volar.compare(a[:2], b[2:4])
+    with pytest.raises(ValueError, match="^second holds no solved run case$"):
+        volar.compare(a, [])
+    for wrong in ({}, {"case": 1}, [1], volar.modes(RUNS / "bd.avl")):
+        with pytest.raises(ValueError, match="^first is not what volar.solve gives$"):
+            volar.compare(wrong, b)
+    missing, other = tmp_path / "missing.json", tmp_path / "other.json"
+    with pytest.raises(OSError, match="can't read .*missing.json: "):
+        volar.compare(missing, b)
+    other.write_text("[]")
+    with pytest.raises(ValueError, match="other.json is not a `volar solve --json` file$"):
+        volar.compare(b, other)
+    with pytest.raises(TypeError):
+        volar.compare(1, b)

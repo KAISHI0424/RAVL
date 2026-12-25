@@ -31,12 +31,21 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
     let dir = path.and_then(Path::parent).unwrap_or(Path::new(""));
     let bytes = load_bytes(text, path);
     match volar_geom::input::load_avl_bytes(&bytes, dir) {
-        Ok(file) => file
-            .warnings
-            .iter()
-            .map(|w| diagnostic(text, w.line, 1, DiagnosticSeverity::WARNING, &w.message))
-            .chain(wake_lag_hint(text, &bytes, &file, dir))
-            .collect(),
+        Ok(file) => {
+            let latin1 = volar_io::text::decode(&bytes).latin1;
+            let mesh = volar_geom::mesh::Mesh::from_avl(&file, dir, latin1).ok();
+            let mesh = mesh.as_ref();
+            file.warnings
+                .iter()
+                .map(|w| diagnostic(text, w.line, 1, DiagnosticSeverity::WARNING, &w.message))
+                .chain(mesh.and_then(|m| wake_lag_hint(text, m)))
+                // T3014: the wakes whose vortex cores reach a tail.
+                .chain(mesh.map_or(Vec::new(), |m| {
+                    let cores = m.wake_cores(file.header.core_used());
+                    crate::cores::core_hints(text, &file, &cores)
+                }))
+                .collect()
+        }
         Err(e) => vec![diagnostic(
             text,
             e.line,
@@ -51,15 +60,8 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
 /// `COMPONENT` though one lies behind another
 /// (`volar_geom::mesh::NoWakeLag`), on the first `COMPONENT` number. A hint:
 /// AVL reads such a file as it should, only the rate terms find no wake lag.
-fn wake_lag_hint(
-    text: &str,
-    bytes: &[u8],
-    file: &volar_io::avl::AvlFile,
-    dir: &Path,
-) -> Option<Diagnostic> {
+fn wake_lag_hint(text: &str, mesh: &volar_geom::mesh::Mesh) -> Option<Diagnostic> {
     use crate::layout::{Data, Role, roles};
-    let latin1 = volar_io::text::decode(bytes).latin1;
-    let mesh = volar_geom::mesh::Mesh::from_avl(file, dir, latin1).ok()?;
     let note = mesh.no_wake_lag()?.to_string();
     let rows = roles(text);
     let row = rows
@@ -123,7 +125,7 @@ pub fn line_diagnostic(
 
 /// A diagnostic from a 1-based line and 1-based character column, running
 /// to the end of that line. Line 0 (no line known) means the first line.
-fn diagnostic(
+pub(crate) fn diagnostic(
     text: &str,
     line: usize,
     column: usize,

@@ -84,6 +84,48 @@ suite("sweep editor", () => {
     assert.ok(refused !== undefined && /^line 7: /.test(refused), refused);
     assert.strictEqual(doc.getText(), before);
   });
+  test("T2956: the form's tab has a name of its own, which follows the file's", async () => {
+    const a = await api();
+    assert.ok(a.sweepEditor, "the server is running");
+    const editor = a.sweepEditor;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-tab-"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    /** The folder's tabs: their names, and whether each is the form. */
+    const tabs = (): [string, boolean][] =>
+      vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .flatMap(({ input, label }): [string, boolean][] =>
+          (input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom) &&
+          input.uri.path.includes(path.basename(dir))
+            ? [[label, input instanceof vscode.TabInputCustom]]
+            : [],
+        );
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+    const drawnOf = (uri: vscode.Uri): Promise<unknown> =>
+      next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri.toString());
+    let drawn = drawnOf(file);
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await drawn;
+    assert.deepStrictEqual(tabs().sort(), [
+      ["VOLAR Sweep: t.sweep.toml", true],
+      ["t.sweep.toml", false],
+    ]);
+    const renamed = vscode.Uri.file(path.join(dir, "u.sweep.toml"));
+    const edit = new vscode.WorkspaceEdit();
+    edit.renameFile(file, renamed);
+    drawn = drawnOf(renamed);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    // VS Code opens a renamed file as text.
+    drawn = drawnOf(renamed);
+    await vscode.commands.executeCommand("volar.openSweepEditor", renamed);
+    await drawn;
+    assert.deepStrictEqual(tabs().sort(), [
+      ["VOLAR Sweep: u.sweep.toml", true],
+      ["u.sweep.toml", false],
+    ]);
+  });
+
   test("T1741: a picked file sets its key, named relative to the sweep file", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
@@ -101,6 +143,20 @@ suite("sweep editor", () => {
       doc.getText(),
       TEXT.replace('model = "vanilla.avl"\n', 'model = "b737.avl"\nmass = "sub/b737.mass"\n'),
     );
+    // T2994: the section polars, then an option that goes when they do.
+    const plain = doc.getText();
+    const side = vscode.Uri.file(path.join(dir, "sub", "wing.polars"));
+    assert.strictEqual(await editor.pickFile(doc, "polars", side), undefined);
+    const polars = { op: "setPolars", file: "sub/wing.polars", karman_tsien: null, wave_drag: 0.87 };
+    assert.strictEqual(await editor.applyChange(doc, polars), undefined);
+    assert.strictEqual(
+      doc.getText().replace('polars = "sub/wing.polars"\nwave_drag = 0.87\n', ""),
+      plain,
+      "the two lines and nothing else",
+    );
+    assert.notStrictEqual(doc.getText(), plain);
+    assert.strictEqual(await editor.applyChange(doc, { ...polars, file: null }), undefined);
+    assert.strictEqual(doc.getText(), plain);
     const before = doc.getText();
     assert.strictEqual(await editor.pickFile(doc, "case", model), "no file to pick for case");
     assert.strictEqual(doc.getText(), before);
@@ -181,6 +237,9 @@ suite("sweep editor", () => {
     const r = await previewed;
     assert.ok(r.type === "previewed");
     assert.deepStrictEqual([r.rows, r.beyond], [3, 0]);
+    // T2929: at the table's far right its first column, the point's number, is still at the box's edge.
+    assert.ok(r.farRight[0] > 1000, `${r.farRight[0]} pixels to the right`);
+    assert.ok(r.farRight[1] <= 0 && r.farRight[1] >= -1, `${r.farRight[1]} pixels from the edge`);
   });
   test("T1771: Show summary says why there is none until the CSV is written", async () => {
     const a = await api();
@@ -318,6 +377,63 @@ suite("sweep editor", () => {
     assert.ok(copied.type === "picture-copied" && copied.uri === uri);
     assertCopied(copied, fs.readFileSync(picture.fsPath));
 
+    // T2744: each table's MD button copies it as Markdown, the results with every digit of the CSV.
+    const markdown = async (table: "preview" | "summary" | "results") => {
+      const copied = next(editor.onDidReport, (r) => r.type === "copied" && r.uri === uri, 30_000, `${table} copied`);
+      editor.copyMarkdown(doc, table);
+      const r = await copied;
+      assert.ok(r.type === "copied");
+      return r.text;
+    };
+    const [head, ...lines] = fs
+      .readFileSync(path.join(dir, "out.csv"), "utf8")
+      .trimEnd()
+      .split(/\r?\n/)
+      .map((l) => l.split(","));
+    const row = (cells: string[]) => `| ${cells.join(" | ")} |\n`;
+    const rule = (n: number) => `| --- |${" ---: |".repeat(n - 1)}\n`;
+    assert.strictEqual(
+      await markdown("results"),
+      `### out.csv\n\n${row(head)}${rule(head.length)}${lines.map(row).join("")}`,
+    );
+    const previewed = next(editor.onDidReport, (r) => r.type === "previewed" && r.uri === uri, 30_000, "the points");
+    assert.strictEqual(await editor.showPoints(doc), true);
+    await previewed;
+    const points = (await markdown("preview")).split("\n");
+    assert.deepStrictEqual(points.slice(0, 4), ["### Points", "", "| # | alpha | Mach |", "| --- | ---: | ---: |"]);
+    assert.strictEqual(points.length, 4 + 6 + 1);
+    const summarised = next(editor.onDidReport, (r) => r.type === "summarised" && r.uri === uri, 30_000, "the summary");
+    assert.strictEqual(await editor.showSummary(doc), true);
+    await summarised;
+    const summary = (await markdown("summary")).split("\n");
+    assert.strictEqual(summary[0], "### Summary of out.csv");
+    assert.ok(
+      summary.some((l) => l.startsWith("| CL | ")),
+      summary.join("\n"),
+    );
+
+    // T2702: where CL reaches the middle of its first two rows, for each Mach number, from the CSV itself.
+    const reached = async (value: string, per?: string) => {
+      const found = next(editor.onDidReport, (r) => r.type === "reached" && r.uri === uri, 30_000, "where CL reaches");
+      editor.findReach(doc, "CL", value, per);
+      const r = await found;
+      assert.ok(r.type === "reached");
+      return r.lines;
+    };
+    const cl = (k: number) => Number(lines[k][head.indexOf("CL")]);
+    const middle = (cl(0) + cl(2)) / 2;
+    const answers = await reached(String(middle), "Mach");
+    assert.deepStrictEqual([lines[0][1], lines[1][1], lines[2][0]], ["0", "0.3", "2"]);
+    assert.strictEqual(answers[0], `at Mach = 0, CL reaches ${middle} at alpha = 1, between rows 1 and 3`);
+    assert.match(
+      answers[1],
+      new RegExp(`^at Mach = 0\\.3, CL reaches ${middle} at alpha = 0\\.\\d+, between rows 2 and 4$`),
+    );
+    assert.strictEqual(answers.length, 2);
+    // Without "for each" both parameters vary: the program's refusal.
+    const [refused] = await reached(String(middle), "");
+    assert.ok(refused.endsWith("needs one varying parameter (--per takes one)"), refused);
+
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {
       const changed = next(editor.onDidReport, (r) => r.type === "notes" && r.uri === uri, 30_000, what);
@@ -355,6 +471,56 @@ suite("sweep editor", () => {
     assert.strictEqual(marks(await savedAs("back.svg")).length, 1);
     editor.note(doc, { action: "click", note: 0 });
     assert.deepStrictEqual(await notesAfter("none", () => editor.note(doc, { action: "key", key: "Delete" })), []);
+  });
+  test("T2643: the strongest dimensions, one of them swept", async () => {
+    const a = await api();
+    const editor = a.sweepEditor;
+    assert.ok(editor, "the server is running");
+    const [folder] = vscode.workspace.workspaceFolders ?? [];
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-strongest-")));
+    fs.copyFileSync(path.join(folder.uri.fsPath, "sd7037.dat"), path.join(dir, "sd7037.dat"));
+    // Two vortices along each chord: the program solves the model for every
+    // dimension, 9 s of one core with the file's own eight.
+    const vanilla = fs.readFileSync(path.join(folder.uri.fsPath, "vanilla.avl"), "utf8");
+    const coarse = vanilla.replace(/^(#Nchordwise.*\r?\n *)\d+/gm, (_, before: string) => `${before}2`);
+    assert.notStrictEqual(coarse, vanilla);
+    fs.writeFileSync(path.join(dir, "vanilla.avl"), coarse);
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const uri = file.toString();
+    const drawn = () => next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri, 30_000, "the form drawn");
+    const first = drawn();
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await first;
+    const ask = async (column: string) => {
+      const shown = next(editor.onDidReport, (r) => r.type === "strongest-shown" && r.uri === uri, 25_000, column);
+      editor.pressStrongest(doc, { column });
+      const r = await shown;
+      assert.ok(r.type === "strongest-shown");
+      return r;
+    };
+    const { caption, dimensions } = await ask("CL");
+    assert.strictEqual(caption, "CL in run case 1 changes most with these dimensions:");
+    assert.strictEqual(dimensions.length, 10);
+    const sizes = dimensions.map((d) => Math.abs(d.change));
+    assert.deepStrictEqual(
+      sizes,
+      [...sizes].sort((x, y) => y - x),
+    );
+    const row = dimensions.findIndex((d) => d.sweep);
+    const { path: swept, value } = dimensions[row];
+    // The button writes the parameter, and the server takes it for the model's.
+    const redrawn = drawn();
+    editor.pressStrongest(doc, { row });
+    await redrawn;
+    const near = [0.99, 1, 1.01].map((k) => Number((k * value).toPrecision(12))).sort((x, y) => x - y);
+    assert.ok(doc.getText().includes(`path = "${swept}"\nvalues = [${near.join(", ")}]`), doc.getText());
+    const errors = vscode.languages.getDiagnostics(file).map((d) => d.message);
+    assert.deepStrictEqual(errors, []);
+    const again = await ask("CL");
+    assert.strictEqual(again.dimensions.find((d) => d.path === swept)?.sweep, false);
+    assert.strictEqual(doc.isDirty, false, "saved for the program");
   });
   test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
     const a = await api();

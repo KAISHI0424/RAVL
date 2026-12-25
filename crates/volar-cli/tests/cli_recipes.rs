@@ -121,7 +121,7 @@ fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
     let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 116);
+    assert_eq!(list.len(), 123);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -918,4 +918,283 @@ fn least_sweep_angle(page: &str, dir: &Path) {
         .filter(|k| past.iter().all(|(_, strip)| strip != k))
         .collect();
     assert_eq!(clear, [20, 40]);
+}
+
+/// The Python program of this machine: `python3`, or `python` as Windows
+/// has it (whose `python3` may only open the store).
+fn python() -> Option<&'static str> {
+    ["python3", "python"].into_iter().find(|p| {
+        let out = Command::new(p).args(["-c", "print(3)"]).output();
+        out.is_ok_and(|o| o.status.success() && o.stdout.starts_with(b"3"))
+    })
+}
+
+/// T2973: the mesh recipe's script gives the page's answers for the page's
+/// three pipelines, and finds a collapsed triangle and a file with no solid.
+/// GitHub's machines all have Python; one without it checks the page's
+/// `volar stl` lines only.
+#[test]
+fn mesh_check_recipe() {
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let part = page
+        .split("\n## ")
+        .find(|s| s.starts_with("Check a mesh before a CFD run"))
+        .unwrap();
+    let block = |k: usize, start: &str| -> &str {
+        let b = part.split(start).nth(k + 1).unwrap();
+        &b[..b.find("```").unwrap()]
+    };
+    let dir = sample_copy();
+    std::fs::write(dir.join("check_mesh.py"), block(0, "```python\n")).unwrap();
+    let python = python();
+    assert!(python.is_some() || std::env::var_os("CI").is_none());
+    let check = |json: &[u8], args: &str| {
+        let out = Command::new(python?)
+            .current_dir(&dir)
+            .arg("check_mesh.py")
+            .args(args.split(' '))
+            .write_stdin(json)
+            .output()
+            .unwrap();
+        let text = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap().replace("\r\n", "\n");
+        Some((out.status.code(), text(&out.stdout), text(&out.stderr)))
+    };
+    let mut answers = Vec::new();
+    for k in 0..4 {
+        let line = block(k, "```sh\n").trim_end();
+        let (volar, script) = line.split_once(" | ").unwrap();
+        let out = run(&dir, volar);
+        assert!(out.status.success(), "{volar}");
+        let args = script.strip_prefix("python3 check_mesh.py ").unwrap();
+        let want = block(k, "```text\n").to_string();
+        let want = match k {
+            0 => (Some(0), want, String::new()),
+            _ => (Some(1), String::new(), want),
+        };
+        let got = check(&out.stdout, args);
+        if let Some(got) = got {
+            assert_eq!(got, want, "{line}");
+        }
+        answers.push(out.stdout);
+    }
+    let edited = |edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut v: serde_json::Value = serde_json::from_slice(&answers[0]).unwrap();
+        edit(&mut v);
+        check(v.to_string().as_bytes(), "3.4")
+    };
+    let stops = |text: &str| Some((Some(1), String::new(), text.to_string()));
+    let collapsed = edited(&|v| v["solids"][1]["collapsed"] = 2.into());
+    let none = edited(&|v| v["solids"] = serde_json::json!([]));
+    if python.is_some() {
+        assert_eq!(collapsed, stops("Outer_Wing: 2 triangles collapse\n"));
+        assert_eq!(none, stops("the span is 0, not 3.4\n"));
+        // T2980: cells that fit, as the page says, and the limit itself; a
+        // body (no thinnest section) is left alone.
+        let passes = || Some((Some(0), block(0, "```text\n").to_string(), String::new()));
+        assert_eq!(check(&answers[0], "3.4 0.0002"), passes());
+        let at = |t: f64| {
+            let mut v: serde_json::Value = serde_json::from_slice(&answers[0]).unwrap();
+            for s in v["solids"].as_array_mut().unwrap() {
+                s["thinnest"] = serde_json::Value::Null;
+            }
+            v["solids"][0]["thinnest"] = serde_json::json!({ "section": 2, "thickness": t });
+            check(v.to_string().as_bytes(), "3.4 0.25")
+        };
+        assert_eq!(at(2.5), passes());
+        assert_eq!(
+            at(2.45),
+            stops("Inner_Wing: section 2 is only 9.8 cells thick\n")
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2996: the same Mach numbers from one sweep file at three lift
+/// coefficients: the page's lines, whose `CL` 0.5 is the loop's answer, a
+/// row that failed is left out, and a curve without a rise says so.
+#[test]
+fn drag_divergence_sweep_recipe() {
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let part = page
+        .split("\n## ")
+        .find(|s| s.starts_with("The Mach number where the drag takes off"))
+        .unwrap();
+    let block = |k: usize, start: &str| -> &str {
+        let b = part.split(start).nth(k).unwrap();
+        &b[..b.find("```").unwrap()]
+    };
+    let dir = sample_copy();
+    let data = workspace_root().join("tests/data");
+    let polars = data.join("polars-b737/b737.polars");
+    std::fs::copy(polars, dir.join("b737-wing.polars")).unwrap();
+    std::fs::copy(data.join("polars/root.csv"), dir.join("root.csv")).unwrap();
+    let toml = block(1, "```toml\n");
+    std::fs::write(dir.join("b737-takeoff.toml"), toml).unwrap();
+    std::fs::write(dir.join("takeoff.py"), block(2, "```python\n")).unwrap();
+    let line = block(2, "```sh\n").trim();
+    let (volar, script) = line.split_once(" | python3 ").unwrap();
+    assert_eq!(script, "takeoff.py");
+    let out = run(&dir, volar);
+    assert!(out.status.success(), "{out:?}");
+    let csv = String::from_utf8(out.stdout).unwrap();
+    // The loop's Mach numbers, and its table's CD and wave drag at CL 0.5.
+    let table: Vec<String> = csv
+        .lines()
+        .skip(1)
+        .map(|l| l.split(',').collect::<Vec<_>>())
+        .filter(|c| c[1] == "0.5")
+        .map(|c| {
+            let n = |k: usize| -> f64 { c[k].parse().unwrap() };
+            format!("{:.2}  {:.5}  {:.5}", n(0), n(2), n(6))
+        })
+        .collect();
+    let want: Vec<&str> = block(1, "```text\n").lines().collect();
+    assert_eq!(table, want[1..want.len() - 1]);
+    let lines = block(2, "```text\n");
+    let mach = want[want.len() - 1].rsplit(' ').next().unwrap();
+    assert!(lines.contains(&format!("CL 0.5: drag divergence at Mach {mach}\n")));
+    let python = python();
+    assert!(python.is_some() || std::env::var_os("CI").is_none());
+    if let Some(python) = python {
+        let script = |csv: &str| {
+            let out = Command::new(python)
+                .current_dir(&dir)
+                .arg("takeoff.py")
+                .write_stdin(csv.to_string())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n")
+        };
+        assert_eq!(script(&csv), lines);
+        let rows: Vec<&str> = csv.lines().collect();
+        let head = format!("{}\n", rows[0]);
+        let commas = rows[0].matches(',').count() - 2;
+        let failed = format!("{head}0.68,0.5{}no trim\n", ",".repeat(commas + 1));
+        assert_eq!(
+            failed.lines().nth(1).unwrap().matches(',').count(),
+            commas + 2
+        );
+        assert_eq!(script(&csv.replacen(&head, &failed, 1)), lines);
+        // Up to Mach 0.74 no drag rises that fast.
+        let low = rows[..10].join("\n") + "\n";
+        let none = "drag divergence not between these Mach numbers";
+        assert_eq!(
+            script(&low),
+            format!("CL 0.4: {none}\nCL 0.5: {none}\nCL 0.6: {none}\n")
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2989: the drag divergence recipe's script gives the page's table and Mach
+/// number for the page's loop, the supercritical section's too, stands
+/// between the least critical Mach number and the last one solved, and says
+/// so when the slope never reaches 0.1.
+#[test]
+fn drag_divergence_recipe() {
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let part = page
+        .split("\n## ")
+        .find(|s| s.starts_with("The Mach number where the drag takes off"))
+        .unwrap();
+    let block = |start: &str| -> &str {
+        let b = part.split(start).nth(1).unwrap();
+        &b[..b.find("```").unwrap()]
+    };
+    let dir = sample_copy();
+    let data = workspace_root().join("tests/data");
+    std::fs::copy(
+        data.join("polars-b737/b737.polars"),
+        dir.join("b737-wing.polars"),
+    )
+    .unwrap();
+    std::fs::copy(data.join("polars/root.csv"), dir.join("root.csv")).unwrap();
+    std::fs::write(dir.join("drag_divergence.py"), block("```python\n")).unwrap();
+    let mut lines = block("```sh\n").lines().map(str::trim);
+    let machs: Vec<&str> = lines
+        .next()
+        .and_then(|l| l.strip_prefix("for m in ")?.strip_suffix("; do"))
+        .unwrap()
+        .split(' ')
+        .collect();
+    let volar = lines.next().unwrap();
+    assert_eq!(
+        lines.collect::<Vec<_>>(),
+        ["done | python3 drag_divergence.py"]
+    );
+    // The loop's lines, solved side by side.
+    let trims = |machs: &[&str], line: &str| -> Vec<Vec<u8>> {
+        std::thread::scope(|s| {
+            let runs: Vec<_> = machs
+                .iter()
+                .map(|m| {
+                    let line = line.replace("$m", m);
+                    s.spawn(|| run(&dir, &{ line }))
+                })
+                .collect();
+            runs.into_iter()
+                .map(|r| {
+                    let out = r.join().unwrap();
+                    assert!(out.status.success(), "{out:?}");
+                    out.stdout
+                })
+                .collect()
+        })
+    };
+    let python = python();
+    assert!(python.is_some() || std::env::var_os("CI").is_none());
+    let script = |lines: &[Vec<u8>]| {
+        let out = Command::new(python?)
+            .current_dir(&dir)
+            .arg("drag_divergence.py")
+            .write_stdin(lines.concat())
+            .output()
+            .unwrap();
+        let text = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap().replace("\r\n", "\n");
+        Some((out.status.code(), text(&out.stdout), text(&out.stderr)))
+    };
+    let answers = trims(&machs, volar);
+    let want = block("```text\n");
+    if let Some(got) = script(&answers) {
+        assert_eq!(got, (Some(0), want.to_string(), String::new()));
+        // Below the rise there is no answer: the table and the reason.
+        let (code, table, why) = script(&answers[..3]).unwrap();
+        assert_eq!(code, Some(1));
+        assert_eq!(
+            table,
+            want.lines()
+                .take(4)
+                .fold(String::new(), |t, l| t + l + "\n")
+        );
+        assert_eq!(why, "dCD/dM doesn't reach 0.1 between these Mach numbers\n");
+        // A better section's drag takes off later, as the page says.
+        let later = volar.replace("0.87", "0.95");
+        assert_ne!(later, volar);
+        let later = trims(
+            &["0.78", "0.80", "0.82", "0.84", "0.86", "0.88", "0.90"],
+            &later,
+        );
+        let (code, text, _) = script(&later).unwrap();
+        assert_eq!(code, Some(0));
+        assert!(
+            text.ends_with("\nDrag divergence at Mach 0.865\n"),
+            "{text}"
+        );
+        assert!(part.contains("Mach 0.865 (seven runs from 0.78 to 0.90)"));
+    }
+    let number =
+        |text: &str| -> f64 { text.trim_end().rsplit(' ').next().unwrap().parse().unwrap() };
+    let divergence = number(want);
+    let critical = trims(&["0.78"], &format!("{volar} --critical-mach"));
+    let v: serde_json::Value = serde_json::from_slice(&critical[0]).unwrap();
+    let least = v["cases"][0]["surfaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["strips"].as_array().unwrap())
+        .map(|s| s["mcr"].as_f64().unwrap())
+        .fold(f64::INFINITY, f64::min);
+    assert!(least < divergence && divergence < number(machs[machs.len() - 1]));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

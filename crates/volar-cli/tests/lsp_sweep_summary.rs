@@ -11,7 +11,7 @@ use lsp_types::notification::{DidOpenTextDocument, Notification as _};
 use lsp_types::{DidOpenTextDocumentParams, TextDocumentItem};
 use serde_json::{Value, json};
 use volar_lsp::diagnostics::{path_to_uri, uri_to_path};
-use volar_lsp::sweep::SUMMARY_METHOD;
+use volar_lsp::sweep::{FIRST_METHOD, SUMMARY_METHOD};
 use volar_lsp::{SWEEP_LANGUAGE, Server};
 use volar_testdata::workspace_root;
 
@@ -103,6 +103,97 @@ fn the_summary_is_the_programs() {
     assert_eq!(got["summary"], Value::Null);
     assert_eq!(got["csv"], json!(csv_name));
     assert_eq!(got["error"], json!(message), "{got}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2702: `volar/sweepFirst` is `volar sweep --summary CSV --first
+/// COLUMN=VALUE --between --json`, with and without `--per`, and each
+/// refusal is the program's message.
+#[test]
+fn the_first_row_is_the_programs() {
+    let dir = folder("first");
+    let text = std::fs::read_to_string(workspace_root().join("tests/data/sweepfile/sweep.toml"))
+        .unwrap()
+        .replace("[output]\n", "[output]\ncsv = \"out.csv\"\n");
+    let path = dir.join("s.sweep.toml");
+    std::fs::write(&path, &text).unwrap();
+    let run = volar(&dir, &["sweep", "s.sweep.toml"]);
+    assert!(run.status.success());
+    let uri = path_to_uri(&path).unwrap();
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.as_str().parse().unwrap(),
+                language_id: SWEEP_LANGUAGE.into(),
+                version: 1,
+                text,
+            },
+        },
+    ));
+    s.take_outbox();
+    let mut ask = |more: Value| {
+        let mut params = json!({"textDocument": {"uri": uri.as_str()}});
+        for (key, value) in more.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        s.handle_request(Request::new(
+            RequestId::from(1),
+            FIRST_METHOD.to_string(),
+            params,
+        ))
+        .response_result
+    };
+    let csv = uri_to_path(&uri).unwrap().parent().unwrap().join("out.csv");
+    let csv_name = csv.to_string_lossy().into_owned();
+    // (column, value, per): two answers, then six refusals.
+    let cases = [
+        ("CL", "0.05", Some("rudder")),
+        ("Cn", "-0.01", Some("alpha")),
+        ("CL", "0.05", None),
+        ("CL", "9", Some("rudder")),
+        ("CLx", "1", None),
+        ("CL", "0.05", Some("Mach")),
+        ("CL", "", None),
+        ("CL", "x", None),
+    ];
+    for (k, (column, value, per)) in cases.into_iter().enumerate() {
+        let first = format!("{column}={value}");
+        let mut args = vec!["sweep", "--summary", "out.csv", "--json", "--between"];
+        args.extend(["--first", &first]);
+        args.extend(per.iter().flat_map(|p| ["--per", p]));
+        let printed = volar(&dir, &args);
+        let got = ask(json!({"column": column, "value": value, "per": per})).unwrap();
+        assert_eq!(printed.status.success(), k < 2, "{first}");
+        let expected = if k < 2 {
+            let first: Value = serde_json::from_slice(&printed.stdout).unwrap();
+            assert_eq!(first["rows"].as_array().unwrap().len(), [2, 3][k]);
+            json!({"csv": csv_name, "first": first, "error": null})
+        } else {
+            let message = String::from_utf8_lossy(&printed.stderr)
+                .trim_end()
+                .replace("out.csv", &csv_name);
+            assert!(!message.is_empty());
+            json!({"csv": csv_name, "first": null, "error": message})
+        };
+        assert_eq!(got, expected);
+    }
+    // The column and the value are needed, as texts.
+    for bad in [
+        json!({}),
+        json!({"column": "CL"}),
+        json!({"column": "CL", "value": 1}),
+    ] {
+        let e = ask(bad).unwrap_err();
+        assert_eq!(e.message, "bad volar/sweepFirst parameters");
+    }
+    std::fs::remove_file(&csv).unwrap();
+    assert_eq!(
+        ask(json!({"column": "CL", "value": "0"})).unwrap(),
+        json!({"csv": csv_name, "first": null, "error": "out.csv is not written yet: run the sweep"})
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

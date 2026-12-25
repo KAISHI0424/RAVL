@@ -40,7 +40,7 @@ import {
   sweepCsvName,
   sweepKinds,
 } from "./panels/sweep-files";
-import { Debouncer, affects } from "./commands/autorun";
+import { Debouncer, affects, polarFiles } from "./commands/autorun";
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
 import { avlTarget, registerCommands } from "./commands/palette";
@@ -149,12 +149,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       ),
       ...autoRun(client, r, rp),
     );
-    sweepEditor = new SweepEditorProvider(context.extensionUri, client);
+    // T2566: the program Run Case uses, for the terminal commands and the sweep editor.
+    const windows = process.platform === "win32";
+    const program = (): string | undefined => {
+      const cli = serverPathSetting(
+        vscode.workspace.getConfiguration("volar").inspect<string>("cliPath"),
+        vscode.workspace.isTrusted,
+      );
+      return volarProgram(cli, process.env, started?.serverPath, fs.existsSync, windows);
+    };
+    sweepEditor = new SweepEditorProvider(context.extensionUri, client, () => program() ?? "volar");
     context.subscriptions.push(
       sweepEditor,
       vscode.window.registerCustomEditorProvider(SWEEP_EDITOR_VIEW_TYPE, sweepEditor),
     );
-    tree = new ModelTreeProvider(client);
+    tree = new ModelTreeProvider(client, () => settings().stlFlatThickness);
     const view = vscode.window.createTreeView("volar.model", { treeDataProvider: tree, showCollapseAll: true });
     tree.view = view;
     const t = tree;
@@ -166,6 +175,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       tree,
       view,
       vscode.window.onDidChangeActiveTextEditor(() => t.schedule()),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration("volar.stlFlatThickness")) {
+          t.rebuild();
+        }
+      }),
       // A saved .run file changes the run cases.
       vscode.workspace.onDidSaveTextDocument((d) => {
         if (d.languageId === LANGUAGE_IDS.run) {
@@ -196,16 +210,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         // T1813: Run All Cases' progress in the status bar (created below).
         (p) => status?.setProgress(p),
         () => settings().stlFlatThickness,
-        // T2566: the program Run Case uses, for the terminal commands.
-        () => {
-          const windows = process.platform === "win32";
-          const cli = serverPathSetting(
-            vscode.workspace.getConfiguration("volar").inspect<string>("cliPath"),
-            vscode.workspace.isTrusted,
-          );
-          const program = volarProgram(cli, process.env, started?.serverPath, fs.existsSync, windows);
-          return terminalEnv(program, process.env, windows);
-        },
+        () => terminalEnv(program(), process.env, windows),
         (uri) => sweepEditor?.sweepRan(uri),
       ),
     );
@@ -216,7 +221,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       // T1653: a re-run of a case compared with another runs that one too.
       rp.onDidNeedComparison((c) =>
         // T1675: trimmed to the shown run's targets.
-        rp.compareWhen(c.case, r.answer(vscode.Uri.parse(c.uri), c.case, compareOptions(rp.last ?? {}))),
+        rp.compareWhen(
+          c.case,
+          r.answer(vscode.Uri.parse(c.file ?? c.uri), c.case, compareOptions(rp.last ?? {}), undefined, c.file && c.uri),
+          // T2901: and of another file, when it was compared with one.
+          c.file,
+        ),
       ),
       vscode.commands.registerCommand(SHOW_RESULTS_COMMAND, (title: string) => rp.reveal(title)),
       // T1626: a strip node also scrolls the results panel to its row.
@@ -331,7 +341,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     };
     // T2845: the root locus of a file's run cases; T2846: a click on a root
     // shows its mode in the results panel, which runs the case for it.
-    const locus = new RootsPanel(context.extensionUri, client);
+    const locus = new RootsPanel(context.extensionUri, client, () => settings().sectionPolars);
     roots = locus;
     context.subscriptions.push(
       locus,
@@ -555,10 +565,19 @@ async function polarCaseOf(client: LanguageClient, avl: vscode.Uri): Promise<num
   }
 }
 
+/** The text of the file `path`, undefined when it can't be read. */
+function textOf(path: string): string | undefined {
+  try {
+    return fs.readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * T121: re-run the results panel's case when a file it reads is saved
  * (the `.avl` file, its `.run` and `.mass` files, its AFILE and BFILE
- * files), 300 ms after the last such save, while `volar.autoRun` is on.
+ * files; T3004: with `volar.sectionPolars` its section polars' files too), 300 ms after the last such save, while `volar.autoRun` is on.
  */
 function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vscode.Disposable[] {
   const rerun = new Debouncer(() => {
@@ -587,7 +606,15 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
     } catch {
       // The .avl file is not open in the server: its own files still count.
     }
-    if (affects(doc.uri.fsPath, vscode.Uri.parse(last.uri).fsPath, links, process.platform === "win32")) {
+    // T2901: and those of the file it is compared with.
+    const other = panel.comparingFile;
+    const windows = process.platform === "win32";
+    const read = (uri: string, also: readonly string[]) => {
+      const avl = vscode.Uri.parse(uri).fsPath;
+      const polars = settings().sectionPolars ? polarFiles(avl, textOf) : [];
+      return affects(doc.uri.fsPath, avl, [...also, ...polars], windows);
+    };
+    if (read(last.uri, links) || (other !== undefined && read(other, []))) {
       rerun.trigger();
     }
   });

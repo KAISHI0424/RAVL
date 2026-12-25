@@ -111,3 +111,20 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.qd]
 opt-level = 2
+# T2937: the theory checks integrate and sum in their own code, and the
+# property tests' inputs come from these crates (a regular expression's
+# strings, and the random numbers): 5 to 18 times slower unoptimised.
+[profile.dev.package.volar-theory]
+opt-level = 2
+[profile.dev.package.proptest]
+opt-level = 2
+[profile.dev.package.chacha20]
+opt-level = 2
+[profile.dev.package.rand]
+opt-level = 2
+[profile.dev.package.rand_core]
+opt-level = 2
+[profile.dev.package.rand_xorshift]
+opt-level = 2
+[profile.dev.package.regex-syntax]
+opt-level = 2

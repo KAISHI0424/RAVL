@@ -6,6 +6,7 @@ import * as path from "path";
 import { test } from "node:test";
 import {
   forcesParams,
+  ranPolars,
   HIGH_ALPHA_DEG,
   highAlphaWarning,
   levelFlightCl,
@@ -81,6 +82,20 @@ test("volar/run parameters for a run's vortex forces", () => {
     zeroMoments: { cm: ["elevator"] },
   });
   assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: null, trimVelocity: 90 }), { ...same, trimVelocity: 90 });
+  // T3002: with the section polars when the run on show had them.
+  const ran = (result: unknown) => ({ schema: 1, ok: true, result, error: null, stale: false });
+  assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: ran({ polars: "test.polars" }) }), {
+    ...same,
+    sectionPolars: true,
+  });
+  assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: ran({ cases: [] }) }), same);
+  assert.deepStrictEqual([null, ran(null), ran({}), ran({ polars: 1 }), ran({ polars: "a.polars" })].map(ranPolars), [
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    "a.polars",
+  ]);
 });
 
 // T1629, T1630: the volar/run parameters a run sends, exact.
@@ -113,6 +128,9 @@ test("volar/run parameters for each kind of run", () => {
   });
   assert.deepStrictEqual(runParams(u, 2, { modes: true }, { levels: "" }), runParams(u, 2, { modes: true }));
   assert.deepStrictEqual(runParams(u, 2, {}, { levels: "A,IIL" }), runParams(u, 2));
+  // T2961: the file whose run cases one without a .run file flies.
+  const casesOf = "file:///b.avl";
+  assert.deepStrictEqual(runParams(u, 2, {}, {}, casesOf), { ...runParams(u, 2), casesOf });
   // T1890: so does the condition-number setting.
   assert.deepStrictEqual(runParams(u, 2, { modes: true }, { levels: "C,IV", conditionNumbers: true }), {
     textDocument: { uri: u },
@@ -129,6 +147,18 @@ test("volar/run parameters for each kind of run", () => {
     runParams(u, 2, { modes: true }),
   );
   assert.deepStrictEqual(runParams(u, 2, {}, { conditionNumbers: true }), runParams(u, 2));
+  // T2944: a technology factor that isn't the command's own, for every run.
+  assert.deepStrictEqual(runParams(u, 2, { trimCl: 0.5 }, { technologyFactor: 0.95 }), {
+    ...runParams(u, 2, { trimCl: 0.5 }),
+    technologyFactor: 0.95,
+  });
+  assert.deepStrictEqual(runParams(u, 2, {}, { technologyFactor: 0.87 }), runParams(u, 2));
+  // T3002: the section polars, for every run with the setting.
+  assert.deepStrictEqual(runParams(u, 2, { trimCl: 0.5 }, { sectionPolars: true }), {
+    ...runParams(u, 2, { trimCl: 0.5 }),
+    sectionPolars: true,
+  });
+  assert.deepStrictEqual(runParams(u, 2, {}, { sectionPolars: false }), runParams(u, 2));
   // T2827: the mesh convergence, only when asked for.
   assert.deepStrictEqual(runParams(u, 2, { convergence: true }), {
     textDocument: { uri: u },
@@ -385,6 +415,10 @@ test("T2919: a run as the results page keeps it, without its answer", () => {
     options: asked,
     with: 2,
   });
+  // T2901: compared with another file's case, of the same number too; the file alone says nothing.
+  const file = "file:///b.avl";
+  assert.deepStrictEqual(runShown(at, 3, file), { ...at, options: {}, with: 3, withFile: file });
+  assert.deepStrictEqual(runShown(at, undefined, file), { ...at, options: {} });
   // Run again, it asks for the same.
   assert.deepStrictEqual(runParams(at.uri, 3, runShown({ ...at, ...asked }).options), runParams(at.uri, 3, asked));
 });

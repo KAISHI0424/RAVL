@@ -96,6 +96,7 @@
       "endLine": 55,
       "line": 12,
       "name": "Wing",
+      "noThickness": [],
       "sections": [
         {
           "airfoil": "AFILE sd7037.dat: thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of the chord",
@@ -140,6 +141,10 @@
       "endLine": 83,
       "line": 57,
       "name": "H-stab",
+      "noThickness": [
+        1,
+        2
+      ],
       "sections": [
         {
           "airfoil": null,
@@ -176,6 +181,10 @@
       "endLine": 107,
       "line": 86,
       "name": "V-stab",
+      "noThickness": [
+        1,
+        2
+      ],
       "sections": [
         {
           "airfoil": null,

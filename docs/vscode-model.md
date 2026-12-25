@@ -22,7 +22,7 @@ All `line` and `endLine` values are 0-based (LSP convention).
 | `title` | object or `null` | The configuration header block: `name` (the title line), `line`, `endLine` |
 | `header` | object or `null` | Header values: `title`, `mach`, `iysym`, `izsym`, `zsym`, `sref`, `cref`, `bref`, `xyzRef` (3 numbers), `cdp` (number or `null`) |
 | `summary` | object or `null` | AVL's counts after `LOAD`: `bodies`, `surfaces`, `strips`, `vortices` (images included), `controls`, `designs` |
-| `surfaces` | array | Each: `name`, `detail` (Nchord, Nspan), `line` (the `SURFACE` line), `endLine`, `sections` |
+| `surfaces` | array | Each: `name`, `detail` (Nchord, Nspan), `line` (the `SURFACE` line), `endLine`, `noThickness` (T2971: the numbers of its sections without a thickness, for any of which `volar stl` leaves the surface out unless `--flat-thickness` gives it one; empty while the file has an error), `sections` |
 | `surfaces[].sections` | array | Each: `index` (1-based in its surface), `detail` (y, chord), `airfoil` (T2584: the airfoil with its largest thickness and camber, as `volar check --airfoils` prints it; `null` for a flat section or while the file has an error), `line`, `endLine`, `controls` and `designs` (each `{name, line}`) |
 | `bodies` | array | Each: `name`, `detail` (Nbody), `line`, `endLine` |
 | `controls` | array | One per AVL control variable, in order: `name`, `uses` (each `{surface, section, line}`) |
@@ -105,7 +105,7 @@ file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
 `volar_io::sweep::parse_sweep` refuses the file, `E` is `{"line",
 "message"}` (the same message the editor shows as an error over that
 line) and `S` is `null`; otherwise `E` is `null`, the answer also has
-`"files": {"model", "mass", "run"}` (T1740: each key's error when the file
+`"files": {"model", "mass", "run", "polars"}` (T1740: each key's error when the file
 it names, beside the sweep file, does not read, as the editor's
 diagnostic on that line says; else `null`; T1922: the editor also marks a
 level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) without `hq_category` and `hq_class` on its line, with
@@ -153,6 +153,7 @@ the Sweeps view's tooltip shows; empty otherwise), and `S` is:
 | `sensitivity_tol` | number or `null` | T1559: `[output]` `sensitivity_tol` |
 | `mode_system` | object or `null` | T1603: `[output]` `approximate`, `rate_terms` and `lag` as `{"approximate", "rate_terms", "lag"}`, each `null` when the file doesn't have it; `null` with none of them |
 | `kappa` | number or `null` | T2680: `[output]` `kappa`, the `past_mcr` column's technology factor |
+| `polars` | object or `null` | T2992: `[sweep]` `polars`, `karman_tsien` and `wave_drag` as `{"file", "karman_tsien", "wave_drag"}` (`wave_drag` `null` when the file doesn't have it) |
 | `fast` | boolean or `null` | `[sweep]` `fast` |
 | `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
 | `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |
@@ -179,6 +180,15 @@ thickness in percent (`"2412"`, `"2412 11.5"`). It answers `{"name", "file",
 already. A file with other text is kept (`naca2412-2.dat` is next). For an
 airfoil that does not exist the answer is `{"error"}`. Nothing is written.
 
+`volar/stlFacts` (T2970) takes `textDocument` (an `.avl` file on disk) and
+optionally `flatThickness` (the setting `volar.stlFlatThickness`; 0 leaves
+flat surfaces out). It answers what Export STL's message says about the mesh:
+`{"skipped": [{"kind", "name", "reason"}], "overlaps": [[name, name]],
+"thinnest": {"name", "section", "thickness"}}`, from `volar stl --info --json`
+(`docs/cli-json.md`), whose own copy of the mesh is a temporary file; `null`
+without the program or a mesh. `thinnest` (T2982) is the thinnest of all the
+wing sections with its solid's name, `null` for a mesh of bodies only.
+
 `volar/sweepSummary` (T1771) takes the same parameters and answers the
 summary behind the editor's "Show summary" button: `null` for a document
 that is not a sweep file; otherwise `{"csv", "summary", "error"}`. `csv`
@@ -192,6 +202,13 @@ missing-program message of `volar/run`, or the program's own message.
 Once asked, the editor watches that CSV file and asks again whenever it
 is written, replaced or deleted (T1772), so a finished run shows its
 summary without a click.
+
+`volar/sweepFirst` (T2702) is behind the line under that summary, "Where does
+OUTPUT reach VALUE": the same parameters with `column`, `value` (as typed, a
+text) and `per` (a parameter, or `null`). It answers `{"csv", "first",
+"error"}`: `first` is what `volar sweep --summary CSV --first COLUMN=VALUE
+--between --json` prints (with `--per PARAMETER`, when there is one), and
+`error` as above, so the refusals are the program's.
 
 The editor's "Show results" (T1617) needs no request of its own: the
 extension reads the CSV that `volar/sweep`'s `csv` key names (up to 20 MB)
@@ -276,6 +293,7 @@ again (T1961).
 | `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
 | `setLevels` (T1913) | `levels` (`[category, class]` or `null`) | Sets `[output]` `hq_category` and `hq_class` together (the parser takes them only together), or removes both; the editor's "Levels for" field sends it |
 | `setModeSystem` (T2597) | `approximate`, `rate_terms` (each a boolean or `null`), `lag` (`"x"`, `"along"` or `null`) | Sets the mode columns' options in `[output]` to exactly these (a missing one is `null`: removed), so `lag` can't stay without the `rate_terms = true` it needs; the editor's "Approximate modes", "Rate terms" and "Wake lag" fields send it |
+| `setPolars` (T2994) | `file` (string or `null`), `karman_tsien` (boolean or `null`), `wave_drag` (number or `null`) | Sets `[sweep]` `polars`, `karman_tsien` and `wave_drag` to exactly these; without a `file` its options go too, which the parser takes only with it. The editor's "Section polars", "Mach 0 polars" and "Wave drag factor" fields send it |
 | `replaceParameters` (T1801) | `parameters` (`[{path, values}]`, at least one) | Every `[[parameter]]` replaced where the first stood (its comment kept); `[sweep]` gets `sampling = "zip"` and loses `samples` and `seed`. The editor's "Paste parameters" sends it with the clipboard's `[[parameter]]` tables |
 
 `values` is the `values` object of `volar/sweep` (`list`, `count`, `step`
@@ -311,7 +329,19 @@ file's axes; it takes another solve, so the 3D panel asks for it when its
 adds `--critical-mach` to the solve or trim, so each strip also has `t_c`,
 `sweep` and `mcr`, and the case `critical_mach_strips` and
 `near_critical_strips` (docs/cli-json.md), for the results panel's strip
-tables. T1907: `"levels"`, a MIL-F-8785C
+tables. T2944: `"technologyFactor"`, a positive number, only with
+`criticalMach` true, is their `--kappa`, Korn's technology factor (the
+`volar.technologyFactor` setting). T3002: `"sectionPolars": true` (default
+`false`; the `volar.sectionPolars` setting) runs a file `NAME.avl` that has a
+`NAME.polars` beside it with those section polars: every command gets
+`--polars=NAME.polars`, the file as saved, but `volar solve --convergence`,
+which takes none; `result.polars` then names the file. Without the file it
+changes nothing. T2961: `"casesOf"`, the URI of another
+`.avl` file, which need not be open: when this file has no companion `.run`
+file, on disk or open, every command gets the other one's as `--run` (and
+its `.mass` file as `--mass` when this file has none either), so that two
+versions of an airplane fly the same case in a comparison; without a `.run`
+file there either it changes nothing. T1907: `"levels"`, a MIL-F-8785C
 category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
 `IIL`, `IIC`, `III` or `IV`; the `volar.levels` setting), adds `--levels` to
 `volar modes`, so each mode has its `level` and `requirement` (T1993, the
@@ -341,6 +371,7 @@ not an open `.avl` file.
 | `result` | object or `null` | Its JSON (also when it fails after printing some) |
 | `error` | string or `null` | Its error output, or why it could not run (`can't find the volar program: ...`, `can't run PATH: ...`) |
 | `stale` | boolean | Whether the editor's text differs from the file on disk (the disk file is what ran) |
+| `casesFrom` | string | Only when `casesOf` was used (T2961): the names of the files taken from there, such as `vanilla.run` or `bd.run and bd.mass` |
 | `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `volar derivs FILE --case N --json --quiet` once the solve succeeded (docs/cli-json.md), else `null`; a failure's output goes to `error` as `volar derivs: ...` |
 | `modes` | object or `null` | Only when the request has `"modes": true` (T1629, VOLAR: Show Modes): `volar modes FILE --case N --json --quiet` once the solve succeeded (it trims the run cases before N in order, as AVL's session does before its MODE menu), else `null`; a failure's output goes to `error` as `volar modes: ...` |
 | `convergence` | object or `null` | Only when the request has `"convergence": true` (T2827, VOLAR: Check Mesh Convergence): the `convergence` object of `volar solve FILE --case N --convergence --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output (such as a surface whose doubled count AVL can't take) goes to `error` as `volar solve --convergence: ...` |
@@ -374,7 +405,8 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 
 # `volar/roots`: every case's eigenvalues (T2845)
 
-The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`.
+The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`,
+and T3005: optionally `"sectionPolars"`, as `volar/run` takes it.
 The server runs `volar modes FILE --json --quiet` for the open `.avl`
 document (every run case trimmed in order, as AVL's `MODE` does with its
 `N`), with an unsaved `.run` or `.mass` editor's text as `volar/run` takes
@@ -414,10 +446,10 @@ heading lines, or none in it), else `null`.
 
 # Files changed on disk (T2383)
 
-The client watches the `.avl`, `.mass`, `.run` and (T2391) `.dat`
-airfoil and body files of the workspace (`**/*.{avl,mass,run,dat}`,
+The client watches the `.avl`, `.mass`, `.run`, (T2391) `.dat`
+airfoil and body files and (T2994) section polar side files of the workspace (`**/*.{avl,mass,run,dat,polars}`,
 T2384) and, for an open sweep file outside it, that file's folder
-(`*.{avl,mass,run,dat}`, T2385), and sends their changes as
+(`*.{avl,mass,run,dat,polars}`, T2385), and sends their changes as
 `workspace/didChangeWatchedFiles`. The server then publishes every open
 sweep and `.avl` file's diagnostics again and, when the client takes it,
 sends `workspace/inlayHint/refresh` once (T2382), so the title, count and

@@ -16,7 +16,8 @@ fn page() -> String {
 
 /// (command line, code) of each row of the "Every case" table.
 fn rows(page: &str) -> Vec<(String, i32)> {
-    let table = &page[page.find("## Every case").unwrap()..];
+    let (_, table) = page.split_once("## Every case").unwrap();
+    let (table, _) = table.split_once("\n## ").unwrap();
     table
         .lines()
         .filter(|l| l.starts_with("| `volar"))
@@ -47,6 +48,14 @@ fn every_row_gives_its_code() {
     copy_dir(&runs_dir(), &dir);
     std::fs::write(dir.join("refused.avl"), "Title\n").unwrap();
     std::fs::copy(dir.join("vanilla.avl"), dir.join("kept.avl")).unwrap();
+    // T2960: the results that `volar compare` reads.
+    Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(&dir)
+        .args(["solve", "vanilla.avl", "--case", "1-2", "--json", "-q"])
+        .args(["--output", "cases.json"])
+        .assert()
+        .success();
     std::fs::write(dir.join("kept.avl.bak"), "").unwrap();
     // T628: a run-case file with a blank value, which stops AVL.
     std::fs::copy(dir.join("vanilla.avl"), dir.join("stops.avl")).unwrap();
@@ -169,19 +178,19 @@ fn every_row_gives_its_code() {
         if [
             "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
             "modes", "trim", "shear", "run", "loads", "grid", "response", "locus", "polars",
-            "stall", "replay", "airfoil",
+            "stall", "replay", "airfoil", "compare",
         ]
         .contains(&sub)
         {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 203);
+    assert_eq!(rows.len(), 221);
     assert_eq!(untrim_rows, 2);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
         "trim", "shear", "run", "loads", "grid", "response", "locus", "polars", "stall", "replay",
-        "airfoil",
+        "airfoil", "compare",
     ] {
         assert_eq!(
             seen[sub],

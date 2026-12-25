@@ -13,7 +13,8 @@ export const STATE_SCHEMA = 1;
  * T1702: and the Delta Cp chart, `{table, lines}`, when one is shown;
  * T1706: and the difference mode, when it is "relative"; T1707: and the
  * pinned filters, when there are any; T1709: and their labels, [filter,
- * label] pairs).
+ * label] pairs; T2974: and that a comparison shows only the rows that
+ * differ, when it does).
  */
 export function stateOf(
   r,
@@ -26,6 +27,7 @@ export function stateOf(
   pinned = [],
   sorts = [],
   labels = [],
+  onlyChanged = false,
 ) {
   return {
     schema: STATE_SCHEMA,
@@ -39,7 +41,13 @@ export function stateOf(
     ...(pinned.length > 0 ? { pinned } : {}),
     ...(sorts.length > 0 ? { sorts } : {}),
     ...(labels.length > 0 ? { labels } : {}),
+    ...(onlyChanged ? { onlyChanged } : {}),
   };
+}
+
+/** T2974: whether a comparison shows only the rows that differ in a restored `state`. */
+export function restoredOnlyChanged(state) {
+  return state?.schema === STATE_SCHEMA && state.onlyChanged === true;
 }
 
 /**
@@ -241,7 +249,8 @@ export function restoredResults(state) {
 
 /**
  * T2919: the run behind a restored `state`'s tables, {uri, case, options,
- * with} (`with` the run case it is compared with, left out without one), as
+ * with, withFile} (`with` the run case it is compared with, left out without
+ * one; T2901: `withFile` its file, left out for the run's own), as
  * the extension posted it; null when the state names none (an older one, the
  * All cases table) or its results are not drawn.
  */
@@ -251,7 +260,8 @@ export function restoredRun(state) {
   if (typeof run?.uri !== "string" || !natural(run.case) || typeof run.options !== "object" || run.options === null) {
     return null;
   }
-  const other = natural(run.with) && run.with !== run.case ? { with: run.with } : {};
+  const file = typeof run.withFile === "string" ? { withFile: run.withFile } : null;
+  const other = natural(run.with) && (file !== null || run.with !== run.case) ? { with: run.with, ...file } : {};
   return { uri: run.uri, case: run.case, options: run.options, ...other };
 }
 

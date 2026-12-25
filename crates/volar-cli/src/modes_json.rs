@@ -71,9 +71,12 @@ pub const STATE_NAMES: [(&str, usize); 12] = [
 /// unit-norm eigenvector (`volar_dyn::eigen::eigenmodes`), in the order of
 /// the eigenvalues, with its name and time scales (T742:
 /// `volar_dyn::names::mode_infos` at the speed `vee`; `null` where a mode
-/// has none).
+/// has none). T3026: a short period of two real roots has `pair_frequency`
+/// and `pair_damping_ratio` too, those of the two as one motion
+/// ([`overdamped_pair`]).
 pub fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
     let infos = mode_infos(modes, vee);
+    let pair = overdamped_pair(&infos);
     let opt = |v: Option<f64>| v.map_or(serde_json::Value::Null, number);
     modes
         .iter()
@@ -86,7 +89,7 @@ pub fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
                     serde_json::json!({"state": name, "re": number(c.re), "im": number(c.im)})
                 })
                 .collect();
-            serde_json::json!({
+            let mut mode = serde_json::json!({
                 "re": number(m.value.re),
                 "im": number(m.value.im),
                 "vector": vector,
@@ -96,9 +99,27 @@ pub fn modes_json(modes: &[Mode], vee: f64) -> serde_json::Value {
                 "period": opt(info.period),
                 "time_to_half": opt(info.time_to_half),
                 "time_to_double": opt(info.time_to_double),
-            })
+            });
+            if let (Some((w, zeta)), volar_dyn::ModeName::ShortPeriod) = (pair, info.name) {
+                mode["pair_frequency"] = number(w);
+                mode["pair_damping_ratio"] = number(zeta);
+            }
+            mode
         })
         .collect()
+}
+
+/// The natural frequency (rad/s) and damping ratio of a short period that is
+/// two real roots, as one motion ([`volar_dyn::hq::short_period_pair`]; both
+/// `NaN` when one of them grows). `None` for an oscillation.
+#[must_use]
+pub fn overdamped_pair(infos: &[volar_dyn::names::ModeInfo]) -> Option<(f64, f64)> {
+    let real = |i: &&volar_dyn::names::ModeInfo| {
+        i.name == volar_dyn::ModeName::ShortPeriod && i.period.is_none()
+    };
+    (infos.iter().filter(real).count() == 2)
+        .then(|| volar_dyn::hq::short_period_pair(infos))
+        .flatten()
 }
 
 /// `volar modes --system --json`'s `matrices` of a case (T2767): the state
@@ -521,6 +542,7 @@ pub fn load_quiet(
         run: RunFile::Read { tables, report },
         run_name,
         unitl: crate::dynamics::Loaded::unitl_for(path),
+        designs: Vec::new(),
     })
 }
 
@@ -592,11 +614,17 @@ pub struct CaseSetup {
     /// (`--karman-tsien`, T2705), the critical Mach numbers at this
     /// technology factor.
     pub karman_tsien: Option<f64>,
+    /// With `polars`: Lock's wave drag with this technology factor
+    /// (`--wave-drag`, T2988).
+    pub wave_drag: Option<f64>,
     /// The targets of `volar modes --cl` and `--velocity` (T2679).
     pub targets: crate::trim_edit::TrimTargets,
     /// The controls trimmed to zero moment (T2682), as
     /// [`crate::trim_edit::resolve_zero_moments`] takes them.
     pub zero_moments: Vec<(volar_io::run::tables::Constraint, String, &'static str)>,
+    /// Design variables' values by name (`--design`, T2986), zero for the
+    /// rest; the object then has them all, `designs`.
+    pub designs: Vec<(String, f64)>,
     /// Etkin's approximate expressions (`--approximate`, T2685).
     pub approximate: bool,
     /// The alpha-dot and beta-dot terms (`--rate-terms`, T2685) with these
@@ -618,7 +646,8 @@ pub struct CaseSetup {
 /// state ([`crate::strip_polars::clamp_note`]), if there are any. With the
 /// Karman-Tsien rule the object also has `karman_tsien`,
 /// `critical_mach_strips` and `near_critical_strips`, and the texts those of
-/// [`crate::critical::critical_notes`].
+/// [`crate::critical::critical_notes`]; with Lock's wave drag its factor
+/// `wave_drag` and its share of CD, `cdw`.
 /// Each case is first edited for `setup`'s targets, as `volar modes --cl` and
 /// `--velocity` edit it, and its controls named there trimmed to zero moment.
 ///
@@ -633,10 +662,13 @@ pub fn file_cases_json_with(
     o: &CaseOptions,
     setup: &CaseSetup,
 ) -> Result<Vec<Result<(Value, Vec<String>), String>>, String> {
-    use crate::dynamics::{LagModel, named_pairs, session_systems_model};
+    use crate::dynamics::{LagModel, session_systems_model};
     use crate::strip_polars::{add_state_json, clamp_note, read_polars};
     if setup.polars.is_none() && setup.karman_tsien.is_some() {
         return Err("the Karman-Tsien rule needs section polars".to_string());
+    }
+    if setup.polars.is_none() && setup.wave_drag.is_some() {
+        return Err("the wave drag needs section polars".to_string());
     }
     if setup.polars.is_some() && (setup.approximate || setup.rate_terms.is_some()) {
         return Err("section polars can't go with approximate or rate terms".to_string());
@@ -675,6 +707,10 @@ pub fn file_cases_json_with(
             &path.display().to_string(),
         )?);
     crate::trim_edit::edit_loaded(&mut loaded, path, wanted, &targets);
+    let name = path.display().to_string();
+    loaded.designs =
+        crate::names::design_values(&name, &loaded.file.design_names(), &setup.designs)
+            .map_err(|(_, _, why)| why)?;
     let refs = volar_aero::references(&loaded.file.header);
     let mut polars = setup
         .polars
@@ -683,13 +719,18 @@ pub fn file_cases_json_with(
         .transpose()?;
     if let Some(p) = &mut polars {
         p.span.karman_tsien = setup.karman_tsien.is_some();
+        if let Some(kappa) = setup.wave_drag {
+            let dir = path.parent().unwrap_or(std::path::Path::new(""));
+            let wave = volar_aero::polar::WaveDrag::new(&loaded.file, &loaded.mesh, dir, kappa);
+            p.span.wave_drag = Some(wave.map_err(|e| format!("wave drag: {e}"))?);
+        }
     }
     let outcomes = match &polars {
         Some(p) => crate::dynamics::polar_systems(&loaded, wanted, (&p.span, p.scales))?,
         None => {
             if let Some(LagModel::Named(names)) = &setup.rate_terms {
-                named_pairs(&loaded.mesh, names)
-                    .map_err(|e| format!("lag_pairs: {e} in {}", path.display()))?;
+                crate::names::lag_pairs(&path.display().to_string(), &loaded.mesh, names)
+                    .map_err(|e| format!("lag_pairs: {e}"))?;
             }
             let lag = setup.rate_terms.clone().unwrap_or_default();
             let rate_terms = setup.rate_terms.is_some();
@@ -707,6 +748,9 @@ pub fn file_cases_json_with(
             crate::dynamics::Outcome::System(cs) => {
                 let mut v = case_json(&cs, refs.bref, loaded.unitl, o)
                     .map_err(|e| format!("run case {k} of {}: {e}", loaded.run_name))?;
+                if !setup.designs.is_empty() {
+                    v["designs"] = loaded.designs_json();
+                }
                 if setup.matrices {
                     v["matrices"] = matrices_json(&cs.system, &loaded.file.control_names());
                 }
@@ -728,6 +772,10 @@ pub fn file_cases_json_with(
                     v["critical_mach_strips"] = past.into();
                     v["near_critical_strips"] = near.into();
                     notes.extend(crate::critical::critical_notes(&critical, mach));
+                }
+                if let (Some(kappa), Some(cdw)) = (setup.wave_drag, cs.cdw) {
+                    v["wave_drag"] = kappa.into();
+                    v["cdw"] = cdw.into();
                 }
                 Ok((v, notes))
             }

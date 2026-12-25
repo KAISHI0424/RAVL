@@ -47,6 +47,7 @@ fn loaded(d: &Path) -> Loaded {
         run: case.run,
         run_name: "test.run".into(),
         unitl: 1.0,
+        designs: Vec::new(),
     }
 }
 

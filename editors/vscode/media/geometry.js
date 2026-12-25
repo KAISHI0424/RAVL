@@ -61,6 +61,7 @@ import {
   panelLabel,
   panelOfTriangle,
   aboutZero,
+  apartNotes,
   autoRange,
   changeTitle,
   panelChanges,
@@ -74,6 +75,7 @@ import {
   KEYS_HELP,
   clampedDistance,
   clampedTarget,
+  factorNotes,
   legendTitle,
   restoredView,
   stripCentre,
@@ -95,7 +97,6 @@ import {
   keptSelection,
   SHOW_NOTHING,
 } from "./geometry-scene.js";
-const BEATS = false;
 import { framePacer, glFence, nextFrame } from "./frame-pacer.js";
 import {
   defaultSurvey,
@@ -573,7 +574,7 @@ function draw(geometry, keepView) {
       ? "No geometry."
       : scene.status === "error"
         ? `Not drawn: ${scene.error}`
-        : `${s.sources} surfaces (${s.surfaces} with images), ${s.panels} panels, ${s.bodies} bodies` +
+        : `${s.sources} ${s.sources === 1 ? "surface" : "surfaces"} (${s.surfaces} with images), ${s.panels} panels, ${s.bodies} ${s.bodies === 1 ? "body" : "bodies"}` +
           (renderer === null ? ` (3D view unavailable: ${rendererError})` : "");
   render();
   vscode.postMessage({ type: "drawn", summary: s, renderer: renderer === null ? "none" : "webgl", error: rendererError });
@@ -639,7 +640,14 @@ function colourSurfaces(report) {
   if (rangeError === null) {
     rangeBox.value = rangeText(picked);
   }
-  const notes = values === null ? [] : [...run.notes, ...(changed ? [`Change from ${other.label}`] : [])];
+  const notes =
+    values === null
+      ? []
+      : [
+          ...run.notes,
+          ...factorNotes(quantity, run.result, changed ? other.result : undefined),
+          ...(changed ? [`Change from ${other.label}`, ...apartNotes(changes.apart)] : []),
+        ];
   const title = changed ? changeTitle(quantity) : legendTitle(quantity);
   scaleShown = values === null ? null : { title, min: values.min, max: values.max, map, notes };
   drawScale();
@@ -664,7 +672,7 @@ function colourSurfaces(report) {
 /** T2865: the colour scale, no higher than the panel. */
 function drawScale() {
   scaleRoom = area().h - 16;
-  legend.innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: scaleRoom });
+  document.getElementById("legend").innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: scaleRoom });
 }
 
 /** T138: the orientation triad, turned with the camera. */
@@ -1370,9 +1378,7 @@ function turnTo(centre, near, report) {
   // T1659: ease the turn over a few frames; the report follows the last, and
   // a later pick or a double-click ends the turn without one.
   const steps = easedTargets([...view.target, Math.log(view.distance)], [...centre, Math.log(near)]);
-  trace(`turn starts, focus ${document.hasFocus()} ${document.visibilityState}`);
   const next = () => {
-    trace(`step, ${steps.length} left`);
     const at = steps.shift();
     view.target = at.slice(0, 3);
     view.distance = steps.length > 0 ? Math.exp(at[3]) : near;
@@ -1384,28 +1390,6 @@ function turnTo(centre, near, report) {
     }
   };
   endTurn = nextFrame(next);
-}
-function trace(what) {
-  vscode.postMessage({ type: "trace", what: `${performance.now().toFixed(0)} ${what}` });
-}
-{
-  // Which of the page's clocks go on while nothing arrives from outside.
-  const beat = (name, again) => {
-    let last = performance.now();
-    const run = () => {
-      const t = performance.now();
-      if (t - last > 1000) {
-        trace(`${name} stood still for ${(t - last).toFixed(0)}`);
-      }
-      last = t;
-      again(run);
-    };
-    again(run);
-  };
-  if (BEATS) {
-    beat("frames", (run) => requestAnimationFrame(run));
-    beat("timers", (run) => setTimeout(run, 100));
-  }
 }
 /** Ends the camera's turn, if it is turning. */
 let endTurn = () => {};

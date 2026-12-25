@@ -17,6 +17,8 @@ export interface RunAnswer {
   readonly convergence?: unknown;
   /** `volar shear --torsion --json` for the case (T2671), when asked for. */
   readonly shear?: unknown;
+  /** T2961: the files of another .avl file whose run cases this one flew, such as "bd.run and bd.mass". */
+  readonly casesFrom?: string;
 }
 
 /** One finished run: what was asked and the answer. */
@@ -93,6 +95,12 @@ export function zeroMomentsParam(z: ZeroMoments | undefined): ZeroMoments | unde
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
+/** T3002: the section polars' side file the run `a` had (`volar.sectionPolars`), such as "test.polars"; undefined for none. */
+export function ranPolars(a: RunAnswer | null): string | undefined {
+  const file = (a?.result as { polars?: unknown } | null | undefined)?.polars;
+  return typeof file === "string" ? file : undefined;
+}
+
 /** T2694: the `volar/run` parameters for the vortex forces of the run `e`: its case and trim, nothing else. */
 export function forcesParams(e: RunEvent): Record<string, unknown> {
   const { trimCl, trimVelocity, zeroMoments } = e;
@@ -101,24 +109,35 @@ export function forcesParams(e: RunEvent): Record<string, unknown> {
     derivatives: false,
     criticalMach: false,
     forces: true,
+    // T3002: with the section polars the run had, whatever the setting is now.
+    ...(ranPolars(e.answer) === undefined ? {} : { sectionPolars: true }),
   };
 }
 
-/** What the settings add to a run with modes: T1907's `volar.levels`, T1890's `volar.conditionNumbers`. */
+/** T2944: the technology factor `volar solve --critical-mach` takes by itself, a conventional section's. */
+export const USUAL_FACTOR = 0.87;
+
+/** What the settings add to a run; with modes: T1907's `volar.levels`, T1890's `volar.conditionNumbers`. */
 export interface ModesSettings {
   readonly levels?: string;
   readonly conditionNumbers?: boolean;
+  /** T2944: `volar.technologyFactor`, for the strips' critical Mach numbers of every run. */
+  readonly technologyFactor?: number;
+  /** T3002: `volar.sectionPolars`, every run with the NAME.polars beside its file. */
+  readonly sectionPolars?: boolean;
 }
 
 /**
  * The `volar/run` parameters for case `n` of the document `uri` (docs/vscode-model.md);
- * with the modes, `levels` when not empty (T1907) and `conditions` when asked (T1890).
+ * with the modes, `levels` when not empty (T1907) and `conditions` when asked (T1890);
+ * T2961: `casesOf`, the `.avl` file whose run cases it flies when it has no `.run` file.
  */
 export function runParams(
   uri: string,
   n: number,
   opts: RunOptions = {},
   settings: ModesSettings = {},
+  casesOf?: string,
 ): Record<string, unknown> {
   const levels = settings.levels ?? "";
   return {
@@ -129,6 +148,10 @@ export function runParams(
     elements: true,
     // T2676: and its critical Mach number.
     criticalMach: true,
+    ...(settings.technologyFactor !== undefined && settings.technologyFactor !== USUAL_FACTOR
+      ? { technologyFactor: settings.technologyFactor }
+      : {}),
+    ...(settings.sectionPolars === true ? { sectionPolars: true } : {}),
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),
     ...(opts.shear === true ? { shear: true } : {}),
@@ -137,6 +160,7 @@ export function runParams(
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
     ...(opts.trimVelocity !== undefined ? { trimVelocity: opts.trimVelocity } : {}),
     ...(zeroMomentsParam(opts.zeroMoments) !== undefined ? { zeroMoments: zeroMomentsParam(opts.zeroMoments) } : {}),
+    ...(casesOf === undefined ? {} : { casesOf }),
   };
 }
 
@@ -230,12 +254,13 @@ export function optionsOf(e: RunOptions): RunOptions {
   };
 }
 
-/** T2919: a run the results page shows, as it keeps it over a restart: `with` is the run case it is compared with. */
+/** T2919: a run the results page shows, as it keeps it over a restart: `with` is the run case it is compared with (T2901: `withFile` its file's URI, when another). */
 export interface RunShown {
   readonly uri: string;
   readonly case: number;
   readonly options: RunOptions;
   readonly with?: number;
+  readonly withFile?: string;
 }
 
 /** T2924: an All cases table the results page shows: its file and the run cases of its rows. */
@@ -244,9 +269,19 @@ export interface AllCasesShown {
   readonly cases: readonly number[];
 }
 
-/** {@link RunShown} of run `e`, compared with run case `other`. */
-export function runShown(e: { readonly uri: string; readonly case: number } & RunOptions, other?: number): RunShown {
-  return { uri: e.uri, case: e.case, options: optionsOf(e), ...(other === undefined ? {} : { with: other }) };
+/** {@link RunShown} of run `e`, compared with run case `other` (T2901: of the file `file`). */
+export function runShown(
+  e: { readonly uri: string; readonly case: number } & RunOptions,
+  other?: number,
+  file?: string,
+): RunShown {
+  return {
+    uri: e.uri,
+    case: e.case,
+    options: optionsOf(e),
+    ...(other === undefined ? {} : { with: other }),
+    ...(other === undefined || file === undefined ? {} : { withFile: file }),
+  };
 }
 
 /**

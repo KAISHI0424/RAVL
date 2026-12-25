@@ -279,6 +279,26 @@ pub fn convergence_json(c: &volar_aero::convergence::Convergence) -> Value {
     serde_json::json!({"CL": of(c.cl), "CDind": of(c.cdi)})
 }
 
+/// Calls `f` with each strip's object of `case`, an object of
+/// [`solve_json`], and its row of `rows`, which are in the mesh's strip
+/// order; a strip past the rows' end is left as it is.
+pub(crate) fn for_each_strip<T>(case: &mut Value, rows: &[T], mut f: impl FnMut(&mut Value, &T)) {
+    let strips = case["surfaces"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["strips"].as_array_mut())
+        .flatten();
+    for strip in strips {
+        let row = strip["number"]
+            .as_u64()
+            .and_then(|n| rows.get(usize::try_from(n).ok()?.checked_sub(1)?));
+        if let Some(row) = row {
+            f(strip, row);
+        }
+    }
+}
+
 /// Adds each strip's `gamma` (its vortices' circulations over the flight
 /// speed, front to back, in the geometry's length unit) and `force` (their
 /// forces `[x, y, z]` per unit dynamic pressure, geometry axes) to

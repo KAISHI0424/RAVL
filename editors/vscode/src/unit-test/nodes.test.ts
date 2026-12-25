@@ -10,6 +10,7 @@ import { clTarget, constraintSummary } from "../commands/report";
 import {
   badgeCount,
   buildNodes,
+  flatTooltip,
   caseApart,
   caseDescription,
   caseTooltip,
@@ -461,5 +462,35 @@ test("section tooltips name the airfoil", () => {
       sections: s.sections.map((sec) => ({ ...sec, airfoil: undefined })),
     })),
   };
+  assert.ok(tips(old).every((t) => t === undefined));
+});
+
+// T2971: a flat surface's tooltip says what Export STL does with it.
+test("surface tooltips tell of a missing thickness", () => {
+  const tips = (m: Model, thickness?: number): (string | undefined)[] =>
+    buildNodes(m, undefined, undefined, [], new Map(), thickness)
+      .filter((n) => n.label.startsWith("Surfaces"))
+      .flatMap((n) => n.children.map((s) => s.tooltip));
+  const m = load("vanilla.avl");
+  const out = "No thickness: Export STL leaves the surface out (setting volar.stlFlatThickness)";
+  assert.deepStrictEqual(tips(m), [undefined, out, out]);
+  const gets = "No thickness: Export STL gives it 12 % of the chord (setting volar.stlFlatThickness)";
+  assert.deepStrictEqual(tips(m, 0.12), [undefined, gets, gets]);
+  // Some sections only.
+  assert.strictEqual(
+    flatTooltip([2], 3, 0),
+    "Section 2 has no thickness: Export STL leaves the surface out (setting volar.stlFlatThickness)",
+  );
+  assert.strictEqual(
+    flatTooltip([1, 2, 4], 5, 0.07),
+    "Sections 1, 2 and 4 have no thickness: Export STL gives those sections 7 % of the chord (setting volar.stlFlatThickness)",
+  );
+  assert.strictEqual(
+    flatTooltip([1], 2, 0.005),
+    "Section 1 has no thickness: Export STL gives that section 0.5 % of the chord (setting volar.stlFlatThickness)",
+  );
+  assert.strictEqual(flatTooltip([], 2, 0.1), undefined);
+  // An older server's answer says nothing of it.
+  const old: Model = { ...m, surfaces: m.surfaces.map((s) => ({ ...s, noThickness: undefined })) };
   assert.ok(tips(old).every((t) => t === undefined));
 });

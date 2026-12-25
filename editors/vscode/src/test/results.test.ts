@@ -25,6 +25,32 @@ import {
   tableText,
 } from "../panels/results-tables";
 
+/**
+ * Runs `command`, which asks with lists, and accepts each list's first item
+ * whenever it is up; the command's result. VS Code closes a list, as if Esc
+ * was pressed, when the focus goes elsewhere, and on a CI machine it may (on
+ * GitHub's Macs nobody brings the window to the front): the lists stay up
+ * here, also with the focus moved to the editor before each answer.
+ */
+async function acceptLists(command: string): Promise<unknown> {
+  const config = vscode.workspace.getConfiguration("workbench.quickOpen");
+  await config.update("closeOnFocusLost", false, vscode.ConfigurationTarget.Global);
+  try {
+    let done = false;
+    const answer = Promise.resolve(vscode.commands.executeCommand(command)).finally(() => (done = true));
+    const end = Date.now() + 60_000;
+    while (!done && Date.now() < end) {
+      await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.ok(done, "every list was answered");
+    return await answer;
+  } finally {
+    await config.update("closeOnFocusLost", undefined, vscode.ConfigurationTarget.Global);
+  }
+}
+
 suite("results panel", () => {
   teardown(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
@@ -163,6 +189,20 @@ suite("results panel", () => {
     const past = 0.7 - Math.min(...c.surfaces.flatMap((f) => f.strips.map((t) => t.mcr)));
     assert.ok(past > 0.05);
     assert.deepStrictEqual([r.min, r.max, r.range, r.map], [-past, past, "auto", "blue-white-red"]);
+    // T2944: supercritical sections' numbers with the setting, which the next run takes.
+    const config = () => vscode.workspace.getConfiguration("volar");
+    await config().update("technologyFactor", 0.95, vscode.ConfigurationTarget.Global);
+    try {
+      await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    } finally {
+      await config().update("technologyFactor", undefined, vscode.ConfigurationTarget.Global);
+    }
+    const raised = resultTables(results.last?.answer as RunAnswer, 1).tables.find((t) => t.title === "Strips: Wing");
+    assert.match(raised?.caption ?? "", /technology factor 0\.95 /);
+    wing.rows.forEach((row, i) => {
+      const up = Number(raised?.rows[i].at(-2)) - Number(row.at(-2));
+      assert.ok(up > 0.0799 && up < 0.12, `strip ${row[0]}: up ${up}`);
+    });
   });
   // T1620: with bd's answer shown (crates/volar-lsp/tests/run/bd.json, so
   // this runs without the `volar` program), the Copy button puts its table
@@ -471,6 +511,7 @@ suite("results panel", () => {
       "compare",
       "clear",
       "diff-mode",
+      "only-changed",
       "keys",
     ]);
     assert.strictEqual(results.current?.compared, true);
@@ -504,6 +545,55 @@ suite("results panel", () => {
     await next;
     assert.deepStrictEqual(diffCells(), absolute);
     assert.strictEqual(await setting("absolute"), "absolute");
+    // T2974: Only changes leaves the two rows that differ, Alpha and CLtot,
+    // and stays pressed for the next run; All rows shows every row again.
+    const filtered = () =>
+      new Promise<Extract<ResultsReport, { type: "filtered" }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === "filtered") {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const all = (results.current?.tables ?? []).reduce((n, t) => n + t.rows.length, 0);
+    let rows = filtered();
+    assert.strictEqual(results.press("only-changed"), true);
+    const only = await rows;
+    assert.deepStrictEqual([only.rows, only.tables, only.onlyChanged, only.note], [2, 2, true, undefined]);
+    // With a name in the filter box too, only its row of the two.
+    rows = filtered();
+    results.filter("Alpha");
+    assert.strictEqual((await rows).rows, 1);
+    rows = filtered();
+    results.filter("");
+    assert.strictEqual((await rows).rows, 2);
+    // The next run, with one more number changed since this one.
+    const third = JSON.parse(JSON.stringify(changed)) as typeof changed;
+    (third.result as { cases: { state: Record<string, number> }[] }).cases[0].state.beta = 1.5;
+    next = drawn();
+    results.show({ uri, case: 3, answer: third });
+    const later = await next;
+    assert.deepStrictEqual([later.differences, later.rows], [1, 1]);
+    // The same run once more: nothing differs, and the note says so.
+    next = drawn();
+    results.show({ uri, case: 3, answer: third });
+    const none = await next;
+    assert.deepStrictEqual([none.differences, none.rows], [0, 0]);
+    rows = filtered();
+    results.filter("");
+    assert.strictEqual((await rows).note, "No row shown differs from the other run.");
+    // Without a comparison every row shows, whatever the button says.
+    next = drawn();
+    assert.strictEqual(results.press("clear"), true);
+    assert.strictEqual((await next).rows, all);
+    next = drawn();
+    results.show({ uri, case: 3, answer: changed });
+    assert.strictEqual((await next).rows, 1, "beta, back again");
+    rows = filtered();
+    assert.strictEqual(results.press("only-changed"), true);
+    const every = await rows;
+    assert.deepStrictEqual([every.rows, every.onlyChanged], [all, undefined]);
     next = drawn();
     assert.strictEqual(results.press("clear"), true);
     assert.strictEqual((await next).differences, 0);
@@ -567,6 +657,7 @@ suite("results panel", () => {
       "compare",
       "clear",
       "diff-mode",
+      "only-changed",
       "keys",
     ]);
     assert.strictEqual(results.current?.comparedWith, 2);
@@ -627,7 +718,27 @@ suite("results panel", () => {
     // late answer changes nothing.
     let solvedLate: (a: RunEvent["answer"]) => void = () => undefined;
     const late = () => new Promise<RunEvent["answer"]>((resolve) => (solvedLate = resolve));
+    // T2901: with a case of another file, of the same number too; a re-run asks for it again.
+    const file = `${uri.slice(0, uri.lastIndexOf("/"))}/bd%202.avl`;
+    next = said("Differences from run case 4 of bd 2.avl");
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 4, two, file), true);
+    assert.ok((await next).differences > 10);
+    assert.deepStrictEqual([results.current?.comparedWith, results.current?.comparedFile], [4, "bd 2.avl"]);
+    assert.strictEqual(results.comparingFile, file);
+    const wanted: unknown[] = [];
+    const theirs = results.onDidNeedComparison((c) => wanted.push(c));
+    next = said("Comparing with run case 4 of bd 2.avl...");
+    results.show({ uri, case: 4, answer: answer() });
+    await next;
+    theirs.dispose();
+    assert.deepStrictEqual(wanted, [{ uri, case: 4, file }]);
+    next = said("Not compared with run case 4 of bd 2.avl: no answer");
+    assert.strictEqual(await results.compareWhen(4, Promise.resolve(null), file), "failed");
+    await next;
+    // The case shown can't be compared with itself, nor with its own file named.
+    assert.strictEqual(await results.compareWhen(4, Promise.resolve(two)), "failed");
     assert.strictEqual(results.compareWith(2, two), true);
+    assert.strictEqual(results.comparingFile, undefined);
     let again = results.compareWhen(2, late());
     assert.strictEqual(results.clearDifferences(), true);
     solvedLate(two);
@@ -1200,13 +1311,172 @@ suite("results panel", () => {
       const back = next("view");
       results.view(0);
       await back;
+      return [start.firsts, end.firsts].map((x) => x.map(Math.round));
     };
-    await stays(3, 1000);
+    // T2953: and the wide one's first column is at the view's left edge.
+    assert.deepStrictEqual(await stays(3, 1000), [[16], [0]]);
     // A run again: both are back; its folded tables, and the ones that fit, stay in view too.
     drawn = next("drawn");
     results.show({ uri, case: 2, answer });
     assert.deepStrictEqual(both((await drawn).buttons), ["pin", "compare"]);
     await stays(12, 0);
+  });
+  test("T2745: a click on the range row marks the lowest numbers with ▼ and the highest with ▲, until the next pick", async () => {
+    const a = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(a?.results);
+    const results = a.results;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    const marks = async () => {
+      const v = next("view");
+      results.view();
+      return (await v).marks;
+    };
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
+    const text = fs.readFileSync(fixture, "utf8");
+    // Four cases at alpha 1, 3, 1 and 2, and one that failed: two tie for the lowest.
+    const runs = [1, 3, 1, null, 2].map((alpha, i) => {
+      const answer = JSON.parse(text) as { ok: boolean; result: { cases: { state: { alpha: number } }[] } | null };
+      if (alpha === null) {
+        return { n: i + 1, answer: { schema: 1, ok: false, result: null, error: "no", stale: false } };
+      }
+      assert.ok(answer.result);
+      assert.strictEqual(typeof answer.result.cases[0].state.alpha, "number");
+      answer.result.cases[0].state.alpha = alpha;
+      return { n: i + 1, answer: answer as unknown as RunEvent["answer"] };
+    });
+    const drawn = next("drawn");
+    results.showTables((format) => allCasesTables(runs, format, "file:///r/bd.avl"), runs);
+    await drawn;
+    assert.deepStrictEqual(await marks(), []);
+    // The alpha column, whatever the rows' order; the cells' own text stays the number.
+    const sorted = next("sorted");
+    results.press("sort", "All cases", 2);
+    await sorted;
+    const marked = next("marked");
+    results.clickRange("All cases", 2);
+    assert.deepStrictEqual(await marked, { type: "marked", title: "All cases", column: 2, low: [0, 2], high: [1] });
+    const byRow = [...(await marks())].sort((x, y) => x[0] - y[0]);
+    assert.deepStrictEqual(byRow, [
+      [0, 2, '"▼"', "1.00000"],
+      [1, 2, '"▲"', "3.00000"],
+      [2, 2, '"▼"', "1.00000"],
+    ]);
+    // CL is the same in every case: no spread, nothing to mark. The next row picked takes the marks away.
+    results.clickRange("All cases", 3);
+    assert.strictEqual((await marks()).length, 3);
+    const scrolled = next("scrolled");
+    assert.ok(results.reveal("All cases", 4));
+    assert.strictEqual((await scrolled).found, true);
+    assert.deepStrictEqual(await marks(), []);
+  });
+  // T3002: with volar.sectionPolars a run reads the side file beside the model;
+  // the case without polars, and one without the file, run as before.
+  test("volar.sectionPolars runs a model with the polars beside it", async () => {
+    const root = path.resolve(__dirname, "..", "..", "..", "..");
+    const [data, samples] = [path.join(root, "tests", "data", "polars"), path.join(root, "reference/avl-3.52/runs")];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-polars-"));
+    for (const f of ["test.polars", "test.run", "root.csv", "tip.csv"]) {
+      fs.copyFileSync(path.join(data, f), path.join(dir, f));
+    }
+    for (const f of ["test.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(samples, f), path.join(dir, f));
+    }
+    fs.copyFileSync(path.join(samples, "vanilla.avl"), path.join(dir, "vanilla.avl"));
+    await vscode.window.showTextDocument(vscode.Uri.file(path.join(dir, "test.avl")));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { results, runner, roots } = await ext.activate();
+    assert.ok(results && runner && roots);
+    // T3005: the root locus plot of test.avl, once its heading is `heading`.
+    const plot = async (heading: string) => {
+      const drawn = new Promise<void>((resolve) => {
+        const d = roots.onDidDraw((r) => {
+          if (r.title === heading) {
+            d.dispose();
+            resolve();
+          }
+        });
+      });
+      await roots.show(vscode.Uri.file(path.join(dir, "test.avl")));
+      await drawn;
+    };
+    const run = async (name: string) => {
+      const uri = vscode.Uri.file(path.join(dir, name));
+      const answer = await runner.run(uri, 1);
+      const cases = (answer?.result as { cases?: { totals: Record<string, number> }[] } | null)?.cases;
+      return { answer, heading: results.current?.heading ?? "", totals: cases?.[0]?.totals ?? {} };
+    };
+    // T3004: saving a table that the side file names re-runs the case, with its drag; saving another doesn't.
+    const reruns = async (before: number) => {
+      const runs: RunEvent[] = [];
+      const sub = runner.onDidRun((e) => runs.push(e));
+      const save = async (name: string) => {
+        const file = path.join(dir, name);
+        const old = fs.readFileSync(path.join(data, "root.csv"), "utf8");
+        fs.writeFileSync(file, old);
+        const doc = await vscode.workspace.openTextDocument(file);
+        // Each row's cd, its fifth number, 0.01 more.
+        const more = old.replace(/^((?:[^,\n]+,){4})([\d.]+)/gm, (_, first, cd) => `${first}${Number(cd) + 0.01}`);
+        assert.notStrictEqual(more, old);
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(doc.uri, new vscode.Range(0, 0, doc.lineCount, 0), more);
+        assert.ok(await vscode.workspace.applyEdit(edit));
+        assert.ok(await doc.save());
+      };
+      try {
+        await run("test.avl");
+        runs.length = 0;
+        await save("unnamed.csv");
+        await new Promise((r) => setTimeout(r, 4 * AUTORUN_DELAY_MS));
+        assert.strictEqual(runs.length, 0, "a table that no side file names");
+        await save("root.csv");
+        const end = Date.now() + 30_000;
+        while (runs.length === 0 && Date.now() < end) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        assert.strictEqual(runs.length, 1, "one re-run");
+        const c = (runs[0].answer?.result as { cases: { totals: { CDvis: number } }[] }).cases[0];
+        assert.ok(c.totals.CDvis > before + 0.004, `CDvis ${before}, then ${c.totals.CDvis}`);
+      } finally {
+        sub.dispose();
+      }
+    };
+    const config = () => vscode.workspace.getConfiguration("volar");
+    const plain = await run("test.avl");
+    await plot("test.avl, every run case");
+    await config().update("sectionPolars", true, vscode.ConfigurationTarget.Global);
+    try {
+      const got = await run("test.avl");
+      const without = await run("vanilla.avl");
+      if (solved(got.answer) && solved(plain.answer) && solved(without.answer)) {
+        assert.strictEqual(got.heading, `${plain.heading}, with test.polars`);
+        assert.doesNotMatch(plain.heading + without.heading, /polars/);
+        assert.match(got.answer?.error ?? "", /section polars read past their tables' edges/);
+        // The airfoils' drag is in CD.
+        const more = got.totals.CDvis - plain.totals.CDvis;
+        assert.ok(more > 0.005, `CDvis ${got.totals.CDvis}, ${plain.totals.CDvis}`);
+        // T3003: the fin has no polar, and no CDCL line either.
+        const from = resultTables(got.answer as RunAnswer, 1)
+          .tables.filter((t) => t.title.startsWith("Strips: "))
+          .flatMap((t) => t.rows.map((r) => r[t.columns.indexOf("drag from")]));
+        await plot("test.avl, every run case, with test.polars");
+        await reruns(got.totals.CDvis);
+        assert.deepStrictEqual(from, [...Array<string>(36).fill("polar"), ...Array<string>(5).fill("none")]);
+      }
+    } finally {
+      await config().update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      // Windows may still hold a file of the folder for a moment: retry.
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
   });
   test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
@@ -1277,5 +1547,121 @@ suite("results panel", () => {
       saved.dispose();
       await config.update("autoRun", undefined, vscode.ConfigurationTarget.Global);
     }
+  });
+
+  // T2901: two versions of an airplane in one folder: Compare... offers the
+  // other file, then its run cases, and a save of that file compares again.
+  test("Compare... with another .avl file of the folder", async function () {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-versions-"));
+    const vanilla = fs.readFileSync(path.join(folder.uri.fsPath, "vanilla.avl"), "utf8");
+    // Version 2 has 8 strips on each half of the tail instead of 6.
+    const tail = /(H-stab\s*\r?\n#.*\r?\n\s*6\s+1\.0\s+)[68]/;
+    assert.match(vanilla, tail);
+    fs.writeFileSync(path.join(dir, "v1.avl"), vanilla);
+    fs.writeFileSync(
+      path.join(dir, "v2.avl"),
+      vanilla.replace(tail, (_, before: string) => `${before}8`),
+    );
+    fs.copyFileSync(path.join(folder.uri.fsPath, "vanilla.run"), path.join(dir, "v2.run"));
+    const file = (name: string) => vscode.Uri.file(path.join(dir, name));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { results } = await ext.activate();
+    assert.ok(results);
+    const answer = await vscode.commands.executeCommand<RunAnswer | null>(COMMANDS.runCase, file("v1.avl"), 1);
+    if (!solved(answer)) {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      this.skip();
+    }
+    const compared = (what: string, ok: (r: ResultsReport) => boolean) =>
+      new Promise<ResultsReport>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), 60_000);
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn" && r.comparedText === "Differences from run case 1 of v2.avl" && ok(r)) {
+            clearTimeout(timer);
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const strips = () => {
+      const t = results.current?.tables.find((x) => x.title === "Strips");
+      return t?.rows.map((r, i) => `${r[0]} ${r[1]} ${t.diffs?.[i][1] ?? ""}`.trim());
+    };
+    // The first list holds v2.avl alone (v1.avl has one run case), the second
+    // its run cases, case 1 first: accept each, whenever it is up.
+    const first = compared("the comparison", () => true);
+    assert.strictEqual(await acceptLists(COMMANDS.compareCase), true);
+    await first;
+    const plain = ["Wing 12", "Wing (YDUP) 12"];
+    const fin = strips()?.at(-1);
+    assert.deepStrictEqual(strips(), [...plain, "H-stab 6 -2", "H-stab (YDUP) 6 -2", fin]);
+    assert.strictEqual(results.comparingFile, file("v2.avl").toString());
+    // Version 2 saved with 7 strips: the shown case runs and compares again.
+    const doc = await vscode.workspace.openTextDocument(file("v2.avl"));
+    const at = tail.exec(doc.getText());
+    assert.ok(at);
+    const digit = doc.positionAt(at.index + at[1].length);
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(doc.uri, new vscode.Range(digit, digit.translate(0, 1)), "7");
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    const second = compared("the new comparison", () => strips()?.[2] === "H-stab 6 -1");
+    assert.ok(await doc.save());
+    await second;
+    assert.deepStrictEqual(strips(), [...plain, "H-stab 6 -1", "H-stab (YDUP) 6 -1", fin]);
+    assert.strictEqual(results.clearDifferences(), true);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    // Windows may still hold a file of the folder for a moment: retry.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // T2961: a version without a .run file flies the shown file's run case, so
+  // the same airplane under another name has no differences; a re-run too.
+  test("Compare... with a file that has no run cases of its own", async function () {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-same-case-"));
+    const file = (name: string) => path.join(dir, name);
+    const sample = (name: string) => path.join(folder.uri.fsPath, name);
+    fs.copyFileSync(sample("vanilla.avl"), file("v1.avl"));
+    fs.copyFileSync(sample("vanilla.avl"), file("v2.avl"));
+    // Run case 1 alone, so that the list holds v2.avl alone.
+    const run = fs.readFileSync(sample("vanilla.run"), "utf8");
+    fs.writeFileSync(file("v1.run"), run.slice(0, run.search(/\n *-+\s*\n *Run case +2/) + 1));
+    const uri = vscode.Uri.file(file("v1.avl"));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { results } = await ext.activate();
+    assert.ok(results);
+    const answer = await vscode.commands.executeCommand<RunAnswer | null>(COMMANDS.runCase, uri, 1);
+    if (!solved(answer)) {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      this.skip();
+    }
+    const compared = () =>
+      new Promise<number>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("timed out waiting for the comparison")), 60_000);
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn" && r.comparedText === "Differences from run case 1 of v2.avl with v1.run") {
+            clearTimeout(timer);
+            d.dispose();
+            resolve(r.differences);
+          }
+        });
+      });
+    let shown = compared();
+    assert.strictEqual(await acceptLists(COMMANDS.compareCase), true);
+    assert.strictEqual(await shown, 0);
+    const alpha = results.current?.tables.find((t) => t.title === "Flight state")?.rows.find((r) => r[0] === "Alpha");
+    assert.ok(Number(alpha?.[1]) > 1, "not AVL's default case");
+    shown = compared();
+    await vscode.commands.executeCommand(COMMANDS.runCase, uri, 1);
+    assert.strictEqual(await shown, 0);
+    assert.strictEqual(results.clearDifferences(), true);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    // Windows may still hold a file of the folder for a moment: retry.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 });

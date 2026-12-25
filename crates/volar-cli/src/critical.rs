@@ -13,6 +13,7 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
 use crate::modes_json::number;
+use crate::solve_json::for_each_strip;
 use crate::strip_polars::strip_runs;
 
 /// T1045 (plan C3): how far below a strip's critical Mach number the
@@ -106,22 +107,11 @@ pub fn thickness_ratios(file: &AvlFile, avl_path: &Path) -> Result<Vec<f64>, Str
 /// `t_c`, `sweep` (degrees) and `mcr` in each strip of `case`, an object of
 /// [`crate::solve_json::solve_json`], from the mesh's `rows`.
 pub fn add_strips_json(case: &mut Value, rows: &[StripCritical]) {
-    let strips = case["surfaces"]
-        .as_array_mut()
-        .into_iter()
-        .flatten()
-        .filter_map(|s| s["strips"].as_array_mut())
-        .flatten();
-    for strip in strips {
-        let r = strip["number"]
-            .as_u64()
-            .and_then(|n| rows.get(usize::try_from(n).ok()?.checked_sub(1)?));
-        if let Some(r) = r {
-            strip["t_c"] = number(r.thickness_ratio);
-            strip["sweep"] = number(r.sweep.to_degrees());
-            strip["mcr"] = number(r.mach);
-        }
-    }
+    for_each_strip(case, rows, |strip, r| {
+        strip["t_c"] = number(r.thickness_ratio);
+        strip["sweep"] = number(r.sweep.to_degrees());
+        strip["mcr"] = number(r.mach);
+    });
 }
 
 /// `critical_mach_strips` and `near_critical_strips` of `case`: the strips

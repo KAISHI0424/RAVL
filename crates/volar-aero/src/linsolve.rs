@@ -102,6 +102,30 @@ impl Lu {
     /// [`Lu::condition_estimate`]).
     // Replaces AVL 3.52 matrix-lapackdp.f: LUDCMP (and the original matrix.f one)
     pub fn new(a: MatRef<'_, f64>) -> Result<Self, LuError> {
+        let mut out = Self::factors(a)?;
+        let norm1 = (0..out.n)
+            .map(|j| (0..out.n).map(|i| a[(i, j)].abs()).sum::<f64>())
+            .fold(0.0, f64::max);
+        let (inv, solves) = out.inverse_norm1_estimate();
+        out.cond = norm1 * inv;
+        out.cond_solves = solves;
+        Ok(out)
+    }
+
+    /// `x` with `A x = b` for the matrix stored row by row in `rows`, bit
+    /// for bit [`Lu::solve`]'s, without the condition estimate, which takes
+    /// longer than one solution (T3041).
+    ///
+    /// # Panics
+    /// If `rows.len()` is not `b.len()` squared.
+    pub fn solve_once(rows: &[f64], b: &[f64]) -> Result<Vec<f64>, LuError> {
+        let n = b.len();
+        assert_eq!(rows.len(), n * n, "solve_once needs n * n values");
+        Self::factors(MatRef::from_row_major_slice(rows, n, n))?.solve(b)
+    }
+
+    /// The factors, with no condition estimate yet.
+    fn factors(a: MatRef<'_, f64>) -> Result<Self, LuError> {
         let (rows, cols) = (a.nrows(), a.ncols());
         if rows != cols {
             return Err(LuError::NotSquare { rows, cols });
@@ -118,19 +142,12 @@ impl Lu {
         if let Some(column) = (0..rows).find(|&j| u[(j, j)] == 0.0) {
             return Err(LuError::Singular { column });
         }
-        let norm1 = (0..cols)
-            .map(|j| (0..rows).map(|i| a[(i, j)].abs()).sum::<f64>())
-            .fold(0.0, f64::max);
-        let mut out = Self {
+        Ok(Self {
             lu,
             n: rows,
             cond: 0.0,
             cond_solves: 0,
-        };
-        let (inv, solves) = out.inverse_norm1_estimate();
-        out.cond = norm1 * inv;
-        out.cond_solves = solves;
-        Ok(out)
+        })
     }
 
     /// Factor the `n` x `n` matrix stored row by row in `rows`
@@ -483,6 +500,44 @@ mod tests {
         );
     }
 
+    /// Decambering's sizes, where the factors are made in blocks, and the
+    /// matrices neither function solves.
+    #[test]
+    fn once_and_positive_at_a_wings_size() {
+        let n = 137;
+        let of = |i: usize, j: usize| {
+            let near = 1.0 / (1.0 + (i as f64 - j as f64).powi(2));
+            near + ((i * 31 + j * 17) % 7) as f64 * 0.01 + if i == j { 2.0 } else { 0.0 }
+        };
+        let rows: Vec<f64> = (0..n * n).map(|k| of(k / n, k % n)).collect();
+        let b: Vec<f64> = (0..n).map(|i| (i % 11) as f64 - 4.0).collect();
+        let want = Lu::from_rows(n, &rows).unwrap().solve(&b).unwrap();
+        assert_eq!(Lu::solve_once(&rows, &b).unwrap(), want);
+        let a = Mat::from_fn(n, n, of);
+        let p = a.transpose() * &a;
+        let want = Lu::new(p.as_ref()).unwrap().solve(&b).unwrap();
+        let got = solve_positive(p.as_ref(), &b).unwrap();
+        for (x, y) in got.iter().zip(&want) {
+            assert!((x - y).abs() <= 1e-12 * max_abs(&want), "{x} {y}");
+        }
+        // Only the lower triangle counts.
+        let lower = Mat::from_fn(n, n, |i, j| if i >= j { p[(i, j)] } else { f64::NAN });
+        assert_eq!(solve_positive(lower.as_ref(), &b), Some(got));
+
+        let two = |a: [f64; 4]| Mat::from_fn(2, 2, |i, j| a[2 * i + j]);
+        for bad in [
+            [1.0, 2.0, 2.0, 1.0],
+            [0.0; 4],
+            [f64::NAN, 0.0, 0.0, 1.0],
+            [-1.0, 0.0, 0.0, 1.0],
+        ] {
+            assert_eq!(solve_positive(two(bad).as_ref(), &[1.0, 1.0]), None);
+        }
+        let singular = Lu::solve_once(&[0.0; 4], &[1.0, 1.0]);
+        assert_eq!(singular, Err(LuError::Singular { column: 0 }));
+        assert_eq!(solve_positive(Mat::zeros(0, 0).as_ref(), &[]), Some(vec![]));
+    }
+
     fn system() -> impl Strategy<Value = (usize, Vec<f64>, Vec<f64>)> {
         (1usize..=24).prop_flat_map(|n| {
             (
@@ -562,6 +617,31 @@ mod tests {
             }
         }
 
+        /// T3041: the factors without a condition estimate are the same.
+        #[test]
+        fn solved_once_is_the_factors_solution((n, a, b) in system()) {
+            let whole = Lu::from_rows(n, &a).and_then(|lu| lu.solve(&b));
+            prop_assert_eq!(Lu::solve_once(&a, &b), whole);
+        }
+
+        /// T3041: `A'A + mu diag(A'A)`, as decambering's steps solve it.
+        #[test]
+        fn positive_definite_systems_solve((n, a, b) in system(), k in -6i32..=6) {
+            let a = Mat::from_fn(n, n, |i, j| a[i * n + j]);
+            let mut p = a.transpose() * &a;
+            for d in 0..n {
+                p[(d, d)] *= 1.0 + 4.0_f64.powi(k);
+            }
+            let x = solve_positive(p.as_ref(), &b).unwrap();
+            let lu = Lu::new(p.as_ref()).unwrap();
+            let y = lu.solve(&b).unwrap();
+            // Both to rounding, which the matrix's condition magnifies.
+            let bound = 1e-14 * lu.condition_estimate() * max_abs(&y);
+            for (x, y) in x.iter().zip(&y) {
+                prop_assert!((x - y).abs() <= bound, "{} {} {}", x, y, bound);
+            }
+        }
+
         #[test]
         fn new_matches_from_rows((n, a, b) in system()) {
             let a = dominant(n, a);
@@ -614,6 +694,23 @@ impl fmt::Display for BorderError {
 }
 
 impl std::error::Error for BorderError {}
+
+/// `x` with `A x = b` for a symmetric positive definite `a`, by Cholesky's
+/// factors: without the pivots and the condition estimate of [`Lu`], a
+/// quarter of its time for 137 unknowns (T3041). `None` when `a` is not
+/// positive definite or holds a NaN. Only `a`'s lower triangle is read.
+///
+/// # Panics
+/// If `a` is not square with one row per entry of `b`.
+#[must_use]
+pub fn solve_positive(a: MatRef<'_, f64>, b: &[f64]) -> Option<Vec<f64>> {
+    let n = b.len();
+    assert_eq!((a.nrows(), a.ncols()), (n, n), "a square matrix, as `b`");
+    let factors = a.llt(faer::Side::Lower).ok()?;
+    let mut x = b.to_vec();
+    factors.solve_in_place(MatMut::from_column_major_slice_mut(&mut x, n, 1));
+    x.iter().all(|x| x.is_finite()).then_some(x)
+}
 
 /// The LU factors of the fixed block of a matrix whose `moving` rows and
 /// columns change while the rest stays (T1607, improvement plan B8b: a

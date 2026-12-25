@@ -39,8 +39,10 @@ import {
 } from "./messages";
 import {
   allCasesTables,
+  caseOf,
   CONVERGENCE_TABLE,
   failedCases,
+  fileNameOf,
   mergedRuns,
   MODES_TABLE,
   SHEAR_TABLE,
@@ -67,7 +69,7 @@ import {
   type RunEvent,
   type RunOptions,
 } from "./report";
-import { avlOfRun, caseAtLine } from "./autorun";
+import { avlOfRun, caseAtLine, otherModels } from "./autorun";
 import { openForServer, type CaseRunner } from "./run";
 import type { ResultsPanel } from "../panels/results";
 import { sweepItemFile } from "../tree/sweeps";
@@ -80,6 +82,17 @@ function avlOfRunFile(run: vscode.Uri, tree: ModelTreeProvider | undefined): vsc
   const known = tree?.document;
   const path = avlOfRun(run.fsPath, known?.fsPath, fs.existsSync, process.platform === "win32");
   return path === undefined ? undefined : path === known?.fsPath ? known : vscode.Uri.file(path);
+}
+
+/** T2901: the other `.avl` files in the folder of `uri`, in order; none when it can't be read. */
+async function folderModels(uri: vscode.Uri): Promise<vscode.Uri[]> {
+  const folder = vscode.Uri.joinPath(uri, "..");
+  try {
+    const names = (await vscode.workspace.fs.readDirectory(folder)).map(([name]) => name);
+    return otherModels(names, path.posix.basename(uri.path)).map((n) => vscode.Uri.joinPath(folder, n));
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -184,8 +197,19 @@ function runAndTell(term: vscode.Terminal, command: string, done: (code: number)
 }
 
 /** T2567: the message after Export STL; its button shows the written file in the system's file manager. */
-async function tellStlDone(out: string, code: number, replaced: boolean): Promise<void> {
-  const text = stlDone(out, code, replaced);
+async function tellStlDone(
+  client: LanguageClient,
+  uri: vscode.Uri,
+  flat: number,
+  code: number,
+  replaced: boolean,
+): Promise<void> {
+  const out = stlFile(uri.fsPath);
+  // T2970: what was left out and what overlaps; the message comes without them when the server can't say.
+  const asked = { textDocument: { uri: uri.toString() }, flatThickness: flat };
+  const facts =
+    code === 0 ? await client.sendRequest<unknown>("volar/stlFacts", asked).then(undefined, () => undefined) : undefined;
+  const text = stlDone(out, code, replaced, facts);
   if (code !== 0) {
     void vscode.window.showErrorMessage(text);
     return;
@@ -863,7 +887,9 @@ export function registerCommands(
     // T1642: the results panel's case compared with another case of the
     // same file, picked (or given as the first argument), run in the
     // background. A second argument stands for that run's answer (tests).
-    vscode.commands.registerCommand(COMMANDS.compareCase, async (n?: number, given?: RunAnswer | null) => {
+    // T2901: or with a case of the folder's other .avl files (the third
+    // argument: that file's URI), such as another version of the airplane.
+    vscode.commands.registerCommand(COMMANDS.compareCase, async (n?: number, given?: RunAnswer | null, of?: string) => {
       const last = results?.last;
       if (results === undefined || last === undefined || results.current?.tables.length === 0) {
         void vscode.window.showWarningMessage(MESSAGES.noResults);
@@ -871,42 +897,72 @@ export function registerCommands(
       }
       const uri = vscode.Uri.parse(last.uri);
       let other = typeof n === "number" ? n : undefined;
+      let file = typeof of === "string" && of !== last.uri ? vscode.Uri.parse(of) : undefined;
       if (other === undefined) {
-        const rc = await client.sendRequest<RunCases | null>("volar/runCases", {
-          textDocument: { uri: uri.toString() },
-        });
-        const cases = (rc?.cases ?? []).filter((c) => c.number !== last.case);
-        if (cases.length === 0) {
-          void vscode.window.showWarningMessage(rc?.error ?? "VOLAR: this file has no other run case to compare with.");
-          return false;
-        }
-        const pick = await vscode.window.showQuickPick(
-          // T1676: each case with what it trims.
+        const casesOf = (avl: vscode.Uri) =>
+          client.sendRequest<RunCases | null>("volar/runCases", { textDocument: { uri: avl.toString() } });
+        // T1676: each case with what it trims.
+        const items = (cases: RunCases["cases"]) =>
           cases.map((c) => ({
             label: `Case ${c.number}`,
             description: titleApart(c.title, caseApart(c)),
             detail: constraintSummary(c),
             n: c.number,
-          })),
+            avl: undefined as vscode.Uri | undefined,
+          }));
+        const rc = await casesOf(uri);
+        const cases = items((rc?.cases ?? []).filter((c) => c.number !== last.case));
+        const files = await folderModels(uri);
+        if (cases.length + files.length === 0) {
+          void vscode.window.showWarningMessage(rc?.error ?? MESSAGES.nothingToCompare);
+          return false;
+        }
+        const heading = { label: "Other models in this folder", kind: vscode.QuickPickItemKind.Separator };
+        const models = files.map((avl) => ({ label: path.posix.basename(avl.path), n: 1, avl }));
+        const pick = await vscode.window.showQuickPick(
+          [...cases, ...(files.length === 0 ? [] : [{ ...heading, n: 0, avl: undefined }]), ...models],
           { placeHolder: `Compare case ${last.case} with` },
         );
         if (pick === undefined) {
           return false;
         }
         other = pick.n;
+        file = pick.avl;
+        if (file !== undefined) {
+          await openForServer(file);
+          const own = await casesOf(file);
+          const theirs = items(own?.cases ?? []);
+          if (own?.run === null && typeof rc?.run === "string") {
+            // T2961: without a .run file it flies the shown case.
+            other = last.case;
+          } else if (theirs.length > 1) {
+            // The case of the same number first, as the one most likely meant.
+            theirs.sort((a, b) => Number(b.n === last.case) - Number(a.n === last.case));
+            const which = await vscode.window.showQuickPick(theirs, {
+              placeHolder: `Compare case ${last.case} with a case of ${pick.label}`,
+            });
+            if (which === undefined) {
+              return false;
+            }
+            other = which.n;
+          } else if (theirs.length === 1) {
+            other = theirs[0].n;
+          }
+        }
       }
       // T1675: a trimmed run compares with the other case trimmed alike.
-      const answered = given !== undefined ? Promise.resolve(given) : runner.answer(uri, other, compareOptions(last));
+      const answered =
+        given !== undefined ? Promise.resolve(given) : runner.answer(file ?? uri, other, compareOptions(last), undefined, file && last.uri);
       const done =
         given === undefined
-          ? await results.compareWhen(other, answered)
-          : results.compareWith(other, given)
+          ? await results.compareWhen(other, answered, file?.toString())
+          : results.compareWith(other, given, file?.toString())
             ? "compared"
             : "failed";
       if (done === "failed") {
         const answer = await answered;
         void vscode.window.showErrorMessage(
-          `VOLAR: case ${other} gave no tables to compare with: ${answer?.error ?? "no answer"}`,
+          `VOLAR: case ${caseOf(other, file && fileNameOf(file.toString()))} gave no tables to compare with: ${answer?.error ?? "no answer"}`,
         );
       }
       return done === "compared";
@@ -969,12 +1025,12 @@ export function registerCommands(
         void vscode.window.showWarningMessage(MESSAGES.noAvl);
         return false;
       }
-      const command = stlCommand(uri.fsPath, terminalShell(), stlFlatThickness());
+      const flat = stlFlatThickness();
+      const command = stlCommand(uri.fsPath, terminalShell(), flat);
       // T2574: `volar stl` replaces an existing file without asking.
-      const out = stlFile(uri.fsPath);
-      const replaced = fs.existsSync(out);
+      const replaced = fs.existsSync(stlFile(uri.fsPath));
       return runInTerminal("VOLAR STL", command, folderOf(uri), programEnv(), (code) => {
-        void tellStlDone(out, code, replaced);
+        void tellStlDone(client, uri, flat, code, replaced);
       });
     }),
   ];

@@ -14,10 +14,11 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; convergence and shear are true or false, not true with a trim)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; casesOf is the URI of a file; convergence and shear are true or false, not true with a trim)";
 
 pub mod airfoil;
 pub mod completion;
+pub mod cores;
 pub mod diagnostics;
 pub mod document;
 pub mod geometry;
@@ -29,6 +30,7 @@ pub mod mass;
 pub mod model;
 pub mod outline;
 pub mod run;
+pub mod stl;
 pub mod sweep;
 pub mod sweep_edit;
 pub mod variables;
@@ -285,12 +287,13 @@ impl Server {
             }
             // T2383: a model, mass or run file changed on disk: the open
             // sweep files' diagnostics and hints may read it. T2391: also
-            // airfoil and body files (.dat), which .avl files read.
+            // airfoil and body files (.dat), which .avl files read; T2994:
+            // and the section polars' side files.
             lsp_types::notification::DidChangeWatchedFiles::METHOD => {
                 if let Some(p) = params::<lsp_types::DidChangeWatchedFilesParams>(&n)
                     && p.changes.iter().any(|c| {
                         let s = c.uri.as_str().to_ascii_lowercase();
-                        [".avl", ".mass", ".run", ".dat"]
+                        [".avl", ".mass", ".run", ".dat", ".polars"]
                             .iter()
                             .any(|e| s.ends_with(e))
                     })
@@ -601,6 +604,14 @@ impl Server {
                                 (p.range.start.line, p.range.end.line),
                                 &published,
                             ))
+                            // T3014: the CORE line that a wake's note names.
+                            .chain(cores::core_fix(
+                                doc.text(),
+                                uri,
+                                &path,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
                             .map(lsp_types::CodeActionOrCommand::CodeAction)
                             .collect()
                         }
@@ -657,6 +668,8 @@ impl Server {
                         items =
                             sweep::sweep_file_completion(doc.text(), path.as_deref(), tp.position);
                     }
+                    // T2612: each of these takes the place of the whole quoted value.
+                    sweep::replace_quoted(doc.text(), tp.position, &mut items);
                     // T2338: or a run case.
                     if items.is_empty() {
                         items =
@@ -1028,9 +1041,31 @@ impl Server {
                 .params
                 .get("criticalMach")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T2944: `technologyFactor`, optional, is their `--kappa`.
+            let technology_factor = match r.params.get("technologyFactor") {
+                None => Some(None),
+                Some(v) => v.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(Some),
+            };
+            // T3002: `sectionPolars`, optional, adds `--polars` when a
+            // NAME.polars lies beside the file.
+            let section_polars = r
+                .params
+                .get("sectionPolars")
+                .map_or(Some(false), serde_json::Value::as_bool);
+            // T2961: `casesOf`, optional, another `.avl` file, whose run
+            // cases this one flies when it has no `.run` file of its own.
+            let cases_of = match r.params.get("casesOf") {
+                None => Some(None),
+                Some(v) => v
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .and_then(|u| diagnostics::uri_to_path(&u))
+                    .map(Some),
+            };
             let (
                 Ok(p),
                 Some(case @ 1..),
+                Some(cases_of),
                 Some(derivatives),
                 Some(modes),
                 Some(elements),
@@ -1043,9 +1078,12 @@ impl Server {
                 Some(convergence),
                 Some(shear),
                 Some(critical_mach),
+                Some(technology_factor),
+                Some(section_polars),
             ) = (
                 doc_id,
                 case,
+                cases_of,
                 derivatives,
                 modes,
                 elements,
@@ -1058,6 +1096,8 @@ impl Server {
                 convergence,
                 shear,
                 critical_mach,
+                technology_factor,
+                section_polars,
             )
             else {
                 return Response::new_err(
@@ -1079,11 +1119,16 @@ impl Server {
                 convergence,
                 shear,
                 critical_mach,
+                technology_factor,
+                section_polars,
                 run_text: None,
                 mass_text: None,
+                run_file: None,
+                mass_file: None,
             };
             if trim_cl.is_some() && trim_velocity.is_some()
                 || forces && !elements
+                || technology_factor.is_some() && !critical_mach
                 || (convergence || shear) && opts.trim_args().is_some()
             {
                 return Response::new_err(
@@ -1096,10 +1141,31 @@ impl Server {
                 (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
                     let cli = self.cli.clone().unwrap_or_else(run::cli_path);
                     // T1639: an open `.run` editor's text, saved or not.
-                    let run_path = volar_io::case::companion_path(&path, "run");
-                    opts.run_text = self.open_text(&run_path, RUN_LANGUAGE).map(str::to_string);
+                    let mut run_path = volar_io::case::companion_path(&path, "run");
                     // T1671: and an open `.mass` editor's.
-                    let mass_path = volar_io::case::companion_path(&path, "mass");
+                    let mut mass_path = volar_io::case::companion_path(&path, "mass");
+                    // T2961: without a `.run` file, the other file's, and its
+                    // `.mass` file when there is none here either.
+                    let there = |s: &Server, p: &std::path::Path, language: &str| {
+                        p.exists() || s.open_text(p, language).is_some()
+                    };
+                    if let Some(other) = cases_of
+                        && !there(self, &run_path, RUN_LANGUAGE)
+                    {
+                        let theirs = volar_io::case::companion_path(&other, "run");
+                        if there(self, &theirs, RUN_LANGUAGE) {
+                            run_path = theirs;
+                            opts.run_file = Some(run_path.clone());
+                            let theirs = volar_io::case::companion_path(&other, "mass");
+                            if !there(self, &mass_path, MASS_LANGUAGE)
+                                && there(self, &theirs, MASS_LANGUAGE)
+                            {
+                                mass_path = theirs;
+                                opts.mass_file = Some(mass_path.clone());
+                            }
+                        }
+                    }
+                    opts.run_text = self.open_text(&run_path, RUN_LANGUAGE).map(str::to_string);
                     opts.mass_text = self
                         .open_text(&mass_path, MASS_LANGUAGE)
                         .map(str::to_string);
@@ -1112,9 +1178,15 @@ impl Server {
             };
         }
         if r.method == run::ROOTS_METHOD {
-            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
                 r.params.get("textDocument").cloned().unwrap_or_default(),
-            ) else {
+            );
+            // T3005: `sectionPolars`, optional, as in `volar/run`.
+            let section_polars = r
+                .params
+                .get("sectionPolars")
+                .map_or(Some(false), serde_json::Value::as_bool);
+            let (Ok(p), Some(section_polars)) = (doc_id, section_polars) else {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
@@ -1134,6 +1206,7 @@ impl Server {
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),
+                            section_polars,
                         ),
                     )
                 }
@@ -1242,6 +1315,33 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
+        if r.method == sweep::FIRST_METHOD {
+            let text = |key: &str| r.params.get(key).and_then(|v| v.as_str());
+            let (Ok(p), Some(column), Some(value)) = (
+                serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                    r.params.get("textDocument").cloned().unwrap_or_default(),
+                ),
+                text("column"),
+                text("value"),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/sweepFirst parameters".to_string(),
+                );
+            };
+            let asked = (column, value, text("per"));
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == SWEEP_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    Response::new_ok(
+                        r.id,
+                        sweep::sweep_first(cli.as_deref(), doc.text(), &path, asked),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
         if r.method == sweep::SUMMARY_METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
                 r.params.get("textDocument").cloned().unwrap_or_default(),
@@ -1262,6 +1362,28 @@ impl Server {
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
+        }
+        if r.method == stl::METHOD {
+            let doc = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let (Ok(p), Some(flat)) = (
+                doc,
+                r.params
+                    .get("flatThickness")
+                    .map_or(Some(0.0), |v| v.as_f64()),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/stlFacts parameters".to_string(),
+                );
+            };
+            let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+            let facts = diagnostics::uri_to_path(&p.uri).map_or(serde_json::Value::Null, |path| {
+                stl::stl_facts(cli.as_deref(), &path, flat)
+            });
+            return Response::new_ok(r.id, facts);
         }
         if r.method == airfoil::METHOD {
             let doc = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(

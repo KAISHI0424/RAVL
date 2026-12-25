@@ -182,6 +182,12 @@ fn refusals() {
     assert_eq!(e.to_string(), "line 1: no surface is named Tail");
     let e = read(&format!("{flap}\n{surface}\n"), &dir).unwrap_err();
     assert_eq!(e.to_string(), "line 1: no control is named slat");
+    // T2981: the one meant by a name in another case.
+    let e = read("flap Flap, 0 = a.csv", &dir).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "line 1: no control is named Flap; did you mean `flap`?"
+    );
     // The plain reader has no use for them.
     let e = read_side_file("Wing, 1, a.csv\nflap flap, 0 = a.csv\n", &plane(), &dir);
     let e = e.unwrap_err();

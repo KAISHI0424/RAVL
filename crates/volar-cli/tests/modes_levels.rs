@@ -48,6 +48,7 @@ fn loaded(path: &Path) -> Loaded {
         run: RunFile::Read { tables, report },
         run_name: run_path.display().to_string(),
         unitl: Loaded::unitl_for(path),
+        designs: Vec::new(),
     }
 }
 
@@ -459,6 +460,38 @@ fn two_real_roots_are_named_in_the_table() {
     assert_eq!(lines.len(), 2, "{text}");
     assert!(lines.iter().all(|l| l.ends_with(&want)), "{lines:?}");
     assert!(!run(&["--table"]).contains("real roots"));
+
+    // T3026: the pair without the levels, in JSON and under the table.
+    let pair = |v: &serde_json::Value| -> Vec<Option<(f64, f64)>> {
+        let of = |m: &serde_json::Value, k: &str| m.get(k).map(|x| x.as_f64().unwrap());
+        (v["cases"][0]["modes"].as_array().unwrap().iter())
+            .map(|m| Some((of(m, "pair_frequency")?, of(m, "pair_damping_ratio")?)))
+            .collect()
+    };
+    let modes = v["cases"][0]["modes"].as_array().unwrap();
+    for (m, pair) in modes.iter().zip(pair(&v)) {
+        let short = m["name"] == "short_period";
+        assert_eq!(pair.is_some(), short);
+        if let Some((frequency, zeta)) = pair {
+            assert!((frequency / w - 1.0).abs() < 4e-15, "{frequency} {w}");
+            let want = -(roots[0] + roots[1]) / (2.0 * w);
+            assert!((zeta / want - 1.0).abs() < 4e-15 && zeta > 1.0);
+        }
+    }
+    let plain = |extra: &[&str]| {
+        let args = [&["modes", args[1], "-q"], extra].concat();
+        String::from_utf8(volar(&args).stdout).unwrap()
+    };
+    let without = serde_json::from_str(&plain(&["--json"])).unwrap();
+    assert!(pair(&without).iter().all(Option::is_none));
+    let told = format!(
+        "\n   short period: two real roots, as one motion: frequency {w:.4e} rad/s, damping \
+         ratio {:.4e}\n",
+        -(roots[0] + roots[1]) / (2.0 * w)
+    );
+    let text = plain(&["--rate-terms", "--table"]);
+    assert_eq!(text.matches(&told).count(), 1, "{text}");
+    assert!(!plain(&["--table"]).contains("real roots"));
 }
 
 /// T2755: plane with its reference point 0.60 to 1.00 ft aft (it is
@@ -535,6 +568,16 @@ fn an_aft_center_of_gravity_names_whole_oscillations() {
             text.matches("judged as one motion").count(),
             if split { 2 } else { 0 }
         );
+        // T3026: without the levels one line says it, and the JSON has no
+        // frequency.
+        let plain = String::from_utf8(volar(&table[..4]).stdout).unwrap();
+        let grows = "\n   short period: two real roots, one of which grows (past the maneuver \
+                     point): no frequency\n";
+        assert_eq!(plain.contains(grows), !split, "{x}: {plain}");
+        for key in ["pair_frequency", "pair_damping_ratio"] {
+            assert_eq!(cap[key] == "NaN", !split, "{x}");
+            assert_eq!(cap[key].is_f64(), split, "{x}");
+        }
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

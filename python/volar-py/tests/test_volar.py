@@ -513,6 +513,92 @@ def test_karman_tsien_in_every_listing_equals_the_programs(tmp_path):
     assert past[0.3, None] == [] and len(past[0.78, 0.95]) < len(past[0.78, None])
 
 
+def test_wave_drag_in_every_listing_equals_the_programs(tmp_path):
+    """T2988: b737 at Mach 0.78 with its side file and `wave_drag=`: each
+    function's numbers are its program's bit for bit, `wave_drag` and `cdw`
+    with them, and so are those of the prepared setups."""
+    data = ROOT / "tests" / "data"
+    for f in ["polars-b737/b737.polars", "polars/root.csv"]:
+        (tmp_path / pathlib.Path(f).name).write_bytes((data / f).read_bytes())
+    for f in [RUNS / "b737.avl", RUNS / "b737.mass", *RUNS.glob("*.dat")]:
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    run_text = (RUNS / "b737.run").read_text()
+    (line,) = [x for x in run_text.splitlines() if x.strip().startswith("Mach ")]
+    (tmp_path / "b737.run").write_text(run_text.replace(line, " Mach      =  0.78"))
+    avl, side = tmp_path / "b737.avl", tmp_path / "b737.polars"
+    warnings.simplefilter("ignore")
+    kwargs = {"polars": side, "wave_drag": 0.8}
+    options = [f"--polars={side}", "--wave-drag=0.8"]
+    once = ["karman_tsien", "swept", "wave_drag"]
+    cdw = volar.solve(avl, **kwargs)["cdw"]
+    assert cdw > 1e-4
+
+    def program(command, *flags):
+        args = [VOLAR, command, str(avl), "--json", "-q", *options, *flags]
+        whole = json.loads(subprocess.run(args, capture_output=True, text=True, check=True).stdout)
+        assert whole["wave_drag"] == 0.8
+        return whole, (whole if command == "loads" else whole["cases"][0])
+
+    for name, command, more, flags in [
+        ("derivatives", "derivs", {}, []),
+        ("derivatives", "derivs", {"axes": "body", "karman_tsien": True}, ["--body", "--karman-tsien"]),
+        ("hinge_moments", "hinge", {}, []),
+        ("shear", "shear", {}, []),
+        ("loads", "loads", {}, []),
+        ("modes", "modes", {}, []),
+        ("modes", "modes", {"karman_tsien": True}, ["--karman-tsien"]),
+    ]:
+        whole, want = program(command, *flags)
+        got = getattr(volar, name)(avl, **kwargs, **more)
+        assert got["wave_drag"] == 0.8, name
+        assert got["cdw"] == want["cdw"], name
+        if name in ("derivatives", "hinge_moments", "modes"):
+            tops = {k: whole[k] for k in once if k in whole}
+            assert got == {**want, **tops}, name
+        elif name == "loads":
+            assert got["force"].tolist() == [x["force"] for x in want["loads"]]
+        else:
+            assert got["CL"] == want["CL"]
+        if "karman_tsien" not in more:
+            assert got["cdw"] == cdw, name
+            assert not {"wave_drag", "cdw"} & set(getattr(volar, name)(avl, polars=side)), name
+    table = volar.solve_table(avl, **kwargs)
+    assert table["cdw"].tolist() == [cdw]
+    assert "cdw" not in volar.solve_table(avl, polars=side)
+
+    # A prepared setup: trimmed, and at that state.
+    setup = volar.load(avl).prepare()
+    trimmed = setup.trim(**kwargs)
+    _, want = program("trim")
+    assert (trimmed["wave_drag"], trimmed["cdw"]) == (0.8, want["cdw"])
+    assert trimmed["outputs"]["CD"] == want["totals"]["CD"]
+    state = trimmed["state"]
+    of_state = setup.derivatives(**state, **kwargs)
+    assert of_state == volar.derivatives(avl, **kwargs)
+    # Other states against the grid, whose JSON holds each row's share.
+    states = [{**state, "alpha": math.radians(a)} for a in [0.0, 2.0, 4.0]]
+    rows = derivs_json(avl, *options, "--vary=alpha=0:4:3", command="grid")["rows"]
+    batch = setup.evaluate_batch(states, **kwargs)
+    for state, row, got in zip(states, rows, batch):
+        assert got == setup.evaluate(**state, **kwargs)
+        assert (got["wave_drag"], got["cdw"], got["CD"]) == (0.8, row["cdw"], row["outputs"]["CD"])
+        assert setup.evaluate_arrays(**state, **kwargs)["cdw"] == row["cdw"]
+    assert len({got["cdw"] for got in batch}) == len(rows) == 3
+
+    calls = [getattr(volar, n) for n in ["derivatives", "hinge_moments", "shear", "loads", "modes", "solve_table"]]
+    calls = [lambda c=c, **k: c(avl, **k) for c in calls]
+    calls += [setup.trim, setup.evaluate, setup.evaluate_arrays, setup.derivatives]
+    calls.append(lambda **k: setup.evaluate_batch([{}], **k))
+    for call in calls:
+        for bad, text in [
+            ({"wave_drag": 0.9}, "wave_drag needs polars"),
+            ({"polars": side, "wave_drag": -1.0}, "wave_drag must be a finite number above zero"),
+        ]:
+            with pytest.raises(ValueError) as e:
+                call(**bad)
+            assert str(e.value) == text
+
+
 def test_karman_tsien_refusals(tmp_path):
     polar_folder(tmp_path, "test")
     avl, side = tmp_path / "test.avl", tmp_path / "test.polars"

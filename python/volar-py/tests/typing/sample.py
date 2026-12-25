@@ -39,6 +39,8 @@ def main(folder: pathlib.Path) -> None:
     print(volar.strip_polars("test.avl", 2.0, critical_mach=True, kappa=0.95)["mcr"])
     print(volar.strip_polars("test.avl", 2.0, critical_mach=True, wave_drag=0.95)["cdw"])
     print(volar.solve("test.avl", polars="test.polars", wave_drag=0.9)["cdw"] * 1e4)
+    print(volar.loads("test.avl", polars="test.polars", wave_drag=0.9)["cdw"])
+    print(volar.modes("test.avl", polars="test.polars", wave_drag=0.9)["wave_drag"])
     kt_trim = prepared.trim(polars="test.polars", karman_tsien=True, kappa=0.95)
     print(kt_trim["critical_mach_strips"], prepared.evaluate(polars="t.polars", karman_tsien=True)["karman_tsien"])
     print(drag, with_side["swept"], side_strips["cdv"].sum(), side_strips["clamped"])

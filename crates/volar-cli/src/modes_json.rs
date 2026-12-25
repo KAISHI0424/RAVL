@@ -592,6 +592,9 @@ pub struct CaseSetup {
     /// (`--karman-tsien`, T2705), the critical Mach numbers at this
     /// technology factor.
     pub karman_tsien: Option<f64>,
+    /// With `polars`: Lock's wave drag with this technology factor
+    /// (`--wave-drag`, T2988).
+    pub wave_drag: Option<f64>,
     /// The targets of `volar modes --cl` and `--velocity` (T2679).
     pub targets: crate::trim_edit::TrimTargets,
     /// The controls trimmed to zero moment (T2682), as
@@ -618,7 +621,8 @@ pub struct CaseSetup {
 /// state ([`crate::strip_polars::clamp_note`]), if there are any. With the
 /// Karman-Tsien rule the object also has `karman_tsien`,
 /// `critical_mach_strips` and `near_critical_strips`, and the texts those of
-/// [`crate::critical::critical_notes`].
+/// [`crate::critical::critical_notes`]; with Lock's wave drag its factor
+/// `wave_drag` and its share of CD, `cdw`.
 /// Each case is first edited for `setup`'s targets, as `volar modes --cl` and
 /// `--velocity` edit it, and its controls named there trimmed to zero moment.
 ///
@@ -637,6 +641,9 @@ pub fn file_cases_json_with(
     use crate::strip_polars::{add_state_json, clamp_note, read_polars};
     if setup.polars.is_none() && setup.karman_tsien.is_some() {
         return Err("the Karman-Tsien rule needs section polars".to_string());
+    }
+    if setup.polars.is_none() && setup.wave_drag.is_some() {
+        return Err("the wave drag needs section polars".to_string());
     }
     if setup.polars.is_some() && (setup.approximate || setup.rate_terms.is_some()) {
         return Err("section polars can't go with approximate or rate terms".to_string());
@@ -683,6 +690,11 @@ pub fn file_cases_json_with(
         .transpose()?;
     if let Some(p) = &mut polars {
         p.span.karman_tsien = setup.karman_tsien.is_some();
+        if let Some(kappa) = setup.wave_drag {
+            let dir = path.parent().unwrap_or(std::path::Path::new(""));
+            let wave = volar_aero::polar::WaveDrag::new(&loaded.file, &loaded.mesh, dir, kappa);
+            p.span.wave_drag = Some(wave.map_err(|e| format!("wave drag: {e}"))?);
+        }
     }
     let outcomes = match &polars {
         Some(p) => crate::dynamics::polar_systems(&loaded, wanted, (&p.span, p.scales))?,
@@ -728,6 +740,10 @@ pub fn file_cases_json_with(
                     v["critical_mach_strips"] = past.into();
                     v["near_critical_strips"] = near.into();
                     notes.extend(crate::critical::critical_notes(&critical, mach));
+                }
+                if let (Some(kappa), Some(cdw)) = (setup.wave_drag, cs.cdw) {
+                    v["wave_drag"] = kappa.into();
+                    v["cdw"] = cdw.into();
                 }
                 Ok((v, notes))
             }

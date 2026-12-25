@@ -72,16 +72,21 @@ class _CriticalLists(TypedDict, total=False):
 class _KarmanKeys(_CriticalLists, total=False):
     karman_tsien: bool
 
+# With `wave_drag=KAPPA` (T2707): the factor, and the wave drag's share of CD.
+class _WaveDragKeys(TypedDict, total=False):
+    wave_drag: float
+    cdw: float
+
 # What a side file's section polars add to a case's dict (T2651; only with
 # `polars=`).
-class _PolarKeys(_KarmanKeys, total=False):
+class _PolarKeys(_KarmanKeys, _WaveDragKeys, total=False):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
     swept: bool
 
 # The same keys where `polars=` was given.
-class _PolarState(_KarmanKeys):
+class _PolarState(_KarmanKeys, _WaveDragKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -265,12 +270,7 @@ class _Compared(TypedDict):
     only_first: list[str]
     only_second: list[str]
 
-class _WaveDragKeys(TypedDict, total=False):
-    # With `wave_drag=KAPPA` (T2707).
-    wave_drag: float
-    cdw: float
-
-class _Solved(_PolarKeys, _CriticalKeys, _WaveDragKeys, _ConvergenceKey, _BodiesKey):
+class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _BodiesKey):
     case: int
     title: str
     configuration: str
@@ -399,7 +399,7 @@ class _ModesCase(_MatricesKey):
     modes: list[_Mode]
 
 # With `polars=` (T2672).
-class _PolarModesCase(_ModesCase, _KarmanKeys):
+class _PolarModesCase(_ModesCase, _KarmanKeys, _WaveDragKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -634,7 +634,7 @@ class _Loads(TypedDict):
     force: _Floats
 
 # With `polars=` (T2641).
-class _PolarLoads(_Loads, _KarmanKeys):
+class _PolarLoads(_Loads, _KarmanKeys, _WaveDragKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -651,7 +651,7 @@ class _StripLoads(TypedDict):
     force: _Floats
     moment: _Floats
 
-class _PolarStripLoads(_StripLoads, _KarmanKeys):
+class _PolarStripLoads(_StripLoads, _KarmanKeys, _WaveDragKeys):
     clamped: list[_ClampedStrip]
     re_range: Optional[list[float]]
     re_range_at: Optional[_RangeEnds]
@@ -762,6 +762,7 @@ class Prepared:
         polars: _Path,
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
+        wave_drag: Optional[float] = None,
     ) -> _PolarOutputs: ...
     @overload
     def evaluate_arrays(
@@ -785,6 +786,7 @@ class Prepared:
         polars: _Path,
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
+        wave_drag: Optional[float] = None,
     ) -> _PolarArrays: ...
     @overload
     def derivatives(
@@ -799,6 +801,7 @@ class Prepared:
         polars: Optional[_Path] = None,
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
+        wave_drag: Optional[float] = None,
     ) -> _StabilityDerivatives: ...
     @overload
     def derivatives(
@@ -813,6 +816,7 @@ class Prepared:
         polars: Optional[_Path] = None,
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
+        wave_drag: Optional[float] = None,
     ) -> _BodyDerivatives: ...
     @overload
     def evaluate_batch(
@@ -826,6 +830,7 @@ class Prepared:
         polars: _Path,
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
+        wave_drag: Optional[float] = None,
     ) -> list[_PolarOutputs]: ...
     def stall(
         self,
@@ -857,6 +862,7 @@ class Prepared:
         polars: _Path,
         karman_tsien: bool = False,
         kappa: Optional[float] = None,
+        wave_drag: Optional[float] = None,
     ) -> _PolarTrimmed: ...
 
 def load(path: _Path) -> Model: ...
@@ -895,6 +901,7 @@ def derivatives(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
 ) -> _StabilityDerivatives: ...
 @overload
 def derivatives(
@@ -910,6 +917,7 @@ def derivatives(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
 ) -> _BodyDerivatives: ...
 @overload
 def derivatives(
@@ -925,6 +933,7 @@ def derivatives(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
 ) -> list[_StabilityDerivatives]: ...
 @overload
 def derivatives(
@@ -940,6 +949,7 @@ def derivatives(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
 ) -> list[_BodyDerivatives]: ...
 @overload
 def solve(
@@ -1003,6 +1013,7 @@ def solve_table(
     designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
+    wave_drag: Optional[float] = None,
 ) -> dict[str, npt.NDArray[Any]]: ...
 def grid(
     path: _Path,
@@ -1034,6 +1045,7 @@ def hinge_moments(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
 ) -> _HingeMoments: ...
 @overload
 def hinge_moments(
@@ -1048,6 +1060,7 @@ def hinge_moments(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
 ) -> list[_HingeMoments]: ...
 @overload
 def survey(
@@ -1108,6 +1121,7 @@ def shear(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     torsion: Literal[False] = False,
 ) -> _Shear: ...
 @overload
@@ -1123,6 +1137,7 @@ def shear(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     torsion: Literal[False] = False,
 ) -> list[_Shear]: ...
 @overload
@@ -1138,6 +1153,7 @@ def shear(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     torsion: Literal[True],
     at: Optional[float] = None,
 ) -> _ShearTorsion: ...
@@ -1154,6 +1170,7 @@ def shear(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     torsion: Literal[True],
     at: Optional[float] = None,
 ) -> list[_ShearTorsion]: ...
@@ -1201,6 +1218,7 @@ def loads(
     polars: _Path,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[False] = False,
 ) -> _PolarLoads: ...
@@ -1218,6 +1236,7 @@ def loads(
     polars: _Path,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[False] = False,
 ) -> list[_PolarLoads]: ...
@@ -1267,6 +1286,7 @@ def loads(
     polars: _Path,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
@@ -1285,6 +1305,7 @@ def loads(
     polars: _Path,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
@@ -1358,6 +1379,7 @@ def modes(
     polars: _Path,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     velocity: Optional[float] = None,
     cl: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,
@@ -1402,6 +1424,7 @@ def modes(
     polars: _Path,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
     velocity: Optional[float] = None,
     cl: Optional[float] = None,
     cm_zero: Union[str, Sequence[str], None] = None,

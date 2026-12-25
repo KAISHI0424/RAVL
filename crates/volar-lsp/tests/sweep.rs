@@ -4546,8 +4546,13 @@ fn applied(text: &str, action: &lsp_types::CodeAction) -> String {
             .take(p.line as usize)
             .map(str::len)
             .sum();
-        // The texts here are ASCII on the edited lines.
-        row + p.character as usize
+        // A position counts UTF-16 units.
+        let mut units = 0;
+        let before = text[row..].chars().take_while(|c| {
+            units += c.len_utf16();
+            units <= p.character as usize
+        });
+        row + before.map(char::len_utf8).sum::<usize>()
     };
     let (a, b) = (at(edits[0].range.start), at(edits[0].range.end));
     format!("{}{}{}", &text[..a], edits[0].new_text, &text[b..])
@@ -4738,6 +4743,129 @@ fn a_lag_without_rate_terms_has_quick_fixes() {
             .contains("`lag` needs")
     );
     assert!(fixes(text, 0).is_empty());
+}
+
+/// T2938: `lag` beside `lag_pairs` has a quick fix that takes either out,
+/// and `hq_category` or `hq_class` alone one that writes the other below it
+/// for each value `volar modes --levels` knows; every other line stays byte
+/// for byte, and the file is then without that mark.
+#[test]
+fn output_keys_that_need_or_exclude_another_have_quick_fixes() {
+    let uri: lsp_types::Uri = "file:///w/keys.sweep.toml".parse().unwrap();
+    let head =
+        "[sweep]\nmodel = \"plane.avl\" # é𝒙\n\n[[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n\n";
+    let fixes = |text: &str, line| volar_lsp::sweep::sweep_fixes(text, &uri, None, line, line);
+    let written = |key: &str, values: &[&str], file: &str| -> Vec<(String, String)> {
+        let of = |v: &&str| {
+            let set = format!("{key} = \"{v}\"");
+            (format!("Write `{set}`"), file.replace("@", &set))
+        };
+        values.iter().map(of).collect()
+    };
+    let removed = |a: &str, b: &str| {
+        vec![
+            ("Remove `lag_pairs`".to_string(), a.to_string()),
+            ("Remove `lag`".to_string(), b.to_string()),
+        ]
+    };
+    let classes = ["I", "IIL", "IIC", "III", "IV"];
+    let categories = ["A", "B", "C"];
+    let not_both = "give `lag` or `lag_pairs`, not both";
+    let needs_class = "`hq_category` needs `hq_class`";
+    let needs_category = "`hq_class` needs `hq_category`";
+    // The options, the marked line from [output] on, its message, and each fix's title and file.
+    for (options, row, message, want) in [
+        (
+            "rate_terms = true\nlag = \"x\" # one\nlag_pairs = [\n  \"WING:STAB\", # 𝒙\n] # two\ncolumns = [\"CL\"]\n",
+            3,
+            not_both,
+            removed(
+                "rate_terms = true\nlag = \"x\" # one\ncolumns = [\"CL\"]\n",
+                "rate_terms = true\nlag_pairs = [\n  \"WING:STAB\", # 𝒙\n] # two\ncolumns = [\"CL\"]\n",
+            ),
+        ),
+        // The pairs first, and the lag the file's last line without a break.
+        (
+            "  lag_pairs = [\"WING:STAB\"]\nrate_terms = true\n\nlag = \"along\"",
+            1,
+            not_both,
+            removed(
+                "rate_terms = true\n\nlag = \"along\"",
+                "  lag_pairs = [\"WING:STAB\"]\nrate_terms = true\n",
+            ),
+        ),
+        (
+            "columns = [\"CL\"]\n  hq_category = \"B\" # é𝒙\napproximate = true\n",
+            2,
+            needs_class,
+            written(
+                "hq_class",
+                &classes,
+                "columns = [\"CL\"]\n  hq_category = \"B\" # é𝒙\n  @\napproximate = true\n",
+            ),
+        ),
+        (
+            "columns = [\"sp_level\"]\nhq_category = \"A\"",
+            2,
+            needs_class,
+            written(
+                "hq_class",
+                &classes,
+                "columns = [\"sp_level\"]\nhq_category = \"A\"\n@",
+            ),
+        ),
+        (
+            "\thq_class = \"IV\"\ncolumns = [\"CL\"]\n",
+            1,
+            needs_category,
+            written(
+                "hq_category",
+                &categories,
+                "\thq_class = \"IV\"\n\t@\ncolumns = [\"CL\"]\n",
+            ),
+        ),
+    ] {
+        for end in ["\n", "\r\n"] {
+            let whole = |o: &str| format!("{head}[output]\n{o}").replace('\n', end);
+            let (text, row) = (whole(options), 7 + row);
+            let marks = sweep_diagnostics_at(&text, None);
+            assert_eq!(marks.len(), 1, "{marks:?}");
+            assert!(marks[0].message.contains(message), "{marks:?}");
+            assert_eq!(marks[0].range.start.line, row);
+            let got = fixes(&text, row);
+            let titles: Vec<&str> = got.iter().map(|f| f.title.as_str()).collect();
+            assert_eq!(titles, want.iter().map(|w| &w.0).collect::<Vec<_>>());
+            for (fix, (_, file)) in got.iter().zip(&want) {
+                assert_eq!(fix.kind, Some(lsp_types::CodeActionKind::QUICKFIX));
+                assert_eq!(fix.diagnostics.as_ref(), Some(&marks));
+                // Which one is the user's to say.
+                assert_eq!(fix.is_preferred, None);
+                let fixed = applied(&text, fix);
+                assert_eq!(fixed, whole(file));
+                assert_eq!(sweep_diagnostics_at(&fixed, None), [], "{fixed}");
+                assert!(fixes(&fixed, row).is_empty());
+            }
+            for line in (0..18).filter(|&l| l != row) {
+                assert!(fixes(&text, line).is_empty(), "line {line}");
+            }
+        }
+    }
+    // [output] in one line: no fix, and no panic.
+    for (keys, message) in [
+        ("hq_class = \"IV\"", needs_category),
+        (
+            "rate_terms = true, lag = \"x\", lag_pairs = [\"WING:STAB\"]",
+            not_both,
+        ),
+    ] {
+        let text = format!(
+            "output = {{ columns = [\"CL\"], {keys} }}\n[sweep]\nmodel = \"plane.avl\"\n\n\
+             [[parameter]]\npath = \"Mach\"\nvalues = [0.5]\n"
+        );
+        let marks = sweep_diagnostics_at(&text, None);
+        assert!(marks[0].message.contains(message), "{marks:?}");
+        assert!(fixes(&text, 0).is_empty());
+    }
 }
 
 /// The messages of a one-point Mach sweep of `model` with `options`.

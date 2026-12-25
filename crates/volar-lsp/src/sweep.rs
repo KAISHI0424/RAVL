@@ -81,7 +81,7 @@ pub fn sweep_fixes(
         Err(e) => {
             let mut fixes = key_fixes(text, uri, &e, first, last);
             fixes.extend(expr_fix(text, uri, &e, first, last));
-            fixes.extend(lag_needs_fixes(text, uri, &e, first, last).unwrap_or_default());
+            fixes.extend(output_key_fixes(text, uri, &e, first, last).unwrap_or_default());
             return fixes;
         }
     };
@@ -2380,54 +2380,55 @@ fn lag_fixes(
     }]
 }
 
-/// T2699: for the parser's "`lag` needs `rate_terms = true`" (or
-/// `lag_pairs`) on a line in `first..=last`, two quick fixes: the preferred
-/// one writes `rate_terms = true` (over the value the file gives, else as a
-/// line of its own above), the other takes the key's lines out. Both fix
-/// the published diagnostic. None when `[output]` is written in one line.
-fn lag_needs_fixes(
+/// T2699, T2938: the quick fixes of an `[output]` key that needs another or
+/// can't stand beside it, each fixing the published diagnostic; None when
+/// `[output]` is written in one line.
+///
+/// - A lag without its rate terms (`lag` or `lag_pairs`): write
+///   `rate_terms = true` (over the value the file gives, else as a line of
+///   its own above), or take the lag's lines out.
+/// - `lag` and `lag_pairs` together: take either out.
+/// - `hq_category` or `hq_class` alone: write the other below it, one fix
+///   for each value it takes.
+fn output_key_fixes(
     text: &str,
     uri: &lsp_types::Uri,
     e: &volar_io::sweep::SweepError,
     first: u32,
     last: u32,
 ) -> Option<Vec<lsp_types::CodeAction>> {
-    let key = e
-        .message
-        .strip_suffix("` needs `rate_terms = true`")?
-        .strip_prefix('`')?;
     let row = u32::try_from(e.line.checked_sub(1)?).ok()?;
     if !(first..=last).contains(&row) {
         return None;
     }
     let doc = toml_edit::Document::parse(text).ok()?;
     let output = doc.get("output")?.as_table()?;
-    let (name, value) = output.get_key_value(key)?;
-    let (start, end) = (name.span()?.start, value.span()?.end);
+    let span = |key: &str| {
+        let (name, value) = output.get_key_value(key)?;
+        Some((name.span()?.start, value.span()?.end))
+    };
+    let line_of = |at: usize| text[..at].rfind('\n').map_or(0, |n| n + 1);
+    let end_of_line = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let position = |at: usize| {
-        let line = text[..at].rfind('\n').map_or(0, |n| n + 1);
+        let line = line_of(at);
         let before = text[..line].matches('\n').count() as u32;
         lsp_types::Position::new(before, text[line..at].encode_utf16().count() as u32)
     };
     let edit = |from, to, new: String| {
         lsp_types::TextEdit::new(lsp_types::Range::new(position(from), position(to)), new)
     };
-    let line = text[..start].rfind('\n').map_or(0, |n| n + 1);
-    let write = match output.get("rate_terms").and_then(toml_edit::Item::span) {
-        Some(old) => edit(old.start, old.end, "true".into()),
-        None => {
-            let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
-            let new = format!("{}rate_terms = true{end}", &text[line..start]);
-            edit(line, line, new)
-        }
-    };
-    // With the break after it, or before it on the file's last line.
-    let remove = match text[end..].find('\n') {
-        Some(n) => edit(line, end + n + 1, String::new()),
-        None => {
-            let above = text[..line].trim_end_matches('\n').trim_end_matches('\r');
-            edit(above.len(), text.len(), String::new())
-        }
+    // The key's lines, with the break after them, or before them at the file's end.
+    let remove = |key: &str| {
+        let (start, end) = span(key)?;
+        let line = line_of(start);
+        Some(match text[end..].find('\n') {
+            Some(n) => edit(line, end + n + 1, String::new()),
+            None => {
+                let above = text[..line].strip_suffix('\n').unwrap_or("");
+                let above = above.strip_suffix('\r').unwrap_or(above);
+                edit(above.len(), text.len(), String::new())
+            }
+        })
     };
     let published =
         diagnostics::line_diagnostic(text, e.line, DiagnosticSeverity::ERROR, &e.message);
@@ -2442,10 +2443,46 @@ fn lag_needs_fixes(
         is_preferred: preferred.then_some(true),
         ..lsp_types::CodeAction::default()
     };
-    Some(vec![
-        action("Write `rate_terms = true`".into(), write, true),
-        action(format!("Remove `{key}`"), remove, false),
-    ])
+    if e.message == "give `lag` or `lag_pairs`, not both" {
+        return ["lag_pairs", "lag"]
+            .map(|key| Some(action(format!("Remove `{key}`"), remove(key)?, false)))
+            .into_iter()
+            .collect();
+    }
+    let (key, needed) = e.message.strip_prefix('`')?.split_once("` needs `")?;
+    let (start, end) = span(key)?;
+    let line = line_of(start);
+    let indent = &text[line..start];
+    if needed == "rate_terms = true`" {
+        let write = match output.get("rate_terms").and_then(toml_edit::Item::span) {
+            Some(old) => edit(old.start, old.end, "true".into()),
+            None => {
+                let new = format!("{indent}rate_terms = true{end_of_line}");
+                edit(line, line, new)
+            }
+        };
+        return Some(vec![
+            action("Write `rate_terms = true`".into(), write, true),
+            action(format!("Remove `{key}`"), remove(key)?, false),
+        ]);
+    }
+    let (other, values): (_, &[&str]) = match needed {
+        "hq_class`" => ("hq_class", &volar_io::sweep::HQ_CLASSES),
+        "hq_category`" => ("hq_category", &volar_io::sweep::HQ_CATEGORIES),
+        _ => return None,
+    };
+    // Below the key's line, whose own break stays where it is.
+    let rest = &text[end..];
+    let below = end
+        + rest
+            .find('\n')
+            .map_or(rest.len(), |n| rest[..n].trim_end_matches('\r').len());
+    let write = |value: &&str| {
+        let set = format!("{other} = \"{value}\"");
+        let new = edit(below, below, format!("{end_of_line}{indent}{set}"));
+        action(format!("Write `{set}`"), new, false)
+    };
+    Some(values.iter().map(write).collect())
 }
 
 /// T1950: when a mode column needs a mass file, no mass file reads and the

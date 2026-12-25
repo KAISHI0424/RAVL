@@ -301,6 +301,71 @@ prints random numbers there (three strips on each side of d81's fuselage).
 The thickness part is AVL's own estimate: a two-dimensional solution in each
 strip, at zero incidence and without compressibility.
 
+## Check a mesh before a CFD run
+
+`volar stl --info --json` prints what the file it wrote holds, so a script
+can stop a run before the mesher does. This one stops for what a mesher
+would trip over: a surface that was left out, two solids that overlap and
+triangles that collapse in the file's single precision. It also stops when
+the span is not the one you expect, which is how a forgotten scale shows.
+Save it as `check_mesh.py`:
+
+```python
+"""volar stl MODEL.avl --info --json | python3 check_mesh.py SPAN"""
+import json
+import sys
+
+mesh = json.load(sys.stdin)
+wrong = [f"{s['name']} is left out: {s['reason']}" for s in mesh["skipped"]]
+wrong += [f"{a} and {b} overlap" for a, b in mesh["overlaps"]]
+wrong += [
+    f"{s['name']}: {s['collapsed']} triangles collapse"
+    for s in mesh["solids"]
+    if s["collapsed"] > 0
+]
+sides = [y for s in mesh["solids"] for y in s["bounds"]["y"]]
+span = max(sides, default=0.0) - min(sides, default=0.0)
+if abs(span - float(sys.argv[1])) > 0.01 * float(sys.argv[1]):
+    wrong.append(f"the span is {span:.4g}, not {sys.argv[1]}")
+if wrong:
+    sys.exit("\n".join(wrong))
+print(f"{mesh['output']}: {len(mesh['solids'])} solids, span {span:.4g}")
+```
+
+The model `supra.avl` is drawn in inches and its tails are flat. In metres,
+and with a thickness for the tails, it passes with its span of 3.4 m:
+
+```sh
+volar stl supra.avl --scale m --flat-thickness 0.09 --info --json | python3 check_mesh.py 3.4
+```
+
+```text
+supra.stl: 6 solids, span 3.404
+```
+
+Without either option the script stops, with exit code 1:
+
+```sh
+volar stl supra.avl --info --json | python3 check_mesh.py 3.4
+```
+
+```text
+Stab is left out: section at line 184: section has no thickness
+Fin is left out: section at line 234: section has no thickness
+the span is 134, not 3.4
+```
+
+A tail that crosses the fin has to be joined with it in a CAD program or in
+the mesher first:
+
+```sh
+volar stl plane.avl --flat-thickness 0.12 --info --json | python3 check_mesh.py 15
+```
+
+```text
+STAB and FIN overlap
+```
+
 ## Where the time goes
 
 `--timing` prints how long each stage of each run case took on stderr

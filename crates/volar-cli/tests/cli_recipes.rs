@@ -919,3 +919,74 @@ fn least_sweep_angle(page: &str, dir: &Path) {
         .collect();
     assert_eq!(clear, [20, 40]);
 }
+
+/// The Python program of this machine: `python3`, or `python` as Windows
+/// has it (whose `python3` may only open the store).
+fn python() -> Option<&'static str> {
+    ["python3", "python"].into_iter().find(|p| {
+        let out = Command::new(p).args(["-c", "print(3)"]).output();
+        out.is_ok_and(|o| o.status.success() && o.stdout.starts_with(b"3"))
+    })
+}
+
+/// T2973: the mesh recipe's script gives the page's answers for the page's
+/// three pipelines, and finds a collapsed triangle and a file with no solid.
+/// GitHub's machines all have Python; one without it checks the page's
+/// `volar stl` lines only.
+#[test]
+fn mesh_check_recipe() {
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
+    let part = page
+        .split("\n## ")
+        .find(|s| s.starts_with("Check a mesh before a CFD run"))
+        .unwrap();
+    let block = |k: usize, start: &str| -> &str {
+        let b = part.split(start).nth(k + 1).unwrap();
+        &b[..b.find("```").unwrap()]
+    };
+    let dir = sample_copy();
+    std::fs::write(dir.join("check_mesh.py"), block(0, "```python\n")).unwrap();
+    let python = python();
+    assert!(python.is_some() || std::env::var_os("CI").is_none());
+    let check = |json: &[u8], span: &str| {
+        let out = Command::new(python?)
+            .current_dir(&dir)
+            .args(["check_mesh.py", span])
+            .write_stdin(json)
+            .output()
+            .unwrap();
+        let text = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap().replace("\r\n", "\n");
+        Some((out.status.code(), text(&out.stdout), text(&out.stderr)))
+    };
+    let mut answers = Vec::new();
+    for k in 0..3 {
+        let line = block(k, "```sh\n").trim_end();
+        let (volar, script) = line.split_once(" | ").unwrap();
+        let out = run(&dir, volar);
+        assert!(out.status.success(), "{volar}");
+        let span = script.strip_prefix("python3 check_mesh.py ").unwrap();
+        let want = block(k, "```text\n").to_string();
+        let want = match k {
+            0 => (Some(0), want, String::new()),
+            _ => (Some(1), String::new(), want),
+        };
+        let got = check(&out.stdout, span);
+        if let Some(got) = got {
+            assert_eq!(got, want, "{line}");
+        }
+        answers.push(out.stdout);
+    }
+    let edited = |edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut v: serde_json::Value = serde_json::from_slice(&answers[0]).unwrap();
+        edit(&mut v);
+        check(v.to_string().as_bytes(), "3.4")
+    };
+    let stops = |text: &str| Some((Some(1), String::new(), text.to_string()));
+    let collapsed = edited(&|v| v["solids"][1]["collapsed"] = 2.into());
+    let none = edited(&|v| v["solids"] = serde_json::json!([]));
+    if python.is_some() {
+        assert_eq!(collapsed, stops("Outer_Wing: 2 triangles collapse\n"));
+        assert_eq!(none, stops("the span is 0, not 3.4\n"));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

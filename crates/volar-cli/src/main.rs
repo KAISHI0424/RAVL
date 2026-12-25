@@ -4,14 +4,10 @@
 //! done yet are listed so `--help` shows the plan, and say so when run.
 
 mod airfoil;
-mod check;
 mod compare_cmd;
-mod diagnostic;
 mod diff_mrf;
 mod fmt;
-mod input;
 mod locus;
-mod mass;
 mod modes;
 mod polars;
 mod replay;
@@ -29,6 +25,8 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use volar_cli::cli::{Cli, Command};
+// These modules are the library's; the program's own ask for them here.
+use volar_cli::{check, input, mass};
 
 fn run(cli: Cli) -> ExitCode {
     if let Some((name, task)) = cli.command.pending_task() {
@@ -381,6 +379,7 @@ fn run(cli: Cli) -> ExitCode {
             controls,
             designs,
             timing,
+            trim_with_polars,
             karman_tsien,
             wave_drag,
             critical_mach,
@@ -401,6 +400,7 @@ fn run(cli: Cli) -> ExitCode {
                 controls: &controls,
                 designs: &designs,
                 timing,
+                trim_with_polars,
                 karman_tsien,
                 wave_drag,
                 kappa,
@@ -416,6 +416,7 @@ fn run(cli: Cli) -> ExitCode {
             case,
             run,
             polars,
+            trim_with_polars,
             karman_tsien,
             kappa,
             alpha,
@@ -437,6 +438,7 @@ fn run(cli: Cli) -> ExitCode {
                 beta,
                 controls: &controls,
                 designs: &designs,
+                trim_with_polars,
                 karman_tsien,
                 kappa,
             },

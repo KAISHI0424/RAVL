@@ -344,8 +344,8 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
         let mut m = o.clone();
         m.remove(k);
         let e = check_against(&Value::Object(m), s);
-        // Optional keys (`controls`, `limits`) may go.
-        if !["controls", "limits"].contains(&k.as_str()) {
+        // Optional keys may go.
+        if !["controls", "limits", "wake_cores"].contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
         }
     }
@@ -1939,7 +1939,7 @@ fn solve_decambered() {
     let past = solve("all.polars", "22");
     for v in [&calm, &past] {
         assert_eq!(check_against(v, &s), None);
-        for key in ["CL", "stalled", "warning", "strips"] {
+        for key in ["CL", "CDvis", "stalled", "warning", "strips"] {
             let mut bad = v.clone();
             let d = bad.pointer_mut("/cases/0/decambered").unwrap();
             d.as_object_mut().unwrap().remove(key).unwrap();
@@ -1963,10 +1963,12 @@ fn solve_decambered() {
     assert!(past["cases"][0]["decambered"]["warning"].is_string());
     for (at, wrong) in [
         ("CL", json!(null)),
+        ("CDvis", json!(null)),
         ("stalled", json!([0])),
         ("warning", json!("")),
         ("strips/0/strip", json!(0)),
         ("strips/0/cl", json!(null)),
+        ("strips/0/cd", json!("0.01")),
         ("strips/0/margin", json!("small")),
         ("strips/0/alpha_eff", json!([1.0])),
     ] {
@@ -1978,6 +1980,7 @@ fn solve_decambered() {
     for key in [
         "strip",
         "cl",
+        "cd",
         "decambering",
         "alpha_eff",
         "alpha_stall",
@@ -2032,11 +2035,14 @@ fn stall_output() {
     assert!(stall("14", 0)["onset"]["below"].is_null());
     // T2734: the rule's three keys.
     let mut rule = v.clone();
+    rule["trim_with_polars"] = json!(true);
     rule["karman_tsien"] = json!(true);
     rule["critical_mach_strips"] = json!([1, 2]);
     rule["near_critical_strips"] = json!([]);
     assert_eq!(check_against(&rule, &s), None);
     for (key, wrong) in [
+        ("swept", json!("no")),
+        ("trim_with_polars", json!(false)),
         ("karman_tsien", json!(false)),
         ("critical_mach_strips", json!([0])),
         ("near_critical_strips", json!(null)),
@@ -2060,7 +2066,7 @@ fn stall_output() {
         bad.pointer_mut(at).unwrap()["more"] = json!(1);
         assert!(check_against(&bad, &s).is_some(), "{at} with an extra key");
     }
-    assert_eq!(checked, 10 + 7 + 2 + 4 + 3);
+    assert_eq!(checked, 11 + 8 + 2 + 4 + 3);
     for (at, wrong) in [
         ("/file", json!("")),
         ("/case", json!(0)),
@@ -2070,6 +2076,7 @@ fn stall_output() {
         ("/points", json!([])),
         ("/points/0/alpha", json!("0")),
         ("/points/0/CL_lattice", json!(null)),
+        ("/points/0/CDvis", json!("0.01")),
         ("/points/0/stalled", json!([0])),
         ("/points/0/on_branch", json!("yes")),
         ("/points/11/message", json!("")),
@@ -2084,6 +2091,93 @@ fn stall_output() {
         assert!(check_against(&bad, &s).is_some(), "{at} {wrong}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3001: with `--polars` each strip of `volar solve --json` and of `volar
+/// trim --json` says where its profile drag comes from (`drag_source`): on
+/// test.avl with a `CDCL` line on its fin, the wing's and tail's strips a
+/// section polar, the fin's their line, and without the lines nowhere;
+/// each word is `StripWeight::drag_source`'s of that strip. Without
+/// `--polars` no strip has the key; the schema refuses another word.
+#[test]
+fn solve_polars_drag_source() {
+    use volar_aero::polar::{DragSource, read_side_file, strip_weights};
+    let s = schema("solve.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-json-source-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = workspace_root().join("tests/data/polars");
+    for f in ["test.polars", "test.run", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let model = std::fs::read_to_string(runs_dir().join("test.avl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let mut fin = model.clone();
+    for line in [
+        "0.0     0.     0.0     0.7     0.    0          0\n",
+        "0.14    0.     1.0     0.42    0.    0          0\n",
+    ] {
+        assert_eq!(fin.matches(line).count(), 1, "{line}");
+        fin = fin.replace(line, &format!("{line}CDCL\n-1.0 0.02 0.0 0.009 1.0 0.03\n"));
+    }
+    std::fs::write(dir.join("test.avl"), &model).unwrap();
+    std::fs::write(dir.join("fin.avl"), &fin).unwrap();
+    let json_of = |args: &[&str]| -> Value {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(args)
+            .args(["--run", "test.run", "--json", "-q"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let sources = |case: &Value| -> Vec<Option<Value>> {
+        let surfaces = case["surfaces"].as_array().unwrap();
+        let strips = surfaces
+            .iter()
+            .flat_map(|s| s["strips"].as_array().unwrap());
+        strips.map(|s| s.get("drag_source").cloned()).collect()
+    };
+    for (model, counts) in [("test.avl", [36, 0, 5]), ("fin.avl", [36, 5, 0])] {
+        let case = volar_io::case::load(&dir.join(model)).unwrap();
+        let text = std::fs::read_to_string(dir.join("test.polars")).unwrap();
+        let side = read_side_file(&text, &case.avl, &dir).unwrap();
+        let mut n = [0; 3];
+        let want: Vec<Option<Value>> = strip_weights(&case.avl)
+            .unwrap()
+            .iter()
+            .map(|w| {
+                let k = w.drag_source(&side);
+                n[k as usize] += 1;
+                Some(match k {
+                    DragSource::Polar => json!("polar"),
+                    DragSource::Cdcl => json!("cdcl"),
+                    DragSource::None => Value::Null,
+                })
+            })
+            .collect();
+        assert_eq!(n, counts, "{model}");
+        let polars = ["--polars", "test.polars"];
+        for command in [&["solve", model][..], &["trim", model, "--cl", "0.3"]] {
+            let v = json_of(&[command, &polars].concat());
+            assert_eq!(check_against(&v, &s), None, "{command:?}");
+            assert_eq!(sources(&v["cases"][0]), want, "{command:?}");
+            let plain = json_of(command);
+            assert_eq!(check_against(&plain, &s), None, "{command:?}");
+            assert_eq!(
+                sources(&plain["cases"][0]),
+                vec![None; want.len()],
+                "{command:?}"
+            );
+        }
+        let mut wrong = json_of(&[&["solve", model][..], &polars].concat());
+        wrong["cases"][0]["surfaces"][0]["strips"][0]["drag_source"] = json!("none");
+        assert!(check_against(&wrong, &s).is_some());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// T1172: `volar grid --json --polars` gives each row its clamped strips
@@ -3007,6 +3101,7 @@ fn polars_critical_mach_output() {
             "0,4",
             "--json",
             "--critical-mach",
+            "--trim-with-polars",
         ])
         .output()
         .unwrap();
@@ -3014,6 +3109,11 @@ fn polars_critical_mach_output() {
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(v["alphas"][1]["strips"][0]["mcr"].is_number());
     assert_eq!(check_against(&v, &s), None);
+    // T2629: `trim_with_polars` is there as true or not at all.
+    assert_eq!(v["trim_with_polars"], true);
+    let mut bad = v.clone();
+    bad["trim_with_polars"] = json!(false);
+    assert!(check_against(&bad, &s).is_some());
     let mut bad = v.clone();
     bad["alphas"][1]["strips"][0]["mcr"] = json!("0.6");
     assert!(check_against(&bad, &s).is_some());

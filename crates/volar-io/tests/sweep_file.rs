@@ -87,6 +87,7 @@ fn full_file() {
             mode_system: volar_io::sweep::ModeSystem::default(),
             lag_pair_lines: Vec::new(),
             kappa: None,
+            polars: None,
         }
     );
     let v: Vec<Vec<f64>> = f.parameters.iter().map(|p| p.values.values()).collect();
@@ -720,6 +721,116 @@ fn kappa_key() {
         let e = parse_sweep(&text(&format!("kappa = {value}"))).unwrap_err();
         assert_eq!(e.to_string(), msg);
     }
+}
+
+/// T2992: `[sweep]` `polars` with `karman_tsien` and `wave_drag`, in any
+/// order; what they need and what they can't go with, each on its line.
+#[test]
+fn polars_keys() {
+    let text = |keys: &str, output: &str| {
+        format!(
+            "[sweep]\nmodel = 'a.avl'\n{keys}\n[[parameter]]\npath = 'alpha'\nvalues = [1]\n[output]\n{output}\n"
+        )
+    };
+    for (keys, want) in [
+        ("fast = true", None),
+        ("polars = 'w.polars'", Some((3, false, None))),
+        (
+            "karman_tsien = false\npolars = 'w.polars'",
+            Some((4, false, None)),
+        ),
+        (
+            "wave_drag = 1\nkarman_tsien = true\npolars = 'w.polars'",
+            Some((5, true, Some(1.0))),
+        ),
+        (
+            "polars = 'w.polars'\nwave_drag = 0.87",
+            Some((3, false, Some(0.87))),
+        ),
+    ] {
+        let want = want.map(
+            |(line, karman_tsien, wave_drag)| volar_io::sweep::SweepPolars {
+                file: "w.polars".to_string(),
+                line,
+                karman_tsien,
+                wave_drag,
+            },
+        );
+        let f = parse_sweep(&text(keys, "columns = ['CD', 'past_mcr', 'phugoid.re']")).unwrap();
+        assert_eq!(f.polars, want, "{keys}");
+        let written = volar_io::sweep::write_sweep(&f);
+        let mut back = parse_sweep(&written).unwrap().polars;
+        if let (Some(b), Some(w)) = (&mut back, &want) {
+            b.line = w.line;
+        }
+        assert_eq!(back, want, "{written}");
+    }
+    let refused = |keys: &str, output: &str| {
+        let e = parse_sweep(&text(keys, output)).unwrap_err();
+        e.to_string()
+    };
+    for (keys, want) in [
+        ("polars = ''", "line 3: `polars` must be a non-empty string"),
+        ("polars = 1", "line 3: `polars` must be a non-empty string"),
+        (
+            "karman_tsien = true",
+            "line 3: `karman_tsien` needs `polars`",
+        ),
+        (
+            "karman_tsien = false",
+            "line 3: `karman_tsien` needs `polars`",
+        ),
+        ("wave_drag = 0.87", "line 3: `wave_drag` needs `polars`"),
+        (
+            "polars = 'w'\nkarman_tsien = 1",
+            "line 4: `karman_tsien` must be true or false",
+        ),
+        (
+            "polars = 'w'\nwave_drag = 0",
+            "line 4: `wave_drag` must be positive, not 0",
+        ),
+        (
+            "polars = 'w'\nwave_drag = inf",
+            "line 4: `wave_drag` must be a finite number",
+        ),
+    ] {
+        assert_eq!(refused(keys, "columns = ['CD']"), want);
+    }
+    let with = "polars = 'w'\nwave_drag = 0.87";
+    for (output, want) in [
+        (
+            "kappa = 0.95",
+            "line 9: `kappa` can't go with `wave_drag`, whose factor `past_mcr` takes",
+        ),
+        (
+            "columns = ['CD',\n'CL_mesh_error']",
+            "line 10: column `CL_mesh_error` can't go with [sweep] `polars`",
+        ),
+        (
+            "columns = ['CDind_mesh_error']",
+            "line 9: column `CDind_mesh_error` can't go with [sweep] `polars`",
+        ),
+        (
+            "columns = ['CD']\nsensitivities = ['Sref']",
+            "line 10: `sensitivities` can't go with [sweep] `polars`",
+        ),
+        (
+            "columns = ['CD']\napproximate = true",
+            "line 10: `approximate = true` can't go with [sweep] `polars`",
+        ),
+        (
+            "columns = ['CD']\nrate_terms = true",
+            "line 10: `rate_terms = true` can't go with [sweep] `polars`",
+        ),
+    ] {
+        assert_eq!(refused(with, output), want);
+        assert!(parse_sweep(&text("", output)).is_ok(), "{output}");
+    }
+    // Off, they are what the polars take anyway; `kappa` is without the
+    // wave drag's.
+    let off = "approximate = false\nrate_terms = false\nkappa = 0.95";
+    let f = parse_sweep(&text("polars = 'w'", off)).unwrap();
+    assert_eq!(f.kappa, Some(0.95));
 }
 
 /// T2590: every run-case variable by the run file's name for it, and only

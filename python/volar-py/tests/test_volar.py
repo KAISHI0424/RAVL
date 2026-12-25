@@ -1654,7 +1654,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 40  # Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 41  # check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2057,6 +2057,65 @@ def test_ci_fails_on_unasserted_warnings():
     workflow = (ROOT / ".github" / "workflows" / "python.yml").read_text(encoding="utf-8")
     steps = [line for line in workflow.splitlines() if "python -m pytest" in line]
     assert steps and all("-W error::UserWarning" in s for s in steps), steps
+
+
+def test_check_equals_the_cli(tmp_path, monkeypatch):
+    """`volar.check` is `volar check --json FILE.avl`'s object: every sample,
+    a refused and a missing file, a side file given, beside the model and
+    refused; the wakes whose cores reach a tail (21 samples, not b737)."""
+    monkeypatch.chdir(RUNS)
+    with_cores = []
+    for f in sorted(RUNS.glob("*.avl")):
+        want = json.loads(subprocess.run([VOLAR, "check", "--json", f.name], capture_output=True).stdout)
+        got = volar.check(f.name)
+        assert got == want and got["status"] == "loaded", f.name
+        with_cores += [f.stem] if "wake_cores" in got else []
+    assert len(with_cores) == 21 and "vanilla" in with_cores and "b737" not in with_cores
+    assert volar.check("b737.avl")["no_wake_lag"]["lag_pairs"] == [["Wing", "Stab"], ["Wing", "Fin"]]
+    [w] = volar.check(RUNS / "vanilla.avl")["wake_cores"]
+    assert [w["upstream"], w["downstream"]] == ["Wing", "H-stab"] and 0.22 < w["core"][1] < 0.23
+
+    shutil.copy("sd7037.dat", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    text = (RUNS / "vanilla.avl").read_text()
+    pathlib.Path("v.avl").write_text(text)
+    pathlib.Path("bad.avl").write_text(text.replace("9.0     0.9", "9.0     x", 1))
+    # The CORE line it names, with the width cut short, ends the note.
+    i = text.index("SURFACE")
+    pathlib.Path("core.avl").write_text(f"{text[:i]}CORE\n0 {w['core'][1] * (1 - 1e-12)!r} 1\n{text[i:]}")
+    assert "wake_cores" not in volar.check("core.avl")
+    side = '[[polar]]\nsurface = "Wing"\nsections = [1]\nre = 1e6\nalpha = [-5, 5]\ncl = [-0.5, 0.5]\ncd = [0.01, 0.01]\n'
+    pathlib.Path("other.polars").write_text(side)
+    pathlib.Path("wrong.polars").write_text("nonsense")
+    pathlib.Path("core.polars").write_text(side)
+    for name, more in [("bad.avl", None), ("gone.avl", None), ("v.avl", "other.polars"), ("v.avl", "wrong.polars"), ("core.avl", None)]:
+        args = [] if more is None else ["--polars", more]
+        want = json.loads(subprocess.run([VOLAR, "check", "--json", name, *args], capture_output=True).stdout)
+        assert volar.check(name, polars=more) == want, (name, more)
+        assert ("polars" in want) == (more is not None or name == "core.avl"), want
+        assert ("error" in want) == (name in ("bad.avl", "gone.avl")), want
+    with pytest.raises(TypeError):
+        volar.check("v.avl", "other.polars")
+
+
+def test_check_stub_follows_the_schema():
+    """`volar.check`'s TypedDicts name docs/schema/check.schema.json's keys."""
+    dicts = _stub_dicts()
+    defs = json.loads((ROOT / "docs" / "schema" / "check.schema.json").read_text(encoding="utf-8"))["$defs"]
+    loaded, error = defs["loaded"], defs["error"]
+    req, opt = dicts["_Check"][:2]
+    # The lists of --controls, --designs, --airfoils and --limits are the program's.
+    lists = {"controls", "designs_used", "airfoils", "limits"}
+    assert req == {"file", "status"}
+    assert req | opt == (set(loaded["properties"]) - lists) | set(error["properties"])
+    for item, stub in [
+        (defs["warning"], "_FileWarning"),
+        (error["properties"]["error"], "_FileError"),
+        (loaded["properties"]["wake_cores"]["items"], "_WakeCore"),
+        (loaded["properties"]["no_wake_lag"], "_NoWakeLagPairs"),
+    ]:
+        req, opt = dicts[stub][:2]
+        assert req == set(item["required"]) == set(item["properties"]) and not opt, stub
 
 
 def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
@@ -3699,6 +3758,10 @@ def test_solve_critical_mach_equals_the_cli(tmp_path):
         got = volar.solve(avl, polars=side, critical_mach=True)
     program = derivs_json(avl, f"--polars={side}", "--critical-mach", command="solve")
     assert got == {**program["cases"][0], "kappa": 0.87, "swept": False}
+    # The fin has neither a section polar nor a CDCL line.
+    sources = [s["drag_source"] for f in got["surfaces"] for s in f["strips"]]
+    assert sources == ["polar"] * 36 + [None] * 5
+    assert "drag_source" not in listed[0]["surfaces"][0]["strips"][0]
 
 
 def cli_grid(path, *args, code=0):
@@ -4357,6 +4420,19 @@ def test_strip_polars_equal_volar_polars(tmp_path, monkeypatch, sample, empty):
     third = got["alpha"] == 4.25
     for column in got:
         assert np.array_equal(one[column], got[column][third], equal_nan=column != "strip"), column
+    # Trimmed with the polars: the strips of the solve at its own angle.
+    if sample == "test":
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            solved = volar.solve(name, polars="other.polars")
+            alpha = solved["state"]["alpha"]
+            kw = {"polars": "other.polars"}
+            trimmed = volar.strip_polars(name, alpha, trim_with_polars=True, **kw)
+            plain = volar.strip_polars(name, alpha, **kw)
+        strips = [s for f in solved["surfaces"] for s in f["strips"]]
+        for column, key in [("cl", "cl"), ("cd", "cd"), ("cm", "cm_c4")]:
+            assert trimmed[column].tolist() == [s[key] for s in strips], column
+            assert trimmed[column].tolist() != plain[column].tolist(), column
 
 
 def stall_folder(folder):
@@ -4399,10 +4475,10 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
     assert [str(w.message) for w in caught] == [f"run case 1 of test.avl: {note}"]
     n, strips = len(degrees), 41
     assert got["alpha"].tolist() == [math.radians(a) for a in degrees]
-    for key in ["CL", "CL_lattice", "on_branch"]:
+    for key in ["CL", "CL_lattice", "CDvis", "on_branch"]:
         assert got[key].shape == (n,)
         assert got[key].tolist() == [p[key] for p in want["points"]], key
-    for key in ["cl", "decambering", "alpha_eff", "stalled"]:
+    for key in ["cl", "cd", "decambering", "alpha_eff", "stalled"]:
         assert got[key].shape == (n, strips), key
     assert got["on_branch"].dtype == got["stalled"].dtype == np.bool_
     past = [(np.flatnonzero(row) + 1).tolist() for row in got["stalled"]]
@@ -4433,11 +4509,16 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
             assert row["decambering"] is None
             assert np.isnan(got["alpha_eff"][:, j]).all() and np.isnan(got["alpha_stall"][j])
             assert (got["decambering"][:, j] == 0.0).all() and not got["stalled"][:, j].any()
+            assert np.isnan(got["cd"][:, j]).all()
             bare += 1
         else:
             assert math.degrees(got["decambering"][-1, j]) == row["decambering"]
             assert math.degrees(got["alpha_eff"][-1, j]) == row["alpha_eff"]
             assert math.isclose(math.degrees(got["alpha_stall"][j]), row["alpha_stall"], rel_tol=1e-15)
+            # The side file's one table, a row a degree: linear between them.
+            table = np.genfromtxt("stall.csv", delimiter=",", names=True)
+            want_cd = np.interp(np.degrees(got["alpha_eff"][:, j]), table["alpha"], table["cd"])
+            assert np.allclose(got["cd"][:, j], want_cd, rtol=1e-12, atol=0.0)
     # The fin has no polar.
     assert bare == 5
 
@@ -4479,6 +4560,8 @@ def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
         (2, {"controls": {"flap": 5, "aileron": -1.5}}, ["--control=flap=5", "--control=aileron=-1.5"]),
         (2, {"karman_tsien": True, "mach": 0.6}, ["--karman-tsien", "--mach=0.6"]),
         (2, {"karman_tsien": True, "kappa": 0.95}, ["--karman-tsien", "--kappa=0.95"]),
+        (1, {"trim_with_polars": True}, ["--trim-with-polars"]),
+        (1, {"trim_with_polars": True, "mach": 0.4}, ["--trim-with-polars", "--mach=0.4"]),
     ]:
         rows, notes, _ = stall_csv("test.avl", angles, f"--case={case}", "--polars=stall.polars", *args, code=1)
         with warnings.catch_warnings(record=True) as caught:
@@ -4487,7 +4570,7 @@ def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
         assert [str(w.message) for w in caught] == [f"run case {case} of test.avl: {n}" for n in notes]
         assert list(got) == list(rows[0])
         assert got["alpha"].tolist() == degrees
-        for key in ["CL", "CL_lattice", "stalled"]:
+        for key in ["CL", "CL_lattice", "CDvis", "stalled"]:
             assert got[key].dtype == np.float64
             want = [float(r[key] or "nan") for r in rows]
             assert np.array_equal(got[key], want, equal_nan=True), (key, options)
@@ -4529,7 +4612,7 @@ def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):
             warnings.simplefilter("ignore")
             lift = volar.stall_polar("test.avl", [0, 8, 14], polars="stall.polars", designs=designs)
             table = volar.strip_polars("test.avl", [0, 8], designs=designs)
-        for key in ["CL", "CL_lattice", "stalled"]:
+        for key in ["CL", "CL_lattice", "CDvis", "stalled"]:
             assert lift[key].tolist() == [float(r[key]) for r in rows], (key, designs)
         for key in ["cl", "cd", "cm"]:
             assert table[key].tolist() == [float(r[key]) for r in strips], (key, designs)
@@ -4670,8 +4753,9 @@ def test_stall_without_a_solution_and_refusals(tmp_path, monkeypatch):
     assert got["message"] == [p["message"] for p in points] and isinstance(got["message"][2], str)
     assert np.isnan(got["CL"]).tolist() == [False, False, True, False]
     assert got["CL_lattice"].tolist() == [p["CL_lattice"] for p in points]
-    for key in ["cl", "decambering", "alpha_eff"]:
+    for key in ["cl", "cd", "decambering", "alpha_eff"]:
         assert np.isnan(got[key][2]).all() and not np.isnan(got[key][3]).all(), key
+    assert np.isnan(got["CDvis"]).tolist() == [False, False, True, False]
     assert not got["stalled"][2].any() and not got["on_branch"][2] and got["on_branch"][3]
     assert (none["CLmax"], none["onset"]) == (None, None)
     assert calm["CLmax"] == {"CL": got["CL"][0], "alpha": 0.0} and calm["onset"] is None

@@ -143,6 +143,20 @@ suite("sweep editor", () => {
       doc.getText(),
       TEXT.replace('model = "vanilla.avl"\n', 'model = "b737.avl"\nmass = "sub/b737.mass"\n'),
     );
+    // T2994: the section polars, then an option that goes when they do.
+    const plain = doc.getText();
+    const side = vscode.Uri.file(path.join(dir, "sub", "wing.polars"));
+    assert.strictEqual(await editor.pickFile(doc, "polars", side), undefined);
+    const polars = { op: "setPolars", file: "sub/wing.polars", karman_tsien: null, wave_drag: 0.87 };
+    assert.strictEqual(await editor.applyChange(doc, polars), undefined);
+    assert.strictEqual(
+      doc.getText().replace('polars = "sub/wing.polars"\nwave_drag = 0.87\n', ""),
+      plain,
+      "the two lines and nothing else",
+    );
+    assert.notStrictEqual(doc.getText(), plain);
+    assert.strictEqual(await editor.applyChange(doc, { ...polars, file: null }), undefined);
+    assert.strictEqual(doc.getText(), plain);
     const before = doc.getText();
     assert.strictEqual(await editor.pickFile(doc, "case", model), "no file to pick for case");
     assert.strictEqual(doc.getText(), before);

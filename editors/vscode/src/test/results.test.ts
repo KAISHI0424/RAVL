@@ -1377,6 +1377,107 @@ suite("results panel", () => {
     assert.strictEqual((await scrolled).found, true);
     assert.deepStrictEqual(await marks(), []);
   });
+  // T3002: with volar.sectionPolars a run reads the side file beside the model;
+  // the case without polars, and one without the file, run as before.
+  test("volar.sectionPolars runs a model with the polars beside it", async () => {
+    const root = path.resolve(__dirname, "..", "..", "..", "..");
+    const [data, samples] = [path.join(root, "tests", "data", "polars"), path.join(root, "reference/avl-3.52/runs")];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-polars-"));
+    for (const f of ["test.polars", "test.run", "root.csv", "tip.csv"]) {
+      fs.copyFileSync(path.join(data, f), path.join(dir, f));
+    }
+    for (const f of ["test.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(samples, f), path.join(dir, f));
+    }
+    fs.copyFileSync(path.join(samples, "vanilla.avl"), path.join(dir, "vanilla.avl"));
+    await vscode.window.showTextDocument(vscode.Uri.file(path.join(dir, "test.avl")));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { results, runner, roots } = await ext.activate();
+    assert.ok(results && runner && roots);
+    // T3005: the root locus plot of test.avl, once its heading is `heading`.
+    const plot = async (heading: string) => {
+      const drawn = new Promise<void>((resolve) => {
+        const d = roots.onDidDraw((r) => {
+          if (r.title === heading) {
+            d.dispose();
+            resolve();
+          }
+        });
+      });
+      await roots.show(vscode.Uri.file(path.join(dir, "test.avl")));
+      await drawn;
+    };
+    const run = async (name: string) => {
+      const uri = vscode.Uri.file(path.join(dir, name));
+      const answer = await runner.run(uri, 1);
+      const cases = (answer?.result as { cases?: { totals: Record<string, number> }[] } | null)?.cases;
+      return { answer, heading: results.current?.heading ?? "", totals: cases?.[0]?.totals ?? {} };
+    };
+    // T3004: saving a table that the side file names re-runs the case, with its drag; saving another doesn't.
+    const reruns = async (before: number) => {
+      const runs: RunEvent[] = [];
+      const sub = runner.onDidRun((e) => runs.push(e));
+      const save = async (name: string) => {
+        const file = path.join(dir, name);
+        const old = fs.readFileSync(path.join(data, "root.csv"), "utf8");
+        fs.writeFileSync(file, old);
+        const doc = await vscode.workspace.openTextDocument(file);
+        // Each row's cd, its fifth number, 0.01 more.
+        const more = old.replace(/^((?:[^,\n]+,){4})([\d.]+)/gm, (_, first, cd) => `${first}${Number(cd) + 0.01}`);
+        assert.notStrictEqual(more, old);
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(doc.uri, new vscode.Range(0, 0, doc.lineCount, 0), more);
+        assert.ok(await vscode.workspace.applyEdit(edit));
+        assert.ok(await doc.save());
+      };
+      try {
+        await run("test.avl");
+        runs.length = 0;
+        await save("unnamed.csv");
+        await new Promise((r) => setTimeout(r, 4 * AUTORUN_DELAY_MS));
+        assert.strictEqual(runs.length, 0, "a table that no side file names");
+        await save("root.csv");
+        const end = Date.now() + 30_000;
+        while (runs.length === 0 && Date.now() < end) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        assert.strictEqual(runs.length, 1, "one re-run");
+        const c = (runs[0].answer?.result as { cases: { totals: { CDvis: number } }[] }).cases[0];
+        assert.ok(c.totals.CDvis > before + 0.004, `CDvis ${before}, then ${c.totals.CDvis}`);
+      } finally {
+        sub.dispose();
+      }
+    };
+    const config = () => vscode.workspace.getConfiguration("volar");
+    const plain = await run("test.avl");
+    await plot("test.avl, every run case");
+    await config().update("sectionPolars", true, vscode.ConfigurationTarget.Global);
+    try {
+      const got = await run("test.avl");
+      const without = await run("vanilla.avl");
+      if (solved(got.answer) && solved(plain.answer) && solved(without.answer)) {
+        assert.strictEqual(got.heading, `${plain.heading}, with test.polars`);
+        assert.doesNotMatch(plain.heading + without.heading, /polars/);
+        assert.match(got.answer?.error ?? "", /section polars read past their tables' edges/);
+        // The airfoils' drag is in CD.
+        const more = got.totals.CDvis - plain.totals.CDvis;
+        assert.ok(more > 0.005, `CDvis ${got.totals.CDvis}, ${plain.totals.CDvis}`);
+        // T3003: the fin has no polar, and no CDCL line either.
+        const from = resultTables(got.answer as RunAnswer, 1)
+          .tables.filter((t) => t.title.startsWith("Strips: "))
+          .flatMap((t) => t.rows.map((r) => r[t.columns.indexOf("drag from")]));
+        await plot("test.avl, every run case, with test.polars");
+        await reruns(got.totals.CDvis);
+        assert.deepStrictEqual(from, [...Array<string>(36).fill("polar"), ...Array<string>(5).fill("none")]);
+      }
+    } finally {
+      await config().update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      // Windows may still hold a file of the folder for a moment: retry.
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  });
   test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

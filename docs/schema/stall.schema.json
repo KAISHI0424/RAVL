@@ -30,12 +30,20 @@
       "description": "The sideslip of every state, degrees",
       "$ref": "#/$defs/number"
     },
+    "swept": {
+      "description": "Whether the side file has the swept line: true when the strips' polars were turned with simple sweep theory (T3007, T1456)",
+      "type": "boolean"
+    },
     "designs": {
       "description": "Every design variable of the model with the value --design set (zero for the rest, as in AVL); empty without design variables (T2724)",
       "type": "object",
       "additionalProperties": {
         "$ref": "#/$defs/number"
       }
+    },
+    "trim_with_polars": {
+      "description": "Only with --trim-with-polars (T3006): true; a case that needs trim was trimmed with the section polars",
+      "const": true
     },
     "karman_tsien": {
       "description": "Only with --karman-tsien (T2734): true; the polar tables, measured at Mach 0, were taken to the case's Mach number with the Karman-Tsien rule",
@@ -167,6 +175,7 @@
     "polars",
     "Mach",
     "beta",
+    "swept",
     "designs",
     "points",
     "CLmax",
@@ -195,7 +204,7 @@
           "$ref": "#/$defs/number"
         },
         "CL": {
-          "description": "The wing's lift coefficient from the decambered strips",
+          "description": "The airplane's lift coefficient from the decambered strips, on the file's Sref (T2999)",
           "oneOf": [
             {
               "$ref": "#/$defs/number"
@@ -206,8 +215,19 @@
           ]
         },
         "CL_lattice": {
-          "description": "The lattice's own lift coefficient at the angle",
+          "description": "The lattice's own lift coefficient at the angle, volar solve's CLff",
           "$ref": "#/$defs/number"
+        },
+        "CDvis": {
+          "description": "The airplane's profile drag coefficient, on the file's Sref, from the strips' section polars at the angle each section sees (T2736); null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "stalled": {
           "description": "The strips past their polar's largest lift, from 1; null without a solution",
@@ -260,6 +280,7 @@
         "alpha",
         "CL",
         "CL_lattice",
+        "CDvis",
         "stalled",
         "on_branch",
         "warning",

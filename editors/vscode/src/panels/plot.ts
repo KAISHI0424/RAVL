@@ -4,6 +4,7 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
+import { NOTE_STYLE } from "./note-style";
 import { keptTab, takeBack } from "./kept-tab";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
 
@@ -18,12 +19,6 @@ export interface PlotPage {
   /** Styles of its own, after {@link STYLE}. */
   readonly style?: string;
 }
-
-/** T2887: the styles of media/plot-notes.js. */
-export const NOTE_STYLE = `  .placing { cursor: crosshair; }
-  svg .note { font-size: 12px; fill: currentColor; cursor: move; user-select: none; }
-  svg .note.picked { text-decoration: underline; }
-  .note-text { position: absolute; width: 14em; max-width: calc(100% - 8px); box-sizing: border-box; }`;
 
 /** T2910: the box dragged over a plot (media/plot-zoom.js). */
 const ZOOM_STYLE = `  svg .zoom-box { fill: var(--vscode-editor-selectionBackground); fill-opacity: 0.4; stroke: var(--vscode-focusBorder); }

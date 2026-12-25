@@ -40,6 +40,7 @@ fn without_run_lines(name: &str, txt: &str) -> String {
     txt.lines()
         .filter(|l| !l.starts_with(&run) && !l.starts_with(&run_line) && !l.starts_with(&mass_line))
         .filter(|l| !l.starts_with(&format!("{name}: note: all ")))
+        .filter(|l| !l.starts_with(&format!("{name}: note: the wake of ")))
         // T2777: the JSON's `summary` has the 0 strips and vortices.
         .filter(|l| !l.starts_with(&format!("{name}: note: no surface has ")))
         .map(|l| format!("{l}\n"))
@@ -98,11 +99,27 @@ fn compare(dir: &Path, name: &str) -> bool {
     let all = shown(&plain.stdout);
     let note = all.lines().find(|l| l.contains(": note: all "));
     assert_eq!(note, lag.as_deref(), "{name}");
+    // T2675: a line for each of `wake_cores`.
+    let cores = v
+        .get("wake_cores")
+        .map_or(&[][..], |c| c.as_array().unwrap());
+    let notes = all.lines().filter(|l| l.contains(": note: the wake of "));
+    let notes: Vec<&str> = notes.collect();
+    assert_eq!(notes.len(), cores.len(), "{name}");
+    for (note, c) in notes.iter().zip(cores) {
+        let [up, down] = ["upstream", "downstream"].map(|k| c[k].as_str().unwrap());
+        let start = format!("{name}: note: the wake of {up} passes ");
+        assert!(note.starts_with(&start), "{note}");
+        assert!(
+            note.contains(&format!(" from {down}, inside its")),
+            "{note}"
+        );
+    }
     let keys: Vec<&String> = v
         .as_object()
         .unwrap()
         .keys()
-        .filter(|k| *k != "no_wake_lag")
+        .filter(|k| !["no_wake_lag", "wake_cores"].contains(&k.as_str()))
         .collect();
     match v["status"].as_str().unwrap() {
         "loaded" => {
@@ -337,9 +354,28 @@ fn exact_json_on_samples_and_scenarios() {
         } else {
             ""
         };
+        // T2675: the numbers of vanilla's wing wake over its tail.
+        let cores = if file == "vanilla.avl" {
+            let avl = volar_io::case::load(&dir.join(file)).unwrap().avl;
+            let mesh = volar_geom::mesh::Mesh::from_avl(&avl, dir, false).unwrap();
+            let [w] = &mesh.wake_cores(avl.header.core_used())[..] else {
+                panic!("one pair");
+            };
+            let n = |x: f64| serde_json::json!(x).to_string();
+            format!(
+                "\"wake_cores\":[{{\"core\":[0.0,{},1.0],\"downstream\":\"H-stab\",\
+                 \"height\":{},\"radius\":{},\"strip_width\":{},\"upstream\":\"Wing\"}}],",
+                n(w.clear.width_factor),
+                n(w.height),
+                n(w.radius),
+                n(w.strip_width.unwrap())
+            )
+        } else {
+            String::new()
+        };
         format!(
             "{{\"bodies\":0,\"file\":\"{file}\",\"latin1\":false,{mass}{lag}\"status\":\"loaded\",\
-             \"summary\":{{\"bodies\":0,{summary}}},\"surfaces\":{surfaces},\"warnings\":[]}}\n"
+             \"summary\":{{\"bodies\":0,{summary}}},\"surfaces\":{surfaces},{cores}\"warnings\":[]}}\n"
         )
     };
     for (dir, file, surfaces, summary) in [

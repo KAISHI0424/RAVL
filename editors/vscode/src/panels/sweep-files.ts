@@ -19,6 +19,8 @@ export const PICKED_FILES: Readonly<Record<string, PickedFile>> = {
   model: { label: "AVL geometry", extension: "avl", table: "sweep", save: false },
   mass: { label: "AVL mass file", extension: "mass", table: "sweep", save: false },
   run: { label: "AVL run cases", extension: "run", table: "sweep", save: false },
+  // T2994: the section polars' side file.
+  polars: { label: "Section polars", extension: "polars", table: "sweep", save: false },
   csv: { label: "CSV", extension: "csv", table: "output", save: true },
 };
 
@@ -216,6 +218,12 @@ export interface SweepForm {
   } | null;
   /** T2680: the past_mcr column's technology factor (absent from an older server). */
   readonly kappa?: number | null;
+  /** T2992: the section polars and their options (absent from an older server). */
+  readonly polars?: {
+    readonly file: string;
+    readonly karman_tsien: boolean;
+    readonly wave_drag: number | null;
+  } | null;
 }
 
 /**
@@ -260,6 +268,17 @@ export function rerunSweepText(sweep: SweepForm, points: readonly (readonly numb
   }
   if (sweep.fast !== null) {
     out.push(`fast = ${sweep.fast}`);
+  }
+  // T2992: the points' drag and trim hang on the polars.
+  const polars = sweep.polars ?? null;
+  if (polars !== null) {
+    out.push(`polars = ${str(polars.file)}`);
+    if (polars.karman_tsien) {
+      out.push("karman_tsien = true");
+    }
+    if (polars.wave_drag !== null) {
+      out.push(`wave_drag = ${polars.wave_drag}`);
+    }
   }
   if (sweep.parameters.length > 0) {
     out.push("", parameterBlocks(sweep, points).trimEnd());

@@ -119,6 +119,44 @@ fn url_of(p: &std::path::Path) -> String {
     }
 }
 
+/// T2994: a sweep file whose section polars' side file is missing loses its
+/// diagnostic once that file is written and its change reported.
+#[test]
+fn watched_polars_change_republishes_sweep_files() {
+    use lsp_server::Notification;
+    let dir =
+        std::env::temp_dir().join(format!("volar-watch-polars-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = volar_testdata::workspace_root().join("tests/data/sweepfile");
+    for f in ["sub.avl", "sub.dat", "sub.run"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    let text = volar_testdata::doc_text("tests/data/sweepfile/sweep.toml")
+        .replace("case = 1", "case = 1\npolars = \"sub.polars\"");
+    let uri = url_of(&dir.join("t.sweep.toml"));
+    let mut s = Server::new();
+    s.handle_notification(Notification::new(
+        "textDocument/didOpen".to_string(),
+        serde_json::json!({"textDocument": {"uri": uri, "languageId": "volar-sweep", "version": 1, "text": text}}),
+    ));
+    let missing = |s: &mut Server| -> Vec<bool> {
+        s.take_outbox()
+            .into_iter()
+            .filter(|n| n.method == "textDocument/publishDiagnostics")
+            .map(|n| n.params["diagnostics"].to_string().contains("polars file "))
+            .collect()
+    };
+    assert_eq!(missing(&mut s), [true]);
+    std::fs::write(dir.join("sub.polars"), "").unwrap();
+    s.handle_notification(Notification::new(
+        "workspace/didChangeWatchedFiles".to_string(),
+        serde_json::json!({"changes": [{"uri": url_of(&dir.join("sub.polars")), "type": 1}]}),
+    ));
+    assert_eq!(missing(&mut s), [false]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// T2391: an open .avl file whose airfoil file is missing gets that
 /// diagnostic; once the file is written and its change reported, the
 /// diagnostics are published again, now as for the complete folder.

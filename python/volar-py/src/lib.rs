@@ -26,8 +26,8 @@ use volar_aero::exec::{
 };
 use volar_aero::polar::{PolarSolveError, StripClamps, solve_with_span_polars_clamps};
 use volar_cli::strip_polars::{
-    PolarTrimError, Polars, ReRange, add_state_json, case_reynolds, clamp_note,
-    exec_with_side_polars, polar_loads, read_polars, read_polars_with_flaps,
+    PolarTrimError, Polars, ReRange, add_drag_sources_json, add_state_json, case_reynolds,
+    clamp_note, exec_with_side_polars, polar_loads, read_polars, read_polars_with_flaps,
 };
 use volar_cli::trim_edit::{
     TrimTargets, control_index, edit_case, edit_default_constraints, edit_default_point,
@@ -766,10 +766,11 @@ impl Prepared {
     /// of section polars, read at the Reynolds numbers of the setup's run
     /// case; with its flap tables the strips a control moves stall on their
     /// deflection's polar. Returns a dict of numpy arrays, angles in radians: per angle
-    /// `alpha`, `CL` (from the decambered strips), `CL_lattice` (the
-    /// lattice's own) and `on_branch` (False for the nearest solution found,
-    /// off the branch of the state before); per angle and strip `cl`,
-    /// `decambering`, `alpha_eff` (the angle the section sees) and `stalled`;
+    /// `alpha`, `CL` (the airplane's from the decambered strips, on `Sref`),
+    /// `CL_lattice` (the lattice's own, a solve's `CLff`), `CDvis` (the strips' profile drag) and `on_branch` (False for the nearest solution found,
+    /// off the branch of the state before); per angle and strip `cl`, `cd`
+    /// (its polar's at the angle its section sees, or its `CDCL`'s; NaN with
+    /// neither), `decambering`, `alpha_eff` (the angle the section sees) and `stalled`;
     /// per strip `alpha_stall`, the angle of its polar's largest lift. A
     /// strip without a polar has NaN in `alpha_eff` and `alpha_stall`; an
     /// angle without a solution has NaN and False, and its reason in the
@@ -1065,6 +1066,14 @@ fn stall_dict<'py>(
     let points = &table.sweep.points;
     let n = table.sections.len();
     let (mut cl, mut delta, mut eff, mut stalled) = (vec![], vec![], vec![], vec![]);
+    let cd: Vec<Vec<f64>> = table
+        .strip_cd
+        .iter()
+        .map(|cd| {
+            let strip = |j| cd.get(j).copied().flatten().unwrap_or(f64::NAN);
+            (0..n).map(strip).collect()
+        })
+        .collect();
     for (k, p) in points.iter().enumerate() {
         let mut past = vec![false; n];
         for strip in table.stalled(k).unwrap_or_default() {
@@ -1091,12 +1100,15 @@ fn stall_dict<'py>(
         PyArray2::from_vec2(py, rows).map_err(|e| PyValueError::new_err(e.to_string()))
     };
     d.set_item("alpha", column(points.iter().map(|p| p.alpha).collect()))?;
-    let lift = points.iter().map(|p| p.cl.unwrap_or(f64::NAN)).collect();
+    let lift = table.cl.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     d.set_item("CL", column(lift))?;
     d.set_item("CL_lattice", column(table.lattice.clone()))?;
+    let drag = table.cdvis.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
+    d.set_item("CDvis", column(drag))?;
     let on = points.iter().map(|p| p.solution.is_ok() && p.on_branch);
     d.set_item("on_branch", PyArray1::from_iter(py, on))?;
     d.set_item("cl", rows(&cl)?)?;
+    d.set_item("cd", rows(&cd)?)?;
     d.set_item("decambering", rows(&delta)?)?;
     d.set_item("alpha_eff", rows(&eff)?)?;
     let past = PyArray2::from_vec2(py, &stalled);
@@ -1115,7 +1127,7 @@ fn stall_dict<'py>(
     d.set_item("message", points.iter().map(why).collect::<Vec<_>>())?;
     let warnings: Vec<_> = points.iter().map(|p| p.warning.clone()).collect();
     d.set_item("warning", warnings)?;
-    let clmax = table.sweep.clmax.map(|(cl, alpha)| {
+    let clmax = table.clmax.map(|(cl, alpha)| {
         let d = PyDict::new(py);
         d.set_item("CL", cl)?;
         d.set_item("alpha", alpha)?;
@@ -1580,11 +1592,13 @@ impl Alphas {
 /// `critical_mach` the critical Mach numbers use it too and the column `cdw`
 /// holds the part added. `designs` (a
 /// dict of names and values) sets design variables, as `--design` does.
+/// `trim_with_polars=True` trims a case that needs it with the section
+/// polars, as `volar polars --trim-with-polars` does.
 /// Raises OSError when a file is missing, and ValueError with `volar
 /// polars`' message when a file, the run case or a state is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, karman_tsien = false, critical_mach = false, kappa = None, wave_drag = None, designs = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, karman_tsien = false, critical_mach = false, kappa = None, wave_drag = None, designs = None, trim_with_polars = false))]
 fn strip_polars<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1596,6 +1610,7 @@ fn strip_polars<'py>(
     kappa: Option<f64>,
     wave_drag: Option<f64>,
     designs: Option<std::collections::BTreeMap<String, f64>>,
+    trim_with_polars: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::strip_polars::{Refused, file_case_csv};
@@ -1614,6 +1629,7 @@ fn strip_polars<'py>(
                 polars.as_deref(),
                 (karman_tsien, critical, wave_drag),
                 &designs,
+                trim_with_polars,
             )
         })
         .map_err(|e| match e {
@@ -1653,9 +1669,10 @@ fn strip_polars<'py>(
 /// the table `volar stall FILE --alpha A,B,... --case N` prints, as a dict of
 /// numpy arrays ready for pandas.DataFrame: one row per angle of attack of
 /// `alpha` (degrees, one or several, solved in the order given, so begin
-/// below stall). `alpha`, `CL` (from the strips held to their section
-/// polars), `CL_lattice` (the lattice's own) and `stalled` (how many strips
-/// are past their polar's largest lift) are float64; `on_branch` is False for
+/// below stall). `alpha`, `CL` (the airplane's from the strips held to their
+/// section polars, on `Sref`), `CL_lattice` (the lattice's own, a solve's
+/// `CLff`), `CDvis` (the strips' profile
+/// drag, from their polars) and `stalled` (how many strips are past their polar's largest lift) are float64; `on_branch` is False for
 /// the nearest solution found, off the branch of the row before. An angle
 /// without a solution has NaN and False, and its reason in the list
 /// `message` (None otherwise).
@@ -1664,7 +1681,8 @@ fn strip_polars<'py>(
 /// and deflections), in degrees, replace them, and `mach` its Mach number.
 /// `designs` (a dict too) sets design variables, for the trim as well.
 /// `polars` names the side file, NAME.polars beside the .avl file when left
-/// out. `karman_tsien=True` and `kappa` are `Prepared.stall`'s, which also
+/// out, and `trim_with_polars=True` trims a case that needs it with them, as
+/// `volar stall --trim-with-polars` does. `karman_tsien=True` and `kappa` are `Prepared.stall`'s, which also
 /// gives each strip's numbers and where stall starts; the strips past or near
 /// their critical Mach number are named in a UserWarning only, as those read
 /// past a table's edge are. Raises OSError when a file is missing, and
@@ -1672,7 +1690,7 @@ fn strip_polars<'py>(
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None))]
+#[pyo3(signature = (path, alpha, case = 1, *, polars = None, mach = None, beta = None, controls = None, designs = None, karman_tsien = false, kappa = None, trim_with_polars = false))]
 fn stall_polar<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1685,9 +1703,10 @@ fn stall_polar<'py>(
     designs: Option<std::collections::BTreeMap<String, f64>>,
     karman_tsien: bool,
     kappa: Option<f64>,
+    trim_with_polars: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
-    use volar_cli::strip_polars::{base_state, no_side_file};
+    use volar_cli::strip_polars::{no_side_file, session, stall_state};
     let degrees = alpha.list()?;
     let controls = controls.unwrap_or_default();
     let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
@@ -1744,8 +1763,22 @@ fn stall_polar<'py>(
     if let (Some(mach), RunFile::Read { tables, .. }) = (mach, &mut m.case.run) {
         tables.parval[case - 1][volar_io::run::tables::Parameter::Mach as usize] = mach;
     }
-    let (mut point, _) = py
-        .detach(|| base_state(&m.case, &m.mesh, case, &run_name, &m.deldes))
+    let with = if trim_with_polars {
+        side_opens(&side)?;
+        let polars = read_polars_with_flaps(&side, &m.case.avl, &m.case.avl_path);
+        let mut polars = polars.map_err(PyValueError::new_err)?;
+        polars.span.karman_tsien = karman_tsien;
+        let s = session(&m.case, &m.mesh, case, &run_name, Some(&polars));
+        let s = s.map_err(PyValueError::new_err)?;
+        Some((polars, s))
+    } else {
+        None
+    };
+    let mut point = py
+        .detach(|| {
+            let with = with.as_ref().map(|(p, s)| (p, s));
+            stall_state(&m.case, &m.mesh, case, &run_name, &m.deldes, with)
+        })
         .map_err(PyValueError::new_err)?;
     if let Some(beta) = beta {
         point.beta = beta.to_radians();
@@ -1766,7 +1799,8 @@ fn stall_polar<'py>(
     let (table, _) = stall_table(py, m, &prepared, case, &point, &radians, &side, &args)?;
     let points = &table.sweep.points;
     let d = PyDict::new(py);
-    let lift = points.iter().map(|p| p.cl.unwrap_or(f64::NAN)).collect();
+    let lift = table.cl.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
+    let drag = table.cdvis.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     let stalled = (0..points.len())
         .map(|k| table.stalled(k).map_or(f64::NAN, |s| s.len() as f64))
         .collect();
@@ -1774,6 +1808,7 @@ fn stall_polar<'py>(
         ("alpha", degrees),
         ("CL", lift),
         ("CL_lattice", table.lattice.clone()),
+        ("CDvis", drag),
         ("stalled", stalled),
     ] {
         d.set_item(name, PyArray1::from_vec(py, values))?;
@@ -1816,6 +1851,30 @@ fn no_wake_lag_item(
         d.set_item("no_wake_lag", loads.call1((n.to_string(),))?)?;
     }
     Ok(())
+}
+
+/// A model file's checks before solving, as `volar check --json FILE.avl`
+/// prints them: a dict with `file` (the path as given), `status` ("loaded",
+/// or "error" with `error`, a dict with `line`, `column` and `message`), and
+/// for a file that loads `latin1`, `warnings` (a dict with `line` and
+/// `message` each), the counts `surfaces` and `bodies` (images included) and
+/// `summary` (AVL's own after LOAD). Only when they apply: `mass` (the
+/// .mass file beside it), `polars` (the side file `polars`, or the one of
+/// the model's name beside it), `no_wake_lag` (the surfaces share one
+/// COMPONENT) and `wake_cores` (a list of the tails that lie inside the
+/// vortex cores of a wing's wake, so that the downwash there depends on the
+/// mesh: `upstream`, `downstream`, `height`, `radius`, `strip_width` and
+/// `core`, the CORE numbers that keep them apart).
+/// Never raises for a refused file; the dict says why.
+#[pyfunction]
+#[pyo3(signature = (path, *, polars=None))]
+fn check<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    polars: Option<std::path::PathBuf>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let (text, _) = volar_cli::check::file_json(&path, Default::default(), polars.as_deref());
+    py.import("json")?.getattr("loads")?.call1((text,))
 }
 
 /// A sweep file's checks before solving, as `volar check --json FILE.toml`
@@ -3027,6 +3086,10 @@ fn solve<'py>(
                 .map_err(|e| solve_err(&e))?;
         }
         r.add_side(m, kappa, &mut value)?;
+        if let Some(side) = &r.side {
+            add_drag_sources_json(&mut value, &m.case.avl, &side.polars.span)
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        }
         if critical_mach {
             use volar_cli::critical::{add_lists_json, add_strips_json};
             let rows = criticals(m, case, (&r.solved.point, &r.solved.solution), kappa)?;
@@ -3951,6 +4014,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_csv, m)?)?;
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
+    m.add_function(wrap_pyfunction!(check, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;

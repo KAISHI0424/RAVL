@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use assert_cmd::Command;
 use serde_json::{Value, json};
 use volar_aero::compress::{KAPPA_CONVENTIONAL, strip_critical_machs, strip_thickness_ratios};
-use volar_aero::decamber::{DecamberOptions, StallSweep, stall_sweep};
+use volar_aero::decamber::{DecamberOptions, StallPoint, StallSweep, stall_sweep};
 use volar_aero::polar::strip_weights;
 use volar_aero::strip_sections::strip_sections;
 use volar_aero::{OperatingPoint, Prepared};
@@ -91,11 +91,18 @@ fn library(d: &Path, mach: f64, rule: bool) -> (Mesh, StallSweep) {
     (mesh, sweep)
 }
 
-/// The sweep's lift at each angle, and the wing's largest.
-fn lifts(sweep: &StallSweep) -> (Vec<Value>, Value) {
-    let points = sweep.points.iter().map(|p| json!(p.cl)).collect();
-    let (cl, alpha) = sweep.clmax.unwrap();
-    (points, json!({"CL": cl, "alpha": alpha.to_degrees()}))
+/// The sweep's lift at each angle, and the largest.
+fn lifts(d: &Path, (mesh, sweep): &(Mesh, StallSweep)) -> (Vec<Value>, Value) {
+    let file = volar_io::case::load(&d.join("test.avl")).unwrap().avl;
+    let lift = |p: &StallPoint| {
+        let strips = &p.solution.as_ref().unwrap().cl;
+        volar_cli::decambered::airplane_lift((&file, mesh), strips)
+    };
+    let points = sweep.points.iter().map(|p| json!(lift(p))).collect();
+    let top = |a: &&StallPoint, b: &&StallPoint| lift(a).total_cmp(&lift(b));
+    let top = sweep.points.iter().max_by(top).unwrap();
+    let largest = json!({"CL": lift(top), "alpha": top.alpha.to_degrees()});
+    (points, largest)
 }
 
 #[test]
@@ -112,7 +119,7 @@ fn the_rule_is_on_every_state() {
         (false, &["--mach=0.5"]),
     ] {
         let v = run(options);
-        let (points, clmax) = lifts(&library(&d, 0.5, rule).1);
+        let (points, clmax) = lifts(&d, &library(&d, 0.5, rule));
         let got: Vec<Value> = v["points"]
             .as_array()
             .unwrap()
@@ -156,10 +163,11 @@ fn the_critical_strips_at_the_largest_lift() {
     let t = strip_thickness_ratios(&case.avl, &d).unwrap();
     for (mach, kappa) in [(0.4, None), (0.5, None), (0.6, None), (0.6, Some(0.95))] {
         let at = format!("Mach {mach}, kappa {kappa:?}");
-        let (mesh, sweep) = library(&d, mach, true);
-        let (cl, alpha) = sweep.clmax.unwrap();
-        let top = sweep.points.iter().find(|p| p.alpha == alpha).unwrap();
-        assert_eq!(top.cl, Some(cl));
+        let swept = library(&d, mach, true);
+        let most = lifts(&d, &swept).1;
+        let (mesh, sweep) = swept;
+        let at_most = |p: &&StallPoint| json!(p.alpha.to_degrees()) == most["alpha"];
+        let top = sweep.points.iter().find(at_most).unwrap();
         let strips = &top.solution.as_ref().unwrap().cl;
         let factor = kappa.unwrap_or(KAPPA_CONVENTIONAL);
         let machs = strip_critical_machs(&mesh, strips, &t, factor);

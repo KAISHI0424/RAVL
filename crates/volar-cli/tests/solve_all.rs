@@ -40,6 +40,7 @@ fn avl_warnings(dir: &Path, file: &str) -> String {
         .filter(|l| {
             l.starts_with(&format!("{file}:"))
                 && (l.contains(": warning: ") || l.contains(": note: "))
+                && !l.contains(": note: the wake of ")
         })
         .map(|l| format!("{l}\n"))
         .collect()

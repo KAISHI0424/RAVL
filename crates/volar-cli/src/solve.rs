@@ -43,7 +43,9 @@ use volar_cli::solve_json::{SolvedCase, add_elements_json, run_title, solve_json
 pub(crate) use volar_cli::strip_polars::{
     Polars, clamp_note, clamped_json, polar_loads, read_polars, read_polars_with_flaps, strip_runs,
 };
-use volar_cli::strip_polars::{ReRange, StripTables, add_side_json, add_state_json};
+use volar_cli::strip_polars::{
+    ReRange, StripTables, add_drag_sources_json, add_side_json, add_state_json,
+};
 use volar_cli::trim_edit::{control_index, edit_default_constraints, edit_default_point};
 use volar_io::avl::AvlFile;
 
@@ -1800,10 +1802,17 @@ impl Model<'_> {
         }
         // T1171: with `--polars`, the strips whose lookups went past a
         // table's edge, by what was outside (the warning's strips).
-        if self.polars.is_some() {
+        if let Some(polars) = &self.polars {
             // T1484: with the strips' Reynolds number range (as `volar
             // polars --json` has it, T1453).
             add_state_json(&mut case, &s.clamps, &self.case_re_range(s.case)?);
+            // T3001: and where each strip's profile drag comes from.
+            add_drag_sources_json(&mut case, self.file, &polars.span).map_err(|e| {
+                Stop::Error(format!(
+                    "can't solve run case {} of {}: {e}",
+                    s.case, self.name
+                ))
+            })?;
         }
         self.add_critical_json(s, &mut case)?;
         // T1412: with --wave-drag, Lock's wave drag's share of CD (as T1371

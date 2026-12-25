@@ -95,6 +95,12 @@ export function zeroMomentsParam(z: ZeroMoments | undefined): ZeroMoments | unde
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
+/** T3002: the section polars' side file the run `a` had (`volar.sectionPolars`), such as "test.polars"; undefined for none. */
+export function ranPolars(a: RunAnswer | null): string | undefined {
+  const file = (a?.result as { polars?: unknown } | null | undefined)?.polars;
+  return typeof file === "string" ? file : undefined;
+}
+
 /** T2694: the `volar/run` parameters for the vortex forces of the run `e`: its case and trim, nothing else. */
 export function forcesParams(e: RunEvent): Record<string, unknown> {
   const { trimCl, trimVelocity, zeroMoments } = e;
@@ -103,6 +109,8 @@ export function forcesParams(e: RunEvent): Record<string, unknown> {
     derivatives: false,
     criticalMach: false,
     forces: true,
+    // T3002: with the section polars the run had, whatever the setting is now.
+    ...(ranPolars(e.answer) === undefined ? {} : { sectionPolars: true }),
   };
 }
 
@@ -115,6 +123,8 @@ export interface ModesSettings {
   readonly conditionNumbers?: boolean;
   /** T2944: `volar.technologyFactor`, for the strips' critical Mach numbers of every run. */
   readonly technologyFactor?: number;
+  /** T3002: `volar.sectionPolars`, every run with the NAME.polars beside its file. */
+  readonly sectionPolars?: boolean;
 }
 
 /**
@@ -141,6 +151,7 @@ export function runParams(
     ...(settings.technologyFactor !== undefined && settings.technologyFactor !== USUAL_FACTOR
       ? { technologyFactor: settings.technologyFactor }
       : {}),
+    ...(settings.sectionPolars === true ? { sectionPolars: true } : {}),
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),
     ...(opts.shear === true ? { shear: true } : {}),

@@ -15,17 +15,22 @@
 //! `volar hinge --json` ([`hinge_json`]), `volar shear --json`
 //! ([`shear_json`]) and `volar solve --json` ([`solve_json`]), and the
 //! strips' critical Mach numbers of `--critical-mach` ([`critical`]), and
-//! the states and rows of `volar grid`'s table ([`grid_table`]).
+//! the states and rows of `volar grid`'s table ([`grid_table`]), and
+//! `volar check`'s report ([`check`]) with the `.mass` file's ([`mass`]).
 
+pub mod check;
 pub mod cli;
 pub mod compare;
 pub mod critical;
 pub mod decambered;
 pub mod derivs_json;
+pub mod diagnostic;
 pub mod dynamics;
 pub mod grid_table;
 pub mod hinge_json;
+pub mod input;
 pub mod logcheck;
+pub mod mass;
 pub mod mass_file;
 pub mod modes_json;
 pub mod mrf_diff;

@@ -22,6 +22,7 @@ $ volar check test.avl
     4 Control variables
     0 Design parameters
 test.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings
+test.avl: note: the wake of Wing passes 0.0908 from H-stab, inside its vortex cores (radius up to 1.06), so the downwash there depends on the mesh; strips of Wing no wider than 0.045 or `CORE` 0 0.22 1 keep them apart
 test.run: 1 run case, 0 warnings
 ```
 
@@ -609,6 +610,15 @@ $ volar grid vanilla.avl --vary mach=0:0.6:4 --vary xref=0:1:2 --fast --timing
 $ volar grid plane.avl --states pitch.csv --derivatives -o pitch-derivatives.csv
 ```
 
+`volar sweep --summary` reads a grid's CSV as it does a sweep's. The range of
+every column of the carpet, then for each angle of attack (radians in the
+table) the row with the least drag:
+
+```console
+$ volar sweep --summary carpet.csv
+$ volar sweep --summary carpet.csv --best CD --per alpha
+```
+
 ## The trimmed drag polar
 
 `volar sweep` runs a sweep file (see [sweep.md](sweep.md)). This one asks
@@ -974,6 +984,63 @@ takes off at Mach 0.865 (seven runs from 0.78 to 0.90). Both numbers are
 estimates from Korn's equation, good for comparing wings and for knowing how
 far the vortex lattice can be trusted, not a transonic solution.
 
+A [sweep file](sweep.md) does the same runs at several lift coefficients at
+once. This one is saved as `b737-takeoff.toml`:
+
+```toml
+# CD against Mach number at three lift coefficients, trimmed with section
+# polars and Lock's wave drag.
+[sweep]
+model = "b737.avl"
+polars = "b737-wing.polars"
+wave_drag = 0.87
+
+[[parameter]]
+path = "Mach"
+values = [0.70, 0.72, 0.74, 0.76, 0.78, 0.80, 0.82]
+
+[[parameter]]
+path = "CL"
+values = [0.4, 0.5, 0.6]
+
+[output]
+columns = ["CD"]
+```
+
+```sh
+volar sweep b737-takeoff.toml | python3 takeoff.py
+```
+
+`takeoff.py` reads the CSV, one row per point, and finds each lift
+coefficient's Mach number as above:
+
+```python
+"""The CSV of a sweep over Mach and CL on stdin."""
+import csv
+import sys
+
+curves = {}
+for row in csv.DictReader(sys.stdin):
+    if not row["error"]:
+        curves.setdefault(row["target(CL)"], []).append((float(row["Mach"]), float(row["CD"])))
+for cl, points in curves.items():
+    slopes = [((a[0] + b[0]) / 2, (b[1] - a[1]) / (b[0] - a[0])) for a, b in zip(points, points[1:])]
+    answer = "not between these Mach numbers"
+    for (m, s), (m2, s2) in zip(slopes, slopes[1:]):
+        if s < 0.1 <= s2:
+            answer = f"at Mach {m + (0.1 - s) / (s2 - s) * (m2 - m):.3f}"
+            break
+    print(f"CL {cl}: drag divergence {answer}")
+```
+
+```text
+CL 0.4: drag divergence at Mach 0.791
+CL 0.5: drag divergence at Mach 0.779
+CL 0.6: drag divergence at Mach 0.768
+```
+
+The more lift the wing carries, the sooner its drag takes off.
+
 ## Profile drag from section polars
 
 `volar solve --polars FILE` takes each strip's profile drag and section
@@ -1112,8 +1179,9 @@ python3 tools/plot/plot_json.py l.json --save locus.png
 ```
 
 `volar polars` writes every strip's polar over an alpha sweep, about the
-run case's state (trimmed with the polars when the case needs trim): each
-strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section
+run case's state (trimmed when the case needs it, with the file's own drag;
+`--trim-with-polars` trims with the polars, so that a strip's numbers at the
+trimmed angle are those `volar trim --polars` gives): each strip's Reynolds and Mach number, alpha, cl, cd and cm, and its section
 table's cd and cm at that cl. It reads the side file beside the .avl file,
 so here `wing-stab.polars` is copied to `test-polars.polars` first:
 

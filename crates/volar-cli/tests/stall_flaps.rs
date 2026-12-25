@@ -106,7 +106,6 @@ fn volar_stall_is_the_librarys_sweep_on_the_flapped_polars() {
     .unwrap();
     let alphas: Vec<f64> = (0..=10).map(|k| 2.0 * f64::from(k)).collect();
     let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
-    let area: f64 = mesh.strips.iter().map(|s| s.chord * s.width).sum();
     let mut largest = Vec::new();
     for flap in [0.0, 5.0, 10.0, 17.5] {
         let state = volar_aero::OperatingPoint {
@@ -137,13 +136,10 @@ fn volar_stall_is_the_librarys_sweep_on_the_flapped_polars() {
         for (k, p) in points.iter().enumerate() {
             let at = format!("flap {flap}, alpha {}", alphas[k]);
             let want = sweep.points[k].solution.as_ref().unwrap();
-            let cl: f64 = want
-                .cl
-                .iter()
-                .zip(&mesh.strips)
-                .map(|(cl, s)| cl * (s.chord * s.width))
-                .sum::<f64>()
-                / area;
+            // A flat wing: its strips' lift over Sref.
+            let lift = want.cl.iter().zip(&mesh.strips);
+            let lift: f64 = lift.map(|(cl, s)| cl * (s.chord * s.width)).sum();
+            let cl = lift / file.header.sref;
             assert_eq!(p["alpha"], json!(alphas[k]), "{at}");
             assert_eq!(p["CL"], json!(cl), "{at}");
             let past: Vec<usize> = stall_margins(&sections, want)
@@ -436,5 +432,21 @@ fn volar_check_names_the_tables() {
         assert_eq!(code, Some(1));
         assert!(out.contains(problem), "{out}");
     }
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// T3006: a trim reads no flap tables, so `--trim-with-polars` refuses a
+/// side file that has them, for a case that needs no trim too.
+#[test]
+fn a_trim_with_flap_tables_is_refused() {
+    let d = scratch("trim");
+    let args = ["stall", "wing.avl", "--alpha=0", "-q"];
+    assert_eq!(volar(&d, &args).0, Some(0));
+    let (code, out, err) = volar(&d, &[&args[..], &["--trim-with-polars"]].concat());
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "volar stall: a trim with the polars can't read the side file's flap tables\n"
+    );
     std::fs::remove_dir_all(&d).unwrap();
 }

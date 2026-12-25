@@ -69,6 +69,7 @@
   "files": {
     "mass": null,
     "model": null,
+    "polars": null,
     "run": null
   },
   "mach_warnings": [],
@@ -128,6 +129,7 @@
         }
       }
     ],
+    "polars": null,
     "run": null,
     "sampling": {
       "kind": "zip"

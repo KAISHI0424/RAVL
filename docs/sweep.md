@@ -13,6 +13,7 @@ sampling = "factorial"  # "factorial" (default), "zip" or "lhs"
 samples = 20            # "lhs" only, at least 1
 seed = 7                # "lhs" only, an integer from 0 to 2^63 - 1
 max_points = 10000      # optional: refuse a sweep with more points
+# polars = "b737.polars", karman_tsien, wave_drag: see "Section polars and wave drag"
 
 [[parameter]]
 path = "alpha"
@@ -160,8 +161,9 @@ the system's own message, which differs between systems.
 3. The model must read: ``line 2: model file gone.avl: ...``.
 4. A named mass file must read: ``line 5: mass file gone.mass: ...``.
 5. A named run file must read: ``line 3: run file gone.run: ...``.
-6. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
-7. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
+6. A named polars file must read (T2992): ``line 5: polars file gone.polars: ...``.
+7. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
+8. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
 
 After these the run and the check (T2780, which solves nothing; the dry run
 stops here) load the model and refuse, with their lines, an
@@ -214,7 +216,12 @@ offers to remove the values, the Sweeps tree shows a warning, and Python's
   has (its own or its `YDUPLICATE` image's, `Wing (YDUP)`) is refused before
   any point runs.
 - `kappa` (T2680), a positive number, is the `past_mcr` column's
-  technology factor (0.87 without it).
+  technology factor (0.87 without it); it can't go with `wave_drag`, whose
+  factor the column then takes.
+- `polars` (T2992) names a side file beside the sweep file, as
+  `volar solve --polars` takes it. `karman_tsien` (`true` or `false`) and
+  `wave_drag` (a positive number) need it. It can't go with `sensitivities`,
+  the mesh error columns, `approximate = true` or `rate_terms = true`.
 - Every refusal names its line: `line N: <message>`. TOML syntax errors
   keep the TOML parser's message.
 
@@ -423,6 +430,42 @@ carry the same `dropped_trims` list. The VS Code editor gives
 the same words when hovering the parameter's path, in the Problems view
 (as information), under the path on the form and in the Sweeps view's
 tooltip.
+
+### Section polars and wave drag
+
+With `polars` in `[sweep]` (T2992) every point is trimmed with section
+polars' drag and moments in place of the `.avl` file's `CDCL`, as `volar trim
+--polars FILE` trims one: `karman_tsien = true` is its `--karman-tsien` and
+`wave_drag = KAPPA` its `--wave-drag` (docs/polars.md). A trimmed drag rise
+is then one file:
+
+```toml
+[sweep]
+model = "b737.avl"
+polars = "b737-wing.polars"
+wave_drag = 0.87
+
+[[parameter]]
+path = "Mach"
+values = [0.70, 0.74, 0.78, 0.82]
+
+[[parameter]]
+path = "CL"
+values = [0.5]
+
+[output]
+columns = ["CL", "CD", "Cm"]
+```
+
+CSV header: `Mach,target(CL),CL,CD,Cm,iterations,trim(alpha),trim(elevator),cdw,clamped,error`
+
+Two columns come after the `trim(...)` ones: with a wave drag `cdw`, its share
+of CD, and `clamped`, how many strips read their table past an edge (`volar
+trim` names them). Each strip's Reynolds number comes from the base run case's
+velocity and density and the strip's chord at that point, so a swept `Mach`
+leaves it as it is; the run case needs a positive velocity. The mode columns
+are `volar modes --polars`'. A base case that needs no trim goes through EXEC
+too, and `fast` has no effect. Tests: `crates/volar-cli/tests/sweep_polars.rs`.
 
 ### Strips past their critical Mach number
 

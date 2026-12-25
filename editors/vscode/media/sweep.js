@@ -152,9 +152,15 @@ function input(f) {
   return i;
 }
 
-// T1741: the model, mass and run fields pick their file with "..."
+// T1741: the model, mass, run and (T2994) polars fields pick their file with "..."
 // (T1742: the CSV field picks where to write it).
-const PICKED = { "sweep.model": "model", "sweep.mass": "mass", "sweep.run": "run", "output.csv": "csv" };
+const PICKED = {
+  "sweep.model": "model",
+  "sweep.mass": "mass",
+  "sweep.run": "run",
+  "sweep.polars": "polars",
+  "output.csv": "csv",
+};
 
 function control(f) {
   const key = PICKED[f.id];

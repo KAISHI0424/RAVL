@@ -287,12 +287,43 @@ fn every_sample_loads_with_avls_counts() {
             usize::from(noted),
             "{name}"
         );
+        // T2675: then the wake whose vortex cores reach the tail.
+        let near = [
+            "al",
+            "allegro",
+            "asond",
+            "asondnaca",
+            "bd",
+            "bd2",
+            "bdc",
+            "ow",
+            "plane",
+            "sample",
+            "supergee",
+            "supra-big",
+            "supra",
+            "supra0",
+            "suprabad",
+            "suprad",
+            "test",
+            "ttest",
+            "ttest0cam",
+            "vanilla",
+            "vanilla2",
+        ];
+        let wake = format!("{name}: note: the wake of ");
+        assert_eq!(
+            stdout.lines().filter(|l| l.starts_with(&wake)).count(),
+            usize::from(near.contains(&&*case)),
+            "{name}"
+        );
         let last = stdout
             .lines()
             .rfind(|l| {
                 !l.starts_with(&format!("{run}:"))
                     && !l.starts_with(&format!("{mass}:"))
                     && !l.starts_with(&head)
+                    && !l.starts_with(&wake)
             })
             .unwrap();
         assert!(last.starts_with(&format!("{name}: loaded, ")), "{last}");

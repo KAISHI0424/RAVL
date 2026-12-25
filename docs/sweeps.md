@@ -183,7 +183,10 @@ without their category and class, and `LEVEL_WORDS` says what each number 1 to 4
 means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
 (T1987). `PAST_MCR` and the `MESH_ERRORS` columns (`CL_mesh_error`,
 `CDind_mesh_error`; T2828, `convergence::Doubled`, set up once for the points that share a setup, T2829) go this
-way too (docs/sweep.md). A `RunSweepError`
+way too (docs/sweep.md), and so does a sweep with section polars (T2992): its
+`PolarBase` holds the side file's tables and what the strips' Reynolds
+numbers need, and the table gets `WAVE_DRAG_COLUMN` (`cdw`) and
+`volar_aero::polar::CLAMPED_COLUMN`. A `RunSweepError`
 names an unreadable file by its resolved path and a run case that does
 not exist. A sweep with more points than its `max_points`
 is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks the
@@ -353,7 +356,8 @@ axes, per unit speed and length), `mach`, `xref` and the controls by name
 (degrees); `--fast` takes the fast path, `--derivatives` adds the
 derivative columns, `--states TABLE.csv` solves the states a table lists
 again (`read_table_csv`), and a state that fails keeps its error in the
-table (exit code 1). Recipes are in [cli-recipes.md](cli-recipes.md#grids-of-states).
+table (exit code 1). `volar sweep --summary CSV`, with its `--best`,
+`--first` and `--failed`, reads the table too. Recipes are in [cli-recipes.md](cli-recipes.md#grids-of-states).
 
 ## Tests
 

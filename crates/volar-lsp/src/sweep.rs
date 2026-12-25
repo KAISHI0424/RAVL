@@ -605,6 +605,15 @@ pub fn key_detail(table: &str, key: &str) -> &'static str {
         ("[sweep]", "seed") => "the Latin-hypercube seed (\"lhs\" only)",
         ("[sweep]", "max_points") => "the most points the sweep may have",
         ("[sweep]", "fast") => "true or false: the fast solve path",
+        ("[sweep]", "polars") => {
+            "the section polars' side file, relative to the sweep file: every point trims with them (volar trim --polars)"
+        }
+        ("[sweep]", "karman_tsien") => {
+            "true or false: the polars were measured at Mach 0, read them with the Karman-Tsien rule (with polars)"
+        }
+        ("[sweep]", "wave_drag") => {
+            "add Lock's wave drag with this technology factor: 0.87, or 0.95 for supercritical sections (with polars)"
+        }
         (_, "values") => "an explicit list of values",
         (_, "start") => "the first value of a range",
         (_, "stop") => "the last value of a range",
@@ -1056,6 +1065,7 @@ pub fn sweep_file_completion(
         "model" => "avl",
         "mass" => "mass",
         "run" => "run",
+        "polars" => "polars",
         "csv" => "csv",
         _ => return Vec::new(),
     };
@@ -1177,6 +1187,10 @@ fn file_name_fixes(
         let (name, line, ext) = match what {
             "model" => (Some(&s.model), s.model_line, "avl"),
             "mass" => (s.mass.as_ref(), s.mass_line, "mass"),
+            "polars" => match &s.polars {
+                Some(p) => (Some(&p.file), p.line, "polars"),
+                None => continue,
+            },
             _ => (s.run.as_ref(), s.run_line, "run"),
         };
         let Some(name) = name else { continue };
@@ -1205,7 +1219,7 @@ fn file_name_fixes(
 }
 
 /// T2300: links on the file names of a sweep file in folder `dir`: the
-/// `[sweep]` table's `model`, `mass` and `run` and the `[output]` table's
+/// `[sweep]` table's `model`, `mass`, `run` and `polars` and the `[output]` table's
 /// `csv`, over the name inside its quotes, to the file beside the sweep
 /// file when it exists (the file need not parse).
 pub fn sweep_links(text: &str, dir: &std::path::Path) -> Vec<lsp_types::DocumentLink> {
@@ -1222,7 +1236,7 @@ pub fn sweep_links(text: &str, dir: &std::path::Path) -> Vec<lsp_types::Document
         };
         let key = key.trim();
         let wanted = match table {
-            "[sweep]" => ["model", "mass", "run"].contains(&key),
+            "[sweep]" => ["model", "mass", "run", "polars"].contains(&key),
             "[output]" => key == "csv",
             _ => false,
         };
@@ -1308,7 +1322,7 @@ fn model_file_hover(
         .find(|l| l.trim_start().starts_with('['))?
         .trim();
     let known = match table {
-        "[sweep]" => matches!(key, "model" | "mass" | "run"),
+        "[sweep]" => matches!(key, "model" | "mass" | "run" | "polars"),
         "[output]" => key == "csv",
         _ => false,
     };
@@ -1347,6 +1361,7 @@ fn model_file_hover(
         Err(e) => format!("{key} file {}: {e}", file.display()),
         Ok(bytes) if key == "mass" => mass_meaning(name, &bytes),
         Ok(bytes) if key == "run" => run_meaning(&lines[..at], dir, name, &bytes),
+        Ok(bytes) if key == "polars" => polars_meaning(name, &String::from_utf8_lossy(&bytes)),
         Ok(bytes) => {
             let folder = file.parent().unwrap_or(std::path::Path::new(""));
             match volar_io::avl::parse_avl_bytes_in_checking(&bytes, folder, |_| Ok(())) {
@@ -1974,6 +1989,44 @@ fn mass_meaning(name: &str, bytes: &[u8]) -> String {
         w => s.push_str(&format!(" ({w} lines AVL skips).")),
     }
     s
+}
+
+/// T2994: what the section polars' side file `name` holds: how many sections
+/// have a polar, by surface in the file's order, and whether simple sweep
+/// theory is on. The surfaces and tables themselves `volar sweep` checks.
+fn polars_meaning(name: &str, text: &str) -> String {
+    let mut surfaces: Vec<(&str, usize)> = Vec::new();
+    let mut swept = false;
+    for l in text.lines().map(str::trim) {
+        if l == "swept" {
+            swept = true;
+        } else if !l.is_empty()
+            && !l.starts_with('#')
+            && let Some((surface, _)) = l.split_once(',')
+        {
+            let surface = surface.trim();
+            match surfaces.iter_mut().find(|(s, _)| *s == surface) {
+                Some((_, n)) => *n += 1,
+                None => surfaces.push((surface, 1)),
+            }
+        }
+    }
+    let total: usize = surfaces.iter().map(|(_, n)| n).sum();
+    let each: Vec<String> = surfaces.iter().map(|(s, n)| format!("{s} {n}")).collect();
+    format!(
+        "{name}: section polars for {total} section{}{}{}.",
+        if total == 1 { "" } else { "s" },
+        if each.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", each.join(", "))
+        },
+        if swept {
+            "; simple sweep theory on"
+        } else {
+            ""
+        }
+    )
 }
 
 /// T2306: the run cases of the `.run` file `name` (its `bytes`), read
@@ -3634,7 +3687,7 @@ pub fn sweep_diagnostics(text: &str) -> Vec<Diagnostic> {
 }
 
 /// [`sweep_diagnostics`] of the sweep file at `path` (T1739): when it
-/// parses, also each model, mass or run key whose file (beside the sweep
+/// parses, also each model, mass, run or polars key whose file (beside the sweep
 /// file) does not read, on that key's line, with the message `volar sweep`
 /// gives ("mass file DIR/x.mass: No such file or directory (os error 2)"),
 /// and (T1922) a level column without the levels' category and
@@ -3861,7 +3914,7 @@ fn companion_notes(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize,
     .collect()
 }
 
-/// T1739, T1740: the model, mass and run keys of `s` (the sweep file at
+/// T1739, T1740: the model, mass, run and (T2992) polars keys of `s` (the sweep file at
 /// `path`) as `(key, line, error)`: the message `volar sweep` gives when
 /// the file the key names (beside the sweep file) does not read, else
 /// `None`; `None` for every key without a path or without the key.
@@ -3874,6 +3927,12 @@ fn file_errors(
         ("model", Some(&s.model), s.model_line),
         ("mass", s.mass.as_ref(), s.mass_line),
         ("run", s.run.as_ref(), s.run_line),
+        // T2992: the section polars' side file.
+        (
+            "polars",
+            s.polars.as_ref().map(|p| &p.file),
+            s.polars.as_ref().map_or(0, |p| p.line),
+        ),
     ]
     .into_iter()
     .map(|(what, name, line)| {
@@ -3890,7 +3949,7 @@ fn file_errors(
 /// The `volar/sweep` answer for a sweep file's text: `{"schema": 1,
 /// "error": null, "sweep": {...}, "files": {...}}` when it parses,
 /// `{"schema": 1, "error": {"line", "message"}, "sweep": null}` when not.
-/// `files` (T1740) has a `model`, `mass` and `run` key each: `null` here
+/// `files` (T1740) has a `model`, `mass`, `run` and `polars` key each: `null` here
 /// (no path), see [`sweep_form_at`]. `points` (T1746) is the number of
 /// points the sweep runs (`SweepFile::point_count`, the count `volar sweep`
 /// checks against `max_points`), `null` when it does not fit a `usize`.
@@ -4041,6 +4100,10 @@ fn form(s: &SweepFile) -> Value {
         }),
         // T2680: the past_mcr column's technology factor, or null.
         "kappa": s.kappa,
+        // T2992: the section polars and their options, or null.
+        "polars": s.polars.as_ref().map(|p| {
+            json!({"file": p.file, "karman_tsien": p.karman_tsien, "wave_drag": p.wave_drag})
+        }),
         "fast": s.fast,
     })
 }

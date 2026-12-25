@@ -14,7 +14,8 @@ import { FOLDER_FILES } from "../watched";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { COMMANDS } from "../commands/messages";
 import { plotFileName } from "./file-names";
-import { NOTE_STYLE, type NoteAct, type PlotNote } from "./plot";
+import { NOTE_STYLE } from "./note-style";
+import { type NoteAct, type PlotNote } from "./plot";
 import { pictureCopied, plotOf, writePlot, type CopiedPicture } from "./save-plot";
 import {
   PICKED_FILES,

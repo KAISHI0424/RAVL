@@ -1664,6 +1664,158 @@ fn critical_mach_gives_each_strip_its_critical_mach_number() {
     }
 }
 
+/// T3002: `volar/run` with `"sectionPolars": true` gives every command the
+/// NAME.polars beside the file: the result, the derivatives (at a trim's
+/// state too), the modes and the shear are those commands' JSON with
+/// `--polars`, and the polars' profile drag is in CD; the mesh error, which
+/// `volar solve --polars` refuses, stays the lattice's. Without the option,
+/// or without the side file, every answer is the run's without polars. And
+/// `volar/roots` with it is `volar modes --polars` of every case (T3005).
+#[test]
+fn section_polars_go_to_every_command() {
+    let dir = std::env::temp_dir().join(format!("volar-lsp-polars-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/polars");
+    for f in ["test.polars", "test.run", "root.csv", "tip.csv"] {
+        std::fs::copy(data.join(f), dir.join(f)).unwrap();
+    }
+    for f in ["test.avl", "sd7037.dat"] {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    let text = std::fs::read_to_string(dir.join("test.avl")).unwrap();
+    let uri = path_to_uri(&dir.join("test.avl")).unwrap();
+    // The path the server gives the commands.
+    let avl = volar_lsp::diagnostics::uri_to_path(&uri).unwrap();
+    let mut s = Server::default();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    s.handle_notification(Notification::new(
+        "textDocument/didOpen".to_string(),
+        json!({"textDocument": {"uri": uri, "languageId": "avl", "version": 1, "text": text}}),
+    ));
+    // T3005: the root locus plot's numbers.
+    let mut roots = |more: Value| -> Result<Value, String> {
+        let mut p = json!({"textDocument": {"uri": uri}});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let id = RequestId::from(8);
+        s.handle_request(Request::new(
+            id,
+            volar_lsp::run::ROOTS_METHOD.to_string(),
+            p,
+        ))
+        .response_result
+        .map_err(|e| e.message)
+    };
+    let all_cases = |extra: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(&dir)
+            .arg("modes")
+            .arg(&avl)
+            .args(["--json", "--quiet"])
+            .args(extra)
+            .output()
+            .unwrap();
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let with = roots(json!({"sectionPolars": true})).unwrap();
+    assert_eq!(with["ok"], json!(true), "{with}");
+    assert_eq!(with["result"], all_cases(&["--polars", "test.polars"]));
+    assert_eq!(with["result"]["polars"], json!("test.polars"));
+    for off in [json!({}), json!({"sectionPolars": false})] {
+        let without = roots(off).unwrap();
+        assert_eq!(without["result"], all_cases(&[]));
+        assert_ne!(
+            without["result"]["cases"][0]["eigenvalues"],
+            with["result"]["cases"][0]["eigenvalues"]
+        );
+    }
+    for bad in [json!(null), json!(1), json!("test.polars")] {
+        assert_eq!(
+            roots(json!({ "sectionPolars": bad })).unwrap_err(),
+            "bad volar/roots parameters"
+        );
+    }
+    let mut ask = |more: Value| -> Value {
+        let mut p = json!({"textDocument": {"uri": uri}, "case": 1});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        let got = s
+            .handle_request(Request::new(
+                RequestId::from(9),
+                volar_lsp::run::METHOD.to_string(),
+                p,
+            ))
+            .response_result
+            .unwrap();
+        assert_eq!(got["ok"], json!(true), "{more}: {got}");
+        got
+    };
+    let cli = |args: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(&dir)
+            .arg(args[0])
+            .arg(&avl)
+            .args(&args[1..])
+            .args(["--case", "1", "--json", "--quiet"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let side = "--polars=test.polars";
+    let all = json!({"derivatives": true, "modes": true, "shear": true, "convergence": true});
+    let mut with = all.clone();
+    with["sectionPolars"] = json!(true);
+    let (got, plain) = (ask(with.clone()), ask(all.clone()));
+    assert_eq!(got["result"], cli(&["solve", side]));
+    assert_eq!(got["result"]["polars"], json!("test.polars"));
+    assert_eq!(got["derivatives"], cli(&["derivs", side]));
+    assert_eq!(got["modes"], cli(&["modes", side, "--cg-margin"]));
+    assert_eq!(got["shear"], cli(&["shear", side, "--torsion"]));
+    assert!(!plain["convergence"].is_null(), "{plain}");
+    assert_eq!(got["convergence"], plain["convergence"]);
+    // The clamped strips' warning, once, is the only message.
+    let error = got["error"].as_str().unwrap();
+    assert!(error.contains("read past their tables' edges"), "{error}");
+    assert_eq!(error.lines().count(), 1, "{error}");
+    assert_eq!(plain["result"], cli(&["solve"]));
+    assert_eq!(plain["result"].get("polars"), None);
+    let cd = |v: &Value| v["result"]["cases"][0]["totals"]["CDvis"].as_f64().unwrap();
+    assert!(cd(&got) > cd(&plain) + 0.005, "{} {}", cd(&got), cd(&plain));
+    // A trim, with its derivatives at the trimmed state.
+    let trim = [
+        "trim",
+        "--cl",
+        "0.3",
+        side,
+        "--critical-mach",
+        "--kappa",
+        "0.95",
+    ];
+    let got = ask(
+        json!({"trimCl": 0.3, "sectionPolars": true, "derivatives": true,
+                         "criticalMach": true, "technologyFactor": 0.95}),
+    );
+    let want = cli(&trim);
+    assert_eq!(got["result"], want);
+    let state = dir.join("state.json");
+    std::fs::write(&state, want.to_string()).unwrap();
+    assert_eq!(
+        got["derivatives"],
+        cli(&["derivs", side, "--state-from", state.to_str().unwrap()])
+    );
+    // Off, and on without the side file: today's runs.
+    let mut off = all.clone();
+    off["sectionPolars"] = json!(false);
+    assert_eq!(ask(off), plain);
+    std::fs::remove_file(dir.join("test.polars")).unwrap();
+    assert_eq!(ask(with), plain);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T2845: `volar/roots` is `volar modes FILE --json`, every case; an unsaved
 /// `.run` editor's cases take the file's place; a case without a mass is
 /// named in `error` beside the others' eigenvalues; and what is refused.
@@ -1775,7 +1927,7 @@ fn roots_are_volar_modes_json() {
         .unwrap_err();
     assert_eq!(err.message, "bad volar/roots parameters");
     // Without the volar program, and with a file that has no run cases.
-    let gone = volar_lsp::run::roots(None, &path, &avl, None, None);
+    let gone = volar_lsp::run::roots(None, &path, &avl, None, None, false);
     assert_eq!(
         (&gone["ok"], &gone["result"]),
         (&json!(false), &Value::Null)
@@ -1787,6 +1939,7 @@ fn roots_are_volar_modes_json() {
         &avl,
         None,
         None,
+        false,
     );
     assert_eq!(none["ok"], json!(false));
     assert!(none["error"].as_str().unwrap().contains("bd.run"), "{none}");

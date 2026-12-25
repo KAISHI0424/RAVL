@@ -196,6 +196,14 @@
           "description": "Only with --critical-mach (T1338): the strip's critical Mach number from Korn's equation at its cl, t_c and sweep with the top-level kappa",
           "$ref": "#/$defs/float"
         },
+        "drag_source": {
+          "description": "Only with --polars (T3001): where the strip's profile drag comes from, a section polar, its own CDCL line, or nowhere (null)",
+          "enum": [
+            "polar",
+            "cdcl",
+            null
+          ]
+        },
         "number": {
           "description": "The strip's number, from 1, counted across all surfaces (j in the FS listing)",
           "type": "integer",
@@ -692,11 +700,15 @@
           }
         },
         "decambered": {
-          "description": "Only with --decamber (T2714): the state with its strips decambered onto their section polars: the wing's lift coefficient CL from the strips', the strips (from 1, increasing) past their polar's largest lift, the note on the branch past stall (null before it), and every strip's numbers",
+          "description": "Only with --decamber (T2714): the state with its strips decambered onto their section polars: the airplane's lift coefficient CL from the strips', the strips (from 1, increasing) past their polar's largest lift, the note on the branch past stall (null before it), and every strip's numbers",
           "type": "object",
           "properties": {
             "CL": {
-              "description": "The wing's lift coefficient from the decambered strips'",
+              "description": "The airplane's lift coefficient from the decambered strips, on the file's Sref (T2999)",
+              "$ref": "#/$defs/float"
+            },
+            "CDvis": {
+              "description": "The airplane's profile drag coefficient from the strips' cd, on the file's Sref (T2997)",
               "$ref": "#/$defs/float"
             },
             "stalled": {
@@ -734,6 +746,17 @@
                   "cl": {
                     "description": "The strip's lift coefficient after decambering, on its section's polar at alpha_eff",
                     "$ref": "#/$defs/float"
+                  },
+                  "cd": {
+                    "description": "The strip's profile drag coefficient (T2997): its polar's at alpha_eff, or its CDCL line's where the side file has no polar for it; null with neither",
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/float"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "decambering": {
                     "description": "The strip's camber change, degrees",
@@ -783,6 +806,7 @@
                 "required": [
                   "strip",
                   "cl",
+                  "cd",
                   "decambering",
                   "alpha_eff",
                   "alpha_stall",
@@ -794,6 +818,7 @@
           },
           "required": [
             "CL",
+            "CDvis",
             "stalled",
             "warning",
             "strips"

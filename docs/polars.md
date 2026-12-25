@@ -310,7 +310,9 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   Mach number and reference point.
 - `volar polars`: every strip's polar over an alpha sweep about a run
   case's state (its Reynolds and Mach number, cl, cd and cm, and its
-  table's cd and cm at that cl), as CSV or JSON, and with `--parquet FILE`
+  table's cd and cm at that cl; a case that needs trim is trimmed with the
+  file's own drag, or with the polars, as `volar trim --polars` does it,
+  with `--trim-with-polars`), as CSV or JSON, and with `--parquet FILE`
   as a Parquet file too (`strip` an integer, the rest doubles, null where
   the CSV's cell is empty).
 - `volar stall`: the lift curve past stall, every strip decambered onto its
@@ -368,9 +370,11 @@ volar stall: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519
 
 `volar run` goes on with the file's other cases, so it also counts the
 skipped ones. `volar polars` and `volar stall` trim without the polars (they
-look their strips up at the trimmed state), so their last angle differs. With `--json`,
-`volar solve`, `trim`, `run` and `modes` put the message in the `skipped`
-list instead (see [docs/cli-json.md](cli-json.md)). A trim that runs out
+look their strips up at the trimmed state), so their last angle differs;
+`--trim-with-polars` makes either trim with them. With `--json`,
+the commands with a `cases` list (`volar solve`, `trim`, `run`, `derivs`,
+`hinge`, `shear` and `modes`) put the message in the `skipped` list instead
+(see [docs/cli-json.md](cli-json.md#when-a-run-case-cant-be-trimmed)). A trim that runs out
 of steps says `Trim convergence failed` in the same place.
 
 ## From XFOIL to a side file
@@ -408,6 +412,7 @@ $ volar check test.avl --polars xfoil.polars
     4 Control variables
     0 Design parameters
 test.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings
+test.avl: note: the wake of Wing passes 0.0908 from H-stab, inside its vortex cores (radius up to 1.06), so the downwash there depends on the mesh; strips of Wing no wider than 0.045 or `CORE` 0 0.22 1 keep them apart
 xfoil.polars: 4 of 6 sections have a polar (1 polar table)
 Wing    section 1: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130
 Wing    section 2: table 1, Re 5.000e5 to 1.000e6, Mach 0.00 to 0.00, cl -0.212 to 1.130

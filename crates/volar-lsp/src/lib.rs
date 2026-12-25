@@ -14,10 +14,11 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; casesOf is the URI of a file; convergence and shear are true or false, not true with a trim)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; sectionPolars is true or false; casesOf is the URI of a file; convergence and shear are true or false, not true with a trim)";
 
 pub mod airfoil;
 pub mod completion;
+pub mod cores;
 pub mod diagnostics;
 pub mod document;
 pub mod geometry;
@@ -286,12 +287,13 @@ impl Server {
             }
             // T2383: a model, mass or run file changed on disk: the open
             // sweep files' diagnostics and hints may read it. T2391: also
-            // airfoil and body files (.dat), which .avl files read.
+            // airfoil and body files (.dat), which .avl files read; T2994:
+            // and the section polars' side files.
             lsp_types::notification::DidChangeWatchedFiles::METHOD => {
                 if let Some(p) = params::<lsp_types::DidChangeWatchedFilesParams>(&n)
                     && p.changes.iter().any(|c| {
                         let s = c.uri.as_str().to_ascii_lowercase();
-                        [".avl", ".mass", ".run", ".dat"]
+                        [".avl", ".mass", ".run", ".dat", ".polars"]
                             .iter()
                             .any(|e| s.ends_with(e))
                     })
@@ -599,6 +601,14 @@ impl Server {
                                 doc.text(),
                                 uri,
                                 dir,
+                                (p.range.start.line, p.range.end.line),
+                                &published,
+                            ))
+                            // T3014: the CORE line that a wake's note names.
+                            .chain(cores::core_fix(
+                                doc.text(),
+                                uri,
+                                &path,
                                 (p.range.start.line, p.range.end.line),
                                 &published,
                             ))
@@ -1036,6 +1046,12 @@ impl Server {
                 None => Some(None),
                 Some(v) => v.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(Some),
             };
+            // T3002: `sectionPolars`, optional, adds `--polars` when a
+            // NAME.polars lies beside the file.
+            let section_polars = r
+                .params
+                .get("sectionPolars")
+                .map_or(Some(false), serde_json::Value::as_bool);
             // T2961: `casesOf`, optional, another `.avl` file, whose run
             // cases this one flies when it has no `.run` file of its own.
             let cases_of = match r.params.get("casesOf") {
@@ -1063,6 +1079,7 @@ impl Server {
                 Some(shear),
                 Some(critical_mach),
                 Some(technology_factor),
+                Some(section_polars),
             ) = (
                 doc_id,
                 case,
@@ -1080,6 +1097,7 @@ impl Server {
                 shear,
                 critical_mach,
                 technology_factor,
+                section_polars,
             )
             else {
                 return Response::new_err(
@@ -1102,6 +1120,7 @@ impl Server {
                 shear,
                 critical_mach,
                 technology_factor,
+                section_polars,
                 run_text: None,
                 mass_text: None,
                 run_file: None,
@@ -1159,9 +1178,15 @@ impl Server {
             };
         }
         if r.method == run::ROOTS_METHOD {
-            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
                 r.params.get("textDocument").cloned().unwrap_or_default(),
-            ) else {
+            );
+            // T3005: `sectionPolars`, optional, as in `volar/run`.
+            let section_polars = r
+                .params
+                .get("sectionPolars")
+                .map_or(Some(false), serde_json::Value::as_bool);
+            let (Ok(p), Some(section_polars)) = (doc_id, section_polars) else {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
@@ -1181,6 +1206,7 @@ impl Server {
                             doc.text(),
                             self.open_text(&run_path, RUN_LANGUAGE),
                             self.open_text(&mass_path, MASS_LANGUAGE),
+                            section_polars,
                         ),
                     )
                 }

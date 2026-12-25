@@ -68,7 +68,8 @@ names the state's index. All four, and `volar.modes`, take
 is the lift curve past stall, `volar stall`'s: every strip's lift held
 to its section polar by decambering (docs/decambering.md),
 at each angle in turn, so begin below stall. Its dict holds numpy arrays,
-angles in radians: `CL` and the lattice's own `CL_lattice` per angle; `cl`,
+angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
+`CDvis` per angle; `cl`, `cd` (the polar's at the angle the section sees),
 `decambering`, `alpha_eff` and `stalled` per angle and strip; and
 `alpha_stall` per strip. `CLmax` and `onset` say where the lift peaks and where
 stall starts. An angle without a solution has NaN and its reason in `message`.
@@ -206,13 +207,16 @@ table as numpy columns: each strip's Reynolds and Mach number, cl, cd and cm
 at each alpha (degrees), solved with the section polars of the side file
 beside the .avl file (or `polars=FILE`), and its table's `table_cd` and
 `table_cm` (NaN for a strip without a section polar). Strips that read their
-table past an edge give a `UserWarning`.
+table past an edge give a `UserWarning`. A run case that needs trim is trimmed
+with the file's own drag; `trim_with_polars=True` trims it with the polars, as
+`volar.solve(..., polars=FILE)` does.
 `volar.stall_polar("test.avl", range(0, 21, 2), polars="stall.polars")` returns
 `volar stall`'s table the same way: at each angle (degrees) the lift
 coefficient `CL` of the strips held to their polars, the lattice's own
-`CL_lattice`, and how many strips are `stalled`, at the run case's trimmed
+`CL_lattice`, their profile drag `CDvis`, and how many strips are `stalled`, at the run case's trimmed
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
+`trim_with_polars=True` trims the run case with the polars here as well.
 `Prepared.stall`, above, also gives each strip's numbers.
 `derivatives`, `solve`, `hinge_moments`, `shear`, `loads`, `survey` and
 `pressures` take several run
@@ -225,7 +229,9 @@ the strips past it, as `volar solve --critical-mach` does.
 adds Lock's wave drag to the strips' drag and gives its share of `CD` as
 `cdw`. Every function that takes `karman_tsien=` but `stall` and
 `stall_polar` takes `wave_drag=` too; `volar.strip_polars` has a column `cdw`
-beside `mcr`, and `volar.solve_table` one per case.
+beside `mcr`, and `volar.solve_table` one per case. With `polars=` each
+strip of `volar.solve` also says where its drag comes from: `drag_source` is
+`"polar"`, `"cdcl"` (its own `CDCL` line in the file) or `None`.
 `volar.solve("bd.avl", convergence=True)` solves the case again on a
 mesh of twice the counts and adds how far `CL` and `CDind` are from an
 endlessly fine mesh, as `volar solve --convergence` does.
@@ -263,6 +269,13 @@ case = volar.modes("plane.avl", 1, levels="A,I")
 sp = next(m for m in case["modes"] if m["name"] == "short_period")
 sp["damping_ratio"], sp["level"], sp["level_words"]  # (0.7233..., "one", "satisfactory")
 ```
+
+`volar.check("vanilla.avl")` returns `volar check --json`'s object for a model
+(`status`, `warnings`, the counts and AVL's `summary`) without raising for a
+refused file. `wake_cores` is there when a tail lies inside the vortex cores of
+the wing's wake, where the downwash depends on the mesh. Each item names the two
+surfaces (`upstream`, `downstream`) and the numbers of the `CORE` line that
+keeps them apart (`core`).
 
 `volar.check_sweep("sweep.toml")` returns `volar check --json`'s object for
 a sweep file (`status`, `points`, `error`, `mach_warnings`, `dropped_trims`,

@@ -40,7 +40,7 @@ import {
   sweepCsvName,
   sweepKinds,
 } from "./panels/sweep-files";
-import { Debouncer, affects } from "./commands/autorun";
+import { Debouncer, affects, polarFiles } from "./commands/autorun";
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
 import { avlTarget, registerCommands } from "./commands/palette";
@@ -341,7 +341,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     };
     // T2845: the root locus of a file's run cases; T2846: a click on a root
     // shows its mode in the results panel, which runs the case for it.
-    const locus = new RootsPanel(context.extensionUri, client);
+    const locus = new RootsPanel(context.extensionUri, client, () => settings().sectionPolars);
     roots = locus;
     context.subscriptions.push(
       locus,
@@ -565,10 +565,19 @@ async function polarCaseOf(client: LanguageClient, avl: vscode.Uri): Promise<num
   }
 }
 
+/** The text of the file `path`, undefined when it can't be read. */
+function textOf(path: string): string | undefined {
+  try {
+    return fs.readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * T121: re-run the results panel's case when a file it reads is saved
  * (the `.avl` file, its `.run` and `.mass` files, its AFILE and BFILE
- * files), 300 ms after the last such save, while `volar.autoRun` is on.
+ * files; T3004: with `volar.sectionPolars` its section polars' files too), 300 ms after the last such save, while `volar.autoRun` is on.
  */
 function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vscode.Disposable[] {
   const rerun = new Debouncer(() => {
@@ -600,10 +609,12 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
     // T2901: and those of the file it is compared with.
     const other = panel.comparingFile;
     const windows = process.platform === "win32";
-    if (
-      affects(doc.uri.fsPath, vscode.Uri.parse(last.uri).fsPath, links, windows) ||
-      (other !== undefined && affects(doc.uri.fsPath, vscode.Uri.parse(other).fsPath, [], windows))
-    ) {
+    const read = (uri: string, also: readonly string[]) => {
+      const avl = vscode.Uri.parse(uri).fsPath;
+      const polars = settings().sectionPolars ? polarFiles(avl, textOf) : [];
+      return affects(doc.uri.fsPath, avl, [...also, ...polars], windows);
+    };
+    if (read(last.uri, links) || (other !== undefined && read(other, []))) {
       rerun.trigger();
     }
   });

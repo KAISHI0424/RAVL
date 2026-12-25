@@ -1620,6 +1620,12 @@ pub enum Command {
         /// NAME.polars beside the .avl file
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Trim a run case that needs it with the section polars, as volar
+        /// trim --polars does, so that the sweep is about that state;
+        /// without it the case is trimmed with the .avl file's own drag
+        /// (VOLAR's own)
+        #[arg(long = "trim-with-polars")]
+        trim_with_polars: bool,
         /// Read the section polars (the side file beside the .avl file or
         /// --polars FILE) with the Karman-Tsien rule at each strip's Mach
         /// number: the tables were measured at Mach 0 (VOLAR's own)
@@ -1730,6 +1736,11 @@ pub enum Command {
         /// NAME.polars beside the .avl file
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Trim a run case that needs it with the section polars, as volar
+        /// trim --polars does, so that the curve is about that state;
+        /// without it the case is trimmed with the .avl file's own drag
+        #[arg(long = "trim-with-polars")]
+        trim_with_polars: bool,
         #[arg(long = "karman-tsien", help = KARMAN_TSIEN_STALL_HELP)]
         karman_tsien: bool,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", help = KAPPA_STALL_HELP)]
@@ -1796,8 +1807,8 @@ pub enum Command {
         /// relative to its folder
         #[arg(required_unless_present = "summary")]
         file: Option<PathBuf>,
-        /// Instead of running a sweep, print the summary of a CSV it wrote
-        /// (points solved and failed, each column's range) on standard
+        /// Instead of running a sweep, print the summary of a CSV it or
+        /// volar grid wrote (points solved and failed, each column's range) on standard
         /// output, without solving again
         #[arg(long, value_name = "CSV", conflicts_with_all = ["file", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         summary: Option<PathBuf>,

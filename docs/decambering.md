@@ -10,7 +10,7 @@ The side file is `volar solve --polars`' own ([polars.md](polars.md)): one `surf
 
 ## Reading the block
 
-With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) on every strip of AVL's b737 sample, that command prints (strips 13 to 15 of 137):
+With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) and `cd = 0.008 + 0.1 a^2` on every strip of AVL's b737 sample, that command prints (strips 13 to 15 of 137):
 
 ```
  VOLAR decambering: stall margins at alpha 8.0000 deg
@@ -19,6 +19,7 @@ With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) 
     14   32.6231   1.15481      14.2645      14.0000   -0.2645  stalled
     15   35.7433   1.15471      13.9670      14.0000    0.0330
  VOLAR: 2 of 137 strips stalled
+ VOLAR: CL 1.21073, CDvis 0.03528 from the strips
 ```
 
 - `cl` is the strip's lift coefficient after decambering. It lies on its section's polar at `alpha_eff`.
@@ -26,26 +27,28 @@ With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) 
 - `alpha_stall` is the angle of the polar's largest lift.
 - `margin` is `alpha_stall` less `alpha_eff`. Below zero the strip has `stalled`.
 - A strip without a section polar shows `no polar` and keeps the lattice's lift.
+- The last line has the airplane's lift and profile drag from the strips. Both are explained below, and `--json` has each strip's `cd`.
 
 ## The lift curve past stall
 
 `volar stall FILE.avl --alpha 0:20:21` solves one angle of attack after the other and writes a CSV; the side file is NAME.polars beside the model, or `--polars FILE`. The largest lift and the angle where stall starts, found to 0.01 deg between the angles given, follow on stderr. On AVL's `test.avl` with a polar that stalls at 19 deg on the wing and the stabilizer (`tests/data/polars/stall.polars`), `volar stall test.avl --alpha 0:20:5`:
 
 ```
-alpha,CL,CL_lattice,stalled,on_branch,message
-0,0.5981825444437253,0.6507761053270738,0,yes,
-5,0.8525695913656736,1.0359687672915308,0,yes,
-10,0.982245315382137,1.413277081401855,6,yes,
-15,0.9374455873869763,1.7798295035626772,18,yes,
-20,0.6449652696878513,2.1328363485109505,20,yes,
+alpha,CL,CL_lattice,CDvis,stalled,on_branch,message
+0,0.740995390743048,0.8061249063438991,0.019074641617811815,0,yes,
+5,1.0573233790198484,1.2844874155869233,0.03157360423172845,0,yes,
+10,1.219144849282893,1.7530742000026236,0.050551399880163314,6,yes,
+15,1.1646935446628766,2.208319031221161,0.07889014485530783,18,yes,
+20,0.8029094716367756,2.6467572211926176,0.12269796844882956,20,yes,
 ```
 
 ```
-volar stall: largest CL 0.98225 at alpha 10.0000 deg
+volar stall: largest CL 1.21914 at alpha 10.0000 deg
 volar stall: stall starts at alpha 9.7754 deg, on strip 6 (Wing, y 2.1737)
 ```
 
-- `CL` is the wing's lift from the decambered strips, `CL_lattice` the lattice's own without stall.
+- `CL` is the lift of the whole airplane from the decambered strips, on the file's `Sref`: the sum of `cl` times each strip's area seen from above. `CL_lattice` is the lattice's own without stall, the `CLff` of `volar solve` at that angle, so the two can be set beside a solve's totals.
+- `CDvis` is the profile drag, from each strip's polar at the angle its section sees, so a stalled strip has the drag of the far side of its lift peak. A strip without a polar has its `CDCL` line's drag, or none. Like `CL` it is on `Sref`. It leaves out the induced drag.
 - `stalled` counts the strips past their polar's largest lift. `--json` names them.
 - `on_branch` is `yes` when the state continues the one before it and `no` when it is the nearest solution found (see the method below).
 - `message` says why a state has no solution. Its row stays, and the exit code is 1.
@@ -83,18 +86,22 @@ The flap adds lift, and stall starts earlier, just inside it. A deflection betwe
 
 ## Design variables
 
+A run case with velocity 0 gives every strip the Reynolds number 0: the tables are then read at their lowest one, and the warning says so.
+
+A run case that needs trim is trimmed first with the file's own drag. `volar stall --trim-with-polars` trims it with the section polars instead, as `volar trim --polars` does, so below stall `CL_lattice` at the trimmed angle is that command's `CLff`. A side file with flap tables can't be read by a trim and is refused.
+
 `volar stall FILE.avl --alpha LIST --design NAME=VAL` twists the wing with a `DESIGN` line of the geometry, as AVL's design variables do, at every angle and in the trim, so a sweep per value shows what washout does to stall. `volar solve --decamber` takes it too. The option may be given once per variable. In the library, `Prepared::twisted` builds the twist into a setup.
 
 ## Limits
 
 - In `volar solve --decamber`, AVL's listings above the block take a flapped strip's profile drag from its sections' polars, not from the flap table.
 - The strips are solved, the listings are not: CLtot, the moments and the derivatives above the block stay the lattice's.
-- Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall.
+- Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall. The `CDvis` of the block and of `volar stall` holds past it.
 - An effective angle outside a polar's rows is an error that names the strip. Give the polar more rows.
 - Far past stall no solution may be found, or only after many seconds on a model with many strips; the error names the angle where it stopped. AVL's plane with a polar that peaks at 22.5 deg solves to 31 deg, b737 with it to 20 deg.
-- With `--json` each case has the same numbers, unrounded, and the wing's lift in `decambered` ([cli-json.md](cli-json.md)).
+- With `--json` each case has the same numbers, unrounded, and the airplane's lift and profile drag in `decambered` ([cli-json.md](cli-json.md)).
 - Bodies and the flow separated from a stalled strip have no effect on the others beyond the lattice's.
 
 ## In the library
 
-`volar_aero::decamber` also has an angle of attack sweep with CLmax and the onset of stall (`stall_sweep`, `stall_onset`; `DecamberOptions::follow` switches the search for unreached states on), the lift's derivatives at a stalled state (`state_derivative`), flap tables (`FlapTable`, from a side file's `flap` lines with `volar_aero::side_flaps`, see [polars.md](polars.md)) and the block itself (`stall_listing`). `volar_cli::decambered::decambered_state` is what `--decamber` calls, and `volar_cli::stall_table::stall_table` what `volar stall` calls.
+`volar_aero::decamber` also has an angle of attack sweep with CLmax and the onset of stall (`stall_sweep`, `stall_onset`; `DecamberOptions::follow` switches the search for unreached states on), the lift's derivatives at a stalled state (`state_derivative`) and the roll and pitch damping from them (`StateDerivative::moment`; the pitch damping of a wing alone comes out a quarter too small, since each strip's moment about its own quarter chord is left out), flap tables (`FlapTable`, from a side file's `flap` lines with `volar_aero::side_flaps`, see [polars.md](polars.md)) and the block itself (`stall_listing`). `volar_cli::decambered::decambered_state` is what `--decamber` calls, and `volar_cli::stall_table::stall_table` what `volar stall` calls.

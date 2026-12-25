@@ -74,11 +74,16 @@ fn every_sample_with_a_mass_file() {
         // Right after the .avl report (its `loaded` line), before the run
         // file's lines.
         let at = lines.iter().position(|l| *l == want).unwrap();
-        // T2761: b737's and d81's note comes between the two.
-        let noted = lines[at - 1].starts_with(&format!("{avl}: note: all "));
-        assert_eq!(noted, ["b737", "d81"].contains(&&*case), "{case}");
+        // Between the two a note: b737's and d81's on their COMPONENT
+        // (T2761), the others' on the wing's wake near the tail (T2675).
+        let one = ["b737", "d81"].contains(&&*case);
+        let note = if one { "all " } else { "the wake of " };
         assert!(
-            lines[at - 1 - usize::from(noted)].starts_with(&format!("{avl}: loaded, ")),
+            lines[at - 1].starts_with(&format!("{avl}: note: {note}")),
+            "{case}"
+        );
+        assert!(
+            lines[at - 2].starts_with(&format!("{avl}: loaded, ")),
             "{case}"
         );
         if let Some(next) = lines.get(at + 1) {
@@ -137,12 +142,15 @@ fn scenarios() {
          0.7509  2.095\n 0.5 1.0\n",
     );
     let out = check(&dir, "plane.avl");
-    let tail: Vec<&str> = out.lines().rev().take(3).collect();
+    let tail: Vec<&str> = out.lines().rev().take(4).collect();
     assert_eq!(
         tail,
         [
             "plane.mass: mass 0.6773 slug, C.G. 0.744673 0 0.0586114 ft, 2 items, 1 warning",
             "plane.mass:5: warning: only 2 of mass, x, y, z given: the rest are 0, as in AVL",
+            "plane.avl: note: the wake of WING passes 0.367 from STAB, inside its vortex cores \
+             (radius up to 1.47), so the downwash there depends on the mesh; strips of WING no \
+             wider than 0.18 or `CORE` 0 0.51 1 keep them apart",
             "plane.avl: loaded, 5 surfaces and 0 bodies (images included), 0 warnings",
         ]
     );

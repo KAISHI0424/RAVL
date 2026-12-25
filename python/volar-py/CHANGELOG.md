@@ -7,6 +7,8 @@ New functions:
 - `volar.solve` and `volar.solve_table`: a run case's forces, moments and
   strips, or several cases as one table. `solve(convergence=True)` compares
   them with a finer mesh.
+- `volar.check`: a model file's warnings, counts and notes before solving, such
+  as a tail whose downwash depends on the mesh.
 - `volar.compare`: two results of `volar.solve`, such as two versions of an
   airplane's, beside each other with the change of each number.
 - `volar.derivatives`: the stability derivatives of a run case.
@@ -19,7 +21,8 @@ New functions:
   the model, and the pressures on the wings' two surfaces.
 - `volar.strip_polars`: each strip's section numbers from a side file's
   polars.
-- `volar.stall_polar`: the lift curve past stall as a table.
+- `volar.stall_polar`: the lift curve and the profile drag past stall as a
+  table.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
 - `volar.sweep_best` and `volar.sweep_first`: the best row of a sweep's
@@ -42,6 +45,9 @@ New options:
   system's matrices (`matrices=`), Etkin's approximate equations of motion
   (`approximate=`), how far aft the CG can go (`cg_margin=`) and the air's
   apparent inertia about the CG (`apparent_about_cg=`).
+- Sweep files take section polars: `polars`, `karman_tsien` and `wave_drag`
+  in `[sweep]` trim every point with a side file's drag and moments and
+  Lock's wave drag.
 - `progress=` in `volar.sweep`, `volar.sweep_csv` and `volar.rerun_failed`: a
   function told how far the run is, which can stop it.
 

@@ -560,6 +560,59 @@ fn the_technology_factor_is_an_output_key() {
     );
 }
 
+/// T2994: `setPolars` writes exactly the asked section polars and options,
+/// from every state to every other, each other line byte for byte; without
+/// a file the options go too.
+#[test]
+fn set_polars_writes_the_file_and_its_options() {
+    let set = |(f, k, w): (Option<&str>, Option<bool>, Option<f64>)| {
+        ch(json!({"op": "setPolars", "file": f, "karman_tsien": k, "wave_drag": w}))
+    };
+    let mut all = Vec::new();
+    for f in [None, Some("w.polars"), Some("p/x y.polars")] {
+        for k in [None, Some(true), Some(false)] {
+            for w in [None, Some(0.87), Some(1.0)] {
+                all.push((f, k, w));
+            }
+        }
+    }
+    let base = "# drag rise\n[sweep]\nmodel = \"a.avl\"  # the model\nfast = false\n\n\
+                [[parameter]]\npath = \"Mach\"\nvalues = [0.5, 0.70]\n";
+    let ours = |l: &str| {
+        let keys = ["polars = ", "karman_tsien = ", "wave_drag = "];
+        keys.iter().any(|k| l.starts_with(k))
+    };
+    for from in &all {
+        let start = apply(base, &set(*from)).unwrap();
+        for to in &all {
+            let text = apply(&start, &set(*to)).unwrap();
+            let read = volar_io::sweep::parse_sweep(&text).unwrap().polars;
+            let got = read.map(|p| (p.file, p.karman_tsien, p.wave_drag));
+            let want = to.0.map(|f| (f.to_string(), to.1 == Some(true), to.2));
+            assert_eq!(got, want, "{text}");
+            let rest: String = text.split_inclusive('\n').filter(|l| !ours(l)).collect();
+            assert_eq!(rest, base, "{from:?} to {to:?}");
+        }
+    }
+    let noted = base.replace(
+        "fast = false\n",
+        "polars  =  \"w.polars\"   # the wing\nwave_drag = 0.87 # Korn\n",
+    );
+    assert_eq!(
+        apply(&noted, &set((Some("w.polars"), None, Some(0.95)))).unwrap(),
+        noted.replace("0.87 # Korn", "0.95 # Korn")
+    );
+    // The parser's refusals, and a key that is no part of the change.
+    assert_eq!(
+        apply(base, &set((Some("w.polars"), None, Some(-1.0)))).unwrap_err(),
+        "line 6: `wave_drag` must be positive, not -1"
+    );
+    let kappa = format!("{base}\n[output]\nkappa = 0.9\n");
+    let e = apply(&kappa, &set((Some("w.polars"), None, Some(0.87)))).unwrap_err();
+    assert!(e.ends_with("`kappa` can't go with `wave_drag`, whose factor `past_mcr` takes"));
+    assert!(serde_json::from_value::<Change>(json!({"op": "setPolars", "kappa": 1})).is_err());
+}
+
 /// T2597: `setModeSystem` writes exactly the asked options of the mode
 /// columns' system. Every combination, from every combination, parses to
 /// the asked options and leaves each other line byte for byte; `lag`

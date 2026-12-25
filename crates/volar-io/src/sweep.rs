@@ -80,6 +80,26 @@ pub struct SweepFile {
     /// T2680: Korn's technology factor of the [`PAST_MCR`] column
     /// (`[output]` `kappa`), if given.
     pub kappa: Option<f64>,
+    /// T2992: the section polars every point is solved with (`[sweep]`
+    /// `polars`), if given.
+    pub polars: Option<SweepPolars>,
+}
+
+/// T2992: the section polars of a sweep (`[sweep]` `polars`,
+/// `karman_tsien` and `wave_drag`), as `volar trim --polars FILE
+/// --karman-tsien --wave-drag KAPPA` takes them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepPolars {
+    /// The side file that says which section reads which polar.
+    pub file: String,
+    /// The line of `polars`, from 1.
+    pub line: usize,
+    /// Whether the tables were measured at Mach 0 and are read with the
+    /// Karman-Tsien rule (`karman_tsien`).
+    pub karman_tsien: bool,
+    /// Korn's technology factor of Lock's wave drag (`wave_drag`), if
+    /// that drag is added.
+    pub wave_drag: Option<f64>,
 }
 
 /// The `[output]` columns that hold a MIL-F-8785C level for `hq_category` and
@@ -415,7 +435,7 @@ pub struct Parameter {
 pub const TABLES: [&str; 4] = ["sweep", "parameter", "output", "derived"];
 
 /// The keys a `[sweep]` table may hold (T2287), in the parser's order.
-pub const SWEEP_KEYS: [&str; 9] = [
+pub const SWEEP_KEYS: [&str; 12] = [
     "model",
     "mass",
     "run",
@@ -425,6 +445,9 @@ pub const SWEEP_KEYS: [&str; 9] = [
     "seed",
     "max_points",
     "fast",
+    "polars",
+    "karman_tsien",
+    "wave_drag",
 ];
 
 /// The keys a `[[parameter]]` table may hold (T2287).
@@ -653,8 +676,11 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         mode_system: ModeSystem::default(),
         lag_pair_lines: Vec::new(),
         kappa: None,
+        polars: None,
     };
     let (mut sampling, mut samples, mut seed) = (None, None, None);
+    // T2992: the polars' options, with their places.
+    let (mut karman_tsien, mut wave_drag) = (None, None);
     let mut model = None;
     for (k, v) in cx.items(st, "[sweep]", &SWEEP_KEYS)? {
         let key = k.get_ref().as_ref();
@@ -689,6 +715,28 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
                 DeValue::Boolean(b) => file.fast = Some(*b),
                 _ => return cx.err(v.span().start, "`fast` must be true or false"),
             },
+            "polars" => {
+                file.polars = Some(SweepPolars {
+                    file: cx.string(key, v)?,
+                    line: cx.line(k.span().start),
+                    karman_tsien: false,
+                    wave_drag: None,
+                });
+            }
+            "karman_tsien" => match v.get_ref() {
+                DeValue::Boolean(b) => karman_tsien = Some((*b, k.span().start)),
+                _ => return cx.err(v.span().start, "`karman_tsien` must be true or false"),
+            },
+            "wave_drag" => {
+                let x = cx.number(key, v)?;
+                if x <= 0.0 {
+                    return cx.err(
+                        v.span().start,
+                        format!("`wave_drag` must be positive, not {x}"),
+                    );
+                }
+                wave_drag = Some((x, k.span().start));
+            }
             "max_points" => {
                 file.max_points = Some(cx.integer(key, v, 1)? as usize);
                 file.max_points_line = cx.line(k.span().start);
@@ -700,6 +748,22 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
         return cx.err(sk.span().start, "[sweep] needs `model`");
     };
     file.model = model;
+    match &mut file.polars {
+        Some(p) => {
+            p.karman_tsien = karman_tsien.is_some_and(|(on, _)| on);
+            p.wave_drag = wave_drag.map(|(x, _)| x);
+        }
+        None => {
+            for (key, at) in [
+                ("karman_tsien", karman_tsien.map(|(_, at)| at)),
+                ("wave_drag", wave_drag.map(|(_, at)| at)),
+            ] {
+                if let Some(at) = at {
+                    return cx.err(at, format!("`{key}` needs `polars`"));
+                }
+            }
+        }
+    }
     let lhs = matches!(&sampling, Some((s, _)) if s == "lhs");
     if let (false, Some((_, at))) = (lhs, samples.or(seed.map(|(s, at)| (s as usize, at)))) {
         return cx.err(at, "`samples` and `seed` go with sampling = \"lhs\" only");
@@ -932,6 +996,11 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
                 let DeValue::Boolean(b) = v.get_ref() else {
                     return cx.err(v.span().start, format!("`{key}` must be true or false"));
                 };
+                // T2992: as `volar modes --polars` refuses them.
+                if *b && file.polars.is_some() {
+                    let m = format!("`{key} = true` can't go with [sweep] `polars`");
+                    return cx.err(k.span().start, m);
+                }
                 if key == "approximate" {
                     file.mode_system.approximate = Some(*b);
                 } else {
@@ -983,6 +1052,13 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
                 let x = cx.number(key, v)?;
                 if x <= 0.0 {
                     return cx.err(v.span().start, format!("`kappa` must be positive, not {x}"));
+                }
+                // T2992: as `--kappa` and `--wave-drag`.
+                if file.polars.as_ref().is_some_and(|p| p.wave_drag.is_some()) {
+                    return cx.err(
+                        k.span().start,
+                        "`kappa` can't go with `wave_drag`, whose factor `past_mcr` takes",
+                    );
                 }
                 file.kappa = Some(x);
                 continue;
@@ -1077,13 +1153,28 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
                 ),
             );
         }
+        // T2992: what is solved without the section polars.
+        if file.polars.is_some() {
+            let errors = file.columns.iter().zip(&file.column_lines);
+            let error = errors
+                .filter(|(c, _)| MESH_ERRORS.contains(&c.as_str()))
+                .map(|(c, &line)| (line, format!("column `{c}` can't go with [sweep] `polars`")))
+                .next();
+            let sensitivity = file.sensitivity_lines.first().map(|&line| {
+                let m = "`sensitivities` can't go with [sweep] `polars`".to_string();
+                (line, m)
+            });
+            if let Some((line, message)) = error.or(sensitivity) {
+                return Err(SweepError { line, message });
+            }
+        }
     }
     Ok(file)
 }
 
 /// Writes a sweep file in `docs/sweep.md`'s layout: `[sweep]` (`model`,
 /// then `mass`, `run`, `case` when given, `sampling` always, `samples`
-/// and `seed` for `lhs`, `max_points` and `fast` when given), one
+/// and `seed` for `lhs`, `max_points`, `fast` and (T2992) the `polars` keys when given), one
 /// `[[parameter]]` table per parameter (`path` then `values`, or
 /// `start`/`stop` with `count` or `step`, or the bounds alone), each
 /// table after a blank line, and `[output]` when there are columns, sensitivities, a
@@ -1126,6 +1217,15 @@ pub fn write_sweep(file: &SweepFile) -> String {
     }
     if let Some(b) = file.fast {
         let _ = writeln!(out, "fast = {b}");
+    }
+    if let Some(p) = &file.polars {
+        let _ = writeln!(out, "polars = {}", toml_string(&p.file));
+        if p.karman_tsien {
+            out.push_str("karman_tsien = true\n");
+        }
+        if let Some(k) = p.wave_drag {
+            let _ = writeln!(out, "wave_drag = {}", toml_float(k));
+        }
     }
     for p in &file.parameters {
         let _ = writeln!(out, "\n[[parameter]]\npath = {}", toml_string(&p.path));

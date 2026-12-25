@@ -623,6 +623,7 @@ Usage: `volar polars [OPTIONS] --alpha <DEG,...> <FILE>`
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--polars` | `<FILE>` |  | Read the section polars from this side file instead of NAME.polars beside the .avl file |
+| `--trim-with-polars` |  |  | Trim a run case that needs it with the section polars, as volar trim --polars does, so that the sweep is about that state; without it the case is trimmed with the .avl file's own drag (VOLAR's own) |
 | `--karman-tsien` |  |  | Read the section polars (the side file beside the .avl file or --polars FILE) with the Karman-Tsien rule at each strip's Mach number: the tables were measured at Mach 0 (VOLAR's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag; KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, each alpha's cdw is its share of CD |
 | `--critical-mach` |  |  | Add a last column mcr: each row's critical Mach number from Korn's equation (its cl, the strip's thickness ratio and quarter-chord sweep, a conventional section or --wave-drag's kappa; VOLAR's own); with --wave-drag also a column cdw, each row's Lock wave drag |
@@ -658,6 +659,7 @@ Usage: `volar stall [OPTIONS] --alpha <LIST> <FILE>`
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--polars` | `<FILE>` |  | Read the section polars from this side file instead of NAME.polars beside the .avl file |
+| `--trim-with-polars` |  |  | Trim a run case that needs it with the section polars, as volar trim --polars does, so that the curve is about that state; without it the case is trimmed with the .avl file's own drag |
 | `--karman-tsien` |  |  | The polar tables were measured at Mach 0; take them to the case's Mach number with the Karman-Tsien rule (lift and moment at the same angle; VOLAR's own) |
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach check at the largest lift (the warnings and the JSON's strip lists; default 0.87, a conventional section; VOLAR's own) |
 | `--alpha` | `<LIST>` |  | The angles of attack (degrees) in the order solved: numbers and ranges FROM:TO:COUNT, comma-separated, such as 0:20:21 or 0:20:41,20:0:41 for up and back down; start below stall |
@@ -684,7 +686,7 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it wrote (points solved and failed, each column's range) on standard output, without solving again |
+| `--summary` | `<CSV>` |  | Instead of running a sweep, print the summary of a CSV it or volar grid wrote (points solved and failed, each column's range) on standard output, without solving again |
 | `--json` |  |  | With --summary, --dry-run, --sensitivities or --rerun-failed (whose CSV then goes to a file): print it as one JSON object (see docs/cli-json.md) |
 | `--failed` |  |  | With --summary: print only the CSV's failed rows (its header line and those lines, as in the file) instead of the summary |
 | `--best` | `<COLUMN>` |  | With --summary: print only the row with this output's least value (the CSV's header line and that line, as in the file) instead of the summary; the first of equal rows |

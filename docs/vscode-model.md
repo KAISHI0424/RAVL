@@ -105,7 +105,7 @@ file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
 `volar_io::sweep::parse_sweep` refuses the file, `E` is `{"line",
 "message"}` (the same message the editor shows as an error over that
 line) and `S` is `null`; otherwise `E` is `null`, the answer also has
-`"files": {"model", "mass", "run"}` (T1740: each key's error when the file
+`"files": {"model", "mass", "run", "polars"}` (T1740: each key's error when the file
 it names, beside the sweep file, does not read, as the editor's
 diagnostic on that line says; else `null`; T1922: the editor also marks a
 level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) without `hq_category` and `hq_class` on its line, with
@@ -153,6 +153,7 @@ the Sweeps view's tooltip shows; empty otherwise), and `S` is:
 | `sensitivity_tol` | number or `null` | T1559: `[output]` `sensitivity_tol` |
 | `mode_system` | object or `null` | T1603: `[output]` `approximate`, `rate_terms` and `lag` as `{"approximate", "rate_terms", "lag"}`, each `null` when the file doesn't have it; `null` with none of them |
 | `kappa` | number or `null` | T2680: `[output]` `kappa`, the `past_mcr` column's technology factor |
+| `polars` | object or `null` | T2992: `[sweep]` `polars`, `karman_tsien` and `wave_drag` as `{"file", "karman_tsien", "wave_drag"}` (`wave_drag` `null` when the file doesn't have it) |
 | `fast` | boolean or `null` | `[sweep]` `fast` |
 | `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
 | `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |
@@ -285,6 +286,7 @@ again (T1961).
 | `addDerived`, `removeDerived`, `setDerived` | `path`, `expr`; `index`; `index`, `path`?, `expr`? | The same for `[[derived]]` |
 | `setLevels` (T1913) | `levels` (`[category, class]` or `null`) | Sets `[output]` `hq_category` and `hq_class` together (the parser takes them only together), or removes both; the editor's "Levels for" field sends it |
 | `setModeSystem` (T2597) | `approximate`, `rate_terms` (each a boolean or `null`), `lag` (`"x"`, `"along"` or `null`) | Sets the mode columns' options in `[output]` to exactly these (a missing one is `null`: removed), so `lag` can't stay without the `rate_terms = true` it needs; the editor's "Approximate modes", "Rate terms" and "Wake lag" fields send it |
+| `setPolars` (T2994) | `file` (string or `null`), `karman_tsien` (boolean or `null`), `wave_drag` (number or `null`) | Sets `[sweep]` `polars`, `karman_tsien` and `wave_drag` to exactly these; without a `file` its options go too, which the parser takes only with it. The editor's "Section polars", "Mach 0 polars" and "Wave drag factor" fields send it |
 | `replaceParameters` (T1801) | `parameters` (`[{path, values}]`, at least one) | Every `[[parameter]]` replaced where the first stood (its comment kept); `[sweep]` gets `sampling = "zip"` and loses `samples` and `seed`. The editor's "Paste parameters" sends it with the clipboard's `[[parameter]]` tables |
 
 `values` is the `values` object of `volar/sweep` (`list`, `count`, `step`
@@ -322,7 +324,12 @@ adds `--critical-mach` to the solve or trim, so each strip also has `t_c`,
 `near_critical_strips` (docs/cli-json.md), for the results panel's strip
 tables. T2944: `"technologyFactor"`, a positive number, only with
 `criticalMach` true, is their `--kappa`, Korn's technology factor (the
-`volar.technologyFactor` setting). T2961: `"casesOf"`, the URI of another
+`volar.technologyFactor` setting). T3002: `"sectionPolars": true` (default
+`false`; the `volar.sectionPolars` setting) runs a file `NAME.avl` that has a
+`NAME.polars` beside it with those section polars: every command gets
+`--polars=NAME.polars`, the file as saved, but `volar solve --convergence`,
+which takes none; `result.polars` then names the file. Without the file it
+changes nothing. T2961: `"casesOf"`, the URI of another
 `.avl` file, which need not be open: when this file has no companion `.run`
 file, on disk or open, every command gets the other one's as `--run` (and
 its `.mass` file as `--mass` when this file has none either), so that two
@@ -391,7 +398,8 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 
 # `volar/roots`: every case's eigenvalues (T2845)
 
-The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`.
+The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`,
+and T3005: optionally `"sectionPolars"`, as `volar/run` takes it.
 The server runs `volar modes FILE --json --quiet` for the open `.avl`
 document (every run case trimmed in order, as AVL's `MODE` does with its
 `N`), with an unsaved `.run` or `.mass` editor's text as `volar/run` takes
@@ -431,10 +439,10 @@ heading lines, or none in it), else `null`.
 
 # Files changed on disk (T2383)
 
-The client watches the `.avl`, `.mass`, `.run` and (T2391) `.dat`
-airfoil and body files of the workspace (`**/*.{avl,mass,run,dat}`,
+The client watches the `.avl`, `.mass`, `.run`, (T2391) `.dat`
+airfoil and body files and (T2994) section polar side files of the workspace (`**/*.{avl,mass,run,dat,polars}`,
 T2384) and, for an open sweep file outside it, that file's folder
-(`*.{avl,mass,run,dat}`, T2385), and sends their changes as
+(`*.{avl,mass,run,dat,polars}`, T2385), and sends their changes as
 `workspace/didChangeWatchedFiles`. The server then publishes every open
 sweep and `.avl` file's diagnostics again and, when the client takes it,
 sends `workspace/inlayHint/refresh` once (T2382), so the title, count and

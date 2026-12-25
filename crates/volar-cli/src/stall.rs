@@ -36,6 +36,8 @@ pub struct State<'a> {
     /// `--design NAME=VAL` (T2724): design variables (DELDES) set on every
     /// state and in the trim.
     pub designs: &'a [(String, f64)],
+    /// `--trim-with-polars` (T3006): the trim's drag is the polars'.
+    pub trim_with_polars: bool,
     /// `--karman-tsien` (T2734): the polars were measured at Mach 0.
     pub karman_tsien: bool,
     /// `--kappa`: the technology factor of the critical Mach check then.
@@ -122,8 +124,17 @@ fn table(
     if !quiet {
         warn_symmetry_plane("volar stall", &side, &session.polars, file);
     }
-    let (mut point, _) =
-        volar_cli::strip_polars::base_state(&case, mesh, k, &loaded.run_name, &deldes)?;
+    // T3007: with the side file's `swept` line (a swept session keeps its
+    // cosines out of `session.polars`).
+    let polars = polars.with_mesh(mesh);
+    let mut point = volar_cli::strip_polars::stall_state(
+        &case,
+        mesh,
+        k,
+        &loaded.run_name,
+        &deldes,
+        state.trim_with_polars.then_some((&polars, &session)),
+    )?;
     if let Some(b) = state.beta {
         point.beta = b.to_radians();
     }
@@ -139,7 +150,7 @@ fn table(
     let table = stall_table(
         &prep,
         (file, mesh),
-        (&session.polars, &polars.flaps),
+        (&polars.span, &polars.flaps),
         reynolds,
         &point,
         &radians,
@@ -158,6 +169,7 @@ fn table(
         v["run"] = Value::String(loaded.run_name.clone());
         v["case"] = k.into();
         v["polars"] = Value::String(side.display().to_string());
+        v["swept"] = polars.swept.into();
         v["Mach"] = number(point.mach);
         v["beta"] = number(point.beta.to_degrees());
         let designs = file.design_names().into_iter().zip(&deldes);
@@ -165,6 +177,9 @@ fn table(
             .map(|(name, x)| (name.to_string(), number(*x)))
             .collect::<serde_json::Map<_, _>>()
             .into();
+        if state.trim_with_polars {
+            v["trim_with_polars"] = Value::Bool(true);
+        }
         if state.karman_tsien {
             v["karman_tsien"] = Value::Bool(true);
             add_lists_json(&mut v, &critical, point.mach);

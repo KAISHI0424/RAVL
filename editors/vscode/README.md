@@ -45,6 +45,10 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   another, gets a hint (three dots, not a warning) on its first `COMPONENT`
   number: the rate terms find no wake lag in it, with the `--lag-pairs` to
   add.
+- A tail so close to the wing's wake that it lies inside the wake's vortex
+  cores gets a hint on its name, since the downwash there depends on the
+  mesh. The quick fix (`Ctrl+.`) adds the `CORE` line the hint names, or
+  changes the one the file has; finer strips on the wing are the other way.
 
 **Mass files:**
 
@@ -254,7 +258,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   FT listing prints them and the stability and control derivatives as its ST
   listing does.
 - Saving the `.avl`, `.run` or `.mass` file, or an airfoil or body file it
-  reads, re-runs the case shown (setting `volar.autoRun`, on by default).
+  reads, re-runs the case shown (setting `volar.autoRun`, on by default); with
+  section polars, saving `NAME.polars` or a polar file it names does too.
 - Each table's **Copy** button copies it as tab-separated text (pastes into
   a spreadsheet as columns), **MD** copies it as a Markdown table, **Copy
   report** copies every table as one Markdown report (**Save report** writes
@@ -306,6 +311,16 @@ gives it) and, in words, whether the flight Mach number is `past` it (wave
 drag has begun) or `near` it (less than 0.05 below). The Strips table counts the strips past it per surface.
 The `volar.technologyFactor` setting (0.87) sets Korn's technology factor, 0.95
 for supercritical sections; the tables name a factor other than 0.87.
+
+**Section polars:** with the `volar.sectionPolars` setting on, a model
+`NAME.avl` that has a `NAME.polars` beside it (the airfoils' measured or
+computed lift, drag and moment, as `volar solve --polars` reads them) runs
+with them: its cases, trims, stability derivatives, modes, vortex forces and
+root locus plot. The results' and the plot's headings then name the file, and
+a line above the results' tables lists the strips whose lift or Reynolds
+number is outside their airfoil's table. When not every strip's drag comes
+from a polar, the strip tables have a column `drag from`: `polar`, `CDCL` (the
+strip's own line in the file) or `none`.
 
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.
@@ -544,6 +559,7 @@ either way as the strip furthest past it, at least 0.05.
 | `volar.startValueHints` | `false` | in a `.run` file, AVL's starting value after each parameter that differs from it (`start 0`) |
 | `volar.stlFlatThickness` | `0` | Export STL gives flat surfaces this thickness, a fraction of the chord (0 leaves them out) |
 | `volar.technologyFactor` | `0.87` | Korn's technology factor for the strips' critical Mach numbers, from the next run on (0.95 for supercritical sections) |
+| `volar.sectionPolars` | `false` | a model `NAME.avl` with a `NAME.polars` beside it runs with those section polars, from the next run on |
 | `volar.levels` | `""` | a MIL-F-8785C category and class such as `A,IIL`: the Modes table adds each mode's level and the short period's CAP |
 
 The results and 3D panels come back after a reload, with their tables,
@@ -677,6 +693,9 @@ The line under each field while it has no note (T1981):
 | Model (.avl) | the .avl file, a name relative to the sweep file's folder |
 | Mass file | the mass file, relative to the sweep file's folder; empty: the model's companion .mass file |
 | Run file | the run file, relative to the sweep file's folder; empty: the model's companion .run file |
+| Section polars | the side file that names each section's polar, relative to the sweep file's folder: every point is trimmed with their drag and moments, as volar trim --polars; empty: the model's own profile drag |
+| Mach 0 polars | yes when the polars were measured at Mach 0: they are read with the Karman-Tsien rule, as --karman-tsien (default no) |
+| Wave drag factor | add Lock's wave drag with this technology factor, as --wave-drag: 0.87 for a conventional section, 0.95 for a supercritical one; empty: none |
 | Run case | the base run case of the run file, from 1 (default 1) |
 | Sampling | factorial: every combination; zip: the k-th values together; lhs: a Latin hypercube of samples points |
 | Samples | points of the Latin hypercube, at least 1 |
@@ -791,4 +810,5 @@ npm run update:grammar  # rewrite the colour snapshots after an intended change
 npm test        # runs the tests inside a real VS Code (build the server first:
                 # cargo build -p volar-lsp)
 npm run package # builds volar.vsix
+node scripts/geometry-page.mjs DIR  # the 3D panel as a page for a browser, with a sample model
 ```

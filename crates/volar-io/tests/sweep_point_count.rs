@@ -40,6 +40,7 @@ fn file(sampling: Sampling, values: Vec<Values>) -> SweepFile {
         mode_system: volar_io::sweep::ModeSystem::default(),
         lag_pair_lines: Vec::new(),
         kappa: None,
+        polars: None,
     }
 }
 

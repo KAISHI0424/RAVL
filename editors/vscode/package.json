@@ -500,6 +500,11 @@
           "default": 0.87,
           "exclusiveMinimum": 0,
           "markdownDescription": "Korn's technology factor for the strips' critical Mach numbers in the results panel and the 3D view, from the next run on (`volar solve --critical-mach --kappa`): `0.87` for a conventional section, `0.95` for a supercritical one."
+        },
+        "volar.sectionPolars": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Run a model `NAME.avl` that has a `NAME.polars` beside it with those section polars, from the next run on: each strip's profile drag and moment come from its airfoils' tables (`volar solve --polars`), also in trims, stability derivatives and modes. The results' heading then names the file."
         }
       }
     },

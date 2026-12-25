@@ -3,7 +3,10 @@
 Some `volar` commands can print their result as JSON for scripts (and later
 the GUI). The output is one JSON object on one line, followed by a newline,
 on standard output. Keys are in alphabetical order. Nothing is printed on
-standard error, and the exit code is the same as without `--json`.
+standard error, and the exit code is the same as without `--json`. A command
+that has no result to give prints its message on standard error and nothing
+on standard output, as without `--json`; for a run case that can't be trimmed
+see [the last section](#when-a-run-case-cant-be-trimmed).
 Each command's schema is in `docs/schema/`; the numbers follow the
 rules of VOLAR's geometry JSON (`volar_geom::json`, schema
 [`schema/geometry.schema.json`](schema/geometry.schema.json)).
@@ -19,7 +22,7 @@ and ends with its warnings and a line such as `vanilla.run: 5 run cases,
 The file loads (exit code 0):
 
 ```json
-{"bodies":0,"file":"vanilla.avl","latin1":false,"status":"loaded","summary":{"bodies":0,"controls":4,"designs":0,"iysym":0,"izsym":0,"mach":0.0,"strips":41,"surfaces":5,"vortices":294,"ysym":0.0,"zsym":0.0},"surfaces":5,"warnings":[]}
+{"bodies":0,"file":"vanilla.avl","latin1":false,"status":"loaded","summary":{"bodies":0,"controls":4,"designs":0,"iysym":0,"izsym":0,"mach":0.0,"strips":41,"surfaces":5,"vortices":294,"ysym":0.0,"zsym":0.0},"surfaces":5,"wake_cores":[{"core":[0.0,0.22422607981566606,1.0],"downstream":"H-stab","height":0.0908484651908968,"radius":1.056041516,"strip_width":0.0454242325954484,"upstream":"Wing"}],"warnings":[]}
 ```
 
 | Key | Type | Meaning |
@@ -32,6 +35,7 @@ The file loads (exit code 0):
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
 | `no_wake_lag` | object | Only when every surface shares one `COMPONENT` though one lies behind another (T2761), so that `volar modes --rate-terms` finds no wake lag: `component`, `surfaces` (how many share it, images included) and `lag_pairs`, the `[upstream, downstream]` names `--lag-pairs` can lag instead (the text output's `note: all 11 surfaces share COMPONENT 1` line) |
+| `wake_cores` | array | Only when a surface's wake passes a surface of another component inside its vortex cores (T2675): per pair `upstream`, `downstream`, `height` (the surface's least height over the wake), `radius` (the largest core there), `strip_width` (the strips of `upstream` that would clear it, or null) and `core`, a `CORE` line's three numbers that do (the text output's `note: the wake of ...` line) |
 
 `summary` holds the numbers AVL prints, under AVL's names:
 
@@ -386,10 +390,13 @@ Each case holds:
   `CDvis` over the same solve without `--wave-drag`;
 - `decambered` (T2714), only with `--decamber`: the state with its strips
   decambered onto their section polars ([decambering.md](decambering.md)):
-  `CL`, the wing's lift coefficient from the strips'; `stalled`, the strips
+  `CL`, the airplane's lift coefficient from the strips, and `CDvis`, its
+  profile drag coefficient (T2997), as `volar stall` gives them; `stalled`,
+  the strips
   (from 1) past their polar's largest lift; `warning`, which branch the
   solution follows past stall, as stderr says it (null before stall); and
-  `strips`, one object per strip: `strip` (from 1), `cl`, and in degrees
+  `strips`, one object per strip: `strip` (from 1), `cl`, `cd` (its polar's
+  at `alpha_eff`, or its `CDCL` line's, null with neither), and in degrees
   `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
   `margin`, the block's columns, null for a strip without a polar;
 - `convergence` (T1601), only with `--convergence`: for `CL` and `CDind`
@@ -412,7 +419,10 @@ Each case holds:
   geometry axes, as `volar loads` lists it for `q` 1; with `--critical-mach`
   (T1338) also `t_c`, its thickness ratio, `sweep`, the size of its
   quarter-chord sweep in degrees, and `mcr`, its critical Mach number
-  from Korn's equation at its `cl` with the top-level `kappa`.
+  from Korn's equation at its `cl` with the top-level `kappa`; with
+  `--polars` (T3001) also `drag_source`, where its profile drag comes from:
+  `"polar"` (a section polar of either of its two sections), `"cdcl"` (its
+  own `CDCL` line, where no section polar covers it) or `null` (neither).
 
 Any other error (a file that can't be read or is refused, a run case that
 doesn't exist) prints the text's message on stderr, no JSON, and exit
@@ -751,6 +761,7 @@ rules). The schema is `docs/schema/polars.schema.json`. For a copy of
 | `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
 | `polars` | string | The side file beside the `.avl` file (NAME.polars) |
 | `swept` | boolean | Whether the side file has the `swept` line, so the strips were solved with simple sweep theory (T1459) |
+| `trim_with_polars` | boolean | Only with `--trim-with-polars` (T2629): `true`; a case that needs trim was trimmed with the section polars |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1342): `true`; the tables were read with the Karman-Tsien rule at each strip's Mach number |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' cd |
 | `kappa` | number | Only with `--critical-mach` (T1377): the technology factor the strips' `mcr` use, 0.87 (conventional) or `--wave-drag`'s (T1362) |
@@ -774,7 +785,7 @@ with a side file whose polar stalls at 19 degrees, `--alpha 0:20:3`,
 shortened (`...`):
 
 ```text
-{"CLmax":{"CL":0.9822453153821368,"alpha":10.0},"Mach":0.0,"beta":0.0,"case":1,"designs":{},"file":"test.avl","onset":{"alpha":9.775390624999998,"at":{"strip":6,"surface":"Wing","y":2.173684519347863},"below":9.765624999999998,"message":null},"points":[{"CL":0.5981825444437253,"CL_lattice":0.6507761053270738,"alpha":0.0,"message":null,"on_branch":true,"stalled":[],"warning":null},...],"polars":"test.polars","run":"test.run"}
+{"CLmax":{"CL":1.219144849282893,"alpha":10.0},"Mach":0.0,"beta":0.0,"case":1,"designs":{},"file":"test.avl","onset":{"alpha":9.775390624999998,"at":{"strip":6,"surface":"Wing","y":2.173684519347863},"below":9.765624999999998,"message":null},"points":[{"CDvis":0.019074641617811815,"CL":0.740995390743048,"CL_lattice":0.8061249063438991,"alpha":0.0,"message":null,"on_branch":true,"stalled":[],"warning":null},...],"polars":"test.polars","run":"test.run","swept":false}
 ```
 
 | Key | Type | Meaning |
@@ -783,9 +794,11 @@ shortened (`...`):
 | `run` | string | The `.run` file read beside it, or `--run`'s |
 | `case` | integer | The run case whose state the sweep varies, from 1 |
 | `polars` | string | The side file beside the `.avl` file, or `--polars`' |
+| `swept` | boolean | Whether the side file has the `swept` line, so the strips' polars were turned with simple sweep theory (T3007) |
 | `Mach` | number | The Mach number of every state |
 | `beta` | number | The sideslip of every state |
 | `designs` | object | Every design variable of the model and its value (`--design`, zero otherwise); empty without design variables |
+| `trim_with_polars` | boolean | Only with `--trim-with-polars` (T3006): `true`; a case that needs trim was trimmed with the section polars |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T2734): `true`; the polar tables, measured at Mach 0, were taken to the case's Mach number with the Karman-Tsien rule |
 | `critical_mach_strips` | array | Only with `--karman-tsien` (T2734): the strips (from 1) past their Korn critical Mach number at the largest `CL`; empty when no state solved |
 | `near_critical_strips` | array | Only with `--karman-tsien` (T2734): the strips within 0.05 below their Korn critical Mach number at the largest `CL` |
@@ -793,8 +806,9 @@ shortened (`...`):
 | `CLmax` | object or null | The largest `CL` of the solved states and its `alpha`; null when none solved |
 | `onset` | object or null | Where stall starts: `alpha`, the smallest angle found with a stalled strip; `below`, the largest found with none, 0.01 degrees away or less (null when the first solved state is stalled already); `at`, the strip furthest past its polar's largest lift there (`strip` from 1, its `surface`, and `y` of its leading edge); and `message`, null, or why no state nearer than the sweep's own solves (`alpha` is then the sweep's first stalled angle, and `below` null). Null when no strip is stalled at any angle |
 
-Each point holds `alpha`, `CL` (from the decambered strips), `CL_lattice`
-(the lattice's own), `stalled` (the strips past their polar's largest lift,
+Each point holds `alpha`, `CL` (the airplane's from the decambered strips, on
+the file's `Sref`, T2999), `CL_lattice` (the lattice's own, `volar solve`'s `CLff`), `CDvis` (the strips' profile drag, from their polars at
+the angle each section sees, T2736), `stalled` (the strips past their polar's largest lift,
 from 1), `on_branch` (whether the state continues the one before it, or is
 the nearest solution found), `warning` (past a strip's largest lift, which of
 several possible solutions this is, else null) and `message`. A state without a solution has its
@@ -1118,3 +1132,18 @@ which prints the usual message there, nothing on standard output, and exits 1.
 | `airfoils` | array | Each section's airfoil, as `volar check --airfoils --json` gives it, without the surfaces that `--skip` leaves out |
 | `overlaps` | array | The names of each two solids whose insides overlap: an empty list is what a CFD mesher wants |
 | `warnings` | array | The `.avl` file's warnings, `line` and `message`, also with `--quiet` |
+
+## When a run case can't be trimmed
+
+A trim that finds no state ends in AVL's own message, `Cannot trim` or `Trim
+convergence failed` (see [polars.md](polars.md#when-a-case-cannot-be-trimmed)).
+The commands whose JSON has a `cases` list still print their object: the case
+is missing in `cases`, and `skipped` holds its number and the message. The
+others are about one case's state, so without it there is no object: standard
+output stays empty and the message is on standard error. The exit code is 1
+either way.
+
+| Command | Standard output | Standard error |
+|---------|-----------------|----------------|
+| `volar solve`, `trim`, `run`, `derivs`, `hinge`, `shear`, `modes` | the object, with the case in `skipped` | empty |
+| `volar loads`, `survey`, `pressures`, `response`, `locus`, `grid`, `polars`, `stall` | empty | the message |

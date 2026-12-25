@@ -37,7 +37,8 @@ fn scratch(tag: &str) -> PathBuf {
     for a in -15..=25 {
         let r = f64::from(a).to_radians();
         let cl = 0.2 + 5.7 * r - 30.0 * r * r * r;
-        writeln!(csv, "1e6,0,{a},{cl},0.01,0").unwrap();
+        let cd = 0.008 + 0.1 * r * r;
+        writeln!(csv, "1e6,0,{a},{cl},{cd},0").unwrap();
     }
     std::fs::write(d.join("stall.csv"), csv).unwrap();
     let case = volar_io::case::load(&d.join("b737.avl")).unwrap();
@@ -83,6 +84,37 @@ fn pinned(deg: u32) -> String {
     text[start..start + end].to_string()
 }
 
+/// The block's last line (T2997) with the lift and drag of `volar stall`'s
+/// row at `deg` degrees, swept a degree at a time.
+fn totals_line(dir: &Path, deg: u32) -> String {
+    let (cl, cd) = stall_row(dir, "full.polars", deg);
+    format!(" VOLAR: CL {cl:.5}, CDvis {cd:.5} from the strips\n")
+}
+
+/// `CL` and `CDvis` of `volar stall`'s row at `deg` degrees.
+fn stall_row(dir: &Path, side: &str, deg: u32) -> (f64, f64) {
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(dir)
+        .args(["stall", "b737.avl", "--mach=0.78", "--control=elevator=0"])
+        .args([
+            format!("--polars={side}"),
+            format!("--alpha=0:{deg}:{}", deg + 1),
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let csv = String::from_utf8(out.stdout).unwrap();
+    let mut lines = csv.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let row: Vec<&str> = lines.last().unwrap().split(',').collect();
+    let cell = |name: &str| -> f64 {
+        let k = head.iter().position(|h| *h == name).unwrap();
+        row[k].parse().unwrap()
+    };
+    (cell("CL"), cell("CDvis"))
+}
+
 #[test]
 fn the_block_follows_unchanged_listings() {
     let dir = scratch("block");
@@ -104,6 +136,10 @@ fn the_block_follows_unchanged_listings() {
             let block = with.strip_prefix(&plain).expect("the listings unchanged");
             let block = block.strip_prefix(DASHES).expect("a line of dashes");
             let want = pinned(deg);
+            // T2997: a line with the airplane's lift and drag ends it.
+            let at = block.trim_end().rfind('\n').unwrap() + 1;
+            let (block, totals) = block.split_at(at);
+            assert_eq!(totals, totals_line(&dir, deg));
             if GLIBC_MATH {
                 assert_eq!(block, want, "{deg} deg");
             } else {
@@ -200,6 +236,9 @@ fn the_json_has_the_librarys_numbers() {
         .unwrap();
         let margins = volar_aero::decamber::stall_margins(&want.sections, &want.solution);
         assert_eq!(got["CL"].as_f64(), Some(want.cl));
+        // T2997: the lift and the drag of `volar stall`'s row, bit for bit.
+        let numbers = (got["CL"].as_f64().unwrap(), got["CDvis"].as_f64().unwrap());
+        assert_eq!(numbers, stall_row(&dir, side, deg as u32));
         assert_eq!(got["warning"].as_str(), want.warning.as_deref());
         assert_eq!(got["warning"].is_null(), stalled == 0);
         let strips = got["strips"].as_array().unwrap();
@@ -210,7 +249,7 @@ fn the_json_has_the_librarys_numbers() {
             assert_eq!(s["cl"].as_f64(), Some(want.solution.cl[i]));
             assert_eq!(s["margin"].as_f64(), margins[i], "strip {}", i + 1);
             if want.sections[i].is_none() {
-                for key in ["decambering", "alpha_eff", "alpha_stall", "margin"] {
+                for key in ["cd", "decambering", "alpha_eff", "alpha_stall", "margin"] {
                     assert!(s[key].is_null(), "strip {} {key}", i + 1);
                 }
                 continue;
@@ -219,6 +258,11 @@ fn the_json_has_the_librarys_numbers() {
             assert_eq!(num("decambering"), want.solution.delta[i].to_degrees());
             // The polar's largest lift is at 14 deg.
             assert_eq!(num("alpha_stall"), 14.0);
+            // The polar's cd at the angle, linear between its whole degrees.
+            let (lo, t) = (num("alpha_eff").floor(), num("alpha_eff").rem_euclid(1.0));
+            let row = |a: f64| 0.008 + 0.1 * a.to_radians().powi(2);
+            let cd = row(lo) + t * (row(lo + 1.0) - row(lo));
+            assert!((num("cd") - cd).abs() < 1e-12, "{} {cd}", num("cd"));
             assert_eq!(num("margin"), 14.0 - num("alpha_eff"));
             if num("margin") < 0.0 {
                 past.push(json!(i + 1));
@@ -308,7 +352,10 @@ fn the_page_quotes_the_block() {
     let block = pinned(8);
     let lines: Vec<&str> = block.lines().collect();
     let quoted: Vec<&str> = [&lines[..2], &lines[14..17], &lines[lines.len() - 1..]].concat();
-    assert!(page.contains(&format!("```\n{}\n```", quoted.join("\n"))));
+    let dir = scratch("page");
+    let quoted = format!("```\n{}\n{}```", quoted.join("\n"), totals_line(&dir, 8));
+    assert!(page.contains(&quoted), "{quoted}");
+    std::fs::remove_dir_all(dir).unwrap();
     for column in [
         "cl",
         "alpha_eff",
@@ -316,6 +363,7 @@ fn the_page_quotes_the_block() {
         "margin",
         "stalled",
         "no polar",
+        "CDvis",
     ] {
         assert!(page.contains(&format!("`{column}`")), "{column}");
     }
@@ -335,7 +383,8 @@ fn strips_without_a_polar_and_refusals() {
     assert_eq!(code, Some(0), "{err}");
     let block = &out[out.find(" VOLAR decambering").unwrap()..];
     let bare = block.lines().filter(|l| l.ends_with("  no polar")).count();
-    let strips = block.lines().count() - 3;
+    // Two lines above the strips and two below.
+    let strips = block.lines().count() - 4;
     assert_eq!(strips, 137);
     assert_eq!(
         bare,

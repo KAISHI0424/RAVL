@@ -54,6 +54,21 @@ fn parse_budget(text: &str) -> Result<BTreeMap<String, f64>, String> {
     Ok(out)
 }
 
+/// The cores that `tools/bench/budget.txt`'s limits are measured on.
+const CORES: usize = 4;
+
+/// What a run that passed a limit says when it had fewer `cores` (T3047):
+/// some ratios compare work that runs in parallel with work that does not.
+fn few_cores_note(cores: usize) -> Option<String> {
+    let one = if cores == 1 { "core" } else { "cores" };
+    (cores < CORES).then(|| {
+        format!(
+            "note: this run had {cores} {one}, and the limits are for {CORES}; \
+             run it on {CORES} before looking for what got slower"
+        )
+    })
+}
+
 /// The ratios that pass their limits (a missing limit or ratio is a
 /// failure too, so the file and the measurements stay in step).
 fn over_budget(ratios: &BTreeMap<String, f64>, budget: &BTreeMap<String, f64>) -> Vec<String> {
@@ -553,6 +568,9 @@ fn main() {
         for o in &over {
             eprintln!("over budget: {o}");
         }
+        if let Some(note) = few_cores_note(rayon::current_num_threads()) {
+            eprintln!("{note}");
+        }
         std::process::exit(1);
     }
 }
@@ -592,6 +610,15 @@ mod tests {
                 assert!(b.contains_key(&format!("{s}.{r}")), "{s}.{r}");
             }
         }
+    }
+
+    #[test]
+    fn a_run_on_fewer_cores_says_so() {
+        for (cores, words) in [(1, "1 core, and"), (3, "3 cores, and")] {
+            let note = few_cores_note(cores).unwrap();
+            assert!(note.starts_with(&format!("note: this run had {words} the limits are for 4;")));
+        }
+        assert_eq!((few_cores_note(4), few_cores_note(64)), (None, None));
     }
 
     #[test]

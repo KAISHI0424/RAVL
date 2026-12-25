@@ -51,8 +51,10 @@ What the table shows:
   2026-12-23; 0.67 s until T1591, one at a time and refined once, which
   changes nothing above 1e-12 of the peak, T1585); the sensitivity matrix at a flight state then takes
   0.5 ms. A whole decambered state (strip lift, matrix and a warm-started
-  Newton solve) takes 0.77 ms on b737, 0.027 of an exact state, under
-  the plan's 5 ms (T1042; budgeted as `decamber_vs_exact` in
+  Newton solve) took 0.77 ms on b737, 0.027 of an exact state, under
+  the plan's 5 ms, and takes half of that since T3041 (2026-12-25: a Newton
+  step without a condition estimate, and Levenberg and Marquardt's steps by
+  Cholesky's factors in place of LU's; T1042; budgeted as `decamber_vs_exact` in
   `tools/bench/budget.txt`, run by `cargo run --release -p volar-aero
   --example budget`). A state Newton's steps don't reach is searched for
   along the polars' rows (`DecamberOptions::follow`); a piece of such a
@@ -61,8 +63,8 @@ What the table shows:
   products run for all strips at once), and the whole state at 14, 17 and
   18 deg 0.21 to 0.31 s instead of 0.36 to 0.57 s.
 - A `volar stall` sweep past the peak in small steps, 61 angles from 14 to
-  20 deg on `tests/data/flap-tables` with the flap at 10 deg: 1.7 s, 6.8 s
-  before T3044 (2026-12-25, 4 cores). A path along the polars' rows that
+  20 deg on `tests/data/flap-tables` with the flap at 10 deg: 1.0 s, 6.8 s
+  before T3044 and T3041 (2026-12-25, 4 cores). A path along the polars' rows that
   closes on itself went round until its 2000 pieces were used up, four pieces
   of five; now it stops when it is back at its start, and the states with a
   little more or less lift are tried side by side.

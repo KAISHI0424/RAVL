@@ -20,7 +20,7 @@ use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
 
 use crate::aic::Aic;
-use crate::linsolve::{Lu, LuError};
+use crate::linsolve::{Lu, LuError, solve_positive};
 use crate::unit::UNITS;
 
 /// The change of strip `j`'s control-point normals per radian of camber
@@ -753,10 +753,8 @@ fn newton(
             step
         };
         let mut accepted = None;
-        if let Some(newton) = Lu::from_rows(m, &jac)
-            .ok()
-            .and_then(|lu| lu.solve(&rr.iter().map(|x| -x).collect::<Vec<_>>()).ok())
-        {
+        let back: Vec<f64> = rr.iter().map(|x| -x).collect();
+        if let Ok(newton) = Lu::solve_once(&jac, &back) {
             let mut step = clip(newton);
             for _ in 0..=8 {
                 if let Some(a) = try_step(&step) {
@@ -769,26 +767,23 @@ fn newton(
             }
         }
         if accepted.is_none() {
-            let mut jtj = vec![0.0; m * m];
-            let mut jtr = vec![0.0; m];
+            let j = faer::MatRef::from_row_major_slice(&jac, m, m);
+            let jtj = j.transpose() * j;
+            let mut down = vec![0.0; m];
             for (row, r) in jac.chunks(m).zip(&rr) {
-                for (a, x) in row.iter().enumerate() {
-                    for (sum, y) in jtj[a * m..(a + 1) * m].iter_mut().zip(row) {
-                        *sum += x * y;
-                    }
-                    jtr[a] += x * r;
+                for (sum, x) in down.iter_mut().zip(row) {
+                    *sum -= x * r;
                 }
             }
             let mut mu = 1e-4;
             for _ in 0..=40 {
                 let mut a = jtj.clone();
                 for d in 0..m {
-                    a[d * m + d] += mu * jtj[d * m + d].max(1e-12);
+                    a[(d, d)] += mu * jtj[(d, d)].max(1e-12);
                 }
-                let step = Lu::from_rows(m, &a)
-                    .ok()
-                    .and_then(|lu| lu.solve(&jtr.iter().map(|x| -x).collect::<Vec<_>>()).ok());
-                if let Some(step) = step
+                // Positive definite: Cholesky's factors take a quarter of the
+                // time of LU's (T3041).
+                if let Some(step) = solve_positive(a.as_ref(), &down)
                     && let Some(a) = try_step(&clip(step))
                 {
                     accepted = Some(a);

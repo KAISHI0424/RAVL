@@ -919,8 +919,12 @@ export function registerCommands(
         file = pick.avl;
         if (file !== undefined) {
           await openForServer(file);
-          const theirs = items((await casesOf(file))?.cases ?? []);
-          if (theirs.length > 1) {
+          const own = await casesOf(file);
+          const theirs = items(own?.cases ?? []);
+          if (own?.run === null && typeof rc?.run === "string") {
+            // T2961: without a .run file it flies the shown case.
+            other = last.case;
+          } else if (theirs.length > 1) {
             // The case of the same number first, as the one most likely meant.
             theirs.sort((a, b) => Number(b.n === last.case) - Number(a.n === last.case));
             const which = await vscode.window.showQuickPick(theirs, {
@@ -937,7 +941,7 @@ export function registerCommands(
       }
       // T1675: a trimmed run compares with the other case trimmed alike.
       const answered =
-        given !== undefined ? Promise.resolve(given) : runner.answer(file ?? uri, other, compareOptions(last));
+        given !== undefined ? Promise.resolve(given) : runner.answer(file ?? uri, other, compareOptions(last), undefined, file && last.uri);
       const done =
         given === undefined
           ? await results.compareWhen(other, answered, file?.toString())

@@ -218,7 +218,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         // T1675: trimmed to the shown run's targets.
         rp.compareWhen(
           c.case,
-          r.answer(vscode.Uri.parse(c.file ?? c.uri), c.case, compareOptions(rp.last ?? {})),
+          r.answer(vscode.Uri.parse(c.file ?? c.uri), c.case, compareOptions(rp.last ?? {}), undefined, c.file && c.uri),
           // T2901: and of another file, when it was compared with one.
           c.file,
         ),

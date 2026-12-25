@@ -147,6 +147,12 @@ pub struct RunOptions {
     /// T1671: the text of the companion `.mass` file's open editor, read as
     /// `run_text` is (`--mass COPY`, the answer stale when it differs).
     pub mass_text: Option<String>,
+    /// T2961: the `.run` file of another `.avl` file whose run cases this
+    /// one flies, having none of its own (`--run FILE`); `run_text` is then
+    /// that file's editor.
+    pub run_file: Option<PathBuf>,
+    /// T2961: that other file's `.mass` file, for the same (`--mass FILE`).
+    pub mass_file: Option<PathBuf>,
 }
 
 /// T1907: whether `s` is a category and class `volar modes --levels` takes:
@@ -209,14 +215,35 @@ pub fn run_case_opts(
     // T1639: an unsaved `.run` editor, read from a temporary copy (T1671:
     // and an unsaved `.mass` editor the same way).
     let mut unsaved = Vec::new();
-    for (text, ext) in [(&opts.run_text, "run"), (&opts.mass_text, "mass")] {
-        match text.as_deref().map(|t| Unsaved::new(avl, t, ext)) {
-            Some(Ok(Some(u))) => unsaved.push(u),
-            Some(Err(e)) => errors.push(format!("can't copy the unsaved .{ext} file: {e}")),
-            _ => {}
+    let mut run_args = Vec::new();
+    let mut from = Vec::new();
+    for (text, file, ext) in [
+        (&opts.run_text, &opts.run_file, "run"),
+        (&opts.mass_text, &opts.mass_file, "mass"),
+    ] {
+        let saved = file
+            .clone()
+            .unwrap_or_else(|| volar_io::case::companion_path(avl, ext));
+        let copy = match text.as_deref().map(|t| Unsaved::of(avl, &saved, t, ext)) {
+            Some(Ok(copy)) => copy,
+            Some(Err(e)) => {
+                errors.push(format!("can't copy the unsaved .{ext} file: {e}"));
+                None
+            }
+            None => None,
+        };
+        // T2961: another file's is named even as saved.
+        if let Some(f) = file {
+            from.push(f.file_name().unwrap_or_default().to_string_lossy());
+            if copy.is_none() {
+                run_args.extend([format!("--{ext}"), f.to_string_lossy().into_owned()]);
+            }
+        }
+        if let Some(u) = copy {
+            run_args.extend(u.args());
+            unsaved.push(u);
         }
     }
-    let run_args: Vec<String> = unsaved.iter().flat_map(Unsaved::args).collect();
     let mut solve_args = run_args.clone();
     if opts.elements {
         let values = if opts.forces { "=force" } else { "" };
@@ -231,6 +258,9 @@ pub fn run_case_opts(
     let mut answer = solve_case(cli, avl, case, text, trim.as_deref(), &solve_args);
     if !unsaved.is_empty() {
         answer["stale"] = json!(true);
+    }
+    if !from.is_empty() {
+        answer["casesFrom"] = json!(from.join(" and "));
     }
     // The state the trim reached, for the derivatives (T1662: the trim's
     // JSON in a file of its own for `volar derivs --state-from`, removed
@@ -318,8 +348,17 @@ impl Unsaved {
     /// ("run" or "mass") beside `avl` on disk (decoded as `volar` reads
     /// it); `None` when they are the same.
     pub fn new(avl: &Path, text: &str, ext: &'static str) -> std::io::Result<Option<Unsaved>> {
-        let saved = volar_io::case::companion_path(avl, ext);
-        if std::fs::read(&saved).is_ok_and(|disk| volar_io::text::decode(&disk).text == text) {
+        Unsaved::of(avl, &volar_io::case::companion_path(avl, ext), text, ext)
+    }
+
+    /// [`Unsaved::new`] for the editor of the file `saved`, wherever it is (T2961).
+    pub fn of(
+        avl: &Path,
+        saved: &Path,
+        text: &str,
+        ext: &'static str,
+    ) -> std::io::Result<Option<Unsaved>> {
+        if std::fs::read(saved).is_ok_and(|disk| volar_io::text::decode(&disk).text == text) {
             return Ok(None);
         }
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

@@ -489,7 +489,8 @@ either way as the strip furthest past it, at least 0.05.
   asks for the CL starting from the case's own target.
 - **VOLAR: Compare with Case...** (also the results panel's Compare...
   button) runs another case of the same file, or a case of another `.avl`
-  file of the folder (two versions of an airplane), in the background
+  file of the folder (two versions of an airplane; one without a `.run` file
+  flies the shown file's case, with its `.mass` file), in the background
   (trimmed to the same targets when the shown run is trimmed) and shows each
   number's difference from it. A line under the heading says while the other
   case is being solved, or why it gave nothing to compare with; Clear

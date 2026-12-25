@@ -17,6 +17,8 @@ export interface RunAnswer {
   readonly convergence?: unknown;
   /** `volar shear --torsion --json` for the case (T2671), when asked for. */
   readonly shear?: unknown;
+  /** T2961: the files of another .avl file whose run cases this one flew, such as "bd.run and bd.mass". */
+  readonly casesFrom?: string;
 }
 
 /** One finished run: what was asked and the answer. */
@@ -117,13 +119,15 @@ export interface ModesSettings {
 
 /**
  * The `volar/run` parameters for case `n` of the document `uri` (docs/vscode-model.md);
- * with the modes, `levels` when not empty (T1907) and `conditions` when asked (T1890).
+ * with the modes, `levels` when not empty (T1907) and `conditions` when asked (T1890);
+ * T2961: `casesOf`, the `.avl` file whose run cases it flies when it has no `.run` file.
  */
 export function runParams(
   uri: string,
   n: number,
   opts: RunOptions = {},
   settings: ModesSettings = {},
+  casesOf?: string,
 ): Record<string, unknown> {
   const levels = settings.levels ?? "";
   return {
@@ -145,6 +149,7 @@ export function runParams(
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
     ...(opts.trimVelocity !== undefined ? { trimVelocity: opts.trimVelocity } : {}),
     ...(zeroMomentsParam(opts.zeroMoments) !== undefined ? { zeroMoments: zeroMomentsParam(opts.zeroMoments) } : {}),
+    ...(casesOf === undefined ? {} : { casesOf }),
   };
 }
 

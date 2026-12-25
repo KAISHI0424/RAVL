@@ -1888,3 +1888,137 @@ fn a_survey_is_volar_survey_json_at_the_runs_state() {
         json!({"textDocument": {"uri": "file:///nowhere.avl"}, "case": 1, "points": "0,0,0"});
     assert_eq!(ask(&mut s, other).unwrap(), Value::Null);
 }
+
+/// T2961: a second version of an airplane without a `.run` file flies the
+/// other's run cases when the request names it as `casesOf`: a copy of bd.avl
+/// under another name answers exactly as bd.avl does, with its `.run` and
+/// `.mass` files or, unsaved, their editors; its own `.run` file goes first,
+/// its own `.mass` file replaces only that one, and without a `.run` file
+/// there either nothing changes.
+#[test]
+fn cases_of_another_file() {
+    use volar_lsp::{MASS_LANGUAGE, RUN_LANGUAGE};
+    let d = std::env::temp_dir().join(format!("volar-lsp-cases-of-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("next one")).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_file() {
+            std::fs::copy(e.path(), d.join(e.file_name())).unwrap();
+            std::fs::copy(e.path(), d.join("next one").join(e.file_name())).unwrap();
+        }
+    }
+    // The second version stands in another folder, where there is no bd.run.
+    let v2 = d.join("next one").join("v2.avl");
+    std::fs::rename(d.join("next one").join("bd.avl"), &v2).unwrap();
+    std::fs::copy(&v2, d.join("bare.avl")).unwrap();
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    let uri = |p: &std::path::Path| path_to_uri(p).unwrap().as_str().to_string();
+    let read = |p: &std::path::Path| {
+        volar_io::text::decode(&std::fs::read(p).unwrap())
+            .text
+            .into_owned()
+    };
+    let open = |s: &mut Server, p: &std::path::Path, language: &str, text: String| {
+        s.handle_notification(Notification::new(
+            DidOpenTextDocument::METHOD.to_string(),
+            DidOpenTextDocumentParams {
+                text_document: TextDocumentItem {
+                    uri: uri(p).parse().unwrap(),
+                    language_id: language.into(),
+                    version: 1,
+                    text,
+                },
+            },
+        ));
+        s.take_outbox();
+    };
+    let ask = |s: &mut Server, file: &std::path::Path, case: usize, of: Option<&str>| -> Value {
+        let mut p = json!({"textDocument": {"uri": uri(file)}, "case": case, "derivatives": true, "modes": true});
+        if let Some(name) = of {
+            p["casesOf"] = json!(uri(&d.join(name)));
+        }
+        let mut a = s
+            .handle_request(Request::new(
+                RequestId::from(9),
+                volar_lsp::run::METHOD.to_string(),
+                p,
+            ))
+            .response_result
+            .unwrap();
+        // The paths name the files read: blank them.
+        for part in ["result", "derivatives", "modes"] {
+            for key in ["file", "run", "mass"] {
+                if a[part].get(key).is_some() {
+                    a[part][key] = Value::Null;
+                }
+            }
+        }
+        a
+    };
+    let bd = d.join("bd.avl");
+    open(&mut s, &v2, AVL_LANGUAGE, read(&v2));
+    // Before the other file is open: its cases all the same.
+    for case in [1, 3] {
+        let got = ask(&mut s, &v2, case, Some("bd.avl"));
+        assert_eq!(got["ok"], json!(true), "{got}");
+        assert_eq!(got["error"], Value::Null, "{got}");
+        assert_eq!(got["stale"], json!(false));
+        assert_eq!(got["casesFrom"], json!("bd.run and bd.mass"));
+        if case == 1 {
+            open(&mut s, &bd, AVL_LANGUAGE, read(&bd));
+        }
+        let mut want = ask(&mut s, &bd, case, None);
+        assert_eq!(want.get("casesFrom"), None);
+        want["casesFrom"] = json!("bd.run and bd.mass");
+        assert!(want["modes"]["cases"][0]["modes"].is_array(), "{want}");
+        assert_eq!(got, want, "case {case}");
+    }
+    // Without the key, or with a file that has no .run file: AVL's default case.
+    let plain = ask(&mut s, &v2, 1, None);
+    assert_eq!(plain["ok"], json!(true), "{plain}");
+    assert_eq!(plain["result"]["cases"][0]["state"]["alpha"], json!(0.0));
+    assert_eq!(plain.get("casesFrom"), None);
+    assert_eq!(ask(&mut s, &v2, 1, Some("bare.avl")), plain);
+    // bd.run open with an unsaved change: that text, and the answer is stale.
+    let text = read(&d.join("bd.run"));
+    let (head, rest) = text.split_at(text.find("Run case  1:").unwrap());
+    let edited = format!(
+        "{head}Run case  1:  Edited{}",
+        &rest[rest.find('\n').unwrap()..]
+    );
+    open(&mut s, &d.join("bd.run"), RUN_LANGUAGE, edited);
+    let got = ask(&mut s, &v2, 1, Some("bd.avl"));
+    assert_eq!(got["stale"], json!(true));
+    assert_eq!(got["casesFrom"], json!("bd.run and bd.mass"));
+    assert_eq!(got["result"]["cases"][0]["title"], json!("Edited"));
+    open(&mut s, &d.join("bd.run"), RUN_LANGUAGE, text);
+    // The same for bd.mass, whose length unit scales the masses' answer.
+    let mass = read(&d.join("bd.mass"));
+    open(
+        &mut s,
+        &d.join("bd.mass"),
+        MASS_LANGUAGE,
+        format!("{mass}\n# edited\n"),
+    );
+    assert_eq!(ask(&mut s, &v2, 1, Some("bd.avl"))["stale"], json!(true));
+    open(&mut s, &d.join("bd.mass"), MASS_LANGUAGE, mass);
+    assert_eq!(ask(&mut s, &v2, 1, Some("bd.avl"))["stale"], json!(false));
+    // Its own .mass file stands in for the other's, its own .run file for both.
+    std::fs::copy(d.join("bd.mass"), v2.with_extension("mass")).unwrap();
+    assert_eq!(
+        ask(&mut s, &v2, 1, Some("bd.avl"))["casesFrom"],
+        json!("bd.run")
+    );
+    std::fs::copy(d.join("bd.run"), v2.with_extension("run")).unwrap();
+    assert_eq!(ask(&mut s, &v2, 1, Some("bd.avl")).get("casesFrom"), None);
+    for folder in [&d, &d.join("next one")] {
+        let left = std::fs::read_dir(folder).unwrap().any(|e| {
+            let name = e.unwrap().file_name();
+            name.to_string_lossy().starts_with(".volar-unsaved-")
+        });
+        assert!(!left);
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}

@@ -168,6 +168,10 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimCl": 0.5}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimVelocity": 230}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "zeroMoments": {"cm": ["elevator"]}}),
+        // T2961: the other file is named by a file's URI.
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "casesOf": 1}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "casesOf": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "casesOf": "untitled:a.avl"}),
         // T2671: and so is shear.
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "shear": null}),
@@ -177,7 +181,7 @@ fn bad_parameters_and_other_documents() {
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; convergence and shear are true or false, not true with a trim)",
+            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; casesOf is the URI of a file; convergence and shear are true or false, not true with a trim)",
             "{p}"
         );
     }

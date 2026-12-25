@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; convergence and shear are true or false, not true with a trim)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; forces is true or false, not true without elements; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions and criticalMach are true or false; technologyFactor is a positive number, only with criticalMach true; casesOf is the URI of a file; convergence and shear are true or false, not true with a trim)";
 
 pub mod airfoil;
 pub mod completion;
@@ -1035,9 +1035,20 @@ impl Server {
                 None => Some(None),
                 Some(v) => v.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(Some),
             };
+            // T2961: `casesOf`, optional, another `.avl` file, whose run
+            // cases this one flies when it has no `.run` file of its own.
+            let cases_of = match r.params.get("casesOf") {
+                None => Some(None),
+                Some(v) => v
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .and_then(|u| diagnostics::uri_to_path(&u))
+                    .map(Some),
+            };
             let (
                 Ok(p),
                 Some(case @ 1..),
+                Some(cases_of),
                 Some(derivatives),
                 Some(modes),
                 Some(elements),
@@ -1054,6 +1065,7 @@ impl Server {
             ) = (
                 doc_id,
                 case,
+                cases_of,
                 derivatives,
                 modes,
                 elements,
@@ -1091,6 +1103,8 @@ impl Server {
                 technology_factor,
                 run_text: None,
                 mass_text: None,
+                run_file: None,
+                mass_file: None,
             };
             if trim_cl.is_some() && trim_velocity.is_some()
                 || forces && !elements
@@ -1107,10 +1121,31 @@ impl Server {
                 (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
                     let cli = self.cli.clone().unwrap_or_else(run::cli_path);
                     // T1639: an open `.run` editor's text, saved or not.
-                    let run_path = volar_io::case::companion_path(&path, "run");
-                    opts.run_text = self.open_text(&run_path, RUN_LANGUAGE).map(str::to_string);
+                    let mut run_path = volar_io::case::companion_path(&path, "run");
                     // T1671: and an open `.mass` editor's.
-                    let mass_path = volar_io::case::companion_path(&path, "mass");
+                    let mut mass_path = volar_io::case::companion_path(&path, "mass");
+                    // T2961: without a `.run` file, the other file's, and its
+                    // `.mass` file when there is none here either.
+                    let there = |s: &Server, p: &std::path::Path, language: &str| {
+                        p.exists() || s.open_text(p, language).is_some()
+                    };
+                    if let Some(other) = cases_of
+                        && !there(self, &run_path, RUN_LANGUAGE)
+                    {
+                        let theirs = volar_io::case::companion_path(&other, "run");
+                        if there(self, &theirs, RUN_LANGUAGE) {
+                            run_path = theirs;
+                            opts.run_file = Some(run_path.clone());
+                            let theirs = volar_io::case::companion_path(&other, "mass");
+                            if !there(self, &mass_path, MASS_LANGUAGE)
+                                && there(self, &theirs, MASS_LANGUAGE)
+                            {
+                                mass_path = theirs;
+                                opts.mass_file = Some(mass_path.clone());
+                            }
+                        }
+                    }
+                    opts.run_text = self.open_text(&run_path, RUN_LANGUAGE).map(str::to_string);
                     opts.mass_text = self
                         .open_text(&mass_path, MASS_LANGUAGE)
                         .map(str::to_string);

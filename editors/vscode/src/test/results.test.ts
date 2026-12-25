@@ -1390,4 +1390,60 @@ suite("results panel", () => {
     // Windows may still hold a file of the folder for a moment: retry.
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2961: a version without a .run file flies the shown file's run case, so
+  // the same airplane under another name has no differences; a re-run too.
+  test("Compare... with a file that has no run cases of its own", async function () {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-same-case-"));
+    const file = (name: string) => path.join(dir, name);
+    const sample = (name: string) => path.join(folder.uri.fsPath, name);
+    fs.copyFileSync(sample("vanilla.avl"), file("v1.avl"));
+    fs.copyFileSync(sample("vanilla.avl"), file("v2.avl"));
+    // Run case 1 alone, so that the list holds v2.avl alone.
+    const run = fs.readFileSync(sample("vanilla.run"), "utf8");
+    fs.writeFileSync(file("v1.run"), run.slice(0, run.search(/\n *-+\s*\n *Run case +2/) + 1));
+    const uri = vscode.Uri.file(file("v1.avl"));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { results } = await ext.activate();
+    assert.ok(results);
+    const answer = await vscode.commands.executeCommand<RunAnswer | null>(COMMANDS.runCase, uri, 1);
+    if (!solved(answer)) {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      this.skip();
+    }
+    const compared = () =>
+      new Promise<number>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("timed out waiting for the comparison")), 60_000);
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn" && r.comparedText === "Differences from run case 1 of v2.avl with v1.run") {
+            clearTimeout(timer);
+            d.dispose();
+            resolve(r.differences);
+          }
+        });
+      });
+    let shown = compared();
+    let done = false;
+    const picked = Promise.resolve(vscode.commands.executeCommand(COMMANDS.compareCase)).finally(() => (done = true));
+    const end = Date.now() + 60_000;
+    while (!done && Date.now() < end) {
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.ok(done, "the list was answered");
+    assert.strictEqual(await picked, true);
+    assert.strictEqual(await shown, 0);
+    const alpha = results.current?.tables.find((t) => t.title === "Flight state")?.rows.find((r) => r[0] === "Alpha");
+    assert.ok(Number(alpha?.[1]) > 1, "not AVL's default case");
+    shown = compared();
+    await vscode.commands.executeCommand(COMMANDS.runCase, uri, 1);
+    assert.strictEqual(await shown, 0);
+    assert.strictEqual(results.clearDifferences(), true);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    // Windows may still hold a file of the folder for a moment: retry.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
 });

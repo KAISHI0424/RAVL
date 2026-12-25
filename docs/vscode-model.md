@@ -313,7 +313,12 @@ adds `--critical-mach` to the solve or trim, so each strip also has `t_c`,
 `near_critical_strips` (docs/cli-json.md), for the results panel's strip
 tables. T2944: `"technologyFactor"`, a positive number, only with
 `criticalMach` true, is their `--kappa`, Korn's technology factor (the
-`volar.technologyFactor` setting). T1907: `"levels"`, a MIL-F-8785C
+`volar.technologyFactor` setting). T2961: `"casesOf"`, the URI of another
+`.avl` file, which need not be open: when this file has no companion `.run`
+file, on disk or open, every command gets the other one's as `--run` (and
+its `.mass` file as `--mass` when this file has none either), so that two
+versions of an airplane fly the same case in a comparison; without a `.run`
+file there either it changes nothing. T1907: `"levels"`, a MIL-F-8785C
 category and class such as `"A,IIL"` (`A`, `B` or `C`, a comma, then `I`,
 `IIL`, `IIC`, `III` or `IV`; the `volar.levels` setting), adds `--levels` to
 `volar modes`, so each mode has its `level` and `requirement` (T1993, the
@@ -343,6 +348,7 @@ not an open `.avl` file.
 | `result` | object or `null` | Its JSON (also when it fails after printing some) |
 | `error` | string or `null` | Its error output, or why it could not run (`can't find the volar program: ...`, `can't run PATH: ...`) |
 | `stale` | boolean | Whether the editor's text differs from the file on disk (the disk file is what ran) |
+| `casesFrom` | string | Only when `casesOf` was used (T2961): the names of the files taken from there, such as `vanilla.run` or `bd.run and bd.mass` |
 | `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `volar derivs FILE --case N --json --quiet` once the solve succeeded (docs/cli-json.md), else `null`; a failure's output goes to `error` as `volar derivs: ...` |
 | `modes` | object or `null` | Only when the request has `"modes": true` (T1629, VOLAR: Show Modes): `volar modes FILE --case N --json --quiet` once the solve succeeded (it trims the run cases before N in order, as AVL's session does before its MODE menu), else `null`; a failure's output goes to `error` as `volar modes: ...` |
 | `convergence` | object or `null` | Only when the request has `"convergence": true` (T2827, VOLAR: Check Mesh Convergence): the `convergence` object of `volar solve FILE --case N --convergence --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output (such as a surface whose doubled count AVL can't take) goes to `error` as `volar solve --convergence: ...` |

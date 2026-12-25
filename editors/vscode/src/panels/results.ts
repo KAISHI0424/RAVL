@@ -923,8 +923,8 @@ export class ResultsPanel implements vscode.Disposable {
     this.waiting = undefined;
     // T1675: the other case was trimmed to this run's targets.
     const as = trimmedAs(this.last);
-    this.shown = comparedCases(plain, other, n, as, this.differences(), file);
-    this.redo = (m) => comparedCases(plain, other, n, as, m, file);
+    this.redo = (m) => comparedCases(plain, other, n, as, m, file, answer?.casesFrom);
+    this.shown = this.redo(this.differences());
     this.shownMode = this.differences();
     this.other = answer;
     // T1653: later runs of the case compare with case n again.

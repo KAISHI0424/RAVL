@@ -131,6 +131,9 @@ test("a comparison with another file's case", () => {
     comparedFile: "b c.avl",
   });
   assert.strictEqual(comparisonLine(c), "Differences from run case 1 of b c.avl, trimmed to CL 0.5");
+  // T2961: it has no .run file, so it flew another's case.
+  const flown = comparedCases(bd(2), bd(3), 1, undefined, "absolute", file, "bd.run and bd.mass");
+  assert.strictEqual(comparisonLine(flown), "Differences from run case 1 of b c.avl with bd.run and bd.mass");
 });
 
 // T1684: the shown comparison redrawn in the other mode from the stored tables.

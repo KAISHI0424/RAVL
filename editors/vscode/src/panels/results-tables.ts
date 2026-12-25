@@ -107,7 +107,7 @@ export interface Results {
   readonly stale: boolean;
   /** T1642: the differences are from this other run case of the file (not the previous run). */
   readonly comparedWith?: number;
-  /** T2901: that case's file, by its name, when it isn't the shown run's. */
+  /** T2901: that case's file, by its name, when it isn't the shown run's; T2961: "b.avl with a.run" flies a.avl's case. */
   readonly comparedFile?: string;
   /** T1675: that case was trimmed to the shown run's targets ("trimmed to CL 0.5"). */
   readonly comparedAs?: string;

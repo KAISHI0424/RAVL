@@ -131,7 +131,7 @@ export function withPinned(r: Results, pinned: boolean): Results {
 /**
  * T1642: `now` (tables without differences) with each number's difference
  * from the tables of run case `n`, `other`, marked as compared with it
- * (T2901: `of` the file `file`).
+ * (T2901: `of` the file `file`; T2961: with the run cases of the files `cases`).
  */
 export function comparedCases(
   now: Results,
@@ -140,11 +140,13 @@ export function comparedCases(
   as?: string,
   mode: DifferenceMode = "absolute",
   file?: string,
+  cases?: string,
 ): Results {
+  const name = file === undefined ? undefined : fileNameOf(file);
   return {
     ...withDifferences(now, other, mode),
     comparedWith: n,
     ...(as === undefined ? {} : { comparedAs: as }),
-    ...(file === undefined ? {} : { comparedFile: fileNameOf(file) }),
+    ...(name === undefined ? {} : { comparedFile: cases === undefined ? name : `${name} with ${cases}` }),
   };
 }

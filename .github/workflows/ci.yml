@@ -40,7 +40,8 @@ jobs:
       # T2240: the library without the Parquet writer, as the Python
       # module builds it (T2201).
       - run: cargo clippy -p volar-cli --lib --no-default-features -- -D warnings
-      - run: cargo test --workspace
+      # Every failure in one run (T2904): the slow machines need an hour each time.
+      - run: cargo test --workspace --no-fail-fast
 
   musl:
     # musl's libm rounds like the Windows and macOS ones, not like glibc,

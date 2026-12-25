@@ -56,6 +56,7 @@ mechanical part; each answers `--help`.
 - `cargo test --workspace` stops at the first failing test binary, so a
   red run can hide later failures; most red trains in December 2026 were
   only `readme_status` (README not regenerated after a `TASKS.md` merge).
+  CI passes `--no-fail-fast` since December 25, so its log lists them all.
 - A push to a pull request that conflicts with its base starts no
   workflow run.
 - Windows checks out text files with CRLF; byte-for-byte test data is

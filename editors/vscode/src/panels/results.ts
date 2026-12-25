@@ -112,6 +112,8 @@ export type ResultsReport =
       /** T2927: how far the page goes to the right, and the left and right edges in the view of everything but the tables wider than it. */
       readonly right: number;
       readonly edges: readonly (readonly [number, number])[];
+      /** T2953: and the left edges of those tables' first columns. */
+      readonly firsts: readonly number[];
       readonly further: number;
       readonly lastTitle: string | null;
       readonly lastTop: number | null;
@@ -489,6 +491,7 @@ export class ResultsPanel implements vscode.Disposable {
         left?: number;
         right?: number;
         edges?: [number, number][];
+        firsts?: number[];
         further?: number;
         lastTitle?: string | null;
         lastTop?: number | null;
@@ -536,6 +539,7 @@ export class ResultsPanel implements vscode.Disposable {
             left: Number(m.left),
             right: Number(m.right),
             edges: m.edges ?? [],
+            firsts: m.firsts ?? [],
             further: Number(m.further),
             lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
             lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
@@ -1330,6 +1334,10 @@ export class ResultsPanel implements vscode.Disposable {
   body { width: max-content; min-width: 100%; box-sizing: border-box; }
   body > :not(#tables, script), #tables > :not(table), #tables > table.fits { position: sticky; left: 16px; max-width: var(--wide, calc(100vw - 32px)); box-sizing: border-box; }
   #tables > h2.fold, #tables > table.fold.fits { left: 32px; max-width: calc(var(--wide, calc(100vw - 32px)) - 16px); }
+  /* T2953: and the first column of such a table, over the others, with a line that shows where they pass under it (its row's colour on the panel's own, since a theme's row colours let through what is under them). */
+  #tables > table:not(.fits) tr:not(.chart) > :first-child { position: sticky; left: 0; z-index: 1; background: linear-gradient(to left, var(--vscode-descriptionForeground) 1px, transparent 1px), linear-gradient(var(--row, transparent), var(--row, transparent)), var(--vscode-editor-background); }
+  tr.alt { --row: var(--vscode-list-hoverBackground); }
+  tr.picked { --row: var(--vscode-list-activeSelectionBackground); }
   h1 { font-size: 1.2em; font-weight: 600; margin: 4px 0 8px; }
   h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   th.sort { cursor: pointer; }
@@ -1351,6 +1359,7 @@ export class ResultsPanel implements vscode.Disposable {
   h2.fold > span::before { content: "▸ "; }
   h2.fold.open > span::before { content: "▾ "; }
   table.fold { margin-left: 16px; }
+  table.fold :is(th, td) { padding: 2px 7px; }
   tr.range td.cases { cursor: pointer; }
   tr.range td { color: var(--vscode-descriptionForeground); border-top: 1px solid var(--vscode-panel-border); }
   p.caption { color: var(--vscode-descriptionForeground); margin: 4px 0 0; white-space: pre-line; }

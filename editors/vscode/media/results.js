@@ -1216,6 +1216,10 @@ window.addEventListener("message", (e) => {
         .map((x) => x.getBoundingClientRect())
         .filter((b) => b.width > 0)
         .map((b) => [b.left, b.right]),
+      firsts: [...document.querySelectorAll("#tables > table:not(.fits)")]
+        .map((t) => t.rows[1]?.cells[0].getBoundingClientRect())
+        .filter((b) => b !== undefined && b.width > 0)
+        .map((b) => b.left),
       further: page.scrollHeight - page.clientHeight - page.scrollTop,
       lastTitle: last?.dataset.title ?? null,
       lastTop: last?.getBoundingClientRect().top ?? null,

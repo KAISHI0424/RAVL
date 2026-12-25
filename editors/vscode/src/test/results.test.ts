@@ -1214,8 +1214,10 @@ suite("results panel", () => {
       const back = next("view");
       results.view(0);
       await back;
+      return [start.firsts, end.firsts].map((x) => x.map(Math.round));
     };
-    await stays(3, 1000);
+    // T2953: and the wide one's first column is at the view's left edge.
+    assert.deepStrictEqual(await stays(3, 1000), [[16], [0]]);
     // A run again: both are back; its folded tables, and the ones that fit, stay in view too.
     drawn = next("drawn");
     results.show({ uri, case: 2, answer });

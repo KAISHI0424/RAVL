@@ -948,10 +948,11 @@ fn mesh_check_recipe() {
     std::fs::write(dir.join("check_mesh.py"), block(0, "```python\n")).unwrap();
     let python = python();
     assert!(python.is_some() || std::env::var_os("CI").is_none());
-    let check = |json: &[u8], span: &str| {
+    let check = |json: &[u8], args: &str| {
         let out = Command::new(python?)
             .current_dir(&dir)
-            .args(["check_mesh.py", span])
+            .arg("check_mesh.py")
+            .args(args.split(' '))
             .write_stdin(json)
             .output()
             .unwrap();
@@ -959,18 +960,18 @@ fn mesh_check_recipe() {
         Some((out.status.code(), text(&out.stdout), text(&out.stderr)))
     };
     let mut answers = Vec::new();
-    for k in 0..3 {
+    for k in 0..4 {
         let line = block(k, "```sh\n").trim_end();
         let (volar, script) = line.split_once(" | ").unwrap();
         let out = run(&dir, volar);
         assert!(out.status.success(), "{volar}");
-        let span = script.strip_prefix("python3 check_mesh.py ").unwrap();
+        let args = script.strip_prefix("python3 check_mesh.py ").unwrap();
         let want = block(k, "```text\n").to_string();
         let want = match k {
             0 => (Some(0), want, String::new()),
             _ => (Some(1), String::new(), want),
         };
-        let got = check(&out.stdout, span);
+        let got = check(&out.stdout, args);
         if let Some(got) = got {
             assert_eq!(got, want, "{line}");
         }
@@ -987,6 +988,23 @@ fn mesh_check_recipe() {
     if python.is_some() {
         assert_eq!(collapsed, stops("Outer_Wing: 2 triangles collapse\n"));
         assert_eq!(none, stops("the span is 0, not 3.4\n"));
+        // T2980: cells that fit, as the page says, and the limit itself; a
+        // body (no thinnest section) is left alone.
+        let passes = || Some((Some(0), block(0, "```text\n").to_string(), String::new()));
+        assert_eq!(check(&answers[0], "3.4 0.0002"), passes());
+        let at = |t: f64| {
+            let mut v: serde_json::Value = serde_json::from_slice(&answers[0]).unwrap();
+            for s in v["solids"].as_array_mut().unwrap() {
+                s["thinnest"] = serde_json::Value::Null;
+            }
+            v["solids"][0]["thinnest"] = serde_json::json!({ "section": 2, "thickness": t });
+            check(v.to_string().as_bytes(), "3.4 0.25")
+        };
+        assert_eq!(at(2.5), passes());
+        assert_eq!(
+            at(2.45),
+            stops("Inner_Wing: section 2 is only 9.8 cells thick\n")
+        );
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

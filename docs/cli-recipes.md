@@ -307,11 +307,12 @@ strip, at zero incidence and without compressibility.
 can stop a run before the mesher does. This one stops for what a mesher
 would trip over: a surface that was left out, two solids that overlap and
 triangles that collapse in the file's single precision. It also stops when
-the span is not the one you expect, which is how a forgotten scale shows.
-Save it as `check_mesh.py`:
+the span is not the one you expect, which is how a forgotten scale shows,
+and, given the size of the mesh's cells at the wing, when a wing's thinnest
+section is less than 10 of them thick. Save it as `check_mesh.py`:
 
 ```python
-"""volar stl MODEL.avl --info --json | python3 check_mesh.py SPAN"""
+"""volar stl MODEL.avl --info --json | python3 check_mesh.py SPAN [CELL]"""
 import json
 import sys
 
@@ -327,6 +328,14 @@ sides = [y for s in mesh["solids"] for y in s["bounds"]["y"]]
 span = max(sides, default=0.0) - min(sides, default=0.0)
 if abs(span - float(sys.argv[1])) > 0.01 * float(sys.argv[1]):
     wrong.append(f"the span is {span:.4g}, not {sys.argv[1]}")
+if len(sys.argv) > 2:
+    cell = float(sys.argv[2])
+    thin = [(s["name"], s["thinnest"]) for s in mesh["solids"] if s["thinnest"]]
+    wrong += [
+        f"{name}: section {t['section']} is only {t['thickness'] / cell:.1f} cells thick"
+        for name, t in thin
+        if t["thickness"] < 10 * cell
+    ]
 if wrong:
     sys.exit("\n".join(wrong))
 print(f"{mesh['output']}: {len(mesh['solids'])} solids, span {span:.4g}")
@@ -365,6 +374,20 @@ volar stl plane.avl --flat-thickness 0.12 --info --json | python3 check_mesh.py 
 ```text
 STAB and FIN overlap
 ```
+
+Supra's tail is 2.3 mm thick at its tips, too thin for cells of 0.3 mm. With
+cells of 0.2 mm the mesh passes:
+
+```sh
+volar stl supra.avl --scale m --flat-thickness 0.09 --info --json | python3 check_mesh.py 3.4 0.0003
+```
+
+```text
+Stab: section 6 is only 7.6 cells thick
+```
+
+Ten cells are a rule of thumb for this check, not a promise of an accurate
+drag: change the number to what your mesh needs.
 
 ## Where the time goes
 

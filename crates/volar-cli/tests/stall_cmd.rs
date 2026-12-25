@@ -341,6 +341,32 @@ fn the_swept_line_is_honoured() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T3008: a run case without a velocity gives every strip the Reynolds
+/// number 0: the warning says so, once, with the numbers of the table's only
+/// Reynolds number; with a velocity it doesn't.
+#[test]
+fn a_run_case_without_velocity() {
+    let dir = scratch("velocity");
+    let text = std::fs::read_to_string(dir.join("test.run")).unwrap();
+    let still = " velocity  =   0.00000";
+    assert_eq!(text.matches(still).count(), 1);
+    let fast = text.replace(still, " velocity  =   30.0000");
+    std::fs::write(dir.join("fast.run"), fast).unwrap();
+    let args = ["test.avl", "--alpha=0,6,12", "--run"];
+    let (code, zero, said) = run(&dir, &[&args[..], &["test.run"]].concat());
+    assert_eq!(code, Some(0), "{said}");
+    let why =
+        "; the run case's velocity is 0, so each table is read at its lowest Reynolds number\n";
+    assert_eq!(said.matches(why).count(), 1, "{said}");
+    let (code, moving, quiet) = run(&dir, &[&args[..], &["fast.run"]].concat());
+    assert_eq!(code, Some(0), "{quiet}");
+    assert!(!quiet.contains("velocity"), "{quiet}");
+    assert_eq!(moving, zero, "one Reynolds number in the table");
+    // Nothing else on stderr changes.
+    assert_eq!(said.replace(why, "\n"), quiet);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T3006: with `--trim-with-polars` the curve is about the state `volar trim
 /// --polars` finds: at its angle the lattice's lift is the trim's `CLff`,
 /// whether alpha or CL is given, with a swept side file and the

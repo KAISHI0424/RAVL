@@ -86,6 +86,8 @@ The flap adds lift, and stall starts earlier, just inside it. A deflection betwe
 
 ## Design variables
 
+A run case with velocity 0 gives every strip the Reynolds number 0: the tables are then read at their lowest one, and the warning says so.
+
 A run case that needs trim is trimmed first with the file's own drag. `volar stall --trim-with-polars` trims it with the section polars instead, as `volar trim --polars` does, so below stall `CL_lattice` at the trimmed angle is that command's `CLff`. A side file with flap tables can't be read by a trim and is refused.
 
 `volar stall FILE.avl --alpha LIST --design NAME=VAL` twists the wing with a `DESIGN` line of the geometry, as AVL's design variables do, at every angle and in the trim, so a sweep per value shows what washout does to stall. `volar solve --decamber` takes it too. The option may be given once per variable. In the library, `Prepared::twisted` builds the twist into a setup.

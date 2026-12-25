@@ -36,6 +36,9 @@ pub struct StallTable {
     /// The strips (from 0) whose Reynolds or Mach number lies outside a
     /// polar table, whose nearest set stands in.
     pub clamped: Vec<usize>,
+    /// Whether the run case has no velocity (T3008): every Reynolds number is
+    /// then 0, and every table's lowest set is read.
+    pub no_velocity: bool,
     /// Every state and the first stalled one. Its own lift coefficients are
     /// referred to the area of all the strips: use [`Self::cl`] and
     /// [`Self::clmax`].
@@ -141,6 +144,7 @@ pub fn stall_table(
     Ok(StallTable {
         sections,
         clamped,
+        no_velocity: !reynolds.is_empty() && reynolds.iter().all(|re| *re == 0.0),
         sweep,
         cl,
         clmax,
@@ -221,13 +225,20 @@ impl StallTable {
         format!("strip {} ({surface}, y {:.4})", i + 1, s.le.y)
     }
 
-    /// The strips read outside a polar table, named, or `None`.
+    /// The strips read outside a polar table, named, and why when the run
+    /// case has no velocity, or `None`.
     #[must_use]
     pub fn clamp_note(&self) -> Option<String> {
         let strips: Vec<usize> = self.clamped.iter().map(|j| j + 1).collect();
         (!strips.is_empty()).then(|| {
+            let why = if self.no_velocity {
+                "; the run case's velocity is 0, so each table is read at its lowest \
+                 Reynolds number"
+            } else {
+                ""
+            };
             format!(
-                "section polars read past their tables' edges (Reynolds or Mach number on {})",
+                "section polars read past their tables' edges (Reynolds or Mach number on {}){why}",
                 strip_runs(&strips)
             )
         })

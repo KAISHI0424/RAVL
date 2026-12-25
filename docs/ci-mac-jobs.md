@@ -123,6 +123,27 @@ give the same numbers bit for bit, and what the CI job `test off glibc (musl
 libm)` finds on Linux holds for all of them. Linux keeps glibc's, with which
 AVL's reference outputs were made.
 
+## The extension's test window on an Intel Mac
+
+One of the extension's 124 tests, the 3D view's turn to a strip, failed on
+the Intel Macs only: the page's timers and animation frames both stood still
+until something outside the page woke it, which was the test's own limit of 20
+seconds. Nobody looks at that window, so Chromium lowers the priority of its
+page. The test was run on such a machine with one change at a time:
+
+| Change | The test |
+|--------|----------|
+| none | fails |
+| `--disable-renderer-backgrounding` | passes |
+| `--disable-background-timer-throttling` | fails |
+| `--disable-backgrounding-occluded-windows` | fails |
+| macOS kept awake (`caffeinate`) | fails |
+| macOS's App Nap turned off | fails |
+| all three flags | passes, twice; so do all 124 tests |
+
+`editors/vscode/.vscode-test.mjs` starts VS Code with the first flag. A window
+that someone works in is in front, so the extension itself needs nothing.
+
 ## How it was counted
 
 `tools/mac_jobs.py` counts them, from a file of the jobs that it asks GitHub for:

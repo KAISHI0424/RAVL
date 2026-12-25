@@ -35,6 +35,11 @@ export function affects(saved: string, avl: string, links: readonly string[], wi
   );
 }
 
+/** T2901: the other `.avl` files among a folder's file names, in order, for the file named `own`. */
+export function otherModels(names: readonly string[], own: string): string[] {
+  return names.filter((n) => /\.avl$/i.test(n) && n !== own).sort((a, b) => a.localeCompare(b, "en"));
+}
+
 /**
  * T2554: the `.avl` file whose run cases the `.run` file `run` holds: the
  * `known` one (the VOLAR Model tree's) when `run` is its companion, else the

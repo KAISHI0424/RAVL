@@ -21,7 +21,9 @@ import {
   csvFileName,
   orderedResults,
   canGoBack,
+  caseOf,
   comparingLine,
+  fileNameOf,
   notComparedLine,
   caseOfRow,
   rowOfCase,
@@ -243,7 +245,12 @@ export class ResultsPanel implements vscode.Disposable {
   readonly onDidCompare = this.compares.event;
   /** T2893: the comparison whose case is still being solved (undefined: none). */
   private waiting: object | undefined;
-  private readonly needComparison = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
+  private readonly needComparison = new vscode.EventEmitter<{
+    readonly uri: string;
+    readonly case: number;
+    /** T2901: the case's file, when it isn't `uri`, the shown run's. */
+    readonly file?: string;
+  }>();
   /** T1653: fires when a new run of a compared case needs the other case's answer again. */
   readonly onDidNeedComparison = this.needComparison.event;
   private readonly cameBack = new vscode.EventEmitter<RunShown>();
@@ -361,8 +368,9 @@ export class ResultsPanel implements vscode.Disposable {
     // again (onDidNeedComparison) and compareWhen shows the new differences.
     const other = this.history.comparing;
     if (other !== undefined && fresh.tables.length > 0) {
-      this.shown = { ...this.shown, comparing: comparingLine(other) };
-      this.needComparison.fire({ uri: e.uri, case: other });
+      const file = this.history.comparingFile;
+      this.shown = { ...this.shown, comparing: comparingLine(other, file && fileNameOf(file)) };
+      this.needComparison.fire({ uri: e.uri, case: other, ...(file === undefined ? {} : { file }) });
     }
     if (this.panel === undefined) {
       this.open();
@@ -504,7 +512,7 @@ export class ResultsPanel implements vscode.Disposable {
           this.post();
           if (m.was !== undefined && m.was !== null && this.shown === undefined) {
             if (m.was.with !== undefined) {
-              this.history.resume(`${m.was.case} ${m.was.uri}`, m.was.with);
+              this.history.resume(`${m.was.case} ${m.was.uri}`, m.was.with, m.was.withFile);
             }
             this.cameBack.fire(m.was);
           } else if (m.all !== undefined && m.all !== null && this.shown === undefined) {
@@ -896,10 +904,16 @@ export class ResultsPanel implements vscode.Disposable {
    * T1642: show each number's difference from run case `n` of the same
    * file, whose answer is `answer` (run in the background); false when the
    * panel shows no tables, `n` is the case shown, or `answer` has none.
+   * T2901: or of the other file `file` (its URI), any case of it.
    */
-  compareWith(n: number, answer: RunEvent["answer"]): boolean {
+  compareWith(n: number, answer: RunEvent["answer"], file?: string): boolean {
     const plain = this.history.last;
-    if (this.last === undefined || n === this.last.case || plain === undefined || plain.tables.length === 0) {
+    if (
+      this.last === undefined ||
+      (file === undefined && n === this.last.case) ||
+      plain === undefined ||
+      plain.tables.length === 0
+    ) {
       return false;
     }
     const other = answer === null ? undefined : resultTables(answer, n, this.format());
@@ -909,12 +923,12 @@ export class ResultsPanel implements vscode.Disposable {
     this.waiting = undefined;
     // T1675: the other case was trimmed to this run's targets.
     const as = trimmedAs(this.last);
-    this.shown = comparedCases(plain, other, n, as, this.differences());
-    this.redo = (m) => comparedCases(plain, other, n, as, m);
+    this.shown = comparedCases(plain, other, n, as, this.differences(), file);
+    this.redo = (m) => comparedCases(plain, other, n, as, m, file);
     this.shownMode = this.differences();
     this.other = answer;
     // T1653: later runs of the case compare with case n again.
-    this.history.compareWith(n);
+    this.history.compareWith(n, file);
     if (this.panel === undefined) {
       this.open();
     }
@@ -928,22 +942,32 @@ export class ResultsPanel implements vscode.Disposable {
    * meanwhile: another run or comparison is shown, or Clear ended this one.
    * T2893: the panel says that it waits, and why the comparison failed.
    */
-  async compareWhen(n: number, answer: Promise<RunEvent["answer"]>): Promise<"compared" | "failed" | "stopped"> {
-    if (this.last === undefined || n === this.last.case) {
+  async compareWhen(
+    n: number,
+    answer: Promise<RunEvent["answer"]>,
+    file?: string,
+  ): Promise<"compared" | "failed" | "stopped"> {
+    if (this.last === undefined || (file === undefined && n === this.last.case)) {
       return "failed";
     }
     const mine = (this.waiting = {});
-    this.sayComparing(comparingLine(n));
+    const name = file && fileNameOf(file);
+    this.sayComparing(comparingLine(n, name));
     const other = await answer;
     if (this.waiting !== mine) {
       return "stopped";
     }
     this.waiting = undefined;
-    if (this.compareWith(n, other)) {
+    if (this.compareWith(n, other, file)) {
       return "compared";
     }
-    this.sayComparing(notComparedLine(n, other?.error));
+    this.sayComparing(notComparedLine(n, other?.error, name));
     return "failed";
+  }
+
+  /** T2901: the other file (its URI) that the runs of the case shown are compared with, or undefined. */
+  get comparingFile(): string | undefined {
+    return this.history.comparingFile;
   }
 
   private sayComparing(line: string): void {
@@ -1281,7 +1305,7 @@ export class ResultsPanel implements vscode.Disposable {
     const at = { uri: last.uri, case: last.case, own: last.answer };
     if (shown.comparedWith !== undefined) {
       const as = shown.comparedAs === undefined ? "" : `, ${shown.comparedAs}`;
-      return { ...at, label: `case ${shown.comparedWith}${as}`, answer: this.other };
+      return { ...at, label: `case ${caseOf(shown.comparedWith, shown.comparedFile)}${as}`, answer: this.other };
     }
     const base = this.history.pinnedBase;
     return base === undefined ? undefined : { ...at, label: "the pinned run", answer: this.answers.get(base) ?? null };
@@ -1302,7 +1326,10 @@ export class ResultsPanel implements vscode.Disposable {
           ...this.shown,
           file: this.last?.uri ?? this.shown.allCasesOf,
           // T2919: kept by the page, to make the run again after a restart.
-          run: this.last === undefined ? undefined : runShown(this.last, this.history.comparing),
+          run:
+            this.last === undefined
+              ? undefined
+              : runShown(this.last, this.history.comparing, this.history.comparingFile),
         },
         differences: this.shownMode,
         // T1724: the run shown came from a click on its file's All cases table.
@@ -1407,7 +1434,7 @@ export class ResultsPanel implements vscode.Disposable {
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="trefftz" hidden title="Show AVL's Trefftz plane plot of this run">Trefftz plane</button>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
-<button id="compare" hidden title="Show each number's difference from another run case of this file">Compare...</button>
+<button id="compare" hidden title="Show each number's difference from another run case, of this file or of another .avl file in its folder">Compare...</button>
 <button id="clear" hidden title="Hide the differences">Clear differences</button>
 <button id="diff-mode" hidden title="Show the differences as percentages or as plain changes">Percent</button>
 <input id="filter" type="search" hidden placeholder="Filter rows (name, &gt;0.5)" title="A row name or table title (cl); a number past a bound in any column (&gt;0.5, &lt;-1e-3) or in one column (alpha&gt;0.5); up to 4 conditions, all met (cl alpha&gt;0 alpha&lt;1)" aria-label="Filter rows by name or table title, or by value">

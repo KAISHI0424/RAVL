@@ -157,7 +157,7 @@ function draw(r) {
   const as = typeof r.comparedAs === "string" ? `, ${r.comparedAs}` : "";
   // T2893: and that another case is still being solved for one, or why it gave none.
   compared.textContent = [
-    ...(other === null ? [] : [`Differences from run case ${other}${as}`]),
+    ...(other === null ? [] : [`Differences from ${comparedCase(r)}${as}`]),
     ...(typeof r.comparing === "string" ? [r.comparing] : []),
   ].join(". ");
   compared.hidden = compared.textContent === "";
@@ -805,10 +805,15 @@ function showChart(table, t, row) {
   });
 }
 
+/** T2901: the case that the results `r` are compared with: "run case 2", "run case 2 of glider.avl". */
+function comparedCase(r) {
+  return `run case ${r.comparedWith}${typeof r.comparedFile === "string" ? ` of ${r.comparedFile}` : ""}`;
+}
+
 /** T2906: the run that the differences are from: "run case 2", "the pinned run", "the previous run". */
 function comparedRun() {
   if (typeof shown.comparedWith === "number") {
-    return `run case ${shown.comparedWith}${typeof shown.comparedAs === "string" ? `, ${shown.comparedAs}` : ""}`;
+    return `${comparedCase(shown)}${typeof shown.comparedAs === "string" ? `, ${shown.comparedAs}` : ""}`;
   }
   return shown.pinned === true ? "the pinned run" : "the previous run";
 }

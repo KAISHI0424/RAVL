@@ -218,6 +218,11 @@ test("T2919: the run behind the results panel's state", async () => {
   const own = { uri: "file:///a.avl", case: 2, options: { trimCl: 0.5 } };
   assert.deepStrictEqual(run(own), own);
   assert.deepStrictEqual(run({ ...own, with: 1 }), { ...own, with: 1 });
+  // T2901: with a case of another file, of the same number too.
+  const withFile = "file:///b.avl";
+  assert.deepStrictEqual(run({ ...own, with: own.case, withFile }), { ...own, with: own.case, withFile });
+  assert.deepStrictEqual(run({ ...own, withFile }), own);
+  assert.deepStrictEqual(run({ ...own, with: 1, withFile: 7 }), { ...own, with: 1 });
   // A comparison with no other case of the file is none.
   for (const bad of [2, 0, -1, 1.5, "1", null]) {
     assert.deepStrictEqual(run({ ...own, with: bad }), own, String(bad));

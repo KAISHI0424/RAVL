@@ -102,6 +102,8 @@ export interface Results {
   readonly stale: boolean;
   /** T1642: the differences are from this other run case of the file (not the previous run). */
   readonly comparedWith?: number;
+  /** T2901: that case's file, by its name, when it isn't the shown run's. */
+  readonly comparedFile?: string;
   /** T1675: that case was trimmed to the shown run's targets ("trimmed to CL 0.5"). */
   readonly comparedAs?: string;
   /** T2893: that a comparison is still being solved, or why there is none ({@link comparingLine}, {@link notComparedLine}). */
@@ -1164,7 +1166,8 @@ export function tableMarkdown(t: Table): string {
  */
 export function comparisonLine(r: Results): string | null {
   if (typeof r.comparedWith === "number") {
-    return `Differences from run case ${r.comparedWith}${r.comparedAs === undefined ? "" : `, ${r.comparedAs}`}`;
+    const as = r.comparedAs === undefined ? "" : `, ${r.comparedAs}`;
+    return `Differences from run case ${caseOf(r.comparedWith, r.comparedFile)}${as}`;
   }
   if (r.compared !== true) {
     return null;
@@ -1172,13 +1175,26 @@ export function comparisonLine(r: Results): string | null {
   return r.pinned === true ? "Differences from the pinned run" : "Differences from the previous run";
 }
 
-/** T2893: the line shown while run case `n` is solved for a comparison. */
-export const comparingLine = (n: number): string => `Comparing with run case ${n}...`;
+/** T2901: the name of the file `uri`. */
+export function fileNameOf(uri: string): string {
+  const name = uri.slice(uri.lastIndexOf("/") + 1);
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
+/** T2901: run case `n`, and of which file when that isn't the shown run's: "2", "2 of glider.avl". */
+export const caseOf = (n: number, file?: string): string => (file === undefined ? String(n) : `${n} of ${file}`);
+
+/** T2893: the line shown while run case `n` (T2901: of `file`, a name) is solved for a comparison. */
+export const comparingLine = (n: number, file?: string): string => `Comparing with run case ${caseOf(n, file)}...`;
 
 /** T2893: the line shown when run case `n` gave no tables to compare with, by its run's `error` (its first line). */
-export function notComparedLine(n: number, error: string | null | undefined): string {
+export function notComparedLine(n: number, error: string | null | undefined, file?: string): string {
   const why = (error ?? "").trim().split("\n")[0].trim();
-  return `Not compared with run case ${n}: ${why === "" ? "no answer" : why}`;
+  return `Not compared with run case ${caseOf(n, file)}: ${why === "" ? "no answer" : why}`;
 }
 
 /**
@@ -1395,7 +1411,8 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
 /**
  * T1621: the change from cell `before` to cell `now` as the panel shows
  * it: signed, with `now`'s decimals ("+0.01234", "-0.00100"), or 3
- * significant digits when `now` is not fixed point; blank when either is
+ * significant digits when `now` is not fixed point (T2901: whole for two
+ * whole numbers, such as counts); blank when either is
  * not a number or the change rounds to zero.
  */
 export function cellDifference(now: string, before: string, mode: DifferenceMode = "absolute"): string {
@@ -1406,7 +1423,9 @@ export function cellDifference(now: string, before: string, mode: DifferenceMode
   }
   const fixed = /^\s*-?\d+\.(\d+)\s*$/.exec(now);
   const d = a - b;
-  const text = fixed !== null ? Math.abs(d).toFixed(fixed[1].length) : Math.abs(d).toPrecision(3);
+  const whole = [now, before].every((x) => /^\s*-?\d+\s*$/.test(x));
+  const decimals = fixed !== null ? fixed[1].length : whole ? 0 : undefined;
+  const text = decimals !== undefined ? Math.abs(d).toFixed(decimals) : Math.abs(d).toPrecision(3);
   if (Number(text) === 0) {
     return "";
   }

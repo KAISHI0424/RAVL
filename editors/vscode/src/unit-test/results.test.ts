@@ -45,6 +45,7 @@ import {
   modeShapeTitle,
   movedRoots,
   comparingLine,
+  fileNameOf,
   comparisonLine,
   notComparedLine,
   copiedTable,
@@ -686,6 +687,17 @@ test("cell differences: sign, decimals, blanks", () => {
   assert.strictEqual(cellDifference("0.000004", "0.000001"), "+0.000003");
   assert.strictEqual(cellDifference("0.10000", "0.100004"), "");
   assert.strictEqual(cellDifference("1.23457e+6", "1.23e+6"), "+4.57e+3");
+  // T2901: counts.
+  assert.deepStrictEqual(
+    [
+      ["13", "12"],
+      ["12", "1300"],
+      ["12", "12"],
+      ["2", "1.5"],
+      ["2.0", "1"],
+    ].map(([now, was]) => cellDifference(now, was)),
+    ["+1", "-1288", "", "+0.500", "+1.0"],
+  );
   assert.strictEqual(cellDifference("NaN", "1.0"), "");
   assert.strictEqual(cellDifference("", "1.0"), "");
   assert.strictEqual(cellDifference("short period", "1.0"), "");
@@ -914,6 +926,13 @@ test("bd case 1 compared with case 2: report and CSV", () => {
   // T2893: while a case is solved for a comparison, and when it gave none; the exports leave it out.
   assert.strictEqual(comparingLine(2), "Comparing with run case 2...");
   assert.strictEqual(notComparedLine(2, " trim failed \nmore"), "Not compared with run case 2: trim failed");
+  assert.strictEqual(comparingLine(2, "b.avl"), "Comparing with run case 2 of b.avl...");
+  assert.strictEqual(notComparedLine(2, "why", "b.avl"), "Not compared with run case 2 of b.avl: why");
+  assert.deepStrictEqual(["file:///a/b%20c.avl", "file:///50%.avl", "d.avl"].map(fileNameOf), [
+    "b c.avl",
+    "50%.avl",
+    "d.avl",
+  ]);
   for (const none of [null, undefined, "", " \n"]) {
     assert.strictEqual(notComparedLine(3, none), "Not compared with run case 3: no answer");
   }
@@ -2103,5 +2122,57 @@ test("the All cases table counts the strips past their critical Mach number", ()
     );
     assert.strictEqual(t.footer?.[2], "0 to 45");
     assert.strictEqual(t.footerRows?.[2]?.note, "low: case 3, high: case 1");
+  }
+});
+
+// T2901: vanilla against a version of it with a longer, finer wing and one
+// more surface: rows match by surface and strip, and what only one of the two
+// has gets no difference, whichever is shown.
+test("two versions of an airplane compare by their surfaces' names", () => {
+  type Strip = Record<string, unknown> & { number: number; cl: number };
+  type Surface = { name: string; CL: number; strips: Strip[] };
+  const version = (change: (surfaces: Surface[]) => void): Results => {
+    const a = load("vanilla-strip-table");
+    change((a as unknown as { result: { cases: { surfaces: Surface[] }[] } }).result.cases[0].surfaces);
+    return resultTables(a, 1);
+  };
+  let [wing, count, strips] = ["", 0, 0];
+  const first = version((f) => ([wing, count, strips] = [f[0].name, f.length, f[0].strips.length]));
+  const second = version((f) => {
+    f[0].strips = f[0].strips.map((s) => ({ ...s, cl: s.cl + 0.25 }));
+    f[0].strips.push({ ...f[0].strips[strips - 1], number: strips + 1 });
+    // The new surface stands first, so that nothing matches by its place.
+    f.unshift({ ...f[1], name: "Canard", strips: f[1].strips.map((s) => ({ ...s })) });
+  });
+  const of = (r: Results, title: string) => {
+    const t = r.tables.find((x) => x.title === title);
+    assert.ok(t?.diffs, title);
+    return { rows: t.rows, diffs: t.diffs, cl: t.columns.indexOf("cl") };
+  };
+  for (const [now, was, sign, more] of [
+    [second, first, "+", true],
+    [first, second, "-", false],
+  ] as const) {
+    const r = comparedCases(now, was, 1, undefined, "absolute", "file:///r/other.avl");
+    const w = of(r, stripTableTitle(wing));
+    assert.strictEqual(w.rows.length, strips + (more ? 1 : 0));
+    w.diffs.slice(0, strips).forEach((d, j) => {
+      assert.strictEqual(d[w.cl], `${sign}0.2500`, `strip ${j + 1}`);
+      assert.ok(
+        d.every((x, k) => k === w.cl || x === ""),
+        `strip ${j + 1}`,
+      );
+    });
+    assert.ok(w.diffs.slice(strips).every((d) => d.every((x) => x === "")));
+    // The Strips table: the wing's strip count changed where they differ, the others' numbers nowhere.
+    const s = of(r, STRIPS_TABLE);
+    assert.strictEqual(s.rows.length, count + (more ? 1 : 0));
+    for (const [i, row] of s.rows.entries()) {
+      const want = row[0] === wing ? ["", `${sign}1`, "", ""] : ["", "", "", ""];
+      assert.deepStrictEqual(s.diffs[i].slice(0, 4), want, row[0]);
+    }
+    const canard = r.tables.find((t) => t.title === stripTableTitle("Canard"));
+    assert.strictEqual(canard !== undefined, more);
+    assert.ok((canard?.diffs ?? []).every((d) => d.every((x) => x === "")));
   }
 });

@@ -391,6 +391,10 @@ test("T2919: a run as the results page keeps it, without its answer", () => {
     options: asked,
     with: 2,
   });
+  // T2901: compared with another file's case, of the same number too; the file alone says nothing.
+  const file = "file:///b.avl";
+  assert.deepStrictEqual(runShown(at, 3, file), { ...at, options: {}, with: 3, withFile: file });
+  assert.deepStrictEqual(runShown(at, undefined, file), { ...at, options: {} });
   // Run again, it asks for the same.
   assert.deepStrictEqual(runParams(at.uri, 3, runShown({ ...at, ...asked }).options), runParams(at.uri, 3, asked));
 });

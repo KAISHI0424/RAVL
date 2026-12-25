@@ -7,7 +7,7 @@ import * as path from "path";
 import { test } from "node:test";
 import type { RunAnswer } from "../commands/report";
 import { RunHistory, comparedCases, withPinned } from "../panels/history";
-import { resultTables, withDifferences, type Results } from "../panels/results-tables";
+import { comparisonLine, resultTables, withDifferences, type Results } from "../panels/results-tables";
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
 
@@ -104,6 +104,33 @@ test("the compared case stays until cleared or another case", () => {
   h.compareWith(3);
   h.next("2 bd", a);
   assert.strictEqual(h.comparing, undefined, "another case ends it");
+});
+
+// T2901: the other case may be another file's, until it is cleared or another case is shown.
+test("a comparison with another file's case", () => {
+  const h = new RunHistory();
+  const file = "file:///a/b%20c.avl";
+  h.next("1 bd", bd(2));
+  h.compareWith(1, file);
+  h.next("1 bd", bd(3));
+  assert.deepStrictEqual([h.comparing, h.comparingFile], [1, file], "a re-run keeps it");
+  h.compareWith(2);
+  assert.deepStrictEqual([h.comparing, h.comparingFile], [2, undefined], "a case of the file itself");
+  h.compareWith(1, file);
+  h.cleared();
+  assert.deepStrictEqual([h.comparing, h.comparingFile], [undefined, undefined]);
+  h.compareWith(1, file);
+  h.next("2 bd", bd(2));
+  assert.deepStrictEqual([h.comparing, h.comparingFile], [undefined, undefined]);
+  const back = new RunHistory();
+  back.resume("1 bd", 1, file);
+  assert.deepStrictEqual([back.comparing, back.comparingFile], [1, file]);
+  const c = comparedCases(bd(2), bd(3), 1, "trimmed to CL 0.5", "absolute", file);
+  assert.deepStrictEqual(c, {
+    ...comparedCases(bd(2), bd(3), 1, "trimmed to CL 0.5"),
+    comparedFile: "b c.avl",
+  });
+  assert.strictEqual(comparisonLine(c), "Differences from run case 1 of b c.avl, trimmed to CL 0.5");
 });
 
 // T1684: the shown comparison redrawn in the other mode from the stored tables.

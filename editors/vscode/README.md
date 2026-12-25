@@ -320,7 +320,7 @@ over z, or the wake seen from behind with each strip's loading as an arrow
 strip's values and outlines the strip in the results and in the 3D view (a
 strip under the mouse there is marked here too), a click goes to it there, the strip clicked in any of the
 three stays marked here until Escape, and the curves' buttons hide them. A note says when the file has changed since the
-run. While the results panel compares the run with another run case (its
+run. While the results panel compares the run with another run case or file (its
 **Compare...** button) or with a pinned run, that run's curves are drawn thin behind
 its own, and the heading names it.
 
@@ -485,9 +485,11 @@ either way as the strip furthest past it, at least 0.05.
 - A run case's right-click menu also has **VOLAR: Trim to This CL...**, which
   asks for the CL starting from the case's own target.
 - **VOLAR: Compare with Case...** (also the results panel's Compare...
-  button) runs another case of the same file in the background (trimmed to
-  the same targets when the shown run is trimmed) and shows each number's
-  difference from it. A line under the heading says while the other case is
+  button) runs another case of the same file, or a case of another `.avl`
+  file of the folder (two versions of an airplane), in the background
+  (trimmed to the same targets when the shown run is trimmed) and shows each
+  number's difference from it. Surfaces of two files compare by name, strips
+  by number; saving either file compares again. A line under the heading says while the other case is
   being solved, or why it gave nothing to compare with; Clear differences
   removes both. A mode compares with the same mode, wherever it stands in the
   table, and one whose name changed says which it was. The charts under the
@@ -602,7 +604,8 @@ applies):
 - **Trefftz plane**: AVL's Trefftz plane plot of the run.
 - **Pin** (then **Unpin**): compare later runs of the case with this run
   (on a run, not on the All cases table; **Compare...** too).
-- **Compare...**: each number's difference from another run case of the file.
+- **Compare...**: each number's difference from another run case of the file,
+  or from a run case of another `.avl` file in its folder.
 - **Clear differences**: hide the differences.
 - **Percent** (or **Absolute**): show the differences as percentages (or
   plain changes).

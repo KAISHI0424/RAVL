@@ -238,12 +238,13 @@ export function optionsOf(e: RunOptions): RunOptions {
   };
 }
 
-/** T2919: a run the results page shows, as it keeps it over a restart: `with` is the run case it is compared with. */
+/** T2919: a run the results page shows, as it keeps it over a restart: `with` is the run case it is compared with (T2901: `withFile` its file's URI, when another). */
 export interface RunShown {
   readonly uri: string;
   readonly case: number;
   readonly options: RunOptions;
   readonly with?: number;
+  readonly withFile?: string;
 }
 
 /** T2924: an All cases table the results page shows: its file and the run cases of its rows. */
@@ -252,9 +253,19 @@ export interface AllCasesShown {
   readonly cases: readonly number[];
 }
 
-/** {@link RunShown} of run `e`, compared with run case `other`. */
-export function runShown(e: { readonly uri: string; readonly case: number } & RunOptions, other?: number): RunShown {
-  return { uri: e.uri, case: e.case, options: optionsOf(e), ...(other === undefined ? {} : { with: other }) };
+/** {@link RunShown} of run `e`, compared with run case `other` (T2901: of the file `file`). */
+export function runShown(
+  e: { readonly uri: string; readonly case: number } & RunOptions,
+  other?: number,
+  file?: string,
+): RunShown {
+  return {
+    uri: e.uri,
+    case: e.case,
+    options: optionsOf(e),
+    ...(other === undefined ? {} : { with: other }),
+    ...(other === undefined || file === undefined ? {} : { withFile: file }),
+  };
 }
 
 /**

@@ -641,7 +641,27 @@ suite("results panel", () => {
     // late answer changes nothing.
     let solvedLate: (a: RunEvent["answer"]) => void = () => undefined;
     const late = () => new Promise<RunEvent["answer"]>((resolve) => (solvedLate = resolve));
+    // T2901: with a case of another file, of the same number too; a re-run asks for it again.
+    const file = `${uri.slice(0, uri.lastIndexOf("/"))}/bd%202.avl`;
+    next = said("Differences from run case 4 of bd 2.avl");
+    assert.strictEqual(await vscode.commands.executeCommand(COMMANDS.compareCase, 4, two, file), true);
+    assert.ok((await next).differences > 10);
+    assert.deepStrictEqual([results.current?.comparedWith, results.current?.comparedFile], [4, "bd 2.avl"]);
+    assert.strictEqual(results.comparingFile, file);
+    const wanted: unknown[] = [];
+    const theirs = results.onDidNeedComparison((c) => wanted.push(c));
+    next = said("Comparing with run case 4 of bd 2.avl...");
+    results.show({ uri, case: 4, answer: answer() });
+    await next;
+    theirs.dispose();
+    assert.deepStrictEqual(wanted, [{ uri, case: 4, file }]);
+    next = said("Not compared with run case 4 of bd 2.avl: no answer");
+    assert.strictEqual(await results.compareWhen(4, Promise.resolve(null), file), "failed");
+    await next;
+    // The case shown can't be compared with itself, nor with its own file named.
+    assert.strictEqual(await results.compareWhen(4, Promise.resolve(two)), "failed");
     assert.strictEqual(results.compareWith(2, two), true);
+    assert.strictEqual(results.comparingFile, undefined);
     let again = results.compareWhen(2, late());
     assert.strictEqual(results.clearDifferences(), true);
     solvedLate(two);
@@ -1293,5 +1313,81 @@ suite("results panel", () => {
       saved.dispose();
       await config.update("autoRun", undefined, vscode.ConfigurationTarget.Global);
     }
+  });
+
+  // T2901: two versions of an airplane in one folder: Compare... offers the
+  // other file, then its run cases, and a save of that file compares again.
+  test("Compare... with another .avl file of the folder", async function () {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-versions-"));
+    const vanilla = fs.readFileSync(path.join(folder.uri.fsPath, "vanilla.avl"), "utf8");
+    // Version 2 has 8 strips on each half of the tail instead of 6.
+    const tail = /(H-stab\s*\r?\n#.*\r?\n\s*6\s+1\.0\s+)[68]/;
+    assert.match(vanilla, tail);
+    fs.writeFileSync(path.join(dir, "v1.avl"), vanilla);
+    fs.writeFileSync(
+      path.join(dir, "v2.avl"),
+      vanilla.replace(tail, (_, before: string) => `${before}8`),
+    );
+    fs.copyFileSync(path.join(folder.uri.fsPath, "vanilla.run"), path.join(dir, "v2.run"));
+    const file = (name: string) => vscode.Uri.file(path.join(dir, name));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { results } = await ext.activate();
+    assert.ok(results);
+    const answer = await vscode.commands.executeCommand<RunAnswer | null>(COMMANDS.runCase, file("v1.avl"), 1);
+    if (!solved(answer)) {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      this.skip();
+    }
+    const compared = (what: string, ok: (r: ResultsReport) => boolean) =>
+      new Promise<ResultsReport>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), 60_000);
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn" && r.comparedText === "Differences from run case 1 of v2.avl" && ok(r)) {
+            clearTimeout(timer);
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+    const strips = () => {
+      const t = results.current?.tables.find((x) => x.title === "Strips");
+      return t?.rows.map((r, i) => `${r[0]} ${r[1]} ${t.diffs?.[i][1] ?? ""}`.trim());
+    };
+    // The first list holds v2.avl alone (v1.avl has one run case), the second
+    // its run cases, case 1 first: accept each, whenever it is up.
+    const first = compared("the comparison", () => true);
+    let done = false;
+    const picked = Promise.resolve(vscode.commands.executeCommand(COMMANDS.compareCase)).finally(() => (done = true));
+    const end = Date.now() + 60_000;
+    while (!done && Date.now() < end) {
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.ok(done, "both lists were answered");
+    assert.strictEqual(await picked, true);
+    await first;
+    const plain = ["Wing 12", "Wing (YDUP) 12"];
+    const fin = strips()?.at(-1);
+    assert.deepStrictEqual(strips(), [...plain, "H-stab 6 -2", "H-stab (YDUP) 6 -2", fin]);
+    assert.strictEqual(results.comparingFile, file("v2.avl").toString());
+    // Version 2 saved with 7 strips: the shown case runs and compares again.
+    const doc = await vscode.workspace.openTextDocument(file("v2.avl"));
+    const at = tail.exec(doc.getText());
+    assert.ok(at);
+    const digit = doc.positionAt(at.index + at[1].length);
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(doc.uri, new vscode.Range(digit, digit.translate(0, 1)), "7");
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    const second = compared("the new comparison", () => strips()?.[2] === "H-stab 6 -1");
+    assert.ok(await doc.save());
+    await second;
+    assert.deepStrictEqual(strips(), [...plain, "H-stab 6 -1", "H-stab (YDUP) 6 -1", fin]);
+    assert.strictEqual(results.clearDifferences(), true);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    // Windows may still hold a file of the folder for a moment: retry.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 });

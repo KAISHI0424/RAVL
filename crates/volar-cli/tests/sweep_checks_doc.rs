@@ -128,6 +128,11 @@ fn the_listed_checks_give_their_messages_in_order() {
         ),
         ("run", BASE.replace("sub.run", "gone.run"), false),
         (
+            "polars",
+            BASE.replace(case, "case = 1\npolars = \"gone.polars\"\n"),
+            false,
+        ),
+        (
             "levels",
             BASE.replace("[\"CL\"]", "[\"CL\", \"sp_level\"]"),
             true,

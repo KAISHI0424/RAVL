@@ -449,6 +449,53 @@ fn the_missing_mode_example_gives_nan() {
     }
 }
 
+/// T2992: the page's trimmed drag rise: every point at `CL` 0.5 with the
+/// header the page states, the drag and the wave drag's share growing with
+/// the Mach number.
+#[test]
+fn the_polars_example_is_a_drag_rise() {
+    let page = page();
+    let at = page.find("polars = \"b737-wing.polars\"").unwrap();
+    let start = page[..at].rfind("```toml\n").unwrap() + "```toml\n".len();
+    let text = &page[start..start + page[start..].find("```").unwrap()];
+    let dir = std::env::temp_dir().join(format!(
+        "volar-sweep-polars-doc-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["b737.avl", "b737.run", "b737.mass", "a1.dat"] {
+        std::fs::copy(runs_dir().join(name), dir.join(name)).unwrap();
+    }
+    let data = workspace_root().join("tests/data");
+    for (from, to) in [
+        ("polars-b737/b737.polars", "b737-wing.polars"),
+        ("polars/root.csv", "root.csv"),
+    ] {
+        std::fs::copy(data.join(from), dir.join(to)).unwrap();
+    }
+    std::fs::write(dir.join("sweep.toml"), text).unwrap();
+    let csv = run_sweep_file(&dir.join("sweep.toml"), AxisOptions::default(), None).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(
+        csv.lines().next(),
+        Some(stated_header(&page, start).as_str())
+    );
+    let table = read_sweep_file_csv(&csv).unwrap();
+    assert_eq!(table.parameters, ["Mach", "target(CL)"]);
+    let column = |name: &str| -> Vec<f64> {
+        let k = table.outputs.iter().position(|o| o == name).unwrap();
+        let rows = table.rows.iter();
+        rows.map(|r| r.result.as_ref().unwrap()[k]).collect()
+    };
+    assert_eq!(table.rows.len(), 4);
+    assert!(column("CL").iter().all(|cl| (cl - 0.5).abs() < 1e-9));
+    for name in ["CD", "cdw"] {
+        let c = column(name);
+        assert!(c.windows(2).all(|w| w[0] < w[1]), "{name}: {c:?}");
+    }
+}
+
 /// The start (just past the opening fence) of every ```toml block of the page.
 fn block_starts(page: &str) -> Vec<usize> {
     let mut starts = Vec::new();
@@ -489,6 +536,7 @@ fn every_complete_example_is_run() {
             true,
         ),
         ("columns = [\"CL\", \"spiral.re\", \"roll.re\"]\n```", false),
+        ("polars = \"b737-wing.polars\"\nwave_drag", false),
     ] {
         let at = if last {
             page.rfind(marker)
@@ -508,7 +556,7 @@ fn every_complete_example_is_run() {
         run, complete,
         "a [sweep] example no test runs (or a test runs a fragment)"
     );
-    assert_eq!(complete.len(), 9);
+    assert_eq!(complete.len(), 10);
 }
 
 /// The fragment blocks of the page (no `[sweep]` table), in page order.

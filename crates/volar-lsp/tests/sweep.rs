@@ -144,9 +144,11 @@ fn the_form_of_a_file_with_every_key_is_exact() {
             "mode_system": {"approximate": false, "rate_terms": true, "lag": "along",
                             "lag_pairs": []},
             "kappa": 0.95,
+            "polars": null,
         },
         // T1740: each named file's error, as the diagnostics give it.
-        "files": {"model": d[0].message, "mass": d[1].message, "run": d[2].message},
+        "files": {"model": d[0].message, "mass": d[1].message, "run": d[2].message,
+                  "polars": null},
         // T1746: the lhs sample count.
         "points": 5,
         // T1751: the model does not read: the run-case names only.
@@ -334,6 +336,36 @@ fn form_snapshots_for_the_extension() {
     }
 }
 
+/// T2992: the form of a sweep with section polars, and the diagnostic of an
+/// option without them.
+#[test]
+fn the_polars_keys() {
+    let text = |keys: &str| {
+        format!(
+            "[sweep]\nmodel = \"a.avl\"\n{keys}\n[[parameter]]\npath = \"Mach\"\nvalues = [0.7]\n"
+        )
+    };
+    for (keys, want) in [
+        ("", Value::Null),
+        (
+            "polars = \"w.polars\"",
+            json!({"file": "w.polars", "karman_tsien": false, "wave_drag": null}),
+        ),
+        (
+            "wave_drag = 0.95\nkarman_tsien = true\npolars = \"p/w.polars\"",
+            json!({"file": "p/w.polars", "karman_tsien": true, "wave_drag": 0.95}),
+        ),
+    ] {
+        assert_eq!(sweep_form(&text(keys))["sweep"]["polars"], want, "{keys}");
+    }
+    let d = volar_lsp::sweep::sweep_diagnostics(&text("wave_drag = 0.87"));
+    let found: Vec<_> = d
+        .iter()
+        .map(|d| (d.range.start.line, &*d.message))
+        .collect();
+    assert_eq!(found, [(2, "`wave_drag` needs `polars`")]);
+}
+
 /// T1739: a model, mass or run key whose file does not read gets an error
 /// on its line, with `volar sweep`'s message; files that read get none.
 #[test]
@@ -378,15 +410,26 @@ fn keys_naming_missing_files_get_their_line() {
     // is not given; all null without a path.
     assert_eq!(
         sweep_form_at(&text, Some(&here))["files"],
-        json!({"model": d[0].message, "mass": d[1].message, "run": null})
+        json!({"model": d[0].message, "mass": d[1].message, "run": null, "polars": null})
     );
     assert_eq!(
         sweep_form_at(&base, Some(&here))["files"],
-        json!({"model": null, "mass": null, "run": null})
+        json!({"model": null, "mass": null, "run": null, "polars": null})
     );
     assert_eq!(
         sweep_form(&text)["files"],
-        json!({"model": null, "mass": null, "run": null})
+        json!({"model": null, "mass": null, "run": null, "polars": null})
+    );
+    // T2992: the section polars' side file.
+    let polars = base.replace("case = 1", "polars = \"nope.polars\"\ncase = 1");
+    let d = sweep_diagnostics_at(&polars, Some(&here));
+    let found: Vec<_> = d.iter().map(|d| (d.range.start.line, &d.message)).collect();
+    let path = data.join("nope.polars");
+    let want = format!("polars file {}: {}", path.display(), missing("nope.polars"));
+    assert_eq!(found, [(4, &want)]);
+    assert_eq!(
+        sweep_form_at(&polars, Some(&here))["files"]["polars"],
+        json!(want)
     );
     // A folder is no mass file either; without a path nothing is checked.
     let dir = std::env::temp_dir().join(format!(
@@ -2977,10 +3020,10 @@ fn sweep_links() {
         volar_testdata::test_id()
     ));
     std::fs::create_dir_all(dir.join("sub")).unwrap();
-    for f in ["plane.avl", "sub/plane.mass", "o.csv"] {
+    for f in ["plane.avl", "sub/plane.mass", "o.csv", "w.polars"] {
         std::fs::write(dir.join(f), "x").unwrap();
     }
-    let text = "[sweep]\nmodel = \"plane.avl\"\nmass = \"sub/plane.mass\"\nrun = \"gone.run\"\n\n\
+    let text = "[sweep]\nmodel = \"plane.avl\"\nmass = \"sub/plane.mass\"\nrun = \"gone.run\"\npolars = \"w.polars\"\n\
                 [[parameter]]\npath = \"plane.avl\"\n\n[output]\n  csv = \"o.csv\"\n";
     let got: Vec<(u32, u32, u32, String)> = volar_lsp::sweep::sweep_links(text, &dir)
         .into_iter()
@@ -3002,6 +3045,7 @@ fn sweep_links() {
         [
             (1, 9, 18, "plane.avl".to_string()),
             (2, 8, 22, "sub/plane.mass".to_string()),
+            (4, 10, 18, "w.polars".to_string()),
             (9, 9, 14, "o.csv".to_string()),
         ]
     );

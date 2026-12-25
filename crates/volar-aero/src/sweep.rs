@@ -857,6 +857,7 @@ pub fn sweep_file_csv_with(
             ),
         }));
     }
+    polars_need_trim(sweep)?;
     let (columns, pick) = output_columns(sweep)?;
     let controls = file.control_names();
     let designs = file.design_names();
@@ -928,6 +929,7 @@ pub fn sweep_file_csv_models_with(
     if model.is_empty() && sweep.sensitivities.is_empty() && sweep.derived.is_empty() {
         return sweep_file_csv_with(sweep, file, mesh, base, base_deldes, axes, fast, progress);
     }
+    polars_need_trim(sweep)?;
     let (columns, pick) = output_columns(sweep)?;
     let sens_paths = sensitivity_paths(sweep, file)?;
     for &k in &model {
@@ -1420,6 +1422,65 @@ pub fn trim_column(variable: &str) -> String {
     format!("trim({variable})")
 }
 
+/// T2992: the column of a sweep with section polars and `wave_drag`: Lock's
+/// wave drag's share of CD at the point ([`crate::polar::wave_drag_share`]),
+/// as `volar trim --polars --wave-drag --json` names it.
+pub const WAVE_DRAG_COLUMN: &str = "cdw";
+
+/// The section polars [`sweep_file_csv_trimmed`] solves every point with
+/// (T2992).
+#[derive(Debug, Clone)]
+pub struct PolarBase {
+    /// The tables and which section of the model reads which
+    /// ([`crate::polar::read_side_file`]).
+    pub span: crate::polar::SpanPolars,
+    /// Whether simple sweep theory is on ([`crate::polar::side_file_swept`]).
+    pub swept: bool,
+    /// Korn's technology factor of Lock's wave drag, if it is added.
+    pub wave_drag: Option<f64>,
+    /// The base run case's `PARVAL`, whose velocity and density give the
+    /// strips' Reynolds numbers.
+    pub parval: [f64; volar_dyn::sysmat::ip::TOT],
+    /// The units of that velocity and density and of the geometry.
+    pub scales: crate::polar::UnitScales,
+}
+
+/// A [`PolarBase`] on one geometry: the polars (swept, with that geometry's
+/// wave drag), each strip's weight between its sections and its Reynolds
+/// number.
+struct GeometryPolars {
+    span: crate::polar::SpanPolars,
+    weights: Vec<crate::polar::StripWeight>,
+    reynolds: Vec<f64>,
+}
+
+impl PolarBase {
+    /// The polars on `file`'s `mesh`, its airfoils read from `dir`.
+    fn on(
+        &self,
+        file: &volar_io::avl::AvlFile,
+        mesh: &volar_geom::mesh::Mesh,
+        dir: &std::path::Path,
+    ) -> Result<GeometryPolars, String> {
+        let mut span = self.span.clone();
+        if self.swept {
+            span = span.swept(mesh);
+        }
+        if let Some(kappa) = self.wave_drag {
+            let wave = crate::polar::WaveDrag::new(file, mesh, dir, kappa);
+            span.wave_drag = Some(wave.map_err(|e| format!("wave_drag: {e}"))?);
+        }
+        let conditions = crate::polar::strip_conditions_in_units(mesh, &self.parval, self.scales)
+            .map_err(|e| format!("polars: {e}"))?;
+        Ok(GeometryPolars {
+            span,
+            weights: crate::polar::strip_weights(file)
+                .map_err(|e| format!("polars: spanwise spacing: {e:?}"))?,
+            reynolds: conditions.reynolds,
+        })
+    }
+}
+
 /// The CSV column of [`sweep_file_csv_trimmed`]'s Newton step counts.
 pub const ITERATIONS_COLUMN: &str = "iterations";
 
@@ -1755,6 +1816,18 @@ fn own_constraint(v: usize) -> usize {
     }
 }
 
+/// T2992: the refusal of a sweep whose section polars the caller didn't
+/// give, so they are never left out without a word.
+fn polars_need_trim(sweep: &volar_io::sweep::SweepFile) -> Result<(), SweepFileError> {
+    let Some(p) = &sweep.polars else {
+        return Ok(());
+    };
+    Err(SweepFileError::Bind(BindError {
+        line: p.line,
+        message: "`polars` needs the model's folder and run case (run_sweep_file)".to_string(),
+    }))
+}
+
 /// The variables (from 0) `icon` drives by another constraint than their
 /// own value.
 pub(crate) fn trimmed_variables(icon: &[usize]) -> Vec<usize> {
@@ -1835,6 +1908,16 @@ pub(crate) fn run_file_value(
 /// ([`crate::convergence::Doubled`], set up once for the points that share a
 /// setup, T2829), so such a sweep takes several times as long; a point whose mesh can't have them fails.
 ///
+/// With `polars` (T2992, the `[sweep]` keys `polars`, `karman_tsien` and
+/// `wave_drag`) every point is trimmed with the section polars' drag and
+/// moments ([`crate::exec::exec_with_polars`], as `volar trim --polars` runs
+/// it), each strip's Reynolds number from the base case's velocity and
+/// density and its chord in that point's geometry; the mode columns then
+/// come from that state, as `volar modes --polars` takes them. After the
+/// [`trim_column`]s stand [`WAVE_DRAG_COLUMN`] (with a wave drag) and
+/// [`crate::polar::CLAMPED_COLUMN`], how many strips read their table past an
+/// edge. The `past_mcr` column takes the wave drag's factor.
+///
 /// With `[output]` `sensitivities` (T2602) each path adds, after the
 /// outputs, [`sensitivity_column`] of every output column, and at the end
 /// (before `error`) one of every [`trim_column`]:
@@ -1855,11 +1938,15 @@ pub fn sweep_file_csv_trimmed(
     base_deldes: &[f64],
     axes: AxisOptions,
     modes: Option<&ModeBase>,
+    polars: Option<&PolarBase>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String, SweepFileError> {
     use crate::exec::{Session, TRIM_ITERATIONS, exec_with_setup};
     use rayon::prelude::*;
     use volar_io::run::tables::IVTOT;
+    if polars.is_none() {
+        polars_need_trim(sweep)?;
+    }
     let sens_paths = sensitivity_paths(sweep, file)?;
     check_lag_pairs(sweep, file)?;
     // T1905: the category and class of the level columns.
@@ -1871,7 +1958,9 @@ pub fn sweep_file_csv_trimmed(
     let mut wanted_modes = Vec::new();
     // T2680: the critical Mach count, from the same solved state.
     let past_mcr = sweep.columns.iter().any(|c| c == PAST_MCR);
-    let kappa = sweep.kappa.unwrap_or(crate::compress::KAPPA_CONVENTIONAL);
+    let kappa = (sweep.kappa)
+        .or(polars.and_then(|p| p.wave_drag))
+        .unwrap_or(crate::compress::KAPPA_CONVENTIONAL);
     // T2828: the mesh errors asked for, by index in `MESH_ERRORS`.
     let mut mesh_errors = Vec::new();
     for (c, &line) in sweep.columns.iter().zip(&sweep.column_lines) {
@@ -1973,6 +2062,12 @@ pub fn sweep_file_csv_trimmed(
     }
     let mut extra = vec![ITERATIONS_COLUMN.to_string()];
     extra.extend(trimmed.iter().map(|&v| trim_column(variable(v))));
+    if let Some(p) = polars {
+        if p.wave_drag.is_some() {
+            extra.push(WAVE_DRAG_COLUMN.to_string());
+        }
+        extra.push(crate::polar::CLAMPED_COLUMN.to_string());
+    }
     if past_mcr {
         extra.push(PAST_MCR.to_string());
     }
@@ -2045,6 +2140,7 @@ pub fn sweep_file_csv_trimmed(
         edited: volar_io::avl::AvlFile,
         mesh: Result<std::borrow::Cow<'a, volar_geom::mesh::Mesh>, String>,
         thickness: Option<Result<Vec<f64>, String>>,
+        polars: Option<Result<GeometryPolars, String>>,
         setups: Vec<Setup>,
     }
     let setup_key = |c: &crate::exec::RunConstraints| {
@@ -2070,10 +2166,12 @@ pub fn sweep_file_csv_trimmed(
             crate::compress::strip_thickness_ratios(&edited, model_dir)
                 .map_err(|e| format!("past_mcr: {e}"))
         });
+        let polars = (polars.zip(mesh.as_ref().ok())).map(|(p, m)| p.on(&edited, m, model_dir));
         Shared {
             edited,
             mesh,
             thickness,
+            polars,
             setups: Vec::new(),
         }
     };
@@ -2102,6 +2200,7 @@ pub fn sweep_file_csv_trimmed(
             edited,
             mesh,
             thickness,
+            polars,
             ..
         } = shared;
         let refs = crate::exec::references(&edited.header);
@@ -2117,17 +2216,38 @@ pub fn sweep_file_csv_trimmed(
             Ok(p) => p,
             Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
         };
-        let r = exec_with_setup(
-            prepared,
-            edited,
-            mesh,
-            &c.icon,
-            &c.conval,
-            &start,
-            &deldes,
-            TRIM_ITERATIONS,
-            axes,
-        );
+        let polars = match polars.as_ref().map(Result::as_ref).transpose() {
+            Ok(p) => p,
+            Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
+        };
+        let r = match polars {
+            // T2992: as `volar trim --polars`.
+            Some(p) => crate::exec::exec_with_polars(
+                prepared,
+                edited,
+                mesh,
+                &c.icon,
+                &c.conval,
+                &start,
+                &deldes,
+                TRIM_ITERATIONS,
+                axes,
+                crate::TrimOptions::default(),
+                &crate::polar::polar_drag(&p.span, &p.weights, &p.reynolds, start.mach),
+                &crate::polar::polar_moment(&p.span, &p.weights, &p.reynolds, start.mach),
+            ),
+            None => exec_with_setup(
+                prepared,
+                edited,
+                mesh,
+                &c.icon,
+                &c.conval,
+                &start,
+                &deldes,
+                TRIM_ITERATIONS,
+                axes,
+            ),
+        };
         match r {
             Ok(t) => {
                 // T2602: d(column)/d(path) of the state trimmed
@@ -2167,6 +2287,27 @@ pub fn sweep_file_csv_trimmed(
                         .iter()
                         .map(|&v| run_file_value(&t.point, v, bref, cref, axes).to_string()),
                 );
+                if let Some(p) = polars {
+                    let (span, re) = (Some(&p.span), &p.reynolds);
+                    let share = p.span.wave_drag.as_ref().map(|_| {
+                        crate::polar::wave_drag_share(
+                            prepared, edited, mesh, &t.point, &deldes, span, re,
+                        )
+                    });
+                    let again = crate::polar::solve_with_span_polars_clamps(
+                        prepared, edited, mesh, &t.point, &deldes, span, re,
+                    );
+                    match share.transpose().and_then(|s| Ok((s, again?.1))) {
+                        Ok((share, clamps)) => {
+                            cells.extend(share.map(|s| s.to_string()));
+                            cells.push(clamps.len().to_string());
+                        }
+                        Err(e) => {
+                            let e = format!("polars: {e}");
+                            return (t.point, Err(e), refs, empty.clone());
+                        }
+                    }
+                }
                 match thickness {
                     Some(Ok(tc)) => {
                         let rows = crate::compress::state_critical_rows(
@@ -2204,18 +2345,22 @@ pub fn sweep_file_csv_trimmed(
                     parval[P::Cd0 as usize] = c.cdref;
                     // `volar modes` on a run file of this case
                     // alone: OPER's X (the trim above), then
-                    // MODE's own EXEC from the state X left.
-                    let again = exec_with_setup(
-                        prepared,
-                        edited,
-                        mesh,
-                        &c.icon,
-                        &c.conval,
-                        &t.point,
-                        &deldes,
-                        crate::MODE_ITERATIONS,
-                        AxisOptions::default(),
-                    );
+                    // MODE's own EXEC from the state X left. T2992:
+                    // with polars it takes the trim's state itself.
+                    let again = match polars {
+                        Some(_) => Ok(t.clone()),
+                        None => exec_with_setup(
+                            prepared,
+                            edited,
+                            mesh,
+                            &c.icon,
+                            &c.conval,
+                            &t.point,
+                            &deldes,
+                            crate::MODE_ITERATIONS,
+                            AxisOptions::default(),
+                        ),
+                    };
                     let more = again.map_err(|e| format!("modes: {e}")).and_then(|t2| {
                         mode_cells(
                             (edited, mesh),
@@ -2692,6 +2837,8 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
         output(c)
             || **c == ITERATIONS_COLUMN
             || **c == PAST_MCR
+            || **c == WAVE_DRAG_COLUMN
+            || **c == crate::polar::CLAMPED_COLUMN
             || MESH_ERRORS.contains(*c)
             || MODE_COLUMNS.contains(*c)
             || trim(c)
@@ -3152,11 +3299,11 @@ pub fn sweep_summary(text: &str) -> Result<SweepSummary, SweepCsvError> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RunSweepError {
     /// A file could not be read: what it is (`sweep`, `model`, `mass`,
-    /// `run`), its
+    /// `run`, `polars`), its
     /// path as resolved from the sweep file's folder, and the system's
     /// message.
     Read {
-        /// `sweep`, `model`, `mass` or `run`.
+        /// `sweep`, `model`, `mass`, `run` or `polars`.
         what: &'static str,
         /// T1737: the line of the sweep file's key that names the file,
         /// from 1 (0: the sweep file itself, or a file found beside the
@@ -3685,6 +3832,11 @@ pub fn checked_sweep_file(
     std::fs::read(&model).map_err(|e| read_at("model", sweep.model_line, &model, e))?;
     let mass = named("mass", &sweep.mass, sweep.mass_line, "mass")?;
     let run = named("run", &sweep.run, sweep.run_line, "run")?;
+    // T2992: and the polars' side file.
+    if let Some(p) = &sweep.polars {
+        let side = dir.join(&p.file);
+        std::fs::read(&side).map_err(|e| read_at("polars", p.line, &side, e))?;
+    }
     // T1921: a level column without the levels' category and class, before the
     // model loads (so a dry run refuses it too); without a mass file the
     // run names that first, as before.
@@ -3715,6 +3867,39 @@ fn load_model(
         message: e.to_string(),
     })?;
     Ok((case, volar_io::text::decode(&bytes).latin1))
+}
+
+/// The section polars `p` of a sweep file (T2992), its side file at `side`,
+/// for the base run case `ir` (from 1) of `case`: `Err` holds why they can't
+/// be used.
+fn polar_base(
+    p: &volar_io::sweep::SweepPolars,
+    side: &std::path::Path,
+    case: &volar_io::case::Case,
+    ir: usize,
+) -> Result<PolarBase, String> {
+    use crate::polar::{read_side_file, side_file_swept, unit_scales};
+    let shown = side.display();
+    let text = std::fs::read_to_string(side).map_err(|e| format!("can't read {shown}: {e}"))?;
+    let dir = side.parent().unwrap_or(std::path::Path::new(""));
+    let mut span = read_side_file(&text, &case.avl, dir).map_err(|e| format!("{shown}: {e}"))?;
+    span.karman_tsien = p.karman_tsien;
+    let parval = crate::case_parameters(case, ir - 1).map_err(|e| base_message(&e))?;
+    let velocity = parval[volar_dyn::sysmat::ip::VEE];
+    if !(velocity.is_finite() && velocity > 0.0) {
+        return Err(format!(
+            "`polars` needs a positive velocity in run case {ir} for the strips' Reynolds \
+             numbers (it is {velocity})"
+        ));
+    }
+    Ok(PolarBase {
+        span,
+        swept: side_file_swept(&text),
+        wave_drag: p.wave_drag,
+        parval,
+        scales: unit_scales(case.mass.as_ref())
+            .map_err(|e| format!("{}: {e}", case.mass_path.display()))?,
+    })
 }
 
 /// The tolerance [`base_sensitivities`] takes when neither its caller nor
@@ -3753,6 +3938,13 @@ pub fn base_sensitivities(
         TrimmedSensitivity, estimated_sensitivities, trimmed_columns, trimmed_sensitivities,
     };
     let (sweep, model, mass, run) = checked_sweep_file(path)?;
+    // T2992: solved without section polars, so not for a sweep with them.
+    if let Some(p) = &sweep.polars {
+        return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
+            line: p.line,
+            message: "sensitivities can't go with [sweep] `polars`".to_string(),
+        })));
+    }
     let (case, latin1) = load_model(&model, &mass, &run)?;
     let model_dir = model.parent().unwrap_or(std::path::Path::new(""));
     let controls = case.avl.control_names();
@@ -3998,8 +4190,22 @@ fn run_parsed(
         .columns
         .iter()
         .any(|c| MODE_COLUMNS.contains(&c.as_str()));
+    // T2992: with the base case's own velocity and density.
+    let polars = match &sweep.polars {
+        Some(p) => {
+            let dir = path.parent().unwrap_or(std::path::Path::new(""));
+            let read = polar_base(p, &dir.join(&p.file), &case, ir);
+            let read = read.and_then(|b| b.on(&case.avl, &mesh, model_dir).map(|_| b));
+            Some(read.map_err(|message| {
+                let line = p.line;
+                RunSweepError::Sweep(SweepFileError::Bind(BindError { line, message }))
+            })?)
+        }
+        None => None,
+    };
     // T2680, T2828: and so do the critical Mach count and the mesh errors.
     let with_exec = with_modes
+        || polars.is_some()
         || sweep
             .columns
             .iter()
@@ -4024,6 +4230,7 @@ fn run_parsed(
             &deldes,
             axes,
             modes.as_ref(),
+            polars.as_ref(),
             progress,
         )
         .map_err(RunSweepError::Sweep)

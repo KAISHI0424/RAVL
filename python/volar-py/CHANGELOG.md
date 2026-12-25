@@ -42,6 +42,9 @@ New options:
   system's matrices (`matrices=`), Etkin's approximate equations of motion
   (`approximate=`), how far aft the CG can go (`cg_margin=`) and the air's
   apparent inertia about the CG (`apparent_about_cg=`).
+- Sweep files take section polars: `polars`, `karman_tsien` and `wave_drag`
+  in `[sweep]` trim every point with a side file's drag and moments and
+  Lock's wave drag.
 - `progress=` in `volar.sweep`, `volar.sweep_csv` and `volar.rerun_failed`: a
   function told how far the run is, which can stop it.
 

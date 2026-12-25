@@ -105,7 +105,7 @@ file; otherwise `{"schema": 1, "error": E, "sweep": S}`. When
 `volar_io::sweep::parse_sweep` refuses the file, `E` is `{"line",
 "message"}` (the same message the editor shows as an error over that
 line) and `S` is `null`; otherwise `E` is `null`, the answer also has
-`"files": {"model", "mass", "run"}` (T1740: each key's error when the file
+`"files": {"model", "mass", "run", "polars"}` (T1740: each key's error when the file
 it names, beside the sweep file, does not read, as the editor's
 diagnostic on that line says; else `null`; T1922: the editor also marks a
 level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) without `hq_category` and `hq_class` on its line, with
@@ -153,6 +153,7 @@ the Sweeps view's tooltip shows; empty otherwise), and `S` is:
 | `sensitivity_tol` | number or `null` | T1559: `[output]` `sensitivity_tol` |
 | `mode_system` | object or `null` | T1603: `[output]` `approximate`, `rate_terms` and `lag` as `{"approximate", "rate_terms", "lag"}`, each `null` when the file doesn't have it; `null` with none of them |
 | `kappa` | number or `null` | T2680: `[output]` `kappa`, the `past_mcr` column's technology factor |
+| `polars` | object or `null` | T2992: `[sweep]` `polars`, `karman_tsien` and `wave_drag` as `{"file", "karman_tsien", "wave_drag"}` (`wave_drag` `null` when the file doesn't have it) |
 | `fast` | boolean or `null` | `[sweep]` `fast` |
 | `sampling` | object | `{"kind": "factorial"}`, `{"kind": "zip"}` or `{"kind": "lhs", "samples", "seed"}`; `seed` is a string (a u64 does not fit a JavaScript number) |
 | `parameters` | array | In file order: `path`, `line` (of its `[[parameter]]` header, from 1) and `values`: `{"kind": "list", "values"}`, `{"kind": "count", "start", "stop", "count"}`, `{"kind": "step", "start", "stop", "step"}` or `{"kind": "bounds", "start", "stop"}` (Latin hypercube) |

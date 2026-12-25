@@ -274,7 +274,7 @@ test("the manifest offers the sweep editor for *.sweep.toml", () => {
 test("T1740: a named file that does not read gets a note under its field", async () => {
   const f = await form();
   const full = answer("full") as Answer & { files: Record<string, string | null> };
-  assert.deepStrictEqual(full.files, { model: null, mass: null, run: null });
+  assert.deepStrictEqual(full.files, { model: null, mass: null, run: null, polars: null });
   assert.deepStrictEqual(
     f.fieldsOf(full).fields.filter((x) => x.note !== undefined),
     [],
@@ -1758,6 +1758,17 @@ test("T1786: the failed points of a CSV and the sweep file that reruns them", as
       '\nrate_terms = true\nlag_pairs = ["Wing:Stab", "Main \\"wing\\":Fin"]\nkappa = 0.95\n',
     ),
   );
+  // T2992: with the section polars that shape every point.
+  const withPolars = (karman_tsien: boolean, wave_drag: number | null) =>
+    rerunSweepText(
+      { ...full.sweep, polars: { file: "p/w.polars", karman_tsien, wave_drag } },
+      points,
+      "plane.sweep.toml",
+    );
+  assert.ok(
+    withPolars(true, 0.95).includes('\nfast = true\npolars = "p/w.polars"\nkarman_tsien = true\nwave_drag = 0.95\n\n['),
+  );
+  assert.ok(withPolars(false, null).includes('\nfast = true\npolars = "p/w.polars"\n\n['));
   // T1800: Copy as parameters copies the same tables.
   assert.ok(rerunSweepText(full.sweep, points, "plane.sweep.toml").includes(parameterBlocks(full.sweep, points)));
   // Without the optional keys.

@@ -19,7 +19,8 @@ New functions:
   the model, and the pressures on the wings' two surfaces.
 - `volar.strip_polars`: each strip's section numbers from a side file's
   polars.
-- `volar.stall_polar`: the lift curve past stall as a table.
+- `volar.stall_polar`: the lift curve and the profile drag past stall as a
+  table.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
 - `volar.sweep_best` and `volar.sweep_first`: the best row of a sweep's

@@ -4399,10 +4399,10 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
     assert [str(w.message) for w in caught] == [f"run case 1 of test.avl: {note}"]
     n, strips = len(degrees), 41
     assert got["alpha"].tolist() == [math.radians(a) for a in degrees]
-    for key in ["CL", "CL_lattice", "on_branch"]:
+    for key in ["CL", "CL_lattice", "CDvis", "on_branch"]:
         assert got[key].shape == (n,)
         assert got[key].tolist() == [p[key] for p in want["points"]], key
-    for key in ["cl", "decambering", "alpha_eff", "stalled"]:
+    for key in ["cl", "cd", "decambering", "alpha_eff", "stalled"]:
         assert got[key].shape == (n, strips), key
     assert got["on_branch"].dtype == got["stalled"].dtype == np.bool_
     past = [(np.flatnonzero(row) + 1).tolist() for row in got["stalled"]]
@@ -4433,11 +4433,16 @@ def test_stall_equals_volar_stall(tmp_path, monkeypatch, beta, flap, mach):
             assert row["decambering"] is None
             assert np.isnan(got["alpha_eff"][:, j]).all() and np.isnan(got["alpha_stall"][j])
             assert (got["decambering"][:, j] == 0.0).all() and not got["stalled"][:, j].any()
+            assert np.isnan(got["cd"][:, j]).all()
             bare += 1
         else:
             assert math.degrees(got["decambering"][-1, j]) == row["decambering"]
             assert math.degrees(got["alpha_eff"][-1, j]) == row["alpha_eff"]
             assert math.isclose(math.degrees(got["alpha_stall"][j]), row["alpha_stall"], rel_tol=1e-15)
+            # The side file's one table, a row a degree: linear between them.
+            table = np.genfromtxt("stall.csv", delimiter=",", names=True)
+            want_cd = np.interp(np.degrees(got["alpha_eff"][:, j]), table["alpha"], table["cd"])
+            assert np.allclose(got["cd"][:, j], want_cd, rtol=1e-12, atol=0.0)
     # The fin has no polar.
     assert bare == 5
 
@@ -4487,7 +4492,7 @@ def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
         assert [str(w.message) for w in caught] == [f"run case {case} of test.avl: {n}" for n in notes]
         assert list(got) == list(rows[0])
         assert got["alpha"].tolist() == degrees
-        for key in ["CL", "CL_lattice", "stalled"]:
+        for key in ["CL", "CL_lattice", "CDvis", "stalled"]:
             assert got[key].dtype == np.float64
             want = [float(r[key] or "nan") for r in rows]
             assert np.array_equal(got[key], want, equal_nan=True), (key, options)
@@ -4529,7 +4534,7 @@ def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):
             warnings.simplefilter("ignore")
             lift = volar.stall_polar("test.avl", [0, 8, 14], polars="stall.polars", designs=designs)
             table = volar.strip_polars("test.avl", [0, 8], designs=designs)
-        for key in ["CL", "CL_lattice", "stalled"]:
+        for key in ["CL", "CL_lattice", "CDvis", "stalled"]:
             assert lift[key].tolist() == [float(r[key]) for r in rows], (key, designs)
         for key in ["cl", "cd", "cm"]:
             assert table[key].tolist() == [float(r[key]) for r in strips], (key, designs)
@@ -4670,8 +4675,9 @@ def test_stall_without_a_solution_and_refusals(tmp_path, monkeypatch):
     assert got["message"] == [p["message"] for p in points] and isinstance(got["message"][2], str)
     assert np.isnan(got["CL"]).tolist() == [False, False, True, False]
     assert got["CL_lattice"].tolist() == [p["CL_lattice"] for p in points]
-    for key in ["cl", "decambering", "alpha_eff"]:
+    for key in ["cl", "cd", "decambering", "alpha_eff"]:
         assert np.isnan(got[key][2]).all() and not np.isnan(got[key][3]).all(), key
+    assert np.isnan(got["CDvis"]).tolist() == [False, False, True, False]
     assert not got["stalled"][2].any() and not got["on_branch"][2] and got["on_branch"][3]
     assert (none["CLmax"], none["onset"]) == (None, None)
     assert calm["CLmax"] == {"CL": got["CL"][0], "alpha": 0.0} and calm["onset"] is None

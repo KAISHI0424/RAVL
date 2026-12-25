@@ -2060,7 +2060,7 @@ fn stall_output() {
         bad.pointer_mut(at).unwrap()["more"] = json!(1);
         assert!(check_against(&bad, &s).is_some(), "{at} with an extra key");
     }
-    assert_eq!(checked, 10 + 7 + 2 + 4 + 3);
+    assert_eq!(checked, 10 + 8 + 2 + 4 + 3);
     for (at, wrong) in [
         ("/file", json!("")),
         ("/case", json!(0)),
@@ -2070,6 +2070,7 @@ fn stall_output() {
         ("/points", json!([])),
         ("/points/0/alpha", json!("0")),
         ("/points/0/CL_lattice", json!(null)),
+        ("/points/0/CDvis", json!("0.01")),
         ("/points/0/stalled", json!([0])),
         ("/points/0/on_branch", json!("yes")),
         ("/points/11/message", json!("")),

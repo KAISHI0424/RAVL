@@ -11,7 +11,7 @@ use volar_aero::decamber::{
     DecamberOptions, StallOnset, StallPoint, StallSweep, StripSection, stall_margins, stall_onset,
     stall_sweep,
 };
-use volar_aero::polar::SpanPolars;
+use volar_aero::polar::{SpanPolars, strip_weights};
 use volar_aero::side_flaps::SideFlap;
 use volar_aero::strip_sections::StripSections;
 use volar_aero::{OperatingPoint, Prepared};
@@ -26,7 +26,7 @@ use crate::strip_polars::strip_runs;
 pub const ONSET_TOLERANCE: f64 = 0.01;
 
 /// The table's columns.
-pub const HEADER: &str = "alpha,CL,CL_lattice,stalled,on_branch,message";
+pub const HEADER: &str = "alpha,CL,CL_lattice,CDvis,stalled,on_branch,message";
 
 /// An alpha sweep past stall.
 #[derive(Debug, Clone)]
@@ -42,6 +42,15 @@ pub struct StallTable {
     /// The lattice's own lift coefficient at each angle, from the strips'
     /// (area-weighted), as the states' `cl`.
     pub lattice: Vec<f64>,
+    /// Every strip's profile drag coefficient at each state (T2736): its
+    /// polar's at the angle its section sees, or its `CDCL`'s at its lift
+    /// where the side file has no polar for it; `None` for a strip with
+    /// neither. Empty for a state that did not solve.
+    pub strip_cd: Vec<Vec<Option<f64>>>,
+    /// The wing's profile drag coefficient at each state, from the strips'
+    /// (area-weighted, as the states' `cl`; a strip with neither polar nor
+    /// `CDCL` adds none); `None` for a state that did not solve.
+    pub cdvis: Vec<Option<f64>>,
     /// Where stall starts, `None` when no state is stalled; the message when
     /// no state between two of the sweep's solves.
     pub onset: Result<Option<StallOnset>, String>,
@@ -93,11 +102,39 @@ pub fn stall_table(
             cl.iter().zip(&area).map(|(c, a)| c * a).sum::<f64>() / total
         })
         .collect();
+    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
+    let strip_cd: Vec<Vec<Option<f64>>> = sweep
+        .points
+        .iter()
+        .map(|p| {
+            let Ok(d) = &p.solution else {
+                return Vec::new();
+            };
+            let strip = |(i, s): (usize, &Option<StripSection>)| match s {
+                Some(s) => {
+                    let sees = s.curve.effective_alpha(d.cl[i], d.delta[i]);
+                    let at = s.polar.at_alpha(sees.to_degrees());
+                    Some(at.expect("a solved strip is inside its polar").cd)
+                }
+                None => weights[i].cdcl_drag(d.cl[i]).map(|(cd, _)| cd),
+            };
+            sections.iter().enumerate().map(strip).collect()
+        })
+        .collect();
+    let cdvis = strip_cd
+        .iter()
+        .map(|cd| {
+            let sum = cd.iter().zip(&area).map(|(c, a)| c.unwrap_or(0.0) * a);
+            (!cd.is_empty()).then(|| sum.sum::<f64>() / total)
+        })
+        .collect();
     Ok(StallTable {
         sections,
         clamped,
         sweep,
         lattice,
+        strip_cd,
+        cdvis,
         onset,
     })
 }
@@ -139,7 +176,7 @@ impl StallTable {
 
     /// The table: a row per angle of `alphas` (degrees, as swept) with the
     /// wing's lift coefficient `CL` from the decambered strips, the lattice's
-    /// own, how many strips are stalled, whether the state continues the
+    /// own, the strips' profile drag `CDvis`, how many strips are stalled, whether the state continues the
     /// branch of the one before (`yes`, or `no` for the nearest solution
     /// found), and the message of a state that did not solve, whose other
     /// cells are empty but for the lattice's lift.
@@ -148,14 +185,14 @@ impl StallTable {
         let mut out = format!("{HEADER}\n");
         for (k, (p, alpha)) in self.sweep.points.iter().zip(alphas).enumerate() {
             let lattice = self.lattice[k];
-            let _ = match (&p.solution, p.cl, self.stalled(k)) {
-                (Ok(_), Some(cl), Some(stalled)) => {
+            let _ = match (&p.solution, p.cl.zip(self.cdvis[k]), self.stalled(k)) {
+                (Ok(_), Some((cl, cd)), Some(stalled)) => {
                     let on = if p.on_branch { "yes" } else { "no" };
-                    writeln!(out, "{alpha},{cl},{lattice},{},{on},", stalled.len())
+                    writeln!(out, "{alpha},{cl},{lattice},{cd},{},{on},", stalled.len())
                 }
                 (Err(e), ..) => {
                     let message = e.to_string().replace('"', "\"\"");
-                    writeln!(out, "{alpha},,{lattice},,,\"{message}\"")
+                    writeln!(out, "{alpha},,{lattice},,,,\"{message}\"")
                 }
                 _ => unreachable!("a solved state has a lift"),
             };
@@ -228,6 +265,7 @@ impl StallTable {
                     "alpha": number(*alpha),
                     "CL": p.cl.map(number),
                     "CL_lattice": number(self.lattice[k]),
+                    "CDvis": self.cdvis[k].map(number),
                     "stalled": self.stalled(k),
                     "on_branch": p.solution.is_ok().then_some(p.on_branch),
                     "warning": p.warning,

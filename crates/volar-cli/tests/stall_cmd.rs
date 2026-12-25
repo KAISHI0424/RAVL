@@ -142,6 +142,22 @@ fn library(dir: &Path, alphas: &[f64], mach: f64, beta: f64, flap: f64) -> Want 
 }
 
 impl Want {
+    /// T2736: the strips' profile drag at state `k`, their polars' at the
+    /// angles their sections see, over the area of all the strips; the fin,
+    /// without a polar or a `CDCL` line, adds none.
+    fn drag(&self, k: usize) -> f64 {
+        let d = self.sweep.points[k].solution.as_ref().unwrap();
+        let (mut sum, mut area) = (0.0, 0.0);
+        for (i, strip) in self.mesh.strips.iter().enumerate() {
+            area += strip.chord * strip.width;
+            if let Some(s) = &self.sections[i] {
+                let sees = s.curve.effective_alpha(d.cl[i], d.delta[i]).to_degrees();
+                sum += s.polar.at_alpha(sees).unwrap().cd * strip.chord * strip.width;
+            }
+        }
+        sum / area
+    }
+
     /// The strips (from 1) past their polar's largest lift at state `k`.
     fn stalled(&self, k: usize) -> Vec<usize> {
         let d = self.sweep.points[k].solution.as_ref().unwrap();
@@ -167,7 +183,7 @@ fn the_table_is_the_librarys_bit_for_bit() {
     let mut lines = csv.lines();
     assert_eq!(
         lines.next(),
-        Some("alpha,CL,CL_lattice,stalled,on_branch,message")
+        Some("alpha,CL,CL_lattice,CDvis,stalled,on_branch,message")
     );
     let rows: Vec<Vec<&str>> = lines.map(|l| l.split(',').collect()).collect();
     assert_eq!(rows.len(), UP_DOWN.len());
@@ -175,13 +191,15 @@ fn the_table_is_the_librarys_bit_for_bit() {
     for (k, row) in rows.iter().enumerate() {
         let p = &want.sweep.points[k];
         let bits = |i: usize| row[i].parse::<f64>().unwrap().to_bits();
-        assert_eq!(row.len(), 6);
+        assert_eq!(row.len(), 7);
         assert_eq!(bits(0), UP_DOWN[k].to_bits());
         assert_eq!(bits(1), p.cl.unwrap().to_bits(), "{row:?}");
         assert_eq!(bits(2), want.lattice[k].to_bits(), "{row:?}");
-        assert_eq!(row[3], want.stalled(k).len().to_string(), "{row:?}");
-        assert_eq!(row[4], if p.on_branch { "yes" } else { "no" });
-        assert_eq!(row[5], "");
+        let (cd, sum): (f64, f64) = (row[3].parse().unwrap(), want.drag(k));
+        assert!((cd - sum).abs() <= 1e-12 * sum, "{cd} {sum}");
+        assert_eq!(row[4], want.stalled(k).len().to_string(), "{row:?}");
+        assert_eq!(row[5], if p.on_branch { "yes" } else { "no" });
+        assert_eq!(row[6], "");
         kinds[usize::from(p.on_branch)] += 1;
     }
     // The sweep holds what the columns are for: both kinds of state, and
@@ -265,6 +283,8 @@ fn the_json_has_the_same_numbers() {
         assert_eq!(bits(&row["alpha"]), UP_DOWN[k].to_bits());
         assert_eq!(bits(&row["CL"]), p.cl.unwrap().to_bits());
         assert_eq!(bits(&row["CL_lattice"]), want.lattice[k].to_bits());
+        let (cd, sum) = (row["CDvis"].as_f64().unwrap(), want.drag(k));
+        assert!((cd - sum).abs() <= 1e-12 * sum, "{cd} {sum}");
         assert_eq!(row["stalled"], json!(want.stalled(k)));
         assert_eq!(row["on_branch"], json!(p.on_branch));
         assert_eq!(row["warning"], json!(p.warning));
@@ -286,6 +306,64 @@ fn the_json_has_the_same_numbers() {
             "message": null,
         })
     );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2736: past the lift peak `CDvis` keeps rising where the lift falls, as
+/// the polar's own cd does with the angle, and a fin with a `CDCL` line adds
+/// that line's drag at the fin's lift (none without sideslip).
+#[test]
+fn the_profile_drag_past_stall() {
+    let dir = scratch("drag");
+    let numbers = |name: &str| -> Vec<(f64, f64)> {
+        let args = [name, "--polars", "stall.polars", "--alpha", "0:20:11"];
+        let (code, csv, err) = run(&dir, &args);
+        assert_eq!(code, Some(0), "{err}");
+        let cell = |l: &str, k: usize| l.split(',').nth(k).unwrap().parse().unwrap();
+        csv.lines()
+            .skip(1)
+            .map(|l| (cell(l, 1), cell(l, 3)))
+            .collect()
+    };
+    let plain = numbers("test.avl");
+    assert!(plain.windows(2).all(|w| w[1].1 > w[0].1), "{plain:?}");
+    let ((peak, _), (cl, cd)) = (plain[5], plain[10]);
+    assert!(cl < 0.8 * peak && cd > 2.0 * plain[5].1, "{plain:?}");
+
+    let text = std::fs::read_to_string(dir.join("test.avl")).unwrap();
+    let text = text.replace("\r\n", "\n");
+    let fin = text.find("V-stab").unwrap();
+    let (before, after) = text.split_at(fin);
+    assert_eq!(after.matches("\nSECTION\n").count(), 2);
+    // A CDCL line after each of the fin's sections' own lines of numbers.
+    let mut out = before.to_string();
+    let mut numbers_of = None;
+    for line in after.lines() {
+        out += line;
+        out += "\n";
+        if line == "SECTION" {
+            numbers_of = Some(());
+        } else if numbers_of.is_some() && !line.starts_with('#') && !line.trim().is_empty() {
+            out += "CDCL\n-1.0 0.05 0.0 0.02 1.0 0.05\n";
+            numbers_of = None;
+        }
+    }
+    std::fs::write(dir.join("fin.avl"), out).unwrap();
+    std::fs::copy(dir.join("test.run"), dir.join("fin.run")).unwrap();
+    let mesh = library(&dir, &[0.0], 0.0, 0.0, 0.0).mesh;
+    let (mut of_fin, mut area) = (0.0, 0.0);
+    for s in &mesh.strips {
+        area += s.chord * s.width;
+        if mesh.surfaces[s.surface].name.trim() == "V-stab" {
+            of_fin += s.chord * s.width;
+        }
+    }
+    let more = 0.02 * of_fin / area;
+    assert!(more > 1e-4);
+    for ((cl, cd), (with_cl, with_cd)) in plain.iter().zip(numbers("fin.avl")) {
+        assert_eq!(cl.to_bits(), with_cl.to_bits());
+        assert!((with_cd - cd - more).abs() < 1e-14, "{with_cd} {cd} {more}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -354,7 +432,7 @@ fn a_state_without_a_solution_keeps_its_row() {
     let e = want.sweep.points[2].solution.as_ref().unwrap_err();
     let rows: Vec<&str> = csv.lines().skip(1).collect();
     assert_eq!(rows.len(), 4);
-    assert_eq!(rows[2], format!("24,,{},,,\"{e}\"", want.lattice[2]));
+    assert_eq!(rows[2], format!("24,,{},,,,\"{e}\"", want.lattice[2]));
     assert!(rows[3].ends_with(",0,yes,"), "{}", rows[3]);
     assert!(
         err.ends_with("volar stall: 1 of 4 states did not solve\n"),
@@ -369,6 +447,7 @@ fn a_state_without_a_solution_keeps_its_row() {
             "alpha": 24.0,
             "CL": null,
             "CL_lattice": want.lattice[2],
+            "CDvis": null,
             "stalled": null,
             "on_branch": null,
             "warning": null,

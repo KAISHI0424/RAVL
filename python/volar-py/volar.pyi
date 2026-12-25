@@ -693,8 +693,10 @@ class _Stall(_KarmanKeys):
     alpha: _Floats
     CL: _Floats
     CL_lattice: _Floats
+    CDvis: _Floats
     on_branch: npt.NDArray[np.bool_]
     cl: _Floats
+    cd: _Floats
     decambering: _Floats
     alpha_eff: _Floats
     stalled: npt.NDArray[np.bool_]
@@ -709,6 +711,7 @@ class _StallPolar(TypedDict):
     alpha: _Floats
     CL: _Floats
     CL_lattice: _Floats
+    CDvis: _Floats
     stalled: _Floats
     on_branch: npt.NDArray[np.bool_]
     message: list[Optional[str]]

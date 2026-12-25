@@ -209,6 +209,17 @@
           "description": "The lattice's own lift coefficient at the angle",
           "$ref": "#/$defs/number"
         },
+        "CDvis": {
+          "description": "The wing's profile drag coefficient from the strips' section polars at the angle each section sees (T2736); null without a solution",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "stalled": {
           "description": "The strips past their polar's largest lift, from 1; null without a solution",
           "oneOf": [
@@ -260,6 +271,7 @@
         "alpha",
         "CL",
         "CL_lattice",
+        "CDvis",
         "stalled",
         "on_branch",
         "warning",

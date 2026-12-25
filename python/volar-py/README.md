@@ -68,7 +68,8 @@ names the state's index. All four, and `volar.modes`, take
 is the lift curve past stall, `volar stall`'s: every strip's lift held
 to its section polar by decambering (docs/decambering.md),
 at each angle in turn, so begin below stall. Its dict holds numpy arrays,
-angles in radians: `CL` and the lattice's own `CL_lattice` per angle; `cl`,
+angles in radians: `CL`, the lattice's own `CL_lattice` and the profile drag
+`CDvis` per angle; `cl`, `cd` (the polar's at the angle the section sees),
 `decambering`, `alpha_eff` and `stalled` per angle and strip; and
 `alpha_stall` per strip. `CLmax` and `onset` say where the lift peaks and where
 stall starts. An angle without a solution has NaN and its reason in `message`.
@@ -210,7 +211,7 @@ table past an edge give a `UserWarning`.
 `volar.stall_polar("test.avl", range(0, 21, 2), polars="stall.polars")` returns
 `volar stall`'s table the same way: at each angle (degrees) the lift
 coefficient `CL` of the strips held to their polars, the lattice's own
-`CL_lattice`, and how many strips are `stalled`, at the run case's trimmed
+`CL_lattice`, their profile drag `CDvis`, and how many strips are `stalled`, at the run case's trimmed
 controls. `mach=`, `beta=` and `controls={"flap": 10}` replace the run case's,
 and `designs={"Des1": 0.5}` sets design variables, for `strip_polars` too.
 `Prepared.stall`, above, also gives each strip's numbers.

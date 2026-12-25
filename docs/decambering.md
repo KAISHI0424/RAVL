@@ -32,12 +32,12 @@ With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) 
 `volar stall FILE.avl --alpha 0:20:21` solves one angle of attack after the other and writes a CSV; the side file is NAME.polars beside the model, or `--polars FILE`. The largest lift and the angle where stall starts, found to 0.01 deg between the angles given, follow on stderr. On AVL's `test.avl` with a polar that stalls at 19 deg on the wing and the stabilizer (`tests/data/polars/stall.polars`), `volar stall test.avl --alpha 0:20:5`:
 
 ```
-alpha,CL,CL_lattice,stalled,on_branch,message
-0,0.5981825444437253,0.6507761053270738,0,yes,
-5,0.8525695913656736,1.0359687672915308,0,yes,
-10,0.982245315382137,1.413277081401855,6,yes,
-15,0.9374455873869763,1.7798295035626772,18,yes,
-20,0.6449652696878513,2.1328363485109505,20,yes,
+alpha,CL,CL_lattice,CDvis,stalled,on_branch,message
+0,0.5981825444437253,0.6507761053270738,0.015081105914373736,0,yes,
+5,0.8525695913656736,1.0359687672915308,0.024963240676174742,0,yes,
+10,0.982245315382137,1.413277081401855,0.03996777664229896,6,yes,
+15,0.9374455873869763,1.7798295035626772,0.06237341985247051,18,yes,
+20,0.6449652696878513,2.1328363485109505,0.09700947963957397,20,yes,
 ```
 
 ```
@@ -46,6 +46,7 @@ volar stall: stall starts at alpha 9.7754 deg, on strip 6 (Wing, y 2.1737)
 ```
 
 - `CL` is the wing's lift from the decambered strips, `CL_lattice` the lattice's own without stall.
+- `CDvis` is the profile drag, from each strip's polar at the angle its section sees, so a stalled strip has the drag of the far side of its lift peak. A strip without a polar has its `CDCL` line's drag, or none. Like `CL` it is referred to the area of all the strips, and it leaves out the induced drag.
 - `stalled` counts the strips past their polar's largest lift. `--json` names them.
 - `on_branch` is `yes` when the state continues the one before it and `no` when it is the nearest solution found (see the method below).
 - `message` says why a state has no solution. Its row stays, and the exit code is 1.
@@ -89,7 +90,7 @@ The flap adds lift, and stall starts earlier, just inside it. A deflection betwe
 
 - In `volar solve --decamber`, AVL's listings above the block take a flapped strip's profile drag from its sections' polars, not from the flap table.
 - The strips are solved, the listings are not: CLtot, the moments and the derivatives above the block stay the lattice's.
-- Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall.
+- Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall. `volar stall`'s `CDvis` holds past it.
 - An effective angle outside a polar's rows is an error that names the strip. Give the polar more rows.
 - Far past stall no solution may be found, or only after many seconds on a model with many strips; the error names the angle where it stopped. AVL's plane with a polar that peaks at 22.5 deg solves to 31 deg, b737 with it to 20 deg.
 - With `--json` each case has the same numbers, unrounded, and the wing's lift in `decambered` ([cli-json.md](cli-json.md)).

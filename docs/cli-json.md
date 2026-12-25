@@ -774,7 +774,7 @@ with a side file whose polar stalls at 19 degrees, `--alpha 0:20:3`,
 shortened (`...`):
 
 ```text
-{"CLmax":{"CL":0.9822453153821368,"alpha":10.0},"Mach":0.0,"beta":0.0,"case":1,"designs":{},"file":"test.avl","onset":{"alpha":9.775390624999998,"at":{"strip":6,"surface":"Wing","y":2.173684519347863},"below":9.765624999999998,"message":null},"points":[{"CL":0.5981825444437253,"CL_lattice":0.6507761053270738,"alpha":0.0,"message":null,"on_branch":true,"stalled":[],"warning":null},...],"polars":"test.polars","run":"test.run"}
+{"CLmax":{"CL":0.9822453153821368,"alpha":10.0},"Mach":0.0,"beta":0.0,"case":1,"designs":{},"file":"test.avl","onset":{"alpha":9.775390624999998,"at":{"strip":6,"surface":"Wing","y":2.173684519347863},"below":9.765624999999998,"message":null},"points":[{"CDvis":0.015081105914373736,"CL":0.5981825444437253,"CL_lattice":0.6507761053270738,"alpha":0.0,"message":null,"on_branch":true,"stalled":[],"warning":null},...],"polars":"test.polars","run":"test.run"}
 ```
 
 | Key | Type | Meaning |
@@ -794,7 +794,8 @@ shortened (`...`):
 | `onset` | object or null | Where stall starts: `alpha`, the smallest angle found with a stalled strip; `below`, the largest found with none, 0.01 degrees away or less (null when the first solved state is stalled already); `at`, the strip furthest past its polar's largest lift there (`strip` from 1, its `surface`, and `y` of its leading edge); and `message`, null, or why no state nearer than the sweep's own solves (`alpha` is then the sweep's first stalled angle, and `below` null). Null when no strip is stalled at any angle |
 
 Each point holds `alpha`, `CL` (from the decambered strips), `CL_lattice`
-(the lattice's own), `stalled` (the strips past their polar's largest lift,
+(the lattice's own), `CDvis` (the strips' profile drag, from their polars at
+the angle each section sees, T2736), `stalled` (the strips past their polar's largest lift,
 from 1), `on_branch` (whether the state continues the one before it, or is
 the nearest solution found), `warning` (past a strip's largest lift, which of
 several possible solutions this is, else null) and `message`. A state without a solution has its

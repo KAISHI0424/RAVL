@@ -767,9 +767,10 @@ impl Prepared {
     /// case; with its flap tables the strips a control moves stall on their
     /// deflection's polar. Returns a dict of numpy arrays, angles in radians: per angle
     /// `alpha`, `CL` (from the decambered strips), `CL_lattice` (the
-    /// lattice's own) and `on_branch` (False for the nearest solution found,
-    /// off the branch of the state before); per angle and strip `cl`,
-    /// `decambering`, `alpha_eff` (the angle the section sees) and `stalled`;
+    /// lattice's own), `CDvis` (the strips' profile drag) and `on_branch` (False for the nearest solution found,
+    /// off the branch of the state before); per angle and strip `cl`, `cd`
+    /// (its polar's at the angle its section sees, or its `CDCL`'s; NaN with
+    /// neither), `decambering`, `alpha_eff` (the angle the section sees) and `stalled`;
     /// per strip `alpha_stall`, the angle of its polar's largest lift. A
     /// strip without a polar has NaN in `alpha_eff` and `alpha_stall`; an
     /// angle without a solution has NaN and False, and its reason in the
@@ -1065,6 +1066,14 @@ fn stall_dict<'py>(
     let points = &table.sweep.points;
     let n = table.sections.len();
     let (mut cl, mut delta, mut eff, mut stalled) = (vec![], vec![], vec![], vec![]);
+    let cd: Vec<Vec<f64>> = table
+        .strip_cd
+        .iter()
+        .map(|cd| {
+            let strip = |j| cd.get(j).copied().flatten().unwrap_or(f64::NAN);
+            (0..n).map(strip).collect()
+        })
+        .collect();
     for (k, p) in points.iter().enumerate() {
         let mut past = vec![false; n];
         for strip in table.stalled(k).unwrap_or_default() {
@@ -1094,9 +1103,12 @@ fn stall_dict<'py>(
     let lift = points.iter().map(|p| p.cl.unwrap_or(f64::NAN)).collect();
     d.set_item("CL", column(lift))?;
     d.set_item("CL_lattice", column(table.lattice.clone()))?;
+    let drag = table.cdvis.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
+    d.set_item("CDvis", column(drag))?;
     let on = points.iter().map(|p| p.solution.is_ok() && p.on_branch);
     d.set_item("on_branch", PyArray1::from_iter(py, on))?;
     d.set_item("cl", rows(&cl)?)?;
+    d.set_item("cd", rows(&cd)?)?;
     d.set_item("decambering", rows(&delta)?)?;
     d.set_item("alpha_eff", rows(&eff)?)?;
     let past = PyArray2::from_vec2(py, &stalled);
@@ -1654,8 +1666,8 @@ fn strip_polars<'py>(
 /// numpy arrays ready for pandas.DataFrame: one row per angle of attack of
 /// `alpha` (degrees, one or several, solved in the order given, so begin
 /// below stall). `alpha`, `CL` (from the strips held to their section
-/// polars), `CL_lattice` (the lattice's own) and `stalled` (how many strips
-/// are past their polar's largest lift) are float64; `on_branch` is False for
+/// polars), `CL_lattice` (the lattice's own), `CDvis` (the strips' profile
+/// drag, from their polars) and `stalled` (how many strips are past their polar's largest lift) are float64; `on_branch` is False for
 /// the nearest solution found, off the branch of the row before. An angle
 /// without a solution has NaN and False, and its reason in the list
 /// `message` (None otherwise).
@@ -1767,6 +1779,7 @@ fn stall_polar<'py>(
     let points = &table.sweep.points;
     let d = PyDict::new(py);
     let lift = points.iter().map(|p| p.cl.unwrap_or(f64::NAN)).collect();
+    let drag = table.cdvis.iter().map(|c| c.unwrap_or(f64::NAN)).collect();
     let stalled = (0..points.len())
         .map(|k| table.stalled(k).map_or(f64::NAN, |s| s.len() as f64))
         .collect();
@@ -1774,6 +1787,7 @@ fn stall_polar<'py>(
         ("alpha", degrees),
         ("CL", lift),
         ("CL_lattice", table.lattice.clone()),
+        ("CDvis", drag),
         ("stalled", stalled),
     ] {
         d.set_item(name, PyArray1::from_vec(py, values))?;

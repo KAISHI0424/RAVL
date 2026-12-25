@@ -115,7 +115,19 @@ flap,CLmax,alpha_CLmax,alpha_stall,strip,failed,message
 20,1.5286,16,14.4062,8,0,
 ```
 
-Each row is what a run with that one deflection finds. `failed` counts the angles without a solution, and `message` names them. `CLmax` is the largest at the angles given: the steps of 2 degrees here pass over 17 degrees, where 15 degrees of flap give 1.4912. A list such as `flap=0,10,25` works too, for one control at a time.
+Each row is what a run with that one deflection finds. `failed` counts the angles without a solution, and `message` names them. `CLmax` is the largest at the angles given. A list such as `flap=0,10,25` works too, for one control at a time.
+
+Past the start of stall the lift goes up and down by about 0.01 as one strip after another stalls, so the largest `CL` depends on the step of the angles:
+
+| Flap, degrees | 2 degrees | 1 degree | 0.2 degrees | 0.05 degrees |
+|---|---|---|---|---|
+| 0 | 1.3126 | 1.3316 | 1.3397 | 1.3394 |
+| 5 | 1.3726 | 1.4087 | 1.4090 | 1.4104 |
+| 10 | 1.4563 | 1.4574 | 1.4614 | 1.4614 |
+| 15 | 1.4391 | 1.4912 | 1.4985 | 1.5034 |
+| 20 | 1.5286 | 1.5286 | 1.5301 | 1.5426 |
+
+Steps of 1 degree come within 0.015 of the finest, and steps of 2 degrees within 0.07. The start of stall does not depend on the step: it is found between the angles.
 
 The flap adds lift, and stall starts earlier, just inside it. A deflection between two of the table's gets the straight line between their rows, and one outside the table is an error that names the strip (in a run over several, its row's message). `volar check wing.avl` lists the tables. The other commands refuse a side file with `flap` lines, and so do these two when it has the `swept` line.
 

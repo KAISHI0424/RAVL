@@ -48,7 +48,10 @@ jobs:
       # would share the counters and wait for each other (docs/ci.md).
       - name: Run the tests with coverage
         run: |
-          python3 tools/run_tests_apart.py tests.json || echo "::warning::A test failed with coverage on."
+          python3 tools/run_tests_apart.py tests.json 2> failed.txt || {
+            cat failed.txt
+            echo "::warning::$(wc -l < failed.txt) test programs failed with coverage on: the report lacks what they cover."
+          }
           df -h /
       - name: Reports (lcov, HTML, summary)
         run: |

@@ -18,21 +18,22 @@ fn folder(name: &str, programs: &[(&str, &str)]) -> PathBuf {
         let program = home.join("program");
         std::fs::write(&program, format!("#!/bin/sh\n{commands}\n")).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        messages += &artifact(&home, true, Some(&program));
+        messages += &artifact(&home, "test", true, Some(&program));
         // Cargo names libraries and examples too: neither is a test.
-        messages += &artifact(&home, false, Some(&program));
-        messages += &artifact(&home, true, None);
+        messages += &artifact(&home, "example", false, Some(&program));
+        messages += &artifact(&home, "test", true, None);
     }
     messages += "{\"reason\":\"build-finished\",\"success\":true}\n";
     std::fs::write(dir.join("tests.json"), messages).unwrap();
     dir
 }
 
-fn artifact(home: &Path, test: bool, program: Option<&Path>) -> String {
+fn artifact(home: &Path, kind: &str, test: bool, program: Option<&Path>) -> String {
     // A path here has no character that JSON would write otherwise.
     let program = program.map_or("null".into(), |p| format!("{p:?}"));
     format!(
-        "{{\"reason\":\"compiler-artifact\",\"manifest_path\":{:?},\"target\":{{\"src_path\":{:?}}},\
+        "{{\"reason\":\"compiler-artifact\",\"manifest_path\":{:?},\"target\":{{\
+         \"kind\":[{kind:?}],\"name\":\"tool\",\"src_path\":{:?}}},\
          \"profile\":{{\"test\":{test}}},\"executable\":{program}}}\n",
         home.join("Cargo.toml"),
         home.join("tests/a.rs"),
@@ -74,6 +75,33 @@ fn every_program_runs_as_cargo_runs_it() {
         assert!(words.starts_with(&want), "{words}");
     }
     assert!(out.ends_with("2 test programs, 0 failed\n"), "{out}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// T3043: cargo gives the programs of tests/ their own crate's binaries in
+/// CARGO_BIN_EXE_<name>, wherever its messages name them; a library's unit
+/// tests and other crates' tests get none.
+#[test]
+fn the_tests_of_a_crate_find_its_binaries() {
+    let show = "echo \"tool: ${CARGO_BIN_EXE_tool-none}\"";
+    let dir = folder("bins", &[("one", show), ("two", show)]);
+    let (one, two) = (dir.join("one"), dir.join("two"));
+    let file = dir.join("tests.json");
+    let (binary, unit) = (one.join("tool"), two.join("program"));
+    let first = std::fs::read_to_string(&file).unwrap();
+    let after = [
+        artifact(&one, "bin", false, Some(&binary)),
+        // A binary's own unit tests are a program of the kind "bin" too.
+        artifact(&one, "bin", true, Some(&unit)),
+        artifact(&one, "lib", true, Some(&unit)),
+    ];
+    std::fs::write(&file, first + &after.concat()).unwrap();
+    let (code, out, err) = script(&[file.to_str().unwrap(), "1"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    let got: Vec<&str> = out.lines().filter(|l| l.starts_with("tool: ")).collect();
+    let want = format!("tool: {}", binary.display());
+    let none = "tool: none";
+    assert_eq!(got, [&want, none, none, none], "{out}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -150,4 +178,9 @@ fn the_job_uses_it() {
     let run = at("python3 tools/run_tests_apart.py tests.json ");
     assert!(at("cargo llvm-cov show-env") < build && build < run);
     assert!(run < at("cargo llvm-cov report"));
+    // Without a gate, the programs that failed show as a warning with their
+    // number, and in the log.
+    let failed = &job[run..];
+    assert!(failed.contains("2> failed.txt || {") && failed.contains("cat failed.txt\n"));
+    assert!(failed.contains("::warning::$(wc -l < failed.txt) test programs failed"));
 }

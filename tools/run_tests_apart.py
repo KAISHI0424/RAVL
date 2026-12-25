@@ -10,10 +10,11 @@ loops the cores wait for each other: b737's solution takes four threads 3.6
 times as long as one. Programs of their own share nothing, so PROGRAMS (the
 number of cores) of them run at a time, with one test and one solver thread
 each. Every program runs, as with `cargo test --no-fail-fast`, in its crate's
-folder and with the variables of .cargo/config.toml, as cargo runs it. A
-program's output comes when it ends, under a line
-with its seconds; the last lines name the programs that failed, and the exit
-code is then 1.
+folder and with the variables of .cargo/config.toml, as cargo runs it. The
+programs of a crate's tests/ folder find its binaries as cargo gives them, in
+CARGO_BIN_EXE_<name> (T3043). A program's output comes when it ends, under a
+line with its seconds; the last lines name the programs that failed, and the
+exit code is then 1.
 """
 
 import json
@@ -35,21 +36,31 @@ def variables():
 
 
 def programs(messages):
-    """(name, program, crate's folder) of each test in cargo's messages."""
+    """(name, program, crate's folder, its variables) of each test in cargo's
+    messages."""
     found = []
+    binaries = {}
     for line in messages.splitlines():
         # A build script's or a macro's own words are not cargo's messages.
         if not line.startswith("{"):
             continue
         message = json.loads(line)
-        if message.get("reason") != "compiler-artifact" or not message["profile"]["test"]:
+        if message.get("reason") != "compiler-artifact" or not message["executable"]:
             continue
-        if message["executable"]:
-            folder = os.path.dirname(message["manifest_path"])
-            source = os.path.relpath(message["target"]["src_path"], folder)
+        folder = os.path.dirname(message["manifest_path"])
+        target = message["target"]
+        if message["profile"]["test"]:
+            source = os.path.relpath(target["src_path"], folder)
             name = f"{os.path.basename(folder)}/{source}".replace("\\", "/")
-            found.append((name, message["executable"], folder))
-    return found
+            found.append((name, message["executable"], folder, target["kind"]))
+        elif "bin" in target["kind"]:
+            variable = f"CARGO_BIN_EXE_{target['name']}"
+            binaries.setdefault(folder, {})[variable] = message["executable"]
+    # As cargo does, for the tests of tests/ only.
+    return [
+        (name, program, folder, binaries.get(folder, {}) if "test" in kind else {})
+        for name, program, folder, kind in found
+    ]
 
 
 def run(program, folder, env):
@@ -75,7 +86,10 @@ def main(args):
     env = variables()
     failed = []
     with ThreadPoolExecutor(int(args[1]) if args[1:] else os.cpu_count()) as pool:
-        waiting = {pool.submit(run, program, folder, env): name for name, program, folder in tests}
+        waiting = {
+            pool.submit(run, program, folder, {**env, **binaries}): name
+            for name, program, folder, binaries in tests
+        }
         for done in as_completed(waiting):
             code, output, seconds = done.result()
             print(f"== {waiting[done]}: {seconds:.1f} s\n{output}", end="", flush=True)

@@ -3,11 +3,12 @@
 //! extension's results panel shows them (T2901): each number of the first
 //! file, the second's and the change from the second to the first. Surfaces
 //! go together by name, their strips by their place on the surface (AVL
-//! numbers strips through the whole airplane, T2958).
+//! numbers strips through the whole airplane, T2958). [`compared`] gives the
+//! comparison as `--json` prints it (T2964), and [`text`] writes that out.
 
 use std::fmt::Write as _;
 
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 /// The numbers of a surface that `volar compare` shows, by their JSON keys.
 const SURFACE_KEYS: [&str; 8] = ["area", "CL", "CD", "CY", "Cl", "Cm", "Cn", "CL_surface"];
@@ -67,54 +68,36 @@ pub fn pairs(
     Ok(both)
 }
 
-/// `x` with 5 decimals, never as `-0.00000`.
-fn fixed(x: f64) -> String {
-    let s = format!("{x:.5}");
-    if s.trim_start_matches(['-', '0', '.']).is_empty() {
-        s.trim_start_matches('-').to_string()
-    } else {
-        s
-    }
-}
-
-/// The change from `b` to `a` with its sign, blank when it rounds to zero or
-/// a number isn't finite.
-fn change(a: f64, b: f64) -> String {
-    if !(a - b).is_finite() {
-        return String::new();
-    }
-    let s = fixed(a - b);
-    if s.trim_matches(['0', '.']).is_empty() {
-        String::new()
-    } else if s.starts_with('-') {
-        s
-    } else {
-        format!("+{s}")
-    }
-}
-
-/// A number of a JSON object, NaN for a value that isn't one (a NaN or an
-/// infinite value is written as text), `None` for a missing key.
-fn value(v: &Value) -> Option<f64> {
-    match v {
-        Value::Null => None,
-        v => Some(v.as_f64().unwrap_or(f64::NAN)),
-    }
-}
-
-/// A line `name first second change`; a number that only one file has stands alone.
-fn row(out: &mut String, name: &str, a: Option<f64>, b: Option<f64>) {
-    let text = |x: Option<f64>| x.map_or_else(|| "-".to_string(), fixed);
-    let d = match (a, b) {
-        (Some(a), Some(b)) => change(a, b),
-        _ => String::new(),
+/// One number of two objects as `{"first", "second", "change"}`: null where
+/// a file doesn't have it, and no change unless both are finite numbers.
+fn pair(a: &Value, b: &Value) -> Value {
+    let change = match (a.as_f64(), b.as_f64()) {
+        (Some(a), Some(b)) => json!(a - b),
+        _ => Value::Null,
     };
-    let line = format!("  {name:<16}{:>12}{:>12}{d:>12}", text(a), text(b));
-    let _ = writeln!(out, "{}", line.trim_end());
+    json!({ "first": a, "second": b, "change": change })
+}
+
+/// The numbers `keys` of two objects, each as a [`pair`].
+fn numbers<'a>(a: &Value, b: &Value, keys: impl Iterator<Item = &'a str>) -> Map<String, Value> {
+    keys.map(|k| (k.to_string(), pair(&a[k], &b[k]))).collect()
+}
+
+/// Every number of two objects, those of the second only too.
+fn all_numbers(a: &Value, b: &Value) -> Value {
+    let keys = |v: &'_ Value| -> Vec<String> {
+        v.as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, _)| k.clone())
+            .collect()
+    };
+    let both = [keys(a), keys(b)].concat();
+    Value::Object(numbers(a, b, both.iter().map(String::as_str)))
 }
 
 /// Two lists of named objects, as pairs of places: each name's first with the
-/// other's first, its second with the second.
+/// other's first, its second with the second; then the second list's others.
 fn by_name(a: &[Value], b: &[Value]) -> (Vec<(usize, Option<usize>)>, Vec<usize>) {
     let mut left: Vec<usize> = (0..b.len()).collect();
     let found = a
@@ -132,84 +115,165 @@ fn list(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
 
-fn name_of(v: &Value) -> &str {
-    v["name"].as_str().unwrap_or("?")
+/// The deflections of two lists of controls or design variables.
+fn deflections(a: &Value, b: &Value) -> Value {
+    let (a, b) = (list(a), list(b));
+    let one = |x: &Value, y: &Value, name: &Value| {
+        let mut row = pair(&x["deflection"], &y["deflection"]);
+        row["name"] = name.clone();
+        row
+    };
+    let (found, left) = by_name(a, b);
+    let of_first = found.into_iter().map(|(i, k)| {
+        let other = k.map_or(&Value::Null, |k| &b[k]);
+        one(&a[i], other, &a[i]["name"])
+    });
+    let of_second = left
+        .into_iter()
+        .map(|k| one(&Value::Null, &b[k], &b[k]["name"]));
+    of_first.chain(of_second).collect()
 }
 
-/// The comparison of run case `a` with run case `b`, as text; `strips` adds
-/// each strip's lines.
-pub fn text(a: &Value, b: &Value, strips: bool) -> String {
+/// The comparison of run case `a` with run case `b`; `strips` adds each
+/// strip's numbers, where a surface has as many strips in both.
+pub fn compared(a: &Value, b: &Value, strips: bool) -> Value {
+    let from = |c: &Value| json!({ "case": c["case"], "configuration": c["configuration"], "title": c["title"] });
+    let (x, y) = (list(&a["surfaces"]), list(&b["surfaces"]));
+    let (found, left) = by_name(x, y);
+    let mut surfaces = Vec::new();
+    let mut alone = Vec::new();
+    for (i, k) in found {
+        let Some(k) = k else {
+            alone.push(x[i]["name"].clone());
+            continue;
+        };
+        let mut one = numbers(&x[i], &y[k], SURFACE_KEYS.into_iter());
+        one.insert("name".into(), x[i]["name"].clone());
+        let (s, t) = (list(&x[i]["strips"]), list(&y[k]["strips"]));
+        let counts = json!({ "first": s.len(), "second": t.len() });
+        one.insert("strip_counts".into(), counts);
+        if strips && s.len() == t.len() {
+            let rows = s.iter().zip(t).map(|(p, q)| {
+                let mut row = numbers(p, q, STRIP_KEYS.into_iter());
+                row.insert("Yle".into(), p["Yle"].clone());
+                Value::Object(row)
+            });
+            one.insert("strips".into(), rows.collect());
+        }
+        surfaces.push(Value::Object(one));
+    }
+    let rest: Vec<&Value> = left.iter().map(|&k| &y[k]["name"]).collect();
+    json!({
+        "first": from(a),
+        "second": from(b),
+        "state": all_numbers(&a["state"], &b["state"]),
+        "totals": all_numbers(&a["totals"], &b["totals"]),
+        "controls": deflections(&a["controls"], &b["controls"]),
+        "designs": deflections(&a["designs"], &b["designs"]),
+        "surfaces": surfaces,
+        "only_first": alone,
+        "only_second": rest,
+    })
+}
+
+/// `x` with 5 decimals, never as `-0.00000`.
+fn fixed(x: f64) -> String {
+    let s = format!("{x:.5}");
+    if s.trim_start_matches(['-', '0', '.']).is_empty() {
+        s.trim_start_matches('-').to_string()
+    } else {
+        s
+    }
+}
+
+/// A number with 5 decimals, `-` when its file doesn't have it, and the text
+/// that stands for a NaN or an infinite one.
+fn number(v: &Value) -> String {
+    match v {
+        Value::Null => "-".to_string(),
+        Value::String(s) => s.clone(),
+        v => fixed(v.as_f64().unwrap_or(f64::NAN)),
+    }
+}
+
+/// A [`pair`]'s change with its sign, blank when it rounds to zero or there
+/// is none.
+fn change(pair: &Value) -> String {
+    let Some(d) = pair["change"].as_f64() else {
+        return String::new();
+    };
+    let s = fixed(d);
+    if s.trim_matches(['0', '.']).is_empty() {
+        String::new()
+    } else if s.starts_with('-') {
+        s
+    } else {
+        format!("+{s}")
+    }
+}
+
+/// A line `name first second change`.
+fn row(out: &mut String, name: &str, pair: &Value) {
+    let (a, b) = (number(&pair["first"]), number(&pair["second"]));
+    let line = format!("  {name:<16}{a:>12}{b:>12}{:>12}", change(pair));
+    let _ = writeln!(out, "{}", line.trim_end());
+}
+
+/// A table's title and the names of its columns.
+fn head(out: &mut String, title: &str) {
+    let _ = writeln!(
+        out,
+        "\n{title:<18}{:>12}{:>12}{:>12}",
+        "first", "second", "change"
+    );
+}
+
+fn text_of(v: &Value) -> &str {
+    v.as_str().unwrap_or("").trim()
+}
+
+/// A comparison ([`compared`]) as text.
+pub fn text(c: &Value) -> String {
     let mut out = String::new();
-    let heading = |c: &Value| {
-        format!(
-            "{}, run case {}: {}",
-            c["configuration"].as_str().unwrap_or("").trim(),
-            c["case"],
-            c["title"].as_str().unwrap_or("").trim()
-        )
-    };
-    let _ = writeln!(out, "first:  {}\nsecond: {}", heading(a), heading(b));
-    let head = |out: &mut String, title: &str| {
-        let _ = writeln!(
-            out,
-            "\n{title:<18}{:>12}{:>12}{:>12}",
-            "first", "second", "change"
-        );
-    };
-    // An object's numbers, the first file's keys in order, then the second's own.
+    for (of, label) in [("first", "first: "), ("second", "second:")] {
+        let (name, title) = (text_of(&c[of]["configuration"]), text_of(&c[of]["title"]));
+        let _ = writeln!(out, "{label} {name}, run case {}: {title}", c[of]["case"]);
+    }
     for (title, key) in [("State", "state"), ("Totals", "totals")] {
         head(&mut out, title);
-        let (x, y) = (&a[key], &b[key]);
-        let own = x.as_object().into_iter().flatten().map(|(k, _)| k);
-        let more = y.as_object().into_iter().flatten().map(|(k, _)| k);
-        for k in own.chain(more.filter(|k| x.get(k.as_str()).is_none())) {
-            row(&mut out, k, value(&x[k.as_str()]), value(&y[k.as_str()]));
+        for (name, pair) in c[key].as_object().into_iter().flatten() {
+            row(&mut out, name, pair);
         }
     }
     for (title, key) in [
         ("Controls (deg)", "controls"),
         ("Design variables", "designs"),
     ] {
-        let (x, y) = (list(&a[key]), list(&b[key]));
-        if x.is_empty() && y.is_empty() {
-            continue;
+        if !list(&c[key]).is_empty() {
+            head(&mut out, title);
         }
-        head(&mut out, title);
-        let (found, left) = by_name(x, y);
-        for (i, k) in found {
-            let other = k.and_then(|k| value(&y[k]["deflection"]));
-            row(&mut out, name_of(&x[i]), value(&x[i]["deflection"]), other);
-        }
-        for k in left {
-            row(&mut out, name_of(&y[k]), None, value(&y[k]["deflection"]));
+        for pair in list(&c[key]) {
+            row(&mut out, text_of(&pair["name"]), pair);
         }
     }
-    let (x, y) = (list(&a["surfaces"]), list(&b["surfaces"]));
-    let (found, left) = by_name(x, y);
-    let mut alone = Vec::new();
-    for (i, k) in found {
-        let Some(k) = k else {
-            alone.push(name_of(&x[i]));
-            continue;
-        };
-        head(&mut out, name_of(&x[i]));
+    for s in list(&c["surfaces"]) {
+        head(&mut out, text_of(&s["name"]));
         for key in SURFACE_KEYS {
-            row(&mut out, key, value(&x[i][key]), value(&y[k][key]));
+            row(&mut out, key, &s[key]);
         }
-        let (s, t) = (list(&x[i]["strips"]), list(&y[k]["strips"]));
-        if s.len() != t.len() {
+        let (n, m) = (&s["strip_counts"]["first"], &s["strip_counts"]["second"]);
+        if n != m {
             let _ = writeln!(
                 out,
-                "  strips not compared: {} in the first, {} in the second",
-                s.len(),
-                t.len()
+                "  strips not compared: {n} in the first, {m} in the second"
             );
-        } else if strips {
-            strip_table(&mut out, s, t);
+        }
+        if !list(&s["strips"]).is_empty() {
+            strip_table(&mut out, list(&s["strips"]));
         }
     }
-    let rest: Vec<&str> = left.iter().map(|&k| name_of(&y[k])).collect();
-    for (names, file) in [(alone, "first"), (rest, "second")] {
+    for (key, file) in [("only_first", "first"), ("only_second", "second")] {
+        let names: Vec<&str> = list(&c[key]).iter().map(text_of).collect();
         if !names.is_empty() {
             let _ = writeln!(out, "\nOnly in the {file}: {}", names.join(", "));
         }
@@ -217,20 +281,18 @@ pub fn text(a: &Value, b: &Value, strips: bool) -> String {
     out
 }
 
-/// The strips of a surface, `s` with `t`: each number and its change.
-fn strip_table(out: &mut String, s: &[Value], t: &[Value]) {
+/// The strips of a surface: each number of the first file and its change.
+fn strip_table(out: &mut String, strips: &[Value]) {
     let _ = write!(out, "\n  {:>5}{:>10}", "strip", "Yle");
     for key in STRIP_KEYS {
         let _ = write!(out, "{key:>10}{:>10}", "change");
     }
     out.push('\n');
-    for (j, (p, q)) in s.iter().zip(t).enumerate() {
-        let y = value(&p["Yle"]).unwrap_or(f64::NAN);
-        let mut line = format!("  {:>5}{:>10}", j + 1, fixed(y));
+    for (j, s) in strips.iter().enumerate() {
+        let mut line = format!("  {:>5}{:>10}", j + 1, number(&s["Yle"]));
         for key in STRIP_KEYS {
-            let (u, v) = (value(&p[key]), value(&q[key]));
-            let (u, v) = (u.unwrap_or(f64::NAN), v.unwrap_or(f64::NAN));
-            let _ = write!(line, "{:>10}{:>10}", fixed(u), change(u, v));
+            let first = number(&s[key]["first"]);
+            let _ = write!(line, "{first:>10}{:>10}", change(&s[key]));
         }
         let _ = writeln!(out, "{}", line.trim_end());
     }

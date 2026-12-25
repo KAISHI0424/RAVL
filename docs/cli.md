@@ -164,6 +164,7 @@ Usage: `volar compare [OPTIONS] <FIRST> <SECOND>`
 |--------|-------|---------|---------|
 | `--case` | `<N>` |  | Compare this run case only (without it, every case that both files have; two files of one case each are compared whatever its number) |
 | `--strips` |  |  | Print each strip's coefficients too, strips matched by their place on the surface |
+| `--json` |  |  | Print the comparison as JSON, at full precision |
 
 ## `volar solve`
 

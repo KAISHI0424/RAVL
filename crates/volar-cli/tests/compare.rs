@@ -13,7 +13,9 @@
 //!   its number, `--case`;
 //! - numbers that only one file has, NaN written as text, and two surfaces
 //!   of the same name (made by hand);
-//! - files that can't be compared: the exact message, exit 1.
+//! - files that can't be compared: the exact message, exit 1;
+//! - T2964: `--json` holds each number of the two files bit for bit, their
+//!   subtraction, and nothing the files don't have.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -447,4 +449,126 @@ fn files_that_are_no_solve_are_refused() {
         let out = volar(&dir, &[&["compare"], args].concat());
         assert_eq!(out.status.code(), Some(2), "{args:?}");
     }
+}
+
+/// Checks `pair` (T2964) against the two numbers it stands for; 1.
+#[track_caller]
+fn check_pair(pair: &Value, a: &Value, b: &Value) -> usize {
+    let change = match (a.as_f64(), b.as_f64()) {
+        (Some(a), Some(b)) => json!(a - b),
+        _ => Value::Null,
+    };
+    assert_eq!([&pair["first"], &pair["second"]], [a, b]);
+    assert_eq!(pair["change"], change);
+    1
+}
+
+/// Checks one comparison of `volar compare --json` against the two cases of
+/// the same surfaces it is of; how many numbers it holds.
+fn check_json(c: &Value, a: &Value, b: &Value, strips: bool) -> usize {
+    let mut n = 0;
+    for (of, case) in [("first", a), ("second", b)] {
+        assert_eq!(
+            c[of],
+            json!({ "case": case["case"], "configuration": case["configuration"],
+                    "title": case["title"] })
+        );
+    }
+    for key in ["state", "totals"] {
+        for (k, pair) in c[key].as_object().unwrap() {
+            n += check_pair(pair, &a[key][k], &b[key][k]);
+        }
+    }
+    for (j, pair) in c["controls"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(pair["name"], a["controls"][j]["name"]);
+        let of = |x: &Value| x["controls"][j]["deflection"].clone();
+        n += check_pair(pair, &of(a), &of(b));
+    }
+    for (j, s) in c["surfaces"].as_array().unwrap().iter().enumerate() {
+        let (p, q) = (&a["surfaces"][j], &b["surfaces"][j]);
+        assert_eq!(s["name"], p["name"]);
+        for (k, pair) in s.as_object().unwrap() {
+            if !["name", "strips", "strip_counts"].contains(&k.as_str()) {
+                n += check_pair(pair, &p[k], &q[k]);
+            }
+        }
+        let count = |x: &Value| x["strips"].as_array().unwrap().len();
+        let counts = json!({ "first": count(p), "second": count(q) });
+        assert_eq!(s["strip_counts"], counts);
+        if !strips {
+            assert!(s.get("strips").is_none());
+            continue;
+        }
+        assert_eq!(count(s), count(p));
+        for (i, row) in s["strips"].as_array().unwrap().iter().enumerate() {
+            let (u, v) = (&p["strips"][i], &q["strips"][i]);
+            assert_eq!(row["Yle"], u["Yle"]);
+            for key in ["cl", "c_cl", "cd", "cm_c4"] {
+                check_pair(&row[key], &u[key], &v[key]);
+            }
+            assert_eq!(row.as_object().unwrap().len(), 5);
+            n += 1;
+        }
+    }
+    assert_eq!([&c["only_first"], &c["only_second"]], [&json!([]); 2]);
+    n
+}
+
+#[test]
+fn json_holds_the_files_numbers_bit_for_bit() {
+    let dir = folder("json");
+    version(&dir, "v2", &[(TIP, &TIP.replace("0.6 ", "0.75"))]);
+    let a = solved(&dir, "v2", "all");
+    let b = solved(&dir, "vanilla", "all");
+    let cases = a["cases"].as_array().unwrap();
+    for strips in [false, true] {
+        let mut args = vec!["v2.json", "vanilla.json", "--json"];
+        if strips {
+            args.push("--strips");
+        }
+        let text = compared(&dir, &args);
+        assert_eq!(text.lines().count(), 1);
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!([&v["first"], &v["second"]], ["v2.json", "vanilla.json"]);
+        assert_eq!(v["cases"].as_array().unwrap().len(), cases.len());
+        for (n, c) in cases.iter().enumerate() {
+            let found = check_json(&v["cases"][n], c, &b["cases"][n], strips);
+            assert_eq!(found, expected_lines(c, strips));
+        }
+    }
+    // A refusal has no JSON.
+    refused(
+        &dir,
+        &["v2.json", "vanilla.json", "--json", "--case", "99"],
+        "the first file has no run case 99",
+    );
+}
+
+/// What only one file has is null in the other, and a surface of one file
+/// only is named.
+#[test]
+fn json_of_different_airplanes() {
+    let dir = folder("json-different");
+    version(&dir, "v2", &[("SURFACE\nV-stab\n", "SURFACE\nFin\n")]);
+    solved(&dir, "v2", "1");
+    let mut b = solved(&dir, "vanilla", "1");
+    b["cases"][0]["totals"]["CL"] = json!("NaN");
+    b["cases"][0]["controls"][3]["name"] = json!("yaw");
+    std::fs::write(dir.join("vanilla.json"), b.to_string()).unwrap();
+    let text = compared(&dir, &["v2.json", "vanilla.json", "--json"]);
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let c = &v["cases"][0];
+    assert_eq!(c["only_first"], json!(["Fin"]));
+    assert_eq!(c["only_second"], json!(["V-stab"]));
+    assert_eq!(c["surfaces"].as_array().unwrap().len(), 4);
+    assert_eq!(c["totals"]["CL"]["second"], "NaN");
+    assert!(c["totals"]["CL"]["first"].is_f64());
+    assert!(c["totals"]["CL"]["change"].is_null());
+    let controls = c["controls"].as_array().unwrap();
+    assert_eq!(controls.len(), 5);
+    assert_eq!(controls[3]["name"], "rudder");
+    assert!(controls[3]["first"].is_f64() && controls[3]["second"].is_null());
+    assert_eq!(controls[4]["name"], "yaw");
+    assert!(controls[4]["first"].is_null() && controls[4]["second"].is_f64());
+    assert!(controls[3]["change"].is_null() && controls[4]["change"].is_null());
 }

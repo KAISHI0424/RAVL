@@ -4,7 +4,7 @@
 .SH NAME
 volar\-compare \- Compare the results of two `volar solve \-\-json` files, such as two versions of an airplane\*(Aqs: each number of both and its change
 .SH SYNOPSIS
-\fBvolar compare\fR [\fB\-\-case\fR] [\fB\-\-strips\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFIRST\fR> <\fISECOND\fR> 
+\fBvolar compare\fR [\fB\-\-case\fR] [\fB\-\-strips\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFIRST\fR> <\fISECOND\fR> 
 .SH DESCRIPTION
 Compare the results of two `volar solve \-\-json` files, such as two versions of an airplane\*(Aqs: each number of both and its change
 .SH OPTIONS
@@ -14,6 +14,9 @@ Compare this run case only (without it, every case that both files have; two fil
 .TP
 \fB\-\-strips\fR
 Print each strip\*(Aqs coefficients too, strips matched by their place on the surface
+.TP
+\fB\-\-json\fR
+Print the comparison as JSON, at full precision
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

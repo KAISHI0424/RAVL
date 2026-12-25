@@ -23,6 +23,8 @@
 //!   `solve.schema.json` too (T739);
 //! - `volar shear --json` of vanilla (`--case all`), bd and testdes
 //!   against `shear.schema.json` (T737);
+//! - `volar compare --json` of two versions of vanilla, with and without
+//!   `--strips`, against `compare.schema.json` (T2964);
 //! - `volar survey --json` of vanilla, supra and a geometry with a design
 //!   variable against `survey.schema.json` (T2793);
 //! - `volar pressures --json` of vanilla, supra and d81 against
@@ -904,6 +906,77 @@ fn derivs_outputs() {
     let mut bad = ok;
     bad["cases"][0]["case"] = json!(0);
     assert!(check_against(&bad, &s).is_some());
+}
+
+/// T2964: vanilla compared with a version that lacks a surface and has a
+/// number that isn't finite.
+#[test]
+fn compare_outputs() {
+    let s = schema("compare.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-compare-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let first = volar(&runs_dir(), &["solve", "vanilla.avl", "--json", "-q"]);
+    let mut second = first.clone();
+    let case = &mut second["cases"][0];
+    case["surfaces"].as_array_mut().unwrap().pop();
+    case["totals"]["CL"] = json!("NaN");
+    case["designs"] = json!([{ "name": "twist", "deflection": 1.5 }]);
+    std::fs::write(dir.join("a.json"), first.to_string()).unwrap();
+    std::fs::write(dir.join("b.json"), second.to_string()).unwrap();
+    for args in [
+        &["compare", "a.json", "b.json", "--json"][..],
+        &["compare", "b.json", "a.json", "--json", "--strips"],
+    ] {
+        let v = volar(&dir, args);
+        assert_eq!(check_against(&v, &s), None, "{args:?}");
+        assert_mutations_fail(&v, &s, "compare");
+    }
+    let v = volar(&dir, &["compare", "a.json", "b.json", "--json", "--strips"]);
+    for (ptr, wrong) in [
+        ("/cases", json!([])),
+        ("/cases/0/first/case", json!(0)),
+        ("/cases/0/state/alpha/change", json!("NaN")),
+        ("/cases/0/state/alpha", json!(1.0)),
+        ("/cases/0/totals/CL/second", json!("nan")),
+        ("/cases/0/designs/0/first", json!(true)),
+        ("/cases/0/surfaces/0/CL", json!(null)),
+        ("/cases/0/surfaces/0/strip_counts/first", json!(-1)),
+        ("/cases/0/surfaces/0/strips/0/Yle", json!(null)),
+        ("/cases/0/only_first/0", json!(1)),
+    ] {
+        let mut bad = v.clone();
+        *bad.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&bad, &s).is_some(), "{ptr}");
+    }
+    for ptr in [
+        "/cases/0",
+        "/cases/0/first",
+        "/cases/0/state/alpha",
+        "/cases/0/controls/0",
+        "/cases/0/surfaces/0/strip_counts",
+        "/cases/0/surfaces/0/strips/0",
+    ] {
+        let keys: Vec<String> = v
+            .pointer(ptr)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        for k in keys {
+            let mut bad = v.clone();
+            bad.pointer_mut(ptr)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(&k);
+            assert!(check_against(&bad, &s).is_some(), "{ptr} without {k}");
+        }
+        let mut bad = v.clone();
+        bad.pointer_mut(ptr).unwrap()["extra"] = json!(1);
+        assert!(check_against(&bad, &s).is_some(), "{ptr} extra");
+    }
 }
 
 #[test]

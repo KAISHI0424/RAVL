@@ -419,7 +419,8 @@ doesn't exist) prints the text's message on stderr, no JSON, and exit
 code 1.
 
 `volar compare FIRST.json SECOND.json` (T2960) puts two such files side by
-side: each number of both and its change, by run case and by surface name.
+side: each number of both and its change, by run case and by surface name;
+`volar compare --json` is described [below](#volar-compare---json-firstjson-secondjson-t2964).
 
 ## `volar trim --json <file.avl>` (T739)
 
@@ -1074,3 +1075,27 @@ column whose solved rows hold `NaN` (a mode column whose mode a point
 does not have) also has `missing`, how many such rows (T1898; left out
 when none); the text summary adds `; N rows NaN` to that column's line. A file that can't be read or is not a sweep CSV prints its
 message on standard error, nothing on standard output, and exits 1.
+
+## `volar compare --json <first.json> <second.json>` (T2964)
+
+What `volar compare` prints of two `volar solve --json` files (T2960), at
+full precision (the schema is `docs/schema/compare.schema.json`):
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `first`, `second` | string | The two files as given |
+| `cases` | array | A comparison for each pair of run cases: those of the same number, or the one case of each file |
+
+Each comparison:
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `first`, `second` | object | The run case in each file: `case`, `configuration`, `title` |
+| `state`, `totals` | object | Every number of `volar solve --json`'s `state` and `totals` |
+| `controls`, `designs` | array | Each control's and design variable's `name` and deflection |
+| `surfaces` | array | The surfaces of both files, matched by name: `name`, `area`, `CL`, `CD`, `CY`, `Cl`, `Cm`, `Cn`, `CL_surface`, `strip_counts` (`first` and `second`), and with `--strips`, where the two counts are equal, `strips`: each strip's `Yle` in the first file, `cl`, `c_cl`, `cd` and `cm_c4` |
+| `only_first`, `only_second` | array | The names of the surfaces that only one of the files has |
+
+Each number is an object: `first` and `second` (null in a file that doesn't
+have it) and `change`, the first minus the second (null unless both are finite
+numbers).

@@ -263,6 +263,9 @@ pub enum Command {
         /// on the surface
         #[arg(long)]
         strips: bool,
+        /// Print the comparison as JSON, at full precision
+        #[arg(long)]
+        json: bool,
     },
     /// Run one run case of a configuration (.avl, with the .run file beside
     /// it) and print AVL's total forces (the FT listing)

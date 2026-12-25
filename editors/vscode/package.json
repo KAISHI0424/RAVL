@@ -48,6 +48,10 @@
         "url": "./out/schemas/check-sweep.schema.json"
       },
       {
+        "fileMatch": "*.volar-compare.json",
+        "url": "./out/schemas/compare.schema.json"
+      },
+      {
         "fileMatch": "*.volar-derivs.json",
         "url": "./out/schemas/derivs.schema.json"
       },

@@ -736,6 +736,13 @@ let room = 0;
  */
 function fitRoom() {
   const root = document.getElementById("tables");
+  // T2927: and how wide a line beside the tables can be; a table that fits stays in view too.
+  const wide = document.documentElement.clientWidth - 32;
+  document.body.style.setProperty("--wide", `${wide}px`);
+  const tables = [...root.querySelectorAll("table")].map((t) => [t, t.offsetWidth + (t.classList.contains("fold") ? 16 : 0) <= wide]);
+  for (const [t, fits] of tables) {
+    t.classList.toggle("fits", fits);
+  }
   const view = document.documentElement.clientHeight;
   if (view === 0) {
     return;
@@ -835,7 +842,11 @@ function renderChart(table, columns) {
   hoverDot(null);
   const title = chartTitle(chartLines, chartFlip);
   const { x, y } = chartAxes(chartLines);
-  tr.firstChild.innerHTML = linesSvg(chartLines, title, undefined, chartFlip);
+  // T2927: in a box that stays in view when the page scrolls sideways.
+  const box = el("div");
+  box.className = "view";
+  box.innerHTML = linesSvg(chartLines, title, undefined, chartFlip);
+  tr.firstChild.replaceChildren(box);
   // T1701: the charted numbers to the clipboard.
   const copy = el("button", "Copy data");
   copy.className = "chart-copy";
@@ -884,7 +895,7 @@ function renderChart(table, columns) {
   copySvg.className = "chart-copy-svg";
   copySvg.title = "Copy the chart as SVG text, for pasting into Inkscape or a document";
   copySvg.addEventListener("click", () => vscode.postMessage({ type: "copy-chart-svg", svg: svg() }));
-  tr.firstChild.prepend(copy, flip, save, copyPng, copySvg, el("br"));
+  box.prepend(copy, flip, save, copyPng, copySvg, el("br"));
 }
 
 /** T1729: tell the extension the sorted tables' row orders. */
@@ -1193,10 +1204,18 @@ window.addEventListener("message", (e) => {
     // how much further it goes, and the last table's top edge.
     const last = [...document.querySelectorAll("#tables h2")].filter((h) => !h.classList.contains("filtered")).pop();
     const page = document.scrollingElement;
+    if (typeof e.data.left === "number") {
+      page.scrollLeft = e.data.left;
+    }
     vscode.postMessage({
       type: "view",
       down: page.scrollTop,
       left: page.scrollLeft,
+      right: page.scrollWidth - page.clientWidth,
+      edges: [...document.querySelectorAll("body > :not(#tables, script), #tables > :not(table), #tables > table.fits")]
+        .map((x) => x.getBoundingClientRect())
+        .filter((b) => b.width > 0)
+        .map((b) => [b.left, b.right]),
       further: page.scrollHeight - page.clientHeight - page.scrollTop,
       lastTitle: last?.dataset.title ?? null,
       lastTop: last?.getBoundingClientRect().top ?? null,

@@ -1133,11 +1133,28 @@ suite("results panel", () => {
     const scrolled = next("scrolled");
     assert.ok(results.reveal("All cases", 1));
     assert.strictEqual((await scrolled).found, true);
-    assert.strictEqual((await view()).left, 0);
-    // A run again: both are back.
+    // T2927: at the page's far right all but the wide tables is where it was.
+    const stays = async (parts: number, right: number) => {
+      const start = await view();
+      assert.strictEqual(start.left, 0);
+      assert.ok(start.right >= right, `${start.right} pixels to the right`);
+      assert.ok(start.edges.length >= parts, `${start.edges.length} parts`);
+      const far = next("view");
+      results.view(start.right);
+      const end = await far;
+      assert.ok(Math.abs(end.left - start.right) <= 1, `${end.left} of ${start.right}`);
+      const whole = (v: typeof end) => v.edges.map((e) => e.map(Math.round));
+      assert.deepStrictEqual(whole(end), whole(start));
+      const back = next("view");
+      results.view(0);
+      await back;
+    };
+    await stays(3, 1000);
+    // A run again: both are back; its folded tables, and the ones that fit, stay in view too.
     drawn = next("drawn");
     results.show({ uri, case: 2, answer });
     assert.deepStrictEqual(both((await drawn).buttons), ["pin", "compare"]);
+    await stays(12, 0);
   });
   test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];

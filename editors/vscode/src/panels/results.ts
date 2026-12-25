@@ -109,6 +109,9 @@ export type ResultsReport =
       readonly type: "view";
       readonly down: number;
       readonly left: number;
+      /** T2927: how far the page goes to the right, and the left and right edges in the view of everything but the tables wider than it. */
+      readonly right: number;
+      readonly edges: readonly (readonly [number, number])[];
       readonly further: number;
       readonly lastTitle: string | null;
       readonly lastTop: number | null;
@@ -484,6 +487,8 @@ export class ResultsPanel implements vscode.Disposable {
         kind?: string;
         down?: number;
         left?: number;
+        right?: number;
+        edges?: [number, number][];
         further?: number;
         lastTitle?: string | null;
         lastTop?: number | null;
@@ -529,6 +534,8 @@ export class ResultsPanel implements vscode.Disposable {
             type: "view",
             down: Number(m.down),
             left: Number(m.left),
+            right: Number(m.right),
+            edges: m.edges ?? [],
             further: Number(m.further),
             lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
             lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
@@ -1256,9 +1263,9 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
-  /** T2836: ask the page for its scroll position (tests). */
-  view(): void {
-    void this.panel?.webview.postMessage({ type: "view" });
+  /** T2836: ask the page for its scroll position (tests), T2927 after a scroll to `left`. */
+  view(left?: number): void {
+    void this.panel?.webview.postMessage({ type: "view", left });
   }
 
   /** T2903: the run the one shown is compared with (the run before it doesn't count), or undefined. */
@@ -1319,6 +1326,10 @@ export class ResultsPanel implements vscode.Disposable {
 <title>VOLAR Results</title>
 <style>
   body { color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); padding: 8px 16px; }
+  /* T2927: beside a table wider than the panel (the ones without .fits), everything else stays in view when the page scrolls sideways; media/results.js sets how wide the view is. */
+  body { width: max-content; min-width: 100%; box-sizing: border-box; }
+  body > :not(#tables, script), #tables > :not(table), #tables > table.fits { position: sticky; left: 16px; max-width: var(--wide, calc(100vw - 32px)); box-sizing: border-box; }
+  #tables > h2.fold, #tables > table.fold.fits { left: 32px; max-width: calc(var(--wide, calc(100vw - 32px)) - 16px); }
   h1 { font-size: 1.2em; font-weight: 600; margin: 4px 0 8px; }
   h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   th.sort { cursor: pointer; }
@@ -1360,6 +1371,7 @@ export class ResultsPanel implements vscode.Disposable {
   #compared { color: var(--vscode-charts-orange); margin-bottom: 8px; }
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
   #tables tr.chart td { text-align: left; padding: 6px 10px; background: none; white-space: normal; }
+  tr.chart .view { position: sticky; left: 26px; width: fit-content; }
   svg.chart { font-size: 10px; fill: var(--vscode-descriptionForeground); }
   svg.chart .frame { fill: none; stroke: var(--vscode-panel-border); }
   svg.chart .zero { stroke: var(--vscode-descriptionForeground); stroke-dasharray: 3 3; }

@@ -11,4 +11,6 @@ export default tseslint.config(
       "no-console": "error",
     },
   },
+  // The pages' scripts are not type-checked: a name declared twice stops the whole page.
+  { files: ["media/**"], rules: { "no-redeclare": "error" } },
 );

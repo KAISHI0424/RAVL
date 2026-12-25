@@ -953,6 +953,28 @@ suite("3D geometry panel", () => {
     assert.strictEqual(k.view, "frame");
     assert.strictEqual(k.target.length, 3);
     assert.ok(k.distance > 0);
+    // T2932: each view of the whole model frames it, as 0 does there, also
+    // after an orbit; a zoomed view keeps its distance and its target.
+    const press = async (key: string) => {
+      const there = next(geometry.onDidTurn, `the view after ${key}`);
+      geometry.key(key);
+      return there;
+    };
+    const distances = new Set<number>();
+    for (const key of ["1", "ArrowUp", "3", "4", "ArrowLeft", "2"]) {
+      const at = await press(key);
+      if (!key.startsWith("Arrow")) {
+        const whole = await press("0");
+        assert.deepStrictEqual([at.distance, at.target], [whole.distance, whole.target], key);
+        distances.add(at.distance);
+      }
+    }
+    assert.strictEqual(distances.size, 3, "front and top alike, by the span; the others their own");
+    const zoomed = await press("+");
+    const side = await press("3");
+    assert.deepStrictEqual([side.distance, side.target], [zoomed.distance, zoomed.target]);
+    await press("2");
+    k = await press("0");
     const framed0 = k;
     // T1714: 40 presses of - stop 1000 times the framed distance away; 0 frames the model again.
     for (let i = 0; i < 40; i++) {

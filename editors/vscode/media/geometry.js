@@ -789,7 +789,7 @@ function applyAngles(text) {
   const angles = parsedAngles(text);
   anglesError = angles === null ? ANGLES_ERROR : null;
   if (angles !== null) {
-    Object.assign(view, angles);
+    lookFrom(angles);
   }
   drawItems();
   render();
@@ -800,7 +800,11 @@ function applyAngles(text) {
 }
 
 function showPerspective(on) {
+  const whole = framesAll();
   show = { ...show, perspective: on };
+  if (whole) {
+    fit();
+  }
   anglesError = null;
   drawItems();
   render();
@@ -1031,9 +1035,7 @@ keysButton.addEventListener("click", () => showKeys(keysHelp.hidden));
 
 for (const b of document.querySelectorAll("#toolbar button[data-view]")) {
   b.addEventListener("click", () => {
-    const v = VIEWS[b.dataset.view];
-    view.azimuth = v.azimuth;
-    view.elevation = v.elevation;
+    lookFrom(VIEWS[b.dataset.view]);
     render();
   });
 }
@@ -1492,6 +1494,21 @@ function fit() {
 }
 /** T2859: the camera `fit` last left, to fit it again when the panel's size changes. */
 let fitted = null;
+/** T2932: whether the camera, turned or not, is where `fit` last left it: the whole model framed, not zoomed or moved since. */
+function framesAll() {
+  const last = current === null || current.scene === null || fitted === null ? null : JSON.parse(fitted);
+  return (
+    last !== null && last.distance === view.distance && JSON.stringify(last.target) === JSON.stringify([...view.target])
+  );
+}
+/** T2932: turns the camera to `{azimuth, elevation}`; one that framed the whole model frames it from there too. */
+function lookFrom({ azimuth, elevation }) {
+  const whole = framesAll();
+  Object.assign(view, { azimuth, elevation });
+  if (whole) {
+    fit();
+  }
+}
 target.addEventListener("dblclick", () => {
   // T1659: a double-click ends a turn to a strip and frames the whole model.
   clearTimeout(turning);
@@ -1580,8 +1597,7 @@ window.addEventListener("keydown", (e) => {
   if (what === "frame") {
     frameAll();
   } else {
-    view.azimuth = VIEWS[what].azimuth;
-    view.elevation = VIEWS[what].elevation;
+    lookFrom(VIEWS[what]);
     render();
   }
   vscode.postMessage({

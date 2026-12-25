@@ -362,7 +362,8 @@ buttons, Strip cl (normal), Strip c cl / Cref, or Delta Cp), with a colour
 scale (the box beside the view buttons sets its range: `auto`, `symmetric`
 about zero, or a min and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
-camera (keys 1 to 4; 0 frames the whole model, as a double-click does). The
+camera (keys 1 to 4; 0 frames the whole model, as a double-click does, and a
+view button keeps it framed until you zoom or move). The
 arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
 While the results panel compares the run with another, **Change** colours by
 the difference instead, red for more and blue for less than the other run had,

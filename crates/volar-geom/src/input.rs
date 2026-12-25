@@ -7,6 +7,7 @@ use volar_io::avl::{
     parse_avl_bytes_printing,
 };
 use volar_io::lexer::LexError;
+use volar_math::Portable;
 
 use crate::Vec3;
 use crate::airfoil::{AIRFOIL_STATIONS, BODY_STATIONS, Camber, body_thread_line, getcam};
@@ -1458,9 +1459,9 @@ pub fn symmetry_warnings(
             {
                 points.push(le);
                 points.push(crate::Vec3::new(
-                    le.x + chord * ainc.cos(),
+                    le.x + chord * ainc.pcos(),
                     le.y,
-                    le.z - chord * ainc.sin(),
+                    le.z - chord * ainc.psin(),
                 ));
             }
         }

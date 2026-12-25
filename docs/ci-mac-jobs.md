@@ -125,6 +125,20 @@ Mac twice as long as Linux any more, of those that cost it ten seconds or
 more. That frees the machines sooner, but a job that GitHub drops never gets
 one, so the choice of machine matters as before.
 
+## What the two kinds of Mac calculate
+
+The first test run on an Intel Mac (December 25, pull request #740) failed 14
+tests that pass on Apple chips, Windows and Linux. Apple has one library of
+sines and cosines for its own chips and another for Intel's, and the last
+digit of an angle's sine differed: AVL's nearly singular samples `d81` and
+`gap` turn that into the eleventh digit of a load, past what the tests allow.
+
+Since then VOLAR takes those functions from the crate `libm` on every system
+without glibc (`crates/volar-math`), so Windows, both kinds of Mac and musl
+give the same numbers bit for bit, and what the CI job `test off glibc (musl
+libm)` finds on Linux holds for all of them. Linux keeps glibc's, with which
+AVL's reference outputs were made.
+
 ## How it was counted
 
 `tools/mac_jobs.py` counts them, from a file of the jobs that it asks GitHub for:

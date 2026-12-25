@@ -2006,6 +2006,7 @@ dependencies = [
  "volar-dyn",
  "volar-geom",
  "volar-io",
+ "volar-math",
  "volar-testdata",
 ]
 
@@ -2046,6 +2047,7 @@ dependencies = [
  "serde",
  "serde_json",
  "volar-io",
+ "volar-math",
  "volar-testdata",
 ]
 
@@ -2058,6 +2060,7 @@ dependencies = [
  "serde",
  "serde_json",
  "volar-io",
+ "volar-math",
  "volar-testdata",
 ]
 
@@ -2067,6 +2070,7 @@ version = "0.0.1"
 dependencies = [
  "proptest",
  "toml",
+ "volar-math",
  "volar-testdata",
 ]
 
@@ -2084,7 +2088,16 @@ dependencies = [
  "volar-dyn",
  "volar-geom",
  "volar-io",
+ "volar-math",
  "volar-testdata",
+]
+
+[[package]]
+name = "volar-math"
+version = "0.0.1"
+dependencies = [
+ "libm",
+ "proptest",
 ]
 
 [[package]]

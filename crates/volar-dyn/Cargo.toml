@@ -14,6 +14,7 @@ default = ["serde"]
 serde = ["dep:serde"]
 
 [dependencies]
+volar-math = { path = "../volar-math" }
 serde = { version = "1.0", features = ["derive"], optional = true }
 faer = { workspace = true }
 volar-io = { path = "../volar-io" }

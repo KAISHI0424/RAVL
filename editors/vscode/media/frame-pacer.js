@@ -74,3 +74,28 @@ export function glFence(gl) {
     };
   };
 }
+
+/** How long, in milliseconds, a hidden panel, which gets no animation frames, waits for one. */
+export const NO_FRAME = 50;
+
+/**
+ * Runs `run` once, with the screen's next frame or, where none comes, after
+ * `NO_FRAME`; the function it gives calls that off. `page` is for tests.
+ */
+export function nextFrame(run, page = window) {
+  let over = false;
+  const once = () => {
+    if (!over) {
+      end();
+      run();
+    }
+  };
+  const frame = page.requestAnimationFrame(once);
+  const timer = page.setTimeout(once, NO_FRAME);
+  const end = () => {
+    over = true;
+    page.cancelAnimationFrame(frame);
+    page.clearTimeout(timer);
+  };
+  return end;
+}

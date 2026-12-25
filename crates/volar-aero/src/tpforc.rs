@@ -4,6 +4,7 @@
 //! (T328), and the far-field forces (T329).
 
 use std::f64::consts::PI;
+use volar_math::Portable;
 
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
@@ -44,8 +45,8 @@ impl PgMatrix {
 pub fn pg_matrix(mach: f64, alfa: f64, beta: f64) -> PgMatrix {
     let binv = 1.0 / (1.0 - mach * mach).sqrt();
     let bi_m = mach * (binv * binv * binv);
-    let (sina, cosa) = (alfa.sin(), alfa.cos());
-    let (sinb, cosb) = (beta.sin(), beta.cos());
+    let (sina, cosa) = (alfa.psin(), alfa.pcos());
+    let (sinb, cosb) = (beta.psin(), beta.pcos());
     PgMatrix {
         p: [
             [cosa * cosb * binv, -sinb * binv, sina * cosb * binv],

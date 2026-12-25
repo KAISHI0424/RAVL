@@ -5,6 +5,8 @@
 //! Derivative tensors are `d[i][j][k]` = `D(i+1, j+1, k+1)`, the derivative of
 //! entry (i, j) with respect to angle k.
 
+use volar_math::Portable;
+
 /// A 3x3 matrix, `[row][column]`.
 pub type Mat3 = [[f64; 3]; 3];
 /// Derivatives of a 3x3 matrix with respect to three angles, `[row][column][angle]`.
@@ -70,10 +72,10 @@ pub fn m3inv(a: &Mat3) -> Mat3 {
 /// radians. `R` does not depend on psi.
 // Ported from AVL 3.52 autil.f: RATEKI3
 pub fn rateki3(a: [f64; 3]) -> (Mat3, Tensor3) {
-    let c1 = a[0].cos();
-    let c2 = a[1].cos();
-    let s1 = a[0].sin();
-    let t2 = a[1].tan();
+    let c1 = a[0].pcos();
+    let c2 = a[1].pcos();
+    let s1 = a[0].psin();
+    let t2 = a[1].ptan();
 
     let r = [
         [-1.0, s1 * t2, -c1 * t2],
@@ -102,8 +104,8 @@ pub fn rateki3(a: [f64; 3]) -> (Mat3, Tensor3) {
 /// respect to the angles `a` = (phi, theta, psi), in radians.
 // Ported from AVL 3.52 autil.f: ROTENS3
 pub fn rotens3(a: [f64; 3]) -> (Mat3, Tensor3) {
-    let (c1, c2, c3) = (a[0].cos(), a[1].cos(), a[2].cos());
-    let (s1, s2, s3) = (a[0].sin(), a[1].sin(), a[2].sin());
+    let (c1, c2, c3) = (a[0].pcos(), a[1].pcos(), a[2].pcos());
+    let (s1, s2, s3) = (a[0].psin(), a[1].psin(), a[2].psin());
 
     let t = [
         [c2 * c3, -s1 * s2 * c3 + c1 * s3, c1 * s2 * c3 + s1 * s3],

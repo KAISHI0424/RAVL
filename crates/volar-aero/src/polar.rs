@@ -10,6 +10,7 @@
 //! [`Clamped`].
 
 use volar_io::polar::PolarSet;
+use volar_math::Portable;
 
 /// Which steps of a [`lookup`] went past the table's edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -190,7 +191,7 @@ pub fn lookup(table: &[PolarSet], cl: f64, reynolds: f64, mach: f64) -> SectionP
         let mut sets: Vec<&PolarSet> = table.iter().filter(|s| s.mach == m).collect();
         sets.sort_by(|a, b| a.reynolds.total_cmp(&b.reynolds));
         let res: Vec<f64> = sets.iter().map(|s| s.reynolds).collect();
-        let (i, j, t, clamped) = bracket(&res, reynolds, f64::ln);
+        let (i, j, t, clamped) = bracket(&res, reynolds, Portable::pln);
         let mut out = if i == j {
             set_at_cl(sets[i], cl)
         } else {
@@ -257,16 +258,16 @@ pub fn isa(h: f64) -> Option<Atmosphere> {
     let t11 = ISA_T0 - ISA_LAPSE * 11_000.0;
     let (temperature, pressure) = if h <= 11_000.0 {
         let t = ISA_T0 - ISA_LAPSE * h;
-        (t, ISA_P0 * (t / ISA_T0).powf(exponent))
+        (t, ISA_P0 * (t / ISA_T0).ppowf(exponent))
     } else {
-        let p11 = ISA_P0 * (t11 / ISA_T0).powf(exponent);
-        (t11, p11 * (-ISA_G0 * (h - 11_000.0) / (ISA_R * t11)).exp())
+        let p11 = ISA_P0 * (t11 / ISA_T0).ppowf(exponent);
+        (t11, p11 * (-ISA_G0 * (h - 11_000.0) / (ISA_R * t11)).pexp())
     };
     Some(Atmosphere {
         temperature,
         pressure,
         density: pressure / (ISA_R * temperature),
-        viscosity: SUTHERLAND_C1 * temperature.powf(1.5) / (temperature + SUTHERLAND_S),
+        viscosity: SUTHERLAND_C1 * temperature.ppowf(1.5) / (temperature + SUTHERLAND_S),
     })
 }
 
@@ -474,7 +475,7 @@ impl WaveDrag {
         let mcr = crate::compress::critical_mach(cl, self.t_over_c[j], l, self.kappa);
         if mach > mcr {
             let d = mach - mcr;
-            let c = l.cos();
+            let c = l.pcos();
             (
                 crate::compress::lock_wave_drag(mach, mcr),
                 8.0 * d.powi(3) / (c * c * c),
@@ -3184,7 +3185,7 @@ impl PolarSession {
 pub fn quarter_chord_sweep_cos(strip: &volar_geom::mesh::Strip) -> f64 {
     let (l, r) = (strip.le_left, strip.le_right);
     let dx = (r.x + 0.25 * strip.chord_right) - (l.x + 0.25 * strip.chord_left);
-    let dyz = (r.y - l.y).hypot(r.z - l.z);
+    let dyz = (r.y - l.y).phypot(r.z - l.z);
     let tan = dx / dyz;
     1.0 / tan.mul_add(tan, 1.0).sqrt()
 }

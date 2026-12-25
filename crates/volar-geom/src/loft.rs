@@ -16,6 +16,7 @@
 use crate::Vec3;
 use crate::placement::PlacedSection;
 use crate::section::SectionShape;
+use volar_math::Portable;
 
 /// A section's surface points in space, station by station from the
 /// leading edge to the trailing edge.
@@ -520,7 +521,7 @@ pub fn sharpen_trailing_edge(shape: &SectionShape, fraction: f64) -> SectionShap
     }
     let (xu, zu) = (shape.x_upper[n - 1], shape.z_upper[n - 1]);
     let (xl, zl) = (shape.x_lower[n - 1], shape.z_lower[n - 1]);
-    let gap = (xu - xl).hypot(zu - zl);
+    let gap = (xu - xl).phypot(zu - zl);
     if gap > 0.0 && gap <= fraction {
         let (xm, zm) = (0.5 * (xu + xl), 0.5 * (zu + zl));
         out.x_upper[n - 1] = xm;
@@ -806,7 +807,7 @@ pub fn cosine_stations(n: usize) -> Vec<f64> {
             } else if j == last {
                 1.0
             } else {
-                0.5 * (1.0 - (std::f64::consts::PI * j as f64 / last as f64).cos())
+                0.5 * (1.0 - (std::f64::consts::PI * j as f64 / last as f64).pcos())
             }
         })
         .collect()

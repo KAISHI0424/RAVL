@@ -60,7 +60,7 @@ jobs:
           CC_x86_64_unknown_linux_musl: gcc
         run: >-
           cargo test --release --target x86_64-unknown-linux-musl
-          -p volar-io -p volar-geom -p volar-aero -p volar-lsp --no-fail-fast
+          -p volar-math -p volar-io -p volar-geom -p volar-aero -p volar-lsp --no-fail-fast
 
   docs:
     name: rustdoc (-D warnings)

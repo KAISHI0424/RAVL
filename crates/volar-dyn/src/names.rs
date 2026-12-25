@@ -3,6 +3,7 @@
 
 use crate::eigen::Mode;
 use crate::sysmat::je;
+use volar_math::Portable;
 
 /// The classical aircraft modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,7 +96,7 @@ pub fn mode_info(mode: &Mode, vee: f64) -> ModeInfo {
 /// Otherwise each mode is named alone, as [`mode_info`] does.
 pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
     let mut out: Vec<ModeInfo> = modes.iter().map(|m| mode_info(m, vee)).collect();
-    let size = |k: usize| modes[k].value.re.hypot(modes[k].value.im);
+    let size = |k: usize| modes[k].value.re.phypot(modes[k].value.im);
     let by_size = |mut ks: Vec<usize>| {
         ks.sort_by(|&a, &b| size(a).total_cmp(&size(b)));
         ks
@@ -152,7 +153,7 @@ pub fn lateral_share(mode: &Mode, vee: f64) -> f64 {
 pub fn dutch_roll(modes: &[Mode], vee: f64) -> Option<usize> {
     let sideslip = |m: &Mode| {
         let s = Shares::of(m, vee);
-        let v = m.vector[je::V].re.hypot(m.vector[je::V].im) / vee;
+        let v = m.vector[je::V].re.phypot(m.vector[je::V].im) / vee;
         v * v / (s.lat + s.lon)
     };
     (0..modes.len())
@@ -183,7 +184,7 @@ pub fn roll_mode(modes: &[Mode], vee: f64) -> Option<usize> {
 /// real modes: [`mode_infos`] names those). Not in AVL.
 #[must_use]
 pub fn phugoid(modes: &[Mode], vee: f64) -> Option<usize> {
-    let size = |k: usize| modes[k].value.re.hypot(modes[k].value.im);
+    let size = |k: usize| modes[k].value.re.phypot(modes[k].value.im);
     (0..modes.len())
         .filter(|&k| {
             let s = Shares::of(&modes[k], vee);
@@ -199,7 +200,7 @@ pub fn phugoid(modes: &[Mode], vee: f64) -> Option<usize> {
 /// overdamped (two real modes). Not in AVL.
 #[must_use]
 pub fn short_period(modes: &[Mode], vee: f64) -> Option<usize> {
-    let size = |k: usize| modes[k].value.re.hypot(modes[k].value.im);
+    let size = |k: usize| modes[k].value.re.phypot(modes[k].value.im);
     (0..modes.len())
         .filter(|&k| {
             let s = Shares::of(&modes[k], vee);
@@ -215,7 +216,7 @@ pub fn short_period(modes: &[Mode], vee: f64) -> Option<usize> {
 /// `v`. Infinite when the mode has no side velocity. Not in AVL.
 #[must_use]
 pub fn roll_sideslip_ratio(mode: &Mode, vee: f64) -> f64 {
-    let c = |j: usize| mode.vector[j].re.hypot(mode.vector[j].im);
+    let c = |j: usize| mode.vector[j].re.phypot(mode.vector[j].im);
     c(je::PH) / (c(je::V) / vee)
 }
 
@@ -231,8 +232,8 @@ struct Shares {
 
 impl Shares {
     fn of(mode: &Mode, vee: f64) -> Self {
-        let size = mode.value.re.hypot(mode.value.im);
-        let c = |j: usize| mode.vector[j].re.hypot(mode.vector[j].im);
+        let size = mode.value.re.phypot(mode.value.im);
+        let c = |j: usize| mode.vector[j].re.phypot(mode.vector[j].im);
         let (u, w, th, q) = (c(je::U) / vee, c(je::W) / vee, c(je::TH), c(je::Q) / size);
         let (v, ph, p, r) = (c(je::V) / vee, c(je::PH), c(je::P) / size, c(je::R) / size);
         Self {
@@ -253,7 +254,7 @@ impl Shares {
 /// `mode`'s time scales under `name`.
 fn info(mode: &Mode, name: ModeName, vee: f64) -> ModeInfo {
     let (re, im) = (mode.value.re, mode.value.im);
-    let size = re.hypot(im);
+    let size = re.phypot(im);
     let ln2 = std::f64::consts::LN_2;
     ModeInfo {
         name,
@@ -286,14 +287,14 @@ impl ModeShape {
     /// The amplitude of state `j` relative to the reference.
     #[must_use]
     pub fn amplitude(&self, j: usize) -> f64 {
-        self.ratios[j].re.hypot(self.ratios[j].im)
+        self.ratios[j].re.phypot(self.ratios[j].im)
     }
 
     /// The phase of state `j` relative to the reference, degrees in
     /// (-180, 180].
     #[must_use]
     pub fn phase_degrees(&self, j: usize) -> f64 {
-        self.ratios[j].im.atan2(self.ratios[j].re).to_degrees()
+        self.ratios[j].im.patan2(self.ratios[j].re).to_degrees()
     }
 }
 
@@ -320,7 +321,7 @@ pub fn mode_shape(mode: &Mode, name: ModeName, vee: f64) -> Option<ModeShape> {
         ModeName::ShortPeriod | ModeName::Phugoid => je::TH,
         ModeName::DutchRoll | ModeName::Roll | ModeName::Spiral => je::PH,
     };
-    let size = mode.value.re.hypot(mode.value.im);
+    let size = mode.value.re.phypot(mode.value.im);
     let scaled = |j: usize| {
         let f = shape_scale(j, size, vee);
         Complex {

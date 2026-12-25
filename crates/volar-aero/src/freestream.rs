@@ -1,6 +1,7 @@
 //! The freestream direction for an angle of attack and a sideslip angle.
 
 use volar_geom::Vec3;
+use volar_math::Portable;
 
 /// The unit freestream velocity in AVL's body axes (x aft, y right, z up) and
 /// its derivatives with respect to the angles.
@@ -19,8 +20,8 @@ pub struct Freestream {
 /// flow comes from the right and `v.y` is negative.
 // Ported from AVL 3.52 aero.f: VINFAB
 pub fn vinfab(alpha: f64, beta: f64) -> Freestream {
-    let (sina, cosa) = (alpha.sin(), alpha.cos());
-    let (sinb, cosb) = (beta.sin(), beta.cos());
+    let (sina, cosa) = (alpha.psin(), alpha.pcos());
+    let (sinb, cosb) = (beta.psin(), beta.pcos());
     Freestream {
         v: Vec3::new(cosa * cosb, -sinb, sina * cosb),
         v_alpha: Vec3::new(-sina * cosb, 0.0, cosa * cosb),
@@ -79,7 +80,7 @@ mod tests {
             prop_assert!(f.v.dot(f.v_alpha).abs() <= 4e-16);
             prop_assert!(f.v.dot(f.v_beta).abs() <= 4e-16);
             prop_assert!((f.v_beta.length() - 1.0).abs() <= 4e-16);
-            prop_assert!((f.v_alpha.length() - b.cos().abs()).abs() <= 4e-16);
+            prop_assert!((f.v_alpha.length() - b.pcos().abs()).abs() <= 4e-16);
         }
 
         /// The derivatives match central finite differences.

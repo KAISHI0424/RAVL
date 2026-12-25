@@ -97,7 +97,7 @@ import {
   keptSelection,
   SHOW_NOTHING,
 } from "./geometry-scene.js";
-import { framePacer, glFence } from "./frame-pacer.js";
+import { framePacer, glFence, nextFrame } from "./frame-pacer.js";
 import {
   defaultSurvey,
   hidingTriangles,
@@ -1327,7 +1327,7 @@ function showStrip(surface, strip) {
       target: [...view.target],
       distance: view.distance,
     });
-  clearTimeout(turning);
+  endTurn();
   if (centre === null) {
     report(false);
     return;
@@ -1358,7 +1358,7 @@ function showSelection() {
       target: [...view.target],
       distance: view.distance,
     });
-  clearTimeout(turning);
+  endTurn();
   if (box === null) {
     report(false);
     return;
@@ -1375,9 +1375,8 @@ function showSelection() {
 
 /** Eases the camera to `centre` and the distance `near`; `report(true)` follows once it is there. */
 function turnTo(centre, near, report) {
-  // T1659: ease the turn over a few frames (timers, not animation frames,
-  // which a hidden panel doesn't get); the report follows the last, and a
-  // later pick or a double-click ends the turn without one.
+  // T1659: ease the turn over a few frames; the report follows the last, and
+  // a later pick or a double-click ends the turn without one.
   const steps = easedTargets([...view.target, Math.log(view.distance)], [...centre, Math.log(near)]);
   const next = () => {
     const at = steps.shift();
@@ -1385,14 +1384,15 @@ function turnTo(centre, near, report) {
     view.distance = steps.length > 0 ? Math.exp(at[3]) : near;
     render();
     if (steps.length > 0) {
-      turning = setTimeout(next, 16);
+      endTurn = nextFrame(next);
     } else {
       report(true);
     }
   };
-  turning = setTimeout(next, 16);
+  endTurn = nextFrame(next);
 }
-let turning = 0;
+/** Ends the camera's turn, if it is turning. */
+let endTurn = () => {};
 
 // T1644: hovering a panel shows its surface, strip and coloured value.
 const tip = document.getElementById("tip");
@@ -1560,7 +1560,7 @@ function lookFrom({ azimuth, elevation }) {
 }
 target.addEventListener("dblclick", () => {
   // T1659: a double-click ends a turn to a strip and frames the whole model.
-  clearTimeout(turning);
+  endTurn();
   frameAll();
 });
 /** T2834: a panel made narrower or wider keeps the model as large against it as it was. */
@@ -1616,7 +1616,7 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape" && selection !== null && !typing) {
     e.preventDefault();
-    clearTimeout(turning);
+    endTurn();
     select(null);
     return;
   }
@@ -1624,7 +1624,7 @@ window.addEventListener("keydown", (e) => {
   const step = typing || e.altKey || e.ctrlKey || e.metaKey ? null : keyStep(e.key, e.shiftKey);
   if (step !== null) {
     e.preventDefault();
-    clearTimeout(turning);
+    endTurn();
     Object.assign(view, steppedView(view, step));
     render();
     vscode.postMessage({
@@ -1642,7 +1642,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   e.preventDefault();
-  clearTimeout(turning);
+  endTurn();
   if (what === "frame") {
     frameAll();
   } else {

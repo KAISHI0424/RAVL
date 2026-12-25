@@ -15,7 +15,9 @@ interface Module {
   readonly LOOK_EVERY: number;
   readonly LONGEST_WAIT: number;
   framePacer(draw: () => void, fence: () => () => boolean, clock: object): Pacer;
+  readonly NO_FRAME: number;
   glFence(gl: object): () => () => boolean;
+  nextFrame(run: () => void, page: object): () => void;
 }
 const media = async () =>
   (await import(pathToFileURL(path.join(ROOT, "media", "frame-pacer.js")).href)) as unknown as Module;
@@ -195,4 +197,56 @@ test("T2966: the fence of a WebGL context", async () => {
   assert.strictEqual(lost(), true);
   status = null;
   assert.strictEqual(glFence(gl)()(), true);
+});
+
+test("T2966: the next frame, or a while later in a panel that gets none", async () => {
+  const { nextFrame, NO_FRAME } = await media();
+  let ran = 0;
+  const run = () => {
+    ran += 1;
+  };
+  /** A page whose frame and timer come when they are called, unless they were called off. */
+  const page = () => {
+    const due: { frame?: () => void; timer?: () => void } = {};
+    return {
+      due,
+      requestAnimationFrame: (f: () => void) => {
+        due.frame = f;
+        return 7;
+      },
+      cancelAnimationFrame: (id: number) => {
+        assert.strictEqual(id, 7);
+        due.frame = undefined;
+      },
+      setTimeout: (f: () => void, wait: number) => {
+        assert.strictEqual(wait, NO_FRAME);
+        due.timer = f;
+        return 8;
+      },
+      clearTimeout: (id: number) => {
+        assert.strictEqual(id, 8);
+        due.timer = undefined;
+      },
+    };
+  };
+  for (const first of ["frame", "timer"] as const) {
+    const p = page();
+    ran = 0;
+    nextFrame(run, p);
+    assert.strictEqual(ran, 0, "not at once");
+    p.due[first]?.();
+    assert.strictEqual(ran, 1, first);
+    assert.deepStrictEqual(p.due, { frame: undefined, timer: undefined }, "the other one is called off");
+  }
+  const p = page();
+  ran = 0;
+  const { due } = p;
+  const end = nextFrame(run, p);
+  const { frame, timer } = { ...due };
+  end();
+  assert.deepStrictEqual(due, { frame: undefined, timer: undefined });
+  // One that was on its way already.
+  frame?.();
+  timer?.();
+  assert.strictEqual(ran, 0);
 });

@@ -4,6 +4,7 @@
 //! menu's print flags choose).
 
 use std::sync::Arc;
+use volar_math::Portable;
 
 use crate::exec::{
     AxisOptions, Prepared, Session, TRIM_ITERATIONS, TrimError, Trimmed, case_constraints,
@@ -547,7 +548,7 @@ pub fn alpha_dot_columns(
     alpha: f64,
     dir: f64,
 ) -> [[f64; 6]; 2] {
-    let (ca, sa) = (alpha.cos(), alpha.sin());
+    let (ca, sa) = (alpha.pcos(), alpha.psin());
     let column = |d: &crate::lag::LagDerivatives| {
         let [mx, my, mz] = d.cm;
         [

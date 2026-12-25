@@ -11,6 +11,7 @@
 //! The thickness is the 4-digit one ([`crate::naca_shape`]).
 
 use crate::naca_shape::{TrailingEdge, half_thickness, mean_line, naca4_digits};
+use volar_math::Portable;
 
 /// The constants of a 5-digit mean line at its tabulated design lift
 /// coefficient of 0.3.
@@ -201,7 +202,7 @@ impl Naca {
     pub fn surface_points(&self, x: f64, te: TrailingEdge) -> ([f64; 2], [f64; 2]) {
         let (z, slope) = self.mean_line(x);
         let y = half_thickness(self.thickness, x, te);
-        let (s, c) = slope.atan().sin_cos();
+        let (s, c) = slope.patan().psin_cos();
         ([x - y * s, z + y * c], [x + y * s, z - y * c])
     }
 

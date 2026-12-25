@@ -6,6 +6,7 @@
 
 use volar_geom::mesh::Mesh;
 use volar_io::fortran_fmt::{fortran_f, fortran_g, fortran_i};
+use volar_math::Portable;
 
 use crate::exec::{AxisOptions, Solution};
 use crate::outtot::{axis_type, byte_field};
@@ -88,7 +89,7 @@ pub fn body_strip_blocks<'a>(
             z: s.le.z,
             chord: s.chord,
             area: s.width * s.chord,
-            dihedral: -s.trefftz_normal_y.atan2(s.trefftz_normal_z) / DTR,
+            dihedral: -s.trefftz_normal_y.patan2(s.trefftz_normal_z) / DTR,
             incidence: s.incidence / DTR,
             cf: [f.cf.x, f.cf.y, f.cf.z],
             cm: [f.cm_c4.x, f.cm_c4.y, f.cm_c4.z],

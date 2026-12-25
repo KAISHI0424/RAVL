@@ -4,6 +4,7 @@
 //! beside it.
 
 use std::fmt;
+use volar_math::Portable;
 
 use volar_io::polar::PolarSet;
 
@@ -119,7 +120,7 @@ pub fn table_polar(table: &[PolarSet], reynolds: f64, mach: f64) -> Option<(Pola
         let mut sets: Vec<&PolarSet> = table.iter().filter(|s| s.mach == m).collect();
         sets.sort_by(|a, b| a.reynolds.total_cmp(&b.reynolds));
         let res: Vec<f64> = sets.iter().map(|s| s.reynolds).collect();
-        let (i, j, t, clamped) = bracket(&res, reynolds, f64::ln);
+        let (i, j, t, clamped) = bracket(&res, reynolds, Portable::pln);
         if i == j {
             return Some((sets[i].clone(), clamped));
         }

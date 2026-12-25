@@ -24,6 +24,7 @@
 
 use volar_geom::mesh::{Mesh, Strip};
 use volar_io::polar::PolarSet;
+use volar_math::Portable;
 
 use crate::polar::SectionPolar;
 
@@ -36,7 +37,7 @@ pub const KAPPA_SUPERCRITICAL: f64 = 0.95;
 /// `M_dd - M_cr`: `(0.1 / 80)^(1/3)` from Lock's drag rise.
 #[must_use]
 pub fn drag_rise_offset() -> f64 {
-    (0.1f64 / 80.0).cbrt()
+    (0.1f64 / 80.0).pcbrt()
 }
 
 /// Korn's drag-divergence Mach number with sweep `sweep` (radians) for a
@@ -44,7 +45,7 @@ pub fn drag_rise_offset() -> f64 {
 /// technology factor `kappa`.
 #[must_use]
 pub fn drag_divergence_mach(cl: f64, t_over_c: f64, sweep: f64, kappa: f64) -> f64 {
-    let c = sweep.cos();
+    let c = sweep.pcos();
     kappa / c - t_over_c / (c * c) - cl / (10.0 * c * c * c)
 }
 
@@ -102,11 +103,11 @@ pub fn quarter_chord_sweep(strip: &Strip) -> f64 {
     let x2 = strip.le_right.x + 0.25 * strip.chord_right;
     let dy = strip.le_right.y - strip.le_left.y;
     let dz = strip.le_right.z - strip.le_left.z;
-    let span = dy.hypot(dz);
+    let span = dy.phypot(dz);
     if span == 0.0 {
         return 0.0;
     }
-    (x2 - x1).abs().atan2(span)
+    (x2 - x1).abs().patan2(span)
 }
 
 /// [`critical_mach`] of every strip of `mesh` at its lift coefficient

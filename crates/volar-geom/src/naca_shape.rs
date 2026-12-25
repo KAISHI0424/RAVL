@@ -12,6 +12,8 @@
 //! (a trailing edge 0.126 t thick) and `a4 = 0.1036` for the closed variant
 //! used for watertight lofting.
 
+use volar_math::Portable;
+
 /// The trailing edge of a NACA 4-digit thickness form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrailingEdge {
@@ -98,8 +100,8 @@ pub fn surface_points(designation: i32, x: f64, te: TrailingEdge) -> ([f64; 2], 
     let (c, p, t) = naca4_digits(designation);
     let (z, slope) = mean_line(c, p, x);
     let yt = half_thickness(t, x, te);
-    let th = slope.atan();
-    let (s, co) = th.sin_cos();
+    let th = slope.patan();
+    let (s, co) = th.psin_cos();
     ([x - yt * s, z + yt * co], [x + yt * s, z - yt * co])
 }
 

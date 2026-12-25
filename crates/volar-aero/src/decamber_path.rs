@@ -13,10 +13,16 @@
 //! side. It needs no step size and does not stop at a peak or in a stall
 //! jump, where `t` runs backwards for a while: there it can pass `t = 1`
 //! more than once, at attached, partly and fully stalled solutions. The
-//! first path starts at the start itself and ends at its first solution,
-//! the branch's own. Where it closes on itself instead, others start from
-//! those angles moved together by a degree or more, and then from the
-//! strips' zero-lift angles and from their polars' two ends, fully stalled.
+//! first path starts at the start itself. Where it has no solution near the
+//! start, others start from those angles moved together by a degree or more,
+//! and where there is still none, from the strips' zero-lift angles and from
+//! their polars' two ends, fully stalled. Of the solutions passed the one
+//! counts whose decambering differs least from the start's, summed over the
+//! strips (T2735): its strips mostly stay where they were, while one whose
+//! strips all jump a little, or far, has another lift than the states
+//! around it. One where only one of two mirror-image strips stalls comes
+//! after those that stay symmetric. A strip alone takes the first solution on
+//! its way along its lift curve.
 
 use crate::decamber::StripSection;
 use crate::linsolve::Lu;
@@ -36,6 +42,47 @@ const ENOUGH: usize = 2000;
 /// The most pieces of a path from near the start, where a solution comes
 /// within a few hundred.
 const BRANCH_PIECES: usize = 2000;
+
+/// A solution this near the start (radians, the mean over the strips) needs
+/// no more paths.
+const NEAR: f64 = 0.02;
+
+/// How far a solution is from the start; the lesser is the nearer.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub struct Apart {
+    /// The pairs of mirror-image strips, alike at the start, that it parts.
+    broken: usize,
+    /// The change of decambering summed over the strips (radians).
+    change: f64,
+}
+
+impl Apart {
+    /// Whether the solution keeps the start's symmetry and the strips'
+    /// decambering changes by `mean` (radians) at most on average. One strip
+    /// alone has nothing to weigh: the first solution on its way is its own.
+    pub fn within(&self, mean: f64, sections: &[Option<StripSection>]) -> bool {
+        let strips = sections.iter().flatten().count() as f64;
+        strips <= 1.0 || self.broken == 0 && self.change <= mean * strips
+    }
+}
+
+/// The decambering `delta` against `start`, where the lattice's lift without
+/// either is `cl0`: two strips with the same lift and the same start are
+/// mirror images.
+pub fn apart(delta: &[f64], start: &[f64], cl0: &[f64]) -> Apart {
+    let same = |v: &[f64], i: usize, j: usize| (v[i] - v[j]).abs() <= ALIKE;
+    let n = delta.len();
+    let pairs = (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j)));
+    let broken = pairs
+        .filter(|&(i, j)| same(cl0, i, j) && same(start, i, j) && !same(delta, i, j))
+        .count();
+    let change = delta.iter().zip(start).map(|(a, b)| (a - b).abs()).sum();
+    Apart { broken, change }
+}
+
+/// Lift coefficients and angles (radians) this close are the same but for
+/// round-off.
+const ALIKE: f64 = 1e-7;
 
 /// How far (degrees) the start's angles are moved for the paths near it.
 const SHIFTS: [f64; 6] = [1.0, -1.0, 2.0, -2.0, 4.0, -4.0];
@@ -90,33 +137,33 @@ impl Strip<'_> {
     }
 }
 
-/// The first solution on a path from the decambering `start`, or the
-/// nearest to it (by the largest difference of any strip) on the paths from
-/// zero lift and full stall; `delta` per strip and how many pieces the paths
-/// had. `None` where they pass no solution inside the polars.
+/// The solution nearest the decambering `start` ([`apart`]) on the paths from
+/// there, or else on those from zero lift and full stall; `delta` per strip
+/// and how many pieces the paths had. `None` where they pass no solution
+/// inside the polars.
 pub fn nearest(
     cl0: &[f64],
     s: &[Vec<f64>],
     sections: &[Option<StripSection>],
     start: &[f64],
 ) -> Option<(Vec<f64>, usize)> {
-    let mut best: Option<(f64, Vec<f64>)> = None;
+    let mut best: Option<(Apart, Vec<f64>)> = None;
     let problem = (cl0, s, sections);
-    // From the start itself: where that path gets to a solution, it is the
-    // branch's own.
     let from_start = |i: usize, s: &StripSection| {
         let cl = (0..cl0.len()).filter(|&j| sections[j].is_some());
         let cl = cl.fold(cl0[i], |c, j| c + problem.1[i][j] * start[j]);
         s.curve.effective_alpha(cl, start[i])
     };
-    let mut pieces = walk(problem, start, &from_start, (1, BRANCH_PIECES), &mut best)?;
+    let alone = sections.iter().flatten().count() == 1;
+    let branch = (if alone { 1 } else { BRANCH_PIECES }, BRANCH_PIECES);
+    let mut pieces = walk(problem, start, &from_start, branch, &mut best)?;
     // That path can close on itself: from the start's angles moved together.
     for shift in SHIFTS {
-        if best.is_some() {
+        if (best.as_ref()).is_some_and(|(far, _)| far.within(NEAR, sections)) {
             break;
         }
         let from = |i: usize, s: &StripSection| from_start(i, s) + shift.to_radians();
-        pieces += walk(problem, start, &from, (1, BRANCH_PIECES), &mut best)?;
+        pieces += walk(problem, start, &from, branch, &mut best)?;
     }
     if best.is_none() {
         let ends: [&From; 3] = [
@@ -145,7 +192,7 @@ fn walk(
     start: &[f64],
     from: &From,
     (enough, most): (usize, usize),
-    best: &mut Option<(f64, Vec<f64>)>,
+    best: &mut Option<(Apart, Vec<f64>)>,
 ) -> Option<usize> {
     let mut strips: Vec<Strip> = Vec::new();
     for (index, section) in sections.iter().enumerate() {
@@ -232,12 +279,12 @@ fn walk(
                 inside &= end.inside();
                 delta[a.index] = end.decambering();
             }
-            let far = system.strips.iter().fold(0.0_f64, |m, a| {
-                m.max((delta[a.index] - start[a.index]).abs())
-            });
             found |= inside;
-            if inside && best.as_ref().is_none_or(|(d, _)| far < *d) {
-                *best = Some((far, delta));
+            if inside {
+                let far = apart(&delta, start, cl0);
+                if best.as_ref().is_none_or(|(d, _)| far < *d) {
+                    *best = Some((far, delta));
+                }
             }
         }
         if !step.is_finite() {

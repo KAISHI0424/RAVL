@@ -243,6 +243,50 @@ fn every_angle_between_two_strips_stalls_solves() {
     }
 }
 
+/// T2735: of the solutions past the peak the one with the least change of
+/// decambering counts, so no angle's lift falls out of line with the angles
+/// beside it (it did by up to 1.09 of CL), and both halves of the wing stall
+/// alike.
+#[test]
+fn no_angle_past_stall_falls_out_of_line() {
+    // The largest step of CL between angles 0.25 deg apart, found and bound.
+    for (flap, bound) in [
+        ("flap=0", 0.06),
+        ("flap=5", 0.18),
+        ("flap=10", 0.13),
+        ("flap=15", 0.21),
+    ] {
+        let args = ["stall", "wing.avl", "--alpha", "13:20:29", "--control"];
+        let (code, out, err) = volar(&data(), &[&args[..], &[flap, "--json"]].concat());
+        assert_eq!(code, Some(0), "{flap}: {err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let rows = v["points"].as_array().unwrap();
+        let cl: Vec<f64> = rows.iter().map(|r| r["CL"].as_f64().unwrap()).collect();
+        for (k, pair) in cl.windows(2).enumerate() {
+            let step = (pair[1] - pair[0]).abs();
+            assert!(step <= bound, "{flap}: {step} after {}", rows[k]["alpha"]);
+        }
+        // Newton's steps alone do not get to all of them.
+        assert!(rows.iter().any(|r| r["on_branch"] == false), "{flap}");
+        for r in rows {
+            let strips = r["stalled"].as_array().unwrap().iter();
+            let mut strips: Vec<u64> = strips.map(|s| s.as_u64().unwrap()).collect();
+            // Strips 1 to 16 are the right half, 17 to 32 their images.
+            let mut images: Vec<u64> = strips.iter().map(|s| (s + 15) % 32 + 1).collect();
+            strips.sort_unstable();
+            images.sort_unstable();
+            assert_eq!(strips, images, "{flap}, alpha {}", r["alpha"]);
+        }
+        if flap == "flap=10" {
+            // 16.5 deg, where the largest change of any strip chose 1.07.
+            let at = rows.iter().position(|r| r["alpha"] == json!(16.5)).unwrap();
+            for beside in [cl[at - 1], cl[at + 1]] {
+                assert!((cl[at] - beside).abs() < 0.05, "{} by {beside}", cl[at]);
+            }
+        }
+    }
+}
+
 /// docs/decambering.md's example is what the program prints.
 #[test]
 fn the_page_shows_the_commands_output() {

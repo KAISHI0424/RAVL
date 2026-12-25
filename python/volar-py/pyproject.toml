@@ -12,6 +12,7 @@ dynamic = ["version"]
 
 [project.urls]
 Repository = "https://github.com/KAISHI0424/VOLAR"
+Changelog = "https://github.com/KAISHI0424/VOLAR/blob/main/python/volar-py/CHANGELOG.md"
 
 [tool.maturin]
 module-name = "volar"

@@ -22,6 +22,7 @@ mod startup;
 mod state_from;
 mod stl;
 mod sweep;
+mod sweep_models;
 
 use std::process::ExitCode;
 
@@ -140,6 +141,7 @@ fn run(cli: Cli) -> ExitCode {
             kappa,
             critical_mach,
             decamber,
+            convergence,
         } => solve::run(
             &file,
             case,
@@ -175,6 +177,7 @@ fn run(cli: Cli) -> ExitCode {
                 kappa,
                 critical_mach,
                 decamber,
+                convergence,
                 alpha_dot: false,
                 lag_along: false,
                 lag_pairs: Vec::new(),
@@ -187,6 +190,7 @@ fn run(cli: Cli) -> ExitCode {
                 loads_couples: false,
                 loads_per_strip: None,
                 survey: None,
+                pressures: None,
                 torsion: None,
                 timing,
                 check_solve: false,
@@ -531,16 +535,35 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            state_from,
             designs,
             csv,
+            json,
+            vtk,
             output,
             force,
             quiet,
         } => {
-            let mut at = Vec::new();
+            use volar_cli::survey::{Shape, SurveyFormat};
+            let case = volar_cli::cli::CaseArg::One(case);
+            // T2855: the state another command's JSON holds, as `derivs` reads it.
+            let (alpha, beta, rates, controls) = match &state_from {
+                None => (alpha, beta, [None; 3], controls),
+                Some(path) => match state_from::read(path, &case) {
+                    Ok(s) => (Some(s.alpha), Some(s.beta), s.rates, s.controls),
+                    Err(msg) => {
+                        eprintln!("volar survey: {msg}");
+                        return ExitCode::FAILURE;
+                    }
+                },
+            };
+            let (mut at, mut shapes) = (Vec::new(), Vec::new());
             for f in &points {
                 match volar_cli::survey::read_points(f) {
-                    Ok(p) => at.extend(p),
+                    Ok(p) => {
+                        shapes.push(Shape::Points(p.len()));
+                        at.extend(p);
+                    }
                     Err(e) => {
                         eprintln!("volar survey: {e}");
                         return ExitCode::FAILURE;
@@ -548,14 +571,23 @@ fn run(cli: Cli) -> ExitCode {
                 }
             }
             at.extend(line.iter().flat_map(volar_cli::survey::Line::points));
+            shapes.extend(line.iter().map(|l| Shape::Line(l.count)));
             at.extend(grid.iter().flat_map(volar_cli::survey::Patch::points));
+            shapes.extend(grid.iter().map(|g| Shape::Patch(g.counts[0], g.counts[1])));
+            let format = match (csv, json, vtk) {
+                (true, _, _) => SurveyFormat::Csv,
+                (_, true, _) => SurveyFormat::Json,
+                (_, _, true) => SurveyFormat::Vtk(shapes),
+                _ => SurveyFormat::Listing,
+            };
             solve::run(
                 &file,
-                volar_cli::cli::CaseArg::One(case),
+                case,
                 &solve::Overrides {
                     alpha,
                     beta,
                     mach,
+                    rates,
                     controls,
                     designs,
                     ..solve::Overrides::default()
@@ -563,13 +595,49 @@ fn run(cli: Cli) -> ExitCode {
                 solve::Listings {
                     output,
                     force,
-                    survey: Some((at, csv)),
+                    survey: Some((at, format)),
                     run,
                     quiet,
                     ..solve::Listings::default()
                 },
             )
         }
+        Command::Pressures {
+            // T1671: read through volar_cli::mass_file.
+            mass: _,
+            file,
+            case,
+            run,
+            alpha,
+            beta,
+            mach,
+            controls,
+            designs,
+            format,
+            json,
+            output,
+            force,
+            quiet,
+        } => solve::run(
+            &file,
+            volar_cli::cli::CaseArg::One(case),
+            &solve::Overrides {
+                alpha,
+                beta,
+                mach,
+                controls,
+                designs,
+                ..solve::Overrides::default()
+            },
+            solve::Listings {
+                output,
+                force,
+                pressures: Some((!json).then_some(format)),
+                run,
+                quiet,
+                ..solve::Listings::default()
+            },
+        ),
         Command::Grid {
             // T1671: read through volar_cli::mass_file.
             mass: _,
@@ -588,6 +656,7 @@ fn run(cli: Cli) -> ExitCode {
             derivatives,
             printed_moments,
             json,
+            progress,
             timing,
             output,
             parquet,
@@ -617,6 +686,7 @@ fn run(cli: Cli) -> ExitCode {
                     derivatives,
                     printed_moments,
                     json,
+                    progress,
                     states,
                     parquet,
                 }),
@@ -686,6 +756,8 @@ fn run(cli: Cli) -> ExitCode {
             conditions,
             levels,
             mass_sensitivities,
+            cg_margin,
+            apparent_about_cg,
             order,
             approximate,
             rate_terms,
@@ -721,7 +793,7 @@ fn run(cli: Cli) -> ExitCode {
                     table,
                     order == volar_cli::cli::ModeOrder::Eispack,
                     conditions,
-                    (levels, mass_sensitivities),
+                    (levels, mass_sensitivities, cg_margin),
                 ),
                 [
                     eig.as_deref().map(|p| (p, force)),
@@ -729,7 +801,12 @@ fn run(cli: Cli) -> ExitCode {
                     system.as_deref().map(|p| (p, force)),
                 ],
                 quiet,
-                (approximate, rate_terms, &lag_model(lag, lag_pairs)),
+                (
+                    approximate,
+                    rate_terms,
+                    &lag_model(lag, lag_pairs),
+                    apparent_about_cg,
+                ),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
                 &modes::Targets {
                     cl,
@@ -881,6 +958,12 @@ fn run(cli: Cli) -> ExitCode {
             json,
             ..
         } => sweep::dry_run(&file, json),
+        Command::Sweep {
+            file: Some(file),
+            models: Some(dir),
+            force,
+            ..
+        } => sweep_models::run(&file, &dir, force),
         Command::Sweep {
             file: Some(file),
             failed_parameters: Some(csv),

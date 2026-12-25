@@ -2924,11 +2924,11 @@ fn all_cases(
 }
 
 /// How many of [`column_names`] come before the mode columns.
-const OTHER_COLUMNS: usize = 21;
+const OTHER_COLUMNS: usize = 23;
 
 /// The `[output]` column names `volar sweep` knows (T1753): its outputs and
 /// derivatives (`volar_aero::sweep::OUTPUTS`, `DERIVATIVES`), the moments as
-/// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), then the mode
+/// AVL prints them (T2595, `PRINTED_MOMENTS`), `past_mcr` (T2680), the mesh errors (T2828, `MESH_ERRORS`), then the mode
 /// columns (`MODE_COLUMNS`: each mode's `re`, `im`, `zeta`, `wn`, `cond`, then `n_alpha`, `cap`, `sp_level`, `dutch_roll.phi_beta`, `dutch_roll.omega2_phi_beta`, `dutch_roll_level`, `phugoid_level`, `roll_level` and `spiral_level`); a test
 /// checks they are the CLI's.
 pub fn column_names() -> Vec<String> {
@@ -2954,6 +2954,8 @@ pub fn column_names() -> Vec<String> {
         "Cn_std",
         "Cn_stab",
         volar_io::sweep::PAST_MCR,
+        volar_io::sweep::MESH_ERRORS[0],
+        volar_io::sweep::MESH_ERRORS[1],
     ];
     const MODES: [&str; 5] = ["short_period", "phugoid", "dutch_roll", "roll", "spiral"];
     const QUANTITIES: [&str; 5] = ["re", "im", "zeta", "wn", "cond"];
@@ -3011,6 +3013,13 @@ pub fn column_meaning(column: &str) -> String {
         }
         volar_io::sweep::PAST_MCR => {
             "how many strips are past their critical Mach number (Korn's equation, `kappa`)"
+        }
+        // T2828.
+        "CL_mesh_error" => {
+            "how far CL is from an endlessly fine mesh's (volar solve --convergence; slow: a second solve at twice the vortex counts)"
+        }
+        "CDind_mesh_error" => {
+            "how far the induced drag is from an endlessly fine mesh's (volar solve --convergence; slow: a second solve at twice the vortex counts)"
         }
         "n_alpha" => "the short period's load factor per angle of attack, g per radian",
         "cap" => "the short period's control anticipation parameter, (rad/s)^2 per g",
@@ -3076,7 +3085,7 @@ pub fn sweep_summary(cli: Option<&std::path::Path>, text: &str, path: &std::path
         return answer(
             None,
             Value::Null,
-            Some("the sweep file has no csv key".into()),
+            Some("the sweep file has no csv key: name a CSV file under Output".into()),
         );
     };
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
@@ -3183,7 +3192,10 @@ pub fn sweep_rerun(cli: Option<&std::path::Path>, text: &str, path: &std::path::
         return answer(None, Some("the sweep file does not parse".into()));
     };
     let Some(name) = s.csv else {
-        return answer(None, Some("the sweep file has no csv key".into()));
+        return answer(
+            None,
+            Some("the sweep file has no csv key: name a CSV file under Output".into()),
+        );
     };
     let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let csv = dir.join(&name);

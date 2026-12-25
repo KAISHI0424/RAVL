@@ -77,6 +77,25 @@ y right, z up), in the file's length unit.
 | `surfaces[].controlPoints` | array | Per vortex element, `RC` |
 | `bodies` | array | One per AVL body, images included: `name`, `source` (0-based `BODY` index in the file), `image`, `nodes` (each `[x, y, z, radius]` of the source line, `RL` and `RADL`) |
 
+# `volar/geometryItems`: the 3D view's Show menu (T2847)
+
+What AVL's geometry plot draws besides the panels (`aplotvl.f` `PLOTGEOM`:
+chord lines, bound and trailing legs, control points, normals, camber lines,
+loading, axes), as the numbers its lines are made of. The request is
+`volar/geometry`'s, and so are the answer's `schema`, `status` and `error`
+and the order of its surfaces, strips and vortex elements.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `reference` | object | `Sref`, `Cref`, `Bref` (1 for a value of 0 or less) and `xyz`, the file's reference point |
+| `limits` | object | `min` and `max`, AVL's geometry limits (`GLIMS`), which its axes are made for: every strip's left edge and each body's ends |
+| `controls` | array | The control names, in AVL's order |
+| `surfaces[].wake` | boolean | `LFWAKE`: `false` for a `NOWAKE` surface |
+| `surfaces[].leadingEdges`, `chords`, `stripNormals` | array | Per strip, `RLE`, `CHORD` and `[ENSY, ENSZ]` |
+| `surfaces[].legCentres`, `normals`, `lengths` | array | Per vortex element, `RV`, `ENC` and `DXV` |
+| `surfaces[].slopes` | array | Per vortex element, the camber line's slope as `PLOTGEOM` takes it, half the sum of `ENC`'s and `ENV`'s x components |
+| `surfaces[].deflected` | array | For each control that turns a normal of the surface: `control` (its place in `controls`, from 0) and per degree of it the changes of `normals` and `slopes` |
+
 # `volar/sweep`: the sweep editor's form JSON (T1614)
 
 The form of an open sweep file (language `volar-sweep`: files named
@@ -168,11 +187,19 @@ is the full path of the file's `csv` key (beside the sweep file, where
 `volar sweep --summary CSV --json` prints (`docs/cli-json.md`), run by the
 server with the program `volar/run` uses. Without a summary, `summary` is
 `null` and `error` says why: `the sweep file does not parse`, `the sweep
-file has no csv key`, `NAME is not written yet: run the sweep`, the
+file has no csv key: name a CSV file under Output`, `NAME is not written yet: run the sweep`, the
 missing-program message of `volar/run`, or the program's own message.
 Once asked, the editor watches that CSV file and asks again whenever it
 is written, replaced or deleted (T1772), so a finished run shows its
 summary without a click.
+
+The editor's "Show results" (T1617) needs no request of its own: the
+extension reads the CSV that `volar/sweep`'s `csv` key names (up to 20 MB)
+and `media/sweep-results.js` makes the plot and the table. Its columns are
+the parameters' (`target(CL)` for a trim target), the derived values', the
+outputs and `error`; when they are not the sweep file's (it was edited since
+the run) the table shows without the plot. "Run sweep" asks for the results
+as well, so they appear when the run writes the CSV.
 
 `volar/sweepRerun` (T1788) takes the same parameters and runs `volar sweep
 FILE --rerun-failed CSV --output CSV --force --json` for the file's `csv` key
@@ -282,7 +309,10 @@ its "Levels judged by" list show it, T1994-T1996, and since T2747 the number a
 roll, spiral or phugoid mode was judged by) and the short period its
 `cap`.
 T1890: `"conditions": true` (default `false`) adds `--conditions` to `volar
-modes`, so each mode has its eigenvalue's `condition` number.
+modes`, so each mode has its eigenvalue's `condition` number. T2827:
+`"convergence": true` (default `false`; an error with a trim, as the command
+solves the run case itself) also runs `volar solve --convergence`, a second
+solve with twice the vortex counts.
 Bad parameters get the InvalidParams error `bad volar/run parameters (...)`.
 The server runs the `volar`
 program, `volar solve FILE --case N --json --quiet` in the file's folder,
@@ -301,6 +331,7 @@ not an open `.avl` file.
 | `stale` | boolean | Whether the editor's text differs from the file on disk (the disk file is what ran) |
 | `derivatives` | object or `null` | Only when the request has `"derivatives": true` (T120, the results panel): `volar derivs FILE --case N --json --quiet` once the solve succeeded (docs/cli-json.md), else `null`; a failure's output goes to `error` as `volar derivs: ...` |
 | `modes` | object or `null` | Only when the request has `"modes": true` (T1629, VOLAR: Show Modes): `volar modes FILE --case N --json --quiet` once the solve succeeded (it trims the run cases before N in order, as AVL's session does before its MODE menu), else `null`; a failure's output goes to `error` as `volar modes: ...` |
+| `convergence` | object or `null` | Only when the request has `"convergence": true` (T2827, VOLAR: Check Mesh Convergence): the `convergence` object of `volar solve FILE --case N --convergence --json --quiet` (docs/cli-json.md) once the solve succeeded, else `null`; a failure's output (such as a surface whose doubled count AVL can't take) goes to `error` as `volar solve --convergence: ...` |
 
 # `volar/runCases`: the run cases in the tree (T119)
 
@@ -325,8 +356,48 @@ that is not an open `.avl` file. Clicking a case in the tree sends
 |---|---|---|
 | `schema` | number | 1 |
 | `run` | string or `null` | The `.run` file read, or `null` when it can't be opened |
-| `cases` | array | One `{"number", "title", "trim", "constraints", "level"}` per case: number from 1, title (`-unnamed-` when the file gives none), the variables a constraint other than their own value drives (the case needs trim), and (T1676) for each of them `{"variable", "constraint", "value"}`: the constraint's name as the `.run` file writes it (`CL`, `Cm pitchmom`, a control's name) and its target; and (T1717) `"level": {"CL", "velocity", "velocityUnit"}`, the case's `CL =` and `velocity =` values (AVL's level-flight pair; absent for AVL's default case) and (T1718) the velocity's unit as `volar runcases` names it from the `.mass` file (`Lunit/Tunit` without one) |
+| `cases` | array | One `{"number", "title", "trim", "constraints", "apart", "level"}` per case: number from 1, title (`-unnamed-` when the file gives none), the variables a constraint other than their own value drives (the case needs trim), and (T1676) for each of them `{"variable", "constraint", "value"}`: the constraint's name as the `.run` file writes it (`CL`, `Cm pitchmom`, a control's name) and its target; (T2835) `"apart"`, the same three keys for each variable, trimmed or not, whose constraint or value is not the same in every case of the same title and trimmed variables (empty when the title or the trims tell the case apart, or nothing does; absent for AVL's default case); and (T1717) `"level": {"CL", "velocity", "velocityUnit", "lengthUnit", "timeUnit"}`, the case's `CL =` and `velocity =` values (AVL's level-flight pair; absent for AVL's default case) and (T1718) the velocity's unit as `volar runcases` names it from the `.mass` file (`Lunit/Tunit` without one), with (T2858) that file's length and time units |
 | `error` | string or `null` | Why there are no cases: `the .avl file doesn't load: ...`, or `RUN:LINE: a blank value or run-case index; AVL 3.52 stops with ...` |
+
+# `volar/roots`: every case's eigenvalues (T2845)
+
+The root locus plot's numbers. Parameters: `{"textDocument": {"uri": ...}}`.
+The server runs `volar modes FILE --json --quiet` for the open `.avl`
+document (every run case trimmed in order, as AVL's `MODE` does with its
+`N`), with an unsaved `.run` or `.mass` editor's text as `volar/run` takes
+it. The answer has `volar/run`'s keys: `result` is that command's JSON (its
+`cases`' `eigenvalues`, `modes`, `state` and `parameters`), `ok` says that a
+case has eigenvalues, and `error` holds the command's message and why the
+`skipped` cases have none. `null` for a document that is not an open `.avl`
+file.
+
+# `volar/survey`: the flow at points off the model (T2855)
+
+The arrows of AVL's off-body flow survey (OPER's `OB` menu, its `P`).
+Parameters: `{"textDocument": {"uri": ...}, "case": N, "points": TEXT,
+"state": RUN}`. `points` names the points, apart by `;`: `X,Y,Z` is one
+point, `X,Y,Z:X,Y,Z:COUNT` a line and `P1:P2:P3:P4:N:M` a grid as `volar
+survey`'s `--line` and `--grid` take them, and anything else is a file of
+points (`--points`), relative to the `.avl` file's folder. `state`, optional,
+is the `result` of the run on show, whose angles, rates and deflections the
+survey takes (`--state-from`), so the flow of a trimmed run is the trimmed
+one.
+
+The server runs `volar survey FILE --case N --json --quiet` with these, and
+with an unsaved `.run` or `.mass` editor's text as `volar/run` takes it. The
+answer has `volar/run`'s keys: `result` is that command's JSON, whose
+`points` have each `point` and its `velocity` over the freestream speed, and
+`error` says why there is none, such as what is wrong with the points. `null`
+for a document that is not an open `.avl` file.
+
+# `volar/eigenvalues`: an eigenvalue file's roots (T2846)
+
+The root locus plot's overlay. Parameters: `{"text": ...}`, the file's text
+(MODE's `W`, or `volar modes`). The server reads it as AVL's `D` does
+(`EIGINP`): run cases 1 to 25, twelve roots each. The answer is
+`{"schema": 1, "roots": [{"case", "re", "im"}, ...], "error"}`; `error` says
+why there are no roots (AVL's "File READ error", a file without its three
+heading lines, or none in it), else `null`.
 
 # Files changed on disk (T2383)
 

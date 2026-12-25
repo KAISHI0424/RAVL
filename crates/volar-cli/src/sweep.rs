@@ -85,7 +85,7 @@ pub fn sensitivities(
 
 /// Runs `path`. `fast` forces the solve path (`None`: the file's `fast`
 /// key); `progress` prints `volar sweep: N of M points` on stderr after
-/// each batch; the CSV goes to `output`, else to the sweep file's `csv`
+/// each batch that changes the whole percent; the CSV goes to `output`, else to the sweep file's `csv`
 /// (beside it), else to stdout; an existing file is refused unless
 /// `force`. With `parquet` the same table is also written as a Parquet
 /// file (T800, [`volar_cli::sweep_parquet`]), refused like the CSV when it
@@ -154,9 +154,10 @@ pub fn run(
             return fail(format!("{} exists; add --force to replace it", t.display()));
         }
     }
+    let mut lines = volar_cli::progress::Lines::default();
     let mut report = |done: usize, total: usize| {
-        if progress {
-            eprintln!("volar sweep: {done} of {total} points");
+        if progress && let Some(line) = lines.next(done, total) {
+            eprintln!("volar sweep: {line}");
         }
     };
     // T1790: with a rerun, the failed rows before it.

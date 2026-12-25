@@ -8,12 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use assert_cmd::Command;
-use volar_testdata::{runs_dir, workspace_root};
+use volar_testdata::runs_dir;
 
 fn page() -> String {
-    std::fs::read_to_string(workspace_root().join("docs/cli-exit-codes.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
+    volar_testdata::doc_text("docs/cli-exit-codes.md")
 }
 
 /// (command line, code) of each row of the "Every case" table.
@@ -178,7 +176,7 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 192);
+    assert_eq!(rows.len(), 203);
     assert_eq!(untrim_rows, 2);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
@@ -252,5 +250,5 @@ fn every_quiet_command_has_a_row() {
             "volar {sub} has -q but no row runs it"
         );
     }
-    assert_eq!(quiet, 17);
+    assert_eq!(quiet, 18);
 }

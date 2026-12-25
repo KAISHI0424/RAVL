@@ -45,7 +45,7 @@ suite("results panel", () => {
     const shown = results.current;
     assert.ok(shown);
     if (solved(results.last?.answer)) {
-      assert.strictEqual(r.heading, "Plane Vanilla, run case 1: -unnamed-");
+      assert.strictEqual(r.heading, "Plane Vanilla, run case 1: beta 0");
       // 7, the Strips table (T1632), then each surface's strips (T1626) and
       // Delta Cp (T1694), folded.
       const surfaces = ["Wing", "Wing (YDUP)", "H-stab", "H-stab (YDUP)", "V-stab"];
@@ -68,7 +68,7 @@ suite("results panel", () => {
       assert.strictEqual(r.folded, 10);
       assert.strictEqual(shown.error, null);
     } else {
-      assert.strictEqual(r.heading, "run case 1");
+      assert.strictEqual(r.heading, "run case 1: beta 0");
       assert.strictEqual(r.tables, 0);
       const cli = process.env.VOLAR_CLI ?? "";
       const why = cli === "" ? "can't find the volar program: " : `can't run ${cli}: `;
@@ -97,6 +97,12 @@ suite("results panel", () => {
     } else {
       assert.strictEqual(results.revealStrip(1, 0, 0), false, "no strips");
     }
+
+    // T2864: the heading names a case of an untitled lot whichever file the tree shows.
+    await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")));
+    await a.tree?.refresh();
+    await vscode.commands.executeCommand("volar.runCase", uri, 2);
+    assert.match(results.current?.heading ?? "", /(^|, )run case 2: beta 5$/);
   });
   // T1620: with bd's answer shown (crates/volar-lsp/tests/run/bd.json, so
   // this runs without the `volar` program), the Copy button puts its table
@@ -126,7 +132,16 @@ suite("results panel", () => {
     const d = await drawn;
     assert.strictEqual(d.tables, 7);
     // T1646: the toolbar (no Clear differences without a comparison).
-    assert.deepStrictEqual(d.buttons, ["report", "save-report", "save-json", "export", "pin", "compare", "keys"]);
+    assert.deepStrictEqual(d.buttons, [
+      "report",
+      "save-report",
+      "save-json",
+      "export",
+      "trefftz",
+      "pin",
+      "compare",
+      "keys",
+    ]);
     const shown = results.current;
     assert.ok(shown);
     await vscode.env.clipboard.writeText("");
@@ -375,6 +390,7 @@ suite("results panel", () => {
       "save-report",
       "save-json",
       "export",
+      "trefftz",
       "pin",
       "compare",
       "clear",
@@ -469,6 +485,7 @@ suite("results panel", () => {
       "save-report",
       "save-json",
       "export",
+      "trefftz",
       "pin",
       "compare",
       "clear",
@@ -760,6 +777,75 @@ suite("results panel", () => {
     scrolled = next("scrolled");
     assert.strictEqual(results.key("Enter", "Strips", 2), true);
     assert.deepStrictEqual(await scrolled, { type: "scrolled", title: "Strips: H-stab", found: true, unfolded: true });
+  });
+  // T2836: another file's results start at the page's start, the same
+  // file's stay where they were; the last table can reach the top of the
+  // view, and the page ends there.
+  test("another model's results open at the top; the page ends with its last table at the top", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const results = a.results;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    const view = () => {
+      const v = next("view");
+      results.view();
+      return v;
+    };
+    const show = (file: string, answer: RunEvent["answer"]) => {
+      const drawn = next("drawn");
+      results.show({ uri: vscode.Uri.file(path.join(folder.uri.fsPath, file)).toString(), case: 1, answer });
+      return drawn;
+    };
+    const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
+    const answer = JSON.parse(fs.readFileSync(fixture, "utf8")) as RunEvent["answer"];
+    await show("bd.avl", answer);
+    const titles = results.current?.tables.map((t) => t.title) ?? [];
+    const last = titles[titles.length - 1];
+    const toLast = async () => {
+      const scrolled = next("scrolled");
+      assert.ok(results.reveal(last));
+      assert.strictEqual((await scrolled).found, true);
+      return view();
+    };
+    const v = await toLast();
+    assert.strictEqual(v.lastTitle, last);
+    assert.ok(Math.abs(v.lastTop ?? NaN) <= 1, `the last table's top is at ${v.lastTop}`);
+    assert.ok(v.further >= 0 && v.further <= 1, `${v.further} more pixels to scroll`);
+    assert.ok(v.down > 100, `${v.down}`);
+    // The same file again: the table stays.
+    const same = await show("bd.avl", answer);
+    assert.strictEqual(same.keptTop, last);
+    assert.strictEqual(same.topTitle, last);
+    assert.ok(Math.abs((await view()).down - v.down) <= 1);
+    // Another file, with the same tables: the start.
+    const other = await show("vanilla.avl", answer);
+    assert.strictEqual(other.keptTop, null);
+    assert.strictEqual(other.topTitle, null);
+    assert.strictEqual((await view()).down, 0);
+    // Fewer tables under the filter: the page ends with the last one left.
+    const filtered = next("filtered");
+    assert.ok(results.filter(titles[0]));
+    await filtered;
+    const few = await view();
+    assert.strictEqual(few.lastTitle, titles[0]);
+    assert.ok((few.lastTop ?? NaN) > 1);
+    // (The page's own start is above the first table, so that much scrolls.)
+    assert.ok(Math.abs(few.further - (few.lastTop ?? NaN)) <= 1, `${few.further} against ${few.lastTop}`);
+    const cleared = next("filtered");
+    results.filter("");
+    await cleared;
   });
   test("saving the .avl file re-runs the shown case, unless volar.autoRun is off", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];

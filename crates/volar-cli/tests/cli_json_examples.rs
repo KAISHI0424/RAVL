@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use assert_cmd::Command;
-use volar_testdata::{runs_dir, workspace_root};
+use volar_testdata::runs_dir;
 
 /// The keys of an example (valid JSON or JSON shortened with `...`): the
 /// top-level object's, and those of the first element of its `cases`
@@ -103,7 +103,7 @@ fn output_keys(dir: &Path, args: &[&str]) -> (BTreeSet<String>, BTreeSet<String>
 
 #[test]
 fn examples_have_the_outputs_keys() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-json.md")).unwrap();
+    let page = volar_testdata::doc_text("docs/cli-json.md");
     let dir = runs_dir();
     // Each command with the file its example names.
     let commands: [(&str, &str); 7] = [

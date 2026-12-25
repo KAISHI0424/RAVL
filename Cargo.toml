@@ -48,6 +48,15 @@ cast_lossless = "warn"
 dbg_macro = "warn"
 todo = "warn"
 
+# Smaller test builds (T2875): the workspace has almost a thousand test
+# programs, and with full debug information they filled the disk of
+# GitHub's Linux machines. Backtraces still name the file and line of our
+# own code. For a debugger: `CARGO_PROFILE_DEV_DEBUG=full cargo build`.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
 # Faster CLI tests (T908): the solver crates run optimised even in debug
 # and test builds, so the trims in volar-cli's tests take seconds. LLVM
 # keeps IEEE semantics at every opt-level (no fast-math, no FMA

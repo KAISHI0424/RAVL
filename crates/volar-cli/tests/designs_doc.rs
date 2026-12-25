@@ -5,14 +5,12 @@
 
 use clap::CommandFactory;
 use volar_cli::cli::Cli;
-use volar_testdata::{runs_dir, workspace_root};
+use volar_testdata::runs_dir;
 
 #[test]
 fn the_page_names_every_design_subcommand() {
     // Windows checks text files out with CRLF line ends.
-    let page = std::fs::read_to_string(workspace_root().join("docs/designs.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/designs.md");
     let at = page.find("\n## Subcommands\n").unwrap();
     let section = &page[at..page[at + 1..]
         .find("\n## ")
@@ -30,18 +28,14 @@ fn the_page_names_every_design_subcommand() {
     want.sort_unstable();
     assert_eq!(listed, want);
     // Windows checks text files out with CRLF line ends.
-    let recipes = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let recipes = volar_testdata::doc_text("docs/cli-recipes.md");
     assert!(recipes.contains("[designs.md](designs.md)"));
 }
 
 #[test]
 fn the_page_commands_run() {
     // Windows checks text files out with CRLF line ends.
-    let page = std::fs::read_to_string(workspace_root().join("docs/designs.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/designs.md");
     let d = std::env::temp_dir().join(format!("volar-designs-doc-{}", volar_testdata::test_id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();

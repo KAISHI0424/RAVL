@@ -208,16 +208,16 @@ pub struct Targets {
 pub fn run(
     path: &Path,
     (case, run_path): (CaseArg, Option<&Path>),
-    (json, table, eispack, conditions, (levels, mass_sens)): (
+    (json, table, eispack, conditions, (levels, mass_sens, cg_margin)): (
         bool,
         bool,
         bool,
         bool,
-        (Option<Levels>, bool),
+        (Option<Levels>, bool, bool),
     ),
     [eig, locus, system]: [Written<'_>; 3],
     quiet: bool,
-    (approximate, rate_terms, lag): (bool, bool, &LagModel),
+    (approximate, rate_terms, lag, about_cg): (bool, bool, &LagModel, bool),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
     targets: &Targets,
     output: Option<(&Path, bool)>,
@@ -296,6 +296,8 @@ pub fn run(
         None => session_systems_model(&loaded, &wanted, approximate, rate_terms, lag),
     };
     let outcomes = match outcomes {
+        // T2822: `--apparent-about-cg`.
+        Ok(o) if about_cg => volar_cli::dynamics::apparent_about_cg(&loaded, o),
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
@@ -303,7 +305,7 @@ pub fn run(
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
     // The state of each case in `runs` (alpha and beta in degrees, the
     // velocity and mass parameters), for `--json`.
-    let mut states: Vec<serde_json::Value> = Vec::new();
+    let mut states: Vec<[serde_json::Value; 3]> = Vec::new();
     // Each case's modes with their unit-norm eigenvectors (T857), for
     // `--json`.
     let mut vectors: Vec<serde_json::Value> = Vec::new();
@@ -315,6 +317,8 @@ pub fn run(
     let mut critical: Vec<Option<(Vec<usize>, Vec<usize>)>> = Vec::new();
     // With --wave-drag (T1418), each case's wave drag share of CD.
     let mut cdws: Vec<Option<f64>> = Vec::new();
+    // T2817: with --cg-margin, each case's.
+    let mut margins: Vec<Option<serde_json::Value>> = Vec::new();
     // T2767: with --system, each case's matrices.
     let mut systems: Vec<volar_dyn::sysmat::StateSpace> = Vec::new();
     let kappa_used = wave_drag.unwrap_or(kappa.unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL));
@@ -350,6 +354,17 @@ pub fn run(
                     }
                 } else {
                     None
+                };
+                // T2817: `--cg-margin`.
+                let margin = match cg_margin
+                    .then(|| volar_cli::modes_json::cg_margin(&cs))
+                    .transpose()
+                {
+                    Ok(m) => m,
+                    Err(e) => {
+                        skipped.push((k, vec![format!("run case {k} of {run_name}: {e}")]));
+                        continue;
+                    }
                 };
                 if json || table {
                     match eigenmodes(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
@@ -404,6 +419,14 @@ pub fn run(
                                 if let Some(l) = levels {
                                     t.push_str(&levels_text(&modes, &infos, &cs.inputs, l));
                                 }
+                                if about_cg {
+                                    t.push_str(
+                                        "   the air's apparent inertia is about the CG (AVL's is about the file's origin)\n",
+                                    );
+                                }
+                                if let Some(m) = margin {
+                                    t.push_str(&volar_cli::modes_json::cg_margin_text(&cs, m));
+                                }
                                 // T1299: with --polars, a footer naming the side
                                 // file and the strips clamped at the trimmed state
                                 // (and, T1506, those past the critical Mach).
@@ -418,6 +441,7 @@ pub fn run(
                                     conditions,
                                     levels,
                                     mass_sensitivities: mass_sens,
+                                    cg_margin,
                                 };
                                 let v = match volar_cli::modes_json::modes_value(
                                     &cs,
@@ -444,17 +468,17 @@ pub fn run(
                     }
                 }
                 runs.push((k, values));
+                margins.push(margin.map(|m| volar_cli::modes_json::cg_margin_json(&cs, m)));
                 // T1485: with the trimmed case's Reynolds number range.
                 clamps.push(cs.clamped.clone().map(|c| (c, cs.re_range.clone())));
                 cdws.push(cs.cdw);
+                states.push([
+                    volar_cli::modes_json::state_json(&cs),
+                    volar_cli::modes_json::parameters_json(&cs),
+                    volar_cli::modes_json::motion_json(&cs),
+                ]);
                 systems.push(cs.system);
                 critical.push(past_near);
-                states.push(serde_json::json!({
-                    "alpha": number(cs.alpha),
-                    "beta": number(cs.beta),
-                    "velocity": number(cs.parval[ip::VEE]),
-                    "mass": number(cs.parval[ip::MASS]),
-                }));
             }
             Err(e) => {
                 skipped.push((k, vec![format!("run case {k} of {run_name}: {}", e.0)]));
@@ -470,7 +494,7 @@ pub fn run(
         return fail(format!("can't write {}: {e}", eig.display()));
     }
     if let Some(locus) = locus
-        && let Err(e) = std::fs::write(locus, locus_csv(&runs, (approximate, rate_terms)))
+        && let Err(e) = std::fs::write(locus, locus_csv(&runs, (approximate, rate_terms, about_cg)))
     {
         return fail(format!("can't write {}: {e}", locus.display()));
     }
@@ -492,15 +516,19 @@ pub fn run(
             .zip(clamps)
             .zip(critical)
             .zip(cdws)
+            .zip(margins)
             .zip(&systems)
             .map(
-                |(((((((k, values), state), modes), clamped), critical), cdw), matrices)| {
+                |(
+                    (((((((k, values), [state, parameters, motion]), modes), clamped), critical), cdw), margin),
+                    matrices,
+                )| {
                     let eig: Vec<serde_json::Value> = values
                         .iter()
                         .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
                         .collect();
                     let mut c = serde_json::json!(
-                        {"case": k, "state": state, "eigenvalues": eig, "modes": modes}
+                        {"case": k, "state": state, "parameters": parameters, "motion": motion, "eigenvalues": eig, "modes": modes}
                     );
                     if let Some((clamps, re_range)) = clamped {
                         add_state_json(&mut c, &clamps, &re_range);
@@ -514,6 +542,10 @@ pub fn run(
                     // T1418: with --wave-drag, its share of CD.
                     if let Some(cdw) = cdw {
                         c["cdw"] = number(cdw);
+                    }
+                    // T2817: with --cg-margin.
+                    if let Some(margin) = margin {
+                        c["cg_margin"] = margin;
                     }
                     // T2767: with --system, its matrices.
                     if system.is_some() {
@@ -539,6 +571,9 @@ pub fn run(
         });
         if rate_terms {
             v["rate_terms"] = serde_json::Value::Bool(true);
+        }
+        if about_cg {
+            v["apparent_about_cg"] = serde_json::Value::Bool(true);
         }
         // T1914: the category and class the levels are for, as the option names them.
         if let Some((cat, class)) = levels {
@@ -629,18 +664,27 @@ fn swept_eig_text(text: &str, swept: Option<&Path>) -> String {
 /// eigenvalue that the MODE menu's root-locus plot draws (PLROOT draws
 /// those with an imaginary part of at least -1e-4), case by case in the
 /// order given; numbers as Rust's shortest round-trip text. T1578: with
-/// `--approximate` or `--rate-terms` a fourth column `system` names the
-/// system the roots are of (`approximate`, `full+rate-terms` or
-/// `approximate+rate-terms`), so that files of several systems can be put
-/// together; without either option the file has no such column.
+/// `--approximate`, `--rate-terms` or `--apparent-about-cg` (T2822) a fourth
+/// column `system` names the system the roots are of (`approximate` or
+/// `full`, then `+rate-terms` and `+apparent-about-cg`), so that files of
+/// several systems can be put together; without them the file has no such
+/// column.
 // The roots AVL 3.52 plsubs.f PLROOT draws (the plot itself is not ported).
-fn locus_csv(runs: &[(usize, Vec<Eigenvalue>)], (approximate, rate_terms): (bool, bool)) -> String {
-    let (head, system) = match (approximate, rate_terms) {
-        (false, false) => ("", ""),
-        (true, false) => (",system", ",approximate"),
-        (false, true) => (",system", ",full+rate-terms"),
-        (true, true) => (",system", ",approximate+rate-terms"),
-    };
+fn locus_csv(
+    runs: &[(usize, Vec<Eigenvalue>)],
+    (approximate, rate_terms, about_cg): (bool, bool, bool),
+) -> String {
+    let (mut head, mut system) = ("", String::new());
+    if approximate || rate_terms || about_cg {
+        head = ",system";
+        system = if approximate { ",approximate" } else { ",full" }.to_string();
+        if rate_terms {
+            system += "+rate-terms";
+        }
+        if about_cg {
+            system += "+apparent-about-cg";
+        }
+    }
     let mut s = format!("case,sigma,omega{head}\n");
     for (k, values) in runs {
         for v in values.iter().filter(|v| v.im >= -1.0e-4) {

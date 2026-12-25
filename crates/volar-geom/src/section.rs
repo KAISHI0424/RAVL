@@ -302,12 +302,39 @@ pub fn file_shape(
     path: &std::path::Path,
     range: [f64; 2],
 ) -> Option<Result<SectionShape, crate::spline::SplineError>> {
+    file_points(path).map(|p| points_shape(&p, range))
+}
+
+/// The points of the airfoil file at `path`; `None` when it can't be read or
+/// has none.
+fn file_points(path: &std::path::Path) -> Option<Vec<[f64; 2]>> {
     volar_io::text::read_text(path)
         .ok()
         .and_then(|t| volar_io::coords::read_coordinates(&t).ok())
         .map(|c| c.points)
         .filter(|p| !p.is_empty())
-        .map(|p| points_shape(&p, range))
+}
+
+/// Why AVL stops or hangs on `section`'s outline, in the loader's words
+/// ([`crate::input::check_shape`]); `None` when it takes it (T1311).
+pub(crate) fn shape_refusal(
+    section: &volar_io::avl::Section,
+    dir: &std::path::Path,
+) -> Option<String> {
+    use volar_io::avl::{Airfoil, ShapeKind, ShapePoints};
+    let spec = section.airfoil.as_ref()?;
+    let points = match &spec.shape {
+        Airfoil::Naca(_) => return None,
+        Airfoil::Coordinates(p) => p.clone(),
+        Airfoil::File(name) => file_points(&dir.join(name))?,
+    };
+    let shape = ShapePoints {
+        kind: ShapeKind::Airfoil,
+        line: section.line,
+        points: &points,
+        x_range: spec.x_range,
+    };
+    crate::input::check_shape(&shape).err().map(|e| e.message)
 }
 
 /// The shape of `section` for the solids VOLAR exports: [`section_shape`],

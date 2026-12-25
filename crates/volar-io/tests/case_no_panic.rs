@@ -6,7 +6,7 @@
 //! AVL's sample airfoil and body files sit in the same folder, so `AFILE`
 //! and `BFILE` lines find them.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -14,10 +14,9 @@ use proptest::prelude::*;
 use volar_io::case::{LoadError, RunFile, load};
 use volar_testdata::runs_dir;
 
-/// The shared folder, with every sample `.dat` file copied in.
-fn folder() -> &'static Path {
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
-    DIR.get_or_init(|| {
+thread_local! {
+    /// The test's folder, with every sample `.dat` file copied in.
+    static DIR: PathBuf = {
         let d =
             std::env::temp_dir().join(format!("volar-case-no-panic-{}", volar_testdata::test_id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -29,7 +28,11 @@ fn folder() -> &'static Path {
             }
         }
         d
-    })
+    };
+}
+
+fn folder() -> PathBuf {
+    DIR.with(Clone::clone)
 }
 
 /// Sample files of one kind (`avl`, `mass`, `run`), as lines of bytes.

@@ -1,0 +1,190 @@
+// T1640, T2858: a mode's motion in the 3D view of a real VS Code: the
+// Animate buttons of the results and the root locus start it, its bar plays,
+// steps and turns it, and Stop puts the airplane back where it was.
+
+import * as assert from "assert";
+import * as os from "os";
+import * as path from "path";
+import * as vscode from "vscode";
+import { COMMANDS } from "../commands/messages";
+import type { RunAnswer } from "../commands/report";
+import type { VolarApi } from "../extension";
+import type { AnimatedReport, DrawnReport, GeometryPanel, PictureReport } from "../panels/geometry";
+import { MODES_TABLE } from "../panels/results-tables";
+import { png } from "./png";
+
+function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      sub.dispose();
+      reject(new Error(`timed out waiting for ${what}`));
+    }, 30000);
+    const sub = event((v) => {
+      if (ok(v)) {
+        clearTimeout(timer);
+        sub.dispose();
+        resolve(v);
+      }
+    });
+  });
+}
+
+interface Mode {
+  readonly name: string;
+  readonly re: number;
+  readonly im: number;
+}
+
+suite("Mode animation", () => {
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  const start = async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(folder && ext);
+    const { geometry, results, roots, tree } = await ext.activate();
+    assert.ok(geometry && results && roots && tree);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    await tree.refresh();
+    return { geometry, results, roots, uri };
+  };
+
+  const frame = async (geometry: GeometryPanel, what: string, act: () => void, ok: (r: AnimatedReport) => boolean) => {
+    const report = next(geometry.onDidAnimate, what, (r) => r !== null && ok(r));
+    act();
+    const r = await report;
+    assert.ok(r);
+    return r;
+  };
+
+  /** The view's pixels, or null without WebGL. */
+  const picture = async (geometry: GeometryPanel): Promise<Buffer | null> => {
+    if (geometry.lastDrawn?.renderer !== "webgl") {
+      return null;
+    }
+    const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-mode-${process.pid}.png`));
+    const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+    geometry.savePicture(target);
+    await saved;
+    const { pixels } = png(Buffer.from(await vscode.workspace.fs.readFile(target)));
+    await vscode.workspace.fs.delete(target);
+    return pixels;
+  };
+
+  test("T1640, T2858: bd's Dutch roll plays, steps, flips, flies past and stops at rest", async () => {
+    const { geometry, results, uri } = await start();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    const table = next(results.onDidReport, "the modes", (r) => r.type === "drawn" && r.tables > 5);
+    const answer = (await vscode.commands.executeCommand(COMMANDS.showModes, uri, 1)) as RunAnswer | null;
+    await table;
+    const { modes } = (answer?.modes as { cases: { modes: Mode[] }[] }).cases[0];
+    const dutch = modes.findIndex((k) => k.name === "dutch_roll" && k.im > 0);
+    assert.ok(dutch >= 0);
+    const omega = modes[dutch].im;
+    const rest = await picture(geometry);
+
+    const first = await frame(
+      geometry,
+      "the first frame",
+      () => assert.ok(results.press("animate", MODES_TABLE, dutch)),
+      (r) => r.frames >= 1,
+    );
+    assert.strictEqual(first.title, `Run 1, mode ${dutch + 1}: Dutch roll`);
+    assert.deepStrictEqual([first.case, first.mode, first.playing, first.follows], [1, dutch, true, true]);
+    // A period in 2 seconds.
+    assert.ok(Math.abs(first.speed - Math.PI / omega) < 1e-9, String(first.speed));
+    assert.strictEqual(first.numbers[0], `f = ${(omega / (2 * Math.PI)).toFixed(4)} cycles/s`);
+    const later = await frame(
+      geometry,
+      "a later frame",
+      () => undefined,
+      (r) => r.time > 0.1 && r.frames > first.frames,
+    );
+    assert.ok(later.angles.some((a, k) => Math.abs(a - first.angles[k]) > 1e-3));
+
+    // Paused, back at the start, a step on, the other sign.
+    const press = (button: string, ok: (r: AnimatedReport) => boolean = () => true) =>
+      frame(geometry, button, () => geometry.pressPlayer(button), ok);
+    await press("play", (r) => !r.playing);
+    const zero = await press("restart", (r) => r.time === 0);
+    const step = await press("forth", (r) => r.time > 0);
+    assert.ok(Math.abs(step.time - 0.025 * first.speed) < 1e-12);
+    assert.strictEqual(step.playing, false);
+    const flipped = await press("flip", (r) => r.scale === -1);
+    step.angles.forEach((a, k) => assert.ok(Math.abs(a + flipped.angles[k]) < 1e-12, "the attitude is level"));
+    const larger = await press("larger", (r) => r.scale === -1.25);
+    larger.angles.forEach((a, k) => assert.ok(Math.abs(a - 1.25 * flipped.angles[k]) < 1e-12));
+    const slower = await press("slower", (r) => r.speed < first.speed);
+    assert.ok(Math.abs(slower.speed - first.speed / 1.25) < 1e-12 || slower.speed === 1);
+
+    // A camera standing still sees it fly off, towards -x, to -V t.
+    const still = await press("follow", (r) => !r.follows);
+    assert.strictEqual(still.time, 0);
+    for (let k = 0; k < 8; k++) {
+      await press("forth", (r) => r.time > 0.025 * slower.speed * (k + 0.5));
+    }
+    const away = await press("forth", (r) => r.position[0] < -10);
+    const state = (answer?.result as { cases: { state?: unknown }[] } | undefined)?.cases[0].state;
+    assert.ok(state !== undefined && away.position[0] < zero.position[0]);
+    const moving = await picture(geometry);
+    if (rest !== null && moving !== null) {
+      assert.ok(!moving.equals(rest), "the animated picture");
+    }
+
+    const stopped = next(geometry.onDidAnimate, "the end", (r) => r === null);
+    geometry.pressPlayer("stop");
+    await stopped;
+    const after = await picture(geometry);
+    if (rest !== null && after !== null) {
+      assert.ok(after.equals(rest), "the airplane is back at rest");
+    }
+  });
+
+  test("T1640: a root's Animate button, and the keys", async () => {
+    const { geometry, roots, uri } = await start();
+    const plot = next(roots.onDidDraw, "the plot", (d) => d.roots > 0);
+    await vscode.commands.executeCommand("volar.showRootLocus", uri);
+    await plot;
+    const marked = next(roots.onDidDraw, "the mark", (d) => d.selected === 1);
+    const picked = next(roots.onDidPickMode, "the pick");
+    roots.hover(2, 0, true);
+    await marked;
+    const { mode } = await picked;
+    const shown = await frame(
+      geometry,
+      "the root's mode",
+      () => roots.press("options/animate"),
+      (r) => r.case === 2,
+    );
+    assert.strictEqual(shown.mode, mode);
+    // The banked turn: 10 degrees of bank in the steady motion.
+    assert.ok(shown.title.startsWith(`Run 2, mode ${mode + 1}: `));
+    const paused = await frame(
+      geometry,
+      "space",
+      () => geometry.key(" "),
+      (r) => !r.playing,
+    );
+    const on = await frame(
+      geometry,
+      "a step",
+      () => geometry.key(">"),
+      (r) => r.time > paused.time,
+    );
+    const back = await frame(
+      geometry,
+      "a step back",
+      () => geometry.key("<"),
+      (r) => r.time < on.time,
+    );
+    assert.ok(Math.abs(back.time - paused.time) < 1e-9);
+    const stopped = next(geometry.onDidAnimate, "the end", (r) => r === null);
+    geometry.key("Escape");
+    await stopped;
+  });
+});

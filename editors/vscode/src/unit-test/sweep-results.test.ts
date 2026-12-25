@@ -1,0 +1,296 @@
+// T1617: the sweep editor's results (media/sweep-results.js) on two CSV
+// files that `volar sweep` wrote for vanilla.avl (sweep-results/): grid.csv
+// (alpha x Mach with a derived Cref) and failed.csv (Mach 1.1 at two of its
+// four points): the table, its orders, and the plot's lines are exact.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+import { test } from "node:test";
+import { pathToFileURL } from "url";
+
+interface Row {
+  row: number;
+  cells: string[];
+}
+interface Table {
+  header: string[];
+  rows: Row[];
+  error?: string;
+}
+type Sort = { column: number; down: boolean } | null;
+type Columns = { parameters: number; inputs: number } | null;
+interface Line {
+  label: string;
+  points: number[][];
+  joined: boolean;
+}
+interface Results {
+  MAX_ROWS: number;
+  MAX_LINES: number;
+  readResults(text: string): Table;
+  cellText(cell: string): string;
+  nextSort(sort: Sort, column: number): Sort;
+  sortedRows(rows: Row[], sort: Sort): Row[];
+  inputColumns(header: string[], answer: unknown): Columns;
+  plotColumns(table: Table, columns: Columns): { across: number[]; up: number[] };
+  plotLines(table: Table, columns: Columns, x: number, y: number): Line[];
+  ticks(from: number, to: number): number[];
+  plotSvg(lines: Line[], x: string, y: string): string;
+  resultsCaption(reply: unknown, table: Partial<Table>): string;
+  plotNote(columns: Columns, lines: Line[] | null): string;
+}
+
+const ROOT = path.resolve(__dirname, "..", "..");
+
+async function results(): Promise<Results> {
+  return (await import(pathToFileURL(path.join(ROOT, "media", "sweep-results.js")).href)) as Results;
+}
+
+const text = (name: string) =>
+  fs.readFileSync(path.join(ROOT, "src", "unit-test", "sweep-results", `${name}.csv`), "utf8").replace(/\r\n/g, "\n");
+
+const answer = (paths: string[], derived: string[] = []) => ({
+  sweep: { parameters: paths.map((p) => ({ path: p })), derived: derived.map((d) => ({ path: d })) },
+});
+
+test("the CSV's cells, as in the file, with either line end", async () => {
+  const r = await results();
+  for (const name of ["grid", "failed"]) {
+    const t = r.readResults(text(name));
+    // The error texts here hold no comma, so the cells are the lines' split.
+    const lines = text(name).trimEnd().split("\n");
+    assert.strictEqual(t.header.join(","), lines[0]);
+    assert.deepStrictEqual(
+      t.rows,
+      lines.slice(1).map((l, k) => ({ row: k + 1, cells: l.split(",") })),
+    );
+    assert.deepStrictEqual(r.readResults(text(name).replace(/\n/g, "\r\n")), t);
+    assert.deepStrictEqual(r.readResults(text(name).trimEnd()), t);
+  }
+  const grid = r.readResults(text("grid"));
+  assert.deepStrictEqual([grid.rows.length, grid.header.length], [6, 11]);
+  // An error text may hold commas.
+  assert.deepStrictEqual(r.readResults("alpha,CL,error\n2,,no, trim\n").rows, [
+    { row: 1, cells: ["2", "", "no, trim"] },
+  ]);
+  assert.deepStrictEqual(r.readResults("alpha,CL,error\n"), { header: ["alpha", "CL", "error"], rows: [] });
+  for (const bad of ["", "alpha,CL\n1,2\n", "error\n"]) {
+    assert.deepStrictEqual(r.readResults(bad), { error: "not a CSV that volar sweep wrote" });
+  }
+  assert.deepStrictEqual(r.readResults("alpha,CL,error\n1,2,\n1,2\n"), { error: "line 3 does not fit the header" });
+  assert.deepStrictEqual(r.readResults("alpha,CL,error\n\n1,2,\n"), { error: "line 2 does not fit the header" });
+});
+
+test("cells show 6 digits; texts and empty cells stay", async () => {
+  const r = await results();
+  const cases = [
+    ["0.4614772902079589", "0.461477"],
+    ["-0.00000000000000005551115123125783", "-5.55112e-17"],
+    ["0.42000000000000004", "0.42"],
+    ["4", "4"],
+    ["", ""],
+    ["NaN", "NaN"],
+    ["Mach 1.1 is outside", "Mach 1.1 is outside"],
+  ];
+  assert.deepStrictEqual(
+    cases.map(([c]) => r.cellText(c)),
+    cases.map(([, want]) => want),
+  );
+});
+
+test("the table sorts by any column: up, down, then the file's order", async () => {
+  const r = await results();
+  assert.deepStrictEqual(r.nextSort(null, 3), { column: 3, down: false });
+  assert.deepStrictEqual(r.nextSort({ column: 3, down: false }, 3), { column: 3, down: true });
+  assert.strictEqual(r.nextSort({ column: 3, down: true }, 3), null);
+  assert.deepStrictEqual(r.nextSort({ column: 3, down: true }, 1), { column: 1, down: false });
+
+  const grid = r.readResults(text("grid"));
+  const order = (rows: Row[], column: number, down: boolean) => r.sortedRows(rows, { column, down }).map((x) => x.row);
+  assert.strictEqual(r.sortedRows(grid.rows, null), grid.rows);
+  const at = (name: string) => grid.header.indexOf(name);
+  // Mach 0, 0.3 by turns: equal values keep the file's order both ways.
+  assert.deepStrictEqual(order(grid.rows, at("Mach"), false), [1, 3, 5, 2, 4, 6]);
+  assert.deepStrictEqual(order(grid.rows, at("Mach"), true), [2, 4, 6, 1, 3, 5]);
+  // Numbers, not letters: -1.1e-16 before -5.6e-17 before 2.5e-32.
+  assert.deepStrictEqual(order(grid.rows, at("Cm"), false), [3, 1, 2, 6, 5, 4]);
+  assert.deepStrictEqual(order(grid.rows, -1, true), [6, 5, 4, 3, 2, 1]);
+  assert.deepStrictEqual(order(grid.rows, -1, false), [1, 2, 3, 4, 5, 6]);
+  // Failed rows have no CL: last either way.
+  const failed = r.readResults(text("failed"));
+  const cl = failed.header.indexOf("CL");
+  assert.deepStrictEqual(order(failed.rows, cl, false), [1, 3, 2, 4]);
+  assert.deepStrictEqual(order(failed.rows, cl, true), [3, 1, 2, 4]);
+  // By error text: the rows that failed first.
+  assert.deepStrictEqual(order(failed.rows, failed.header.length - 1, false), [2, 4, 1, 3]);
+  // The rows given stay as they are.
+  assert.deepStrictEqual(
+    failed.rows.map((x) => x.row),
+    [1, 2, 3, 4],
+  );
+});
+
+test("the columns the plot offers", async () => {
+  const r = await results();
+  const grid = r.readResults(text("grid"));
+  const columns = r.inputColumns(grid.header, answer(["alpha", "Mach"], ["Cref"]));
+  assert.deepStrictEqual(columns, { parameters: 2, inputs: 3 });
+  assert.deepStrictEqual(r.plotColumns(grid, columns), { across: [0, 1, 2], up: [3, 4, 5, 6, 7, 8, 9] });
+  // A trim target's column; and a sweep file edited since the run.
+  assert.deepStrictEqual(r.inputColumns(["target(CL)", "CD", "error"], answer(["CL"])), { parameters: 1, inputs: 1 });
+  for (const other of [answer(["alpha"], ["Cref"]), answer(["Mach", "alpha"], ["Cref"]), answer([]), null]) {
+    assert.strictEqual(r.inputColumns(grid.header, other), null);
+  }
+  assert.strictEqual(r.inputColumns(["alpha", "error"], answer(["alpha"])), null);
+  // One value only, and an output no row has.
+  const one = r.readResults("alpha,Mach,CL,CD,error\n1,0,0.5,,\n1,0.2,NaN,,\n");
+  assert.deepStrictEqual(r.plotColumns(one, { parameters: 2, inputs: 2 }), { across: [1], up: [2] });
+});
+
+test("the plot's lines: one for each set of the other parameters", async () => {
+  const r = await results();
+  const grid = r.readResults(text("grid"));
+  const columns = { parameters: 2, inputs: 3 };
+  assert.deepStrictEqual(r.plotLines(grid, columns, 0, 3), [
+    {
+      label: "Mach 0",
+      points: [
+        [0, 0.4614772902079589, 1],
+        [2, 0.6359400627496627, 3],
+        [4, 0.8083619514000704, 5],
+      ],
+      joined: true,
+    },
+    {
+      label: "Mach 0.3",
+      points: [
+        [0, 0.48004194747215145, 2],
+        [2, 0.6615170486979054, 4],
+        [4, 0.8408942310468721, 6],
+      ],
+      joined: true,
+    },
+  ]);
+  assert.deepStrictEqual(
+    r.plotLines(grid, columns, 1, 4).map((l) => [l.label, l.points]),
+    [
+      ["alpha 0", [[0, 0.006246405591699165, 1], [0.3, 0.0067436224886947265, 2]]], // prettier-ignore
+      ["alpha 2", [[0, 0.012167175202459182, 3], [0.3, 0.013141601946612739, 4]]], // prettier-ignore
+      ["alpha 4", [[0, 0.019922948998852916, 5], [0.3, 0.02152798863548401, 6]]], // prettier-ignore
+    ],
+  );
+  // The failed points are left out: Mach 0.2's line only.
+  const failed = r.readResults(text("failed"));
+  assert.deepStrictEqual(r.plotLines(failed, { parameters: 2, inputs: 2 }, 0, 2), [
+    {
+      label: "Mach 0.2",
+      points: [
+        [2, 0.6469112247330293, 1],
+        [4, 0.822316297448972, 3],
+      ],
+      joined: true,
+    },
+  ]);
+});
+
+test("parameters that all move with each point: one line, or a cloud", async () => {
+  const r = await results();
+  const table = (rows: number[][]) =>
+    r.readResults(["alpha,Mach,CL,error", ...rows.map((v) => `${v.join(",")},`), ""].join("\n"));
+  const columns = { parameters: 2, inputs: 2 };
+  const down = r.plotLines(table([[3, 0.1, 6], [2, 0.2, 5], [1, 0.3, 4]]), columns, 0, 2); // prettier-ignore
+  assert.deepStrictEqual(down, [{ label: "", points: [[1, 4, 3], [2, 5, 2], [3, 6, 1]], joined: true }]); // prettier-ignore
+  const random = r.plotLines(table([[3, 0.1, 6], [1, 0.2, 5], [2, 0.3, 4]]), columns, 0, 2); // prettier-ignore
+  assert.deepStrictEqual(random, [{ label: "", points: [[1, 5, 2], [2, 4, 3], [3, 6, 1]], joined: false }]); // prettier-ignore
+  // One parameter: a line however its values are ordered; no name needed.
+  const one = r.readResults("alpha,CL,error\n2,5,\n1,4,\n");
+  assert.deepStrictEqual(r.plotLines(one, { parameters: 1, inputs: 1 }, 0, 1), [
+    { label: "", points: [[1, 4, 2], [2, 5, 1]], joined: true }, // prettier-ignore
+  ]);
+  assert.deepStrictEqual(r.plotLines(r.readResults("alpha,CL,error\n2,,no\n"), { parameters: 1, inputs: 1 }, 0, 1), []);
+});
+
+test("round values for the axes", async () => {
+  const r = await results();
+  assert.deepStrictEqual(r.ticks(0, 4), [0, 1, 2, 3, 4]);
+  assert.deepStrictEqual(r.ticks(0.4614, 0.8409), [0.5, 0.6, 0.7, 0.8]);
+  assert.deepStrictEqual(r.ticks(-0.3, 0.3), [-0.2, 0, 0.2]);
+  assert.deepStrictEqual(r.ticks(1e-9, 6e-9), [1e-9, 2e-9, 3e-9, 4e-9, 5e-9, 6e-9]);
+  assert.deepStrictEqual(r.ticks(1200, 5200), [2000, 3000, 4000, 5000]);
+  assert.deepStrictEqual(r.ticks(3, 3), [3]);
+  for (let k = 0; k < 200; k++) {
+    const from = Math.sin(k * 7.3) * 10 ** ((k % 13) - 6);
+    const to = from + (1.01 + Math.cos(k * 3.1)) * 10 ** ((k % 11) - 5);
+    const t = r.ticks(from, to);
+    assert.ok(t.length >= 2 && t.length <= 6, `${from} ${to}: ${t.length}`);
+    const slack = (to - from) * 1e-6;
+    assert.ok(t[0] >= from - slack && t[t.length - 1] <= to + slack, `${from} ${to}: ${t.join(" ")}`);
+  }
+});
+
+test("the plot's markup: where the points are, their hover, no markup from names", async () => {
+  const r = await results();
+  const lines = r.plotLines(r.readResults(text("grid")), { parameters: 2, inputs: 3 }, 0, 3);
+  const svg = r.plotSvg(lines, "alpha", "CL");
+  // 560 x 320 with 70, 16, 16 and 44 around: x over [70, 544], y over [276, 16];
+  // CL from row 1's to row 6's.
+  assert.ok(svg.includes('aria-label="CL against alpha"'));
+  const dots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="3" data-row="(\d)">/g)];
+  const [lo, hi] = [0.4614772902079589, 0.8408942310468721];
+  const want = lines.flatMap((l) =>
+    l.points.map(([x, y, row]) => [70 + (x / 4) * 474, 276 - ((y - lo) / (hi - lo)) * 260, row]),
+  );
+  assert.strictEqual(dots.length, 6);
+  dots.forEach((d, k) => {
+    assert.ok(Math.abs(Number(d[1]) - want[k][0]) <= 0.005 && Math.abs(Number(d[2]) - want[k][1]) <= 0.005, d[0]);
+    assert.strictEqual(Number(d[3]), want[k][2]);
+  });
+  assert.ok(svg.includes("<title>Mach 0.3: alpha 2, CL 0.661517 (row 4)</title>"), svg);
+  assert.strictEqual((svg.match(/<path /g) ?? []).length, 2);
+  // A cloud has no path; no points, no plot; at most MAX_LINES lines.
+  assert.ok(!r.plotSvg([{ label: "", points: [[1, 2, 1], [2, 1, 2]], joined: false }], "x", "y").includes("<path")); // prettier-ignore
+  assert.strictEqual(r.plotSvg([], "x", "y"), "");
+  const many = Array.from({ length: r.MAX_LINES + 2 }, (_, k) => ({
+    label: `${k}`,
+    points: [[0, k, 1]],
+    joined: true,
+  }));
+  assert.strictEqual((r.plotSvg(many, "x", "y").match(/<circle /g) ?? []).length, r.MAX_LINES);
+  // A single point sits in the middle; a name's markup is text.
+  const single = r.plotSvg([{ label: "<b>", points: [[5, 5, 1]], joined: true }], '"x"', "a&b");
+  assert.ok(single.includes('cx="307" cy="146"') && !single.includes("<b>") && single.includes("a&amp;b"), single);
+  assert.ok(!single.includes("NaN"));
+});
+
+test("the captions and notes", async () => {
+  const r = await results();
+  const caption = (name: string) =>
+    r.resultsCaption({ csv: `/w/${name}.csv`, text: text(name) }, r.readResults(text(name)));
+  assert.strictEqual(caption("grid"), "grid.csv: 6 rows, 0 failed");
+  assert.strictEqual(caption("failed"), "failed.csv: 4 rows, 2 failed");
+  assert.strictEqual(
+    r.resultsCaption({ csv: "C:\\w\\out.csv", text: "x" }, r.readResults("x")),
+    "No results: out.csv: not a CSV that volar sweep wrote",
+  );
+  const long = `alpha,CL,error\n${"1,2,\n".repeat(r.MAX_ROWS + 1)}`;
+  assert.strictEqual(
+    r.resultsCaption({ csv: "out.csv", text: long }, r.readResults(long)),
+    "out.csv: 501 rows, 0 failed; the first 500 shown",
+  );
+  assert.strictEqual(
+    r.resultsCaption({ csv: "/w/out.csv", text: null, error: "out.csv is not written yet: run the sweep" }, {}),
+    "No results: out.csv is not written yet: run the sweep",
+  );
+  assert.strictEqual(r.resultsCaption(null, {}), "No results: no answer");
+  const lines = (n: number) => Array.from({ length: n }, () => ({ label: "", points: [], joined: true }));
+  const columns = { parameters: 1, inputs: 1 };
+  assert.strictEqual(r.plotNote(columns, lines(r.MAX_LINES)), "");
+  assert.strictEqual(r.plotNote(columns, lines(r.MAX_LINES + 1)), "1 more line is not drawn.");
+  assert.strictEqual(r.plotNote(columns, lines(r.MAX_LINES + 2)), "2 more lines are not drawn.");
+  assert.strictEqual(r.plotNote(columns, null), "No plot: no parameter has two values with a result.");
+  assert.strictEqual(
+    r.plotNote(null, null),
+    "No plot: the CSV's columns are not this sweep file's. Run the sweep again.",
+  );
+});

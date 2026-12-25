@@ -15,9 +15,7 @@ use volar_testdata::{runs_dir, workspace_root};
 /// names only in a comment; volar-io's sweep_write.rs drops them the same
 /// way).
 fn example() -> String {
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     let start = page.find("```toml\n").expect("a TOML block") + "```toml\n".len();
     let len = page[start..].find("```").expect("its end");
     page[start..start + len]
@@ -84,9 +82,7 @@ fn the_documented_example_solves() {
 
 /// T1566: docs/sweep.md's ```toml block that holds `sampling = "NAME"`.
 fn sampling_example(name: &str) -> String {
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     let key = format!("sampling = \"{name}\"\n");
     let mut at = 0;
     while let Some(k) = page[at..].find("```toml\n") {
@@ -153,10 +149,7 @@ fn the_lhs_example_starts_where_the_page_says() {
     let (sweep, table) = run_example("lhs");
     assert_eq!(table.rows.len(), 4);
     // "Its first point is alpha = A, rudder = R" on the page, bit for bit.
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
-        .replace('\n', " ");
+    let page = volar_testdata::doc_text("docs/sweep.md").replace('\n', " ");
     let at = page
         .find("Its first point is alpha = ")
         .expect("the stated point")
@@ -183,10 +176,7 @@ fn the_lhs_example_starts_where_the_page_says() {
 fn the_factorial_example_takes_every_combination() {
     let (sweep, table) = run_example("factorial");
     assert_eq!(table.rows.len(), 12);
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
-        .replace('\n', " ");
+    let page = volar_testdata::doc_text("docs/sweep.md").replace('\n', " ");
     assert!(page.contains("so the sweep has 4 x 3 = 12 points"));
     // The step range's last value: past stop by rounding only, kept.
     let alphas: Vec<f64> = sweep.points().iter().map(|p| p[0]).step_by(3).collect();
@@ -199,9 +189,7 @@ fn the_factorial_example_takes_every_combination() {
 
 /// T1845: docs/sweep.md's `[[derived]]` example on the sub sample.
 fn derived_example() -> String {
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     let mut at = 0;
     while let Some(k) = page[at..].find("```toml\n") {
         let start = at + k + "```toml\n".len();
@@ -282,9 +270,7 @@ fn the_derived_example_equals_a_zip_sweep_by_hand() {
 
 /// T1846: docs/sweep.md's sensitivities example on the sub sample.
 fn sensitivity_example() -> String {
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     let mut at = 0;
     while let Some(k) = page[at..].find("```toml\n") {
         let start = at + k + "```toml\n".len();
@@ -319,10 +305,7 @@ fn the_sensitivity_example_gives_minus_the_coefficient_over_sref() {
         }
     }
     let first = table.rows[0].result.as_ref().unwrap()[2];
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
-        .replace('\n', " ");
+    let page = volar_testdata::doc_text("docs/sweep.md").replace('\n', " ");
     let at = page.find("d(CL)/d(Sref) = ").expect("the stated value") + "d(CL)/d(Sref) = ".len();
     let stated = &page[at..at + page[at..].find(' ').unwrap()];
     assert_eq!(stated, format!("{first:.6}"), "the page's row-1 value");
@@ -330,9 +313,7 @@ fn the_sensitivity_example_gives_minus_the_coefficient_over_sref() {
 
 /// docs/sweep.md with LF line ends.
 fn page() -> String {
-    std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
+    volar_testdata::doc_text("docs/sweep.md")
 }
 
 /// T1847: the "CSV header: `...`" line the page states after the ```toml

@@ -213,3 +213,195 @@ fn refusals() {
     assert_eq!(out.status.code(), Some(1));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `--vtk` (T2803), read back strictly: the CSV's numbers, a vertex per
+/// point of a file, a line per `--line` and the quads of two `--grid`s,
+/// whose areas add up to the patches'.
+#[test]
+fn the_vtk_file_has_the_csvs_numbers_and_the_shapes() {
+    let dir = scratch("vtk");
+    std::fs::write(dir.join("p.txt"), "0 0 2\n-1 .5 2.5\n1 -.5 3\n").unwrap();
+    let args = [
+        "--alpha=4",
+        "--beta=-3",
+        "--mach=0.3",
+        "--grid=6,-6,3:6,6,3:9,6,3:9,-6,3:5:4",
+        "--line=-1,0,4:4,0,4:6",
+        "--points=p.txt",
+        "--grid=0,0,5:0,2,5:0,2,8:0,0,8:2:3",
+        "--line=0,0,6:0,1,6:2",
+    ];
+    let run = |f: &str| text(&survey(&dir, "vanilla.avl", &[&args[..], &[f]].concat()));
+    let (vtk, csv) = (run("--vtk"), rows(&run("--csv")));
+    let n = 3 + 6 + 2 + 20 + 6;
+    assert_eq!(csv.len(), n);
+    let mut lines = vtk.lines();
+    let mut take = |k: usize| -> Vec<&str> {
+        let some: Vec<&str> = lines.by_ref().take(k).collect();
+        assert_eq!(some.len(), k, "the file ends early");
+        some
+    };
+    assert_eq!(
+        take(5),
+        [
+            "# vtk DataFile Version 3.0",
+            "VOLAR flow survey",
+            "ASCII",
+            "DATASET POLYDATA",
+            "POINTS 37 double"
+        ]
+    );
+    let real = |l: &str| -> Vec<f64> { l.split(' ').map(|x| x.parse().unwrap()).collect() };
+    let points: Vec<Vec<f64>> = take(n).into_iter().map(real).collect();
+    for (p, row) in points.iter().zip(&csv) {
+        assert_eq!(p[..], row[..3]);
+    }
+    let cells = |l: Vec<&str>| -> Vec<Vec<usize>> {
+        l.into_iter()
+            .map(|l| {
+                let v: Vec<usize> = l.split(' ').map(|x| x.parse().unwrap()).collect();
+                assert_eq!(v[0], v.len() - 1);
+                v[1..].to_vec()
+            })
+            .collect()
+    };
+    assert_eq!(take(1), ["VERTICES 3 6"]);
+    assert_eq!(cells(take(3)), [[0], [1], [2]]);
+    assert_eq!(take(1), ["LINES 2 10"]);
+    assert_eq!(cells(take(2)), [vec![3, 4, 5, 6, 7, 8], vec![9, 10]]);
+    // (5 - 1) (4 - 1) and (2 - 1) (3 - 1).
+    assert_eq!(take(1), ["POLYGONS 14 70"]);
+    let quads = cells(take(14));
+    let area = |q: &Vec<usize>| -> [f64; 3] {
+        let d = |a: usize, b: usize| [0, 1, 2].map(|i| points[q[b]][i] - points[q[a]][i]);
+        let (u, v) = (d(0, 2), d(1, 3));
+        [
+            0.5 * (u[1] * v[2] - u[2] * v[1]),
+            0.5 * (u[2] * v[0] - u[0] * v[2]),
+            0.5 * (u[0] * v[1] - u[1] * v[0]),
+        ]
+    };
+    for (part, first, size, normal) in [
+        (&quads[..12], 11, 3.0, [0.0, 0.0, -1.0]),
+        (&quads[12..], 31, 3.0, [1.0, 0.0, 0.0]),
+    ] {
+        for q in part {
+            assert!(q.iter().all(|&i| i >= first), "{q:?}");
+            for (a, n) in area(q).iter().zip(normal) {
+                assert!((a - n * size).abs() < 1e-12, "{q:?}: {:?}", area(q));
+            }
+        }
+    }
+    assert_eq!(take(2), ["POINT_DATA 37", "VECTORS velocity double"]);
+    for (l, row) in take(n).into_iter().zip(&csv) {
+        assert_eq!(real(l)[..], row[3..6]);
+    }
+    let names = ["speed", "mach", "alpha_deg", "beta_deg", "cp0"];
+    for (k, name) in names.iter().enumerate() {
+        let head = format!("SCALARS {name} double 1");
+        assert_eq!(take(2), [head.as_str(), "LOOKUP_TABLE default"]);
+        for (l, row) in take(n).into_iter().zip(&csv) {
+            assert_eq!(real(l), [row[6 + k]], "{name}");
+        }
+    }
+    assert_eq!(lines.next(), None);
+    // Only the kinds of cells there are.
+    let one = survey(&dir, "vanilla.avl", &["--points=p.txt", "--vtk"]);
+    let one = text(&one);
+    assert!(one.contains("\nVERTICES 3 6\n"));
+    assert!(!one.contains("LINES") && !one.contains("POLYGONS"));
+    for other in ["--csv", "--json"] {
+        let out = survey(&dir, "vanilla.avl", &["--points=p.txt", "--vtk", other]);
+        assert_eq!(out.status.code(), Some(2), "{other}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2855: `--state-from` surveys the state another command's JSON holds:
+/// the run case's own solved state (a banked turn, with its rates) gives the
+/// run case's own flow, and another trim's state gives the flow of the
+/// options it stands for, but for its rates, which have none.
+#[test]
+fn a_state_from_another_command_is_surveyed() {
+    let dir = scratch("state");
+    let state = |args: &[&str]| -> serde_json::Value {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(volar_testdata::runs_dir())
+            .args(args)
+            .args(["--case", "2", "--json", "--quiet"])
+            .output()
+            .unwrap();
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let file = dir.join("state.json");
+    let own = [
+        "--case",
+        "2",
+        "--csv",
+        "--grid=60,-20,-5:60,20,-5:60,20,10:60,-20,10:4:3",
+    ];
+    let flow = |extra: &[&str]| -> Vec<Vec<f64>> {
+        let out = survey(&dir, "bd.avl", &[&own[..], extra].concat());
+        rows(&text(&out))
+    };
+    let at = |json: &serde_json::Value| {
+        std::fs::write(&file, json.to_string()).unwrap();
+        flow(&["--state-from", file.to_str().unwrap()])
+    };
+    let largest = |a: &[Vec<f64>], b: &[Vec<f64>]| {
+        assert_eq!((a.len(), b.len()), (12, 12));
+        a.iter()
+            .flatten()
+            .zip(b.iter().flatten())
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0, f64::max)
+    };
+    let solved = state(&["solve", "bd.avl"]);
+    assert!(solved["cases"][0]["state"]["r'b/2V"].as_f64().unwrap() > 1e-3);
+    // The angles are printed in degrees: a last digit of them, no more.
+    let same = largest(&at(&solved), &flow(&[]));
+    assert!(same <= 1e-12, "{same:e}");
+
+    let mut trim = state(&["trim", "bd.avl", "--velocity", "7"]);
+    let turning = at(&trim);
+    for key in ["p'b/2V", "qc/2V", "r'b/2V"] {
+        trim["cases"][0]["state"][key] = serde_json::json!(0.0);
+    }
+    let c = &trim["cases"][0];
+    let mut options = vec![
+        format!("--alpha={}", c["state"]["alpha"]),
+        format!("--beta={}", c["state"]["beta"]),
+    ];
+    for k in c["controls"].as_array().unwrap() {
+        options.push(format!(
+            "--control={}={}",
+            k["name"].as_str().unwrap(),
+            k["deflection"]
+        ));
+    }
+    let options: Vec<&str> = options.iter().map(String::as_str).collect();
+    // Without rates in the state, the run case's own stay, as with options.
+    let still = at(&trim);
+    assert_eq!(flow(&options), still);
+    assert!(largest(&turning, &still) > 1e-3);
+
+    let refused = survey(
+        &dir,
+        "bd.avl",
+        &[&own[..], &["--state-from", "none.json"]].concat(),
+    );
+    assert_eq!(refused.status.code(), Some(1));
+    let why = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(
+        why.starts_with("volar survey: can't read none.json: "),
+        "{why}"
+    );
+    let both = survey(
+        &dir,
+        "bd.avl",
+        &[&own[..], &["--state-from", "s.json", "--alpha", "1"]].concat(),
+    );
+    assert_eq!(both.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}

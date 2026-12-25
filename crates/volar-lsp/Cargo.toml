@@ -14,6 +14,7 @@ path = "src/main.rs"
 # Versions are pinned here, not in the workspace, so the extension work does
 # not touch the shared workspace manifest (agreed with the porting thread).
 [dependencies]
+volar-dyn = { path = "../volar-dyn" }
 volar-geom = { path = "../volar-geom" }
 volar-io = { path = "../volar-io" }
 lsp-server = "0.10"

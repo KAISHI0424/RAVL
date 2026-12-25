@@ -47,7 +47,7 @@ fn scratch() -> PathBuf {
 fn quiet_json_is_the_same_json() {
     let d = scratch();
     let warning = "suprabad.avl:20: warning: body \"Fuse pod\" dropped";
-    let runs: [&[&str]; 12] = [
+    let runs: [&[&str]; 14] = [
         &["solve", "suprabad.avl", "--case", "all"],
         &["derivs", "suprabad.avl"],
         &["hinge", "suprabad.avl"],
@@ -55,6 +55,8 @@ fn quiet_json_is_the_same_json() {
         &["trim", "suprabad.avl"],
         &["shear", "suprabad.avl"],
         &["loads", "suprabad.avl"],
+        &["pressures", "suprabad.avl"],
+        &["survey", "suprabad.avl", "--line=0,0,30:9,0,30:3"],
         &["grid", "suprabad.avl", "--vary", "alpha=0:2:2"],
         &[
             "response",

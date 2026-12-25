@@ -102,9 +102,7 @@ fn volar_builds_b_fresh_as_avl_does_with_b_alone() {
         assert_eq!(last_ft(&stale, name), s, "{name}");
         assert_eq!(last_ft(&text, name), a, "VOLAR {name}");
     }
-    let page = std::fs::read_to_string(workspace_root().join("docs/avl-session-state.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/avl-session-state.md");
     for (label, row) in [
         ("`LOAD b.avl` alone", want_alone),
         ("`LOAD a.avl`, then `LOAD b.avl`", want_stale),

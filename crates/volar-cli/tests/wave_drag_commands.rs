@@ -122,9 +122,7 @@ fn wave_drag_needs_polars() {
 /// of CD; the twelve commands that take it are the ones expected.
 #[test]
 fn wave_drag_help_names_cdw() {
-    let cli = std::fs::read_to_string(volar_testdata::workspace_root().join("docs/cli.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let cli = volar_testdata::doc_text("docs/cli.md");
     let mut current = "";
     let mut with = Vec::new();
     for line in cli.lines() {

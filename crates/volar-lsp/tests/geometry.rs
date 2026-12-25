@@ -23,7 +23,7 @@ use lsp_types::notification::{DidOpenTextDocument, Notification as _};
 use lsp_types::{DidOpenTextDocumentParams, TextDocumentItem};
 use serde_json::{Value, json};
 use volar_lsp::Server;
-use volar_lsp::geometry::avl_geometry;
+use volar_lsp::geometry::{avl_geometry, avl_geometry_items};
 use volar_testdata::{GeomDump, outputs_dir, reference_geom, runs_dir};
 
 fn read(path: &Path) -> String {
@@ -321,6 +321,157 @@ fn every_samples_corners_match_avls_arrays() {
     assert!(images > 50, "{images}");
 }
 
+/// T2847: the geometry items' numbers against AVL's own arrays; returns the
+/// number of values checked and of deflected elements.
+fn check_items(case: &str) -> (usize, usize) {
+    let d = reference_geom(case).unwrap();
+    let path = runs_dir().join(format!("{case}.avl"));
+    let text = read(&path);
+    let g = avl_geometry_items(&text, Some(&path));
+    assert_eq!(
+        (&g["schema"], &g["error"]),
+        (&json!(1), &Value::Null),
+        "{case}"
+    );
+    assert_eq!(g["status"], json!("loaded"), "{case}");
+    let mut c = Cmp {
+        case,
+        tol: 1e-10 * size(&d),
+        values: 0,
+    };
+    assert_eq!(g["controls"], json!(d.controls), "{case}");
+    let surfaces = arr(&g["surfaces"]);
+    assert_eq!(surfaces.len(), d.surfaces.len(), "{case}");
+    let mut deflected = 0;
+    for (n, (s, want)) in surfaces.iter().zip(&d.surfaces).enumerate() {
+        let what = |name: &str, k: usize| format!("surface {} {name} {}", n + 1, k + 1);
+        assert_eq!(s["wake"], json!(want.flags[0]), "{case}");
+        let first = want.first_strip - 1;
+        let strips = &d.strips[first..first + want.strips];
+        for key in ["leadingEdges", "chords", "stripNormals"] {
+            assert_eq!(arr(&s[key]).len(), strips.len(), "{case} {key}");
+        }
+        for (k, st) in strips.iter().enumerate() {
+            c.pt(&what("RLE", k), &s["leadingEdges"][k], st.rle);
+            c.num(&what("CHORD", k), &s["chords"][k], st.chord);
+            c.num(&what("ENSY", k), &s["stripNormals"][k][0], st.ens[0]);
+            c.num(&what("ENSZ", k), &s["stripNormals"][k][1], st.ens[1]);
+        }
+        let from = want.first_vortex - 1;
+        let count: usize = strips.iter().map(|st| st.vortices).sum();
+        let vs = &d.vortices[from..from + count];
+        for key in ["legCentres", "normals", "lengths", "slopes"] {
+            assert_eq!(arr(&s[key]).len(), count, "{case} {key}");
+        }
+        for (k, v) in vs.iter().enumerate() {
+            c.pt(&what("RV", k), &s["legCentres"][k], v.rv);
+            c.pt(&what("ENC", k), &s["normals"][k], v.enc);
+            c.num(&what("DXV", k), &s["lengths"][k], v.dxv);
+            c.num(
+                &what("slope", k),
+                &s["slopes"][k],
+                0.5 * (v.enc[0] + v.env[0]),
+            );
+        }
+        // A control is listed when, and only when, it turns a normal here.
+        let zero = [0.0; 3];
+        let gain = |v: usize, k: usize| {
+            d.gain(from + v + 1, k + 1)
+                .map_or((zero, zero), |g| (g.enc_d, g.env_d))
+        };
+        let moved: Vec<usize> = (0..d.controls.len())
+            .filter(|&k| (0..count).any(|v| gain(v, k) != (zero, zero)))
+            .collect();
+        let listed = arr(&s["deflected"]);
+        assert_eq!(
+            listed
+                .iter()
+                .map(|e| e["control"].as_u64().unwrap() as usize)
+                .collect::<Vec<_>>(),
+            moved,
+            "{case}"
+        );
+        for (e, &k) in listed.iter().zip(&moved) {
+            assert_eq!(
+                (arr(&e["normals"]).len(), arr(&e["slopes"]).len()),
+                (count, count)
+            );
+            for v in 0..count {
+                let (enc_d, env_d) = gain(v, k);
+                c.pt(&what("ENC_D", v), &e["normals"][v], enc_d);
+                c.num(
+                    &what("slope_d", v),
+                    &e["slopes"][v],
+                    0.5 * (enc_d[0] + env_d[0]),
+                );
+                deflected += usize::from(enc_d != zero);
+            }
+        }
+    }
+    // GLIMS: every strip's left edge and the bodies' ends.
+    let ends = d.bodies.iter().flat_map(|b| {
+        [b.first_node - 1, b.first_node + b.nodes - 2]
+            .map(|k| [d.nodes[k][0], d.nodes[k][1], d.nodes[k][2]])
+    });
+    let points: Vec<[f64; 3]> = d
+        .strips
+        .iter()
+        .flat_map(|s| [s.rle1, plus_x(s.rle1, s.chord1)])
+        .chain(ends)
+        .collect();
+    for k in 0..3 {
+        let of = |f: fn(f64, f64) -> f64, from: f64| points.iter().map(|p| p[k]).fold(from, f);
+        c.num("GMIN", &g["limits"]["min"][k], of(f64::min, f64::INFINITY));
+        c.num(
+            "GMAX",
+            &g["limits"]["max"][k],
+            of(f64::max, f64::NEG_INFINITY),
+        );
+    }
+    // The heading's reference values, as `volar solve` starts from them.
+    let bytes = std::fs::read(&path).unwrap();
+    let h = volar_geom::input::load_avl_bytes(&bytes, &runs_dir())
+        .unwrap()
+        .header;
+    assert_eq!(
+        g["reference"],
+        json!({"Sref": h.sref_used(), "Cref": h.cref_used(), "Bref": h.bref_used(), "xyz": h.xyz_ref})
+    );
+    (c.values, deflected)
+}
+
+#[test]
+fn every_samples_items_match_avls_arrays() {
+    let (values, deflected) = cases()
+        .iter()
+        .map(|c| check_items(c))
+        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    assert_eq!(values, 295_782);
+    assert!(deflected > 1_000, "{deflected}");
+}
+
+#[test]
+fn items_of_an_empty_or_a_bad_file() {
+    let g = avl_geometry_items("T\n0\n0 0 0\n0 -1 1\n0 0 0\n", None);
+    assert_eq!(
+        g,
+        json!({
+            "schema": 1, "status": "loaded", "error": null,
+            "reference": {"Sref": 1.0, "Cref": 1.0, "Bref": 1.0, "xyz": [0.0, 0.0, 0.0]},
+            "limits": {"min": [-1.0, -1.0, -1.0], "max": [1.0, 1.0, 1.0]},
+            "controls": [], "surfaces": [],
+        })
+    );
+    let bad = "T\n0\n0 0 0\n";
+    let g = avl_geometry_items(bad, None);
+    assert_eq!(g["error"], avl_geometry(bad, None)["error"]);
+    assert!(g["error"].is_string());
+    assert_eq!(
+        (&g["status"], &g["surfaces"]),
+        (&json!("error"), &json!([]))
+    );
+}
+
 /// No sample has a body image; these files do. The image follows its body
 /// and shares its source; it is the mirror of the body's nodes in y (AVL's
 /// BDUPL, here YDUPLICATE 0, so y changes sign), and the bodies after an
@@ -522,5 +673,26 @@ fn request_answers_open_documents_only() {
     assert_eq!(
         (e.code, e.message.as_str()),
         (-32602, "bad volar/geometry parameters")
+    );
+    // T2847: the items' request answers and refuses alike.
+    let items = |s: &mut Server, params: Value| {
+        s.handle_request(Request::new(
+            RequestId::from(2),
+            volar_lsp::geometry::ITEMS_METHOD.into(),
+            params,
+        ))
+        .response_result
+    };
+    let r = items(&mut s, json!({"textDocument": {"uri": uri}})).unwrap();
+    assert_eq!(
+        r,
+        avl_geometry_items(text, Some(Path::new("/nowhere/w.avl")))
+    );
+    assert_eq!(arr(&r["surfaces"][1]["normals"]).len(), 4);
+    let other = json!({"textDocument": {"uri": "file:///other.avl"}});
+    assert_eq!(items(&mut s, other).unwrap(), Value::Null);
+    assert_eq!(
+        items(&mut s, json!({"uri": 3})).unwrap_err().message,
+        "bad volar/geometryItems parameters"
     );
 }

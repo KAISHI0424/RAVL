@@ -1095,7 +1095,13 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// options do; neither goes with `polars`. `matrices=True` adds the
 /// system's `matrices`, as `volar modes --system FILE --json` gives them:
 /// `states` and `controls` name the rows and columns of the lists `a` and
-/// `b` of `x' = A x + B d` (deflections in degrees).
+/// `b` of `x' = A x + B d` (deflections in degrees). `cg_margin=True` adds
+/// the case's `cg_margin`, how far aft its CG can move before the number of
+/// its unstable modes changes, or None, as `volar modes --cg-margin` finds
+/// it (not with `rate_terms` or `approximate`). `apparent_about_cg=True`
+/// takes the air's apparent inertia about the case's CG instead of the
+/// `.avl` file's origin (where AVL takes it), as `volar modes
+/// --apparent-about-cg` does (not with `approximate` or `cg_margin`).
 /// `case=None` gives every run case's dict, in a list, and a list
 /// of cases (`case=[1, 3]`, or a tuple or range) their dicts, each case once
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
@@ -1103,7 +1109,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// or has no modes (the message `volar modes` prints).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, apparent_about_cg = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1125,6 +1131,8 @@ fn modes<'py>(
     lag_pairs: Option<Vec<(String, String)>>,
     approximate: bool,
     matrices: bool,
+    cg_margin: bool,
+    apparent_about_cg: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::dynamics::LagModel;
     let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
@@ -1136,6 +1144,12 @@ fn modes<'py>(
     }
     if polars.is_some() && (rate_terms || approximate) {
         return refuse("polars can't go with rate_terms or approximate");
+    }
+    if cg_margin && (rate_terms || approximate) {
+        return refuse("cg_margin can't go with rate_terms or approximate");
+    }
+    if apparent_about_cg && (approximate || cg_margin) {
+        return refuse("apparent_about_cg can't go with approximate or cg_margin");
     }
     let args = SideArgs::new(polars, karman_tsien, kappa, None)?;
     let lag = match (lag, lag_pairs) {
@@ -1182,6 +1196,7 @@ fn modes<'py>(
         conditions,
         levels,
         mass_sensitivities,
+        cg_margin,
     };
     // Without a case, every case of the run file, as a list.
     let (wanted, one) = match case {
@@ -1202,6 +1217,7 @@ fn modes<'py>(
         zero_moments,
         approximate,
         rate_terms: rate_terms.then_some(lag),
+        apparent_about_cg,
         matrices,
     };
     let cases = py
@@ -1544,6 +1560,45 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
     Ok(d)
 }
 
+/// Solve `f` without Python's lock, its reports of done points passed to
+/// the callable `progress`. What the callable raises, or Ctrl-C between two
+/// reports, stops the sweep there: the solver has no way to be told, so the
+/// report unwinds through it to here (no panic message is printed).
+fn with_progress<T: Send>(
+    py: Python<'_>,
+    progress: Option<Py<PyAny>>,
+    f: impl FnOnce(&mut dyn FnMut(usize, usize)) -> T + Send,
+) -> PyResult<T> {
+    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+    if let Some(p) = &progress
+        && !p.bind(py).is_callable()
+    {
+        let message = "progress must be a callable of (done, total)";
+        return Err(pyo3::exceptions::PyTypeError::new_err(message));
+    }
+    let mut report = move |done: usize, total: usize| {
+        let answer = Python::attach(|py| {
+            py.check_signals()?;
+            match &progress {
+                Some(p) => p.call1(py, (done, total)).map(drop),
+                None => Ok(()),
+            }
+        });
+        if let Err(e) = answer {
+            resume_unwind(Box::new(e));
+        }
+    };
+    // Nothing of the stopped sweep is used again.
+    let run = || catch_unwind(AssertUnwindSafe(|| f(&mut report)));
+    match py.detach(run) {
+        Ok(v) => Ok(v),
+        Err(why) => match why.downcast::<PyErr>() {
+            Ok(e) => Err(*e),
+            Err(panic) => resume_unwind(panic),
+        },
+    }
+}
+
 // T807.
 /// A sweep file's CSV, what `volar sweep FILE` writes, byte for byte
 /// (`volar_aero::sweep::run_sweep_file`). `fast` overrides the file's
@@ -1553,13 +1608,18 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
 /// Without `points`, each point whose `Mach` value lies outside
 /// 0 <= Mach < 1 gives a UserWarning `point N: ...` first, as `volar sweep`
 /// prints it; that point's row fails.
+/// `progress`, a callable, is called with the points done so far and their
+/// total whenever a set of points is solved, as `volar sweep --progress`
+/// counts them; an exception it raises stops the sweep and comes out of
+/// this call, as Ctrl-C does with or without it.
 #[pyfunction]
-#[pyo3(signature = (path, *, fast = None, points = None))]
+#[pyo3(signature = (path, *, fast = None, points = None, progress = None))]
 fn sweep_csv(
     py: Python<'_>,
     path: std::path::PathBuf,
     fast: Option<bool>,
     points: Option<Vec<Vec<f64>>>,
+    progress: Option<Py<PyAny>>,
 ) -> PyResult<String> {
     // T1789: `points`.
     let axes = volar_aero::exec::AxisOptions::default();
@@ -1585,10 +1645,10 @@ fn sweep_csv(
     {
         warn_mach(py, &sweep, &sweep.points())?;
     }
-    py.detach(|| match &points {
-        Some(p) => volar_aero::sweep::run_sweep_file_points(&path, axes, fast, p, &mut |_, _| {}),
-        None => volar_aero::sweep::run_sweep_file(&path, axes, fast),
-    })
+    with_progress(py, progress, |report| match &points {
+        Some(p) => volar_aero::sweep::run_sweep_file_points(&path, axes, fast, p, report),
+        None => volar_aero::sweep::run_sweep_file_with(&path, axes, fast, report),
+    })?
     .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
@@ -1597,28 +1657,25 @@ fn sweep_csv(
 /// its failed rows solved again, every other line as in the file: what
 /// `volar sweep FILE --rerun-failed CSV` writes. Raises OSError when the
 /// CSV can't be read and ValueError with `volar sweep`'s message when it
-/// is not this sweep's CSV or the sweep is refused.
+/// is not this sweep's CSV or the sweep is refused. `progress` is that of
+/// `sweep_csv`, over the failed points.
 #[pyfunction]
-#[pyo3(signature = (path, csv, *, fast = None))]
+#[pyo3(signature = (path, csv, *, fast = None, progress = None))]
 fn rerun_failed(
     py: Python<'_>,
     path: std::path::PathBuf,
     csv: std::path::PathBuf,
     fast: Option<bool>,
+    progress: Option<Py<PyAny>>,
 ) -> PyResult<String> {
     let bytes = std::fs::read(&csv).map_err(|e| {
         pyo3::exceptions::PyOSError::new_err(format!("can't read {}: {e}", csv.display()))
     })?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
-    py.detach(|| {
-        volar_aero::sweep::rerun_failed_csv(
-            &path,
-            &text,
-            volar_aero::exec::AxisOptions::default(),
-            fast,
-            &mut |_, _| {},
-        )
-    })
+    let axes = volar_aero::exec::AxisOptions::default();
+    with_progress(py, progress, |report| {
+        volar_aero::sweep::rerun_failed_csv(&path, &text, axes, fast, report)
+    })?
     .map_err(|e| match e {
         volar_aero::sweep::RerunError::Sweep(e) => PyValueError::new_err(e.to_string()),
         other => PyValueError::new_err(format!("{}: {other}", csv.display())),
@@ -1704,15 +1761,17 @@ fn table_columns<'py>(
 /// installed a level column (such as `sp_level`) is then an ordered
 /// `pandas.Categorical` of the levels 1 to 4; without pandas it stays a
 /// float64 array).
+/// `progress` is that of `sweep_csv`.
 #[pyfunction]
-#[pyo3(signature = (path, *, fast = None, summary = false))]
+#[pyo3(signature = (path, *, fast = None, summary = false, progress = None))]
 fn sweep<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
     fast: Option<bool>,
     summary: bool,
+    progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let text = sweep_csv(py, path, fast, None)?;
+    let text = sweep_csv(py, path, fast, None, progress)?;
     let table = volar_aero::sweep::read_sweep_file_csv(&text)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let d = table_columns(py, &table)?;
@@ -2493,8 +2552,13 @@ impl ElementsArg {
 /// (`--karman-tsien`), and adds `karman_tsien`, true, and the same two
 /// lists of strips; a UserWarning names each, as the rule no longer holds
 /// past a strip's critical Mach number.
+/// `convergence=True` solves each case once more with twice the vortices
+/// along the chord and the span and adds `convergence`, as `volar solve
+/// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
+/// at `twice` its counts and `extrapolated` to an endlessly fine mesh, and
+/// the `error` of the file's own (not with `polars`).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, convergence = false))]
 #[allow(clippy::too_many_arguments)]
 fn solve<'py>(
     py: Python<'py>,
@@ -2509,8 +2573,13 @@ fn solve<'py>(
     critical_mach: bool,
     kappa: Option<f64>,
     karman_tsien: bool,
+    convergence: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    use volar_cli::solve_json::{SolvedCase, run_title, solve_json};
+    use volar_cli::solve_json::{SolvedCase, convergence_json, run_title, solve_json};
+    if convergence && polars.is_some() {
+        return Err(PyValueError::new_err("convergence can't go with polars"));
+    }
+    let dir = path.parent().unwrap_or(std::path::Path::new("")).to_owned();
     let side = SideArgs::new(polars, karman_tsien, kappa, Some(critical_mach))?;
     let kappa = side.kappa;
     let elements = elements.wanted()?;
@@ -2543,6 +2612,22 @@ fn solve<'py>(
             add_lists_json(&mut value, &rows, r.solved.point.mach);
             value["kappa"] = kappa.into();
         }
+        if convergence {
+            let (point, solution) = (&r.solved.point, &r.solved.solution);
+            let deldes = r.setup.deldes();
+            let c = py
+                .detach(|| {
+                    volar_aero::convergence::check_solved(
+                        &m.case.avl,
+                        (&dir, false),
+                        point,
+                        &deldes,
+                        &solution.totals,
+                    )
+                })
+                .map_err(|e| PyValueError::new_err(format!("run case {case}: convergence: {e}")))?;
+            value["convergence"] = convergence_json(&c);
+        }
         json_loads(py, &value)
     })
 }
@@ -2564,8 +2649,10 @@ fn solve<'py>(
 /// tables as measured at Mach 0 and `wave_drag` adds Lock's wave drag with
 /// that technology factor (which `critical_mach` then uses too), as the
 /// options of those names. The numbers equal the CSV's bit for bit.
+/// `progress` is that of `sweep_csv`, called with the states done so far
+/// and their total.
 #[pyfunction]
-#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None))]
+#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None, progress = None))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn grid<'py>(
     py: Python<'py>,
@@ -2581,6 +2668,7 @@ fn grid<'py>(
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     wave_drag: Option<f64>,
+    progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_cli::grid_table::{
         Columns, critical_lists, polar_grid, rows, table_states, vary_states,
@@ -2654,16 +2742,31 @@ fn grid<'py>(
     };
     let deldes = base.setup.deldes();
     let (file, mesh) = (&m.case.avl, &m.mesh);
+    let total = points.len();
     let results = if let Some(side) = &base.side {
         let (span, reynolds) = (&side.polars.span, &side.reynolds);
-        let (results, _, clamps, ..) = py
-            .detach(|| polar_grid(file, mesh, &points, &deldes, span, reynolds, false))
-            .map_err(|e| refuse(format!("can't solve run case {case} of {name}: {e}")))?;
+        let (results, _, clamps, ..) = with_progress(py, progress, |report| {
+            let mut report = |done| report(done, total);
+            polar_grid(
+                file,
+                mesh,
+                &points,
+                &deldes,
+                span,
+                reynolds,
+                false,
+                &mut report,
+            )
+        })?
+        .map_err(|e| refuse(format!("can't solve run case {case} of {name}: {e}")))?;
         warn_clamped(py, m, case, &clamps)?;
         results
     } else {
-        py.detach(|| volar_aero::sweep::solve_grid(file, mesh, &points, &deldes, fast))
-            .0
+        with_progress(py, progress, |report| {
+            let mut report = |done| report(done, total);
+            volar_aero::sweep::solve_grid_with(file, mesh, &points, &deldes, fast, &mut report)
+        })?
+        .0
     };
     let critical = if critical_mach {
         let t = volar_cli::critical::thickness_ratios(&m.case.avl, &path)
@@ -3143,6 +3246,164 @@ fn derivatives<'py>(
     })
 }
 
+/// `state` of a dict: the solved angles in degrees and the Mach number.
+fn state_dict<'py>(py: Python<'py>, p: &OperatingPoint) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    let degrees = |a: f64| a / (std::f64::consts::PI / 180.0);
+    d.set_item("alpha", degrees(p.alpha))?;
+    d.set_item("beta", degrees(p.beta))?;
+    d.set_item("Mach", p.mach)?;
+    Ok(d)
+}
+
+/// The flow's velocity at points off the configuration, as `volar survey`
+/// and AVL's OB menu give it: the case (from 1) is solved (or trimmed from
+/// a fresh state) once, and `points` is an array of x, y, z in its last
+/// axis, of any shape before it: `(N, 3)`, or `(ny, nz, 3)` for a plane
+/// across the wake. The dict holds `case`, `state` (the solved `alpha` and
+/// `beta` in degrees and `Mach`) and numpy arrays of the points' shape:
+/// `velocity` (x, y, z in geometry axes over the freestream speed, in the
+/// last axis), `speed` (its size), `mach`, the flow angles `alpha_deg` and
+/// `beta_deg`, and `cp0`, the incompressible pressure coefficient
+/// `1 - speed**2`. The velocity is that of the air in axes that do not turn
+/// with a rolling or pitching aircraft, as in AVL. A case that is not there
+/// or can't be trimmed raises ValueError with the message `volar survey`
+/// prints.
+/// `case=None` gives every run case's dict, in a list, and a list of cases
+/// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
+/// order; cases of one Mach number and reference point share one setup.
+/// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
+/// deflections in degrees by name) set those of each case directly, as
+/// `volar survey`'s options of those names.
+#[pyfunction]
+#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None))]
+#[allow(clippy::too_many_arguments)]
+fn survey<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    points: &Bound<'py, PyAny>,
+    case: Option<Cases>,
+    alpha: Option<f64>,
+    beta: Option<f64>,
+    mach: Option<f64>,
+    controls: Option<std::collections::BTreeMap<String, f64>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use numpy::{PyArray1, PyArrayMethods};
+    let np = py.import("numpy")?;
+    let points = np.call_method1("asarray", (points, "float64"))?;
+    let shape: Vec<usize> = points.getattr("shape")?.extract()?;
+    if shape.last() != Some(&3) {
+        return Err(PyValueError::new_err(
+            "points needs x, y and z in its last axis",
+        ));
+    }
+    let flat = points.call_method1("reshape", (-1,))?;
+    let flat = flat.cast_into::<PyArray1<f64>>()?.to_vec()?;
+    if !flat.iter().all(|x| x.is_finite()) {
+        return Err(PyValueError::new_err("points must be finite"));
+    }
+    let at: Vec<Vec3> = flat
+        .chunks_exact(3)
+        .map(|p| Vec3::new(p[0], p[1], p[2]))
+        .collect();
+    let overrides = Overrides::new(alpha, beta, mach, controls);
+    of_cases(py, &path, case, &overrides, |m, case, r| {
+        let (prepared, point) = (&r.setup.prepared, &r.solved.point);
+        let deldes = r.setup.deldes();
+        let v = volar_cli::survey::velocities(prepared, &m.case.avl, &m.mesh, point, &deldes, &at);
+        let v = v.map_err(|e| {
+            let name = path.display();
+            PyValueError::new_err(format!(
+                "can't compute the flow survey of run case {case} of {name}: {e}"
+            ))
+        })?;
+        let rows: Vec<[f64; 11]> = at
+            .iter()
+            .zip(&v)
+            .map(|(p, v)| volar_aero::offbody::survey_row(point.mach, *p, v))
+            .collect();
+        let d = PyDict::new(py);
+        d.set_item("case", case)?;
+        d.set_item("state", state_dict(py, point)?)?;
+        let velocity = rows.iter().flat_map(|r| r[3..6].to_vec()).collect();
+        let velocity = PyArray1::<f64>::from_vec(py, velocity);
+        d.set_item("velocity", velocity.call_method1("reshape", (&shape,))?)?;
+        let names = ["speed", "mach", "alpha_deg", "beta_deg", "cp0"];
+        for (k, name) in names.into_iter().enumerate() {
+            let column = PyArray1::from_vec(py, rows.iter().map(|r| r[6 + k]).collect());
+            let lead = pyo3::types::PyTuple::new(py, &shape[..shape.len() - 1])?;
+            d.set_item(name, column.call_method1("reshape", (lead,))?)?;
+        }
+        Ok(d.into_any())
+    })
+}
+
+/// The pressure coefficients on the wing's real lower and upper surface, as
+/// `volar pressures` and AVL's CPOM find them: half of each vortex element's
+/// load on either side and the pressure from the airfoil's thickness (AVL's
+/// file has the two sides swapped, this has not). The case (from 1) is
+/// solved (or trimmed from a fresh state), and the dict holds `case`,
+/// `state` (the solved `alpha` and `beta` in degrees and `Mach`),
+/// `surfaces` (their names) and one entry per vortex element in numpy
+/// columns, in the order of `volar.loads`: `surface`, `strip` and `vortex`
+/// (from 0), `point_lower` and `point_upper` (N, 3), the element's centre on
+/// each side in geometry axes, and `cp_lower` and `cp_upper`. A case that is
+/// not there or can't be trimmed, or a surface built from a part of its
+/// airfoils' x range, raises ValueError with the message `volar pressures`
+/// prints.
+/// `case=None` gives every run case's dict, in a list, and a list of cases
+/// (`case=[1, 3]`, or a tuple or range) theirs, each once in run-file
+/// order; cases of one Mach number and reference point share one setup.
+/// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
+/// deflections in degrees by name) set those of each case directly, as
+/// `volar pressures`' options of those names.
+#[pyfunction]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None))]
+fn pressures<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: Option<Cases>,
+    alpha: Option<f64>,
+    beta: Option<f64>,
+    mach: Option<f64>,
+    controls: Option<std::collections::BTreeMap<String, f64>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use numpy::PyArray1;
+    let overrides = Overrides::new(alpha, beta, mach, controls);
+    of_cases(py, &path, case, &overrides, |m, case, r| {
+        let surfaces =
+            volar_aero::oml::oml_surfaces(&m.mesh, &r.solved.solution.dcp).map_err(|_| {
+                let name = path.display().to_string();
+                PyValueError::new_err(volar_cli::survey::no_pressures(&name, &m.mesh))
+            })?;
+        let mut rows: Vec<([usize; 3], [f64; 8])> = Vec::with_capacity(m.mesh.vortices.len());
+        for (k, s) in surfaces.iter().enumerate() {
+            let ids = s.ids.iter().zip(&s.elements);
+            rows.extend(ids.map(|(i, e)| ([k, i[0], i[1]], *e)));
+        }
+        rows.sort_by_key(|r| r.0[2]);
+        let d = PyDict::new(py);
+        d.set_item("case", case)?;
+        d.set_item("state", state_dict(py, &r.solved.point)?)?;
+        let names: Vec<&str> = surfaces.iter().map(|s| s.name.trim()).collect();
+        d.set_item("surfaces", names)?;
+        for (k, name) in ["surface", "strip", "vortex"].into_iter().enumerate() {
+            let column = rows.iter().map(|r| r.0[k] as i64).collect();
+            d.set_item(name, PyArray1::from_vec(py, column))?;
+        }
+        for (side, name) in ["point_lower", "point_upper"].into_iter().enumerate() {
+            let point = rows.iter().flat_map(|r| [0, 2, 4].map(|c| r.1[c + side]));
+            let point = PyArray1::from_vec(py, point.collect());
+            d.set_item(name, point.call_method1("reshape", ((-1, 3),))?)?;
+        }
+        for (side, name) in ["cp_lower", "cp_upper"].into_iter().enumerate() {
+            let cp = rows.iter().map(|r| r.1[6 + side]).collect();
+            d.set_item(name, PyArray1::from_vec(py, cp))?;
+        }
+        Ok(d.into_any())
+    })
+}
+
 #[pymodule]
 fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(load, m)?)?;
@@ -3158,6 +3419,8 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(hinge_moments, m)?)?;
     m.add_function(wrap_pyfunction!(shear, m)?)?;
     m.add_function(wrap_pyfunction!(loads, m)?)?;
+    m.add_function(wrap_pyfunction!(survey, m)?)?;
+    m.add_function(wrap_pyfunction!(pressures, m)?)?;
     m.add_function(wrap_pyfunction!(sensitivities, m)?)?;
     m.add_function(wrap_pyfunction!(strip_polars, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_summary, m)?)?;

@@ -46,6 +46,8 @@ under `reference/outputs/<case>/probe/`.
   (git-ignored) and writes `reference/outputs/<case>/probe/fsb-1.txt`.
   `crates/volar-aero/tests/fsb_probe.rs` checks that its numbers, rounded as
   OUTSTRPB prints them, give AVL's `text/fsb-1.txt` byte for byte.
+  `--state s` runs the sideslipped state (`fsb-s.txt`, T745) and
+  `--state 2` run case 2 of a fresh session (`fsb-2.txt`, bd and supra, T1595).
 - `exec/` (T334): EXEC's Newton system. Unlike `fsb/`, `exec/patch.py` adds
   print statements (no FORMAT is changed) to the copy's `aoper.f`: before each
   `LUDCMP`, the state the system was built at and every row's `VRES` and

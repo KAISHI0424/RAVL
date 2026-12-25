@@ -168,3 +168,73 @@ fn the_fast_chain_is_each_files_own_fast_sweep_to_round_off() {
         );
     }
 }
+
+/// T1610: with the Mach number swept too, the rows of each Mach number are a
+/// chain of their own: the sweep's rows at a Mach number are the sweep of
+/// that Mach number alone's, byte for byte (exact) or to 1e-10 of each
+/// column's peak (fast), whichever parameter is outermost. The progress
+/// goes up to every row.
+#[test]
+fn each_mach_number_has_a_chain_of_its_own() {
+    let c = b737();
+    let deldes = vec![0.0; c.avl.design_names().len()];
+    let parameter =
+        |path: &str, v: &str| format!("[[parameter]]\npath = \"{path}\"\nvalues = [{v}]\n");
+    let run = |parameters: &str, fast: bool| -> Vec<String> {
+        let s = parse_sweep(&format!(
+            "[sweep]\nmodel = \"b737.avl\"\nsampling = \"factorial\"\n{parameters}{OUTPUTS}"
+        ))
+        .unwrap();
+        let mut seen = Vec::new();
+        let csv = sweep_file_csv_models_with(
+            &s,
+            &c.avl,
+            &c.mesh,
+            &runs_dir(),
+            false,
+            &c.base,
+            &deldes,
+            AxisOptions::default(),
+            fast,
+            &mut |n, of| seen.push((n, of)),
+        )
+        .unwrap();
+        let rows: Vec<String> = csv.lines().skip(1).map(str::to_string).collect();
+        assert!(seen.is_sorted() && seen.last() == Some(&(rows.len(), rows.len())));
+        rows
+    };
+    let fin = parameter("Fin.translate_x", &fins(&c).join(", "));
+    let machs = ["0.2", "0.3"];
+    let mach = parameter("Mach", &machs.join(", "));
+    for (n, fast) in [(2, false), (2, true), (CHAIN_BATCH_MIN, true)] {
+        let alpha = alphas(n);
+        // Fin outermost, Mach innermost; and Mach outermost.
+        let inner = run(&format!("{fin}{alpha}{mach}"), fast);
+        let outer = run(&format!("{mach}{fin}{alpha}"), fast);
+        assert_eq!((inner.len(), outer.len()), (6 * n, 6 * n));
+        for (k, m) in machs.iter().enumerate() {
+            let one = parameter("Mach", m);
+            let want_inner = run(&format!("{fin}{alpha}{one}"), fast);
+            let want_outer = run(&format!("{one}{fin}{alpha}"), fast);
+            let got_inner: Vec<String> = inner.iter().skip(k).step_by(2).cloned().collect();
+            let got_outer = outer[3 * n * k..][..3 * n].to_vec();
+            for (got, want) in [(got_inner, want_inner), (got_outer, want_outer)] {
+                if !fast {
+                    assert_eq!(got, want, "Mach {m}");
+                    continue;
+                }
+                let got: Vec<Vec<f64>> = got.iter().map(|r| cells(r)).collect();
+                let want: Vec<Vec<f64>> = want.iter().map(|r| cells(r)).collect();
+                for col in 0..want[0].len() {
+                    let peak = want.iter().fold(0.0f64, |m, r| m.max(r[col].abs()));
+                    for (g, w) in got.iter().zip(&want) {
+                        let gap = (g[col] - w[col]).abs();
+                        assert!(gap <= 1e-10 * peak, "Mach {m}, column {col}: {g:?} {w:?}");
+                    }
+                }
+            }
+        }
+        // The Mach number changes the rows.
+        assert_ne!(cells(&outer[0])[4], cells(&outer[3 * n])[4]);
+    }
+}

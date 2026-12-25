@@ -20,7 +20,7 @@ use volar_aero::exec::{OperatingPoint, Prepared, Solution};
 use volar_aero::polar::{SpanPolars, solve_batch_with_polars};
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
-use volar_testdata::{reference_solver, solver_case_dir, workspace_root};
+use volar_testdata::{reference_solver, solver_case_dir};
 
 const CASES: [(&str, f64); 3] = [
     ("vanilla-m03", 0.3),
@@ -157,9 +157,7 @@ fn karman_tsien_changes_per_mach() {
 
 /// The number rows of the docs/polars.md table under `head`.
 fn doc_rows(head: &str) -> Vec<Vec<f64>> {
-    let text = std::fs::read_to_string(workspace_root().join("docs/polars.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let text = volar_testdata::doc_text("docs/polars.md");
     let at = text.find(head).expect("the table");
     text[at..]
         .lines()

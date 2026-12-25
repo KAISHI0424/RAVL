@@ -1,9 +1,36 @@
-//! `volar survey` (T2792): where its points come from, and its CSV.
+//! `volar survey` (T2792): where its points come from, its CSV and its
+//! JSON, and the JSON of `volar pressures` (T2802).
 
 use std::path::Path;
 
-use volar_aero::{OffBodyVelocity, SurveyState};
+use serde_json::{Value, json};
+use volar_aero::oml::OmlSurface;
+use volar_aero::{OffBodyVelocity, OperatingPoint, Prepared, SolveError, SurveyState};
 use volar_geom::Vec3;
+use volar_geom::mesh::Mesh;
+use volar_io::avl::AvlFile;
+
+use crate::modes_json::number;
+
+/// What `volar survey` prints: AVL's listing, `--csv`, `--json` (T2793) or
+/// `--vtk` (T2803), which needs to know how the points hang together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SurveyFormat {
+    Listing,
+    Csv,
+    Json,
+    Vtk(Vec<Shape>),
+}
+
+/// How some of the survey's points, one after the other, hang together: on
+/// their own (`--points`), along a line, or as a patch of `n` rows of `m`
+/// points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Points(usize),
+    Line(usize),
+    Patch(usize, usize),
+}
 
 /// The points a `--line` option names: `count` from one point to another,
 /// both included.
@@ -142,6 +169,47 @@ pub fn read_points(path: &Path) -> Result<Vec<Vec3>, String> {
     Ok(out)
 }
 
+/// The velocity at each of `points` in the solved state `point`, from a
+/// setup about that state's Mach number and reference point.
+///
+/// # Errors
+/// When the solver stops.
+pub fn velocities(
+    prep: &Prepared,
+    file: &AvlFile,
+    mesh: &Mesh,
+    point: &OperatingPoint,
+    deldes: &[f64],
+    points: &[Vec3],
+) -> Result<Vec<OffBodyVelocity>, SolveError> {
+    // A thousand points at a time (the matrices grow with points times
+    // vortices), and never as many as there are vortices: AVL's VVOR
+    // would take them for control points and use other vortex cores.
+    let n = mesh.vortices.len();
+    let size = if n == 1000 { 999 } else { 1000 };
+    let mut v = Vec::with_capacity(points.len());
+    for part in points.chunks(size) {
+        let (one, rest) = part.split_at(usize::from(part.len() == n));
+        for some in [one, rest] {
+            let m = prep.off_body_matrices(&file.header, mesh, point.xyz_ref, some);
+            v.extend(prep.off_body_velocities(mesh, point, deldes, &m)?);
+        }
+    }
+    Ok(v)
+}
+
+/// Why `volar pressures` refuses the file `name`: the surfaces of `mesh`
+/// built from a part of their airfoils' x range.
+#[must_use]
+pub fn no_pressures(name: &str, mesh: &Mesh) -> String {
+    let part = mesh.surfaces.iter().filter(|s| !s.full_airfoil_range);
+    let names: Vec<&str> = part.map(|s| s.name.trim()).collect();
+    format!(
+        "{name} has no surface pressures: only a part of the airfoils' x range is used on {}",
+        names.join(", ")
+    )
+}
+
 /// The survey as CSV, each number in the shortest form that reads back to
 /// the same bits: the point, the velocity over the freestream speed and its
 /// size, the Mach number, the flow angles in degrees (`atan2(vz, vx)` and
@@ -156,6 +224,157 @@ pub fn survey_csv(state: &SurveyState, points: &[Vec3], velocities: &[OffBodyVel
         out.push('\n');
     }
     out
+}
+
+/// The survey as a VTK legacy `PolyData` file for `ParaView` (T2803): the
+/// points with [`survey_csv`]'s numbers as point values (`velocity` as a
+/// vector), a vertex per point of a file, a line per `--line` and the quads
+/// of every `--grid`.
+///
+/// # Panics
+/// If the `shapes` don't have as many points as there are.
+#[must_use]
+pub fn survey_vtk(
+    state: &SurveyState,
+    points: &[Vec3],
+    velocities: &[OffBodyVelocity],
+    shapes: &[Shape],
+) -> String {
+    let num = volar_io::vtk::number;
+    let rows: Vec<[f64; 11]> = points
+        .iter()
+        .zip(velocities)
+        .map(|(p, v)| volar_aero::offbody::survey_row(state.mach, *p, v))
+        .collect();
+    let n = rows.len();
+    let mut cells: [Vec<Vec<usize>>; 3] = Default::default();
+    let mut at = 0;
+    for shape in shapes {
+        match *shape {
+            Shape::Points(k) => {
+                cells[0].extend((at..at + k).map(|i| vec![i]));
+                at += k;
+            }
+            Shape::Line(k) => {
+                cells[1].push((at..at + k).collect());
+                at += k;
+            }
+            Shape::Patch(k, m) => {
+                for i in 1..k {
+                    for j in 1..m {
+                        let (a, b) = (at + (i - 1) * m + j - 1, at + i * m + j - 1);
+                        cells[2].push(vec![a, b, b + 1, a + 1]);
+                    }
+                }
+                at += k * m;
+            }
+        }
+    }
+    assert_eq!(at, n, "the shapes hold every point");
+    let mut out = format!(
+        "# vtk DataFile Version 3.0\nVOLAR flow survey\nASCII\nDATASET POLYDATA\n\
+         POINTS {n} double\n"
+    );
+    let vector = |r: &[f64]| r.iter().map(|x| num(*x)).collect::<Vec<_>>().join(" ") + "\n";
+    out.extend(rows.iter().map(|r| vector(&r[..3])));
+    for (name, cells) in ["VERTICES", "LINES", "POLYGONS"].iter().zip(&cells) {
+        if cells.is_empty() {
+            continue;
+        }
+        let size: usize = cells.iter().map(|c| c.len() + 1).sum();
+        out += &format!("{name} {} {size}\n", cells.len());
+        for c in cells {
+            out += &c.len().to_string();
+            out.extend(c.iter().map(|i| format!(" {i}")));
+            out.push('\n');
+        }
+    }
+    out += &format!("POINT_DATA {n}\nVECTORS velocity double\n");
+    out.extend(rows.iter().map(|r| vector(&r[3..6])));
+    let names = ["speed", "mach", "alpha_deg", "beta_deg", "cp0"];
+    for (k, name) in names.iter().enumerate() {
+        out += &format!("SCALARS {name} double 1\nLOOKUP_TABLE default\n");
+        out.extend(rows.iter().map(|r| vector(&r[6 + k..=6 + k])));
+    }
+    out
+}
+
+/// Put the solved `state` and the `reference` values into the JSON object
+/// `head`, as `volar solve --json` names and rounds them.
+pub fn add_state(head: &mut Value, state: &SurveyState) {
+    // Divided, as AVL and `volar solve --json` have it.
+    let degrees = |a: f64| number(a / (std::f64::consts::PI / 180.0));
+    head["state"] = json!({
+        "alpha": degrees(state.alpha),
+        "beta": degrees(state.beta),
+        "Mach": number(state.mach),
+    });
+    head["reference"] = json!({
+        "Sref": number(state.refs.sref),
+        "Cref": number(state.refs.cref),
+        "Bref": number(state.refs.bref),
+        "xyz": state.xyz_ref.iter().map(|x| number(*x)).collect::<Vec<_>>(),
+    });
+}
+
+/// `volar pressures --json`'s object (T2802): `head` as in [`survey_json`]
+/// with the solved `state`, the `reference` values, the surfaces' names and
+/// one object per vortex element in the mesh's order, the numbers of
+/// [`volar_aero::oml::oml_csv`] (docs/schema/pressures.schema.json).
+#[must_use]
+pub fn pressures_json(mut head: Value, state: &SurveyState, surfaces: &[OmlSurface]) -> Value {
+    add_state(&mut head, state);
+    head["surfaces"] = surfaces.iter().map(|s| s.name.trim()).collect();
+    let mut elements: Vec<(usize, Value)> = Vec::new();
+    for (k, s) in surfaces.iter().enumerate() {
+        for (&[strip, vortex], e) in s.ids.iter().zip(&s.elements) {
+            // The lower side is 0, the upper one 1.
+            let side = |i: usize| {
+                let point = [e[i], e[2 + i], e[4 + i]].map(number);
+                json!({"point": point, "cp": number(e[6 + i])})
+            };
+            let one = json!({
+                "surface": k,
+                "strip": strip,
+                "vortex": vortex,
+                "lower": side(0),
+                "upper": side(1),
+            });
+            elements.push((vortex, one));
+        }
+    }
+    elements.sort_by_key(|e| e.0);
+    head["elements"] = elements.into_iter().map(|e| e.1).collect();
+    head
+}
+
+/// `volar survey --json`'s object (T2793): `head` (the file, the run file,
+/// the case, its title and the design variables) with the solved `state`,
+/// the `reference` values and one object per point, the numbers of
+/// [`survey_csv`] (docs/schema/survey.schema.json).
+#[must_use]
+pub fn survey_json(
+    mut head: Value,
+    state: &SurveyState,
+    points: &[Vec3],
+    velocities: &[OffBodyVelocity],
+) -> Value {
+    let list = |v: &[f64]| v.iter().map(|x| number(*x)).collect::<Vec<_>>();
+    add_state(&mut head, state);
+    let one = |(p, v): (&Vec3, &OffBodyVelocity)| {
+        let r = volar_aero::offbody::survey_row(state.mach, *p, v);
+        json!({
+            "point": list(&r[..3]),
+            "velocity": list(&r[3..6]),
+            "speed": number(r[6]),
+            "Mach": number(r[7]),
+            "alpha": number(r[8]),
+            "beta": number(r[9]),
+            "cp0": number(r[10]),
+        })
+    };
+    head["points"] = points.iter().zip(velocities).map(one).collect();
+    head
 }
 
 #[cfg(test)]

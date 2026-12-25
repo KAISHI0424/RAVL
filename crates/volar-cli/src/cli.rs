@@ -316,6 +316,13 @@ pub enum Command {
         /// case's `decambered`
         #[arg(long, requires = "polars")]
         decamber: bool,
+        /// Also print how far CL and CDind are from their values on an
+        /// endlessly fine mesh, estimated (Richardson) by solving each
+        /// case's state once more with twice the vortices along the chord
+        /// and the span (VOLAR's own; a setup of four times the vortices);
+        /// with --json, each case's `convergence`
+        #[arg(long, conflicts_with = "polars")]
+        convergence: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
         surfaces: bool,
@@ -647,6 +654,17 @@ pub enum Command {
         /// file's units
         #[arg(long, requires = "json", conflicts_with = "table")]
         mass_sensitivities: bool,
+        /// With --table or --json: how far aft each case's CG can move, its
+        /// trim held by a couple, before the number of its unstable modes
+        /// changes, looked for up to one Cref (a VOLAR addition)
+        #[arg(long = "cg-margin", requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
+        cg_margin: bool,
+        /// Take the air's apparent inertia about each case's CG, as its own
+        /// inertia is, instead of about the .avl file's origin as AVL does
+        /// (a VOLAR addition; on the b737 sample it moves the short period
+        /// by 6 percent)
+        #[arg(long = "apparent-about-cg", conflicts_with_all = ["approximate", "cg_margin"])]
+        apparent_about_cg: bool,
         /// The order of each case's eigenvalues (in the text, --table and
         /// --json): real (by real part, then imaginary part from the top;
         /// the default) or eispack (EISPACK RG's order, as AVL's MODE
@@ -717,7 +735,7 @@ pub enum Command {
         /// DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed
         /// from a fresh session as MODE's N does, and list the files with
         /// each mode's name (a VOLAR addition)
-        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero"])]
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["json", "table", "eig", "locus", "system", "approximate", "rate_terms", "polars", "cl", "velocity", "cm_zero", "roll_zero", "yaw_zero", "apparent_about_cg"])]
         animate: Option<PathBuf>,
         /// With --animate: the time between two frames, seconds (the MODE
         /// menu's T value DTMOVIE)
@@ -1154,6 +1172,15 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        /// Run at the state that `volar trim --json` or `volar solve --json`
+        /// wrote to this file for the --case: its alpha, beta, nonzero
+        /// rates p'b/2V, qc/2V, r'b/2V and every control deflection
+        #[arg(
+            long = "state-from",
+            value_name = "FILE",
+            conflicts_with_all = ["alpha", "beta", "controls"]
+        )]
+        state_from: Option<PathBuf>,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)
@@ -1161,10 +1188,77 @@ pub enum Command {
         designs: Vec<(String, f64)>,
         /// Print the points as CSV with every digit instead of AVL's
         /// listing
-        #[arg(long)]
+        #[arg(long, conflicts_with = "json")]
         csv: bool,
-        /// Write the listing (or CSV) to this file instead of stdout; an
+        /// Print the state, the reference values and the points as one
+        /// JSON object instead (see docs/cli-json.md)
+        #[arg(long)]
+        json: bool,
+        /// Print a VTK file for ParaView instead: the points of each
+        /// --line joined, those of each --grid as a surface, with the
+        /// velocity, the Mach number, the flow angles and cp0
+        #[arg(long, conflicts_with_all = ["csv", "json"])]
+        vtk: bool,
+        /// Write the listing (CSV, JSON or VTK) to this file instead of stdout; an
         /// existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+    },
+    /// Print the pressure coefficients on the wing's real upper and lower
+    /// surfaces for a run case's solved (or trimmed) state, as AVL's CPOM
+    /// finds them: each vortex element's load, half on either side, and the
+    /// pressure from the airfoil's thickness
+    Pressures {
+        /// The .avl file (with the .run file beside it)
+        file: PathBuf,
+        /// The run case, from 1
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
+        /// Set alpha directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        alpha: Option<f64>,
+        /// Set beta directly to this angle (degrees)
+        #[arg(long, value_name = "DEG", value_parser = finite, allow_negative_numbers = true)]
+        beta: Option<f64>,
+        /// Use this Mach number instead of the run case's
+        #[arg(long, value_name = "M", value_parser = finite, allow_negative_numbers = true)]
+        mach: Option<f64>,
+        /// Set a control's deflection directly (degrees); may be given
+        /// once per control
+        #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
+        controls: Vec<(String, f64)>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale); may be given once per design variable
+        /// (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// What to print: one CSV row per vortex element, AVL's
+        /// cpoml.dat (the surfaces' grids, then the elements' centres and
+        /// pressures, the lower and upper pressures swapped as AVL 3.52
+        /// has them), or a VTK file of the two surfaces for ParaView
+        #[arg(long, value_enum, default_value_t = PressureFormat::Csv)]
+        format: PressureFormat,
+        /// Print the state, the reference values and the elements'
+        /// pressures as one JSON object instead (see docs/cli-json.md)
+        #[arg(long, conflicts_with = "format")]
+        json: bool,
+        /// Write the pressures to this file instead of stdout; an existing
+        /// file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
         /// Replace an existing --output file
@@ -1259,6 +1353,9 @@ pub enum Command {
         /// docs/cli-json.md)
         #[arg(long)]
         json: bool,
+        /// Print the points solved so far on stderr as the grid runs
+        #[arg(long)]
+        progress: bool,
         /// Print on stderr how many states and factorized setups the grid
         /// took, and how long each stage took
         #[arg(long)]
@@ -1748,6 +1845,12 @@ pub enum Command {
         /// parameters) and the files it reads, without solving
         #[arg(long, conflicts_with_all = ["summary", "fast", "exact", "progress", "output", "parquet", "force", "no_summary"])]
         dry_run: bool,
+        /// Write each geometry of the points as an .avl file (model-1.avl,
+        /// ...) into this folder, with its airfoil, mass and run files, so
+        /// that AVL opens it, and models.csv naming every point's model,
+        /// without solving
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["summary", "dry_run", "rerun_failed", "failed_parameters", "sensitivities", "fast", "exact", "progress", "output", "parquet", "no_summary", "json", "quiet"])]
+        models: Option<PathBuf>,
         /// Solve again only the failed rows of a CSV this sweep file wrote
         /// and write the whole table with those rows replaced (to --output,
         /// the csv key with --force, or standard output)
@@ -2206,6 +2309,18 @@ pub enum ModeOrder {
     Eispack,
 }
 
+/// `volar pressures --format` (task T2799).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum PressureFormat {
+    // Plain comments: see `Format`.
+    // One row per vortex element.
+    Csv,
+    // AVL's cpoml.dat, its two pressures swapped as there.
+    Avl,
+    // VTK legacy PolyData for ParaView (task T2800).
+    Vtk,
+}
+
 /// `volar stl --format` (task T669).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Format {
@@ -2307,6 +2422,7 @@ impl Command {
             | Self::Shear { mass, .. }
             | Self::Loads { mass, .. }
             | Self::Survey { mass, .. }
+            | Self::Pressures { mass, .. }
             | Self::Grid { mass, .. }
             | Self::Polars { mass, .. }
             | Self::Stall { mass, .. } => mass.as_ref(),
@@ -2333,6 +2449,7 @@ impl Command {
             | Command::Run { .. }
             | Command::Loads { .. }
             | Command::Survey { .. }
+            | Command::Pressures { .. }
             | Command::Locus { .. }
             | Command::Polars { .. }
             | Command::Stall { .. }
@@ -2420,6 +2537,7 @@ mod tests {
                 "run",
                 "loads",
                 "survey",
+                "pressures",
                 "grid",
                 "response",
                 "locus",

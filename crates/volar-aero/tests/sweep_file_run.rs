@@ -317,21 +317,28 @@ fn csv_key_writes_the_text() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// With two threads the calls count two states at a time (T2805), and stop
+/// at the end of each set of design changes.
 #[test]
-fn progress_after_each_design_set() {
+fn progress_after_each_batch() {
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(2);
+    pool.build().unwrap().install(progress_on_two_threads);
+}
+
+fn progress_on_two_threads() {
     use volar_aero::sweep::run_sweep_file_with;
     let axes = AxisOptions::default();
 
-    // No design changes: one group, one call.
+    // No design changes: one set, a call per two states.
     let path = data().join("sweep.toml");
     let mut calls = Vec::new();
     let text =
         run_sweep_file_with(&path, axes, Some(false), &mut |d, t| calls.push((d, t))).unwrap();
-    assert_eq!(calls, [(6, 6)]);
+    assert_eq!(calls, [(2, 6), (4, 6), (6, 6)]);
     assert_eq!(text, run_sweep_file(&path, axes, Some(false)).unwrap());
 
     // testdes (no run file: AVL's default case) over a design variable:
-    // one call per design set, in the order the sets first appear.
+    // the sets in the order they first appear, no call covering two of them.
     let model = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../reference/avl-3.52/runs/testdes.avl")
         .canonicalize()
@@ -347,6 +354,12 @@ fn progress_after_each_design_set() {
             "[0, 1, 2]",
             "[1, 3]",
             vec![(2, 6), (4, 6), (6, 6)],
+        ),
+        (
+            "factorial",
+            "[0, 1]",
+            "[1, 3, 5]",
+            vec![(2, 6), (3, 6), (5, 6), (6, 6)],
         ),
     ] {
         let mut f = parse_sweep(&format!(

@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { VolarApi } from "../extension";
+import { CONVERGENCE_TABLE, MODES_TABLE, resultTables } from "../panels/results-tables";
 import { solved } from "./bundled";
 
 suite("commands", () => {
@@ -41,6 +42,28 @@ suite("commands", () => {
     );
     if (solved(modes)) {
       assert.ok(modes.modes !== null && modes.modes !== undefined, "the modes JSON");
+      // T2821: the line of the CG margin under the modes table.
+      const table = resultTables(modes, 1).tables.find((t) => t.title === MODES_TABLE);
+      assert.match(table?.caption ?? "", /^(.*\n)?CG margin: /);
+    }
+    // T2827: Check Mesh Convergence answers with the plain run's result and
+    // the estimate, which the panel's table shows.
+    const checked: RunEvent[] = [];
+    const sub1 = a.runner?.onDidRun((e) => checked.push(e));
+    const mesh = (await vscode.commands.executeCommand(COMMANDS.checkConvergence, vanilla, 1)) as RunAnswer | null;
+    sub1?.dispose();
+    assert.ok(mesh !== null && mesh !== undefined && mesh.schema === 1, JSON.stringify(mesh));
+    assert.deepStrictEqual(checked, [
+      { uri: vanilla.toString(), case: 1, apart: "beta 0", answer: mesh, convergence: true },
+    ]);
+    if (solved(mesh)) {
+      assert.strictEqual(mesh.error, null);
+      assert.deepStrictEqual(mesh.result, modes.result);
+      const table = resultTables(mesh, 1).tables.find((t) => t.title === CONVERGENCE_TABLE);
+      assert.deepStrictEqual(
+        table?.rows.map((r) => r[0]),
+        ["CLtot", "CDind"],
+      );
     }
     // T1630: Trim with a CL target (given, so no input box) answers as
     // volar/run does and fires one run that remembers the target.
@@ -48,7 +71,7 @@ suite("commands", () => {
     const trimmed = (await vscode.commands.executeCommand(COMMANDS.trim, vanilla, 1, 0.8)) as RunAnswer | null;
     sub2?.dispose();
     assert.ok(trimmed !== null && trimmed !== undefined && trimmed.schema === 1, JSON.stringify(trimmed));
-    assert.deepStrictEqual(ran[1], { uri: vanilla.toString(), case: 1, answer: trimmed, trimCl: 0.8 });
+    assert.deepStrictEqual(ran[1], { uri: vanilla.toString(), case: 1, apart: "beta 0", answer: trimmed, trimCl: 0.8 });
     if (solved(trimmed)) {
       const cl = (trimmed.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL;
       assert.ok(Math.abs(cl - 0.8) < 1e-10, String(cl));
@@ -67,6 +90,7 @@ suite("commands", () => {
     assert.deepStrictEqual(ran[2], {
       uri: vanilla.toString(),
       case: 1,
+      apart: "beta 0",
       answer: level,
       trimVelocity: 30,
       zeroMoments: { roll: ["aileron"] },
@@ -80,7 +104,7 @@ suite("commands", () => {
     const atCl = (await vscode.commands.executeCommand(COMMANDS.trimToCl, vanilla, 1, 0.9)) as RunAnswer | null;
     sub4?.dispose();
     assert.ok(atCl !== null && atCl !== undefined && atCl.schema === 1, JSON.stringify(atCl));
-    assert.deepStrictEqual(ran[3], { uri: vanilla.toString(), case: 1, answer: atCl, trimCl: 0.9 });
+    assert.deepStrictEqual(ran[3], { uri: vanilla.toString(), case: 1, apart: "beta 0", answer: atCl, trimCl: 0.9 });
     if (solved(atCl)) {
       const cl = (atCl.result as { cases: { totals: { CL: number } }[] }).cases[0].totals.CL;
       assert.ok(Math.abs(cl - 0.9) < 1e-10, String(cl));

@@ -7,7 +7,7 @@ mod common;
 use common::inputs_of;
 use volar_dyn::eigen::{
     Derivative, MarginError, SensitivitySweepError, crossings, eigenmodes, refine_crossing,
-    stability_margin, track_modes,
+    stability_margin, stability_margin_until_drop, track_modes,
 };
 use volar_dyn::sysmat::{Missing, SysInputs, ip, sysmat};
 use volar_testdata::sys_dump;
@@ -81,4 +81,73 @@ fn refusals_name_the_state() {
         })
     );
     assert_eq!(e.to_string(), "state 1: SYSMAT refused it ([Mass])");
+}
+
+/// T2816: a pair that splits into two real roots inside the crossing's
+/// bracket (found in b737, bd and supra by sweeping every derivative down
+/// to minus its value, and up): the margin is where the number of unstable
+/// modes changes, not a panic. Every other margin is the hand chain's.
+#[test]
+fn a_pair_that_splits_inside_the_bracket() {
+    let unstable = |base: &SysInputs, d: Derivative, s: f64| {
+        let mut p = base.clone();
+        let t = if d.moment {
+            &mut p.cmtot_u
+        } else {
+            &mut p.cftot_u
+        };
+        t[d.component][d.axis] *= s;
+        let a = sysmat(&p).unwrap().a;
+        let modes = eigenmodes(&a, p.parval[ip::VEE], p.bref, p.unitl).unwrap();
+        (modes.iter().filter(|m| m.value.re > 0.0).count(), modes)
+    };
+    let mut split = Vec::new();
+    let mut chained = 0;
+    for name in ["plane", "b737", "bd", "supra"] {
+        let base = inputs_of(&sys_dump(name).unwrap()[0].state);
+        for d in Derivative::all() {
+            for (step, count) in [(-0.1, 21), (-0.3, 7), (0.5, 11)] {
+                let scales: Vec<f64> = (0..count).map(|k| 1.0 + step * f64::from(k)).collect();
+                let (m, stop) = stability_margin_until_drop(&base, d, &scales).unwrap();
+                let n = stop.map_or(scales.len(), |s| {
+                    scales.iter().position(|x| *x == s).unwrap()
+                });
+                let states: Vec<_> = scales[..n]
+                    .iter()
+                    .map(|&s| unstable(&base, d, s).1)
+                    .collect();
+                let order = track_modes(&states).unwrap();
+                let Some(c) = crossings(&states, &order, &scales[..n]).first().copied() else {
+                    assert_eq!(m, None);
+                    continue;
+                };
+                let (lo, hi) = (scales[c.state], scales[c.state + 1]);
+                match refine_crossing(|s| unstable(&base, d, s).1, &c, lo, hi, 1e-10) {
+                    Ok(r) => {
+                        let m = m.unwrap();
+                        assert_eq!((m.scale, m.frequency), (r.parameter, r.frequency));
+                        chained += 1;
+                    }
+                    Err(_) => split.push((name, d, step, m)),
+                }
+            }
+        }
+    }
+    assert!(chained > 50, "{chained}");
+    // Steps of 0.1 and 0.3 find the same place.
+    let scale = |step: f64| {
+        let row = split
+            .iter()
+            .find(|r| r.0 == "supra" && r.1.name() == "Cm_w" && r.2 == step);
+        row.and_then(|r| r.3).unwrap().scale
+    };
+    assert!((scale(-0.1) - scale(-0.3)).abs() < 1e-8);
+    for (name, d, step, m) in split {
+        let base = inputs_of(&sys_dump(name).unwrap()[0].state);
+        let m = m.unwrap();
+        let before = unstable(&base, d, m.scale - 1e-5 * step.signum()).0;
+        let after = unstable(&base, d, m.scale + 1e-5 * step.signum()).0;
+        assert_eq!(after > before, m.destabilizing);
+        assert_ne!(after, before, "{name} {}", d.name());
+    }
 }

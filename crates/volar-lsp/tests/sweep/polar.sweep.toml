@@ -13,3 +13,4 @@ count = 10
 
 [output]
 columns = ["CL", "CD", "CDff", "e"]
+csv = "plane.csv"

@@ -111,18 +111,102 @@ pub fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// The text of a page of the repository, such as `docs/sweep.md`, with LF
+/// line ends: git checks the pages out with CRLF on Windows, where a test
+/// that looks for a text across lines would miss it (T2807).
+///
+/// # Panics
+/// When the page can't be read.
+#[must_use]
+pub fn doc_text(page: &str) -> String {
+    std::fs::read_to_string(workspace_root().join(page))
+        .unwrap_or_else(|e| panic!("{page}: {e}"))
+        .replace("\r\n", "\n")
+}
+
 /// A name part for a test's temporary files, such as `1234-7`: the process
 /// and the thread. The test runner gives each test a thread of its own, so
 /// two tests running at the same time never share a folder, even when
 /// their helper is given the same tag; within one test it stays the same,
 /// so a path can be built twice. Every temporary path of the tests holds
 /// it or a counter (tests/temporary_folders.rs).
+///
+/// What the test left in the temporary folder under such a name
+/// (`volar...` with the id in it) is removed when its thread ends, unless a
+/// panic was seen on it: a failed test's files stay to be looked at (T2632).
+/// So a folder that other tests use too needs a name with a counter.
 pub fn test_id() -> String {
-    let thread: String = format!("{:?}", std::thread::current().id())
-        .chars()
-        .filter(char::is_ascii_digit)
-        .collect();
-    format!("{}-{thread}", std::process::id())
+    LEFTOVERS.with(|l| l.id.clone())
+}
+
+thread_local! {
+    static LEFTOVERS: Leftovers = Leftovers::new();
+}
+
+/// [`test_id`]'s name part, and the removal of the paths that hold it.
+struct Leftovers {
+    id: String,
+    thread: std::thread::ThreadId,
+}
+
+/// The threads a panic was seen on.
+static PANICKED: std::sync::Mutex<Vec<std::thread::ThreadId>> = std::sync::Mutex::new(Vec::new());
+
+impl Leftovers {
+    fn new() -> Self {
+        // The test runner catches a test's panic, so its thread ends as any
+        // other: the hook is what sees it.
+        static HOOK: std::sync::Once = std::sync::Once::new();
+        HOOK.call_once(|| {
+            let before = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                if let Ok(mut p) = PANICKED.lock() {
+                    p.push(std::thread::current().id());
+                }
+                before(info);
+            }));
+        });
+        let thread = std::thread::current().id();
+        let number: String = format!("{thread:?}")
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect();
+        Self {
+            id: format!("{}-{number}", std::process::id()),
+            thread,
+        }
+    }
+}
+
+impl Drop for Leftovers {
+    fn drop(&mut self) {
+        if PANICKED.lock().is_ok_and(|p| p.contains(&self.thread)) {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+            return;
+        };
+        for e in entries.flatten() {
+            if !holds_id(&e.file_name().to_string_lossy(), &self.id) {
+                continue;
+            }
+            // What can't be removed (a file still open on Windows) stays.
+            let _ = match e.file_type() {
+                Ok(t) if t.is_dir() => std::fs::remove_dir_all(e.path()),
+                _ => std::fs::remove_file(e.path()),
+            };
+        }
+    }
+}
+
+/// Whether `name` is a test's (`volar...`) with `id` in it, not as a part of
+/// longer numbers.
+fn holds_id(name: &str, id: &str) -> bool {
+    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    name.starts_with("volar")
+        && name.match_indices(id).any(|(at, _)| {
+            !digit(name[..at].chars().next_back()) && !digit(name[at + id.len()..].chars().next())
+        })
 }
 
 /// The ```toml blocks of a page of the workspace (a path such as

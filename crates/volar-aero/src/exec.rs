@@ -1694,7 +1694,7 @@ impl Session {
         self.check_options(&file.header);
         let body_ref = self.enter(point.mach, point.xyz_ref);
         check_deflections(mesh, point, deldes)?;
-        Prepared::new(file, mesh, point.mach, point.xyz_ref, body_ref)?
+        Prepared::for_one_state(file, mesh, point.mach, point.xyz_ref, body_ref)?
             .with_force_options(self.forces)
             .solve(file, mesh, point, deldes)
     }
@@ -1752,7 +1752,8 @@ pub fn solve_with_body_setup(
     body_ref: [f64; 3],
 ) -> Result<Solution, SolveError> {
     check_deflections(mesh, point, deldes)?;
-    Prepared::new(file, mesh, point.mach, point.xyz_ref, body_ref)?.solve(file, mesh, point, deldes)
+    Prepared::for_one_state(file, mesh, point.mach, point.xyz_ref, body_ref)?
+        .solve(file, mesh, point, deldes)
 }
 
 /// Which of the `O` menu's core sizes a typed value is for.
@@ -1867,7 +1868,8 @@ pub struct Prepared {
     /// The AIC factorization's condition warning (`None` when well
     /// conditioned).
     warning: Option<crate::linsolve::ConditionWarning>,
-    mats: crate::velsum::VelocityMatrices,
+    /// Shared by the setups moved to other reference points (T1062).
+    mats: std::sync::Arc<crate::velsum::VelocityMatrices>,
     /// The unit solutions' velocities ([`crate::velsum::unit_velocities`]),
     /// built on the first [`Prepared::solve_fast`]: the AVL-compatible
     /// path never pays for them.
@@ -1885,6 +1887,29 @@ pub struct Prepared {
     trace: Vec<crate::tpforc::TraceStrip>,
     /// What the forces include ([`Prepared::with_force_options`]).
     forces: crate::sfforc::ForceOptions,
+}
+
+/// The bytes a [`Prepared`] holds in its matrices, which grow with the
+/// square of the vortex count ([`Prepared::memory`], T1062); everything else
+/// in it grows with the count itself. Setups moved to another reference
+/// point ([`Prepared::moved_to`]) share all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetupMemory {
+    /// `WC_GAM` and `WV_GAM`: three numbers per pair of vortices, twice.
+    pub velocities: usize,
+    /// `AICN`: one number per pair.
+    pub aic: usize,
+    /// The factors, L and U each stored in full: two numbers per pair (0
+    /// for a fast moved setup that has not needed them).
+    pub lu: usize,
+}
+
+impl SetupMemory {
+    /// All of them.
+    #[must_use]
+    pub fn total(&self) -> usize {
+        self.velocities + self.aic + self.lu
+    }
 }
 
 impl Prepared {
@@ -1908,6 +1933,29 @@ impl Prepared {
         let aic = normalwash_aic(mesh, beta, &planes, &core);
         let mats = velocity_matrices(mesh, beta, &planes, &core);
         Self::build(file, mesh, mach, xyz_ref, body_ref, aic, mats, None)
+    }
+
+    /// [`Prepared::new`] without the velocity matrices, two thirds of its
+    /// memory (T2826): for [`Prepared::solve`] of one state, which then sums
+    /// them row by row ([`crate::velsum::velsum_once`]) with the same bits.
+    /// Nothing else may be asked of it, so it stays in this crate (T2829:
+    /// [`crate::convergence::Doubled`] solves several states from one).
+    pub(crate) fn for_one_state(
+        file: &AvlFile,
+        mesh: &Mesh,
+        mach: f64,
+        xyz_ref: [f64; 3],
+        body_ref: [f64; 3],
+    ) -> Result<Self, SolveError> {
+        let beta = prandtl_glauert(mach).map_err(SolveError::Mach)?;
+        let (planes, core) = (image_planes(&file.header), core_size(&file.header));
+        let aic = normalwash_aic(mesh, beta, &planes, &core);
+        let none = crate::velsum::VelocityMatrices {
+            n: 0,
+            at_control: Vec::new(),
+            at_bound: Vec::new(),
+        };
+        Self::build(file, mesh, mach, xyz_ref, body_ref, aic, none, None)
     }
 
     /// This setup with OPER's force options `forces` (its menu's `T`, `V` and
@@ -2108,7 +2156,7 @@ impl Prepared {
             &self.core,
             &changed,
         );
-        let mut mats = self.mats;
+        let mut mats = std::sync::Arc::try_unwrap(self.mats).unwrap_or_else(|m| (*m).clone());
         crate::velsum::update_velocity_matrices(
             &mut mats,
             mesh,
@@ -2141,7 +2189,7 @@ impl Prepared {
             &self.core,
             &changed,
         );
-        let mut mats = self.mats.clone();
+        let mut mats = (*self.mats).clone();
         crate::velsum::update_velocity_matrices(
             &mut mats,
             mesh,
@@ -2213,7 +2261,7 @@ impl Prepared {
             gd,
             gg,
             warning,
-            mats,
+            mats: std::sync::Arc::new(mats),
             unit_v: std::sync::OnceLock::new(),
             aic: std::sync::Arc::new(aic),
             lu: std::sync::Arc::new(lu),
@@ -2280,6 +2328,17 @@ impl Prepared {
         };
         let gam = gamsum(&self.g0, &self.gd, &self.gg, &point.delcon, deldes, &flow).gam;
         crate::decamber::strip_cl_gamma(mesh, &gam)
+    }
+
+    /// The bytes this setup's matrices hold (T1062).
+    #[must_use]
+    pub fn memory(&self) -> SetupMemory {
+        let vec3 = |v: &[Vec3]| std::mem::size_of_val(v);
+        SetupMemory {
+            velocities: vec3(&self.mats.at_control) + vec3(&self.mats.at_bound),
+            aic: std::mem::size_of_val(&self.aic.matrix[..]),
+            lu: self.lu.get().map_or(0, crate::linsolve::Lu::bytes),
+        }
     }
 
     /// The normalwash AIC matrix this setup was factored from.
@@ -3136,8 +3195,17 @@ impl Prepared {
                 deldes,
                 &flow,
             )
-        } else {
+        } else if self.mats.n == mesh.vortices.len() {
             velsum(&self.mats, &circ, self.body_v.as_ref(), &flow)
+        } else {
+            // T2826: `for_one_state`.
+            crate::velsum::velsum_once(
+                mesh,
+                (self.beta, &self.planes, &self.core),
+                &circ,
+                self.body_v.as_ref(),
+                &flow,
+            )
         };
         let (r, near) = (point.xyz_ref, self.forces.near_field);
         let mut forces = vortex_forces_with(mesh, &circ, &vel, &flow, r, near);

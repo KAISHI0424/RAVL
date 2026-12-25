@@ -250,9 +250,7 @@ fn every_angle_between_two_strips_stalls_solves() {
 /// docs/decambering.md's example is what the program prints.
 #[test]
 fn the_page_shows_the_commands_output() {
-    let page = workspace_root().join("docs/decambering.md");
-    let page = std::fs::read_to_string(page).unwrap();
-    let page = page.replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/decambering.md");
     let at = page.find("--control flap=10` finds:").unwrap();
     let block = page[at..].split("```text\n").nth(1).unwrap();
     let block = block.split("```").next().unwrap();

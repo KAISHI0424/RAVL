@@ -294,12 +294,19 @@ export function sortOrder(rows, column, descending) {
 /**
  * T1727: which of the `columns` columns of `rows` hold text: a column
  * aligns left when any cell is neither blank nor a number (JSON's "NaN"
- * and "Infinity" count as numbers).
+ * and "Infinity" count as numbers, and so (T2834) does the "-" of a missing
+ * value beside a number; a column of "-" alone stays text).
  */
 export function textColumns(rows, columns) {
-  const numeric = (cell) => {
+  const kind = (cell) => {
     const c = String(cell ?? "").trim();
-    return c === "" || /^[+-]?(NaN|Infinity)$/.test(c) || Number.isFinite(Number(c));
+    if (c === "" || c === "-") {
+      return c;
+    }
+    return /^[+-]?(NaN|Infinity)$/.test(c) || Number.isFinite(Number(c)) ? "number" : "text";
   };
-  return Array.from({ length: columns }, (_, j) => rows.some((row) => !numeric(row[j])));
+  return Array.from({ length: columns }, (_, j) => {
+    const kinds = new Set(rows.map((row) => kind(row[j])));
+    return kinds.has("text") || (kinds.has("-") && !kinds.has("number"));
+  });
 }

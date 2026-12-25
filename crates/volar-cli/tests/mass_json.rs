@@ -307,9 +307,7 @@ fn errors_are_json_with_exit_code_1() {
 #[test]
 fn the_pages_example_equals_the_output() {
     // Windows CI checks docs out with CRLF line ends.
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-json.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/cli-json.md");
     let section = &page[page.find("## `volar mass --json").unwrap()..];
     let start = section.find("```json\n").unwrap() + 8;
     let example = &section[start..start + section[start..].find("```").unwrap()];

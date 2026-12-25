@@ -71,12 +71,28 @@ What the table shows:
   and columns (bit for bit, also in `with_moved`): after b737's fin moves
   a fresh setup takes 289 ms, `with_moved` 197 ms (bit for bit) and
   `with_moved_fast` 130 ms (to 1e-10).
-- **Geometry sweeps** (T1606, T1609): a sweep of model paths at one
-  Mach number and reference point chains its setups
+- **Geometry sweeps** (T1606, T1609, T1610): a sweep of model paths chains the
+  setups of each Mach number and reference point
   (`Prepared::into_moved`, `into_moved_fast`, no copies of the
   matrices), and `BorderedSolve` solves all right-hand sides as one
   block: a 20-point fast sweep of b737's fin position takes 2.3 s
   against 7.6 s for 20 fresh setups (`moved_sweep_vs_fresh` 0.31 in the
-  budget); exact, 3.6 s against 6.2 s.
+  budget); exact, 3.6 s against 6.2 s. A trimmed sweep does the same
+  (T2831): 12 places of the fin in 3.7 s and 209 MB, 4.6 s and 727 MB
+  before.
+- **Memory** (T1062, `Prepared::memory`): b737's setup holds 163 MB, 72
+  bytes per pair of vortices: 109 MB of velocity matrices, 18 MB of AIC
+  and 36 MB of LU factors (faer stores L and U each in full). A setup
+  moved to another reference point shares all of them, so a fast grid
+  over many reference points holds one setup's matrices per Mach number,
+  at most a thread's worth of Mach numbers at a time (eight reference
+  points: 204 MB at the peak; 920 MB when each copied the velocities). The AIC matrix is an
+  eighth of a setup and moved surfaces start from it, so it is kept.
+  Measured as Linux counts the program's memory in
+  `crates/volar-aero/tests/setup_memory.rs`. A single solve
+  (`exec::solve`, T2826) sums the velocity matrices row by row instead of
+  holding them, bit for bit the same (`solve_memory.rs`): at b737's counts doubled (6020
+  vortices, `volar solve --convergence`) the program peaks at 1.1 GB
+  instead of 2.8 GB and is a quarter faster.
 - **Velocity matrices** serial are slower in VOLAR than AVL's VVOR; VOLAR
   builds them in parallel, which brings them level.

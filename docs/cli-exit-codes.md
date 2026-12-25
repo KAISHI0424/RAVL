@@ -83,6 +83,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar diff-mrf fs.txt fs.txt --tol 1e-10 --tol 1e-6` | `--tol` given twice | 2 |
 | `volar solve testdes.avl` | Prints the total forces of run case 1 | 0 |
 | `volar solve vanilla.avl` | Trims run case 1 and prints its total forces | 0 |
+| `volar solve plane.avl --convergence` | Prints how far CL and CDind are from a fine mesh's too | 0 |
+| `volar solve d81.avl --convergence` | Twice the fuselage's 32 chordwise vortices is over AVL's 50 | 1 |
 | `volar solve testdes.avl --case 2` | No run case 2 | 1 |
 | `volar solve stops.avl` | AVL stops on the blank value in `stops.run` | 1 |
 | `volar solve testdes.avl --case 0` | Run cases count from 1 | 2 |
@@ -127,6 +129,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar survey vanilla.avl` | No points are given | 2 |
 | `volar survey vanilla.avl --line=-1,0,1:4,0,1:1` | A line has at least two points | 2 |
 | `volar survey design.avl --line=0,0,1:1,0,1:2 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar pressures vanilla.avl` | Prints the pressures on vanilla's surfaces | 0 |
+| `volar pressures vanilla.avl --case 9` | vanilla.run has no run case 9 | 1 |
+| `volar pressures vanilla.avl --format dat` | No such format | 2 |
+| `volar pressures design.avl --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar run polar.run --design twist=1` | polar.avl has no design variables | 1 |
 | `volar run design.run --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar solve polar.avl --design twist=1` | polar.avl has no design variables | 1 |
@@ -186,6 +192,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar grid polar.avl --polars polar.polars --fast --vary alpha=0:2:2` | `--polars` needs the full solve, not `--fast` | 2 |
 | `volar solve polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `volar trim polar.avl --polars missing.polars` | The side file can't be read | 1 |
+| `volar modes plane.avl --table --cg-margin` | Prints each case's modes and how far aft its CG can move | 0 |
+| `volar modes plane.avl --apparent-about-cg` | Lists the modes with the air's apparent inertia about the CG | 0 |
+| `volar modes plane.avl --apparent-about-cg --approximate` | The approximate system has no apparent mass | 2 |
+| `volar modes plane.avl --cg-margin` | The margin needs `--table` or `--json` | 2 |
 | `volar modes polar.avl --polars polar.polars` | Trims each run case with the polars, then prints its eigenvalues | 0 |
 | `volar modes polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `volar modes untrim.avl --polars untrim.polars` | Run case 1's trim with the polars fails (its CL of 50 needs alpha past 90 degrees) | 1 |
@@ -217,6 +227,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar shear vanilla.avl -q` | Prints the shear and bending moments without the files' warnings | 0 |
 | `volar run vanilla.run -q` | Runs every case without the files' warnings | 0 |
 | `volar survey vanilla.avl --line=-1,0,1:4,0,1:6 -q` | Prints the flow survey without the files' warnings | 0 |
+| `volar pressures vanilla.avl -q` | Prints the pressures without the files' warnings | 0 |
 | `volar grid vanilla.avl --vary alpha=0:2:2 -q` | Solves the grid without the files' warnings | 0 |
 | `volar response vanilla.avl --control elevator --step 1 -q` | Prints the time response without the files' warnings | 0 |
 | `volar locus vanilla.avl --speed 10:20:5 -q` | Prints the root locus without the files' warnings | 0 |

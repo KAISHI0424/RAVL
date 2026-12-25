@@ -22,7 +22,7 @@ use volar_aero::{
     AxisOptions, BodyStripRow, BodyStripSurface, Listing, NoMrfFile, SolvedState,
     body_strip_blocks, references, strip_forces_body_text,
 };
-use volar_testdata::{CommandFormat, SIDESLIP_CASES, SOLVER_CASES, workspace_root};
+use volar_testdata::{CASE2_CASES, CommandFormat, SIDESLIP_CASES, SOLVER_CASES, workspace_root};
 
 /// Lines of the six listings, and how many of them VOLAR's own text
 /// equals byte for byte (with glibc).
@@ -34,6 +34,9 @@ const NOISY: usize = 78;
 /// The same at the sideslipped state (vanilla and bd, T746).
 const COVERED_S: (usize, usize) = (276, 276);
 const NOISY_S: usize = 0;
+/// The same at run case 2 (bd and supra, T1595).
+const COVERED_2: (usize, usize) = (351, 336);
+const NOISY_2: usize = 15;
 /// VOLAR's numbers against the probe's: a part of the largest of the
 /// column in the sample.
 const TOL: f64 = 1e-12;
@@ -206,8 +209,9 @@ fn check(src: Source) -> (usize, usize, usize, f64) {
     );
 
     // VOLAR's own at the state AVL printed.
-    let p = printed_point(&case, &src.st(), 0, name);
-    let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+    let index = src.run_index();
+    let p = printed_point(&case, &src.st(), index, name);
+    let sol = solved(&case, &mesh, &p, index, true).unwrap();
     assert_eq!(p.xyz_ref, avl.xyz_ref, "{name}");
     let own = body_strip_blocks(&mesh, &sol, p.xyz_ref);
     let mut worst = 0.0f64;
@@ -233,7 +237,7 @@ fn check(src: Source) -> (usize, usize, usize, f64) {
         mesh: &mesh,
         point: &p,
         solution: &sol,
-        run_case: 0,
+        run_case: index,
         axes,
     };
     assert_eq!(
@@ -286,6 +290,20 @@ fn the_sideslipped_fsb_listing_is_avls() {
     }
     assert_lines_covered("byte-for-byte lines", total, COVERED_S);
     assert_glibc_count("noisy lines", noisy, NOISY_S);
+}
+
+/// T1595: the same at run case 2 of a fresh session.
+#[test]
+fn the_second_run_cases_fsb_listing_is_avls() {
+    let (mut total, mut noisy) = ((0, 0), 0);
+    for name in CASE2_CASES {
+        let (lines, exact, n, worst) = check(Source::second_case(name));
+        eprintln!("{name} -2: {exact} of {lines} lines byte for byte, {n} noisy, worst {worst:e}");
+        total = (total.0 + lines, total.1 + exact);
+        noisy += n;
+    }
+    assert_lines_covered("byte-for-byte lines", total, COVERED_2);
+    assert_glibc_count("noisy lines", noisy, NOISY_2);
 }
 
 /// A surface's body-axis sums from its strips, as SFFORC adds them:
@@ -364,19 +382,24 @@ const CONSISTENCY_TOL: f64 = 1e-12;
 #[test]
 fn the_surface_sums_are_the_strips() {
     let mut surfaces = 0;
-    for name in SOLVER_CASES {
-        let src = Source::first(name);
-        let (case, mesh) = load_case(name);
-        let raw = std::fs::read_to_string(
-            workspace_root().join(format!("reference/outputs/{name}/probe/fsb-1.txt")),
-        )
+    let first = SOLVER_CASES.iter().map(|name| Source::first(name));
+    let second = CASE2_CASES.iter().map(|name| Source::second_case(name));
+    for src in first.chain(second) {
+        let name = &src.label();
+        let (case, mesh) = load_case(src.name);
+        let raw = std::fs::read_to_string(workspace_root().join(format!(
+            "reference/outputs/{}/probe/fsb-{}.txt",
+            src.name,
+            src.tag()
+        )))
         .unwrap()
         .replace("\r\n", "\n");
         let refs = references(&case.avl.header);
         let refs = [refs.sref, refs.cref, refs.bref];
         let avl = probe(name, &raw, AxisOptions::default().dir());
-        let p = printed_point(&case, &src.st(), 0, name);
-        let sol = solved(&case, &mesh, &p, 0, true).unwrap();
+        let index = src.run_index();
+        let p = printed_point(&case, &src.st(), index, name);
+        let sol = solved(&case, &mesh, &p, index, true).unwrap();
         let own = body_strip_blocks(&mesh, &sol, p.xyz_ref);
         let (mut worst_avl, mut worst_own) = (0.0f64, 0.0f64);
         for (a, o) in avl.blocks.iter().zip(&own) {
@@ -386,5 +409,5 @@ fn the_surface_sums_are_the_strips() {
         }
         eprintln!("{name}: worst {worst_avl:e} (AVL), {worst_own:e} (VOLAR)");
     }
-    assert_eq!(surfaces, 34);
+    assert_eq!(surfaces, 46);
 }

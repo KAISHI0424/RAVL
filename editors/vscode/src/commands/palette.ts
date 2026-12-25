@@ -9,7 +9,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { Model, RunCases } from "../tree/model";
-import type { Node } from "../tree/nodes";
+import { caseApart, titleApart, type Node } from "../tree/nodes";
 import {
   COMMANDS,
   MESSAGES,
@@ -33,7 +33,7 @@ import {
   sweepDone,
   checkSweepCommand,
 } from "./messages";
-import { allCasesTables, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
+import { allCasesTables, CONVERGENCE_TABLE, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
 import { ALL_CASES_QUANTITIES, DEFAULTS } from "../settings";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import { progressText, type StatusText } from "../status/text";
@@ -74,7 +74,7 @@ function avlOfRunFile(run: vscode.Uri, tree: ModelTreeProvider | undefined): vsc
  * editor's, else the tree's. T2554: a `.run` file, given or active, stands
  * for its `.avl` file.
  */
-function avlTarget(arg: unknown, tree: ModelTreeProvider | undefined): vscode.Uri | undefined {
+export function avlTarget(arg: unknown, tree: ModelTreeProvider | undefined): vscode.Uri | undefined {
   if (arg instanceof vscode.Uri) {
     return isRunFile(arg) ? avlOfRunFile(arg, tree) : arg;
   }
@@ -266,6 +266,8 @@ export function registerCommands(
   stlFlatThickness: () => number = () => DEFAULTS.stlFlatThickness,
   /** T2566: the terminals' extra variables. */
   programEnv: () => Record<string, string> | undefined = () => undefined,
+  /** T1617: Run Sweep on this file has ended (where the terminal tells). */
+  sweepRan: (uri: vscode.Uri) => void = () => undefined,
 ): vscode.Disposable[] {
   /** T1813: the status bar's progress (named apart from withProgress's `progress`). */
   const showProgress = progress;
@@ -370,11 +372,13 @@ export function registerCommands(
       slot?.done();
     }
   }
-  /** A run with options; with the modes (T1673), the results panel then shows their table. */
+  /** A run with options; with the modes (T1673) or the mesh convergence (T2827), the results panel then shows their table. */
   async function trimRun(target: { uri: vscode.Uri; n: number }, opts: RunOptions): Promise<RunAnswer | null> {
     const answer = await runner.run(target.uri, target.n, opts);
     if (opts.modes === true) {
       void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
+    } else if (opts.convergence === true && (answer?.convergence ?? null) !== null) {
+      void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, CONVERGENCE_TABLE);
     }
     return answer;
   }
@@ -418,12 +422,14 @@ export function registerCommands(
     const answers: { n: number; answer: RunAnswer | null }[] = [];
     let cancelled = false;
     const file = uri.toString();
+    // T2835: what tells cases of one title apart, beside their titles.
+    let apart: ReadonlyMap<number, string> = new Map();
     // The runs themselves don't replace the table in the panel meanwhile.
     // T1732: the quantity columns the setting asks for (T1733: read at each
     // drawing, so a change redraws the table without running).
     const table = (waiting: readonly number[], note = "") => {
       const rows = mergedRuns(before, answers);
-      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns(), note), rows);
+      results?.showTables((format) => allCasesTables(rows, format, file, waiting, allCasesColumns(), note, apart), rows);
       return rows;
     };
     if (results !== undefined) {
@@ -434,6 +440,7 @@ export function registerCommands(
     running = own;
     void vscode.commands.executeCommand("setContext", "volar.runningCases", true);
     try {
+      apart = new Map((await runCasesOf(uri))?.cases.map((c) => [c.number, caseApart(c)]));
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: `VOLAR: running ${name}`, cancellable: true },
         async (progress, token) => {
@@ -514,7 +521,7 @@ export function registerCommands(
           : await vscode.window.showQuickPick(
               cases.map((c) => ({
                 label: `Case ${c.number}`,
-                description: c.title,
+                description: titleApart(c.title, caseApart(c)),
                 detail: c.trim.length === 0 ? "untrimmed" : `trims ${c.trim.join(", ")}`,
                 n: c.number,
               })),
@@ -742,6 +749,11 @@ export function registerCommands(
       // T1821: during Run All Cases, in its turn.
       inTurn(arg, n, caseGiven(arg, n), () => Promise.resolve<RunOptions>({ modes: true }), trimRun),
     ),
+    // T2827: the case run with the estimate of its mesh error; the results
+    // panel then shows that table.
+    vscode.commands.registerCommand(COMMANDS.checkConvergence, (arg?: unknown, n?: number) =>
+      inTurn(arg, n, caseGiven(arg, n), () => Promise.resolve<RunOptions>({ convergence: true }), trimRun),
+    ),
     // T1642: the results panel's case compared with another case of the
     // same file, picked (or given as the first argument), run in the
     // background. A second argument stands for that run's answer (tests).
@@ -766,7 +778,7 @@ export function registerCommands(
           // T1676: each case with what it trims.
           cases.map((c) => ({
             label: `Case ${c.number}`,
-            description: c.title,
+            description: titleApart(c.title, caseApart(c)),
             detail: constraintSummary(c),
             n: c.number,
           })),
@@ -812,6 +824,7 @@ export function registerCommands(
         folderOf(uri),
         programEnv(),
         (code) => {
+          sweepRan(uri);
           void tellSweepDone(client, uri, code);
         },
       );

@@ -25,6 +25,7 @@ import {
   levelNote,
   LEVEL_MEANINGS,
   MODE_REQUIREMENTS,
+  CONVERGENCE_TABLE,
   MODES_TABLE,
   STRIPS_TABLE,
   avlNumber,
@@ -89,10 +90,25 @@ test("bd tables, exact", () => {
   assert.strictEqual(dumpResults(resultTables(load("bd"), 1)) + "\n", want("bd"));
 });
 
-test("AVL's F format", () => {
+// T2839: AVL's decimals, but no minus sign on a value that rounds to zero.
+test("numbers with AVL's decimals", () => {
   assert.strictEqual(avlNumber(1.16647, 5), "1.16647");
-  assert.strictEqual(avlNumber(-1.6e-17, 5), "-0.00000");
-  assert.strictEqual(avlNumber(-0, 5), "-0.00000");
+  assert.strictEqual(avlNumber(-1.6e-17, 5), "0.00000");
+  for (const d of [1, 2, 5, 6]) {
+    const zero = `0.${"0".repeat(d)}`;
+    for (const v of [0, -0, 1e-9, -1e-9, -0.49 * 10 ** -d, 0.49 * 10 ** -d]) {
+      assert.strictEqual(avlNumber(v, d), zero, `${v}, ${d}`);
+      assert.strictEqual(formatNumber(v, d, "avl"), zero, `${v}, ${d}`);
+    }
+    // The smallest number that shows keeps its sign.
+    assert.strictEqual(avlNumber(-0.51 * 10 ** -d, d), `-${zero.slice(0, -1)}1`);
+  }
+  assert.strictEqual(avlNumber(-1e-9, 0), "0");
+  assert.strictEqual(avlNumber(-0.00001, 5), "-0.00001");
+  // Six significant digits: only a zero is zero.
+  assert.strictEqual(formatNumber(-0, 5, "significant"), "0.00000");
+  assert.strictEqual(formatNumber(0, 5, "significant"), "0.00000");
+  assert.strictEqual(formatNumber(-1e-9, 5, "significant"), "-1.00000e-9");
   assert.strictEqual(avlNumber(0, 6), "0.000000");
   assert.strictEqual(avlNumber(4.770992030640923, 6), "4.770992");
   assert.strictEqual(avlNumber(-20.20423635781008, 6), "-20.204236");
@@ -194,6 +210,74 @@ test("a caption goes with the copies and the report", () => {
   const bare = resultsCsv({ ...r, tables: r.tables.map((x) => ({ ...x, caption: undefined })) });
   assert.strictEqual(csv, `${bare}${csvCell(note)}\r\n`);
   assert.ok(!resultsCsv(full).includes("no mode named"));
+});
+
+test("modes table shows how far aft the CG can move", () => {
+  const plain = load("bd-modes") as unknown as { modes: { cases: object[] } };
+  const caption = (more: object) => {
+    const a = { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], ...more }] } } as unknown as RunAnswer;
+    return resultTables(a, 1).tables.find((x) => x.title === MODES_TABLE)?.caption;
+  };
+  // An older volar gives no margin.
+  assert.strictEqual(caption({}), undefined);
+  const m = { offset: 1.598701, offset_cref: 0.1598701, xcg: 4.998701, frequency: 0, destabilizing: true };
+  assert.strictEqual(
+    caption({ cg_margin: m }),
+    "CG margin: 1.5987 aft (0.1599 Cref), to Xcg = 4.9987; past it one more mode is unstable",
+  );
+  assert.strictEqual(
+    caption({ cg_margin: { ...m, frequency: 0.3, destabilizing: false } }),
+    "CG margin: 1.5987 aft (0.1599 Cref), to Xcg = 4.9987; past it one fewer oscillation is unstable",
+  );
+  assert.strictEqual(caption({ cg_margin: null }), "CG margin: no change in stability up to one Cref aft");
+});
+
+test("T2827: the mesh convergence table is volar solve --convergence's block", () => {
+  const with_ = (convergence: unknown) => resultTables({ ...load("bd"), convergence } as RunAnswer, 1).tables;
+  // bd's case 1; docs/cli-recipes.md shows the text command's numbers.
+  const c = {
+    CL: {
+      mesh: 0.699999999999992,
+      twice: 0.6912014815715292,
+      extrapolated: 0.6824029631430664,
+      error: 0.017597036856925596,
+    },
+    CDind: {
+      mesh: 0.011312314065879663,
+      twice: 0.011055911326603603,
+      extrapolated: 0.010799508587327544,
+      error: 0.0005128054785521197,
+    },
+  };
+  const tables = with_(c);
+  const i = tables.findIndex((t) => t.title === CONVERGENCE_TABLE);
+  assert.strictEqual(tables[i - 1].title, "Forces and moments (FT)");
+  assert.deepStrictEqual(tables[i].columns, [
+    "",
+    "this mesh",
+    "twice the counts",
+    "extrapolated",
+    "this mesh is off by",
+    "%",
+  ]);
+  assert.deepStrictEqual(tables[i].rows, [
+    ["CLtot", "0.7000000", "0.6912015", "0.6824030", "0.0175970", "+2.58"],
+    ["CDind", "0.0113123", "0.0110559", "0.0107995", "0.0005128", "+4.75"],
+  ]);
+  // Below the estimate, and one with no percentage of zero.
+  const low = with_({
+    CL: { mesh: 0.98, twice: 0.99, extrapolated: 1, error: -0.02 },
+    CDind: { mesh: 0, twice: 0, extrapolated: 0, error: 0 },
+  });
+  assert.deepStrictEqual(
+    low[i].rows.map((r) => r[5]),
+    ["-2.00", "-"],
+  );
+  // Not asked for, or refused: the other tables alone.
+  const plain = resultTables(load("bd"), 1).tables;
+  for (const none of [undefined, null, {}]) {
+    assert.deepStrictEqual(with_(none), plain);
+  }
 });
 
 test("modes table notes a missing spiral or phugoid", () => {
@@ -644,7 +728,7 @@ test("vanilla Strips table, exact and as AVL printed it", () => {
     ["Wing (YDUP)", "12", "0.54522", "1.22526"],
     ["H-stab", "6", "0.03802", "0.48881"],
     ["H-stab (YDUP)", "6", "0.03802", "0.48881"],
-    ["V-stab", "5", "-0.00000", "0.00000"],
+    ["V-stab", "5", "0.00000", "0.00000"],
   ]);
   const cl = fs
     .readFileSync(
@@ -774,6 +858,15 @@ test("row links of the Strips and modes tables", () => {
     "Mode 7 shape: phugoid",
     "Mode 8 shape: phugoid",
   ]);
+  // T1640: the Animate buttons need the steady motion, which an older program doesn't give.
+  const animated = (motion?: object) => {
+    const modes = JSON.parse(JSON.stringify(shapes)) as { modes: { cases: { motion?: object }[] } };
+    modes.modes.cases[0].motion = motion;
+    const all = resultTables({ ...a, ...(modes as unknown as object) } as RunAnswer, 1).tables;
+    return all.filter((t) => t.animated === true).map((t) => t.title);
+  };
+  assert.deepStrictEqual(animated({ attitude: [0, 0, 0] }), [MODES_TABLE]);
+  assert.deepStrictEqual(animated(), []);
 });
 
 // T1641: Copy report: the heading, then every table as Markdown.
@@ -951,7 +1044,7 @@ test("vanilla's Delta Cp tables: one row per strip, one column per vortex", () =
       assert.strictEqual(row[0], String(j + 1));
       assert.deepStrictEqual(
         row.slice(1),
-        surfaces[i].strips[j].dcp.map((v) => (Object.is(v, -0) ? "-0.00000" : v.toFixed(5))),
+        surfaces[i].strips[j].dcp.map((v) => (Math.abs(v) < 0.000005 ? "0.00000" : v.toFixed(5))),
       );
     }),
   );
@@ -1041,10 +1134,10 @@ test("the All cases table from five answers, one failed, exact", () => {
     "2.77599",
     "0.70000",
     "0.02831",
-    "-0.00000",
+    "0.00000",
     "1.01450",
   ]);
-  // T1734: the solved cases' range: Cm reads -0.00000 in both, one number.
+  // T1734: the solved cases' range: Cm reads 0.00000 in both, one number.
   const both = (k: number) => [r.tables[0].rows[0][k], r.tables[0].rows[1][k]].sort((a, b) => Number(a) - Number(b));
   assert.deepStrictEqual(r.tables[0].footer, [
     "range",
@@ -1082,6 +1175,30 @@ test("the All cases table from five answers, one failed, exact", () => {
     null,
   ]);
   assert.strictEqual("notes" in allCasesTables([{ n: 1, answer: bd }]).tables[0], false);
+  // T2835: what tells a case from others of its title, after the title; not on a failure.
+  const apart = new Map([
+    [1, "beta 5"],
+    [2, ""],
+    [3, "beta 15"],
+  ]);
+  const titles = allCasesTables(
+    [
+      { n: 1, answer: bd },
+      { n: 2, answer: bd2 },
+      { n: 3, answer: failed },
+    ],
+    "avl",
+    undefined,
+    [],
+    ["CL"],
+    "",
+    apart,
+  ).tables[0].rows.map((row) => row[1]);
+  assert.deepStrictEqual(titles, [
+    `${String(r.tables[0].rows[0][1])} (beta 5)`,
+    r.tables[0].rows[1][1],
+    "failed: volar trim: trim convergence failed",
+  ]);
   const waiting = allCasesTables([{ n: 1, answer: { ...failed, error: "  " } }], "avl", undefined, [2]);
   assert.deepStrictEqual(waiting.tables[0].notes, ["no message", null]);
 });
@@ -1096,8 +1213,8 @@ test("T1734: the range of a column, exact", () => {
     [[3, 3], "3.00000"],
     [[1.000001, 1.000002], "1.00000"],
     [[-1e-9, 1e-9], "0.00000"],
-    [[-2e-9, -1e-9], "-0.00000"],
-    [[-1e-9, 0.25], "-0.00000 to 0.25000"],
+    [[-2e-9, -1e-9], "0.00000"],
+    [[-1e-9, 0.25], "0.00000 to 0.25000"],
   ] as [unknown[], string][]) {
     assert.strictEqual(rangeText(values, text), want, JSON.stringify(values));
   }
@@ -1566,4 +1683,26 @@ test("T1989: the level meanings are the sweep's level words", async () => {
     [levelLabel("three")]: f.LEVEL_WORDS[3],
     [levelLabel("worse")]: f.LEVEL_WORDS[4],
   });
+});
+
+// T2864: the heading names what tells a case from others of its title.
+test("the heading of a case without a title of its own", () => {
+  const untitled = (title: string): RunAnswer => ({
+    schema: 1,
+    ok: true,
+    result: { cases: [{ configuration: "Plane Vanilla", title }] },
+    error: null,
+    stale: false,
+  });
+  const heading = (title: string, apart?: string) => resultTables(untitled(title), 2, "avl", apart).heading;
+  assert.strictEqual(heading("-unnamed-", "beta 5"), "Plane Vanilla, run case 2: beta 5");
+  assert.strictEqual(heading("", "beta 5"), "Plane Vanilla, run case 2: beta 5");
+  assert.strictEqual(heading("Cruise", "beta 5"), "Plane Vanilla, run case 2: Cruise, beta 5");
+  // Nothing tells it apart: as ever.
+  assert.strictEqual(heading("-unnamed-"), "Plane Vanilla, run case 2: -unnamed-");
+  assert.strictEqual(heading("0 deg. bank", ""), "Plane Vanilla, run case 2: 0 deg. bank");
+  assert.strictEqual(heading(""), "Plane Vanilla, run case 2");
+  // In the copied report too.
+  const r = resultTables(untitled("-unnamed-"), 2, "avl", "beta 5");
+  assert.match(resultsMarkdown(r), /^#+ Plane Vanilla, run case 2: beta 5\n/);
 });

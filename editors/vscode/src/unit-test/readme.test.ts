@@ -21,7 +21,16 @@ test("T1825: README's Running cases section names every run command", () => {
   const titles = new Map<string, string>(
     (pkg.contributes.commands as { command: string; title: string }[]).map((c) => [c.command, c.title]),
   );
-  const run = ["runCase", "runAllCases", "runFailedCases", "cancelRuns", "trim", "trimToCl", "showModes"];
+  const run = [
+    "runCase",
+    "runAllCases",
+    "runFailedCases",
+    "cancelRuns",
+    "trim",
+    "trimToCl",
+    "showModes",
+    "checkConvergence",
+  ];
   for (const id of run) {
     const title = titles.get(`volar.${id}`);
     assert.ok(title !== undefined, `volar.${id} has no title`);
@@ -107,6 +116,8 @@ test("T1828: README's Keyboard shortcuts section quotes both key lists", async (
     viewForKey: (k: string) => string | null;
   };
   assert.ok(section.includes(scene.KEYS_HELP), scene.KEYS_HELP);
+  const player = (await import(pathToFileURL(path.join(ROOT, "media", "player.js")).href)) as { PLAYER_KEYS: string };
+  assert.ok(section.includes(player.PLAYER_KEYS), player.PLAYER_KEYS);
   // Every view key the 3D view handles is in its list.
   for (const k of ["0", "1", "2", "3", "4"]) {
     assert.notStrictEqual(scene.viewForKey(k), null, k);

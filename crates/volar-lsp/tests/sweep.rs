@@ -1327,12 +1327,15 @@ fn the_paths_hold_the_base_cases_targets() {
 /// T1753: the column names are the CLI's own.
 #[test]
 fn the_column_names_are_the_clis() {
-    use volar_aero::sweep::{DERIVATIVES, MODE_COLUMNS, OUTPUTS, PAST_MCR, PRINTED_MOMENTS};
+    use volar_aero::sweep::{
+        DERIVATIVES, MESH_ERRORS, MODE_COLUMNS, OUTPUTS, PAST_MCR, PRINTED_MOMENTS,
+    };
     let want: Vec<&str> = OUTPUTS
         .iter()
         .chain(&DERIVATIVES)
         .chain(&PRINTED_MOMENTS)
         .chain(&[PAST_MCR])
+        .chain(&MESH_ERRORS)
         .chain(&MODE_COLUMNS)
         .copied()
         .collect();
@@ -1391,6 +1394,8 @@ fn the_extensions_starter_sweep_parses() {
     assert_eq!(s.model, "vanilla.avl");
     assert_eq!(s.point_count(), Some(8));
     assert_eq!(s.columns, ["CL", "CD", "Cm"]);
+    // T2834: its results go to a file of its name.
+    assert_eq!(s.csv.as_deref(), Some("vanilla.csv"));
 }
 
 /// T2592: the trimmed drag polar New Sweep File writes for plane: ten
@@ -1403,6 +1408,7 @@ fn the_extensions_polar_sweep_parses() {
     assert_eq!(s.parameters[0].path, "CL");
     assert_eq!(s.point_count(), Some(10));
     assert_eq!(s.columns, ["CL", "CD", "CDff", "e"]);
+    assert_eq!(s.csv.as_deref(), Some("plane.csv"));
     let beside = volar_testdata::runs_dir().join("polar.sweep.toml");
     let d = volar_lsp::sweep::sweep_diagnostics_at(&text, Some(&beside));
     assert!(d.is_empty(), "{d:?}");
@@ -1471,7 +1477,7 @@ fn the_summary_request_says_why_there_is_none() {
     );
     assert_eq!(
         sweep_summary(None, base, &path),
-        json!({"csv": null, "summary": null, "error": "the sweep file has no csv key"})
+        json!({"csv": null, "summary": null, "error": "the sweep file has no csv key: name a CSV file under Output"})
     );
     assert_eq!(
         sweep_summary(None, &with_csv, &path),
@@ -1652,7 +1658,10 @@ fn the_rerun_request_refuses_before_running() {
     );
     assert_eq!(
         sweep_rerun(None, base, &path),
-        refused(Value::Null, "the sweep file has no csv key")
+        refused(
+            Value::Null,
+            "the sweep file has no csv key: name a CSV file under Output"
+        )
     );
     assert_eq!(
         sweep_rerun(None, &with_csv, &path),

@@ -92,6 +92,12 @@ impl fmt::Display for ConditionWarning {
 }
 
 impl Lu {
+    /// The bytes the factors hold: L and U, each stored in full.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        2 * self.n * self.n * std::mem::size_of::<f64>()
+    }
+
     /// Factor the square matrix `a` (and estimate its condition number, see
     /// [`Lu::condition_estimate`]).
     // Replaces AVL 3.52 matrix-lapackdp.f: LUDCMP (and the original matrix.f one)

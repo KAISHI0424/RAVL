@@ -1,0 +1,111 @@
+// T2845, T2846: the root locus panel in a real VS Code: the command draws
+// every run case's roots, the limits and an eigenvalue file change the plot,
+// a click finds the mode in the results panel, and the plot saves as SVG.
+
+import * as assert from "assert";
+import * as path from "path";
+import * as vscode from "vscode";
+import type { VolarApi } from "../extension";
+import type { RootsDrawn, RootsPanel } from "../panels/roots";
+
+function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      sub.dispose();
+      reject(new Error(`timed out waiting for ${what}`));
+    }, 30000);
+    const sub = event((v) => {
+      if (ok(v)) {
+        clearTimeout(timer);
+        sub.dispose();
+        resolve(v);
+      }
+    });
+  });
+}
+
+suite("Root locus panel", () => {
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("T2845, T2846: bd.avl's roots, limits, an overlay, a click and the SVG file", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const file = (name: string) => vscode.Uri.file(path.join(folder.uri.fsPath, name));
+    const uri = file("bd.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const { roots, results, tree } = await ext.activate();
+    assert.ok(roots && results && tree);
+    await tree.refresh();
+    const panel: RootsPanel = roots;
+    const drawn = (what: string, ok: (d: RootsDrawn) => boolean) => next(panel.onDidDraw, what, ok);
+
+    const first = drawn("the plot", (d) => d.roots > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showRootLocus", uri), true);
+    const plot = await first;
+    assert.deepStrictEqual(plot.cases, [1, 2, 3, 4, 5, 6, 7]);
+    assert.deepStrictEqual([plot.crosses, plot.selected, plot.note, plot.errors], [0, 0, "", []]);
+    assert.strictEqual(plot.parameters.length, 8, "a heading and a row per case");
+    assert.deepStrictEqual(plot.parameters[0].slice(0, 6), ["case", "alpha", "beta", "CL", "CDo", "bank"]);
+    assert.deepStrictEqual([plot.parameters[2][0], plot.parameters[2][5]], ["2", "10"]);
+
+    const box = next(panel.onDidHover, "the hover box");
+    panel.hover(2, 0);
+    const lines = await box;
+    assert.ok(lines);
+    assert.match(lines[0], /^Case 2, /);
+
+    const narrow = drawn("the limits", (d) => d.limits.y !== "auto");
+    panel.setLimits("y", "0 2");
+    const cut = await narrow;
+    assert.deepStrictEqual([cut.limits.y, cut.errors], ["0 2", []]);
+    assert.ok(cut.roots > 0 && cut.roots < plot.roots, `${cut.roots} of ${plot.roots}`);
+    const back = drawn("auto", (d) => d.limits.y === "auto");
+    panel.setLimits("y", "");
+    assert.strictEqual((await back).roots, plot.roots);
+
+    // An eigenvalue file, as AVL's W writes it.
+    const eig = file("overlay-test.eig");
+    await vscode.workspace.fs.writeFile(eig, Buffer.from("#\n#\n#\n 1 -1.0 1.0\n 1 -1.0 -1.0\n 2 -2.0 0.0\n"));
+    const over = drawn("the overlay", (d) => d.crosses > 0);
+    await panel.overlay(eig);
+    const both = await over;
+    assert.deepStrictEqual([both.crosses, both.note], [2, "Over the plot (+): overlay-test.eig"]);
+    const off = drawn("no overlay", (d) => d.crosses === 0);
+    panel.press("options/overlay");
+    assert.strictEqual((await off).note, "");
+    await vscode.workspace.fs.writeFile(eig, Buffer.from("not one"));
+    const refused = drawn("the refusal", (d) => d.note !== "");
+    await panel.overlay(eig);
+    await vscode.workspace.fs.delete(eig);
+    assert.strictEqual(
+      (await refused).note,
+      "overlay-test.eig: not an eigenvalue file: it has fewer than the three lines of its heading",
+    );
+
+    // A click: the mode's case runs with its modes, whose row the results show.
+    const picked = next(panel.onDidPickMode, "the pick");
+    const marked = drawn("the mark", (d) => d.selected === 1);
+    panel.hover(2, 1, true);
+    const pick = await picked;
+    await marked;
+    assert.deepStrictEqual([pick.uri, pick.case], [uri.toString(), 2]);
+    for (let k = 0; k < 300 && !results.revealMode(uri.toString(), 2, pick.mode); k++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(results.revealMode(uri.toString(), 2, pick.mode));
+    assert.strictEqual(results.revealMode(uri.toString(), 3, 0), false, "another case isn't shown");
+
+    const target = file("bd.roots.svg");
+    const saved = next(panel.onDidSave, "the SVG file");
+    panel.saveSvg(target);
+    assert.strictEqual((await saved).toString(), target.toString());
+    const text = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
+    await vscode.workspace.fs.delete(target);
+    assert.ok(text.includes(">bd.avl, every run case</text>"));
+    assert.strictEqual((text.match(/<circle class="root /g) ?? []).length, plot.roots);
+  });
+});

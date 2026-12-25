@@ -39,6 +39,8 @@ test("the commands, their titles and codicons, exact", () => {
   assert.deepStrictEqual(PKG.contributes.commands, [
     { command: "volar.showVersion", title: "VOLAR: Show Version" },
     { command: "volar.showGeometry", title: "VOLAR: Show 3D Geometry", icon: "$(globe)" },
+    // T2853: AVL's S for one surface or body.
+    { command: "volar.toggleInGeometry", title: "VOLAR: Hide or Show in 3D View", icon: "$(eye)" },
     { command: "volar.openSweepEditor", title: "VOLAR: Open Sweep Editor", icon: "$(list-tree)" },
     // T1762: a starter sweep file beside the .avl file.
     { command: "volar.newSweepFile", title: "VOLAR: New Sweep File", icon: "$(new-file)" },
@@ -48,6 +50,12 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.trim", title: "VOLAR: Trim", icon: "$(target)" },
     { command: "volar.trimToCl", title: "VOLAR: Trim to This CL...", icon: "$(target)" },
     { command: "volar.showModes", title: "VOLAR: Show Modes", icon: "$(pulse)" },
+    // T2842: AVL's Trefftz plane plot of the last run.
+    { command: "volar.showTrefftz", title: "VOLAR: Show Trefftz Plane", icon: "$(graph-line)" },
+    // T2845: AVL's root map of every run case.
+    { command: "volar.showRootLocus", title: "VOLAR: Show Root Locus", icon: "$(graph-scatter)" },
+    // T2827: volar solve --convergence.
+    { command: "volar.checkConvergence", title: "VOLAR: Check Mesh Convergence", icon: "$(symbol-numeric)" },
     { command: "volar.runAllCases", title: "VOLAR: Run All Cases", icon: "$(run-all)" },
     { command: "volar.runFailedCases", title: "VOLAR: Run Failed Cases", icon: "$(debug-rerun)" },
     // T1814: stops a running Run All Cases (the status bar item while cases run).
@@ -69,6 +77,7 @@ test("the commands, their titles and codicons, exact", () => {
     "volar.trim",
     "volar.trimToCl",
     "volar.showModes",
+    "volar.checkConvergence",
     "volar.runAllCases",
     "volar.runFailedCases",
     "volar.cancelRuns",
@@ -94,6 +103,8 @@ test("menus and when clauses, exact", () => {
     { command: "volar.exportStl", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.trim", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
     { command: "volar.showModes", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
+    { command: "volar.showTrefftz", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
+    { command: "volar.showRootLocus", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
     { command: "volar.newSweepFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newAirfoilFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.checkSweep", when: "resourceLangId == volar-sweep", group: "1_volar" },
@@ -106,10 +117,13 @@ test("menus and when clauses, exact", () => {
     { command: "volar.trim", when: runCase, group: "1_run@2" },
     { command: "volar.trimToCl", when: runCase, group: "1_run@3" },
     { command: "volar.showModes", when: runCase, group: "1_run@4" },
+    { command: "volar.showTrefftz", when: runCase, group: "1_run@5" },
+    { command: "volar.checkConvergence", when: runCase, group: "1_run@6" },
     // T1721: the Run cases node runs them all.
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "inline" },
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "1_run@1" },
     { command: "volar.runFailedCases", when: "view == volar.model && viewItem == runCases", group: "1_run@2" },
+    { command: "volar.showRootLocus", when: "view == volar.model && viewItem == runCases", group: "1_run@3" },
     // T1764: a Sweeps item runs its sweep file.
     { command: "volar.runSweep", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "inline" },
     { command: "volar.runSweep", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "1_run@1" },
@@ -128,6 +142,8 @@ test("menus and when clauses, exact", () => {
     { command: "volar.checkSweep", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "1_run@4" },
     { command: "volar.exportStl", when: config, group: "1_export" },
     { command: "volar.showGeometry", when: config, group: "1_export" },
+    { command: "volar.toggleInGeometry", when: "view == volar.model && viewItem == geometryPart", group: "inline" },
+    { command: "volar.toggleInGeometry", when: "view == volar.model && viewItem == geometryPart", group: "1_show" },
   ]);
   const avl = "editorLangId == avl || view == volar.model";
   // T2554: the run-case commands also from the .run file itself.
@@ -139,12 +155,17 @@ test("menus and when clauses, exact", () => {
       command: "volar.showGeometry",
       when: "editorLangId == avl || view == volar.model || activeWebviewPanelId == volar.geometry",
     },
+    // It needs the surface or body: the tree's menu only.
+    { command: "volar.toggleInGeometry", when: "false" },
     { command: "volar.openSweepEditor", when: "editorLangId == volar-sweep" },
     { command: "volar.runCase", when: run },
     { command: "volar.trim", when: run },
     // T1679: a run case's own CL needs the case: the tree's menu only.
     { command: "volar.trimToCl", when: "false" },
     { command: "volar.showModes", when: run },
+    { command: "volar.showTrefftz", when: `${run} || activeWebviewPanelId == volar.results` },
+    { command: "volar.showRootLocus", when: `${run} || activeWebviewPanelId == volar.results` },
+    { command: "volar.checkConvergence", when: run },
     { command: "volar.runAllCases", when: run },
     { command: "volar.runFailedCases", when: run },
     { command: "volar.cancelRuns", when: "volar.runningCases" },
@@ -411,7 +432,11 @@ test("Run Sweep's last message, exact", () => {
     failed: false,
   });
   // No csv key, or no answer.
-  for (const none of [{ csv: null, summary: null, error: "the sweep file has no csv key" }, null, undefined]) {
+  for (const none of [
+    { csv: null, summary: null, error: "the sweep file has no csv key: name a CSV file under Output" },
+    null,
+    undefined,
+  ]) {
     assert.deepStrictEqual(sweepDone(0, none), {
       text: "VOLAR: the sweep is done; its CSV is in the terminal.",
       failed: false,

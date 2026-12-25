@@ -350,10 +350,7 @@ fn check_json_reports_the_line_and_solve_is_text_only() {
         Some(2),
         "clap refuses --solve with --json"
     );
-    let page = std::fs::read_to_string(volar_testdata::workspace_root().join("docs/cli-json.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
-        .replace('\n', " ");
+    let page = volar_testdata::doc_text("docs/cli-json.md").replace('\n', " ");
     assert!(page.contains(
         "which every command reading the file uses, T1456; `--solve` is text only and names it in its summary line, T1458"
     ));
@@ -373,10 +370,7 @@ fn polars_doc_b737_numbers_are_the_solves() {
         v["cases"][0]["totals"]["CDvis"].as_f64().unwrap()
     };
     let (s, p) = (cdvis("swept.polars"), cdvis("plain.polars"));
-    let page = std::fs::read_to_string(volar_testdata::workspace_root().join("docs/polars.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
-        .replace('\n', " ");
+    let page = volar_testdata::doc_text("docs/polars.md").replace('\n', " ");
     let want = format!("trims run case 1 to CDvis {s:.5}, against {p:.5} with the same file");
     assert!(page.contains(&want), "{want}");
     std::fs::remove_dir_all(d).unwrap();
@@ -601,9 +595,7 @@ fn loads_viscous_forces_are_the_swept_sessions() {
 /// it cross-checks.
 #[test]
 fn polars_doc_lists_the_swept_checks() {
-    let page = std::fs::read_to_string(volar_testdata::workspace_root().join("docs/polars.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/polars.md");
     let tests = &page[page.find("\n## Tests\n").expect("Tests section")..];
     let para = tests
         .split("\n\n")
@@ -1045,9 +1037,7 @@ fn polars_page_gives_b737s_range() {
     ));
     let range = &v["cases"][0]["re_range"];
     let (lo, hi) = (range[0].as_f64().unwrap(), range[1].as_f64().unwrap());
-    let page = std::fs::read_to_string(volar_testdata::workspace_root().join("docs/polars.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
+    let page = volar_testdata::doc_text("docs/polars.md")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");

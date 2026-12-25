@@ -7,14 +7,20 @@
 import * as crypto from "crypto";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import type { RunCases } from "../tree/model";
 import { revealLine, type ModelTreeProvider } from "../tree/provider";
 import type { RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
+import { modeLabel } from "./results-tables";
+import { RanFiles } from "./ran-files";
+import { runNotes } from "./run-notes";
 import { selectionOf, type Selection } from "./selection";
 
 export { selectionOf, type Selection };
 
 export const SHOW_GEOMETRY_COMMAND = "volar.showGeometry";
+/** T2853: hides a tree's surface or body in the panel, or shows it again. */
+export const TOGGLE_IN_GEOMETRY_COMMAND = "volar.toggleInGeometry";
 export const VIEW_TYPE = "volar.geometry";
 
 /** The panel's report after drawing (see media/geometry-scene.js `summary`). */
@@ -50,6 +56,18 @@ export interface ColouredReport {
   readonly range: string;
   /** T1623: why the last typed range was refused, or null. */
   readonly rangeError: string | null;
+  /** T2837: the lines under the colour scale: which run the colours are from. */
+  readonly notes: readonly string[];
+}
+
+/** T1711: the ? button showed or hid the view's keys. */
+export interface KeysHelpReport {
+  readonly shown: boolean;
+  readonly text: string;
+  /** T2837: whether the colour scale shows, whether the keys lie over it, and the view's width in pixels. */
+  readonly scale: boolean;
+  readonly covers: boolean;
+  readonly width: number;
 }
 
 /** The panel's report after a selection. */
@@ -85,6 +103,69 @@ export interface TurnedReport extends CameraView {
   readonly view: string;
 }
 
+/** T2847: what the Show menu's items drew. */
+export interface ItemsReport {
+  /** The lines of each item shown. */
+  readonly shown: Readonly<Record<string, number>>;
+  /** The numbers beside points of the model. */
+  readonly labels: number;
+  /** The loading arrows' scale, and why the last one typed was refused. */
+  readonly scale: number;
+  readonly scaleError: string | null;
+  /** T2853: the hidden surfaces and bodies by their places in the geometry: "surface/1", "body/0". */
+  readonly hidden: readonly string[];
+  /** T2856: whether the camera has perspective, its AVL azimuth and elevation, and why the last typed were refused. */
+  readonly perspective: boolean;
+  readonly angles: string;
+  readonly anglesError: string | null;
+  /** T2855: the off-body flow's points as typed, and why the last ones have none. */
+  readonly survey: string;
+  readonly surveyError: string | null;
+}
+
+/** T2857: a picture of the view, written. */
+export interface PictureReport {
+  readonly uri: vscode.Uri;
+  /** The view's size, which the picture is twice. */
+  readonly width: number;
+  readonly height: number;
+}
+
+/** T1640: a run case of `volar modes --json`, as the animation needs it (media/animation.js). */
+export interface ModesCase {
+  readonly case: number;
+  readonly modes: readonly { readonly name?: unknown }[];
+}
+
+/** T1640: a mode to animate: `mode` (from 0) of `run`, a run case of `uri`'s modes. */
+export interface AnimationWanted {
+  readonly uri: string;
+  readonly run: ModesCase;
+  readonly mode: number;
+}
+
+/** T1640: a frame of a mode's animation. */
+export interface AnimatedReport {
+  /** The run case, from 1, and the mode's place in it, from 0. */
+  readonly case: number;
+  readonly mode: number;
+  readonly title: string;
+  readonly playing: boolean;
+  /** Frames drawn since the animation began. */
+  readonly frames: number;
+  /** The airplane's time, s, how fast it runs, and the motion's size. */
+  readonly time: number;
+  readonly speed: number;
+  readonly scale: number;
+  /** Whether the camera follows the airplane. */
+  readonly follows: boolean;
+  /** Where the airplane is (the file's length unit) and its bank, elevation and heading (radians). */
+  readonly position: readonly number[];
+  readonly angles: readonly number[];
+  /** The numbers beside the frame: "f = 0.5088 cycles/s"... */
+  readonly numbers: readonly string[];
+}
+
 export class GeometryPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
@@ -110,18 +191,32 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly turned = new vscode.EventEmitter<TurnedReport>();
   /** T1689: fires after a view key (1 to 4, 0) turned or framed the camera. */
   readonly onDidTurn = this.turned.event;
-  private readonly keysHelp = new vscode.EventEmitter<{ readonly shown: boolean; readonly text: string }>();
+  private readonly keysHelp = new vscode.EventEmitter<KeysHelpReport>();
   /** T1711: fires after the ? button showed or hid the view's keys (and their text). */
   readonly onDidShowKeys = this.keysHelp.event;
   private readonly shownStrip = new vscode.EventEmitter<StripShownReport>();
   /** T1657: fires after showStrip: whether the strip exists and the camera turned to it. */
   readonly onDidShowStrip = this.shownStrip.event;
+  private readonly items = new vscode.EventEmitter<ItemsReport>();
+  /** T2847: fires after the Show menu's items are drawn. */
+  readonly onDidShowItems = this.items.event;
+  private readonly animated = new vscode.EventEmitter<AnimatedReport | null>();
+  /** T1640: fires with a mode's frame, five times a second while it plays, and with null when it stops. */
+  readonly onDidAnimate = this.animated.event;
+  private pictureTarget: vscode.Uri | undefined;
+  private readonly picture = new vscode.EventEmitter<PictureReport>();
+  /** T2857: fires after the view's picture is written, with its file. */
+  readonly onDidSavePicture = this.picture.event;
   /** T1644: fires with the label a hover message showed (null: no such panel). */
   readonly onDidHover = this.hovered.event;
   private readonly subscriptions: vscode.Disposable[] = [];
   private shownUri: string | undefined;
   /** T2559: each file's last solved run (by URI), for a panel opened or turned to the file after it. */
   private readonly runs = new Map<string, RunEvent>();
+  /** T2837: the text of the file each of those runs read. */
+  private readonly files = new RanFiles();
+  /** T2837: the lines under the colour scale now. */
+  private notes: readonly string[] = [];
   /** Fires after each drawing (tests wait on it). */
   readonly onDidDraw = this.drawn.event;
   /** Fires after each selection is shown. */
@@ -200,21 +295,42 @@ export class GeometryPanel implements vscode.Disposable {
     if (this.panel === undefined || uri === undefined) {
       return;
     }
-    const geometry = await this.client.sendRequest<unknown>("volar/geometry", {
-      textDocument: { uri: uri.toString() },
-    });
+    const document = { textDocument: { uri: uri.toString() } };
+    const [geometry, items] = await Promise.all([
+      this.client.sendRequest<unknown>("volar/geometry", document),
+      // T2847: an older server doesn't know the items: no Show menu then.
+      this.client.sendRequest<unknown>("volar/geometryItems", document).catch(() => null),
+    ]);
     const turned = uri.toString() !== this.shownUri;
     if (turned) {
       this.selection = null;
     }
     this.shownUri = uri.toString();
     this.panel.title = `VOLAR 3D: ${uri.path.split("/").pop() ?? ""}`;
-    this.post({ type: "geometry", uri: uri.toString(), geometry, selection: this.selection });
+    this.post({ type: "geometry", uri: uri.toString(), geometry, items, selection: this.selection });
     // T2559: a new panel, or one that turns to this file, takes the file's last run.
     const run = this.runs.get(uri.toString());
     if (turned && run !== undefined) {
-      this.colour(run);
+      this.sendRun(run);
+    } else if (run !== undefined) {
+      const notes = this.notesOf(run);
+      if (notes.join("\n") !== this.notes.join("\n")) {
+        this.notes = notes;
+        this.post({ type: "run-notes", uri: run.uri, notes });
+      }
     }
+  }
+
+  /** T2837: which run `e` is, and whether the file still is the one that ran. */
+  private notesOf(e: RunEvent): string[] {
+    const cases = this.tree.document?.toString() === e.uri ? this.tree.currentRunCases : undefined;
+    return runNotes(e, cases, this.files.changed(e.uri));
+  }
+
+  /** T138: send run `e` of the file shown to the page. */
+  private sendRun(e: RunEvent): void {
+    this.notes = this.notesOf(e);
+    this.post({ type: "run", uri: e.uri, result: e.answer?.result, map: this.colourMap(), notes: this.notes });
   }
 
   /**
@@ -227,10 +343,11 @@ export class GeometryPanel implements vscode.Disposable {
       return;
     }
     this.runs.set(e.uri, e);
+    this.files.ran(e.uri);
     if (this.panel === undefined || e.uri !== this.shownUri) {
       return;
     }
-    this.post({ type: "run", uri: e.uri, result: e.answer.result, map: this.colourMap() });
+    this.sendRun(e);
   }
 
   /**
@@ -269,9 +386,122 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "strip", surface, strip });
   }
 
+  /** T2847, for tests: tick item `item` of the Show menu, or untick it; onDidShowItems answers. */
+  showItem(item: string, on: boolean): void {
+    this.post({ type: "show", item, on });
+  }
+
+  /** T2850, for tests: type `text` in the Show menu's scale box; onDidShowItems answers. */
+  setLoadingScale(text: string): void {
+    this.post({ type: "show", scale: text });
+  }
+
+  /** T2855, for tests: type `text` in the off-body flow's points box; onDidShowItems answers. */
+  setSurvey(text: string): void {
+    this.post({ type: "show", survey: text });
+  }
+
+  /** T2855: ask the server for the flow at the points `text` names, for the run on show. */
+  private async survey(text: string): Promise<void> {
+    const uri = this.shownUri;
+    const run = uri === undefined ? undefined : this.runs.get(uri);
+    if (uri === undefined || run === undefined) {
+      return;
+    }
+    // The run's own state, without its strips: a trimmed run's flow is the trimmed one.
+    const cases = (run.answer?.result as { cases?: Record<string, unknown>[] } | null)?.cases ?? [];
+    const state = { cases: cases.map((c) => ({ case: c.case, state: c.state, controls: c.controls })) };
+    const answer = await this.client
+      .sendRequest<unknown>("volar/survey", { textDocument: { uri }, case: run.case, points: text, state })
+      .catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+    if (this.runs.get(uri) === run) {
+      this.post({ type: "survey", uri, text, answer });
+    }
+  }
+
+  /** T2856, for tests: type `text` in the Show menu's angles box; onDidShowItems answers. */
+  setAngles(text: string): void {
+    this.post({ type: "camera", angles: text });
+  }
+
+  /** T2856, for tests: tick the Show menu's perspective, or untick it; onDidShowItems answers. */
+  setPerspective(on: boolean): void {
+    this.post({ type: "camera", perspective: on });
+  }
+
+  /**
+   * T2853: hide the `.avl` file's surface (with its image) or body `index`
+   * in the panel, opened when it isn't, or show it when it is hidden;
+   * onDidShowItems answers.
+   */
+  async togglePart(kind: "surface" | "body", index: number): Promise<void> {
+    if (this.panel === undefined || this.tree.document?.toString() !== this.shownUri) {
+      await this.show();
+    }
+    this.post({ type: "parts", kind, index });
+  }
+
+  /**
+   * T1640: animate a mode in the view, opened when it isn't; onDidAnimate
+   * tells of it.
+   */
+  async animate({ uri, run, mode }: AnimationWanted): Promise<void> {
+    if (this.panel === undefined || this.shownUri !== uri) {
+      await this.show();
+    } else {
+      this.panel.reveal(undefined, true);
+    }
+    const document = { textDocument: { uri } };
+    // AVL's own names for the units without a mass file or a run file.
+    const level = await this.client
+      .sendRequest<RunCases | null>("volar/runCases", document)
+      .then((r) => r?.cases[0]?.level)
+      .catch(() => undefined);
+    const units = {
+      length: level?.lengthUnit ?? "Lunit",
+      time: level?.timeUnit ?? "Tunit",
+      velocity: level?.velocityUnit ?? "Lunit/Tunit",
+    };
+    const title = `Run ${run.case}, mode ${mode + 1}: ${modeLabel(run.modes[mode]?.name)}`;
+    this.post({ type: "animate", uri, run, mode, title, units });
+  }
+
+  /** T1640, for tests: press button `button` of the animation's bar ("play", "forth", "follow", "stop"...). */
+  pressPlayer(button: string): void {
+    this.post({ type: "player", button });
+  }
+
   /** T1659, for tests: point the camera; the panel answers with onDidView. */
   setView(view: CameraView): void {
     this.post({ type: "view", view });
+  }
+
+  /** T2857: save the view as a PNG file, as the toolbar's Save PNG button; at `target` without asking (for tests). */
+  savePicture(target?: vscode.Uri): void {
+    this.pictureTarget = target;
+    this.post({ type: "press", button: "save" });
+  }
+
+  /** Writes the picture (a PNG file in base 64) to the tests' target, or to a file the user picks. */
+  private async writePicture(data: string, width: number, height: number): Promise<void> {
+    const target = this.pictureTarget;
+    this.pictureTarget = undefined;
+    const shown = this.shownUri === undefined ? undefined : vscode.Uri.parse(this.shownUri);
+    if (shown === undefined) {
+      return;
+    }
+    const name = (shown.path.split("/").pop() ?? "").replace(/\.avl$/i, "");
+    const uri =
+      target ??
+      (await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.joinPath(shown, "..", `${name}.3d.png`),
+        filters: { PNG: ["png"] },
+        title: "Save the 3D view as PNG",
+      }));
+    if (uri !== undefined) {
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(data, "base64"));
+      this.picture.fire({ uri, width, height });
+    }
   }
 
   /** T1711, for tests: press the toolbar's ? button (onDidShowKeys answers). */
@@ -324,6 +554,30 @@ export class GeometryPanel implements vscode.Disposable {
       };
       this.lastDrawn = report;
       this.drawn.fire(report);
+    } else if (m.type === "items") {
+      this.items.fire({
+        shown: (m.shown as Record<string, number> | undefined) ?? {},
+        labels: Number(m.labels),
+        scale: Number(m.scale),
+        scaleError: (m.scaleError as string | null) ?? null,
+        hidden: Array.isArray(m.hidden) ? m.hidden.map(String) : [],
+        perspective: m.perspective === true,
+        angles: String(m.angles),
+        anglesError: (m.anglesError as string | null) ?? null,
+        survey: String(m.survey ?? ""),
+        surveyError: (m.surveyError as string | null) ?? null,
+      });
+    } else if (m.type === "picture") {
+      void this.writePicture(String(m.data), Number(m.width), Number(m.height));
+    } else if (m.type === "animated") {
+      if (m.refused === true) {
+        void vscode.window.showErrorMessage(
+          "VOLAR: this mode can't be animated. Save the file and find its modes again; an older volar program doesn't give what the animation needs.",
+        );
+      }
+      this.animated.fire((m.state as AnimatedReport | null) ?? null);
+    } else if (m.type === "survey") {
+      void this.survey(String(m.text));
     } else if (m.type === "coloured") {
       this.coloured.fire({
         uri: this.shownUri ?? "",
@@ -334,6 +588,7 @@ export class GeometryPanel implements vscode.Disposable {
         panels: Number(m.panels),
         range: String(m.range ?? "auto"),
         rangeError: (m.rangeError as string | null) ?? null,
+        notes: Array.isArray(m.notes) ? m.notes.map(String) : [],
       });
     } else if (m.type === "strip-shown") {
       this.shownStrip.fire({
@@ -352,7 +607,13 @@ export class GeometryPanel implements vscode.Disposable {
         target: Array.isArray(m.target) ? m.target.map(Number) : [],
       });
     } else if (m.type === "keys-help") {
-      this.keysHelp.fire({ shown: m.shown === true, text: String(m.text) });
+      this.keysHelp.fire({
+        shown: m.shown === true,
+        text: String(m.text),
+        scale: m.scale === true,
+        covers: m.covers === true,
+        width: Number(m.width),
+      });
     } else if (m.type === "viewed") {
       this.viewed.fire(Array.isArray(m.target) ? m.target.map(Number) : []);
     } else if (m.type === "hovered") {
@@ -406,20 +667,48 @@ export class GeometryPanel implements vscode.Disposable {
   #head { display: flex; flex-wrap: wrap-reverse; align-items: center; padding: 4px 8px; gap: 2px 8px; }
   #status { flex: 1 1 auto; font-size: 12px; opacity: 0.8; }
   #toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
-  #toolbar button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; margin-left: 4px; cursor: pointer; font-family: inherit; }
+  #toolbar button, #show-menu button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); padding: 1px 7px; margin-left: 4px; cursor: pointer; font-family: inherit; }
   #legend { position: absolute; top: calc(var(--head, 28px) + 8px); right: 8px; pointer-events: none; }
   #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
   #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
   #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
-  #keys-help { position: absolute; top: calc(var(--head, 28px) + 4px); right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; }
+  #keys-help { position: absolute; top: calc(var(--head, 28px) + 4px); right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; max-height: calc(100% - var(--head, 28px) - 24px); overflow-y: auto; box-sizing: border-box; }
+  /* T2837: beside the colour scale (150 pixels wide), not over it. */
+  .scaled #keys-help { right: 166px; max-width: min(26em, calc(100% - 174px)); }
+  #labels text { paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 2.5px; stroke-linejoin: round; }
+  #show-menu { position: absolute; top: calc(var(--head, 28px) + 4px); left: 8px; padding: 6px 10px; font-size: 12px; color: var(--vscode-menu-foreground, var(--vscode-foreground)); background: var(--vscode-menu-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border)); z-index: 2; }
+  #show-menu label { display: block; padding: 2px 0; cursor: pointer; }
+  #show-menu label[hidden] { display: none; }
+  #show-menu .without { opacity: 0.6; }
+  #show-menu .title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 0 2px; border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border)); }
+  #show-menu { max-height: calc(100% - var(--head, 28px) - 24px); overflow-y: auto; box-sizing: border-box; }
+  #show-menu .sub { padding-left: 20px; }
+  #scale, #angles { width: 4em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
+  #angles { width: 7em; }
+  #survey { width: 13em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
+  #show-menu .error { max-width: 22em; color: var(--vscode-errorForeground); overflow-wrap: anywhere; }
+  #scale.bad, #angles.bad, #survey.bad { border-color: var(--vscode-inputValidation-errorBorder); }
+  #labels { position: absolute; left: 0; top: var(--head, 28px); width: 100%; height: calc(100% - var(--head, 28px)); overflow: hidden; pointer-events: none; }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
+  #motion { position: absolute; left: 8px; top: calc(var(--head, 28px) + 4px); pointer-events: none; font-variant-numeric: tabular-nums; }
+  #motion text { fill: currentColor; }
+  #player { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; padding: 4px 8px; width: max-content; max-width: calc(100% - 120px); box-sizing: border-box; font-size: 12px; font-variant-numeric: tabular-nums; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border)); }
+  #player[hidden] { display: none; }
+  #player button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); padding: 1px 7px; cursor: pointer; font-family: inherit; font-size: inherit; }
+  #player button[aria-pressed="false"] { opacity: 0.6; }
+  #player div { display: flex; align-items: center; gap: 4px; }
+  #player button + span { min-width: 3.2em; text-align: center; }
 </style>
 <script type="importmap" nonce="${nonce}">{"imports": {"three": "${three.toString()}"}}</script>
 </head>
 <body>
 <div id="head"><div id="status">Loading…</div>
-<div id="toolbar"><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
+<div id="toolbar"><button id="show" title="Show the other items of AVL's geometry plot" aria-expanded="false" aria-controls="show-menu">Show</button><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="save" title="Save the view as a PNG picture, twice the size it has here">Save PNG</button><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
 <div id="keys-help" hidden></div>
+<div id="show-menu" role="group" aria-label="Show" hidden></div>
+<svg id="labels" text-anchor="middle" dominant-baseline="central"></svg>
+<svg id="motion" width="260" height="260" font-size="12"></svg>
+<div id="player" role="toolbar" aria-label="Animation of the mode" hidden></div>
 <div id="legend" hidden></div>
 <div id="tip" hidden role="tooltip"></div>
 <svg id="triad" width="90" height="90" viewBox="-45 -45 90 90" font-size="12"></svg>
@@ -432,6 +721,9 @@ export class GeometryPanel implements vscode.Disposable {
     this.panel?.dispose();
     this.subscriptions.forEach((s) => s.dispose());
     this.coloured.dispose();
+    this.items.dispose();
+    this.picture.dispose();
+    this.animated.dispose();
     this.hovered.dispose();
     this.pickedStrip.dispose();
     this.shownStrip.dispose();

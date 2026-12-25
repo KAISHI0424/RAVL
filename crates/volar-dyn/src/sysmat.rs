@@ -51,6 +51,8 @@ pub mod ip {
     pub const ROTX: usize = 2;
     /// `IPCL`: lift coefficient (EXEC stores the trimmed CL here).
     pub const CL: usize = 5;
+    /// `IPCD0`: the drag coefficient added to the solve's (`CDREF`).
+    pub const CD0: usize = 6;
     /// `IPPHI`: bank angle, degrees.
     pub const PHI: usize = 7;
     /// `IPTHE`: elevation angle, degrees.
@@ -63,8 +65,12 @@ pub mod ip {
     pub const RHO: usize = 12;
     /// `IPGEE`: gravity.
     pub const GEE: usize = 13;
+    /// Turn radius (`IPRAD`).
+    pub const RAD: usize = 14;
     /// `IPXCG`: first of the CG's (and reference point's) `X`, `Y`, `Z`.
     pub const XCG: usize = 16;
+    /// CG z (`IPZCG`).
+    pub const ZCG: usize = 18;
     /// `IPMASS`: mass.
     pub const MASS: usize = 19;
     /// `IPIXX`: first of `Ixx`, `Iyy`, `Izz`, `Ixy`, `Iyz`, `Izx`.
@@ -117,6 +123,117 @@ pub struct SysInputs {
     pub cftot_d: Vec<[f64; 3]>,
     /// `CMTOT_D(1:3, n)` as `cmtot_d[n]`.
     pub cmtot_d: Vec<[f64; 3]>,
+}
+
+impl SysInputs {
+    /// The inputs of the same airplane in the same motion with its CG, and
+    /// so AVL's reference point, moved by `d` (T1242; the length unit of
+    /// the `.avl` file). A VOLAR addition: what a new solve about the moved
+    /// point gives, to rounding, without one.
+    ///
+    /// - The air meets the new CG at `VINF + d x WROT`; with no rotation
+    ///   that is `VINF` itself.
+    /// - The forces and their derivatives by `VINF` are the same; those by
+    ///   `WROT` change by the velocity the rotation gives the old point.
+    ///   The run case's `CDo` pushes at the CG, wherever it is.
+    /// - The moments and their derivatives change by `-d x` the forces
+    ///   without `CDo`.
+    /// - The mass and the inertias (about the CG) are the same, and so are
+    ///   `AMASS` and `AINER`: AVL takes the apparent inertia about the
+    ///   `.avl` file's origin, not about the CG.
+    #[must_use]
+    #[allow(clippy::needless_range_loop)]
+    pub fn with_cg_moved(&self, d: [f64; 3]) -> Self {
+        let cross = |a: [f64; 3], b: [f64; 3]| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
+        let refs = [self.bref, self.cref, self.bref];
+        let cd0 = self.parval[ip::CD0];
+        // `CDREF`'s force and its derivatives by `VINF` (AERO).
+        let drag = |v: [f64; 3]| {
+            let vmag = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            let f = v.map(|x| cd0 * x * vmag);
+            let f_v: [[f64; 3]; 3] = std::array::from_fn(|u| {
+                std::array::from_fn(|l| {
+                    let diagonal = if l == u { cd0 * vmag } else { 0.0 };
+                    diagonal + cd0 * v[l] * v[u] / vmag
+                })
+            });
+            (f, f_v)
+        };
+        let shift = d.iter().any(|x| *x != 0.0);
+        let mut out = self.clone();
+        if !shift {
+            return out;
+        }
+        for (k, x) in d.iter().enumerate() {
+            out.parval[ip::XCG + k] += x;
+            out.vinf[k] += cross(d, self.wrot)[k];
+        }
+        let (f, f_v) = drag(self.vinf);
+        let (new_f, new_f_v) = drag(out.vinf);
+        let moment = |cm: [f64; 3], cf: [f64; 3]| {
+            let c = cross(d, cf);
+            std::array::from_fn(|k| cm[k] - c[k] / refs[k])
+        };
+        // Without `CDREF`, about the old point.
+        let cf: [f64; 3] = std::array::from_fn(|k| self.cftot[k] - f[k]);
+        let mut cf_u = self.cftot_u;
+        for u in 0..3 {
+            for k in 0..3 {
+                cf_u[u][k] -= f_v[u][k];
+            }
+        }
+        let mut cm_u = self.cmtot_u;
+        for u in 0..3 {
+            let mut e = [0.0; 3];
+            e[u] = 1.0;
+            let v = cross(d, e);
+            for j in 0..3 {
+                for k in 0..3 {
+                    cf_u[3 + u][k] -= cf_u[j][k] * v[j];
+                    cm_u[3 + u][k] -= self.cmtot_u[j][k] * v[j];
+                }
+            }
+        }
+        out.cftot = std::array::from_fn(|k| cf[k] + new_f[k]);
+        out.cmtot = moment(self.cmtot, cf);
+        for u in 0..6 {
+            out.cmtot_u[u] = moment(cm_u[u], cf_u[u]);
+            out.cftot_u[u] = cf_u[u];
+        }
+        for u in 0..3 {
+            for k in 0..3 {
+                out.cftot_u[u][k] += new_f_v[u][k];
+            }
+        }
+        for (cm, cf) in out.cmtot_d.iter_mut().zip(&self.cftot_d) {
+            *cm = moment(*cm, *cf);
+        }
+        out
+    }
+
+    /// These inputs with the moments `cm` (T1242), as if trimmed back to
+    /// them by a couple with no force, growing with the speed squared as a
+    /// control's does. A VOLAR addition.
+    #[must_use]
+    pub fn with_moments_held(&self, cm: [f64; 3]) -> Self {
+        let mut out = self.clone();
+        let v = self.vinf;
+        let vsq = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+        out.cmtot = cm;
+        for (k, (held, own)) in cm.iter().zip(&self.cmtot).enumerate() {
+            let couple = held - own;
+            for (cm_u, v) in out.cmtot_u.iter_mut().zip(v) {
+                cm_u[k] += 2.0 * couple * v / vsq;
+            }
+        }
+        out
+    }
 }
 
 /// The state-space system: `a[i][j]` is `ASYS(i+1, j+1)`, `b[i][n]` is

@@ -7,6 +7,8 @@ import * as vscode from "vscode";
 import type { RunAnswer, RunEvent } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
+import type { AnimationWanted, ModesCase } from "./geometry";
+import { SHOW_TREFFTZ_COMMAND } from "./trefftz";
 import {
   ALL_CASES_TABLE,
   csvFileName,
@@ -21,6 +23,7 @@ import {
   resultTables,
   allCasesSolveJson,
   extraJsonFiles,
+  MODES_TABLE,
   solveJsonFileName,
   solveJsonText,
   pickedTableTitle,
@@ -61,6 +64,14 @@ export type ResultsReport =
       readonly keptTop: string | null;
       /** T1669: the table at the top of the view after it. */
       readonly topTitle: string | null;
+    }
+  /** T2836: how far down the page is and how much further it goes (pixels), and the last table's title and top edge. */
+  | {
+      readonly type: "view";
+      readonly down: number;
+      readonly further: number;
+      readonly lastTitle: string | null;
+      readonly lastTop: number | null;
     }
   | {
       readonly type: "scrolled";
@@ -178,6 +189,9 @@ export class ResultsPanel implements vscode.Disposable {
   /** T1657: fires when a click on a strip table's row picks a strip of the run shown. */
   readonly onDidPickStrip = this.pickedStrip.event;
   private readonly pickedCase = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
+  private readonly askedAnimation = new vscode.EventEmitter<AnimationWanted>();
+  /** T1640: fires when a mode's Animate button is pressed. */
+  readonly onDidAskAnimation = this.askedAnimation.event;
   private readonly askedColumns = new vscode.EventEmitter<void>();
   /** T1733: fires on the All cases table's Columns... button. */
   readonly onDidAskColumns = this.askedColumns.event;
@@ -228,7 +242,7 @@ export class ResultsPanel implements vscode.Disposable {
     let fresh: Results =
       e.answer === null
         ? { heading: `run case ${e.case}`, tables: [], error: "the server gave no answer", stale: false }
-        : withTargets(resultTables(e.answer, e.case, this.format()), e);
+        : withTargets(resultTables(e.answer, e.case, this.format(), e.apart), e);
     // T1818: a run that gave JSON can be saved as it is.
     if (solveJsonText(e.answer) !== undefined) {
       fresh = { ...fresh, json: true };
@@ -346,6 +360,10 @@ export class ResultsPanel implements vscode.Disposable {
         orders?: Record<string, unknown> | null;
         flip?: boolean;
         svg?: string;
+        down?: number;
+        further?: number;
+        lastTitle?: string | null;
+        lastTop?: number | null;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
@@ -365,6 +383,14 @@ export class ResultsPanel implements vscode.Disposable {
             filterFocused: m.filterFocused === true,
             keptTop: typeof m.keptTop === "string" ? m.keptTop : null,
             topTitle: typeof m.topTitle === "string" ? m.topTitle : null,
+          });
+        } else if (m.type === "view") {
+          this.reports.fire({
+            type: "view",
+            down: Number(m.down),
+            further: Number(m.further),
+            lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
+            lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
           });
         } else if (m.type === "scrolled") {
           this.reports.fire({
@@ -463,6 +489,14 @@ export class ResultsPanel implements vscode.Disposable {
           this.clearDifferences();
         } else if (m.type === "compare") {
           void vscode.commands.executeCommand(COMMANDS.compareCase);
+        } else if (m.type === "animate") {
+          this.animate(Number(m.mode));
+        } else if (m.type === "trefftz") {
+          // T2842: AVL's Trefftz plane plot of the run shown.
+          if (this.last !== undefined) {
+            const { uri, case: n } = this.last;
+            void vscode.commands.executeCommand(SHOW_TREFFTZ_COMMAND, vscode.Uri.parse(uri), n);
+          }
         } else if (m.type === "pin") {
           this.setPinned(!this.history.isPinned);
         } else if (m.type === "report") {
@@ -531,6 +565,30 @@ export class ResultsPanel implements vscode.Disposable {
     }
     this.panel.reveal(undefined, true);
     void this.panel.webview.postMessage({ type: "scroll", title });
+    return true;
+  }
+
+  /** T1640: ask for the motion of mode `mode` (from 0) of the run shown in the 3D view. */
+  animate(mode: number): void {
+    const run = (this.last?.answer?.modes as { cases?: ModesCase[] } | null | undefined)?.cases?.[0];
+    if (this.last === undefined || run?.modes[mode] === undefined) {
+      // A page restored after a reload has the tables but not the run.
+      void vscode.window.showInformationMessage("VOLAR: run Show Modes again to animate its modes.");
+      return;
+    }
+    this.askedAnimation.fire({ uri: this.last.uri, run, mode });
+  }
+
+  /**
+   * T2846: scroll to mode `mode` (from 0) in the modes table of run case `n`
+   * of the file `uri`, when the panel shows that run with its modes.
+   */
+  revealMode(uri: string, n: number, mode: number): boolean {
+    const shown = this.last?.uri === uri && this.last.case === n;
+    if (this.panel === undefined || !shown || !this.shown?.tables.some((t) => t.title === MODES_TABLE)) {
+      return false;
+    }
+    void this.panel.webview.postMessage({ type: "scroll", title: MODES_TABLE, row: mode });
     return true;
   }
 
@@ -848,10 +906,12 @@ export class ResultsPanel implements vscode.Disposable {
       | "save-report"
       | "save-json"
       | "clear"
+      | "trefftz"
       | "pin"
       | "open-all"
       | "fold-all"
       | "link"
+      | "animate"
       | "chart-copy"
       | "chart-flip"
       | "chart-save"
@@ -896,11 +956,17 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
+  /** T2836: ask the page for its scroll position (tests). */
+  view(): void {
+    void this.panel?.webview.postMessage({ type: "view" });
+  }
+
   private post(): void {
     if (this.panel !== undefined && this.ready && this.shown !== undefined) {
       void this.panel.webview.postMessage({
         type: "results",
-        results: this.shown,
+        // T2836: with the file, so that another file's results start at the top.
+        results: { ...this.shown, file: this.last?.uri ?? this.shown.allCasesOf },
         differences: this.shownMode,
         // T1724: the run shown came from a click on its file's All cases table.
         back: canGoBack(this.allCases?.uri, this.last?.uri),
@@ -928,7 +994,7 @@ export class ResultsPanel implements vscode.Disposable {
   h1 { font-size: 1.2em; font-weight: 600; margin: 4px 0 8px; }
   h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; display: flex; align-items: center; gap: 8px; }
   th.sort { cursor: pointer; }
-  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 2px 8px; font-family: inherit; font-size: 0.85em; cursor: pointer; }
+  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); padding: 1px 7px; font-family: inherit; font-size: 0.85em; cursor: pointer; }
   button:hover { background: var(--vscode-button-secondaryHoverBackground); }
   button:focus-visible, h2.fold:focus-visible, td a:focus-visible, #filter:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
   #actions { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 6px; }
@@ -957,8 +1023,8 @@ export class ResultsPanel implements vscode.Disposable {
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #filter { margin-left: auto; min-width: 10em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 1px 6px; font-family: inherit; font-size: 0.85em; }
   #tables .filtered { display: none; }
-  /* Room after the last table, so that any table can scroll to the top of the view (reveal, a kept top table). */
-  #tables::after { content: ""; display: block; height: calc(100vh - 3em); }
+  /* Room after the last table, so that any table can scroll to the top of the view (reveal, a kept top table); T2836: media/results.js sets how much. */
+  #tables::after { content: ""; display: block; height: var(--room, 0); }
   #recent { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; font-size: 0.85em; max-width: 12em; }
   #filter-note { color: var(--vscode-editorWarning-foreground); margin-left: 8px; }
   #keys-help { color: var(--vscode-descriptionForeground); font-size: 0.9em; margin: 0 0 8px; }
@@ -987,6 +1053,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="save-json" hidden title="Save the answer as JSON (NAME-case-N.volar-solve.json, or NAME-all-cases.volar-solve.json for the All cases table; checked against the solve schema)">Save JSON</button>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
+<button id="trefftz" hidden title="Show AVL's Trefftz plane plot of this run">Trefftz plane</button>
 <button id="pin" hidden title="Compare later runs of this case with this run">Pin</button>
 <button id="compare" hidden title="Show each number's difference from another run case of this file">Compare...</button>
 <button id="clear" hidden title="Hide the differences">Clear differences</button>
@@ -1013,5 +1080,6 @@ export class ResultsPanel implements vscode.Disposable {
     this.pickedStrip.dispose();
     this.pickedCase.dispose();
     this.askedColumns.dispose();
+    this.askedAnimation.dispose();
   }
 }

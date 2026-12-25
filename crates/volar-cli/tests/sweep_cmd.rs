@@ -173,11 +173,67 @@ fn output_file_and_the_csv_key() {
 #[test]
 fn progress_lines() {
     let dir = folder(&sweep_text());
-    let out = volar(&dir, &["s.toml", "--progress", "--no-summary"]);
-    assert_eq!(out.status.code(), Some(0));
-    let err = String::from_utf8(out.stderr).unwrap();
-    // One line per set of design changes: one here, all six points.
-    assert_eq!(err, "volar sweep: 6 of 6 points\n");
+    // One line per batch of points, as many as there are threads.
+    for (threads, fast, want) in [
+        ("1", "--exact", vec![1, 2, 3, 4, 5, 6]),
+        ("2", "--exact", vec![2, 4, 6]),
+        ("2", "--fast", vec![2, 4, 6]),
+        ("4", "--exact", vec![4, 6]),
+        ("8", "--fast", vec![6]),
+    ] {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .args(["sweep", "s.toml", "--progress", "--no-summary", fast])
+            .current_dir(&dir)
+            .env("RAYON_NUM_THREADS", threads)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let err = String::from_utf8(out.stderr).unwrap();
+        let want: String = want
+            .iter()
+            .map(|n| format!("volar sweep: {n} of 6 points\n"))
+            .collect();
+        assert_eq!(err, want, "{threads} threads, {fast}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2808: at most a line for every whole percent, and always the last.
+#[test]
+fn progress_lines_of_a_long_sweep() {
+    let dir = folder(&sweep_text());
+    for (points, threads, lines) in [(1000, "2", 100), (1000, "8", 100), (250, "1", 100)] {
+        let values: Vec<String> = (0..points)
+            .map(|k| format!("{}", f64::from(k) / 500.0))
+            .collect();
+        let text = format!(
+            "[sweep]\nmodel = \"sub.avl\"\ncase = 1\n\n[[parameter]]\npath = \"alpha\"\nvalues = [{}]\n",
+            values.join(", ")
+        );
+        std::fs::write(dir.join("long.toml"), text).unwrap();
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .args(["sweep", "long.toml", "--progress", "--no-summary"])
+            .current_dir(&dir)
+            .env("RAYON_NUM_THREADS", threads)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let err = String::from_utf8(out.stderr).unwrap();
+        let done: Vec<i32> = err
+            .lines()
+            .map(|l| {
+                let l = l.strip_prefix("volar sweep: ").unwrap();
+                let n = l.strip_suffix(&format!(" of {points} points")).unwrap();
+                n.parse().unwrap()
+            })
+            .collect();
+        assert_eq!(done.len(), lines, "{points} points, {threads} threads");
+        let percent: Vec<i32> = done.iter().map(|n| n * 100 / points).collect();
+        assert_eq!(percent, (1..=100).collect::<Vec<_>>());
+        assert_eq!(done.last(), Some(&points));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -432,7 +488,7 @@ fn an_unknown_column_is_refused_with_every_known_name() {
         format!(
             "volar sweep: line {line}: [output] column `Lift` is none of CL, CD, CY, Cl, Cm, Cn, \
              CLff, CDff, CYff, e, CLa, CYb, Clp, Cmq, Cnr, Cma, Cl_std, Cl_stab, Cn_std, \
-             Cn_stab, past_mcr and the mode columns \
+             Cn_stab, past_mcr, CL_mesh_error, CDind_mesh_error and the mode columns \
              short_period.re, short_period.im, short_period.zeta, short_period.wn, \
              short_period.cond, phugoid.re, phugoid.im, phugoid.zeta, phugoid.wn, \
              phugoid.cond, dutch_roll.re, dutch_roll.im, dutch_roll.zeta, dutch_roll.wn, \
@@ -1287,9 +1343,7 @@ fn failed_parameters_prints_the_tables() {
 /// solves rows equal to rows 2 and 5 of a fresh sweep byte for byte.
 #[test]
 fn the_failed_parameters_example_runs() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     let at = page
         .find("volar sweep sweep.toml --failed-parameters out.csv")
         .expect("the example");

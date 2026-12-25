@@ -100,6 +100,65 @@ fn the_rule_names_what_it_should() {
     assert!(shared_paths(bare).is_empty());
 }
 
+/// A test's thread takes its files with it when it ends, and only its own:
+/// nested folders, plain files and names with more behind the id go; files
+/// of other threads (also one whose number only starts the same), files
+/// that are not a test's, and everything of a thread that panicked stay.
+#[test]
+fn a_test_removes_what_it_left() {
+    let tmp = std::env::temp_dir();
+    let mine = tmp.join(format!("volar-leftovers-{}", test_id()));
+    std::fs::write(&mine, "x").unwrap();
+    let (gone, kept) = {
+        let (tmp, mine) = (tmp.clone(), test_id());
+        std::thread::spawn(move || {
+            let id = test_id();
+            let gone = [
+                tmp.join(format!("volar-leftovers-{id}")),
+                tmp.join(format!("volar-leftovers-{id}-3.avl")),
+                tmp.join(format!("volar_leftovers_{id}")),
+            ];
+            std::fs::create_dir_all(gone[0].join("a/b")).unwrap();
+            std::fs::write(gone[0].join("a/b/c.txt"), "x").unwrap();
+            std::fs::write(&gone[1], "x").unwrap();
+            std::fs::create_dir_all(&gone[2]).unwrap();
+            // Two with a longer number (they hold the outer test's id too,
+            // so they go with it) and one that is not a test's.
+            let kept = [
+                tmp.join(format!("volar-leftovers-{mine}-{id}7")),
+                tmp.join(format!("volar-leftovers-{mine}-7{id}")),
+                tmp.join(format!("not-volar-{id}")),
+            ];
+            for k in &kept {
+                std::fs::write(k, "x").unwrap();
+            }
+            (gone, kept)
+        })
+        .join()
+        .unwrap()
+    };
+    for g in &gone {
+        assert!(!g.exists(), "{}", g.display());
+    }
+    for k in kept.iter().chain([&mine]) {
+        assert!(k.exists(), "{}", k.display());
+    }
+    std::fs::remove_file(&kept[2]).unwrap();
+
+    // A panic, caught as the test runner catches a failed test's.
+    let seen = std::thread::spawn(|| {
+        let p = std::env::temp_dir().join(format!("volar-leftovers-{}", test_id()));
+        std::fs::write(&p, "x").unwrap();
+        let caught = std::panic::catch_unwind(|| panic!("a failed test, on purpose"));
+        assert!(caught.is_err());
+        p
+    })
+    .join()
+    .unwrap();
+    assert!(seen.exists(), "{}", seen.display());
+    std::fs::remove_file(&seen).unwrap();
+}
+
 /// The same all through one test, another in a thread running beside it,
 /// and safe in a file name.
 #[test]

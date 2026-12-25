@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/pressures.schema.json",
+  "title": "volar pressures --json",
+  "description": "The pressure coefficients on the lower and the upper surface at every vortex element for a run case's solved state, as `volar pressures` has them. Surfaces, strips and vortices are numbered from 0, angles are in degrees. Numbers that are not finite are the strings \"NaN\", \"Infinity\" and \"-Infinity\". See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "minLength": 1
+    },
+    "run": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "case": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "title": {
+      "type": "string"
+    },
+    "designs": {
+      "description": "Every design variable of the case with the value --design set (zero for the rest, as in AVL); empty without design variables",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/float"
+      }
+    },
+    "state": {
+      "description": "The solved state",
+      "type": "object",
+      "properties": {
+        "alpha": {
+          "$ref": "#/$defs/float"
+        },
+        "beta": {
+          "$ref": "#/$defs/float"
+        },
+        "Mach": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "alpha",
+        "beta",
+        "Mach"
+      ],
+      "additionalProperties": false
+    },
+    "reference": {
+      "type": "object",
+      "properties": {
+        "Sref": {
+          "$ref": "#/$defs/float"
+        },
+        "Cref": {
+          "$ref": "#/$defs/float"
+        },
+        "Bref": {
+          "$ref": "#/$defs/float"
+        },
+        "xyz": {
+          "$ref": "#/$defs/vector"
+        }
+      },
+      "required": [
+        "Sref",
+        "Cref",
+        "Bref",
+        "xyz"
+      ],
+      "additionalProperties": false
+    },
+    "surfaces": {
+      "description": "The surfaces' names, by number",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    }
+  },
+  "required": [
+    "file",
+    "run",
+    "case",
+    "title",
+    "designs",
+    "state",
+    "reference",
+    "surfaces",
+    "elements"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "float": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "enum": [
+            "NaN",
+            "Infinity",
+            "-Infinity"
+          ]
+        }
+      ]
+    },
+    "vector": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/float"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "side": {
+      "description": "The element's centre on one surface (geometry axes) and the pressure coefficient there",
+      "type": "object",
+      "properties": {
+        "point": {
+          "$ref": "#/$defs/vector"
+        },
+        "cp": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "point",
+        "cp"
+      ],
+      "additionalProperties": false
+    },
+    "element": {
+      "description": "A vortex element",
+      "type": "object",
+      "properties": {
+        "surface": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "strip": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "vortex": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lower": {
+          "$ref": "#/$defs/side"
+        },
+        "upper": {
+          "$ref": "#/$defs/side"
+        }
+      },
+      "required": [
+        "surface",
+        "strip",
+        "vortex",
+        "lower",
+        "upper"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

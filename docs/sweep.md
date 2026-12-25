@@ -43,7 +43,7 @@ CSV header: `alpha,beta,Wing.section2.chord,CL,CD,Cm,iterations,trim(elevator),e
 `--output FILE`, else to the file's `csv` key (beside the sweep file),
 else to standard output; an existing file needs `--force`. `--fast` or
 `--exact` override the file's `fast` key, `--progress` prints `volar
-sweep: N of M points` on stderr as it runs, and a summary follows on
+sweep: N of M points` on stderr as it runs, at most once per percent (T2808), and a summary follows on
 stderr (points solved and failed, the failed rows when any failed (the
 first ten, T1784), then each output column's least and greatest value with
 its row, and for a level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) how many rows are at each level,
@@ -92,6 +92,21 @@ prints the CSV's failed points as `[[parameter]]` tables (one value list
 per parameter, for `sampling = "zip"`) to paste into a sweep file, with
 the same checks and refusals (example below). Tests:
 `crates/volar-cli/tests/sweep_cmd.rs`.
+
+`volar sweep FILE --models DIR` (T1552) solves nothing either: it writes
+each geometry of the points as an `.avl` file into the folder DIR, which
+must exist, so that AVL itself can open any row's model. `model-1.avl` is
+the geometry of the first point, and `models.csv` names every point's model
+next to its parameters (and derived values). The files each model needs come
+along: copies of the sweep's mass and run files (`model-1.mass`,
+`model-1.run`), so AVL starts from the same run cases, and the airfoil and
+body files. Those keep their names, except that a file outside the model's
+folder (`../lib/foil.dat`) is written into DIR under its last part, and one
+named by an absolute path is not copied. A file already there that would
+change needs `--force`; without it nothing is written. The swept run-case
+values and controls are not in the models: set them in AVL (`a a 2`). AVL
+3.52 gives the sweep's totals for the models of b737's sweep in
+`tests/data/sweepmodels` (`crates/volar-cli/tests/sweep_models.rs`).
 
 Example (T1804, run by `crates/volar-cli/tests/sweep_cmd.rs`): for the
 sweep of `tests/data/sweepfile/sweep.toml` (alpha -2, 0, 4 by rudder 0, 3)
@@ -415,6 +430,20 @@ supercritical one. A sweep over wing sweep or thickness at the cruise Mach
 number then shows where drag rise starts. Every point goes through EXEC,
 so the table also has the `iterations` column; `past_mcr` stands after the
 `trim(...)` columns and has no sensitivity columns.
+
+### Mesh errors
+
+The `[output]` columns `CL_mesh_error` and `CDind_mesh_error` (T2828) hold
+how far each point's lift and induced drag are from an endlessly fine mesh's:
+`volar solve --convergence --json`'s `error` (docs/cli-json.md) at that
+point's geometry and state. They show where in a sweep the vortex counts are
+too coarse, such as at high wing sweep. Every point is solved again with twice
+the vortices along the chord and the span, which takes several times the
+first solve and its memory; the points of one geometry, Mach number and
+reference point share that mesh's setup (T2829). A
+point whose counts AVL can't double fails with `mesh error: ...` naming the
+surface. They stand after `past_mcr` in the file's order, the table also has
+the `iterations` column, and they have no sensitivity columns.
 
 ### Mode columns
 

@@ -571,6 +571,10 @@ export const FIELD_HINTS = {
 export const PARAMETER_PATH_HINT =
   "a run-case variable (alpha, beta, pb2V, qc2V, rb2V, Mach, CDo), a control, a design variable, a trim target of the base run case (such as CL) or a model path";
 
+/** T2834: what the empty Derived values section says: how to add one (docs/sweep.md, `[[derived]]`). */
+export const DERIVED_HINT =
+  "None. Add a [[derived]] table to the file's text to set a model path from the parameters.";
+
 /** T1913: a category and class the Levels for field takes ("A,IIL"), as `volar modes --levels` names them. */
 export const LEVELS_TEXT = /^([ABC]),(I|IIL|IIC|III|IV)$/;
 
@@ -645,13 +649,14 @@ export function fieldsOf(answer) {
   s.parameters.forEach((p, k) => {
     // T2365: the base run case's trim of this path that the sweep drops
     // (the server's `dropped_trims`, T2363), unless the path is unknown.
+    // T2834: as `info`, not a `note`: there is nothing to fix.
     const dropped = (Array.isArray(answer.dropped_trims) ? answer.dropped_trims : [])
       .filter((t) => t.path === p.path)
       .map((t) => t.message);
     const unknown = unknownPath(answer, p.path);
     add(`parameter.${k}.path`, `Parameter ${k + 1}`, "text", p.path, p.line, {
       hint: PARAMETER_PATH_HINT,
-      ...(unknown.note === undefined && dropped.length > 0 ? { note: dropped.join("; ") } : unknown),
+      ...(unknown.note === undefined && dropped.length > 0 ? { info: dropped.join("; ") } : unknown),
     });
     // T1971: each field labelled with its parameter's number.
     // T1972: the visible captions stay short ("Values", "start").

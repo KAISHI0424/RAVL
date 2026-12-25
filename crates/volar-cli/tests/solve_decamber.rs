@@ -303,7 +303,7 @@ fn past_the_jump_of_the_plane() {
 /// 15 and last line, and the page names every column.
 #[test]
 fn the_page_quotes_the_block() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/decambering.md")).unwrap();
+    let page = volar_testdata::doc_text("docs/decambering.md");
     let page = page.replace("\r\n", "\n");
     let block = pinned(8);
     let lines: Vec<&str> = block.lines().collect();

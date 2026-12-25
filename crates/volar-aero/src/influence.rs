@@ -106,6 +106,33 @@ pub fn vvor_par(
     out
 }
 
+/// `f` of every row of [`vvor`]'s matrix, in point order, without holding
+/// the matrix: each row is bit-identical to the full result's, computed in a
+/// buffer of its thread (rows in parallel, as [`vvor_par`]).
+pub fn vvor_map_rows<T: Send>(
+    beta: f64,
+    planes: &ImagePlanes,
+    core: &CoreSize,
+    vortices: &[Horseshoe],
+    points: &[FieldPoint],
+    self_test: bool,
+    f: impl Fn(&[Vec3]) -> T + Sync + Send,
+) -> Vec<T> {
+    let lattice = Lattice::new(beta, planes, core, vortices, points.len(), self_test);
+    points
+        .par_iter()
+        .enumerate()
+        .map_init(
+            || vec![Vec3::ZERO; vortices.len()],
+            |row, (i, point)| {
+                // fill_row writes every entry.
+                lattice.fill_row(i, point, row);
+                f(row)
+            },
+        )
+        .collect()
+}
+
 /// The inputs of [`vvor`] that every row shares.
 struct Lattice<'a> {
     beta: f64,

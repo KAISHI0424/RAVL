@@ -198,7 +198,8 @@ pub fn rows(
 /// none for a failed state). The side file's own stops (the strips'
 /// spacing) end the whole grid. With `cdw` (T1371), each solved state's
 /// wave drag share of CDvis too (`volar_aero::polar::wave_drag_share`,
-/// from the same setup).
+/// from the same setup). `progress` is called as
+/// `volar_aero::sweep::solve_grid_with` calls it (T2806).
 ///
 /// # Errors
 /// The side file's stop.
@@ -213,6 +214,7 @@ pub fn polar_grid(
     span: &volar_aero::polar::SpanPolars,
     reynolds: &[f64],
     cdw: bool,
+    progress: &mut dyn FnMut(usize),
 ) -> Result<PolarGrid, volar_aero::polar::PolarSolveError> {
     use rayon::prelude::*;
     use volar_aero::polar::{PolarSolveError, solve_with_span_polars_clamps, wave_drag_share};
@@ -226,52 +228,51 @@ pub fn polar_grid(
     }
     type Solved = Result<Solution, SolveError>;
     let mut results: Vec<Option<Solved>> = (0..points.len()).map(|_| None).collect();
-    let solved: Vec<(usize, PolarState)> = groups
-        .par_iter()
-        .flat_map_iter(|(_, members)| {
-            let first = &points[members[0]];
-            let prep =
-                volar_aero::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref);
-            let states: Vec<(usize, PolarState)> = match prep {
-                Err(e) => members
-                    .iter()
-                    .map(|&k| (k, Err(PolarSolveError::Solve(e.clone()))))
-                    .collect(),
-                Ok(prep) => members
-                    .par_iter()
-                    .map(|&k| {
-                        let r = solve_with_span_polars_clamps(
-                            &prep,
+    let mut solved: Vec<(usize, PolarState)> = Vec::with_capacity(points.len());
+    let batch = rayon::current_num_threads().max(1);
+    // A thread's worth of setups at a time, then their states.
+    for some in groups.chunks(batch) {
+        let setups: Vec<_> = some
+            .par_iter()
+            .map(|(_, members)| {
+                let first = &points[members[0]];
+                volar_aero::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref)
+            })
+            .collect();
+        let states: Vec<_> = setups
+            .iter()
+            .zip(some)
+            .flat_map(|(prep, (_, members))| members.iter().map(move |&k| (prep, k)))
+            .collect();
+        for states in states.chunks(batch) {
+            solved.par_extend(states.par_iter().map(|&(prep, k)| {
+                let r = prep
+                    .as_ref()
+                    .map_err(|e| PolarSolveError::Solve(e.clone()))
+                    .and_then(|prep| {
+                        let point = &points[k];
+                        let (s, c) = solve_with_span_polars_clamps(
+                            prep,
                             file,
                             mesh,
-                            &points[k],
+                            point,
                             deldes,
                             Some(span),
                             reynolds,
-                        );
-                        let r = r.and_then(|(s, c)| {
-                            let share = if cdw {
-                                Some(wave_drag_share(
-                                    &prep,
-                                    file,
-                                    mesh,
-                                    &points[k],
-                                    deldes,
-                                    Some(span),
-                                    reynolds,
-                                )?)
-                            } else {
-                                None
-                            };
-                            Ok((s, c, share))
-                        });
-                        (k, r)
-                    })
-                    .collect(),
-            };
-            states
-        })
-        .collect();
+                        )?;
+                        let share = cdw
+                            .then(|| {
+                                let span = Some(span);
+                                wave_drag_share(prep, file, mesh, point, deldes, span, reynolds)
+                            })
+                            .transpose()?;
+                        Ok((s, c, share))
+                    });
+                (k, r)
+            }));
+            progress(solved.len());
+        }
+    }
     let mut clamped: Vec<(usize, volar_aero::polar::Clamped)> = Vec::new();
     let mut each: Vec<StripClamps> = vec![Vec::new(); points.len()];
     let mut shares: Vec<Option<f64>> = vec![None; points.len()];

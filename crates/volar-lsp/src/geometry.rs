@@ -28,6 +28,9 @@ use volar_geom::mesh::{Mesh, Strip, VortexElement};
 /// The method name of the request.
 pub const METHOD: &str = "volar/geometry";
 
+/// The request for the numbers of AVL's other geometry plot items (T2847).
+pub const ITEMS_METHOD: &str = "volar/geometryItems";
+
 /// The version of the JSON shape; bumped on any incompatible change.
 pub const SCHEMA_VERSION: u32 = 1;
 
@@ -107,11 +110,18 @@ fn body_sources(mesh: &Mesh, file: &volar_io::avl::AvlFile) -> Option<Vec<(usize
     (next == file.bodies.len()).then_some(out)
 }
 
-/// The geometry of an `.avl` file's text at `path` (if it has one on disk).
-pub fn avl_geometry(text: &str, path: Option<&Path>) -> Value {
+/// The file and its mesh, or why they don't load.
+fn loaded(text: &str, path: Option<&Path>) -> Result<(volar_io::avl::AvlFile, Mesh), String> {
     let dir = path.and_then(Path::parent).unwrap_or(Path::new(""));
     let bytes = crate::diagnostics::load_bytes(text, path);
     let latin1 = volar_io::text::decode(&bytes).latin1;
+    let file = volar_geom::input::load_avl_bytes(&bytes, dir).map_err(|e| e.to_string())?;
+    let mesh = Mesh::from_avl(&file, dir, latin1).map_err(|e| e.to_string())?;
+    Ok((file, mesh))
+}
+
+/// The geometry of an `.avl` file's text at `path` (if it has one on disk).
+pub fn avl_geometry(text: &str, path: Option<&Path>) -> Value {
     let error = |message: String| {
         json!({
             "schema": SCHEMA_VERSION,
@@ -122,15 +132,110 @@ pub fn avl_geometry(text: &str, path: Option<&Path>) -> Value {
             "bounds": null,
         })
     };
-    let file = match volar_geom::input::load_avl_bytes(&bytes, dir) {
-        Ok(f) => f,
-        Err(e) => return error(e.to_string()),
-    };
-    let mesh = match Mesh::from_avl(&file, dir, latin1) {
-        Ok(m) => m,
-        Err(e) => return error(e.to_string()),
-    };
-    geometry_json(&mesh, &file)
+    match loaded(text, path) {
+        Ok((file, mesh)) => geometry_json(&mesh, &file),
+        Err(e) => error(e),
+    }
+}
+
+/// AVL's geometry limits: the corners of the box around every strip's left
+/// edge (leading and trailing end) and each body's first and last node; -1
+/// to 1 without either.
+// Ported from AVL 3.52 limits.f: GLIMS (without the projection and the survey points)
+pub fn limits(mesh: &Mesh) -> (Vec3, Vec3) {
+    let edges = mesh
+        .strips
+        .iter()
+        .flat_map(|s| [s.le_left, ahead(s.le_left, s.chord_left)]);
+    let ends = mesh.bodies.iter().flat_map(|b| {
+        let nodes = &mesh.body_nodes[b.first_node..b.first_node + b.n_nodes];
+        [nodes.first(), nodes.last()].into_iter().flatten()
+    });
+    edges
+        .chain(ends.map(|n| n.point))
+        .fold(None, |at: Option<(Vec3, Vec3)>, v| {
+            Some(at.map_or((v, v), |(lo, hi)| (lo.min(v), hi.max(v))))
+        })
+        .unwrap_or((Vec3::splat(-1.0), Vec3::splat(1.0)))
+}
+
+/// T2847: what AVL's geometry plot draws besides the panels (`aplotvl.f`
+/// PLOTGEOM's switches), as the numbers its lines are made of, for the 3D
+/// view's Show menu. The surfaces and vortex elements are in the order of
+/// [`avl_geometry`]'s.
+pub fn avl_geometry_items(text: &str, path: Option<&Path>) -> Value {
+    match loaded(text, path) {
+        Ok((file, mesh)) => items_json(&mesh, &file),
+        Err(e) => json!({
+            "schema": SCHEMA_VERSION,
+            "status": "error",
+            "error": e,
+            "reference": null,
+            "limits": null,
+            "controls": [],
+            "surfaces": [],
+        }),
+    }
+}
+
+/// The geometry items' JSON of a mesh built from `file`.
+pub fn items_json(mesh: &Mesh, file: &volar_io::avl::AvlFile) -> Value {
+    let (lo, hi) = limits(mesh);
+    let surfaces: Vec<Value> = (0..mesh.surfaces.len())
+        .map(|n| {
+            let strips = &mesh.strips[mesh.surface_strips(n)];
+            let vs = &mesh.vortices[mesh.surface_vortices(n)];
+            // The camber line's slope: PLOTGEOM's mean of the normals' x
+            // components at the control point and the bound leg.
+            let slope = |c: Vec3, v: Vec3| 0.5 * (c.x + v.x);
+            let deflected: Vec<Value> = (0..mesh.n_controls)
+                .filter(|&k| {
+                    vs.iter().any(|v| {
+                        v.normal_control_d[k] != Vec3::ZERO || v.normal_vortex_d[k] != Vec3::ZERO
+                    })
+                })
+                .map(|k| {
+                    json!({
+                        "control": k,
+                        "normals": vs.iter().map(|v| p(v.normal_control_d[k])).collect::<Vec<_>>(),
+                        "slopes": vs.iter()
+                            .map(|v| slope(v.normal_control_d[k], v.normal_vortex_d[k]))
+                            .collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            json!({
+                "wake": mesh.surfaces[n].sheds_wake,
+                "leadingEdges": strips.iter().map(|s| p(s.le)).collect::<Vec<_>>(),
+                "chords": strips.iter().map(|s| s.chord).collect::<Vec<_>>(),
+                "stripNormals": strips.iter()
+                    .map(|s| json!([s.trefftz_normal_y, s.trefftz_normal_z]))
+                    .collect::<Vec<_>>(),
+                "legCentres": vs.iter().map(|v| p(v.center)).collect::<Vec<_>>(),
+                "normals": vs.iter().map(|v| p(v.normal_control)).collect::<Vec<_>>(),
+                "lengths": vs.iter().map(|v| v.dx).collect::<Vec<_>>(),
+                "slopes": vs.iter()
+                    .map(|v| slope(v.normal_control, v.normal_vortex))
+                    .collect::<Vec<_>>(),
+                "deflected": deflected,
+            })
+        })
+        .collect();
+    let h = &file.header;
+    json!({
+        "schema": SCHEMA_VERSION,
+        "status": "loaded",
+        "error": null,
+        "reference": {
+            "Sref": h.sref_used(),
+            "Cref": h.cref_used(),
+            "Bref": h.bref_used(),
+            "xyz": h.xyz_ref,
+        },
+        "limits": {"min": p(lo), "max": p(hi)},
+        "controls": file.control_names(),
+        "surfaces": surfaces,
+    })
 }
 
 /// The geometry JSON of a mesh built from `file`.

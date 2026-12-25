@@ -2081,6 +2081,7 @@ dependencies = [
  "serde_json",
  "toml_edit",
  "volar-aero",
+ "volar-dyn",
  "volar-geom",
  "volar-io",
  "volar-testdata",

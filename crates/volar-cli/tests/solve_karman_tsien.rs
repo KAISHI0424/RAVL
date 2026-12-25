@@ -113,7 +113,7 @@ fn recipe_numbers() {
             "{err}"
         );
     }
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
     assert!(page.contains("from 9.867 to 9.737 degrees"));
     assert!(page.contains("CDvis from 0.01472 to 0.01469"));
     std::fs::remove_dir_all(dir).unwrap();

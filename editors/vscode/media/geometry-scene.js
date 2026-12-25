@@ -7,6 +7,7 @@
 // Coordinates stay in AVL's axes (x aft, y right, z up); the panel's camera
 // uses z as up.
 
+import { ITEMS, partKey, parts } from "./geometry-items.js";
 import { colourAt, fraction, isRange } from "./legend.js";
 
 /** The `volar/geometry` shape this panel reads. */
@@ -159,17 +160,56 @@ export function highlighted(scene, selection) {
 
 /**
  * The camera's orbit for `bounds`: its target (the middle of the box) and a
- * distance that fits the box's diagonal in a field of view of `fovDeg`.
- * Without bounds, a unit box at the origin.
+ * distance that fits the box's diagonal in a vertical field of view of
+ * `fovDeg`, or (T2834) in the horizontal one of a view of width-to-height
+ * `aspect` when that is narrower. Without bounds, a unit box at the origin.
  */
-export function frame(bounds, fovDeg = 40) {
+export function frame(bounds, fovDeg = 40, aspect = 1) {
   const min = bounds?.min ?? [-1, -1, -1];
   const max = bounds?.max ?? [1, 1, 1];
   const target = [0, 1, 2].map((k) => (min[k] + max[k]) / 2);
   const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
   const radius = Math.max(diag / 2, 1e-6);
-  const distance = radius / Math.sin(((fovDeg / 2) * Math.PI) / 180);
-  return { target, radius, distance };
+  const half = ((fovDeg / 2) * Math.PI) / 180;
+  const across = aspect > 0 && aspect < 1 ? Math.atan(Math.tan(half) * aspect) : half;
+  return { target, radius, distance: radius / Math.sin(across) };
+}
+
+/** T2859: how much of the panel, from its middle, a fitted drawing takes. */
+export const FIT = 0.9;
+
+/**
+ * T2859: the `{target, distance}` that fit the strips and body nodes of
+ * `geometry` but those of the parts `hidden` (`partKey`s) into a panel
+ * `aspect` wide by 1 high, seen at orbit `angles` as `pointCamera` shows
+ * them: centred, the outermost at FIT. AVL's OFFINI (plutil.f) fits its
+ * page to the projected limits this way. Null without a finite point.
+ */
+export function fittedView(geometry, hidden, angles, fovDeg, aspect, perspective, others = []) {
+  const shown = (kind, all) => (all ?? []).filter((_, n) => !hidden.has(partKey(kind, n)));
+  const points = [
+    ...shown("surface", geometry?.surfaces).flatMap((s) => s.strips.flat()),
+    ...shown("body", geometry?.bodies).flatMap((b) => b.nodes),
+    ...others,
+  ].filter(finite);
+  if (points.length === 0) {
+    return null;
+  }
+  const out = orbitPosition([0, 0, 0], 1, angles.azimuth, angles.elevation);
+  const flat = Math.hypot(out[0], out[1]);
+  const right = [-out[1] / flat, out[0] / flat, 0];
+  const up = [-out[2] * right[1], out[2] * right[0], flat];
+  const along = (axis) => points.map((p) => p[0] * axis[0] + p[1] * axis[1] + p[2] * axis[2]);
+  const middle = (all) => all.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)], [Infinity, -Infinity]);
+  const [x, y, z] = [right, up, out].map(along);
+  const [cx, cy, cz] = [x, y, z].map((all) => middle(all)).map(([lo, hi]) => (lo + hi) / 2);
+  const slope = FIT * Math.tan(((fovDeg / 2) * Math.PI) / 180);
+  const wide = aspect > 0 && Number.isFinite(aspect) ? aspect : 1;
+  const distance = points.reduce((most, _, k) => {
+    const across = Math.max(Math.abs(x[k] - cx) / wide, Math.abs(y[k] - cy)) / slope;
+    return Math.max(most, across + (perspective ? z[k] - cz : 0));
+  }, 1e-6);
+  return { target: [0, 1, 2].map((k) => cx * right[k] + cy * up[k] + cz * out[k]), distance };
 }
 
 /**
@@ -347,12 +387,16 @@ export function clampedTarget(target, bounds) {
 
 /**
  * T1705: camera `view` ({azimuth, elevation, distance}) after `step`
- * (from `keyStep`): the elevation kept within MAX_ELEVATION either way.
+ * (from `keyStep`): the elevation kept within MAX_ELEVATION either way, or
+ * as it is (such as the top view's) by a step that doesn't change it.
  */
 export function steppedView(view, step) {
   return {
     azimuth: view.azimuth + step.azimuth,
-    elevation: Math.max(-MAX_ELEVATION, Math.min(MAX_ELEVATION, view.elevation + step.elevation)),
+    elevation:
+      step.elevation === 0
+        ? view.elevation
+        : Math.max(-MAX_ELEVATION, Math.min(MAX_ELEVATION, view.elevation + step.elevation)),
     distance: view.distance * step.zoom,
   };
 }
@@ -362,8 +406,55 @@ export const VIEWS = {
   front: { azimuth: 0, elevation: 0 },
   top: { azimuth: Math.PI, elevation: Math.PI / 2 - 1e-6 },
   side: { azimuth: Math.PI / 2, elevation: 0 },
-  iso: { azimuth: Math.PI / 5, elevation: Math.PI / 7 },
+  // T2856: AVL's own first view, azimuth -45 and elevation 20 degrees.
+  iso: { azimuth: Math.PI / 4, elevation: Math.PI / 9 },
 };
+
+/** T2856: `view`'s angles as AVL's `V` takes them, "azimuth elevation" in degrees (0.1), azimuth above -180 to 180. */
+export function anglesText(view) {
+  const turn = (d) => d - 360 * Math.ceil((d - 180) / 360);
+  return [turn((-view.azimuth * 180) / Math.PI), (view.elevation * 180) / Math.PI]
+    .map((d) => String(Number(d.toFixed(1)) || 0))
+    .join(" ");
+}
+
+/** T2856: the `{azimuth, elevation}` (radians) that `text` types in AVL's angles, or null when it isn't two of them. */
+export function parsedAngles(text) {
+  const [azimuth, elevation, ...more] = text
+    .trim()
+    .split(/\s*,\s*|\s+/)
+    .map((t) => (t === "" ? Number.NaN : Number(t)));
+  if (more.length > 0 || !Number.isFinite(azimuth) || !Number.isFinite(elevation) || Math.abs(elevation) > 90) {
+    return null;
+  }
+  // Straight above or below the up direction is lost, as for the Top button.
+  const steep = VIEWS.top.elevation;
+  return {
+    azimuth: (-azimuth * Math.PI) / 180,
+    elevation: Math.max(-steep, Math.min(steep, (elevation * Math.PI) / 180)),
+  };
+}
+
+/**
+ * T2856: points `camera` (three.js, z up) as orbit `view` says, for a
+ * drawing `aspect` wide by 1 high. Without perspective (an
+ * OrthographicCamera) it is as large as with it at the target, and shows
+ * all of a model within `reach` of the target.
+ */
+export function pointCamera(camera, view, fovDeg, aspect, reach) {
+  if (camera.isOrthographicCamera) {
+    const half = view.distance * Math.tan(((fovDeg / 2) * Math.PI) / 180);
+    Object.assign(camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half });
+    Object.assign(camera, { near: view.distance - reach, far: view.distance + reach });
+  } else {
+    Object.assign(camera, { fov: fovDeg, aspect, near: view.distance / 1000, far: view.distance * 100 });
+  }
+  camera.up.set(0, 0, 1);
+  camera.position.set(...orbitPosition(view.target, view.distance, view.azimuth, view.elevation));
+  camera.lookAt(...view.target);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+}
 
 /**
  * Vertex colours (r, g, b in 0..1, 6 vertices per panel, as
@@ -386,8 +477,70 @@ export function panelColours(panels, values, map, min, max) {
 }
 
 /** The 3D panel's saved webview state (T131): the file, camera and selection, (T1623) the legend's range and (T1638) the colouring quantity. */
-export function viewStateOf(uri, view, selection, range = { mode: "auto" }, quantity = "cl") {
-  return { schema: SCHEMA, uri, view: { ...view, target: [...view.target] }, selection, range, quantity };
+export function viewStateOf(uri, view, selection, range = { mode: "auto" }, quantity = "cl", show = SHOW_NOTHING) {
+  return { schema: SCHEMA, uri, view: { ...view, target: [...view.target] }, selection, range, quantity, show };
+}
+
+/**
+ * T2847: the Show menu with nothing picked: its items, the loading arrows'
+ * scale, (T2853) the surfaces and bodies hidden (`hiddenParts`) and (T2856)
+ * no perspective, as in AVL's plot, and (T2855) the off-body flow's points
+ * as `volar/survey` takes them, "" for `defaultSurvey`'s.
+ */
+export const SHOW_NOTHING = { items: [], scale: 1, hidden: [], perspective: false, survey: "" };
+
+/**
+ * T2853: the keys (`partKey`) of the surfaces and bodies that `hidden`
+ * (`[{key, label}]`) names in `geometry`: a part renamed or moved by an edit
+ * shows again.
+ */
+export function hiddenParts(geometry, hidden) {
+  const names = new Map(parts(geometry).map((p) => [p.key, p.label]));
+  return new Set(hidden.filter((h) => names.get(h.key) === h.label).map((h) => h.key));
+}
+
+/**
+ * T2857: what lies over the drawing in its picture, as one SVG of `w` by
+ * `h`: `parts` (`{x, y, svg}`, each SVG text placed with its corner there)
+ * in the text colour `colour` and `font`, the labels (`#labels`) outlined in
+ * `background` as on the page.
+ */
+export function overlaySvg(w, h, parts, { colour, background, font }) {
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  const placed = parts.map(({ x, y, svg }) => `<g transform="translate(${x} ${y})">${svg}</g>`);
+  const outline = `stroke:${esc(background)};stroke-width:2.5px;stroke-linejoin:round;paint-order:stroke`;
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" color="${esc(colour)}" font-family="${esc(font)}">` +
+    `<style>#labels text{${outline}}</style>${placed.join("")}</svg>`
+  );
+}
+
+/**
+ * T2853: `hidden` after the parts `keys` are hidden (`on` false) or shown
+ * (true); without `on`, shown when all of them are hidden, else hidden.
+ */
+export function toggledParts(geometry, hidden, keys, on) {
+  const now = hiddenParts(geometry, hidden);
+  const show = on ?? keys.every((k) => now.has(k));
+  keys.forEach((k) => (show ? now.delete(k) : now.add(k)));
+  return parts(geometry)
+    .filter((p) => now.has(p.key))
+    .map(({ key, label }) => ({ key, label }));
+}
+
+/** T2847: the Show menu's part of a saved state: known items only, and a scale over 0. */
+function restoredShow(show) {
+  const items = Array.isArray(show?.items) ? Object.keys(ITEMS).filter((id) => show.items.includes(id)) : [];
+  const hidden = (Array.isArray(show?.hidden) ? show.hidden : [])
+    .filter((h) => typeof h?.key === "string" && typeof h.label === "string")
+    .map(({ key, label }) => ({ key, label }));
+  return {
+    items,
+    hidden,
+    perspective: show?.perspective === true,
+    survey: typeof show?.survey === "string" ? show.survey : "",
+    scale: Number.isFinite(show?.scale) && show.scale > 0 ? show.scale : 1,
+  };
 }
 
 /**
@@ -436,6 +589,7 @@ export function restoredView(state) {
     range: isRange(state.range) ? { ...state.range } : { mode: "auto" },
     // T1638: a missing or unknown quantity is the strip cl.
     quantity: Object.hasOwn(QUANTITIES, state.quantity) ? state.quantity : "cl",
+    show: restoredShow(state.show),
   };
 }
 
@@ -532,9 +686,10 @@ export function stripCentre(geometry, index, strip) {
  * T1657: true if `point` shows in the camera of orbit `view` ({target,
  * distance, azimuth, elevation}, z up) with a vertical field of view of
  * `fovDeg` and width-to-height `aspect`: in front of the camera and inside
- * the view's four edges.
+ * the view's four edges; (T2856) without `perspective`, as `pointCamera`
+ * shows it.
  */
-export function inView(point, view, fovDeg = 40, aspect = 1) {
+export function inView(point, view, fovDeg = 40, aspect = 1, perspective = true) {
   const cam = orbitPosition(view.target, view.distance, view.azimuth, view.elevation);
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -548,10 +703,10 @@ export function inView(point, view, fovDeg = 40, aspect = 1) {
   const up = cross(right, forward);
   const d = sub(point, cam);
   const depth = dot(d, forward);
-  if (!(depth > 0)) {
+  if (perspective && !(depth > 0)) {
     return false;
   }
-  const half = depth * Math.tan(((fovDeg / 2) * Math.PI) / 180);
+  const half = (perspective ? depth : view.distance) * Math.tan(((fovDeg / 2) * Math.PI) / 180);
   return Math.abs(dot(d, up)) <= half && Math.abs(dot(d, right)) <= half * aspect;
 }
 

@@ -227,9 +227,7 @@ fn recipe_numbers() {
     .unwrap();
     let cdw = v["alphas"][0]["cdw"].as_f64().unwrap();
     assert_eq!(format!("{cdw:.5}"), "0.02954");
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
     assert!(page.contains("the wave drag's share of CD at that state: 0.02954."));
     std::fs::remove_dir_all(dir).unwrap();
 }

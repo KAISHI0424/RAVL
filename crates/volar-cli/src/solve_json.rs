@@ -26,7 +26,8 @@ pub struct SolvedCase<'a> {
     pub steps: &'a [TrimStep],
     /// The design variables' values.
     pub deldes: &'a [f64],
-    /// `--elements` (T1690): each strip's `dcp` and `x_c`.
+    /// `--elements` (T1690): each strip's `dcp` and `x_c`, and (T2854)
+    /// each body's `dcp`.
     pub elements: bool,
 }
 
@@ -150,7 +151,7 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
             })
         })
         .collect();
-    json!({
+    let mut case = json!({
         "case": s.case,
         "title": s.title.trim(),
         "configuration": file.header.title,
@@ -205,7 +206,25 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>(),
-    })
+    });
+    // T2854: the bodies' loading (BDFORC's DCPB), which AVL's geometry plot
+    // draws as arrows.
+    if s.elements && !mesh.bodies.is_empty() {
+        case["bodies"] = mesh
+            .bodies
+            .iter()
+            .zip(&s.solution.bodies)
+            .map(|(b, f)| {
+                let dcp: Vec<Value> = f
+                    .dcp
+                    .iter()
+                    .map(|d| json!([number(d.x), number(d.y), number(d.z)]))
+                    .collect();
+                json!({"name": b.name.trim_end(), "dcp": dcp})
+            })
+            .collect();
+    }
+    case
 }
 
 /// What `--elements` adds to each strip (T1690, T2655): always `dcp` and
@@ -242,6 +261,22 @@ impl Elements {
     pub fn needs_json(self) -> bool {
         self.gamma || self.force
     }
+}
+
+/// `--convergence`'s object of a case (T1601): for `CL` and `CDind` the
+/// value on the file's mesh, at twice its vortex counts and extrapolated, and
+/// the file's mesh's error.
+#[must_use]
+pub fn convergence_json(c: &volar_aero::convergence::Convergence) -> Value {
+    let of = |e: volar_aero::convergence::Estimate| {
+        serde_json::json!({
+            "mesh": number(e.coarse),
+            "twice": number(e.fine),
+            "extrapolated": number(e.extrapolated),
+            "error": number(e.coarse_error()),
+        })
+    };
+    serde_json::json!({"CL": of(c.cl), "CDind": of(c.cdi)})
 }
 
 /// Adds each strip's `gamma` (its vortices' circulations over the flight

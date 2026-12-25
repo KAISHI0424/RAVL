@@ -106,6 +106,11 @@ pub fn level_needs_hq(column: &str) -> String {
 /// Mach number, as `volar grid --critical-mach` does.
 pub const PAST_MCR: &str = "past_mcr";
 
+/// T2828: the `[output]` columns that hold how far `CL` and `CDind` at the
+/// file's vortex counts are from an endlessly fine mesh's, as
+/// `volar solve --convergence` estimates it.
+pub const MESH_ERRORS: [&str; 2] = ["CL_mesh_error", "CDind_mesh_error"];
+
 /// T1603: how a sweep's mode columns build each point's system
 /// (`[output]` `approximate`, `rate_terms`, `lag` and `lag_pairs`), as `volar modes`'
 /// options of those names; `None` is a key the file doesn't have.

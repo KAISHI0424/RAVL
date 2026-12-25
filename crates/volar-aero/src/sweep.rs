@@ -85,6 +85,8 @@ pub struct SweepRow {
     pub past_mcr: Option<usize>,
 }
 
+/// The mesh error columns of a sweep file (T2828).
+pub use volar_io::sweep::MESH_ERRORS;
 /// The column of [`SweepRow::past_mcr`], the last before `error`.
 pub use volar_io::sweep::PAST_MCR;
 
@@ -498,7 +500,7 @@ pub fn grid(
 /// them by Mach number and reference point (compared bit for bit) and
 /// building one [`crate::Prepared`] per group (the bodies' setup about the
 /// state's own reference point, as [`crate::solve`] does). `fast` uses
-/// [`crate::Prepared::solve_batch`] (equal to round-off) and one
+/// [`crate::Prepared::solve_fast`] (equal to round-off) and one
 /// factorized setup per Mach number moved to each
 /// reference point ([`crate::Prepared::moved_to`]); otherwise
 /// [`crate::Prepared::solve`] per state (bit for bit [`crate::solve`]'s).
@@ -514,6 +516,23 @@ pub fn solve_grid(
     deldes: &[f64],
     fast: bool,
 ) -> (Vec<Result<Solution, SolveError>>, usize) {
+    solve_grid_with(file, mesh, points, deldes, fast, &mut |_| ())
+}
+
+/// [`solve_grid`], calling `progress(done)` on this thread with the number
+/// of states solved so far after every batch of them, as many as there are
+/// threads (the last batch may be smaller, so the last call has
+/// `points.len()`; none without points). The results don't depend on it. A
+/// panic of the callback stops the solve.
+pub fn solve_grid_with(
+    file: &volar_io::avl::AvlFile,
+    mesh: &volar_geom::mesh::Mesh,
+    points: &[OperatingPoint],
+    deldes: &[f64],
+    fast: bool,
+    progress: &mut dyn FnMut(usize),
+) -> (Vec<Result<Solution, SolveError>>, usize) {
+    use crate::Prepared;
     use rayon::prelude::*;
     let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
     // (Mach bits, reference point bits) and the states of that setup.
@@ -525,19 +544,6 @@ pub fn solve_grid(
             None => groups.push((key(p), vec![k])),
         }
     }
-    let states = |members: &[usize]| -> Vec<OperatingPoint> {
-        members.iter().map(|&k| points[k].clone()).collect()
-    };
-    let run = |prep: &crate::Prepared, members: &[usize]| -> Vec<Result<Solution, SolveError>> {
-        let pts = states(members);
-        if fast {
-            prep.solve_batch(file, mesh, &pts, deldes)
-        } else {
-            pts.par_iter()
-                .map(|p| prep.solve(file, mesh, p, deldes))
-                .collect()
-        }
-    };
     // The fast path moves one setup per Mach number to the other
     // reference points (`Prepared::moved_to`, no new factorization; with
     // bodies too since T1006); the exact path gives each group its own
@@ -552,31 +558,71 @@ pub fn solve_grid(
             by_mach.push((k.0, vec![g]));
         }
     }
-    let solved: Vec<(usize, Vec<Result<Solution, SolveError>>)> = by_mach
-        .par_iter()
-        .flat_map_iter(|(_, gs)| {
-            let first = &points[groups[gs[0]].1[0]];
-            let base = crate::Prepared::new(file, mesh, first.mach, first.xyz_ref, first.xyz_ref);
-            gs.iter()
-                .map(|&g| {
-                    let members = &groups[g].1;
-                    let res = match &base {
-                        Err(e) => vec![Err(e.clone()); members.len()],
-                        Ok(b) if g == gs[0] => run(b, members),
-                        Ok(b) => match b.moved_to(file, mesh, points[members[0]].xyz_ref) {
-                            Err(e) => vec![Err(e); members.len()],
-                            Ok(m) => run(&m, members),
-                        },
-                    };
-                    (g, res)
-                })
-                .collect::<Vec<_>>()
+    // The fast path's velocities are built with the setup, before states
+    // race for them.
+    let ready = |p: Result<Prepared, SolveError>| {
+        p.inspect(|p| {
+            if fast {
+                let _ = p.unit_velocities();
+            }
         })
-        .collect();
+    };
     let mut out: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
-    for (g, res) in solved {
-        for (&k, r) in groups[g].1.iter().zip(res) {
-            out[k] = Some(r);
+    let mut n_done = 0;
+    // A thread's worth of setups at a time, then their states.
+    let batch = rayon::current_num_threads().max(1);
+    for chunk in by_mach.chunks(batch) {
+        let bases: Vec<Result<Prepared, SolveError>> = chunk
+            .par_iter()
+            .map(|(_, gs)| {
+                let p = &points[groups[gs[0]].1[0]];
+                ready(Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref))
+            })
+            .collect();
+        // Each reference point's group with its base setup, and whether
+        // the setup is that group's own.
+        let of_base: Vec<(&Result<Prepared, SolveError>, usize, bool)> = bases
+            .iter()
+            .zip(chunk)
+            .flat_map(|(b, (_, gs))| gs.iter().enumerate().map(move |(n, &g)| (b, g, n == 0)))
+            .collect();
+        for some in of_base.chunks(batch) {
+            let moved: Vec<Option<Result<Prepared, SolveError>>> = some
+                .par_iter()
+                .map(|&(base, g, own)| match base {
+                    Ok(b) if !own => {
+                        let xyz_ref = points[groups[g].1[0]].xyz_ref;
+                        Some(ready(b.moved_to(file, mesh, xyz_ref)))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let todo: Vec<(&Result<Prepared, SolveError>, usize)> = some
+                .iter()
+                .zip(&moved)
+                .flat_map(|(&(base, g, _), m)| {
+                    let setup = m.as_ref().unwrap_or(base);
+                    groups[g].1.iter().map(move |&k| (setup, k))
+                })
+                .collect();
+            for states in todo.chunks(batch) {
+                let part: Vec<Result<Solution, SolveError>> = states
+                    .par_iter()
+                    .map(|&(setup, k)| {
+                        let prep = setup.as_ref().map_err(Clone::clone)?;
+                        if fast {
+                            prep.solve_fast(file, mesh, &points[k], deldes)
+                        } else {
+                            prep.solve(file, mesh, &points[k], deldes)
+                        }
+                    })
+                    .collect();
+                for (&(_, k), r) in states.iter().zip(part) {
+                    out[k] = Some(r);
+                }
+                n_done += states.len();
+                progress(n_done);
+            }
         }
     }
     (
@@ -708,7 +754,8 @@ pub enum SweepFileError {
     /// A parameter name ([`bind_points`]).
     Bind(BindError),
     /// An `[output]` column that is none of [`OUTPUTS`], [`DERIVATIVES`],
-    /// [`PRINTED_MOMENTS`], [`PAST_MCR`] and [`MODE_COLUMNS`], and its line.
+    /// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`] and
+    /// [`MODE_COLUMNS`], and its line.
     Column {
         /// The column's name.
         name: String,
@@ -723,10 +770,11 @@ impl std::fmt::Display for SweepFileError {
             Self::Bind(e) => e.fmt(f),
             Self::Column { name, line } => write!(
                 f,
-                "line {line}: [output] column `{name}` is none of {}, {}, {}, {PAST_MCR} and the mode columns {}",
+                "line {line}: [output] column `{name}` is none of {}, {}, {}, {PAST_MCR}, {} and the mode columns {}",
                 OUTPUTS.join(", "),
                 DERIVATIVES.join(", "),
                 PRINTED_MOMENTS.join(", "),
+                MESH_ERRORS.join(", "),
                 MODE_COLUMNS.join(", ")
             ),
         }
@@ -903,19 +951,7 @@ pub fn sweep_file_csv_models_with(
         &designs,
     )
     .map_err(SweepFileError::Bind)?;
-    // The geometry groups: model values (bits) and their rows, in order.
-    let mut groups: Vec<(Vec<u64>, Vec<usize>)> = Vec::new();
-    for (i, row) in rows.iter().enumerate() {
-        let key: Vec<u64> = model
-            .iter()
-            .map(|&k| row[k].to_bits())
-            .chain(derived[i].iter().map(|x| x.to_bits()))
-            .collect();
-        match groups.iter_mut().find(|(g, _)| *g == key) {
-            Some((_, members)) => members.push(i),
-            None => groups.push((key, vec![i])),
-        }
-    }
+    let groups = geometry_groups(&model, &rows, &derived);
     let total = rows.len();
     type Solved = (
         Vec<usize>,
@@ -925,15 +961,8 @@ pub fn sweep_file_csv_models_with(
         Vec<Vec<String>>,
     );
     let solve_group = |members: &Vec<usize>| -> Solved {
-        let mut edited = file.clone();
-        for &k in &model {
-            let x = rows[members[0]][k];
-            volar_io::avl::set_model_value(&mut edited, &sweep.parameters[k].path, x)
-                .expect("checked above");
-        }
-        for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
-            volar_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
-        }
+        let i = members[0];
+        let edited = edited_model(sweep, file, &model, &rows[i], &derived[i]);
         let values: Vec<Vec<f64>> = members
             .iter()
             .map(|&i| run.iter().map(|&k| rows[i][k]).collect())
@@ -1031,26 +1060,19 @@ pub fn sweep_file_csv_models_with(
             .collect();
         (members.clone(), points, results, refs, sens)
     };
-    // T1606/T1609: one Mach number and reference point for every row and
-    // every geometry meshed: the groups' setups as a chain of moves, each
-    // from the previous one (`Prepared::into_moved`, bit for bit a fresh
-    // setup; with `fast`, `into_moved_fast` through the first setup's
-    // bordered factors), the groups one after another.
+    // T1606/T1609, T1610: every geometry meshed: for each Mach number and
+    // reference point, the setups of the groups that have rows there as a
+    // chain of moves, each from the previous one (`Prepared::into_moved`,
+    // bit for bit a fresh setup; with `fast`, `into_moved_fast` through the
+    // chain's first setup's bordered factors), one after another.
     let chained = |progress: &mut dyn FnMut(usize, usize)| -> Option<Vec<Solved>> {
         if !sweep.sensitivities.is_empty() || groups.len() < 2 {
             return None;
         }
         let mut parts = Vec::with_capacity(groups.len());
         for (_, members) in &groups {
-            let mut edited = file.clone();
-            for &k in &model {
-                let x = rows[members[0]][k];
-                volar_io::avl::set_model_value(&mut edited, &sweep.parameters[k].path, x)
-                    .expect("checked above");
-            }
-            for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
-                volar_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
-            }
+            let i = members[0];
+            let edited = edited_model(sweep, file, &model, &rows[i], &derived[i]);
             let m = volar_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1).ok()?;
             let values: Vec<Vec<f64>> = members
                 .iter()
@@ -1065,14 +1087,32 @@ pub fn sweep_file_csv_models_with(
             parts.push((edited, m, bound, points));
         }
         let key = |p: &OperatingPoint| (p.mach.to_bits(), p.xyz_ref.map(f64::to_bits));
-        let first_key = key(&parts[0].3[0]);
-        if parts
-            .iter()
-            .any(|(_, _, _, pts)| pts.iter().any(|p| key(p) != first_key))
-        {
+        // Each chain's key, a point there and its links: a group and its
+        // rows at the key, in order.
+        type Link = (usize, Vec<usize>);
+        type Chain<'a> = ((u64, [u64; 3]), &'a OperatingPoint, Vec<Link>);
+        let mut chains: Vec<Chain> = Vec::new();
+        for (g, (_, _, _, points)) in parts.iter().enumerate() {
+            for (j, p) in points.iter().enumerate() {
+                let c = match chains.iter().position(|c| c.0 == key(p)) {
+                    Some(c) => &mut chains[c],
+                    None => {
+                        chains.push((key(p), p, Vec::new()));
+                        chains.last_mut().expect("just pushed")
+                    }
+                };
+                match c.2.last_mut() {
+                    Some((last, rows)) if *last == g => rows.push(j),
+                    _ => c.2.push((g, vec![j])),
+                }
+            }
+        }
+        // With fewer moves than full setups the groups are better solved
+        // apart, in parallel.
+        let links: usize = chains.iter().map(|c| c.2.len()).sum();
+        if links < 2 * chains.len() {
             return None;
         }
-        let (mach, xyz_ref) = (parts[0].3[0].mach, parts[0].3[0].xyz_ref);
         let mut moving = Vec::new();
         if fast {
             let mut any = vec![false; parts[0].1.vortices.len()];
@@ -1087,72 +1127,79 @@ pub fn sweep_file_csv_models_with(
                 return None;
             }
         }
-        let mut prep =
-            crate::Prepared::new(&parts[0].0, &parts[0].1, mach, xyz_ref, xyz_ref).ok()?;
-        let bordered = if fast {
-            Some(prep.bordered(&moving).ok()?)
-        } else {
-            None
-        };
-        let mut out: Vec<Solved> = Vec::with_capacity(groups.len());
+        let mut results: Vec<Vec<Option<Result<Solution, SolveError>>>> =
+            parts.iter().map(|p| vec![None; p.3.len()]).collect();
         let mut n_done = 0;
-        let n_parts = parts.len();
-        for g in 0..n_parts {
-            if g > 0 {
-                let (prev, cur) = (&parts[g - 1].1, &parts[g]);
-                prep = match &bordered {
-                    Some(b) => prep.into_moved_fast(b, prev, &cur.0, &cur.1),
-                    None => prep.into_moved(prev, &cur.0, &cur.1),
+        for (_, at, links) in &chains {
+            let base = &parts[links[0].0];
+            let mut prep =
+                crate::Prepared::new(&base.0, &base.1, at.mach, at.xyz_ref, at.xyz_ref).ok()?;
+            let bordered = if fast && links.len() > 1 {
+                Some(prep.bordered(&moving).ok()?)
+            } else {
+                None
+            };
+            for (n, (g, here)) in links.iter().enumerate() {
+                let (edited, m, bound, points) = &parts[*g];
+                if n > 0 {
+                    let prev = &parts[links[n - 1].0].1;
+                    prep = match &bordered {
+                        Some(b) => prep.into_moved_fast(b, prev, edited, m),
+                        None => prep.into_moved(prev, edited, m),
+                    }
+                    .ok()?;
                 }
-                .ok()?;
+                // One solve per design-change set, as `solve_bound` groups them.
+                for &i in here {
+                    if results[*g][i].is_some() {
+                        continue;
+                    }
+                    let set: Vec<usize> = here
+                        .iter()
+                        .copied()
+                        .filter(|&j| {
+                            results[*g][j].is_none()
+                                && bound[j]
+                                    .1
+                                    .iter()
+                                    .map(|x| x.to_bits())
+                                    .eq(bound[i].1.iter().map(|x| x.to_bits()))
+                        })
+                        .collect();
+                    let pts: Vec<OperatingPoint> = set.iter().map(|&j| points[j].clone()).collect();
+                    // The fast path's unit velocities cost a few exact
+                    // states, so a set with fewer is solved exactly.
+                    let solved: Vec<Result<Solution, SolveError>> =
+                        if fast && pts.len() >= CHAIN_BATCH_MIN {
+                            prep.solve_batch(edited, m, &pts, &bound[i].1)
+                        } else {
+                            pts.par_iter()
+                                .map(|p| prep.solve(edited, m, p, &bound[i].1))
+                                .collect()
+                        };
+                    for (j, r) in set.into_iter().zip(solved) {
+                        results[*g][j] = Some(r);
+                    }
+                }
+                n_done += here.len();
+                progress(n_done, total);
             }
-            let (edited, m, bound, points) = &parts[g];
-            // One solve per design-change set, as `solve_bound` groups them.
-            let mut results: Vec<Option<Result<Solution, SolveError>>> = vec![None; points.len()];
-            for i in 0..points.len() {
-                if results[i].is_some() {
-                    continue;
-                }
-                let set: Vec<usize> = (i..points.len())
-                    .filter(|&j| {
-                        results[j].is_none()
-                            && bound[j]
-                                .1
-                                .iter()
-                                .map(|x| x.to_bits())
-                                .eq(bound[i].1.iter().map(|x| x.to_bits()))
-                    })
-                    .collect();
-                let pts: Vec<OperatingPoint> = set.iter().map(|&j| points[j].clone()).collect();
-                // The fast path's unit velocities cost a few exact
-                // states, so a set with fewer is solved exactly.
-                let solved: Vec<Result<Solution, SolveError>> =
-                    if fast && pts.len() >= CHAIN_BATCH_MIN {
-                        prep.solve_batch(edited, m, &pts, &bound[i].1)
-                    } else {
-                        pts.par_iter()
-                            .map(|p| prep.solve(edited, m, p, &bound[i].1))
-                            .collect()
-                    };
-                for (j, r) in set.into_iter().zip(solved) {
-                    results[j] = Some(r);
-                }
-            }
-            let results: Vec<Result<Solution, SolveError>> = results
-                .into_iter()
-                .map(|r| r.expect("every point solved"))
-                .collect();
-            let members = groups[g].1.clone();
-            n_done += members.len();
-            out.push((
-                members.clone(),
-                points.clone(),
-                Ok(results),
-                crate::exec::references(&edited.header),
-                vec![Vec::new(); members.len()],
-            ));
-            progress(n_done, total);
         }
+        let out = parts
+            .iter()
+            .zip(results)
+            .zip(&groups)
+            .map(|(((edited, _, _, points), r), (_, members))| {
+                let r = r.into_iter().map(|r| r.expect("every point solved"));
+                (
+                    members.clone(),
+                    points.clone(),
+                    Ok(r.collect()),
+                    crate::exec::references(&edited.header),
+                    vec![Vec::new(); members.len()],
+                )
+            })
+            .collect();
         Some(out)
     };
     let chain = chained(progress);
@@ -1296,12 +1343,70 @@ fn derived_rows(
         .collect()
 }
 
+/// The geometry groups of a sweep's rows: the values (bits) of the `model`
+/// parameters and the derived paths, and the rows that share them, in the
+/// order they first appear.
+fn geometry_groups(
+    model: &[usize],
+    rows: &[Vec<f64>],
+    derived: &[Vec<f64>],
+) -> Vec<(Vec<u64>, Vec<usize>)> {
+    let mut groups: Vec<(Vec<u64>, Vec<usize>)> = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let key: Vec<u64> = model
+            .iter()
+            .map(|&k| row[k].to_bits())
+            .chain(derived[i].iter().map(|x| x.to_bits()))
+            .collect();
+        match groups.iter_mut().find(|(g, _)| *g == key) {
+            Some((_, members)) => members.push(i),
+            None => groups.push((key, vec![i])),
+        }
+    }
+    groups
+}
+
+/// `file` with the `model` parameters' values of `row` and the derived
+/// values of that row, whose paths were checked before.
+fn edited_model(
+    sweep: &volar_io::sweep::SweepFile,
+    file: &volar_io::avl::AvlFile,
+    model: &[usize],
+    row: &[f64],
+    derived: &[f64],
+) -> volar_io::avl::AvlFile {
+    let mut edited = file.clone();
+    let swept = model
+        .iter()
+        .map(|&k| (&sweep.parameters[k].path, row[k]))
+        .chain(
+            sweep
+                .derived
+                .iter()
+                .map(|d| &d.path)
+                .zip(derived.iter().copied()),
+        );
+    for (path, x) in swept {
+        volar_io::avl::set_model_value(&mut edited, path, x).expect("checked before");
+    }
+    edited
+}
+
 /// The fewest states of one design-change set that a chained fast
 /// geometry sweep (T1609) solves on the fast path
 /// ([`crate::Prepared::solve_batch`]); a set with fewer is solved exactly,
 /// because the fast path's unit velocities, built anew for every moved
 /// setup, cost about as much as three exact states (b737).
 pub const CHAIN_BATCH_MIN: usize = 4;
+
+/// The fewest vortices with which a trimmed geometry sweep (T2831) moves one
+/// setup through all its geometries: setting up such a lattice (b737: 1505)
+/// keeps every thread busy by itself. Smaller ones move a setup per thread.
+pub const CHAIN_ALONE_MIN: usize = 1000;
+
+/// About how many rows a thread's setup is moved through (T2831) before it
+/// starts from a full one again, and before the progress is told.
+const CHAIN_ROWS: usize = 32;
 
 /// The CSV name of the column of a trimmed variable (T1553):
 /// `trim(alpha)`, `trim(pb2V)`, `trim(elevator)`.
@@ -1720,6 +1825,10 @@ pub(crate) fn run_file_value(
 /// The [`PAST_MCR`] column (T2680), how many strips are past Korn's
 /// critical Mach number at the point ([`crate::compress`], with `[output]`
 /// `kappa`, 0.87 without it), comes after those, before the mode columns.
+/// Between them stand the [`MESH_ERRORS`] columns (T2828): each point's
+/// state solved again at twice the vortex counts
+/// ([`crate::convergence::Doubled`], set up once for the points that share a
+/// setup, T2829), so such a sweep takes several times as long; a point whose mesh can't have them fails.
 ///
 /// With `[output]` `sensitivities` (T2602) each path adds, after the
 /// outputs, [`sensitivity_column`] of every output column, and at the end
@@ -1758,7 +1867,13 @@ pub fn sweep_file_csv_trimmed(
     // T2680: the critical Mach count, from the same solved state.
     let past_mcr = sweep.columns.iter().any(|c| c == PAST_MCR);
     let kappa = sweep.kappa.unwrap_or(crate::compress::KAPPA_CONVENTIONAL);
+    // T2828: the mesh errors asked for, by index in `MESH_ERRORS`.
+    let mut mesh_errors = Vec::new();
     for (c, &line) in sweep.columns.iter().zip(&sweep.column_lines) {
+        if let Some(k) = MESH_ERRORS.iter().position(|m| m == c) {
+            mesh_errors.push(k);
+            continue;
+        }
         match MODE_COLUMNS.iter().position(|m| m == c) {
             Some(k) => {
                 if modes.is_none() {
@@ -1856,6 +1971,9 @@ pub fn sweep_file_csv_trimmed(
     if past_mcr {
         extra.push(PAST_MCR.to_string());
     }
+    for &k in &mesh_errors {
+        extra.push(MESH_ERRORS[k].to_string());
+    }
     extra.extend(wanted_modes.iter().map(|&k| MODE_COLUMNS[k].to_string()));
     // T2602: the trimmed variables' own sensitivities, path by path.
     for (path, _) in &sens_paths {
@@ -1872,18 +1990,7 @@ pub fn sweep_file_csv_trimmed(
         .collect();
     let rows = sweep.points();
     let derived = derived_rows(sweep, file, &controls, &designs, &rows)?;
-    let mut groups: Vec<(Vec<u64>, Vec<usize>)> = Vec::new();
-    for (i, row) in rows.iter().enumerate() {
-        let key: Vec<u64> = model
-            .iter()
-            .map(|&k| row[k].to_bits())
-            .chain(derived[i].iter().map(|x| x.to_bits()))
-            .collect();
-        match groups.iter_mut().find(|(g, _)| *g == key) {
-            Some((_, members)) => members.push(i),
-            None => groups.push((key, vec![i])),
-        }
-    }
+    let groups = geometry_groups(&model, &rows, &derived);
     let n_controls = controls.len();
     // One row's outcome: its state, the solution (or the whole error
     // text), the reference quantities and the cells after the outputs.
@@ -1894,27 +2001,60 @@ pub fn sweep_file_csv_trimmed(
         Vec<String>,
     );
     let empty = vec![String::new(); n_sens + extra.len()];
-    let solve_group = |members: &Vec<usize>| -> Vec<(usize, Trimmed)> {
-        let mut edited = file.clone();
-        for &k in &model {
-            volar_io::avl::set_model_value(
-                &mut edited,
-                &sweep.parameters[k].path,
-                rows[members[0]][k],
-            )
-            .expect("checked above");
+    // The run case and the design changes of a row.
+    let row_case = |i: usize| {
+        let mut c = base.clone();
+        let mut deldes = base_deldes.to_vec();
+        for (slot, &x) in slots.iter().zip(&rows[i]) {
+            if let Some(v) = direct(slot) {
+                c.icon[v] = own_constraint(v);
+                c.conval[own_constraint(v) - 1] = x;
+            }
+            match *slot {
+                Slot::Run(5) => c.mach = x,
+                Slot::Run(6) => c.cdref = x,
+                Slot::Design(k) => deldes[k] = x,
+                Slot::Target(k) => c.conval[k] = x,
+                _ => {}
+            }
         }
-        for (d, &x) in sweep.derived.iter().zip(&derived[members[0]]) {
-            volar_io::avl::set_model_value(&mut edited, &d.path, x).expect("checked above");
-        }
-        let refs = crate::exec::references(&edited.header);
-        let (bref, cref) = (edited.header.bref_used(), edited.header.cref_used());
-        let built;
+        (c, deldes)
+    };
+    // T2828: why a point has no mesh errors, on one line.
+    let mesh_error = |e: crate::convergence::ConvergenceError| {
+        let text = e.to_string();
+        let text = text.strip_prefix("mesh: ").unwrap_or(&text);
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        format!("mesh error: {}", lines.join(" "))
+    };
+    // What the rows of one geometry share: the edited file, its mesh, the
+    // strips' thickness ratios and the setups by Mach number and reference
+    // point (bits), each with the doubled mesh's when mesh errors are asked
+    // for (T2829).
+    type Setup = (
+        [u64; 4],
+        Result<crate::Prepared, String>,
+        Option<Result<crate::convergence::Doubled, String>>,
+    );
+    struct Shared<'a> {
+        edited: volar_io::avl::AvlFile,
+        mesh: Result<std::borrow::Cow<'a, volar_geom::mesh::Mesh>, String>,
+        thickness: Option<Result<Vec<f64>, String>>,
+        setups: Vec<Setup>,
+    }
+    let setup_key = |c: &crate::exec::RunConstraints| {
+        let r = c.xyz_ref;
+        [c.mach, r[0], r[1], r[2]].map(f64::to_bits)
+    };
+    // `set_up` makes its setups when the geometries are solved apart.
+    let share = |members: &Vec<usize>| -> Shared<'_> {
+        let i = members[0];
+        let edited = edited_model(sweep, file, &model, &rows[i], &derived[i]);
         let mesh = if model.is_empty() && sweep.derived.is_empty() {
-            Ok(mesh)
+            Ok(std::borrow::Cow::Borrowed(mesh))
         } else {
-            built = volar_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1);
-            built.as_ref().map_err(|e| {
+            let built = volar_geom::mesh::Mesh::from_avl(&edited, model_dir, latin1);
+            built.map(std::borrow::Cow::Owned).map_err(|e| {
                 let text = e.to_string();
                 let lines: Vec<&str> = text.lines().map(str::trim).collect();
                 format!("geometry: {}", lines.join(" "))
@@ -1925,183 +2065,306 @@ pub fn sweep_file_csv_trimmed(
             crate::compress::strip_thickness_ratios(&edited, model_dir)
                 .map_err(|e| format!("past_mcr: {e}"))
         });
-        // Setups by Mach number and reference point (bits).
-        let mut setups: Vec<([u64; 4], Result<crate::Prepared, String>)> = Vec::new();
-        members
-            .iter()
-            .map(|&i| {
-                let mut c = base.clone();
-                let mut deldes = base_deldes.to_vec();
-                for (slot, &x) in slots.iter().zip(&rows[i]) {
-                    if let Some(v) = direct(slot) {
-                        c.icon[v] = own_constraint(v);
-                        c.conval[own_constraint(v) - 1] = x;
-                    }
-                    match *slot {
-                        Slot::Run(5) => c.mach = x,
-                        Slot::Run(6) => c.cdref = x,
-                        Slot::Design(k) => deldes[k] = x,
-                        Slot::Target(k) => c.conval[k] = x,
-                        _ => {}
-                    }
+        Shared {
+            edited,
+            mesh,
+            thickness,
+            setups: Vec::new(),
+        }
+    };
+    let set_up = |s: &Shared<'_>, members: &Vec<usize>| -> Vec<Setup> {
+        let mut setups: Vec<Setup> = Vec::new();
+        if let Ok(mesh) = &s.mesh {
+            for &i in members {
+                let (c, _) = row_case(i);
+                let key = setup_key(&c);
+                if setups.iter().all(|(k, ..)| *k != key) {
+                    let p = crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
+                        .map_err(|e| e.to_string());
+                    let doubled = (!mesh_errors.is_empty()).then(|| {
+                        let dir = (model_dir, latin1);
+                        crate::convergence::Doubled::new(&s.edited, dir, c.mach, c.xyz_ref)
+                            .map_err(mesh_error)
+                    });
+                    setups.push((key, p, doubled));
                 }
-                let start = Session::new().start(&c, n_controls);
-                let mesh = match &mesh {
-                    Ok(m) => *m,
-                    Err(e) => return (i, (start, Err(e.clone()), refs, empty.clone())),
+            }
+        }
+        setups
+    };
+    let solve_row = |shared: &Shared<'_>, setup: Option<&Setup>, i: usize| -> Trimmed {
+        let Shared {
+            edited,
+            mesh,
+            thickness,
+            ..
+        } = shared;
+        let refs = crate::exec::references(&edited.header);
+        let (bref, cref) = (edited.header.bref_used(), edited.header.cref_used());
+        let (c, deldes) = row_case(i);
+        let start = Session::new().start(&c, n_controls);
+        let mesh = match mesh {
+            Ok(m) => m.as_ref(),
+            Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
+        };
+        let (_, prepared, doubled) = setup.expect("a setup for each mesh and key");
+        let prepared = match prepared {
+            Ok(p) => p,
+            Err(e) => return (start, Err(e.clone()), refs, empty.clone()),
+        };
+        let r = exec_with_setup(
+            prepared,
+            edited,
+            mesh,
+            &c.icon,
+            &c.conval,
+            &start,
+            &deldes,
+            TRIM_ITERATIONS,
+            axes,
+        );
+        match r {
+            Ok(t) => {
+                // T2602: d(column)/d(path) of the state trimmed
+                // again on each side (empty for a failed side).
+                let sens = if sens_paths.is_empty() {
+                    Vec::new()
+                } else {
+                    crate::geomsens::trimmed_sensitivities(
+                        edited,
+                        model_dir,
+                        latin1,
+                        &c,
+                        &deldes,
+                        &sens_paths,
+                        tol,
+                        axes,
+                    )
+                    .expect("checked above")
                 };
-                let key = [
-                    c.mach.to_bits(),
-                    c.xyz_ref[0].to_bits(),
-                    c.xyz_ref[1].to_bits(),
-                    c.xyz_ref[2].to_bits(),
-                ];
-                let at = match setups.iter().position(|(k, _)| *k == key) {
-                    Some(at) => at,
-                    None => {
-                        let p = crate::Prepared::new(&edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
-                            .map_err(|e| e.to_string());
-                        setups.push((key, p));
-                        setups.len() - 1
-                    }
+                let cell = |d: &Result<Vec<f64>, String>, k: usize| {
+                    d.as_ref()
+                        .map_or_else(|_| String::new(), |d| d[k].to_string())
                 };
-                let prepared = match &setups[at].1 {
-                    Ok(p) => p,
-                    Err(e) => return (i, (start, Err(e.clone()), refs, empty.clone())),
-                };
-                let r = exec_with_setup(
-                    prepared,
-                    &edited,
-                    mesh,
-                    &c.icon,
-                    &c.conval,
-                    &start,
-                    &deldes,
-                    TRIM_ITERATIONS,
-                    axes,
+                let mut cells: Vec<String> = sens
+                    .iter()
+                    .flat_map(|s| {
+                        let error =
+                            tol.map(|_| error_cell(s.derivatives.is_ok(), s.relative_error));
+                        pick.iter()
+                            .map(|&p| cell(&s.derivatives, p.index()))
+                            .chain(error)
+                    })
+                    .collect();
+                cells.push(t.steps.len().to_string());
+                cells.extend(
+                    trimmed
+                        .iter()
+                        .map(|&v| run_file_value(&t.point, v, bref, cref, axes).to_string()),
                 );
-                match r {
-                    Ok(t) => {
-                        // T2602: d(column)/d(path) of the state trimmed
-                        // again on each side (empty for a failed side).
-                        let sens = if sens_paths.is_empty() {
-                            Vec::new()
-                        } else {
-                            crate::geomsens::trimmed_sensitivities(
-                                &edited,
-                                model_dir,
-                                latin1,
-                                &c,
-                                &deldes,
-                                &sens_paths,
-                                tol,
-                                axes,
-                            )
-                            .expect("checked above")
-                        };
-                        let cell = |d: &Result<Vec<f64>, String>, k: usize| {
-                            d.as_ref()
-                                .map_or_else(|_| String::new(), |d| d[k].to_string())
-                        };
-                        let mut cells: Vec<String> = sens
-                            .iter()
-                            .flat_map(|s| {
-                                let error = tol
-                                    .map(|_| error_cell(s.derivatives.is_ok(), s.relative_error));
-                                pick.iter()
-                                    .map(|&p| cell(&s.derivatives, p.index()))
-                                    .chain(error)
-                            })
-                            .collect();
-                        cells.push(t.steps.len().to_string());
-                        cells.extend(
-                            trimmed.iter().map(|&v| {
-                                run_file_value(&t.point, v, bref, cref, axes).to_string()
-                            }),
+                match thickness {
+                    Some(Ok(tc)) => {
+                        let rows = crate::compress::state_critical_rows(
+                            mesh,
+                            &t.point,
+                            &t.solution,
+                            tc,
+                            kappa,
                         );
-                        match &thickness {
-                            Some(Ok(tc)) => {
-                                let rows = crate::compress::state_critical_rows(
-                                    mesh,
-                                    &t.point,
-                                    &t.solution,
-                                    tc,
-                                    kappa,
-                                );
-                                let past = rows.iter().filter(|r| c.mach > r.mach).count();
-                                cells.push(past.to_string());
-                            }
-                            Some(Err(e)) => {
-                                return (i, (t.point, Err(e.clone()), refs, empty.clone()));
-                            }
-                            None => {}
-                        }
-                        if let Some(m) = modes.filter(|_| !wanted_modes.is_empty()) {
-                            use volar_io::run::tables::Parameter as P;
-                            let mut parval = m.parval;
-                            parval[P::Mach as usize] = c.mach;
-                            parval[P::Cd0 as usize] = c.cdref;
-                            // `volar modes` on a run file of this case
-                            // alone: OPER's X (the trim above), then
-                            // MODE's own EXEC from the state X left.
-                            let again = exec_with_setup(
-                                prepared,
-                                &edited,
-                                mesh,
-                                &c.icon,
-                                &c.conval,
-                                &t.point,
-                                &deldes,
-                                crate::MODE_ITERATIONS,
-                                AxisOptions::default(),
-                            );
-                            let more = again.map_err(|e| format!("modes: {e}")).and_then(|t2| {
-                                mode_cells(
-                                    (&edited, mesh),
-                                    ModeBase {
-                                        parval,
-                                        unitl: m.unitl,
-                                    },
-                                    &t2,
-                                    Wanted {
-                                        columns: &wanted_modes,
-                                        hq,
-                                        system: &sweep.mode_system,
-                                    },
-                                    prepared,
-                                    &deldes,
-                                )
-                            });
-                            match more {
-                                Ok(more) => cells.extend(more),
-                                Err(e) => return (i, (t.point, Err(e), refs, empty.clone())),
-                            }
-                        }
-                        let first = crate::geomsens::COLUMNS + PRINTED_MOMENTS.len();
-                        cells.extend(sens.iter().flat_map(|s| {
-                            (0..trimmed.len()).map(|k| cell(&s.derivatives, first + k))
-                        }));
-                        (i, (t.point, Ok(Ok(t.solution)), refs, cells))
+                        let past = rows.iter().filter(|r| c.mach > r.mach).count();
+                        cells.push(past.to_string());
                     }
-                    Err(e) => (i, (start, Err(e.to_string()), refs, empty.clone())),
+                    Some(Err(e)) => {
+                        return (t.point, Err(e.clone()), refs, empty.clone());
+                    }
+                    None => {}
                 }
-            })
-            .collect()
+                if let Some(doubled) = doubled {
+                    let checked = doubled.as_ref().map_err(Clone::clone).and_then(|d| {
+                        d.check(&t.point, &deldes, &t.solution.totals)
+                            .map_err(mesh_error)
+                    });
+                    match checked {
+                        Ok(e) => {
+                            let both = [e.cl.coarse_error(), e.cdi.coarse_error()];
+                            cells.extend(mesh_errors.iter().map(|&k| both[k].to_string()));
+                        }
+                        Err(e) => return (t.point, Err(e), refs, empty.clone()),
+                    }
+                }
+                if let Some(m) = modes.filter(|_| !wanted_modes.is_empty()) {
+                    use volar_io::run::tables::Parameter as P;
+                    let mut parval = m.parval;
+                    parval[P::Mach as usize] = c.mach;
+                    parval[P::Cd0 as usize] = c.cdref;
+                    // `volar modes` on a run file of this case
+                    // alone: OPER's X (the trim above), then
+                    // MODE's own EXEC from the state X left.
+                    let again = exec_with_setup(
+                        prepared,
+                        edited,
+                        mesh,
+                        &c.icon,
+                        &c.conval,
+                        &t.point,
+                        &deldes,
+                        crate::MODE_ITERATIONS,
+                        AxisOptions::default(),
+                    );
+                    let more = again.map_err(|e| format!("modes: {e}")).and_then(|t2| {
+                        mode_cells(
+                            (edited, mesh),
+                            ModeBase {
+                                parval,
+                                unitl: m.unitl,
+                            },
+                            &t2,
+                            Wanted {
+                                columns: &wanted_modes,
+                                hq,
+                                system: &sweep.mode_system,
+                            },
+                            prepared,
+                            &deldes,
+                        )
+                    });
+                    match more {
+                        Ok(more) => cells.extend(more),
+                        Err(e) => return (t.point, Err(e), refs, empty.clone()),
+                    }
+                }
+                let first = crate::geomsens::COLUMNS + PRINTED_MOMENTS.len();
+                cells.extend(
+                    sens.iter()
+                        .flat_map(|s| (0..trimmed.len()).map(|k| cell(&s.derivatives, first + k))),
+                );
+                (t.point, Ok(Ok(t.solution)), refs, cells)
+            }
+            Err(e) => (start, Err(e.to_string()), refs, empty.clone()),
+        }
     };
     let total = rows.len();
     let batch = rayon::current_num_threads().max(1);
     let mut solved: Vec<Option<Trimmed>> = (0..total).map(|_| None).collect();
     let mut n_done = 0;
-    for chunk in groups.chunks(batch) {
-        let part: Vec<Vec<(usize, Trimmed)>> =
-            chunk.par_iter().map(|(_, m)| solve_group(m)).collect();
-        for g in part {
-            n_done += g.len();
-            for (i, t) in g {
-                solved[i] = Some(t);
+    // T2831: for each Mach number and reference point, the geometries with
+    // rows there (`(group, its rows)`).
+    type Links = Vec<(usize, Vec<usize>)>;
+    let mut chains: Vec<([u64; 4], Links)> = Vec::new();
+    for (g, (_, members)) in groups.iter().enumerate() {
+        for &i in members {
+            let key = setup_key(&row_case(i).0);
+            let c = match chains.iter().position(|c| c.0 == key) {
+                Some(c) => &mut chains[c].1,
+                None => {
+                    chains.push((key, Vec::new()));
+                    &mut chains.last_mut().expect("just pushed").1
+                }
+            };
+            match c.last_mut() {
+                Some((last, rows)) if *last == g => rows.push(i),
+                _ => c.push((g, vec![i])),
             }
         }
-        progress(n_done, total);
+    }
+    let links: usize = chains.iter().map(|c| c.1.len()).sum();
+    // With fewer moves than full setups the geometries are better solved
+    // apart; the doubled meshes of the mesh errors are set up apart too.
+    // A small lattice needs a move for each thread, too.
+    let large = mesh.vortices.len() >= CHAIN_ALONE_MIN;
+    let threads = if large { 1 } else { batch };
+    let chained = mesh_errors.is_empty() && links >= 2 * threads * chains.len();
+    if chained {
+        let shared: Vec<Shared<'_>> = groups.par_iter().map(|(_, m)| share(m)).collect();
+        // The rows of `links`, each geometry's setup moved from the previous
+        // one's; `after` sees them geometry by geometry.
+        let chain = |key: &[u64; 4],
+                     links: &[(usize, Vec<usize>)],
+                     after: &mut dyn FnMut(Vec<(usize, Trimmed)>)| {
+            let mut last: Option<(&volar_geom::mesh::Mesh, crate::Prepared)> = None;
+            for (g, here) in links {
+                let s = &shared[*g];
+                let setup: Option<Setup> = s.mesh.as_ref().ok().map(|mesh| {
+                    let made = match last.take() {
+                        Some((old, p)) => p.into_moved(old, &s.edited, mesh),
+                        None => {
+                            let (c, _) = row_case(here[0]);
+                            crate::Prepared::new(&s.edited, mesh, c.mach, c.xyz_ref, c.xyz_ref)
+                        }
+                    };
+                    (*key, made.map_err(|e| e.to_string()), None)
+                });
+                for some in here.chunks(batch) {
+                    let part = some
+                        .par_iter()
+                        .map(|&i| (i, solve_row(s, setup.as_ref(), i)));
+                    after(part.collect());
+                }
+                if let (Ok(mesh), Some((_, Ok(p), _))) = (&s.mesh, setup) {
+                    last = Some((mesh.as_ref(), p));
+                }
+            }
+        };
+        for (key, links) in &chains {
+            let mut keep = |rows: Vec<(usize, Trimmed)>| {
+                n_done += rows.len();
+                for (i, t) in rows {
+                    solved[i] = Some(t);
+                }
+                progress(n_done, total);
+            };
+            if threads == 1 {
+                chain(key, links, &mut keep);
+                continue;
+            }
+            // A small lattice's setup leaves threads idle: a chain for each,
+            // the progress told after some CHAIN_ROWS rows of each.
+            let rows: usize = links.iter().map(|(_, here)| here.len()).sum();
+            let round = (CHAIN_ROWS * links.len()).div_ceil(rows).max(2);
+            for some in links.chunks(threads * round) {
+                let parts: Vec<Vec<(usize, Trimmed)>> = some
+                    .par_chunks(some.len().div_ceil(threads))
+                    .map(|links| {
+                        let mut rows = Vec::new();
+                        chain(key, links, &mut |r| rows.extend(r));
+                        rows
+                    })
+                    .collect();
+                keep(parts.into_iter().flatten().collect());
+            }
+        }
+    }
+    // Otherwise the geometries a thread's worth at a time, their rows in
+    // parallel.
+    let apart = if chained { &groups[..0] } else { &groups[..] };
+    for chunk in apart.chunks(batch) {
+        let shared: Vec<Shared<'_>> = chunk
+            .par_iter()
+            .map(|(_, m)| {
+                let mut s = share(m);
+                s.setups = set_up(&s, m);
+                s
+            })
+            .collect();
+        let todo: Vec<(&Shared<'_>, usize)> = shared
+            .iter()
+            .zip(chunk)
+            .flat_map(|(s, (_, m))| m.iter().map(move |&i| (s, i)))
+            .collect();
+        for some in todo.chunks(batch) {
+            let part: Vec<Trimmed> = some
+                .par_iter()
+                .map(|&(s, i)| {
+                    let key = setup_key(&row_case(i).0);
+                    solve_row(s, s.setups.iter().find(|(k, ..)| *k == key), i)
+                })
+                .collect();
+            for (&(_, i), t) in some.iter().zip(part) {
+                solved[i] = Some(t);
+            }
+            n_done += some.len();
+            progress(n_done, total);
+        }
     }
     let solved: Vec<Trimmed> = solved
         .into_iter()
@@ -2215,13 +2478,14 @@ fn solve_bound(
             })
             .collect();
         let pts: Vec<OperatingPoint> = members.iter().map(|&j| points[j].clone()).collect();
-        let (solved, _) = solve_grid(file, mesh, &pts, &bound[i].1, fast);
+        let (solved, _) = solve_grid_with(file, mesh, &pts, &bound[i].1, fast, &mut |n| {
+            progress(n_done + n);
+        });
+        n_done += members.len();
         for (j, r) in members.into_iter().zip(solved) {
             results[j] = Some(r);
             done[j] = true;
-            n_done += 1;
         }
-        progress(n_done);
     }
     let results = results
         .into_iter()
@@ -2377,7 +2641,7 @@ impl std::error::Error for SweepCsvError {}
 /// the output columns and each row's numbers (bit for bit, as Rust's
 /// shortest round-trip form writes them) or its error text. The output
 /// columns are the longest run of [`OUTPUTS`], [`DERIVATIVES`],
-/// [`PRINTED_MOMENTS`], [`PAST_MCR`] and later column names
+/// [`PRINTED_MOMENTS`], [`PAST_MCR`], [`MESH_ERRORS`] and later column names
 /// before `error` that leaves at least one parameter column. An error
 /// text keeps any commas it holds (it is the row's last field). A
 /// sensitivity's empty cell in a solved row (T2606: a side of its path
@@ -2423,6 +2687,7 @@ pub fn read_sweep_file_csv(text: &str) -> Result<SweepFileTable, SweepCsvError> 
         output(c)
             || **c == ITERATIONS_COLUMN
             || **c == PAST_MCR
+            || MESH_ERRORS.contains(*c)
             || MODE_COLUMNS.contains(*c)
             || trim(c)
             || sensitivity(c)
@@ -3235,6 +3500,91 @@ pub fn run_sweep_file_to(
     }
 }
 
+/// The models of a sweep file's points ([`sweep_models`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepModels {
+    /// One edited `.avl` model per geometry, in the order the points first
+    /// use them: a single one, the sweep's own, when nothing of the model
+    /// is swept.
+    pub files: Vec<volar_io::avl::AvlFile>,
+    /// Whether the sweep's `.avl` file is Latin-1 text.
+    pub latin1: bool,
+    /// Every point's model (an index of `files`).
+    pub model_of: Vec<usize>,
+    /// The parameter and derived columns ([`input_columns`]).
+    pub columns: Vec<String>,
+    /// Their values at every point ([`input_values`]).
+    pub rows: Vec<Vec<f64>>,
+    /// The sweep's `.avl` file, whose folder `AFILE` and `BFILE` names are
+    /// relative to.
+    pub model: std::path::PathBuf,
+    /// The mass file (which may not exist).
+    pub mass: std::path::PathBuf,
+    /// The run file (which may not exist).
+    pub run: std::path::PathBuf,
+}
+
+/// The models a sweep file's points use (T1552), without solving: the
+/// sweep's `.avl` model with each geometry's swept and derived values, as
+/// [`run_sweep_file`] solves them.
+///
+/// # Errors
+/// As [`run_sweep_file`], for what can be checked without a mesh.
+pub fn sweep_models(path: &std::path::Path) -> Result<SweepModels, RunSweepError> {
+    let (sweep, model_path, mass, run) = checked_sweep_file(path)?;
+    let (case, latin1) = load_model(&model_path, &mass, &run)?;
+    let file = &case.avl;
+    let (controls, designs) = (file.control_names(), file.design_names());
+    let mut model = Vec::new();
+    for (k, p) in sweep.parameters.iter().enumerate() {
+        let name = p.path.as_str();
+        let message = if RUN_CASE_NAMES.contains(&name)
+            || controls.contains(&name)
+            || designs.contains(&name)
+            || volar_io::sweep::target_constraint(name).is_some()
+        {
+            continue;
+        } else if volar_io::avl::is_model_path(name) {
+            model.push(k);
+            volar_io::avl::model_value(file, name).err()
+        } else {
+            Some(format!(
+                "`{name}` is not a run-case variable, control or design variable"
+            ))
+        };
+        if let Some(message) = message {
+            return Err(RunSweepError::Sweep(SweepFileError::Bind(BindError {
+                line: p.line,
+                message,
+            })));
+        }
+    }
+    let rows = sweep.points();
+    let derived =
+        derived_rows(&sweep, file, &controls, &designs, &rows).map_err(RunSweepError::Sweep)?;
+    let groups = geometry_groups(&model, &rows, &derived);
+    let mut model_of = vec![0; rows.len()];
+    for (g, (_, members)) in groups.iter().enumerate() {
+        for &i in members {
+            model_of[i] = g;
+        }
+    }
+    let files = groups
+        .iter()
+        .map(|(_, m)| edited_model(&sweep, file, &model, &rows[m[0]], &derived[m[0]]))
+        .collect();
+    Ok(SweepModels {
+        files,
+        latin1,
+        model_of,
+        columns: input_columns(&sweep),
+        rows: rows.iter().map(|r| input_values(&sweep, r)).collect(),
+        model: model_path,
+        mass,
+        run,
+    })
+}
+
 /// The [`PointGroups`] `volar sweep --dry-run` reports (T1556, T1891): for
 /// a sweep of run-case names only, one geometry and one design set
 /// without reading the model; otherwise [`point_groups`] over the model at
@@ -3636,8 +3986,12 @@ fn run_parsed(
         .columns
         .iter()
         .any(|c| MODE_COLUMNS.contains(&c.as_str()));
-    // T2680: and so does the critical Mach count.
-    let with_exec = with_modes || sweep.columns.iter().any(|c| c == PAST_MCR);
+    // T2680, T2828: and so do the critical Mach count and the mesh errors.
+    let with_exec = with_modes
+        || sweep
+            .columns
+            .iter()
+            .any(|c| c == PAST_MCR || MESH_ERRORS.contains(&c.as_str()));
     let trimmed = |progress: &mut dyn FnMut(usize, usize)| -> Result<String, RunSweepError> {
         let c = crate::exec::case_constraints(&case.run, &case.avl.header, controls.len(), ir - 1)
             .map_err(|e| base_err(&e))?;

@@ -161,9 +161,7 @@ fn recipe_numbers() {
     assert!(err.contains(
         "volar solve: warning: run case 1 of test.avl: Mach 0.7 passes Korn's critical Mach on strips 1-24 (the Karman-Tsien rule no longer holds there)"
     ));
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
     assert!(page.contains("from 0.578 at alpha 0 down to 0.496 at alpha 8"));
     assert!(page.contains("at Mach 0.7 those are the wing's strips 1-24"));
     std::fs::remove_dir_all(dir).unwrap();

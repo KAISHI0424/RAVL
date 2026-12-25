@@ -3,11 +3,20 @@
 // the webview comes back with what it highlighted.
 
 import * as assert from "assert";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
-import type { ColouredReport, DrawnReport, GeometryPanel, SelectedReport } from "../panels/geometry";
+import type {
+  ColouredReport,
+  DrawnReport,
+  GeometryPanel,
+  ItemsReport,
+  PictureReport,
+  SelectedReport,
+} from "../panels/geometry";
 import * as fs from "fs";
+import { png } from "./png";
 import { STRIPS_TABLE } from "../panels/results-tables";
 
 function sample(name: string): vscode.Uri {
@@ -97,6 +106,266 @@ suite("3D geometry panel", () => {
     assert.strictEqual(panels.length, 1);
   });
 
+  test("T2847: vanilla.avl's Show menu: AVL's geometry plot items, and the loading after a run", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const shows = (item: string, what: (r: ItemsReport) => boolean = () => true) =>
+      next<ItemsReport>(geometry.onDidShowItems, `the ${item}`, what);
+    const start = shows("panel");
+    await vscode.commands.executeCommand("volar.showGeometry");
+    assert.deepStrictEqual((await start).shown, {});
+    // 41 strips of 294 elements in 5 surfaces: a chord line per strip and one more per surface.
+    for (const [item, lines] of [
+      ["chords", 46],
+      ["bound", 294],
+      ["trailing", 46],
+      ["points", 4 * 294],
+    ] as const) {
+      const on = shows(item, (r) => item in r.shown);
+      geometry.showItem(item, true);
+      assert.strictEqual((await on).shown[item], lines, item);
+      const off = shows(item, (r) => !(item in r.shown));
+      geometry.showItem(item, false);
+      assert.deepStrictEqual((await off).shown, {});
+    }
+    // T2852: the numbers, 5 surfaces', 41 strips' and 294 vortices' (no body).
+    const numbers = shows("numbers", (r) => Object.keys(r.shown).length === 4);
+    for (const item of ["surfaceNumbers", "stripNumbers", "vortexNumbers", "bodyNumbers"]) {
+      geometry.showItem(item, true);
+    }
+    const all = await numbers;
+    assert.deepStrictEqual(all.shown, { surfaceNumbers: 5, stripNumbers: 41, vortexNumbers: 294, bodyNumbers: 0 });
+    assert.strictEqual(all.labels, 5 + 41 + 294);
+    for (const item of Object.keys(all.shown)) {
+      const off = shows(item, (r) => !(item in r.shown));
+      geometry.showItem(item, false);
+      await off;
+    }
+    const axes = shows("axes", (r) => r.labels > 5);
+    geometry.showItem("axes", true);
+    assert.ok((await axes).labels > 5);
+
+    // The loading waits for a run of this file with the elements' Delta Cp.
+    const waiting = shows("loading", (r) => "loading" in r.shown);
+    geometry.showItem("loading", true);
+    assert.ok([0, 294 + 294 - 41].includes((await waiting).shown.loading));
+    const fixture = path.resolve(__dirname, "../../../../tests/data/plots/vanilla/case-1.json");
+    const result = { cases: [JSON.parse(fs.readFileSync(fixture, "utf8")).case] };
+    const run = shows("run", (r) => r.shown.loading > 0);
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result, error: null, stale: false },
+    });
+    assert.strictEqual((await run).shown.loading, 294 + 294 - 41, "an arrow each, and the line through their ends");
+    const refused = shows("refusal", (r) => r.scaleError !== null);
+    geometry.setLoadingScale("-1");
+    const bad = await refused;
+    assert.deepStrictEqual([bad.scale, bad.scaleError], [1, "The scale is a number over 0"]);
+    const twice = shows("scale", (r) => r.scale === 2);
+    geometry.setLoadingScale("2");
+    const good = await twice;
+    assert.deepStrictEqual([good.scale, good.scaleError], [2, null]);
+  });
+
+  test("T2854: bd.avl's Show menu: the body's source line and its loading", async () => {
+    const uri = sample("bd.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const shows = (item: string, what: (r: ItemsReport) => boolean) =>
+      next<ItemsReport>(geometry.onDidShowItems, `the ${item}`, what);
+    const fixture = path.resolve(__dirname, "../../../../tests/data/plots/bd/case-1.json");
+    const { case: solved } = JSON.parse(fs.readFileSync(fixture, "utf8")) as {
+      case: { bodies: { dcp: number[][] }[]; surfaces: { strips: { dcp: number[] }[] }[] };
+    };
+    const segments = solved.bodies.reduce((n, b) => n + b.dcp.length, 0);
+    const strips = solved.surfaces.flatMap((s) => s.strips);
+    const vortices = strips.reduce((n, t) => n + t.dcp.length, 0);
+    assert.ok(segments > 0);
+    // A line and a cross of three strokes per segment.
+    const source = shows("source line", (r) => r.shown.source > 0);
+    await vscode.commands.executeCommand("volar.showGeometry");
+    geometry.showItem("source", true);
+    assert.strictEqual((await source).shown.source, 4 * segments);
+    const loading = shows("loading", (r) => r.shown.loading > 0);
+    geometry.showItem("loading", true);
+    geometry.colour({
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result: { cases: [solved] }, error: null, stale: false },
+    });
+    assert.strictEqual((await loading).shown.loading, segments + vortices + vortices - strips.length);
+  });
+
+  test("T2855: the off-body flow of bd.avl's run, at the points it starts with and at typed ones", async () => {
+    const uri = sample("bd.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry, client } = await api();
+    assert.ok(tree && geometry && client);
+    await tree.refresh();
+    const report = (what: string, is: (r: ItemsReport) => boolean) =>
+      next<ItemsReport>(geometry.onDidShowItems, what, is);
+    const start = report("the panel", () => true);
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await start;
+    const fixture = path.resolve(__dirname, "../../../../tests/data/plots/bd/case-1.json");
+    const { case: solved } = JSON.parse(fs.readFileSync(fixture, "utf8")) as { case: Record<string, unknown> };
+    const event = {
+      uri: uri.toString(),
+      case: 1,
+      answer: { schema: 1, ok: true, result: { cases: [solved] }, error: null, stale: false },
+    };
+    // The server's answer, or its error without a volar program (CI's extension tests have none).
+    const line = "70,0,0:90,0,0:3";
+    const { cases } = { cases: [{ case: 1, state: solved.state, controls: solved.controls }] };
+    const params = { textDocument: { uri: uri.toString() }, case: 1, points: line, state: { cases } };
+    const answer = await client.sendRequest<{ ok: boolean; error: string | null }>("volar/survey", params);
+    geometry.showItem("flow", true);
+    const settled = (r: ItemsReport) => r.surveyError !== null || r.shown.flow > 0;
+    const first = report("the flow", (r) => settled(r) && r.survey !== "");
+    geometry.colour(event);
+    const grid = await first;
+    assert.match(grid.survey, /^([-\d.]+,[-\d.]+,[-\d.]+:){4}9:5$/);
+    assert.deepStrictEqual([grid.shown.flow, grid.surveyError], answer.ok ? [45 * 8, null] : [0, answer.error]);
+    const typed = report("the line", (r) => settled(r) && r.survey === line && r.shown.flow !== 45 * 8);
+    geometry.setSurvey(line);
+    assert.strictEqual((await typed).shown.flow, answer.ok ? 3 * 8 : 0);
+    const refused = report("a bad line", (r) => r.survey === "0,0,0:1,0,0:1" && r.surveyError !== null);
+    geometry.setSurvey("0,0,0:1,0,0:1");
+    const bad = await refused;
+    assert.strictEqual(bad.shown.flow, 0);
+    if (answer.ok) {
+      assert.strictEqual(bad.surveyError, "'1' is not a whole number from 2 up");
+    }
+    const off = report("no flow", (r) => !("flow" in r.shown));
+    geometry.showItem("flow", false);
+    await off;
+  });
+
+  test("T2857: Save PNG writes the view at twice its size", async () => {
+    const uri = sample("bd.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    if ((await drawn).renderer !== "webgl") {
+      return; // Without WebGL there is no picture, and no button.
+    }
+    const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-3d-${process.pid}.png`));
+    const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+    geometry.savePicture(target);
+    const report = await saved;
+    assert.strictEqual(report.uri.toString(), target.toString());
+    const file = Buffer.from(await vscode.workspace.fs.readFile(target));
+    await vscode.workspace.fs.delete(target);
+    const { width, height, pixels } = png(file);
+    assert.deepStrictEqual([width, height], [2 * report.width, 2 * report.height]);
+    assert.ok(width > 200 && height > 200, `${width} by ${height}`);
+    // The model fills the middle: its colours, and the background around it.
+    const colours = new Set<number>();
+    for (let y = Math.floor(height / 4); y < (3 * height) / 4; y++) {
+      for (let x = Math.floor(width / 4); x < (3 * width) / 4; x++) {
+        colours.add(pixels.readUInt32BE(4 * (y * width + x)));
+      }
+    }
+    assert.ok(colours.size > 10, `${colours.size} colours`);
+  });
+
+  test("T2853: surfaces and bodies hide from the tree, and all show again in another file", async () => {
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    const open = async (name: string) => {
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(sample(name)));
+      const shown = next<ItemsReport>(geometry.onDidShowItems, name, (r) => r.hidden.length === 0);
+      await tree.refresh();
+      await vscode.commands.executeCommand("volar.showGeometry");
+      await shown;
+    };
+    await open("bd.avl");
+    // The panel may report another drawing in between: wait for the one with `count` parts hidden.
+    const toggle = async (id: string, count: number) => {
+      const done = next<ItemsReport>(geometry.onDidShowItems, id, (r) => r.hidden.length === count);
+      await vscode.commands.executeCommand("volar.toggleInGeometry", { id });
+      return await done;
+    };
+    const chords = next<ItemsReport>(geometry.onDidShowItems, "the chord lines", (r) => r.shown.chords > 0);
+    geometry.showItem("chords", true);
+    const whole = (await chords).shown.chords;
+    // The wing and its image, 60 of the 83 strips, and their two last chord lines.
+    const wing = await toggle("surface/0", 2);
+    assert.deepStrictEqual(wing.hidden, ["surface/0", "surface/1"]);
+    assert.strictEqual(wing.shown.chords, whole - 62);
+    assert.deepStrictEqual((await toggle("body/0", 3)).hidden, ["surface/0", "surface/1", "body/0"]);
+    assert.deepStrictEqual((await toggle("surface/0", 1)).hidden, ["body/0"]);
+    // A section is no part: nothing happens. The tree's items carry the menu.
+    await vscode.commands.executeCommand("volar.toggleInGeometry", { id: "surface/0/section/1" });
+    const roots = await tree.getChildren();
+    const items = (id: string) => roots.find((n) => n.id === id)?.children.map((n) => tree.getTreeItem(n).contextValue);
+    assert.deepStrictEqual(items("surfaces"), ["geometryPart", "geometryPart", "geometryPart"]);
+    assert.deepStrictEqual(items("bodies"), ["geometryPart"]);
+    await open("vanilla.avl");
+    const again = next<ItemsReport>(geometry.onDidShowItems, "no items", (r) => !("chords" in r.shown));
+    geometry.showItem("chords", false);
+    assert.deepStrictEqual((await again).hidden, []);
+  });
+
+  test("T2856: the angles box and the perspective", async () => {
+    const uri = sample("vanilla.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const start = next<ItemsReport>(geometry.onDidShowItems, "the panel");
+    await vscode.commands.executeCommand("volar.showGeometry");
+    assert.strictEqual((await start).perspective, false);
+    const after = async (what: string, is: (r: ItemsReport) => boolean, act: () => void) => {
+      const done = next<ItemsReport>(geometry.onDidShowItems, what, is);
+      act();
+      const r = await done;
+      return [r.angles, r.anglesError, r.perspective];
+    };
+    assert.deepStrictEqual(
+      await after(
+        "30 40",
+        (r) => r.angles !== "-45 20",
+        () => geometry.setAngles("30, 40"),
+      ),
+      ["30 40", null, false],
+    );
+    const refused = "Two angles in degrees, such as -45 20 (elevation -90 to 90)";
+    assert.deepStrictEqual(
+      await after(
+        "a bad angle",
+        (r) => r.anglesError !== null,
+        () => geometry.setAngles("30 100"),
+      ),
+      ["30 40", refused, false],
+    );
+    assert.deepStrictEqual(
+      await after(
+        "perspective",
+        (r) => r.perspective,
+        () => geometry.setPerspective(true),
+      ),
+      ["30 40", null, true],
+    );
+    assert.deepStrictEqual(
+      await after(
+        "none",
+        (r) => !r.perspective,
+        () => geometry.setPerspective(false),
+      ),
+      ["30 40", null, false],
+    );
+  });
+
   test("an edit that breaks the file redraws with nothing, the fix draws again", async () => {
     const uri = sample("vanilla.avl");
     const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
@@ -154,6 +423,42 @@ suite("3D geometry panel", () => {
     assert.strictEqual(c.max, 1.3234354070366574);
     assert.strictEqual(c.range, "auto");
     assert.strictEqual(c.rangeError, null);
+    // T2837: the scale names its run, and says so when the file has changed since.
+    assert.deepStrictEqual(c.notes, ["Run case 1: beta 0"]);
+    const changed = next<ColouredReport>(geometry.onDidColour, "the changed file's note", (r) => r.notes.length === 2);
+    const text = await vscode.workspace.openTextDocument(uri);
+    const line = text.lineAt(0);
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(uri, line.range, `${line.text} again`);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.deepStrictEqual((await changed).notes, ["Run case 1: beta 0", "The file has changed since this run"]);
+    const back = next<ColouredReport>(geometry.onDidColour, "the file as it ran", (r) => r.notes.length === 1);
+    const undo = new vscode.WorkspaceEdit();
+    undo.replace(uri, text.lineAt(0).range, line.text);
+    assert.ok(await vscode.workspace.applyEdit(undo));
+    await back;
+    assert.ok(await text.save());
+    // The keys' help stays off the scale, with the view narrow and wide.
+    const keysShown = async () => {
+      const shown = next(geometry.onDidShowKeys, "the keys");
+      geometry.pressKeys();
+      const h = await shown;
+      const hidden = next(geometry.onDidShowKeys, "the keys hidden");
+      geometry.pressKeys();
+      await hidden;
+      return h;
+    };
+    const widths: number[] = [];
+    for (const layout of ["workbench.action.evenEditorWidths", "workbench.action.minimizeOtherEditors"]) {
+      await vscode.commands.executeCommand(layout);
+      await new Promise((r) => setTimeout(r, 300));
+      const h = await keysShown();
+      assert.strictEqual(h.shown, true);
+      assert.strictEqual(h.scale, true, "the scale shows");
+      assert.strictEqual(h.covers, false, `the keys cover the scale ${h.width} pixels wide`);
+      widths.push(h.width);
+    }
+    assert.notStrictEqual(widths[0], widths[1], `${widths.join(", ")}`);
     // T1623: the range box: symmetric, fixed, a bad entry (kept as it was), auto.
     const ranged = async (text: string) => {
       const r = next<ColouredReport>(geometry.onDidColour, `the range ${text}`);

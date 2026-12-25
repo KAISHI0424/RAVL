@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false; convergence is true or false, not true with a trim)";
 
 pub mod airfoil;
 pub mod completion;
@@ -915,20 +915,25 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
-        if r.method == geometry::METHOD {
+        if r.method == geometry::METHOD || r.method == geometry::ITEMS_METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
                 r.params.get("textDocument").cloned().unwrap_or_default(),
             ) else {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
-                    "bad volar/geometry parameters".to_string(),
+                    format!("bad {} parameters", r.method),
                 );
             };
             return match self.documents.get(&p.uri) {
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&p.uri);
-                    Response::new_ok(r.id, geometry::avl_geometry(doc.text(), path.as_deref()))
+                    let answer = if r.method == geometry::METHOD {
+                        geometry::avl_geometry
+                    } else {
+                        geometry::avl_geometry_items
+                    };
+                    Response::new_ok(r.id, answer(doc.text(), path.as_deref()))
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
@@ -982,6 +987,13 @@ impl Server {
                     .filter(|s| run::levels_ok(s))
                     .map(|s| Some(s.to_string())),
             };
+            // T2827: `convergence`, optional, adds `volar solve --convergence`'s
+            // estimate of the mesh error; the command solves the run case
+            // itself, so not with a trim.
+            let convergence = r
+                .params
+                .get("convergence")
+                .map_or(Some(false), serde_json::Value::as_bool);
             let (
                 Ok(p),
                 Some(case @ 1..),
@@ -993,6 +1005,7 @@ impl Server {
                 Some(zero_moments),
                 Some(levels),
                 Some(conditions),
+                Some(convergence),
             ) = (
                 doc_id,
                 case,
@@ -1004,6 +1017,7 @@ impl Server {
                 zero_moments,
                 levels,
                 conditions,
+                convergence,
             )
             else {
                 return Response::new_err(
@@ -1021,10 +1035,13 @@ impl Server {
                 zero_moments,
                 levels,
                 conditions,
+                convergence,
                 run_text: None,
                 mass_text: None,
             };
-            if trim_cl.is_some() && trim_velocity.is_some() {
+            if trim_cl.is_some() && trim_velocity.is_some()
+                || convergence && opts.trim_args().is_some()
+            {
                 return Response::new_err(
                     r.id,
                     ErrorCode::InvalidParams as i32,
@@ -1048,6 +1065,82 @@ impl Server {
                     )
                 }
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == run::ROOTS_METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/roots parameters".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    let run_path = volar_io::case::companion_path(&path, "run");
+                    let mass_path = volar_io::case::companion_path(&path, "mass");
+                    Response::new_ok(
+                        r.id,
+                        run::roots(
+                            cli.as_deref(),
+                            &path,
+                            doc.text(),
+                            self.open_text(&run_path, RUN_LANGUAGE),
+                            self.open_text(&mass_path, MASS_LANGUAGE),
+                        ),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        // T2855: `points` names the points, `state` is the shown run's result.
+        if r.method == run::SURVEY_METHOD {
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let case = r.params.get("case").and_then(serde_json::Value::as_u64);
+            let points = r.params.get("points").and_then(|p| p.as_str());
+            let state = r.params.get("state").unwrap_or(&serde_json::Value::Null);
+            let (Ok(p), Some(case @ 1..), Some(points), true) =
+                (doc_id, case, points, state.is_null() || state.is_object())
+            else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/survey parameters".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    let run_path = volar_io::case::companion_path(&path, "run");
+                    let mass_path = volar_io::case::companion_path(&path, "mass");
+                    Response::new_ok(
+                        r.id,
+                        run::survey(
+                            cli.as_deref(),
+                            &path,
+                            (case as usize, points, state),
+                            doc.text(),
+                            self.open_text(&run_path, RUN_LANGUAGE),
+                            self.open_text(&mass_path, MASS_LANGUAGE),
+                        ),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
+        if r.method == run::EIGENVALUES_METHOD {
+            return match r.params.get("text").and_then(|t| t.as_str()) {
+                Some(text) => Response::new_ok(r.id, run::eigenvalues(text)),
+                None => Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/eigenvalues parameters".to_string(),
+                ),
             };
         }
         if r.method == run::CASES_METHOD {

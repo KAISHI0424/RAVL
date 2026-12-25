@@ -44,9 +44,10 @@ export function relativeName(
  * T1762: the starter sweep file "VOLAR: New Sweep File" writes for the
  * model `avlName` (a file name beside it): alpha from -4 to 10 by 2 and
  * the columns CL, CD, Cm (crates/volar-lsp/tests/sweep/starter.sweep.toml
- * is the one for vanilla.avl, which the sweep parser's test reads).
+ * is the one for vanilla.avl, which the sweep parser's test reads). T2834:
+ * its results go to `csv`, so that the editor can show them after a run.
  */
-export function starterSweep(avlName: string): string {
+export function starterSweep(avlName: string, csv: string): string {
   return `# A sweep of ${avlName} (made by VOLAR: New Sweep File). Run it with
 # VOLAR: Run Sweep or \`volar sweep FILE\`; docs/sweep.md lists every key.
 [sweep]
@@ -60,6 +61,7 @@ step = 2
 
 [output]
 columns = ["CL", "CD", "Cm"]
+csv = ${JSON.stringify(csv)}
 `;
 }
 
@@ -67,9 +69,10 @@ columns = ["CL", "CD", "Cm"]
  * T2592: the sweep file of the trimmed drag polar of `avlName`
  * (docs/cli-recipes.md): run case `n`, which trims alpha to CL, at ten lift
  * coefficients, with the case's other trims at each
- * (crates/volar-lsp/tests/sweep/polar.sweep.toml is the one for plane.avl).
+ * (crates/volar-lsp/tests/sweep/polar.sweep.toml is the one for plane.avl),
+ * written to `csv` (T2834).
  */
-export function polarSweep(avlName: string, n: number): string {
+export function polarSweep(avlName: string, n: number, csv: string): string {
   return `# The trimmed drag polar of ${avlName} (made by VOLAR: New Sweep File): run
 # case ${n} trimmed at each CL below. Run it with VOLAR: Run Sweep or
 # \`volar sweep FILE\`; docs/sweep.md lists every key.
@@ -85,6 +88,7 @@ count = 10
 
 [output]
 columns = ["CL", "CD", "CDff", "e"]
+csv = ${JSON.stringify(csv)}
 `;
 }
 
@@ -125,6 +129,11 @@ export function freeSweepName(stem: string, exists: (name: string) => boolean): 
       return name;
     }
   }
+}
+
+/** T2834: the CSV a new sweep file named `name` writes: STEM.csv for STEM.sweep.toml. */
+export function sweepCsvName(name: string): string {
+  return `${name.replace(/(\.sweep)?\.toml$/i, "")}.csv`;
 }
 
 /**

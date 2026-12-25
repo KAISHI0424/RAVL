@@ -15,6 +15,8 @@ import io
 import math
 import os
 import pathlib
+import re
+import shlex
 import subprocess
 import warnings
 
@@ -1491,7 +1493,6 @@ def test_docstrings():
     """T1780: help(volar.X) shows a docstring for every public function,
     class and member, without the project's task numbers."""
     import inspect
-    import re
 
     seen = 0
     for name in dir(volar):
@@ -1506,7 +1507,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 35  # Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 37  # survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -1760,7 +1761,7 @@ def test_readme_names_the_sweep_points_levels():
     """The README's `sweep_points` sentence names the `levels` key."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
     text = " ".join(readme.split())
-    assert "and (T2435) the `levels` dict when `[output]` has `hq_category` and `hq_class`, solving nothing;" in text
+    assert "and the `levels` dict when `[output]` has `hq_category` and `hq_class`, solving nothing;" in text
 
 
 def test_readme_levels_example_runs(tmp_path, monkeypatch):
@@ -1889,6 +1890,19 @@ def test_failed_point_error_is_the_csv_message(tmp_path):
         "Mach 1.2 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs"
     )
     assert math.isnan(columns["CL"][1]) and not math.isnan(columns["CL"][0])
+
+
+def test_the_release_tests_with_the_same_packages():
+    """T2876: the release runs these tests with every package CI installs
+    for them, so a test that needs a new one can't stop a release."""
+    packages = {}
+    for name in ["python.yml", "release-py.yml"]:
+        workflow = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+        steps = [line.split("pip install", 1)[1] for line in workflow.splitlines() if "pip install" in line and "pytest" in line]
+        assert len(steps) == 1, (name, steps)
+        packages[name] = {re.match(r"[a-z]+", word).group() for word in shlex.split(steps[0])}
+    assert packages["python.yml"] >= {"maturin", "pytest", "numpy", "pandas", "pyarrow", "mypy"}
+    assert packages["release-py.yml"] == packages["python.yml"]
 
 
 def test_ci_fails_on_unasserted_warnings():
@@ -2025,7 +2039,6 @@ def test_readme_names_every_public_name():
     volar.NAME, so a new function can't go undocumented."""
     readme = (ROOT / "python" / "volar-py" / "README.md").read_text(encoding="utf-8")
     import inspect
-    import re
 
     # The compiled extension module shows up as an attribute too.
     public = [n for n in dir(volar) if not n.startswith("_") and not inspect.ismodule(getattr(volar, n))]
@@ -2122,6 +2135,9 @@ def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
         ({"levels": "A,I", "mass_sensitivities": True, "conditions": True},
          ["--levels", "A,I", "--mass-sensitivities", "--conditions"]),
         ({"eispack": True}, ["--order", "eispack"]),
+        ({"cg_margin": True}, ["--cg-margin"]),
+        ({"apparent_about_cg": True}, ["--apparent-about-cg"]),
+        ({"apparent_about_cg": True, "rate_terms": True}, ["--apparent-about-cg", "--rate-terms"]),
     ],
 )
 def test_modes_equal_the_cli(kwargs, flags):
@@ -2138,6 +2154,24 @@ def test_modes_equal_the_cli(kwargs, flags):
         mode_keys = set().union(*(m.keys() for m in got["modes"]))
         assert ("level" in mode_keys) == ("levels" in kwargs), (sample, mode_keys)
         assert ("mass_sensitivities" in mode_keys) == ("mass_sensitivities" in kwargs), (sample, mode_keys)
+        assert ("cg_margin" in got) == ("cg_margin" in kwargs), sample
+    for other in [{"rate_terms": True}, {"approximate": True}]:
+        with pytest.raises(ValueError, match="cg_margin can't go with rate_terms or approximate"):
+            volar.modes(path, case, cg_margin=True, **other)
+
+
+def test_modes_with_the_apparent_inertia_about_the_cg():
+    # T2818: on b737 the short period moves by 6.4%, on plane by 0.01%.
+    for sample, low, high in [("b737", 0.063, 0.065), ("plane", 5e-5, 1e-4)]:
+        path = RUNS / f"{sample}.avl"
+        shorts = []
+        for about in [False, True]:
+            modes = volar.modes(path, 1, apparent_about_cg=about)["modes"]
+            shorts += [complex(m["re"], m["im"]) for m in modes if m["name"] == "short_period"][:1]
+        assert low < abs(shorts[1] - shorts[0]) / abs(shorts[0]) < high, sample
+    for other in [{"approximate": True}, {"cg_margin": True}]:
+        with pytest.raises(ValueError, match="apparent_about_cg can't go with approximate or cg_margin"):
+            volar.modes(RUNS / "plane.avl", 1, apparent_about_cg=True, **other)
 
 
 def test_modes_with_section_polars_equal_the_cli(tmp_path):
@@ -2576,6 +2610,8 @@ def test_modes_stubs_follow_the_schema():
         ("_Mode", "mode"),
         ("_Component", "component"),
         ("_ModeState", "state"),
+        ("_ModeParameters", "parameters"),
+        ("_ModeMotion", "motion"),
         ("_Complex", "eigenvalue"),
         ("_MassSensitivities", None),
     ]:
@@ -2588,7 +2624,8 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    assert req == set(defs["case"]["required"]) and opt == {"matrices"}
+    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin"}
+    assert dicts["_CgMargin"][0] == set(defs["case"]["properties"]["cg_margin"]["required"])
     req, opt, lits = dicts["_SystemMatrices"]
     matrices = defs["case"]["properties"]["matrices"]
     assert req == set(matrices["required"]) == set(matrices["properties"]) and not opt
@@ -2601,15 +2638,18 @@ def test_modes_stubs_follow_the_schema():
     for sample in ["bd", "b737"]:
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.
-            assert set(case) == {"case", "state", "eigenvalues", "modes"}, (sample, set(case))
-    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "matrices": True}]:
+            assert set(case) == {"case", "state", "parameters", "motion", "eigenvalues", "modes"}, (sample, set(case))
+    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "matrices": True, "cg_margin": True}]:
         case = volar.modes(RUNS / "plane.avl", 1, **kwargs)
         fits(case, "_ModesCase")
         assert ("matrices" in case) == bool(kwargs)
         if kwargs:
             fits(case["matrices"], "_SystemMatrices")
+            fits(case["cg_margin"], "_CgMargin")
             assert case["matrices"]["states"] == matrices["properties"]["states"]["const"]
         fits(case["state"], "_ModeState")
+        fits(case["parameters"], "_ModeParameters")
+        fits(case["motion"], "_ModeMotion")
         for v in case["eigenvalues"]:
             fits(v, "_Complex")
         for m in case["modes"]:
@@ -3352,9 +3392,34 @@ def test_solve_stub_matches_the_schema():
         req, opt, _ = dicts[name]
         assert req == set(schema[part]["required"]) == set(schema[part]["properties"]) and not opt, name
     assert dicts["_Solved"][0] == set(schema["case"]["required"])
+    body = schema["case"]["properties"]["bodies"]["items"]
+    assert dicts["_BodyLoading"][0] == set(body["required"]) == set(body["properties"])
+    assert "bodies" in dicts["_Solved"][1]
     req, opt, _ = dicts["_SolvedStrip"]
     assert req == set(schema["strip"]["required"])
     assert req | opt == set(schema["strip"]["properties"])
+
+
+def test_solve_convergence_equals_the_cli():
+    """`convergence=True` gives `volar solve --convergence --json`'s case,
+    bit for bit; without it the dict has no such key."""
+    for sample, case in [("plane", 1), ("bd", 3)]:
+        path = RUNS / f"{sample}.avl"
+        program = derivs_json(path, "--case", str(case), "--convergence", command="solve")["cases"][0]
+        got = volar.solve(path, case, convergence=True)
+        assert got == program, sample
+        without = volar.solve(path, case)
+        assert "convergence" not in without
+        del got["convergence"]
+        assert got == without, sample
+    dicts = _stub_dicts()
+    schema = json.loads((ROOT / "docs/schema/solve.schema.json").read_text())["$defs"]["case"]["properties"]["convergence"]
+    assert dicts["_Convergence"][0] == set(schema["required"])
+    assert dicts["_Estimate"][0] == set(schema["properties"]["CL"]["required"])
+    with pytest.raises(ValueError, match="^convergence can't go with polars$"):
+        volar.solve(path, convergence=True, polars="x.polars")
+    with pytest.raises(ValueError, match="^run case 1: convergence: mesh: surface 'Fuselage': twice its Nchordwise is 64"):
+        volar.solve(RUNS / "d81.avl", convergence=True)
 
 
 # T2677: the strips' critical Mach numbers.
@@ -4384,3 +4449,232 @@ def test_dynamics_page_python_block_runs(tmp_path, monkeypatch, capsys):
         assert sp2["natural_frequency"] > 1.1 * sp["natural_frequency"]
         assert abs(sp2["damping_ratio"] / sp["damping_ratio"] - 1) < 0.01
         assert ph2["natural_frequency"] < ph["natural_frequency"]
+
+
+SURVEY_CASES = [
+    ("vanilla", 5, {}, []),
+    (
+        "supra",
+        1,
+        {"alpha": 3, "beta": -4, "mach": 0.4, "controls": {"flap": 5}},
+        ["--alpha=3", "--beta=-4", "--mach=0.4", "--control=flap=5"],
+    ),
+    ("bd", 3, {}, []),
+]
+
+
+@pytest.mark.parametrize("sample, case, options, args", SURVEY_CASES)
+def test_survey_equals_volar_survey(sample, case, options, args):
+    """T2804: `volar survey --json`'s numbers bit for bit, for more than a
+    thousand points in one go, and in the points' own shape."""
+    import numpy as np
+
+    avl = RUNS / f"{sample}.avl"
+    grid = "--grid=60,-30,-9:60,30,-9:60,30,20:60,-30,20:41:26"
+    want = derivs_json(avl, f"--case={case}", grid, *args, command="survey")
+    points = np.array([p["point"] for p in want["points"]])
+    assert points.shape == (1066, 3)
+    got = volar.survey(avl, points, case, **options)
+    assert (got["case"], got["state"]) == (case, want["state"])
+    names = {"velocity": "velocity", "speed": "speed", "mach": "Mach", "alpha_deg": "alpha", "beta_deg": "beta", "cp0": "cp0"}
+    assert set(got) == {"case", "state", *names}
+    for name, key in names.items():
+        assert got[name].tolist() == [p[key] for p in want["points"]], name
+    plane = volar.survey(str(avl), points.reshape(41, 26, 3), case, **options)
+    assert plane["velocity"].shape == (41, 26, 3) and plane["cp0"].shape == (41, 26)
+    for name in names:
+        assert np.array_equal(plane[name].ravel(), got[name].ravel()), name
+    one = volar.survey(avl, points[7].tolist(), case, **options)
+    assert one["speed"].shape == () and one["velocity"].shape == (3,)
+    assert one["speed"] == pytest.approx(got["speed"][7], rel=1e-12)
+
+
+@pytest.mark.parametrize("sample, case, options, args", SURVEY_CASES + [("d81", 1, {"alpha": 2}, ["--alpha=2"])])
+def test_pressures_equal_volar_pressures(sample, case, options, args):
+    """T2804: `volar pressures --json`'s numbers bit for bit."""
+    import numpy as np
+
+    avl = RUNS / f"{sample}.avl"
+    want = derivs_json(avl, f"--case={case}", *args, command="pressures")
+    got = volar.pressures(avl, case, **options)
+    for key in ["case", "state", "surfaces"]:
+        assert got[key] == want[key], key
+    rows = want["elements"]
+    for name in ["surface", "strip", "vortex"]:
+        assert got[name].tolist() == [e[name] for e in rows], name
+    for side in ["lower", "upper"]:
+        cp = np.array([float(e[side]["cp"]) for e in rows])
+        point = np.array([[float(x) for x in e[side]["point"]] for e in rows])
+        assert np.array_equal(got[f"cp_{side}"], cp, equal_nan=True), side
+        assert np.array_equal(got[f"point_{side}"], point, equal_nan=True), side
+    assert bool(np.isnan(got["cp_lower"]).any()) == (sample == "d81")
+    # The difference is the element's load.
+    if sample != "d81":
+        solved = volar.solve(avl, case, elements=True, **options)
+        dcp = [x for s in solved["surfaces"] for strip in s["strips"] for x in strip["dcp"]]
+        assert (got["cp_lower"] - got["cp_upper"]).tolist() == pytest.approx(dcp, rel=1e-9, abs=1e-12)
+
+
+def test_survey_and_pressures_of_cases_and_refusals():
+    """T2804: several run cases, and what is refused."""
+    import numpy as np
+
+    avl = RUNS / "vanilla.avl"
+    points = [[2, 0, 1], [3, 1, 1]]
+    every = volar.survey(avl, points, None)
+    assert [c["case"] for c in every] == [1, 2, 3, 4, 5]
+    assert every[4]["speed"].tolist() == volar.survey(avl, points, 5)["speed"].tolist()
+    some = volar.pressures(avl, [5, 2])
+    assert [c["case"] for c in some] == [2, 5]
+    assert some[1]["cp_upper"].tolist() == volar.pressures(avl, 5)["cp_upper"].tolist()
+    assert volar.survey(avl, np.zeros((0, 3)))["velocity"].shape == (0, 3)
+    for wrong in [[1.0, 2.0], [[1, 2, 3, 4]], 5.0]:
+        with pytest.raises(ValueError, match="points needs x, y and z in its last axis"):
+            volar.survey(avl, wrong)
+    with pytest.raises(ValueError, match="points must be finite"):
+        volar.survey(avl, [[1, 2, float("nan")]])
+    for call in [lambda: volar.survey(avl, points, 9), lambda: volar.pressures(avl, 9)]:
+        with pytest.raises((ValueError, IndexError), match="9"):
+            call()
+    part = ROOT / "tests" / "data" / "cpoml" / "files" / "part-range.avl"
+    message = derivs_json(part, command="pressures", code=1).strip()
+    with pytest.raises(ValueError) as e:
+        volar.pressures(part)
+    assert message == f"volar pressures: {e.value}"
+
+
+def twist_sweep(tmp_path, values):
+    """A sweep of supra, whose run case is trimmed, over its design
+    variable: progress is reported after every few points."""
+    text = f"""[sweep]
+model = {json.dumps(str(RUNS / "supra.avl"))}
+[[parameter]]
+path = "twist"
+values = {values}
+[output]
+columns = ["CL"]
+"""
+    path = tmp_path / "twist.toml"
+    path.write_text(text)
+    return path
+
+
+def test_sweep_progress(tmp_path):
+    """T1583: `progress=` counts as `volar sweep --progress`, and leaves the
+    table alone."""
+    path = twist_sweep(tmp_path, [0, 1, 2, 3, 4, 5])
+    calls = []
+    text = volar.sweep_csv(path, progress=lambda *n: calls.append(n))
+    done = [n for n, _ in calls]
+    assert done == sorted(set(done)) and done[-1] == 6
+    assert all(type(n) is int and total == 6 for n, total in calls)
+    # As many points at a time as there are threads.
+    assert len(calls) == -(-6 // done[0])
+    assert text == volar.sweep_csv(path)
+    out = subprocess.run([VOLAR, "sweep", str(path), "--progress", "-o", "cli.csv"], cwd=tmp_path, capture_output=True, text=True)
+    lines = [line for line in out.stderr.splitlines() if line.endswith("points")]
+    assert lines == [f"volar sweep: {n} of 6 points" for n in done]
+    again = []
+    columns, summary = volar.sweep(path, summary=True, progress=lambda *n: again.append(n))
+    assert again == calls and summary["solved"] == 6
+    some = []
+    volar.sweep_csv(path, points=[[1.0], [2.5]], progress=lambda *n: some.append(n))
+    assert some[-1] == (2, 2)
+    # A sweep with failed points, solved again.
+    mach = sweep_folder(tmp_path)
+    mach.write_text(mach.read_text().replace("[output]", '[[parameter]]\npath = "Mach"\nvalues = [0, 1.5]\n\n[output]', 1))
+    with pytest.warns(UserWarning):
+        failed = volar.sweep_csv(mach)
+    (tmp_path / "failed.csv").write_bytes(failed.encode())
+    redone = []
+    assert volar.rerun_failed(mach, tmp_path / "failed.csv", progress=lambda *n: redone.append(n)) == failed
+    assert redone[-1] == (6, 6)
+
+
+def test_sweep_progress_stops_the_sweep(tmp_path, capfd):
+    """T1583: an exception out of `progress` stops the sweep and is raised as
+    it is; nothing is written or printed, and the next sweep runs."""
+
+    class Enough(Exception):
+        pass
+
+    path = twist_sweep(tmp_path, [n / 10 for n in range(600)])
+    before = sorted(p.name for p in tmp_path.iterdir())
+    for run in [volar.sweep, volar.sweep_csv]:
+        calls = []
+        error = Enough("three will do")
+
+        def stop(done, total):
+            calls.append(done)
+            if done >= 3:
+                raise error
+
+        with pytest.raises(Enough) as e:
+            run(path, progress=stop)
+        assert e.value is error and all(n < 3 for n in calls[:-1]) and calls[-1] < 600
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+    assert capfd.readouterr() == ("", "")
+    assert volar.sweep(twist_sweep(tmp_path, [0, 1, 2]))["CL"].shape == (3,)
+    with pytest.raises(TypeError, match=r"progress must be a callable of \(done, total\)"):
+        volar.sweep(path, progress=3)
+    with pytest.raises(TypeError):
+        volar.sweep(path, progress=lambda: None)
+
+
+def test_grid_progress(tmp_path):
+    """T2813: `volar.grid`'s `progress=` counts as `volar grid --progress`,
+    with section polars too, and leaves the table alone; an exception out of
+    it stops the grid."""
+    import shutil
+
+    for name in ["testcdcl-section.run", "section.polars", "root.csv", "tip.csv"]:
+        source = "section.run" if name.endswith(".run") else name
+        shutil.copy(ROOT / "tests/data/polars" / source, tmp_path / name)
+    shutil.copy(RUNS / "testcdcl-section.avl", tmp_path)
+    path = tmp_path / "testcdcl-section.avl"
+    vary = {"mach": [0, 0.2], "alpha": [0, 2, 4]}
+    line = ["--vary", "mach=0:0.2:2", "--vary", "alpha=0:4:3", "--progress"]
+    side = tmp_path / "section.polars"
+    for options, more in [({}, []), ({"fast": True}, ["--fast"]), ({"polars": side}, ["--polars", str(side)])]:
+        calls = []
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            table = volar.grid(path, vary, **options, progress=lambda *n: calls.append(n))
+            plain = volar.grid(path, vary, **options)
+        assert table.keys() == plain.keys()
+        assert table["CL"].tobytes() == plain["CL"].tobytes()
+        out = subprocess.run([VOLAR, "grid", str(path), *line, *more], capture_output=True, text=True)
+        lines = [text for text in out.stderr.splitlines() if text.endswith(" points")]
+        assert lines == [f"volar grid: {done} of {total} points" for done, total in calls]
+        assert calls[-1] == (6, 6)
+
+    class Enough(Exception):
+        pass
+
+    def stop(done, total):
+        raise Enough
+
+    for options in [{}, {"polars": side}]:
+        with pytest.raises(Enough):
+            volar.grid(path, vary, **options, progress=stop)
+    with pytest.raises(TypeError, match=r"progress must be a callable of \(done, total\)"):
+        volar.grid(path, vary, progress=3)
+
+
+def test_ctrl_c_stops_a_sweep(tmp_path):
+    """T1583: Ctrl-C between two points raises KeyboardInterrupt, without a
+    `progress` too, long before the sweep would end."""
+    import _thread
+    import threading
+    import time
+
+    path = twist_sweep(tmp_path, [n / 1000 for n in range(5000)])
+    start = time.perf_counter()
+    timer = threading.Timer(0.3, _thread.interrupt_main)
+    timer.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            volar.sweep_csv(path)
+    finally:
+        timer.cancel()
+    assert time.perf_counter() - start < 5

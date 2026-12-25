@@ -9,8 +9,8 @@
 //! sections at each count.) `refined` multiplies every count and nothing
 //! else.
 
-use volar_aero::convergence::{Estimate, check, refined};
-use volar_aero::exec::OperatingPoint;
+use volar_aero::convergence::{Doubled, Estimate, check, refined};
+use volar_aero::exec::{OperatingPoint, solve};
 use volar_geom::Vec3;
 use volar_io::avl::parse_avl;
 use volar_testdata::workspace_root;
@@ -74,4 +74,16 @@ fn estimate_arithmetic() {
     assert_eq!((e.extrapolated, e.error), (2.0, 0.5));
     let e = Estimate::new(0.5, 0.25);
     assert_eq!((e.extrapolated, e.error), (0.0, 0.25));
+}
+
+/// T2829: one setup is for one Mach number.
+#[test]
+#[should_panic(expected = "the setup is for another Mach number or reference point")]
+fn a_doubled_setup_refuses_another_mach_number() {
+    let dir = std::path::Path::new(".");
+    let (f, p) = (coarse(), point());
+    let doubled = Doubled::new(&f, (dir, false), p.mach + 0.1, p.xyz_ref).unwrap();
+    let mesh = volar_geom::mesh::Mesh::from_avl(&f, dir, false).unwrap();
+    let totals = solve(&f, &mesh, &p, &[]).unwrap().totals;
+    let _ = doubled.check(&p, &[], &totals);
 }

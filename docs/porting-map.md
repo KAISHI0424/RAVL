@@ -4,7 +4,7 @@ Every subroutine and function of AVL 3.52 (`reference/avl-3.52/src/`) and the EI
 
 Status values: `todo` (to port), `ported`, `replace` (rewritten differently in Rust, for example plotting in the GUI), `skip` (not needed, see notes).
 
-Rows by status (checked by `porting_map_lines.rs`): ported 103, partial 17, in progress 1, replace 85, skip 14, todo 0.
+Rows by status (checked by `porting_map_lines.rs`): ported 104, partial 17, in progress 1, replace 84, skip 14, todo 0.
 
 Still `todo`: none.
 
@@ -94,7 +94,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 |---|---|---|---|---|---|
 | `CPOML` | subroutine | 23 | `volar_aero::oper::surface_pressures`, `volar_aero::oml::PartialAirfoil` | ported | OPER's `CPOM`: six recorded sessions (before the first solution, with loads since changed, after a failed trim, after MODE, a nine-section wing, and the refusal of a part of an airfoil) with AVL's text and `cpoml.dat` to 1e-12 (T2797, tests/data/cpoml/sessions); AVL's `CPOM` also spoils its later solutions, VOLAR's doesn't (T2798) |
 | `CPTHK` | subroutine | 48 | `volar_aero::oml::thickness_pressures` | ported | the thickness pressure of all 8,117 elements of 28 samples and a nine-section wing equals the mean of the two pressures AVL's `CPOM` wrote (tests/data/cpoml) to 1.2e-15 of the file's peak, and d81's 64 elements without a solution are NaN in both; on 6 strips of d81's fuselage that are flat but for round-off (1e-17 of the chord) AVL's pressures are noise (up to -652, and another number on the mirror image), VOLAR's are 0 (T2801); the strip systems are solved with faer's LU in place of `LUDCMP` (T2795) |
-| `CPDUMP` | subroutine | 177 | `volar_aero::oml::oml_surfaces`, `volar_aero::oml::oml_text` | ported | the `cpoml.dat` of 28 samples and a nine-section wing (tests/data/cpoml, 19,399 lines): heads, grids and element centres byte for byte with glibc, pressures to 1.1e-15 of peak; the first element's centre keeps AVL's slip (the twist turns the heights from before the dihedral's turn) (T2796) |
+| `CPDUMP` | subroutine | 177 | `volar_aero::oml::oml_surfaces`, `volar_aero::oml::oml_text` | ported | the `cpoml.dat` of 28 samples and a nine-section wing (tests/data/cpoml, 19,399 lines): heads, grids and element centres byte for byte with glibc, pressures to 1.1e-15 of peak; the first element's centre keeps AVL's slip (the twist turns the heights from before the dihedral's turn) (T2796); AVL gives the upper surface of a lifting wing the higher pressure (its `CPU` adds half the load), `OmlSurface` the lower one, and the file AVL's (T2799); the grid of a fin whose sections run from the root up lacks the tip edge in AVL's file, `OmlSurface::edges` has it (T2800) |
 | `SRCPANEL` | subroutine | 412 | `volar_aero::oml::source_panel` | ported | through CPTHK's comparison; and equal to a spread of point sources to 1e-9 (T2795) |
 | `DUMPMARKET` | subroutine | 453 | | skip | never called in AVL 3.52 |
 
@@ -147,18 +147,18 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `PLOTMD` | subroutine | 21 | `volar_dyn::animation::mode_frames` (`ModeFrame`), `volar_dyn::animation::baseline_path` (`PathPoint`), `volar_dyn::animation::moving_mode_frames` | partial | plotting, replaced by the GUI; the pose of each animation frame with camera panning on (trim attitude plus the scaled mode's real part, positions over UNITL) equals the scaled closed form on plane's and b737's modes to 1e-12 (T929); with panning off the baseline flight path (predictor-corrector of RATEKI3/ROTENS3) is straight and level for zero rates and follows the midpoint-heading chords of a steady turn to 1e-12 (T1007); the drawing itself is the GUI's |
+| `PLOTMD` | subroutine | 21 | `volar_dyn::animation::mode_frames` (`ModeFrame`), `volar_dyn::animation::baseline_path` (`PathPoint`), `volar_dyn::animation::moving_mode_frames` | partial | plotting, replaced by the GUI; the pose of each animation frame with camera panning on (trim attitude plus the scaled mode's real part, positions over UNITL) equals the scaled closed form on plane's and b737's modes to 1e-12 (T929); with panning off the baseline flight path (predictor-corrector of RATEKI3/ROTENS3) is straight and level for zero rates and follows the midpoint-heading chords of a steady turn to 1e-12 (T1007); the drawing itself is the GUI's: the VS Code extension's 3D view plays the same frames (`editors/vscode/media/animation.js`, `player.js`), its poses and numbers checked against `moving_mode_frames` and AVL's own hardcopies in `tests/data/plots` (T1640, T2858) |
 | `EVREAL` | subroutine | 682 | `volar_dyn::animation::mode_frames` | ported | inside `mode_frames`, equal to `mode_history` with amplitude EFAC to 1e-12 (T929) |
 | `EVNORM` | subroutine | 703 | `volar_dyn::animation::evnorm` (`EFRAC`) | ported | hand-computed vectors (largest change per reference, zero vector gives 1) (T929) |
-| `PLOTMODE` | subroutine | 746 | | replace | plotting, replaced by the GUI |
-| `PLEMAP` | subroutine | 1018 | | replace | plotting, replaced by the GUI |
+| `PLOTMODE` | subroutine | 746 | | replace | plotting, replaced by the GUI: the same lines of the displaced and the steady airplane (`airplaneLines` of `editors/vscode/media/animation.js`), checked against AVL's own hardcopies in `tests/data/plots` (T2858) |
+| `PLEMAP` | subroutine | 1018 | | replace | plotting, replaced by the GUI: the VS Code extension's root locus plot (`editors/vscode/media/roots-view.js`), its roots and the overlaid file's checked against AVL's own hardcopies in `tests/data/plots` (T2845, T2846) |
 | `TETRAN` | subroutine | 1137 | | replace | plotting, replaced by the GUI |
 
 ### `aplottp.f`: Plotting (Xplot11)
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `PLOTTP` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `PLOTTP` | subroutine | 21 | | replace | plotting, replaced by the GUI: the VS Code extension's Trefftz plane plot (`editors/vscode/media/trefftz.js`) finds the same axes, scales, curves and rear view, checked against AVL's own hardcopies in `tests/data/plots` (T2842 to T2844) |
 
 ### `aplotvl.f`: Plotting (Xplot11)
 
@@ -167,7 +167,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `PLOTVL` | subroutine | 21 | | replace | plotting, replaced by the GUI |
 | `SELSURF` | subroutine | 601 | | replace | plotting, replaced by the GUI |
 | `PVLINI` | subroutine | 778 | | replace | plotting, replaced by the GUI |
-| `PLOTGEOM` | subroutine | 873 | | replace | plotting, replaced by the GUI |
+| `PLOTGEOM` | subroutine | 873 | | replace | plotting, replaced by the GUI: the VS Code extension's 3D view, whose Show menu (`editors/vscode/media/geometry-items.js`) draws the same lines, checked against AVL's own hardcopies in `tests/data/plots` (T2847 to T2855) |
 | `PLOTLINES` | subroutine | 1928 | | replace | plotting, replaced by the GUI |
 
 ### `arrow3d.f`: Plotting (Xplot11)
@@ -187,7 +187,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `MUNGEA` | subroutine | 324 | | skip | never called: its call is commented out (asetup.f line 96) |
 | `MUNGEB` | subroutine | 350 | | skip | never called: its call is commented out (asetup.f line 313) |
 | `GAMSUM` | subroutine | 373 | `volar_aero::gamsum::gamsum` (`Circulation`, `Flow`), `volar_aero::gamsum::body_strengths` | ported | GAM, GAM_U, GAM_D, GAM_G and the bodies' SRC, DBL, every sum in AVL's order: bit for bit on Linux from AVL's own unit solutions, and to 1e-10 from VOLAR's, on vanilla, plane, bd and b737 at one flight state (T081) |
-| `VELSUM` | subroutine | 447 | `volar_aero::velsum::velsum` (`Velocities`, `PointVelocities`) | ported | The horseshoes' own part VC, VV, VC_U, VV_U is kept for SFFORC (T318). WC, WV on every vortex, the bodies' WCSRD, WVSRD, and WC_U, WV_U, WC_D, WV_D, WC_G, WV_G on the sampled rows equal AVL's `solver.txt` at one flight state on vanilla, plane, bd, b737, testdes and supra: bit for bit on Linux from AVL's own circulation (samples without bodies; bd and supra to 1e-12), and to 1e-10 from VOLAR's (T082) |
+| `VELSUM` | subroutine | 447 | `volar_aero::velsum::velsum` (`Velocities`, `PointVelocities`; `velsum_once` without the matrices, T2826) | ported | The horseshoes' own part VC, VV, VC_U, VV_U is kept for SFFORC (T318). WC, WV on every vortex, the bodies' WCSRD, WVSRD, and WC_U, WV_U, WC_D, WV_D, WC_G, WV_G on the sampled rows equal AVL's `solver.txt` at one flight state on vanilla, plane, bd, b737, testdes and supra: bit for bit on Linux from AVL's own circulation (samples without bodies; bd and supra to 1e-12), and to 1e-10 from VOLAR's (T082) |
 
 ### `atpforc.f`: Trefftz-plane forces
 
@@ -245,16 +245,16 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 |---|---|---|---|---|---|
 | `TRIINIT` | subroutine | 21 | | replace | plotting, replaced by the GUI |
 | `HIDLIN` | subroutine | 133 | | replace | plotting, replaced by the GUI |
-| `HIDPNT` | subroutine | 394 | | replace | plotting, replaced by the GUI |
+| `HIDPNT` | subroutine | 394 | | replace | plotting, replaced by the GUI: `seen` in `editors/vscode/media/geometry-items.js`, tested against AVL's plots |
 
 ### `limits.f`: Plotting (Xplot11)
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `GLIMS` | subroutine | 21 | | replace | plotting, replaced by the GUI |
+| `GLIMS` | subroutine | 21 | `volar_lsp::geometry::limits` | ported | without the projection and the off-body points; equal to the reference dumps' limits (T2847) |
 | `GRLIMS` | subroutine | 121 | | replace | plotting, replaced by the GUI |
-| `AXLIMS` | subroutine | 211 | | replace | plotting, replaced by the GUI |
-| `HIDINIT` | subroutine | 239 | | replace | plotting, replaced by the GUI |
+| `AXLIMS` | subroutine | 211 | | replace | plotting, replaced by the GUI (`axisLimits` in `editors/vscode/media/geometry-items.js`, T2851) |
+| `HIDINIT` | subroutine | 239 | | replace | plotting, replaced by the GUI: `hidingTriangles` in `editors/vscode/media/geometry-items.js` |
 | `HIDINITE` | subroutine | 310 | | replace | plotting, replaced by the GUI |
 
 ### `matrix-lapackdp.f`: LU solver wrappers (double precision LAPACK)
@@ -307,8 +307,8 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 
 | Routine | Kind | Line | Rust item | Status | Notes |
 |---|---|---|---|---|---|
-| `PLROOT` | subroutine | 21 | | replace | plotting, replaced by the GUI; `volar modes --locus` writes the roots it draws as CSV (T1291) |
-| `PLTPAR` | subroutine | 207 | | replace | plotting, replaced by the GUI |
+| `PLROOT` | subroutine | 21 | | replace | plotting, replaced by the GUI: `editors/vscode/media/roots.js` finds the same axes and roots (T2845); `volar modes --locus` writes the roots it draws as CSV (T1291) |
+| `PLTPAR` | subroutine | 207 | | replace | plotting, replaced by the GUI: the table above the root locus plot (T2845) |
 | `PPNAME` | subroutine | 306 | | replace | plotting, replaced by the GUI |
 | `PLNUMS` | subroutine | 444 | | replace | plotting, replaced by the GUI |
 
@@ -337,7 +337,7 @@ When a new AVL version arrives: diff the Fortran, find the changed routines here
 | `VIEWINIT` | subroutine | 100 | | replace | plotting, replaced by the GUI |
 | `VIEWPROJ` | subroutine | 177 | | replace | plotting, replaced by the GUI |
 | `OPLSET` | subroutine | 242 | | replace | plotting, replaced by the GUI |
-| `AXISADJ2` | subroutine | 417 | | replace | plotting, replaced by the GUI |
+| `AXISADJ2` | subroutine | 417 | | replace | plotting, replaced by the GUI (`axisAdjust2` in `editors/vscode/media/roots.js`, T2845) |
 
 ### `second.f`: CPU timer
 

@@ -22,6 +22,8 @@
     "Cn_std",
     "Cn_stab",
     "past_mcr",
+    "CL_mesh_error",
+    "CDind_mesh_error",
     "short_period.re",
     "short_period.im",
     "short_period.zeta",

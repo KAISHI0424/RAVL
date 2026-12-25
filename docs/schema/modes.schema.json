@@ -60,6 +60,10 @@
       "const": true,
       "description": "volar modes --rate-terms: the systems hold the alpha-dot and beta-dot terms (T1107)."
     },
+    "apparent_about_cg": {
+      "const": true,
+      "description": "volar modes --apparent-about-cg: the air's apparent inertia is about each case's CG, not the .avl file's origin as in AVL (T2822)."
+    },
     "lag": {
       "enum": [
         "along",
@@ -179,6 +183,12 @@
         "state": {
           "$ref": "#/$defs/state"
         },
+        "parameters": {
+          "$ref": "#/$defs/parameters"
+        },
+        "motion": {
+          "$ref": "#/$defs/motion"
+        },
         "eigenvalues": {
           "type": "array",
           "items": {
@@ -194,6 +204,34 @@
         "cdw": {
           "description": "Only with --polars and --wave-drag (T1418): Lock's wave drag's share of CD at the trimmed state, as volar trim --json gives it (T1412)",
           "type": "number"
+        },
+        "cg_margin": {
+          "description": "Only with --cg-margin (T2817): how far aft the CG can move, the trim held by a couple, before the number of unstable modes changes (volar_dyn::eigen::cg_margin); null when it does not within one Cref",
+          "type": ["object", "null"],
+          "properties": {
+            "offset": {
+              "description": "The travel, in the .avl file's length unit",
+              "type": "number"
+            },
+            "offset_cref": {
+              "description": "The travel over Cref",
+              "type": "number"
+            },
+            "xcg": {
+              "description": "The CG's x there",
+              "type": "number"
+            },
+            "frequency": {
+              "description": "The imaginary part of the mode that changes, rad/s: 0 for a real root, the static limit next to the neutral point",
+              "type": "number"
+            },
+            "destabilizing": {
+              "description": "True when one more mode is unstable past it, false when one fewer is",
+              "type": "boolean"
+            }
+          },
+          "required": ["offset", "offset_cref", "xcg", "frequency", "destabilizing"],
+          "additionalProperties": false
         },
         "matrices": {
           "description": "Only with --system (T2767): the case's state-space matrices of x' = A x + B d, rows and columns in the order of states, in the axes of the modes' vector (the --system text changes the sign of u, w, p, r, x and z as AVL prints them)",
@@ -311,6 +349,8 @@
       "required": [
         "case",
         "state",
+        "parameters",
+        "motion",
         "eigenvalues",
         "modes"
       ],
@@ -337,6 +377,84 @@
         "beta",
         "velocity",
         "mass"
+      ],
+      "additionalProperties": false
+    },
+    "motion": {
+      "description": "The steady motion the modes are about (T1640), which AVL's mode animation adds them to: attitude holds the bank, elevation and heading (degrees), rates the body rates pb/2V, qc/2V and rb/2V (geometry axes), xyz_cg the point the airplane turns about; Cref, Bref (as the .avl file gives them) and Lunit (the mass file's, 1 without one) are the lengths that scale them",
+      "type": "object",
+      "properties": {
+        "attitude": {
+          "$ref": "#/$defs/three"
+        },
+        "rates": {
+          "$ref": "#/$defs/three"
+        },
+        "xyz_cg": {
+          "$ref": "#/$defs/three"
+        },
+        "Cref": {
+          "$ref": "#/$defs/float"
+        },
+        "Bref": {
+          "$ref": "#/$defs/float"
+        },
+        "Lunit": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "attitude",
+        "rates",
+        "xyz_cg",
+        "Cref",
+        "Bref",
+        "Lunit"
+      ],
+      "additionalProperties": false
+    },
+    "three": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/float"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "parameters": {
+      "description": "The other parameters AVL's root map lists above its plot, after the trim (T2845): the lift coefficient, the profile drag, the bank angle (degrees), the density, the turn radius (0 in level flight) and the CG's x and z, in the run case's units",
+      "type": "object",
+      "properties": {
+        "CL": {
+          "$ref": "#/$defs/float"
+        },
+        "CDo": {
+          "$ref": "#/$defs/float"
+        },
+        "bank": {
+          "$ref": "#/$defs/float"
+        },
+        "density": {
+          "$ref": "#/$defs/float"
+        },
+        "turn_radius": {
+          "$ref": "#/$defs/float"
+        },
+        "xcg": {
+          "$ref": "#/$defs/float"
+        },
+        "zcg": {
+          "$ref": "#/$defs/float"
+        }
+      },
+      "required": [
+        "CL",
+        "CDo",
+        "bank",
+        "density",
+        "turn_radius",
+        "xcg",
+        "zcg"
       ],
       "additionalProperties": false
     },

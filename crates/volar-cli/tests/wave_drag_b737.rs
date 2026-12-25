@@ -418,9 +418,7 @@ fn grid_json_recipe_numbers() {
     assert_eq!((cdw[0], cdw[1]), (0.0, 0.0));
     assert_eq!(format!("{:.0e}", cdw[2]), "9e-8");
     assert_eq!(format!("{:.5}", cdw[6]), "0.00084");
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
     assert!(page.contains("0 at Mach 0.70 and 0.72, 9e-8 at 0.74 and 0.00084 at 0.82"));
     std::fs::remove_dir_all(dir).unwrap();
 }

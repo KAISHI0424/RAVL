@@ -5,13 +5,15 @@
 
 from os import PathLike
 from pathlib import Path
-from typing import Any, Literal, Mapping, Optional, Sequence, TypedDict, Union, overload
+from typing import Any, Callable, Literal, Mapping, Optional, Sequence, TypedDict, Union, overload
 
 import numpy as np
 import numpy.typing as npt
 
 _Path = Union[str, PathLike[str]]
 _Floats = npt.NDArray[np.float64]
+# Called with the points done and their total (T1583).
+_Progress = Callable[[int, int], object]
 
 OUTPUTS: list[str]
 RUN_CASE_NAMES: list[str]
@@ -190,7 +192,29 @@ class _TrimStep(TypedDict):
 class _CriticalKeys(TypedDict, total=False):
     kappa: float
 
-class _Solved(_PolarKeys, _CriticalKeys):
+class _Estimate(TypedDict):
+    mesh: float
+    twice: float
+    extrapolated: float
+    error: float
+
+class _Convergence(TypedDict):
+    CL: _Estimate
+    CDind: _Estimate
+
+# Only with `convergence=True` (T2825).
+class _ConvergenceKey(TypedDict, total=False):
+    convergence: _Convergence
+
+class _BodyLoading(TypedDict):
+    name: str
+    dcp: list[list[float]]
+
+# Only with `elements=...` and a model with bodies (T2854).
+class _BodiesKey(TypedDict, total=False):
+    bodies: list[_BodyLoading]
+
+class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _BodiesKey):
     case: int
     title: str
     configuration: str
@@ -269,6 +293,26 @@ class _ModeState(TypedDict):
     velocity: float
     mass: float
 
+class _ModeParameters(TypedDict):
+    # AVL's root map lists these above its plot, after the trim; bank in degrees.
+    CL: float
+    CDo: float
+    bank: float
+    density: float
+    turn_radius: float
+    xcg: float
+    zcg: float
+
+class _ModeMotion(TypedDict):
+    # The steady motion the modes are about: bank, elevation and heading in
+    # degrees; pb/2V, qc/2V and rb/2V; the CG; and the lengths that scale them.
+    attitude: list[float]
+    rates: list[float]
+    xyz_cg: list[float]
+    Cref: float
+    Bref: float
+    Lunit: float
+
 class _SystemMatrices(TypedDict):
     # x' = a x + b d: rows (and a's columns) in the order of states, b's columns of controls.
     states: list[Literal["u", "w", "q", "the", "v", "p", "r", "phi", "x", "y", "z", "psi"]]
@@ -276,14 +320,25 @@ class _SystemMatrices(TypedDict):
     a: list[list[float]]
     b: list[list[float]]
 
+class _CgMargin(TypedDict):
+    offset: float
+    offset_cref: float
+    xcg: float
+    frequency: float
+    destabilizing: bool
+
 class _MatricesKey(TypedDict, total=False):
     # Only with matrices=True.
     matrices: _SystemMatrices
+    # Only with cg_margin=True.
+    cg_margin: Optional[_CgMargin]
 
 # The polar keys (`clamped`, ...) are _PolarModesCase's.
 class _ModesCase(_MatricesKey):
     case: int
     state: _ModeState
+    parameters: _ModeParameters
+    motion: _ModeMotion
     eigenvalues: list[_Complex]
     modes: list[_Mode]
 
@@ -479,6 +534,36 @@ class _ShearTorsion(_PolarKeys):
     Sref: float
     Bref: float
     surfaces: list[_TorsionSurface]
+
+# The solved state in `volar.survey`'s and `volar.pressures`' dicts, degrees.
+class _SolvedState(TypedDict):
+    alpha: float
+    beta: float
+    Mach: float
+
+# `volar.survey`'s arrays (T2804), of the points' shape.
+class _Survey(TypedDict):
+    case: int
+    state: _SolvedState
+    velocity: _Floats
+    speed: _Floats
+    mach: _Floats
+    alpha_deg: _Floats
+    beta_deg: _Floats
+    cp0: _Floats
+
+# `volar.pressures`' columns (T2804), one entry per vortex element.
+class _Pressures(TypedDict):
+    case: int
+    state: _SolvedState
+    surfaces: list[str]
+    surface: npt.NDArray[np.int64]
+    strip: npt.NDArray[np.int64]
+    vortex: npt.NDArray[np.int64]
+    point_lower: _Floats
+    point_upper: _Floats
+    cp_lower: _Floats
+    cp_upper: _Floats
 
 # `volar.loads`'s columns (T2638), one entry per load.
 class _Loads(TypedDict):
@@ -710,17 +795,23 @@ class Prepared:
 
 def load(path: _Path) -> Model: ...
 def sweep_csv(
-    path: _Path, *, fast: Optional[bool] = None, points: Optional[Sequence[Sequence[float]]] = None
+    path: _Path,
+    *,
+    fast: Optional[bool] = None,
+    points: Optional[Sequence[Sequence[float]]] = None,
+    progress: Optional[_Progress] = None,
 ) -> str: ...
-def rerun_failed(path: _Path, csv: _Path, *, fast: Optional[bool] = None) -> str: ...
+def rerun_failed(
+    path: _Path, csv: _Path, *, fast: Optional[bool] = None, progress: Optional[_Progress] = None
+) -> str: ...
 def failed_parameters(path: _Path, csv: Optional[_Path] = None) -> str: ...
 @overload
 def sweep(
-    path: _Path, *, fast: Optional[bool] = None, summary: Literal[False] = False
+    path: _Path, *, fast: Optional[bool] = None, summary: Literal[False] = False, progress: Optional[_Progress] = None
 ) -> dict[str, object]: ...
 @overload
 def sweep(
-    path: _Path, *, fast: Optional[bool] = None, summary: Literal[True]
+    path: _Path, *, fast: Optional[bool] = None, summary: Literal[True], progress: Optional[_Progress] = None
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...
@@ -794,6 +885,7 @@ def solve(
     karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
+    convergence: bool = False,
 ) -> _Solved: ...
 @overload
 def solve(
@@ -809,6 +901,7 @@ def solve(
     karman_tsien: bool = False,
     critical_mach: bool = False,
     kappa: Optional[float] = None,
+    convergence: bool = False,
 ) -> list[_Solved]: ...
 def solve_table(
     path: _Path,
@@ -836,6 +929,7 @@ def grid(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     wave_drag: Optional[float] = None,
+    progress: Optional[_Progress] = None,
 ) -> dict[str, object]: ...
 @overload
 def hinge_moments(
@@ -863,6 +957,48 @@ def hinge_moments(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
 ) -> list[_HingeMoments]: ...
+@overload
+def survey(
+    path: _Path,
+    points: npt.ArrayLike,
+    case: int = 1,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> _Survey: ...
+@overload
+def survey(
+    path: _Path,
+    points: npt.ArrayLike,
+    case: Optional[Sequence[int]],
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> list[_Survey]: ...
+@overload
+def pressures(
+    path: _Path,
+    case: int = 1,
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> _Pressures: ...
+@overload
+def pressures(
+    path: _Path,
+    case: Optional[Sequence[int]],
+    *,
+    alpha: Optional[float] = None,
+    beta: Optional[float] = None,
+    mach: Optional[float] = None,
+    controls: Optional[dict[str, float]] = None,
+) -> list[_Pressures]: ...
 @overload
 def shear(
     path: _Path,
@@ -1084,6 +1220,8 @@ def modes(
     lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
     approximate: bool = False,
     matrices: bool = False,
+    cg_margin: bool = False,
+    apparent_about_cg: bool = False,
 ) -> _ModesCase: ...
 @overload
 def modes(
@@ -1103,6 +1241,8 @@ def modes(
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
     matrices: bool = False,
+    cg_margin: bool = False,
+    apparent_about_cg: bool = False,
 ) -> _PolarModesCase: ...
 @overload
 def modes(
@@ -1124,6 +1264,8 @@ def modes(
     lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
     approximate: bool = False,
     matrices: bool = False,
+    cg_margin: bool = False,
+    apparent_about_cg: bool = False,
 ) -> list[_ModesCase]: ...
 @overload
 def modes(
@@ -1143,6 +1285,8 @@ def modes(
     roll_zero: Union[str, Sequence[str], None] = None,
     yaw_zero: Union[str, Sequence[str], None] = None,
     matrices: bool = False,
+    cg_margin: bool = False,
+    apparent_about_cg: bool = False,
 ) -> list[_PolarModesCase]: ...
 @overload
 def sweep_summary(path: _Path) -> _SweepSummary: ...

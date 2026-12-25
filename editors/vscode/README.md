@@ -90,6 +90,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   case trims, each with its constraint and target, read with the `.avl`
   file of the same name beside it, and each such line ends with how many
   variables the case trims.
+- Cases with the same title and trims show what sets them apart, such as
+  `beta 5`, in the tree, the run case lists, the results and the plots.
 - Hovering a constraint line (`alpha -> CL = 0.5`) says what the variable
   is and whether the case sets it directly or drives it until the
   constraint reaches the value.
@@ -108,6 +110,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   the source action "Write AVL 3.52's units everywhere" fixes both kinds
   at once. With a `.mass` file beside it, the Problems view lists each
   differing unit as information.
+- NUL bytes that AVL left after a value (`vanilla.run` has some) are not
+  drawn; the file keeps them.
 - Between a constraint line's `->` and `=`, completion offers AVL's
   constraint names and the model's controls.
 - Lines AVL would skip or stop on are marked in `volar check`'s words, and
@@ -139,7 +143,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
 **Sweep editor:**
 
 - **VOLAR: New Sweep File** (on an `.avl` file) writes a starter
-  `NAME.sweep.toml` beside it (an alpha sweep; never over an existing file)
+  `NAME.sweep.toml` beside it (an alpha sweep whose results go to
+  `NAME.csv`; never over an existing file)
   and opens it here. When a run case trims alpha to a lift coefficient, it
   asks first: that alpha sweep, or the trimmed drag polar of that case. The VOLAR Model tree's **Sweeps** node lists the sweep
   files beside the `.avl` file that sweep it.
@@ -285,6 +290,41 @@ time to half or double amplitude, as `volar modes --table` prints them),
 with each mode's shape folded under it (every state's magnitude and phase,
 relative to the mode's largest angle).
 
+**CG margin:** the line under the Modes table says how far aft the CG can move
+before another mode turns unstable, as `volar modes --cg-margin` finds it.
+
+**Trefftz plane plot:** **VOLAR: Show Trefftz Plane** (or the results panel's
+**Trefftz plane** button) draws AVL's own plot of the run: the span loading
+c cl / Cref, cl, cl normal to the strip and the induced angle `ai`, over y or
+over z, or the wake seen from behind with each strip's loading as an arrow
+(**Rear view**). The scales and the numbers above it are AVL's. A hover shows a
+strip's values, a click finds the strip in the results and in the 3D view, and
+the curves' buttons hide them. A note says when the file has changed since the
+run.
+
+**Plot options:** **Surface numbers** names the curves, the limits boxes take
+`auto` or a minimum and a maximum (and a step) such as `-4 6 2`, and **Save
+SVG** saves the plot with its numbers.
+
+**Root locus plot:** **VOLAR: Show Root Locus** (also in the Run cases menu)
+draws AVL's root map: every run case's eigenvalues in the case's colour, with
+the frequency in cycles at the right and the cases' parameters above it. A
+hover shows a mode's numbers and a click finds the mode in the results.
+**Overlay file...** lays an eigenvalue file (AVL's `W`) over the plot, and
+**Run again** finds the roots after an edit.
+
+**Mode animation:** the **Animate** button beside a mode in the results' Modes
+table, or in the root locus plot after a click on a root, moves the model in
+the 3D view as that mode does, as the `X` of AVL's MODE menu does. The dashed
+outline is the airplane in the run case's steady motion, and the numbers are
+AVL's: frequency, damping ratio, time, phase, position, angles, speed, alpha
+and beta.
+
+**Its bar** plays, pauses, steps and restarts the motion, and changes its
+speed (at first a period takes 2 seconds; 1x is real time), size and sign.
+With **Follow** off the camera stands still and the airplane flies past.
+**Stop** puts the model back at rest.
+
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view
 buttons, Strip cl (normal), Strip c cl / Cref, or Delta Cp), with a colour
@@ -293,6 +333,32 @@ about zero, or a min and max such as `0 1.5`); the triad in
 the lower-left corner shows the axes, and Front, Top, Side and Iso set the
 camera (keys 1 to 4; 0 frames the whole model, as a double-click does). The
 arrow keys orbit the camera by 15 degrees (5 with Shift), and + and - zoom.
+
+**Show menu:** the 3D view's **Show** button adds the items of AVL's geometry
+plot: chord lines, bound and trailing vortex legs, camber lines, control
+points, normal vectors, the loading as arrows (after a run, the bodies' too;
+the box under it stretches them), the bodies' source lines, the axes with the
+reference point and the numbers of surfaces, strips, vortices and bodies as AVL
+counts them (those behind a surface are hidden). After a run, orange camber
+lines and normals are those with the controls deflected.
+
+Its **View** part has the camera's azimuth and elevation as AVL's `V` takes
+them (`-45 20`, AVL's first view and the Iso button's), and **Perspective**,
+off as in AVL's plot. The last part hides single surfaces and bodies (AVL's
+`S`), as the eye button of a surface or body in the VOLAR Model tree does, there
+with its image.
+
+**Save PNG** in the 3D view's toolbar saves the view with its numbers and
+colour scale as a picture, twice the size it has on the screen. Under the
+colour scale stands the run case the colours are from, and a note when the
+file has changed since that run.
+
+**Off-body flow:** ticked in the Show menu after a run, it draws the flow's
+velocity at points off the model, as the `P` of AVL's `OB` menu does; hovering
+a point gives its speed, angles and Cp. The points start as a grid behind the
+model. The box under it takes others, apart by `;`: `X,Y,Z` for one point,
+`X,Y,Z:X,Y,Z:N` for a line of N, `P1:P2:P3:P4:N:M` for a grid with these corners,
+or a file with x y z on each line (`volar survey` takes the same).
 
 **Delta Cp:**
 
@@ -420,6 +486,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | --- | --- | --- | --- | --- |
 | **VOLAR: Show Version** | yes |  |  |  |
 | **VOLAR: Show 3D Geometry** | yes | yes | yes | yes |
+| **VOLAR: Hide or Show in 3D View** |  |  |  | yes |
 | **VOLAR: Open Sweep Editor** | yes | yes |  |  |
 | **VOLAR: New Sweep File** | yes | yes |  |  |
 | **VOLAR: New Airfoil File...** | yes | yes |  |  |
@@ -427,6 +494,9 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Trim** | yes | yes |  | yes |
 | **VOLAR: Trim to This CL...** |  |  |  | yes |
 | **VOLAR: Show Modes** | yes | yes |  | yes |
+| **VOLAR: Show Trefftz Plane** | yes | yes |  | yes |
+| **VOLAR: Show Root Locus** | yes | yes |  | yes |
+| **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
 | **VOLAR: Run All Cases** | yes |  |  | yes |
 | **VOLAR: Run Failed Cases** | yes |  |  | yes |
 | **VOLAR: Stop Running Cases** | yes |  |  |  |
@@ -451,6 +521,7 @@ applies):
   derivatives and modes beside it), or the All cases table's runs as one
   `NAME-all-cases.volar-solve.json`, checked against the JSON schemas.
 - **Export CSV**: every table in one CSV file.
+- **Trefftz plane**: AVL's Trefftz plane plot of the run.
 - **Pin** (then **Unpin**): compare later runs of the case with this run.
 - **Compare...**: each number's difference from another run case of the file.
 - **Clear differences**: hide the differences.
@@ -481,6 +552,12 @@ its buttons:
   disabled while a named file is missing).
 - **Preview points** lists the first points under the form; its **Copy**
   copies them as tab-separated text.
+- **Show results** shows the written CSV as a line plot of one output against
+  one parameter (a line for each set of the other parameters' values; pick
+  both above the plot) and a table that sorts by any column (click its
+  name: up, down, the file's order). A dot or a row number opens that row of
+  the CSV, **Copy** copies the table. **Run sweep** shows them too, and both
+  redraw when a run writes the CSV.
 - **Show summary** reads the written CSV (`volar sweep --summary`): **Copy**
   copies the table, **Open CSV** opens the file, and when points failed,
   **Rerun failed** writes a sweep file of the failed points (or reruns them
@@ -532,6 +609,12 @@ The line under each field while it has no note (T1981):
   same name.
   **VOLAR: Trim** and **VOLAR: Trim to This CL...** trim the case first;
   **VOLAR: Show Modes** adds its eigenvalues and mode shapes.
+- **VOLAR: Check Mesh Convergence** solves the case again with twice the
+  vortices along the chord and the span and adds a Mesh convergence table: how
+  far CL and CDind are from an endlessly fine mesh, as `volar solve
+  --convergence` prints it. The second solve takes far longer than the first,
+  so a re-run on save leaves it out. When a surface can't have twice its
+  vortices (AVL's limits), the panel says which one.
 - **VOLAR: Run All Cases** runs every case in turn and fills the All cases
   table as they run. While it runs, the status bar shows "case k of n";
   only one Run All Cases (or Run Failed Cases) runs at a time.
@@ -567,6 +650,10 @@ Results panel:
 > -: zoom in and out. ?: show or hide this list. Escape: hide it, or clear
 > the selection. Click a panel: select its strip; drag: orbit; right-drag or
 > Shift-drag: pan; wheel: zoom.
+
+> While a mode is animated: space: play or pause. < and >: a step back or on.
+> { and }: slower and faster. S: the other sign. P: the camera follows the
+> airplane or stands still. Escape: stop.
 
 ## Install a build from CI
 

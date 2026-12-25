@@ -1,0 +1,5 @@
+alpha,Mach,CL,CD,iterations,trim(aileron),trim(elevator),trim(rudder),error
+2,0.2,0.6469112247330293,0.012580625274898057,2,-0.000000000000000024746268555611014,8.39289274875644,0.0000000000000006057865186076504,
+2,1.1,,,,,,,Mach 1.1 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs
+4,0.2,0.822316297448972,0.02060384973449972,2,0.0000000000000015466838259551984,8.668231606981339,-0.0000000000000010148926992375507,
+4,1.1,,,,,,,Mach 1.1 is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs

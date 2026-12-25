@@ -604,9 +604,7 @@ fn number_after(page: &str, key: &str) -> f64 {
 /// solve's CX and CZ.
 #[test]
 fn docs_worked_example_holds() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/loads.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/loads.md");
     let close = |a: f64, b: f64, size: f64, what: &str| {
         assert!((a - b).abs() <= 1e-12 * size, "{what}: {a:e} vs {b:e}");
     };
@@ -729,9 +727,7 @@ fn docs_worked_example_holds() {
 /// moments), and the page's command line is the one run.
 #[test]
 fn docs_console_lines_are_the_output() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/loads.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/loads.md");
     assert!(page.contains(
         "$ volar loads test.avl --polars test.polars --couples --resultant > loads.csv\n"
     ));
@@ -784,9 +780,7 @@ fn docs_console_lines_are_the_output() {
 /// its object's largest, and the coefficients those of the stderr line.
 #[test]
 fn docs_json_example_holds() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/loads.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/loads.md");
     let (_, rest) = page
         .split_once("### A worked example")
         .and_then(|(_, r)| r.split_once("```json\n"))

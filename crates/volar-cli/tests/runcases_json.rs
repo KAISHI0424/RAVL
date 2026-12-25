@@ -289,9 +289,7 @@ fn errors_are_json() {
 /// b737's output does.
 #[test]
 fn page_examples() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-json.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/cli-json.md");
     let section = &page[page.find("## `volar runcases --json").unwrap()..];
     let os = std::fs::read(runs_dir().join("missing.avl"))
         .unwrap_err()

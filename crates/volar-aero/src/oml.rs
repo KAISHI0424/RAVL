@@ -7,7 +7,14 @@
 //! constant-source panels along the thickness (half the distance between
 //! the two surfaces, the camber left out), mirrored below the chord line,
 //! at zero incidence ([`thickness_pressures`]). The two surfaces' pressures
-//! are then `Cpt + dCp / 2` above and `Cpt - dCp / 2` below.
+//! are then `Cpt - dCp / 2` above and `Cpt + dCp / 2` below: a positive
+//! load `dCp` lifts, so the upper surface has the lower pressure.
+//!
+//! AVL 3.52 has these two signs the other way round: in its `cpoml.dat` the
+//! upper surface of every lifting wing has the higher pressure.
+//! [`OmlSurface`] holds the right ones, and [`oml_text`] swaps the two
+//! columns to give AVL's file.
+//!
 //! [`oml_surfaces`] puts them on the outer surface's grid, and [`oml_text`]
 //! writes AVL's `cpoml.dat`.
 
@@ -208,8 +215,18 @@ pub struct OmlSurface {
     /// y_up, z_lo, z_up`.
     pub grid: Vec<[f64; 6]>,
     /// Each element's centre and pressures, strip by strip from the left:
-    /// `x_lo, x_up, y_lo, y_up, z_lo, z_up, cp_lo, cp_up`.
+    /// `x_lo, x_up, y_lo, y_up, z_lo, z_up, cp_lo, cp_up` (the pressures
+    /// by surface, not swapped as in AVL's file).
     pub elements: Vec<[f64; 8]>,
+    /// Each element's strip and vortex, over the whole mesh, from 0.
+    pub ids: Vec<[usize; 2]>,
+    /// Every strip's own two edges (the left and the right one as its
+    /// sections run), strip by strip as `elements`, with the points of an
+    /// edge as in `grid`. AVL's `grid` has each strip's first edge and the
+    /// last strip's second one: on a surface it walks against its sections'
+    /// order without an image (a fin from its root up) that leaves out the
+    /// outermost edge and folds back at the other end.
+    pub edges: Vec<[Vec<[f64; 6]>; 2]>,
 }
 
 /// A point of the lower and the upper surface before the strip's turns.
@@ -323,12 +340,12 @@ pub fn oml_surfaces(mesh: &Mesh, dcp: &[f64]) -> Result<Vec<OmlSurface>, Partial
     }
     let cpt = thickness_pressures(mesh);
     let one = |s: &Surface| {
-        let strips = &mesh.strips[s.first_strip..s.first_strip + s.n_span];
         // AVL walks a surface left to right.
-        let mut order: Vec<&Strip> = strips.iter().collect();
+        let mut order: Vec<usize> = (s.first_strip..s.first_strip + s.n_span).collect();
         let mut sections: Vec<usize> = s.section_edges.iter().map(|e| e + 1).collect();
-        if let [first, .., last] = strips
-            && last.le_left.y <= first.le_left.y
+        let left = |j: usize| mesh.strips[j].le_left.y;
+        if let [first, .., last] = order[..]
+            && left(last) <= left(first)
         {
             order.reverse();
             sections = s
@@ -341,16 +358,22 @@ pub fn oml_surfaces(mesh: &Mesh, dcp: &[f64]) -> Result<Vec<OmlSurface>, Partial
         let of = |st: &Strip| st.first_vortex..st.first_vortex + st.n_vortices;
         let mut grid = Vec::with_capacity((s.n_span + 1) * (s.n_chord + 1));
         let mut elements = Vec::with_capacity(s.n_span * s.n_chord);
-        for st in &order {
-            grid.extend(edge_points(st, &mesh.vortices[of(st)], 0));
+        let mut ids = Vec::with_capacity(s.n_span * s.n_chord);
+        let mut edges = Vec::with_capacity(s.n_span);
+        for &j in &order {
+            let st = &mesh.strips[j];
+            let both = [0, 1].map(|e| edge_points(st, &mesh.vortices[of(st)], e));
+            grid.extend(&both[0]);
+            edges.push(both);
             let centers = element_centers(st, &mesh.vortices[of(st)]);
             for (c, i) in centers.iter().zip(of(st)) {
-                let (up, lo) = (cpt[i] + 0.5 * dcp[i], cpt[i] - 0.5 * dcp[i]);
+                let (lo, up) = (cpt[i] + 0.5 * dcp[i], cpt[i] - 0.5 * dcp[i]);
                 elements.push([c[0], c[1], c[2], c[3], c[4], c[5], lo, up]);
+                ids.push([j, i]);
             }
         }
-        if let Some(st) = order.last() {
-            grid.extend(edge_points(st, &mesh.vortices[of(st)], 1));
+        if let Some([_, last]) = edges.last() {
+            grid.extend(last);
         }
         OmlSurface {
             name: s.name.clone(),
@@ -361,6 +384,8 @@ pub fn oml_surfaces(mesh: &Mesh, dcp: &[f64]) -> Result<Vec<OmlSurface>, Partial
             sections,
             grid,
             elements,
+            ids,
+            edges,
         }
     };
     Ok(mesh.surfaces.iter().map(one).collect())
@@ -369,7 +394,9 @@ pub fn oml_surfaces(mesh: &Mesh, dcp: &[f64]) -> Result<Vec<OmlSurface>, Partial
 /// The file AVL's `CPOM` writes, in the folder it runs in.
 pub const OML_FILE: &str = "cpoml.dat";
 
-/// AVL's `cpoml.dat`: every surface's grid and pressures at full precision.
+/// AVL's `cpoml.dat`: every surface's grid and pressures at full precision,
+/// the two pressures swapped as AVL 3.52 has them (its `cp_up` is
+/// `Cpt + dCp / 2`).
 // Ported from AVL 3.52 aoml.f: CPDUMP
 #[must_use]
 pub fn oml_text(surfaces: &[OmlSurface]) -> String {
@@ -397,7 +424,137 @@ pub fn oml_text(surfaces: &[OmlSurface]) -> String {
         out += "\nVERTEX_GRID (x_lo, x_up, y_lo, y_up, z_lo, z_up)\n";
         out.extend(s.grid.iter().map(|p| row(p)));
         out += "ELEMENT_CP (x_lo, x_up, y_lo, y_up, z_lo, z_up, cp_lo, cp_up)\n";
-        out.extend(s.elements.iter().map(|p| row(p)));
+        out.extend(s.elements.iter().map(|&[a, b, c, d, e, f, lo, up]| {
+            // AVL's CPL is the pressure above, its CPU the one below.
+            row(&[a, b, c, d, e, f, up, lo])
+        }));
+    }
+    out
+}
+
+/// The header line of [`oml_csv`].
+pub const OML_CSV_HEADER: &str = "surface,strip,vortex,x_lo,y_lo,z_lo,x_up,y_up,z_up,cp_lo,cp_up";
+
+/// Every element's centre on the lower and the upper surface and the
+/// pressures there as CSV: one line per vortex element in the mesh's order,
+/// numbered from 0 as [`crate::loads::write_csv`] numbers them, the numbers
+/// in the shortest form that reads back to the same bits.
+#[must_use]
+pub fn oml_csv(surfaces: &[OmlSurface]) -> String {
+    let mut rows: Vec<(usize, [usize; 2], &[f64; 8])> = surfaces
+        .iter()
+        .enumerate()
+        .flat_map(|(k, s)| s.ids.iter().zip(&s.elements).map(move |(i, e)| (k, *i, e)))
+        .collect();
+    rows.sort_by_key(|r| r.1[1]);
+    let mut out = format!("{OML_CSV_HEADER}\n");
+    for (surface, [strip, vortex], [xl, xu, yl, yu, zl, zu, cl, cu]) in rows {
+        out += &format!(
+            "{surface},{strip},{vortex},{xl:?},{yl:?},{zl:?},{xu:?},{yu:?},{zu:?},{cl:?},{cu:?}\n"
+        );
+    }
+    out
+}
+
+/// A vortex element of [`oml_vtk`]: its corners' points and its pressures on
+/// the lower and the upper surface.
+struct Cell {
+    surface: usize,
+    strip: usize,
+    vortex: usize,
+    corners: [[usize; 4]; 2],
+    cp: [f64; 2],
+}
+
+/// The lower and the upper surface of every strip with the pressures there
+/// as a VTK legacy `PolyData` file for `ParaView`: VOLAR's own, AVL has no such
+/// output.
+///
+/// Every strip has its own points: its first edge's from the leading to the
+/// trailing edge, then its second edge's, on the lower surface, then the
+/// same on the upper one ([`OmlSurface::edges`]). A vortex element is two
+/// quads, below and above, whose corners turn so that the normals point out
+/// of the wing. The elements follow in the mesh's order as in [`oml_csv`],
+/// all of the lower surface's first, with five values per quad: `cp`,
+/// `side` (0 below, 1 above) and [`oml_csv`]'s `surface`, `strip` and
+/// `vortex`. The title names the surfaces by number. Where AVL's
+/// interpolation of an airfoil gives no number (d81's fuselage) the file has
+/// `nan`, which VTK leaves out.
+#[must_use]
+pub fn oml_vtk(surfaces: &[OmlSurface]) -> String {
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    let mut cells: Vec<Cell> = Vec::new();
+    for (surface, s) in surfaces.iter().enumerate() {
+        let mut elements = s.ids.iter().zip(&s.elements);
+        for edges in &s.edges {
+            let n = edges[0].len();
+            let first = points.len();
+            for side in 0..2 {
+                let all = edges.iter().flatten();
+                points.extend(all.map(|p| [p[side], p[2 + side], p[4 + side]]));
+            }
+            for (k, (&[strip, vortex], e)) in elements.by_ref().take(n - 1).enumerate() {
+                let (a, b) = (first + k, first + n + k);
+                let low = [a, b, b + 1, a + 1];
+                let up = [a, a + 1, b + 1, b].map(|i| i + 2 * n);
+                cells.push(Cell {
+                    surface,
+                    strip,
+                    vortex,
+                    corners: [low, up],
+                    cp: [e[6], e[7]],
+                });
+            }
+        }
+    }
+    cells.sort_by_key(|c| c.vortex);
+    let num = volar_io::vtk::number;
+    let names: Vec<String> = surfaces
+        .iter()
+        .map(|s| {
+            let plain = |c: char| {
+                if c == ' ' || c.is_ascii_graphic() {
+                    c
+                } else {
+                    '?'
+                }
+            };
+            s.name.trim().chars().map(plain).collect()
+        })
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut out = format!(
+        "# vtk DataFile Version 3.0\n{}\nASCII\nDATASET POLYDATA\nPOINTS {} double\n",
+        volar_io::vtk::title_after("VOLAR pressures: ", &names),
+        points.len()
+    );
+    for [x, y, z] in points {
+        out += &format!("{} {} {}\n", num(x), num(y), num(z));
+    }
+    let n = 2 * cells.len();
+    out += &format!("POLYGONS {n} {}\n", 5 * n);
+    for side in 0..2 {
+        for [a, b, c, d] in cells.iter().map(|c| c.corners[side]) {
+            out += &format!("4 {a} {b} {c} {d}\n");
+        }
+    }
+    out += &format!("CELL_DATA {n}\n");
+    type Value<'a> = &'a dyn Fn(usize, usize) -> String;
+    let columns: [(&str, &str, Value); 5] = [
+        ("cp", "double", &|side, k| num(cells[k].cp[side])),
+        ("side", "int", &|side, _| side.to_string()),
+        ("surface", "int", &|_, k| cells[k].surface.to_string()),
+        ("strip", "int", &|_, k| cells[k].strip.to_string()),
+        ("vortex", "int", &|_, k| cells[k].vortex.to_string()),
+    ];
+    for (name, kind, value) in columns {
+        out += &format!("SCALARS {name} {kind} 1\nLOOKUP_TABLE default\n");
+        for side in 0..2 {
+            for k in 0..cells.len() {
+                out += &value(side, k);
+                out.push('\n');
+            }
+        }
     }
     out
 }

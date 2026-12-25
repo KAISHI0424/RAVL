@@ -27,7 +27,13 @@ interface SceneModule {
   buildScene(g: unknown): Scene | null;
   summary(s: Scene | null): { surfaces: number; sources: number; bodies: number; panels: number; triangles: number };
   highlighted(s: Scene | null, sel: Sel): number;
-  frame(b: unknown, fov?: number): { target: number[]; radius: number; distance: number };
+  frame(b: unknown, fov?: number, aspect?: number): { target: number[]; radius: number; distance: number };
+  inView(
+    p: number[],
+    v: { target: number[]; distance: number; azimuth: number; elevation: number },
+    fov: number,
+    aspect: number,
+  ): boolean;
   orbitPosition(t: number[], d: number, az: number, el: number): number[];
 }
 
@@ -210,6 +216,28 @@ test("the camera frames the bounds and orbits around their middle", async () => 
   assert.deepStrictEqual(f.target, [0.5, 0, 0]);
   assert.ok(close(f.radius, Math.hypot(1, 4) / 2));
   assert.ok(close(f.distance * Math.sin((20 * Math.PI) / 180), f.radius));
+  // T2834: a view narrower than it is high fits the box across; a wide one, and no size at all, in its height.
+  const box = { min: [0, -2, 0], max: [1, 2, 0] };
+  for (const aspect of [0.2, 0.5, 0.9]) {
+    const across = Math.atan(Math.tan((20 * Math.PI) / 180) * aspect);
+    const n = m.frame(box, 40, aspect);
+    assert.ok(close(n.distance * Math.sin(across), f.radius), String(aspect));
+    // Every corner is in view from all around.
+    for (let k = 0; k < 24; k++) {
+      const view = { target: n.target, distance: n.distance, azimuth: (k * Math.PI) / 12, elevation: Math.PI / 7 };
+      for (const p of [
+        [0, -2, 0],
+        [0, 2, 0],
+        [1, -2, 0],
+        [1, 2, 0],
+      ]) {
+        assert.ok(m.inView(p, view, 40, aspect), `${aspect} ${k} ${p}`);
+      }
+    }
+  }
+  for (const aspect of [1, 2.5, 0, NaN, Infinity]) {
+    assert.strictEqual(m.frame(box, 40, aspect).distance, f.distance, String(aspect));
+  }
   // No bounds: a unit box.
   assert.deepStrictEqual(m.frame(null).target, [0, 0, 0]);
   // A point still gets a positive distance.

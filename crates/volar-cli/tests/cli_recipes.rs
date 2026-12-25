@@ -119,11 +119,9 @@ fn run(dir: &Path, line: &str) -> std::process::Output {
 #[test]
 fn every_recipe_runs() {
     // Windows checks text files out with CRLF line ends.
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
-    assert_eq!(list.len(), 111);
+    assert_eq!(list.len(), 116);
     let dir = sample_copy();
     // T948: the replay recipe's keystrokes.
     std::fs::copy(
@@ -525,9 +523,7 @@ fn the_reader() {
 /// .avl file, so any of its recipes counts).
 #[test]
 fn every_polars_subcommand_has_a_recipe() {
-    let cli = std::fs::read_to_string(workspace_root().join("docs/cli.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let cli = volar_testdata::doc_text("docs/cli.md");
     let mut current = String::new();
     let mut with = Vec::new();
     for line in cli.lines() {
@@ -538,7 +534,7 @@ fn every_polars_subcommand_has_a_recipe() {
         }
     }
     assert!(with.len() >= 10, "{with:?}");
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md")).unwrap();
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let list = recipes(&page);
     for sub in &with {
         let head = format!("volar {sub} ");
@@ -596,9 +592,7 @@ fn json_plot_recipe_numbers() {
 /// locus command line.
 #[test]
 fn recipe_tools_paths_exist() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-recipes.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/cli-recipes.md");
     let mut paths: Vec<&str> = Vec::new();
     for (k, _) in page.match_indices("tools/") {
         if k > 0 && page.as_bytes()[k - 1].is_ascii_alphanumeric() {

@@ -1,0 +1,211 @@
+// The plot panels' shared part (T2842's Trefftz plane, T2845's root locus):
+// one webview beside the editor whose page (a script of media/) draws the
+// messages it gets, reports each drawing, and asks to save its picture.
+
+import * as crypto from "crypto";
+import * as vscode from "vscode";
+
+/** What a plot panel's page is made of. */
+export interface PlotPage {
+  readonly viewType: string;
+  readonly title: string;
+  /** The module of media/ the page runs. */
+  readonly script: string;
+  /** The page's elements above the plot (after the heading). */
+  readonly body: string;
+  /** Styles of its own, after {@link STYLE}. */
+  readonly style?: string;
+}
+
+const STYLE = `
+  body { margin: 0; padding: 8px 12px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: 13px; }
+  h1 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+  [hidden] { display: none !important; }
+  #note { margin: 0 0 6px; color: var(--vscode-descriptionForeground); }
+  #toolbar { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 6px; }
+  #toolbar div { display: flex; flex-wrap: wrap; gap: 4px; }
+  button { color: var(--vscode-foreground); background: transparent; border: 1px solid var(--vscode-button-border, var(--vscode-panel-border)); padding: 2px 8px; cursor: pointer; font-family: inherit; font-size: 12px; }
+  button[aria-pressed="false"] { opacity: 0.65; }
+  button[aria-pressed="true"] { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+  button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+  input { width: 7em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; font-size: 12px; padding: 1px 4px; }
+  input.bad { border-color: var(--vscode-inputValidation-errorBorder); }
+  label { font-size: 12px; }
+  table { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th { font-weight: normal; text-align: left; padding: 0 8px 0 0; color: var(--vscode-descriptionForeground); }
+  td { text-align: right; padding: 0 28px 0 0; }
+  #plot svg { display: block; }
+  svg text { fill: currentColor; font-size: 11px; font-family: var(--vscode-font-family); }
+  svg .name { font-size: 12px; }
+  .grid { stroke: currentColor; stroke-opacity: 0.14; fill: none; }
+  .axis { stroke: currentColor; stroke-opacity: 0.6; fill: none; }
+  .mark { fill: var(--vscode-foreground); stroke: var(--vscode-editor-background); stroke-width: 2; }
+  #tip { position: fixed; pointer-events: none; padding: 4px 8px; font-size: 12px; white-space: nowrap; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); }
+  #tip div:first-child { font-weight: 600; }`;
+
+type Message = { type?: string } & Record<string, unknown>;
+
+export abstract class PlotPanel implements vscode.Disposable {
+  private panel: vscode.WebviewPanel | undefined;
+  private ready = false;
+  private queue: unknown[] = [];
+  private readonly hovered = new vscode.EventEmitter<readonly string[] | null>();
+  /** For tests: the hover box's lines after a hover message (null: nothing there). */
+  readonly onDidHover = this.hovered.event;
+  private readonly saved = new vscode.EventEmitter<vscode.Uri>();
+  /** Fires with the file Save SVG wrote. */
+  readonly onDidSave = this.saved.event;
+  /** For tests: where the next Save SVG writes, without asking. */
+  private target: vscode.Uri | undefined;
+
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly page: PlotPage,
+  ) {}
+
+  /** Whether the panel is open. */
+  get visible(): boolean {
+    return this.panel !== undefined;
+  }
+
+  /** Takes back the panel VS Code restores after a reload; the page keeps its last plot. */
+  restore(panel: vscode.WebviewPanel): void {
+    panel.webview.options = { enableScripts: true, localResourceRoots: [this.media()] };
+    this.attach(panel);
+  }
+
+  /** For tests: press a toolbar button by its group and key ("views/z", "options/svg"). */
+  press(button: string): void {
+    this.post({ type: "press", button });
+  }
+
+  /** For tests: press Save SVG, with `target` for the file ({@link onDidSave} follows). */
+  saveSvg(target: vscode.Uri): void {
+    this.target = target;
+    this.press("options/svg");
+  }
+
+  dispose(): void {
+    this.panel?.dispose();
+    this.hovered.dispose();
+    this.saved.dispose();
+  }
+
+  /** A message of the page's own: its drawings and picks. */
+  protected abstract receive(m: Message): void;
+
+  /** The file Save SVG offers for the plot shown (`view` names it), or undefined without one. */
+  protected abstract svgFile(view: string): vscode.Uri | undefined;
+
+  /** Opens the panel beside the editor, or brings it forward. */
+  protected open(): void {
+    if (this.panel === undefined) {
+      this.attach(
+        vscode.window.createWebviewPanel(
+          this.page.viewType,
+          this.page.title,
+          { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+          { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [this.media()] },
+        ),
+      );
+    } else {
+      this.panel.reveal(undefined, true);
+    }
+  }
+
+  /** Sends the page `message`, once it runs; `file` goes in the panel's title. */
+  protected post(message: unknown, file?: string): void {
+    if (this.panel === undefined) {
+      return;
+    }
+    if (file !== undefined) {
+      this.panel.title = `${this.page.title}: ${file}`;
+    }
+    if (this.ready) {
+      void this.panel.webview.postMessage(message);
+    } else {
+      this.queue.push(message);
+    }
+  }
+
+  private media(): vscode.Uri {
+    return vscode.Uri.joinPath(this.extensionUri, "media");
+  }
+
+  private attach(panel: vscode.WebviewPanel): void {
+    this.panel = panel;
+    this.ready = false;
+    panel.webview.html = this.html(panel.webview);
+    panel.webview.onDidReceiveMessage((m: Message) => {
+      if (m.type === "ready") {
+        this.ready = true;
+        const queued = this.queue;
+        this.queue = [];
+        queued.forEach((q) => this.post(q));
+      } else if (m.type === "hovered") {
+        this.hovered.fire(Array.isArray(m.lines) ? m.lines.map(String) : null);
+      } else if (m.type === "save") {
+        void this.write(String(m.svg), String(m.view ?? ""));
+      } else {
+        this.receive(m);
+      }
+    });
+    panel.onDidDispose(() => {
+      this.panel = undefined;
+      this.ready = false;
+      this.queue = [];
+    });
+  }
+
+  /** Writes the picture `svg` to the tests' target, or to a file the user picks. */
+  private async write(svg: string, view: string): Promise<void> {
+    const target = this.target;
+    this.target = undefined;
+    const offered = this.svgFile(view);
+    if (svg === "" || (target === undefined && offered === undefined)) {
+      return;
+    }
+    const uri =
+      target ??
+      (await vscode.window.showSaveDialog({
+        defaultUri: offered,
+        filters: { SVG: ["svg"] },
+        title: "Save the plot as SVG",
+      }));
+    if (uri !== undefined) {
+      await vscode.workspace.fs.writeFile(uri, Buffer.from(svg, "utf8"));
+      this.saved.fire(uri);
+    }
+  }
+
+  private html(webview: vscode.Webview): string {
+    const nonce = crypto.randomBytes(16).toString("base64");
+    const main = webview.asWebviewUri(vscode.Uri.joinPath(this.media(), this.page.script));
+    const csp = [
+      "default-src 'none'",
+      `style-src ${webview.cspSource} 'unsafe-inline'`,
+      `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+    ].join("; ");
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${this.page.title}</title>
+<style>${STYLE}${this.page.style ?? ""}
+</style>
+</head>
+<body>
+<h1 id="heading"></h1>
+${this.page.body}
+<div id="plot"></div>
+<div id="tip" hidden></div>
+<script type="module" nonce="${nonce}" src="${main.toString()}"></script>
+</body>
+</html>`;
+  }
+}
+
+/** The file name of `uri` for a title. */
+export const fileName = (uri: string): string => decodeURIComponent(uri.split("/").pop() ?? uri);

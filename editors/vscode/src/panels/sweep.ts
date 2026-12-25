@@ -38,17 +38,80 @@ export const RERUN_FAILED_SWEEP_COMMAND = "volar.rerunFailedSweep";
 /** T1805: the failed points of a sweep file's CSV as [[parameter]] tables on the clipboard. */
 export const COPY_FAILED_PARAMETERS_COMMAND = "volar.copyFailedParameters";
 
+/** T2834: why a sweep has no results to show, and where to name them. */
+const NO_CSV = "the sweep file has no csv key: name a CSV file under Output";
+
 /** What the webview reports back (tests wait on these). */
 export type SweepReport =
   | { readonly type: "drawn"; readonly uri: string; readonly fields: number }
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
   | { readonly type: "previewed"; readonly uri: string; readonly rows: number }
   | { readonly type: "summarised"; readonly uri: string; readonly rows: number; readonly caption: string }
+  | {
+      readonly type: "results-shown";
+      readonly uri: string;
+      readonly rows: number;
+      readonly lines: number;
+      readonly caption: string;
+    }
   | { readonly type: "copied"; readonly uri: string; readonly text: string }
   | { readonly type: "row-shown"; readonly uri: string; readonly file: string; readonly row: number };
 
 /** A `volar/sweepEdit` change (see docs/vscode-model.md). */
 export type SweepChange = { readonly op: string } & Record<string, unknown>;
+
+/** T1617: what "Show results" shows: the CSV's full path and text, or why there is none. */
+export interface SweepResults {
+  readonly csv: string | null;
+  readonly text: string | null;
+  readonly error: string | null;
+}
+
+/** T1617: a larger CSV is not shown (the webview would hold it several times). */
+const MAX_RESULTS_BYTES = 20e6;
+
+/** T1617: the plot's line colours, from VS Code's theme (MAX_LINES of media/sweep-results.js). */
+export const LINE_COLOURS = ["blue", "orange", "green", "purple", "red", "yellow"].map(
+  (c) => `var(--vscode-charts-${c})`,
+);
+
+/** T1772, T1617: calls `again` whenever the CSV a reply names is written, replaced or deleted. */
+class CsvFollower implements vscode.Disposable {
+  private watched: { key: string; watcher: vscode.FileSystemWatcher } | undefined;
+  /** The editor is closed: a reply still on its way starts no watcher. */
+  private closed = false;
+
+  constructor(private readonly again: () => void) {}
+
+  /** Follow the CSV that `reply` names (none: stop). */
+  follow(reply: unknown): void {
+    const w = summaryWatch(reply);
+    const key = w === undefined ? "" : `${w.folder}\n${w.file}`;
+    if (this.closed || this.watched?.key === key) {
+      return;
+    }
+    this.stop();
+    if (w !== undefined) {
+      const watcher = vscode.workspace.createFileSystemWatcher(
+        new vscode.RelativePattern(vscode.Uri.file(w.folder), w.file),
+      );
+      watcher.onDidCreate(this.again);
+      watcher.onDidChange(this.again);
+      watcher.onDidDelete(this.again);
+      this.watched = { key, watcher };
+    }
+  }
+
+  dispose(): void {
+    this.closed = true;
+    this.stop();
+  }
+
+  private stop(): void {
+    this.watched?.watcher.dispose();
+    this.watched = undefined;
+  }
+}
 
 export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vscode.Disposable {
   private readonly reports = new vscode.EventEmitter<SweepReport>();
@@ -56,6 +119,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   readonly onDidReport = this.reports.event;
   /** T1772: "Show summary" of each open sweep editor, by document URI. */
   private readonly summarisers = new Map<string, () => Promise<void>>();
+  /** T1617: "Show results" of each open sweep editor, by document URI; `shown` once it was pressed. */
+  private readonly resultShowers = new Map<string, { send: () => Promise<void>; shown: boolean }>();
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -78,30 +143,29 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
       void panel.webview.postMessage({ type: "form", answer, trusted: vscode.workspace.isTrusted, name });
     };
     // T1772: once asked for, the summary follows the CSV file: a run that
-    // writes it (or a later one that replaces it) redraws the table.
-    let watched: { key: string; watcher: vscode.FileSystemWatcher } | undefined;
+    // writes it (or a later one that replaces it) redraws the table. T1617:
+    // so do the results.
+    const summaryFollows = new CsvFollower(() => void sendSummary());
     const sendSummary = async (): Promise<void> => {
       const reply = await this.sweepSummary(document);
       void panel.webview.postMessage({ type: "summary", reply });
-      const w = summaryWatch(reply);
-      const key = w === undefined ? "" : `${w.folder}\n${w.file}`;
-      if (watched?.key === key) {
-        return;
-      }
-      watched?.watcher.dispose();
-      watched = undefined;
-      if (w !== undefined) {
-        const watcher = vscode.workspace.createFileSystemWatcher(
-          new vscode.RelativePattern(vscode.Uri.file(w.folder), w.file),
-        );
-        const again = (): void => void sendSummary();
-        watcher.onDidCreate(again);
-        watcher.onDidChange(again);
-        watcher.onDidDelete(again);
-        watched = { key, watcher };
-      }
+      summaryFollows.follow(reply);
     };
     this.summarisers.set(uri, sendSummary);
+    const resultsFollow = new CsvFollower(() => void sendResults());
+    let asked = 0;
+    const showResults = { send: () => sendResults(), shown: false };
+    const sendResults = async (): Promise<void> => {
+      showResults.shown = true;
+      const turn = ++asked;
+      const reply = await this.sweepResults(document);
+      // An answer overtaken by a later one would show an older file.
+      if (turn === asked) {
+        void panel.webview.postMessage({ type: "results", reply });
+        resultsFollow.follow(reply);
+      }
+    };
+    this.resultShowers.set(uri, showResults);
     // T2388: the form follows the model, mass and run files beside the
     // sweep file (its run cases, file notes and dropped trims read them).
     const files =
@@ -116,8 +180,10 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     files?.onDidDelete(refetch);
     const subs = [
       { dispose: () => files?.dispose() },
-      { dispose: () => watched?.watcher.dispose() },
+      summaryFollows,
+      resultsFollow,
       { dispose: () => this.summarisers.delete(uri) },
+      { dispose: () => this.resultShowers.delete(uri) },
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (e.document.uri.toString() === uri && e.contentChanges.length > 0) {
           void sendForm();
@@ -205,7 +271,21 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
           this.reports.fire({ type: "copied", uri, text: String(m.text) });
         } else if (m.type === "previewed") {
           this.reports.fire({ type: "previewed", uri, rows: Number(m.rows) });
+        } else if (m.type === "results-shown") {
+          this.reports.fire({
+            type: "results-shown",
+            uri,
+            rows: Number(m.rows),
+            lines: Number(m.lines),
+            caption: String(m.caption),
+          });
+        } else if (m.type === "results") {
+          await sendResults();
         } else if (m.type === "run") {
+          // T1617: the results show, and redraw when the run writes them.
+          if (vscode.workspace.isTrusted) {
+            void sendResults();
+          }
           this.run(document);
         } else if (m.type === "drawn") {
           this.reports.fire({ type: "drawn", uri, fields: Number(m.fields) });
@@ -381,7 +461,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
     const sweep = answer.sweep;
     if (sweep.csv === null) {
-      return "the sweep file has no csv key";
+      return NO_CSV;
     }
     const dir = path.dirname(document.uri.fsPath);
     let text: string;
@@ -456,6 +536,58 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     }
   }
 
+  /**
+   * T1617: the CSV `document`'s csv key names as `{csv, text, error}`: its
+   * full path and its text, or why there is none to show.
+   */
+  async sweepResults(document: vscode.TextDocument): Promise<SweepResults> {
+    const answer = await this.client
+      .sendRequest<{ sweep: SweepForm | null } | null>("volar/sweep", {
+        textDocument: { uri: document.uri.toString() },
+      })
+      .catch(() => null);
+    const name = answer?.sweep?.csv;
+    if (answer === null || answer.sweep === null) {
+      return { csv: null, text: null, error: "the sweep file does not parse" };
+    }
+    if (typeof name !== "string" || name === "") {
+      return { csv: null, text: null, error: NO_CSV };
+    }
+    const csv = path.resolve(path.dirname(document.uri.fsPath), name);
+    try {
+      const { size } = await fs.promises.stat(csv);
+      if (size > MAX_RESULTS_BYTES) {
+        return { csv, text: null, error: `${name} is too large to show here (${Math.round(size / 1e6)} MB)` };
+      }
+      return { csv, text: await fs.promises.readFile(csv, "utf8"), error: null };
+    } catch (e) {
+      const missing = (e as NodeJS.ErrnoException).code === "ENOENT";
+      const why = missing ? "is not written yet: run the sweep" : `does not read: ${String(e)}`;
+      return { csv, text: null, error: `${name} ${why}` };
+    }
+  }
+
+  /**
+   * T1617: press "Show results" in the open sweep editor of `document`
+   * (false when none is open); the plot and table then follow the CSV file.
+   */
+  async showResults(document: vscode.TextDocument): Promise<boolean> {
+    const show = this.resultShowers.get(document.uri.toString());
+    if (show === undefined) {
+      return false;
+    }
+    await show.send();
+    return true;
+  }
+
+  /** T1617: a run of the sweep file `uri` has ended: an open editor that shows results reads them again. */
+  sweepRan(uri: vscode.Uri): void {
+    const show = this.resultShowers.get(uri.toString());
+    if (show?.shown === true) {
+      void show.send();
+    }
+  }
+
   private run(document: vscode.TextDocument): void {
     // T135: the same as VOLAR: Run Sweep.
     void vscode.commands.executeCommand(COMMANDS.runSweep, document.uri);
@@ -484,17 +616,33 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   .pick input { flex: 1; }
   .pick button { margin: 0; padding: 2px 8px; }
   .row .hint { grid-column: 2; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+  .row .info { grid-column: 2; color: var(--vscode-descriptionForeground); font-size: 0.9em; }
+  section > .hint { color: var(--vscode-descriptionForeground); font-size: 0.9em; }
   .row .note { grid-column: 2; color: var(--vscode-errorForeground); font-size: 0.9em; }
   .group { border-left: 2px solid var(--vscode-textLink-foreground); padding-left: 8px; margin: 8px 0; }
   .tools { float: right; }
   input, select { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 3px 4px; font-family: inherit; }
-  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: none; padding: 4px 10px; margin: 4px 4px 4px 0; cursor: pointer; }
+  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); padding: 3px 9px; margin: 4px 4px 4px 0; cursor: pointer; }
   button.primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
   button:disabled { opacity: 0.5; cursor: default; }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; }
   .actions { margin-top: 16px; }
   #title { color: var(--vscode-descriptionForeground); margin: 4px 0 8px; }
   table.preview { border-collapse: collapse; margin-top: 4px; }
+  .wide { overflow-x: auto; }
+  table.results td { white-space: nowrap; }
+  table.results td:last-child, table.results th:last-child { text-align: left; }
+  button.sort { background: none; border: none; color: inherit; font-weight: 600; margin: 0; padding: 0; }
+  a { color: var(--vscode-textLink-foreground); }
+  .plot { max-width: 100%; height: auto; font-size: 11px; fill: var(--vscode-foreground); }
+  .plot .frame { fill: none; stroke: var(--vscode-panel-border); }
+  .plot .grid { stroke: var(--vscode-panel-border); stroke-opacity: 0.5; }
+  .plot path { fill: none; stroke-width: 1.5; }
+  .plot circle { cursor: pointer; }
+${LINE_COLOURS.map((c, k) => `  .plot .line-${k} path { stroke: ${c}; } .plot .line-${k} circle { fill: ${c}; } .plot-legend .line-${k}::before { color: ${c}; }`).join("\n")}
+  .plot-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 0; padding: 0; }
+  .plot-legend li::before { content: "●"; margin-right: 4px; }
+  .plot-note { color: var(--vscode-descriptionForeground); }
   table.preview th, table.preview td { border: 1px solid var(--vscode-panel-border); padding: 2px 8px; text-align: right; font-variant-numeric: tabular-nums; }
   .points { margin-left: 8px; color: var(--vscode-descriptionForeground); }
 </style>

@@ -121,6 +121,10 @@ pub struct RunOptions {
     /// T1890: `--conditions` to `volar modes`, so each mode has its
     /// eigenvalue's `condition` number.
     pub conditions: bool,
+    /// T2827: also `volar solve --convergence`, a second solve with twice
+    /// the vortex counts: its estimate of CL's and CDind's mesh error. Of
+    /// the run case itself, so not with a trim.
+    pub convergence: bool,
     /// T1639: the text of the companion `.run` file's open editor. When it
     /// differs from the file on disk, every command reads it from a
     /// temporary copy beside the files (`--run`, removed after the run) and
@@ -227,6 +231,8 @@ pub fn run_case_opts(
     // T1663: `volar modes` takes the trim's targets itself.
     let mut modes_args = run_args.clone();
     modes_args.extend(trim.clone().unwrap_or_default());
+    // T2821: the line under the editor's modes table.
+    modes_args.push("--cg-margin".to_string());
     if let Some(l) = &opts.levels {
         modes_args.push(format!("--levels={l}"));
     }
@@ -250,6 +256,22 @@ pub fn run_case_opts(
             }
         }
         answer[key] = v;
+    }
+    if opts.convergence {
+        let mut v = Value::Null;
+        if answer["ok"] == json!(true)
+            && let Some(cli) = cli
+        {
+            let mut extra = run_args.clone();
+            extra.push("--convergence".to_string());
+            match volar_json(cli, "solve", avl, case, &extra) {
+                Ok((true, got, _)) => v = got["cases"][0]["convergence"].clone(),
+                Ok((false, _, e)) | Err(e) => {
+                    errors.push(format!("volar solve --convergence: {e}"));
+                }
+            }
+        }
+        answer["convergence"] = v;
     }
     if !errors.is_empty() {
         answer["error"] = json!(errors.join("\n"));
@@ -316,11 +338,16 @@ pub struct StateFile {
 impl StateFile {
     /// Writes `result` (`volar trim --json`'s object) to a new file.
     pub fn new(result: &Value) -> std::io::Result<StateFile> {
+        StateFile::with_text(&result.to_string())
+    }
+
+    /// Writes `text` (T2855: a survey's points) to a new file.
+    fn with_text(text: &str) -> std::io::Result<StateFile> {
         static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path =
             std::env::temp_dir().join(format!("volar-lsp-trim-{}-{n}.json", std::process::id()));
-        std::fs::write(&path, result.to_string())?;
+        std::fs::write(&path, text)?;
         Ok(StateFile { path })
     }
 
@@ -385,10 +412,21 @@ fn volar_json(
     case: usize,
     extra: &[String],
 ) -> Result<(bool, Value, String), String> {
+    volar_json_of(cli, command, avl, &case.to_string(), extra)
+}
+
+/// [`volar_json`] with `--case` as text (`all` for every case).
+fn volar_json_of(
+    cli: &Path,
+    command: &str,
+    avl: &Path,
+    case: &str,
+    extra: &[String],
+) -> Result<(bool, Value, String), String> {
     let out = Command::new(cli)
         .arg(command)
         .arg(avl)
-        .args(["--case", &case.to_string(), "--json", "--quiet"])
+        .args(["--case", case, "--json", "--quiet"])
         .args(extra)
         .current_dir(avl.parent().unwrap_or(Path::new(".")))
         .output()
@@ -429,6 +467,222 @@ fn solve_case(
         "error": if stderr.is_empty() { Value::Null } else { Value::String(stderr) },
         "stale": stale,
     })
+}
+
+/// The request for every run case's eigenvalues (T2845).
+pub const ROOTS_METHOD: &str = "volar/roots";
+
+/// T2845: the root locus plot's numbers: `volar modes FILE --json --quiet`,
+/// every run case trimmed in order as AVL's `MODE` does with its `N`, as
+/// `volar/run`'s answer: `ok` when a case has eigenvalues, `error` the
+/// command's message or, for the cases that have none, why (`skipped` in the
+/// result). `run_text` and `mass_text` are the companion files' open editors,
+/// as in [`RunOptions`].
+pub fn roots(
+    cli: Option<&Path>,
+    avl: &Path,
+    text: &str,
+    run_text: Option<&str>,
+    mass_text: Option<&str>,
+) -> Value {
+    let mut stale = std::fs::read(avl)
+        .map(|disk| volar_io::text::decode(&disk).text != text)
+        .unwrap_or(true);
+    let Some(cli) = cli else {
+        return failure(NO_CLI.to_string(), stale);
+    };
+    let mut unsaved = Vec::new();
+    for (text, ext) in [(run_text, "run"), (mass_text, "mass")] {
+        match text.map(|t| Unsaved::new(avl, t, ext)) {
+            Some(Ok(Some(u))) => unsaved.push(u),
+            Some(Err(e)) => {
+                return failure(format!("can't copy the unsaved .{ext} file: {e}"), stale);
+            }
+            _ => {}
+        }
+    }
+    stale |= !unsaved.is_empty();
+    let extra: Vec<String> = unsaved.iter().flat_map(Unsaved::args).collect();
+    let (_, result, stderr) = match volar_json_of(cli, "modes", avl, "all", &extra) {
+        Ok(r) => r,
+        Err(e) => return failure(e, stale),
+    };
+    let solved = result["cases"].as_array().is_some_and(|c| !c.is_empty());
+    let skipped: Vec<&str> = result["skipped"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["message"].as_str())
+        .collect();
+    let error = [stderr.as_str(), &skipped.join("\n")]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    json!({
+        "schema": 1,
+        "ok": solved,
+        "result": result,
+        "error": if error.is_empty() { Value::Null } else { Value::String(error) },
+        "stale": stale,
+    })
+}
+
+/// The request for the flow at points off the model (T2855).
+pub const SURVEY_METHOD: &str = "volar/survey";
+
+/// T2855: the `volar survey` options for the points `text` names, apart by
+/// `;`: `X,Y,Z` one point, `X,Y,Z:X,Y,Z:COUNT` a line (`--line`),
+/// `P1:P2:P3:P4:N:M` a grid (`--grid`), and anything else a file of points
+/// (`--points`, relative to the `.avl` file's folder). The points given one
+/// by one come back apart, for a file of their own.
+///
+/// # Errors
+/// When `text` names no points.
+pub fn survey_points(text: &str) -> Result<(Vec<String>, Vec<[f64; 3]>), String> {
+    let (mut args, mut points) = (Vec::new(), Vec::new());
+    for part in text.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+        let numbers: Option<Vec<f64>> = part
+            .split(',')
+            .map(|n| n.trim().parse().ok().filter(|x: &f64| x.is_finite()))
+            .collect();
+        match (numbers.as_deref(), part.split(':').count()) {
+            (Some(&[x, y, z]), _) => points.push([x, y, z]),
+            (_, 3) => args.push(format!("--line={part}")),
+            (_, 6) => args.push(format!("--grid={part}")),
+            _ => args.push(format!("--points={part}")),
+        }
+    }
+    if args.is_empty() && points.is_empty() {
+        return Err("give the points: X,Y,Z, a line, a grid or a file".to_string());
+    }
+    Ok((args, points))
+}
+
+/// T2855: the off-body flow of run case `case`: `volar survey --json` at the
+/// points `points` names ([`survey_points`]), as `volar/run`'s answer.
+/// `state` is that run's own result, whose state the survey takes
+/// (`--state-from`), so that a trimmed run's flow is the trimmed one; null
+/// for the run case itself. `run_text` and `mass_text` are the companion
+/// files' open editors, as in [`RunOptions`].
+pub fn survey(
+    cli: Option<&Path>,
+    avl: &Path,
+    (case, points, state): (usize, &str, &Value),
+    text: &str,
+    run_text: Option<&str>,
+    mass_text: Option<&str>,
+) -> Value {
+    let mut stale = std::fs::read(avl)
+        .map(|disk| volar_io::text::decode(&disk).text != text)
+        .unwrap_or(true);
+    let Some(cli) = cli else {
+        return failure(NO_CLI.to_string(), stale);
+    };
+    let (mut extra, single) = match survey_points(points) {
+        Ok(p) => p,
+        Err(e) => return failure(e, stale),
+    };
+    let mut unsaved = Vec::new();
+    for (text, ext) in [(run_text, "run"), (mass_text, "mass")] {
+        match text.map(|t| Unsaved::new(avl, t, ext)) {
+            Some(Ok(Some(u))) => unsaved.push(u),
+            Some(Err(e)) => {
+                return failure(format!("can't copy the unsaved .{ext} file: {e}"), stale);
+            }
+            _ => {}
+        }
+    }
+    stale |= !unsaved.is_empty();
+    extra.extend(unsaved.iter().flat_map(Unsaved::args));
+    let at = if state.is_null() {
+        None
+    } else {
+        match StateFile::new(state) {
+            Ok(f) => Some(f),
+            Err(e) => return failure(format!("can't write the run's state: {e}"), stale),
+        }
+    };
+    extra.extend(at.iter().flat_map(StateFile::args));
+    let own = if single.is_empty() {
+        None
+    } else {
+        let lines: Vec<String> = single
+            .iter()
+            .map(|[x, y, z]| format!("{x} {y} {z}\n"))
+            .collect();
+        match StateFile::with_text(&lines.concat()) {
+            Ok(f) => Some(f),
+            Err(e) => return failure(format!("can't write the points: {e}"), stale),
+        }
+    };
+    extra.extend(
+        own.iter()
+            .map(|f| format!("--points={}", f.path().display())),
+    );
+    let (ok, result, stderr) = match volar_json(cli, "survey", avl, case, &extra) {
+        Ok(r) => r,
+        Err(e) => return failure(e, stale),
+    };
+    json!({
+        "schema": 1,
+        "ok": ok,
+        "result": result,
+        "error": if stderr.is_empty() { Value::Null } else { Value::String(refusal(&stderr)) },
+        "stale": stale,
+    })
+}
+
+/// Why a command line value was refused, out of the message `stderr` holds:
+/// `error: invalid value 'V' for '--line <...>': WHY` and what follows it;
+/// other messages stay as they are.
+fn refusal(stderr: &str) -> String {
+    let first = stderr.lines().next().unwrap_or_default();
+    match first.strip_prefix("error: invalid value ") {
+        Some(rest) => rest
+            .split_once(">': ")
+            .map_or(first, |(_, why)| why)
+            .to_string(),
+        None => stderr.to_string(),
+    }
+}
+
+/// The request that reads an eigenvalue file (T2846).
+pub const EIGENVALUES_METHOD: &str = "volar/eigenvalues";
+
+/// T2846: the roots of an eigenvalue file's `text` (MODE's `W`, or `volar
+/// modes`), read as AVL's `D` overlay reads them
+/// ([`volar_dyn::eigen::read_eig_file`]): `{"schema", "roots": [{"case",
+/// "re", "im"}], "error"}`. A file AVL would refuse has an `error` and no
+/// roots, and so has one without a root; a value that isn't finite has no
+/// place in the plot and is left out.
+pub fn eigenvalues(text: &str) -> Value {
+    use volar_dyn::eigen::{EigFileError, read_eig_file};
+    let answer = |roots: Vec<Value>, error: Option<&str>| json!({"schema": 1, "roots": roots, "error": error});
+    match read_eig_file(&text.replace("\r\n", "\n")) {
+        Err(EigFileError::ShortHeader { .. }) => answer(
+            Vec::new(),
+            Some("not an eigenvalue file: it has fewer than the three lines of its heading"),
+        ),
+        Ok(data) if data.read_error => answer(
+            Vec::new(),
+            Some(
+                "not an eigenvalue file: a line under its heading isn't a run case, a sigma and an omega",
+            ),
+        ),
+        Ok(data) => {
+            let roots: Vec<Value> = data
+                .runs
+                .iter()
+                .enumerate()
+                .flat_map(|(k, run)| run.iter().map(move |e| (k + 1, e)))
+                .filter(|(_, e)| e.re.is_finite() && e.im.is_finite())
+                .map(|(case, e)| json!({"case": case, "re": e.re, "im": e.im}))
+                .collect();
+            let none = roots.is_empty();
+            answer(roots, none.then_some("the file has no eigenvalues"))
+        }
+    }
 }
 
 fn failure(message: String, stale: bool) -> Value {
@@ -2454,20 +2708,65 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
         volar_io::run::lines::text_of(&bytes[..end], report.latin1)
     };
     // T1718: the unit names of the `.mass` file beside the `.avl` file.
-    let units = volar_io::mass::read_mass_file(&volar_io::case::companion_path(avl, "mass"))
-        .map_or_else(|_| UnitNames::default(), |m| UnitNames::from_mass(&m));
+    let mass = volar_io::mass::read_mass_file(&volar_io::case::companion_path(avl, "mass"));
+    let units = mass
+        .as_ref()
+        .map_or_else(|_| UnitNames::default(), UnitNames::from_mass);
+    let time = mass.as_ref().map_or("Tunit", |m| m.time_unit.unit.as_str());
+    let variable = |k: usize| {
+        if k < IVTOT {
+            name(&Variable::ALL[k].name())
+        } else {
+            let c = controls[k - IVTOT];
+            name(&c[..c.len().min(12)])
+        }
+    };
+    let constraint = |ic: usize| {
+        if ic <= ICTOT {
+            name(&Constraint::ALL[ic - 1].name())
+        } else {
+            let c = controls[ic - ICTOT - 1];
+            name(&c[..c.len().min(12)])
+        }
+    };
+    let title = |ir: usize| {
+        tables.titles[ir]
+            .as_deref()
+            .unwrap_or(UNNAMED)
+            .trim()
+            .to_string()
+    };
+    // T2835: run case `ir`'s constraint on variable `k` and its target.
+    let target = |ir: usize, k: usize| {
+        let ic = tables.icon[ir][k];
+        (ic, (ic > 0).then(|| tables.conval[ir][ic - 1]))
+    };
+    // The same constraint and value (a NaN is the same as a NaN).
+    let same = |a: (usize, Option<f64>), b: (usize, Option<f64>)| {
+        let nan = |v: Option<f64>| v.is_some_and(f64::is_nan);
+        a.0 == b.0 && (a.1 == b.1 || (nan(a.1) && nan(b.1)))
+    };
     let cases = (0..tables.nrun)
         .map(|ir| {
             let trim: Vec<String> = tables
                 .trimmed_variables(ir)
                 .into_iter()
-                .map(|k| {
-                    if k < IVTOT {
-                        name(&Variable::ALL[k].name())
-                    } else {
-                        let c = controls[k - IVTOT];
-                        name(&c[..c.len().min(12)])
-                    }
+                .map(variable)
+                .collect();
+            // T2835: the constraints that tell the case from the others of
+            // its title and trimmed variables.
+            let alike: Vec<usize> = (0..tables.nrun)
+                .filter(|&j| {
+                    title(j) == title(ir)
+                        && tables.trimmed_variables(j) == tables.trimmed_variables(ir)
+                })
+                .collect();
+            let apart: Vec<Value> = (0..tables.icon[ir].len())
+                .filter(|&k| alike.iter().any(|&j| !same(target(j, k), target(ir, k))))
+                .filter_map(|k| {
+                    let (ic, value) = target(ir, k);
+                    let value = value?;
+                    Some(json!({"variable": variable(k), "constraint": constraint(ic), "value": value}))
                 })
                 .collect();
             // T1676: each trimmed variable's constraint and target value.
@@ -2477,25 +2776,19 @@ pub fn run_cases(avl: &Path, text: &str, run_text: Option<&str>) -> Value {
                 .zip(&trim)
                 .map(|(k, variable)| {
                     let ic = tables.icon[ir][k];
-                    let constraint = if ic <= ICTOT {
-                        name(&Constraint::ALL[ic - 1].name())
-                    } else {
-                        let c = controls[ic - ICTOT - 1];
-                        name(&c[..c.len().min(12)])
-                    };
-                    json!({"variable": variable, "constraint": constraint, "value": tables.conval[ir][ic - 1]})
+                    json!({"variable": variable, "constraint": constraint(ic), "value": tables.conval[ir][ic - 1]})
                 })
                 .collect();
-            let title = tables.titles[ir]
-                .clone()
-                .unwrap_or_else(|| UNNAMED.to_string());
             // T1717: the level-flight CL and velocity the case keeps (AVL's
             // C1 sets each from the other), for Trim's velocity warning.
             // T1718: with the velocity's unit, as `volar runcases` names it.
             let p = &tables.parval[ir];
+            // T2858: and the length's and the time's, for a mode's animation.
             let level = json!({"CL": p[Parameter::Cl as usize], "velocity": p[Parameter::Velocity as usize],
-                               "velocityUnit": Parameter::Velocity.unit(&units)});
-            json!({"number": ir + 1, "title": title.trim(), "trim": trim, "constraints": constraints, "level": level})
+                               "velocityUnit": Parameter::Velocity.unit(&units),
+                               "lengthUnit": units.length, "timeUnit": time});
+            json!({"number": ir + 1, "title": title(ir), "trim": trim, "constraints": constraints,
+                   "apart": apart, "level": level})
         })
         .collect();
     answer(run_name.into(), cases, None)

@@ -1,0 +1,84 @@
+// What the plot panels' pages share (T2842, T2845): the toolbar's buttons,
+// the box beside the mouse and the theme's colours for a saved picture.
+
+const element = (id) => document.getElementById(id);
+
+/** Adds buttons to the toolbar's groups; `buttons` holds them by "group/key", as the tests press them. */
+export function toolbar() {
+  const buttons = new Map();
+  const add = (group, key, label, title, press) => {
+    const b = document.createElement("button");
+    b.title = title;
+    b.append(label);
+    b.addEventListener("click", press);
+    element(group).append(b);
+    buttons.set(`${group}/${key}`, b);
+    return b;
+  };
+  return { buttons, add };
+}
+
+/** The theme's chart colours, by the names of plot-frame.js's FILE_COLOURS. */
+export function themeColours() {
+  const css = getComputedStyle(document.body);
+  const of = (name) => css.getPropertyValue(`--vscode-${name}`);
+  return {
+    ...Object.fromEntries(["orange", "red", "green", "blue", "yellow", "purple"].map((c) => [c, of(`charts-${c}`)])),
+    cyan: of("terminal-ansiCyan"),
+    magenta: of("terminal-ansiMagenta"),
+    background: of("editor-background"),
+    text: of("foreground"),
+  };
+}
+
+/** The size for a plot under what the page shows above it: its width, and the height left, at most `ratio` of the width. */
+export function roomFor(plot, ratio = 0.75) {
+  const width = Math.max(200, Math.floor(plot.clientWidth));
+  const room = Math.floor(window.innerHeight - plot.getBoundingClientRect().top - 8);
+  return { width, height: Math.max(180, Math.min(room, Math.round(ratio * width))) };
+}
+
+/**
+ * Shows `lines` in the box beside the pixel `at` of `plot` and marks
+ * `marks` ({x, y}) there; null lines hide it. Returns the lines.
+ */
+export function showTip(plot, at, lines, marks = []) {
+  const tip = element("tip");
+  plot.querySelectorAll(".mark").forEach((m) => m.remove());
+  tip.hidden = lines === null;
+  if (lines === null) {
+    return null;
+  }
+  tip.replaceChildren(
+    ...lines.map((text) => {
+      const row = document.createElement("div");
+      row.textContent = text;
+      return row;
+    }),
+  );
+  for (const q of marks) {
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("class", "mark");
+    dot.setAttribute("cx", q.x);
+    dot.setAttribute("cy", q.y);
+    dot.setAttribute("r", "4");
+    plot.firstElementChild.append(dot);
+  }
+  const box = plot.getBoundingClientRect();
+  const [w, h] = [tip.offsetWidth, tip.offsetHeight];
+  const x = box.left + at.x + 14;
+  tip.style.left = `${Math.max(4, x + w > window.innerWidth - 4 ? box.left + at.x - w - 14 : x)}px`;
+  tip.style.top = `${Math.max(4, Math.min(box.top + at.y - h / 2, window.innerHeight - h - 4))}px`;
+  return lines;
+}
+
+/** Calls `show` with the point under the mouse as it moves over `plot` (-1 off every point) and `pick` on a click. */
+export function follow(plot, under, show, pick) {
+  const at = (e) => {
+    const box = plot.getBoundingClientRect();
+    return under(e.clientX - box.left, e.clientY - box.top);
+  };
+  plot.addEventListener("mousemove", (e) => show(at(e)));
+  plot.addEventListener("mouseleave", () => show(-1));
+  plot.addEventListener("click", (e) => pick(at(e)));
+}

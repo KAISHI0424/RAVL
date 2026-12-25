@@ -96,7 +96,7 @@ export function endLabel(v, scale = 0) {
  * The legend as an SVG string: `title` on top, a `height`-pixel bar (the
  * maximum at the top), the tick labels beside it, and the min and max.
  */
-export function legendSvg({ title, min, max, map = "rainbow", height = 200 }) {
+export function legendSvg({ title, min, max, map = "rainbow", height = 200, notes = [] }) {
   const top = 24;
   const bar = { x: 4, w: 16 };
   const steps = 32;
@@ -116,15 +116,58 @@ export function legendSvg({ title, min, max, map = "rainbow", height = 200 }) {
   );
   const scale = Math.max(Math.abs(min), Math.abs(max));
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // T2837: under the numbers, the run the colours are from.
+  const lines = notes.flatMap((n) => wrapped(n, NOTE_WIDTH, 3));
+  const noteLines = lines.map(
+    (s, i) => `<text x="${bar.x}" y="${top + height + 34 + 14 * i}" fill="currentColor">${esc(s)}</text>`,
+  );
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" class="volar-legend" width="150" height="${top + height + 22}" font-size="11">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" class="volar-legend" width="150" height="${top + height + 22 + (lines.length === 0 ? 0 : 4 + 14 * lines.length)}" font-size="11">` +
     `<text x="${bar.x}" y="14" fill="currentColor" font-weight="600">${esc(title)}</text>` +
     rects.join("") +
     `<rect x="${bar.x}" y="${top}" width="${bar.w}" height="${height}" fill="none" stroke="currentColor" stroke-opacity="0.5"/>` +
     tickMarks.join("") +
     `<text x="${bar.x}" y="${top + height + 16}" fill="currentColor">min ${esc(endLabel(min, scale))}  max ${esc(endLabel(max, scale))}</text>` +
+    noteLines.join("") +
     `</svg>`
   );
+}
+
+/** T2837: how many characters fit across the legend. */
+const NOTE_WIDTH = 24;
+
+/**
+ * T2837: `text` in lines of at most `width` characters, broken at spaces (a
+ * longer word is cut), at most `most` of them, the last ending in "…" when
+ * there was more.
+ */
+export function wrapped(text, width, most) {
+  const lines = [];
+  let line = "";
+  for (const word of String(text)
+    .split(/\s+/)
+    .filter((w) => w !== "")) {
+    if (line !== "" && line.length + 1 + word.length <= width) {
+      line += ` ${word}`;
+      continue;
+    }
+    if (line !== "") {
+      lines.push(line);
+    }
+    line = word;
+    while (line.length > width) {
+      lines.push(line.slice(0, width));
+      line = line.slice(width);
+    }
+  }
+  if (line !== "") {
+    lines.push(line);
+  }
+  if (lines.length <= most) {
+    return lines;
+  }
+  const last = lines[most - 1];
+  return [...lines.slice(0, most - 1), `${last.slice(0, width - 1)}…`];
 }
 
 /**

@@ -82,6 +82,10 @@
         "url": "./out/schemas/polars.schema.json"
       },
       {
+        "fileMatch": "*.volar-pressures.json",
+        "url": "./out/schemas/pressures.schema.json"
+      },
+      {
         "fileMatch": "*.volar-replay.json",
         "url": "./out/schemas/replay.schema.json"
       },
@@ -104,6 +108,10 @@
       {
         "fileMatch": "*.volar-stall.json",
         "url": "./out/schemas/stall.schema.json"
+      },
+      {
+        "fileMatch": "*.volar-survey.json",
+        "url": "./out/schemas/survey.schema.json"
       },
       {
         "fileMatch": "*.volar-sweep-best.json",
@@ -183,6 +191,11 @@
         "icon": "$(globe)"
       },
       {
+        "command": "volar.toggleInGeometry",
+        "title": "VOLAR: Hide or Show in 3D View",
+        "icon": "$(eye)"
+      },
+      {
         "command": "volar.openSweepEditor",
         "title": "VOLAR: Open Sweep Editor",
         "icon": "$(list-tree)"
@@ -216,6 +229,21 @@
         "command": "volar.showModes",
         "title": "VOLAR: Show Modes",
         "icon": "$(pulse)"
+      },
+      {
+        "command": "volar.showTrefftz",
+        "title": "VOLAR: Show Trefftz Plane",
+        "icon": "$(graph-line)"
+      },
+      {
+        "command": "volar.showRootLocus",
+        "title": "VOLAR: Show Root Locus",
+        "icon": "$(graph-scatter)"
+      },
+      {
+        "command": "volar.checkConvergence",
+        "title": "VOLAR: Check Mesh Convergence",
+        "icon": "$(symbol-numeric)"
       },
       {
         "command": "volar.runAllCases",
@@ -315,7 +343,7 @@
       "volar": [
         {
           "id": "volar.model",
-          "name": "VOLAR Model",
+          "name": "Model",
           "icon": "$(symbol-structure)"
         }
       ]
@@ -493,6 +521,16 @@
           "group": "1_volar"
         },
         {
+          "command": "volar.showTrefftz",
+          "when": "resourceLangId == avl || resourceLangId == avl-run",
+          "group": "1_volar"
+        },
+        {
+          "command": "volar.showRootLocus",
+          "when": "resourceLangId == avl || resourceLangId == avl-run",
+          "group": "1_volar"
+        },
+        {
           "command": "volar.newSweepFile",
           "when": "resourceLangId == avl",
           "group": "1_volar"
@@ -522,6 +560,10 @@
           "when": "editorLangId == avl || view == volar.model || activeWebviewPanelId == volar.geometry"
         },
         {
+          "command": "volar.toggleInGeometry",
+          "when": "false"
+        },
+        {
           "command": "volar.openSweepEditor",
           "when": "editorLangId == volar-sweep"
         },
@@ -539,6 +581,18 @@
         },
         {
           "command": "volar.showModes",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
+        },
+        {
+          "command": "volar.showTrefftz",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results"
+        },
+        {
+          "command": "volar.showRootLocus",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results"
+        },
+        {
+          "command": "volar.checkConvergence",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
@@ -609,6 +663,16 @@
           "group": "1_run@4"
         },
         {
+          "command": "volar.showTrefftz",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@5"
+        },
+        {
+          "command": "volar.checkConvergence",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@6"
+        },
+        {
           "command": "volar.runAllCases",
           "when": "view == volar.model && viewItem == runCases",
           "group": "inline"
@@ -622,6 +686,11 @@
           "command": "volar.runFailedCases",
           "when": "view == volar.model && viewItem == runCases",
           "group": "1_run@2"
+        },
+        {
+          "command": "volar.showRootLocus",
+          "when": "view == volar.model && viewItem == runCases",
+          "group": "1_run@3"
         },
         {
           "command": "volar.runSweep",
@@ -662,6 +731,16 @@
           "command": "volar.showGeometry",
           "when": "view == volar.model && viewItem == configuration",
           "group": "1_export"
+        },
+        {
+          "command": "volar.toggleInGeometry",
+          "when": "view == volar.model && viewItem == geometryPart",
+          "group": "inline"
+        },
+        {
+          "command": "volar.toggleInGeometry",
+          "when": "view == volar.model && viewItem == geometryPart",
+          "group": "1_show"
         }
       ]
     }

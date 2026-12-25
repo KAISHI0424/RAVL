@@ -29,6 +29,7 @@ fn cases_equal_the_cli() {
         conditions: true,
         levels: Some((Category::A, AircraftClass::I)),
         mass_sensitivities: true,
+        cg_margin: true,
     };
     let rg = CaseOptions {
         eispack: true,
@@ -41,7 +42,13 @@ fn cases_equal_the_cli() {
             (plain, &[][..]),
             (
                 all,
-                &["--conditions", "--levels", "A,I", "--mass-sensitivities"][..],
+                &[
+                    "--conditions",
+                    "--levels",
+                    "A,I",
+                    "--mass-sensitivities",
+                    "--cg-margin",
+                ][..],
             ),
             (rg, &["--order", "eispack"][..]),
         ] {
@@ -94,9 +101,7 @@ fn cases_out_of_range_are_refused() {
 /// function, each of which exists.
 #[test]
 fn the_dynamics_page_names_them() {
-    let page = std::fs::read_to_string(volar_testdata::workspace_root().join("docs/dynamics.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/dynamics.md");
     let lib = std::fs::read_to_string(
         volar_testdata::workspace_root().join("crates/volar-cli/src/modes_json.rs"),
     )

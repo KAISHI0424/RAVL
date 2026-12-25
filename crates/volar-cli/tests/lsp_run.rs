@@ -162,6 +162,26 @@ fn run_cases_are_volar_runcases_json() {
             .unwrap();
         assert!(out.status.success(), "{name}");
         let cli: Value = serde_json::from_slice(&out.stdout).unwrap();
+        // T2835: the lines of `variables` that aren't the same in every
+        // case of the same title and trimmed variables.
+        let title = |c: &Value| {
+            c["title"]
+                .as_str()
+                .unwrap_or("-unnamed-")
+                .trim()
+                .to_string()
+        };
+        let apart = |c: &Value| -> Vec<Value> {
+            let all = cli["cases"].as_array().unwrap();
+            let alike = all
+                .iter()
+                .filter(|o| title(o) == title(c) && o["trim"] == c["trim"]);
+            let lines = c["variables"].as_array().unwrap().iter().enumerate();
+            lines
+                .filter(|(k, v)| alike.clone().any(|o| &o["variables"][k] != *v))
+                .map(|(_, v)| v.clone())
+                .collect()
+        };
         let want: Vec<Value> = cli["cases"]
             .as_array()
             .unwrap()
@@ -186,13 +206,18 @@ fn run_cases_are_volar_runcases_json() {
                         .unwrap_or_else(|| panic!("{name}: no {n}"))[key]
                         .clone()
                 };
+                // T2858: AVL names the velocity's unit after the length's and the time's.
+                let velocity = parameter("velocity", "unit");
+                let time = velocity.as_str().unwrap().split_once('/').unwrap().1;
                 json!({
                     "number": c["number"],
                     "title": c["title"].as_str().unwrap_or("-unnamed-").trim(),
                     "trim": c["trim"],
                     "constraints": constraints,
+                    "apart": apart(c),
                     "level": {"CL": parameter("CL", "value"), "velocity": parameter("velocity", "value"),
-                              "velocityUnit": parameter("velocity", "unit")},
+                              "velocityUnit": velocity,
+                              "lengthUnit": parameter("turn_rad.", "unit"), "timeUnit": time},
                 })
             })
             .collect();
@@ -410,7 +435,7 @@ fn vanilla_strip_fixture() {
 }
 
 /// T1629: `volar/run` with `"modes": true` adds `volar modes FILE --case N
-/// --json --quiet` under `"modes"`, and bd's modes table (each mode's name,
+/// --cg-margin --json --quiet` (T2821) under `"modes"`, and bd's modes table (each mode's name,
 /// eigenvalue and the derived columns, without the eigenvectors) is the
 /// results panel's fixture crates/volar-lsp/tests/run/bd-modes.json (bit for
 /// bit with glibc's math, 1e-12 of the peak off it), and (T1634) its
@@ -434,6 +459,7 @@ fn modes_are_volar_modes_json_and_the_panel_fixture() {
                 .arg("modes")
                 .arg(served_path(name))
                 .args(["--case", &case.to_string(), "--json", "--quiet"])
+                .arg("--cg-margin")
                 .output()
                 .unwrap();
             let (ok, _, _) = solve_json(name, case);
@@ -794,7 +820,8 @@ fn an_unsaved_run_editor_runs() {
         s.handle_request(Request::new(
             RequestId::from(9),
             volar_lsp::run::METHOD.to_string(),
-            json!({"textDocument": {"uri": uri.as_str()}, "case": case, "derivatives": true, "modes": true}),
+            json!({"textDocument": {"uri": uri.as_str()}, "case": case, "derivatives": true, "modes": true,
+                   "convergence": true}),
         ))
         .response_result
         .unwrap()
@@ -806,6 +833,7 @@ fn an_unsaved_run_editor_runs() {
             .arg(&path)
             .args(["--case", &case.to_string(), "--json", "--quiet", "--run"])
             .arg(&saved_copy)
+            .args((command == "modes").then_some("--cg-margin"))
             .output()
             .unwrap();
         assert!(
@@ -830,6 +858,10 @@ fn an_unsaved_run_editor_runs() {
     assert_eq!(blank(got["result"].clone()), blank(cli("solve", 6)));
     assert_eq!(blank(got["derivatives"].clone()), blank(cli("derivs", 6)));
     assert_eq!(blank(got["modes"].clone()), blank(cli("modes", 6)));
+    // T2827: the mesh convergence reads the same text.
+    let (want, _) = convergence_of(&path, 6, &["--run", saved_copy.to_str().unwrap()]);
+    assert_eq!(got["convergence"], want["cases"][0]["convergence"]);
+    assert!(want["cases"][0]["convergence"]["CL"]["error"].is_number());
     let left: Vec<_> = std::fs::read_dir(&d)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -918,6 +950,7 @@ fn an_unsaved_mass_editor_runs() {
             .arg(command)
             .arg(&path)
             .args(["--case", "1", "--json", "--quiet"])
+            .args((command == "modes").then_some("--cg-margin"))
             .args(extra);
         if let Some(m) = mass {
             c.arg("--mass").arg(m);
@@ -993,7 +1026,15 @@ fn trim_targets_go_with_modes() {
         assert_eq!(got["error"], Value::Null, "{params}");
         let out = Command::new(env!("CARGO_BIN_EXE_volar"))
             .current_dir(runs_dir())
-            .args(["modes", &file, "--case", "2", "--json", "--quiet"])
+            .args([
+                "modes",
+                &file,
+                "--case",
+                "2",
+                "--json",
+                "--quiet",
+                "--cg-margin",
+            ])
             .args(&extra)
             .output()
             .unwrap();
@@ -1003,7 +1044,15 @@ fn trim_targets_go_with_modes() {
         // The targets change the modes.
         let plain = Command::new(env!("CARGO_BIN_EXE_volar"))
             .current_dir(runs_dir())
-            .args(["modes", &file, "--case", "2", "--json", "--quiet"])
+            .args([
+                "modes",
+                &file,
+                "--case",
+                "2",
+                "--json",
+                "--quiet",
+                "--cg-margin",
+            ])
             .output()
             .unwrap();
         let plain: Value = serde_json::from_slice(&plain.stdout).unwrap();
@@ -1049,7 +1098,15 @@ fn levels_go_to_volar_modes() {
         assert_eq!(got["error"], Value::Null, "{params}");
         let out = Command::new(env!("CARGO_BIN_EXE_volar"))
             .current_dir(runs_dir())
-            .args(["modes", &file, "--case", "2", "--json", "--quiet"])
+            .args([
+                "modes",
+                &file,
+                "--case",
+                "2",
+                "--json",
+                "--quiet",
+                "--cg-margin",
+            ])
             .args(&extra)
             .output()
             .unwrap();
@@ -1081,6 +1138,80 @@ fn levels_go_to_volar_modes() {
             .iter()
             .all(|m| m.get("level").is_none())
     );
+}
+
+/// `volar solve FILE --case N --convergence --json --quiet` with `extra`:
+/// its JSON (null without one) and its error output.
+fn convergence_of(file: &std::path::Path, case: usize, extra: &[&str]) -> (Value, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+        .current_dir(file.parent().unwrap())
+        .arg("solve")
+        .arg(file)
+        .args(["--case", &case.to_string(), "--convergence", "--json"])
+        .arg("--quiet")
+        .args(extra)
+        .output()
+        .unwrap();
+    let json = match out.status.success() {
+        true => serde_json::from_slice(&out.stdout).unwrap(),
+        false => Value::Null,
+    };
+    (json, String::from_utf8(out.stderr).unwrap())
+}
+
+/// T2827: `"convergence": true` adds the `convergence` object of `volar
+/// solve --convergence --json` (and leaves `result` the plain solve's); d81,
+/// whose doubled fuselage AVL can't take, keeps its result and says why
+/// there is no estimate; without it (or with false) there is no key.
+#[test]
+fn convergence_is_volar_solves() {
+    for (name, case) in [("bd", 2), ("b737", 1), ("d81", 1)] {
+        let (mut s, uri) = server_with(name);
+        let mut ask = |convergence: Option<bool>| {
+            let mut p = json!({"textDocument": {"uri": uri}, "case": case});
+            if let Some(c) = convergence {
+                p["convergence"] = json!(c);
+            }
+            s.handle_request(Request::new(
+                RequestId::from(6),
+                volar_lsp::run::METHOD.to_string(),
+                p,
+            ))
+            .response_result
+            .unwrap()
+        };
+        let plain = ask(None);
+        assert_eq!(plain["ok"], json!(true), "{name}");
+        assert_eq!(plain["error"], Value::Null, "{name}");
+        assert!(plain.get("convergence").is_none(), "{name}");
+        assert_eq!(ask(Some(false)), plain, "{name}");
+        let got = ask(Some(true));
+        assert_eq!(got["ok"], json!(true), "{name}");
+        assert_eq!(got["result"], plain["result"], "{name}");
+        let (want, stderr) = convergence_of(&served_path(name), case, &[]);
+        if name == "d81" {
+            assert_eq!(got["convergence"], Value::Null);
+            assert_eq!(want, Value::Null);
+            let e = got["error"].as_str().unwrap();
+            assert_eq!(
+                e.trim_end(),
+                format!("volar solve --convergence: {}", stderr.trim_end())
+            );
+            assert!(
+                e.contains("surface 'Fuselage': twice its Nchordwise is 64, over AVL's 50"),
+                "{e}"
+            );
+            continue;
+        }
+        assert_eq!(got["error"], Value::Null, "{name}");
+        assert_eq!(
+            got["convergence"], want["cases"][0]["convergence"],
+            "{name}"
+        );
+        for k in ["CL", "CDind"] {
+            assert!(got["convergence"][k]["error"].is_number(), "{name} {k}");
+        }
+    }
 }
 
 /// T1890: `"conditions": true` with `"modes": true` runs `volar modes
@@ -1116,6 +1247,7 @@ fn conditions_go_to_volar_modes() {
             "--json",
             "--quiet",
             "--conditions",
+            "--cg-margin",
         ])
         .output()
         .unwrap();
@@ -1220,4 +1352,229 @@ fn elements_give_each_strip_its_delta_cp() {
         cli("bd", &["trim", "--case", "2", "--cl", "0.5", "--elements"])
     );
     assert!(got["result"]["cases"][0]["surfaces"][0]["strips"][0]["dcp"].is_array());
+}
+
+/// T2845: `volar/roots` is `volar modes FILE --json`, every case; an unsaved
+/// `.run` editor's cases take the file's place; a case without a mass is
+/// named in `error` beside the others' eigenvalues; and what is refused.
+#[test]
+fn roots_are_volar_modes_json() {
+    use volar_lsp::RUN_LANGUAGE;
+    let ask = |s: &mut Server, uri: &str| -> Value {
+        s.handle_request(Request::new(
+            RequestId::from(1),
+            volar_lsp::run::ROOTS_METHOD.to_string(),
+            json!({"textDocument": {"uri": uri}}),
+        ))
+        .response_result
+        .unwrap()
+    };
+    let modes = |avl: &std::path::Path, extra: &[&std::path::Path]| -> Value {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_volar"));
+        c.arg("modes").arg(avl).args(["--json", "--quiet"]);
+        for run in extra {
+            c.arg("--run").arg(run);
+        }
+        serde_json::from_slice(&c.output().unwrap().stdout).unwrap()
+    };
+    let (mut s, uri) = server_with("bd");
+    let got = ask(&mut s, &uri);
+    assert_eq!(
+        (&got["ok"], &got["stale"], &got["error"]),
+        (&json!(true), &json!(false), &Value::Null)
+    );
+    assert_eq!(got["schema"], 1);
+    assert_eq!(got["result"], modes(&served_path("bd"), &[]));
+    assert_eq!(got["result"]["cases"].as_array().unwrap().len(), 7);
+
+    // An unsaved editor in which case 2 has no mass.
+    let d = std::env::temp_dir().join(format!("volar-lsp-roots-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for e in std::fs::read_dir(runs_dir()).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_file() {
+            std::fs::copy(e.path(), d.join(e.file_name())).unwrap();
+        }
+    }
+    let run = std::fs::read_to_string(d.join("bd.run"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let at = run.find("Run case  2").unwrap();
+    let line = at + run[at..].find("\n mass ").unwrap() + 1;
+    let end = line + run[line..].find('\n').unwrap();
+    let edited = format!("{} mass      =   0.0{}", &run[..line], &run[end..]);
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    let open = |s: &mut Server, file: &str, language: &str, text: &str| -> String {
+        let uri = path_to_uri(&d.join(file)).unwrap().as_str().to_string();
+        s.handle_notification(Notification::new(
+            DidOpenTextDocument::METHOD.to_string(),
+            DidOpenTextDocumentParams {
+                text_document: TextDocumentItem {
+                    uri: uri.parse().unwrap(),
+                    language_id: language.into(),
+                    version: 1,
+                    text: text.to_string(),
+                },
+            },
+        ));
+        s.take_outbox();
+        uri
+    };
+    let avl = std::fs::read_to_string(d.join("bd.avl")).unwrap();
+    let uri = open(&mut s, "bd.avl", AVL_LANGUAGE, &avl);
+    let run_uri = open(&mut s, "bd.run", RUN_LANGUAGE, &edited);
+    let got = ask(&mut s, &uri);
+    assert_eq!(
+        (&got["ok"], &got["stale"]),
+        (&json!(true), &json!(true)),
+        "{got}"
+    );
+    let numbers: Vec<i64> = got["result"]["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["case"].as_i64().unwrap())
+        .collect();
+    assert_eq!(numbers, [1, 3, 4, 5, 6, 7]);
+    let skipped = &got["result"]["skipped"];
+    assert_eq!(skipped.as_array().unwrap().len(), 1);
+    assert_eq!(skipped[0]["case"], 2);
+    assert_eq!(got["error"], skipped[0]["message"]);
+    let copy = d.join("copy.run");
+    std::fs::write(&copy, &edited).unwrap();
+    let path = volar_lsp::diagnostics::uri_to_path(&uri.parse().unwrap()).unwrap();
+    assert_eq!(got["result"]["cases"], modes(&path, &[&copy])["cases"]);
+    assert!(!std::fs::read_dir(&d).unwrap().any(|e| {
+        e.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".volar-unsaved-")
+    }));
+
+    // A .run document, and a request without a document.
+    assert_eq!(ask(&mut s, &run_uri), Value::Null);
+    let err = s
+        .handle_request(Request::new(
+            RequestId::from(2),
+            volar_lsp::run::ROOTS_METHOD.to_string(),
+            json!({}),
+        ))
+        .response_result
+        .unwrap_err();
+    assert_eq!(err.message, "bad volar/roots parameters");
+    // Without the volar program, and with a file that has no run cases.
+    let gone = volar_lsp::run::roots(None, &path, &avl, None, None);
+    assert_eq!(
+        (&gone["ok"], &gone["result"]),
+        (&json!(false), &Value::Null)
+    );
+    std::fs::remove_file(d.join("bd.run")).unwrap();
+    let none = volar_lsp::run::roots(
+        Some(std::path::Path::new(env!("CARGO_BIN_EXE_volar"))),
+        &path,
+        &avl,
+        None,
+        None,
+    );
+    assert_eq!(none["ok"], json!(false));
+    assert!(none["error"].as_str().unwrap().contains("bd.run"), "{none}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T2855: `volar/survey` is `volar survey --json` at the points its text
+/// names, at the state of the run it is given (a trimmed one's too), with an
+/// unsaved `.run` editor in the file's place; what is wrong with the points
+/// is the answer's error, and nothing it writes is left behind.
+#[test]
+fn a_survey_is_volar_survey_json_at_the_runs_state() {
+    let cli = |args: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(runs_dir())
+            .arg(args[0])
+            .arg(served_path("bd"))
+            .args(["--json", "--quiet"])
+            .args(&args[1..])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let ask = |s: &mut Server, params: Value| {
+        s.handle_request(Request::new(
+            RequestId::from(1),
+            volar_lsp::run::SURVEY_METHOD.to_string(),
+            params,
+        ))
+        .response_result
+    };
+    let (mut s, uri) = server_with("bd");
+    let id = json!({"uri": uri});
+    let with = |case: u64, points: &str, state: Value| json!({"textDocument": id, "case": case, "points": points, "state": state});
+    let grid = "60,-20,-5:60,20,-5:60,20,10:60,-20,10:5:4";
+    let line = "-10,0,0:-10,0,3:3";
+
+    let got = ask(&mut s, with(1, &format!("{grid}; {line}"), Value::Null)).unwrap();
+    assert_eq!(
+        (&got["ok"], &got["stale"], &got["error"]),
+        (&json!(true), &json!(false), &Value::Null)
+    );
+    let (g, l) = (format!("--grid={grid}"), format!("--line={line}"));
+    assert_eq!(got["result"], cli(&["survey", "--case", "1", &g, &l]));
+    assert_eq!(got["result"]["points"].as_array().unwrap().len(), 23);
+
+    // A turning trim's state, at points given one by one.
+    let trim = cli(&["trim", "--case", "2", "--velocity", "7"]);
+    let d = std::env::temp_dir().join(format!("volar-lsp-survey-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let (state, points) = (d.join("trim.json"), d.join("points.txt"));
+    std::fs::write(&state, trim.to_string()).unwrap();
+    std::fs::write(&points, "60 0.1 0\n0 60 1e-3\n").unwrap();
+    let (state, points) = (state.to_str().unwrap(), points.to_str().unwrap());
+    let args = ["survey", "--case", "2", "--points", points];
+    let got = ask(&mut s, with(2, "60,0.1,0;0,60,1e-3", trim)).unwrap();
+    let want = cli(&[&args[..], &["--state-from", state]].concat());
+    assert_eq!((&got["ok"], &got["result"]), (&json!(true), &want));
+    assert_ne!(want, cli(&args));
+    let _ = std::fs::remove_dir_all(&d);
+
+    // Refused points, each with its own message only.
+    for (points, why) in [
+        ("", "give the points: X,Y,Z, a line, a grid or a file"),
+        ("0,0,0:1,0,0:1", "'1' is not a whole number from 2 up"),
+        ("0,0,0:1,x,0:4", "'x' is not a number"),
+    ] {
+        let got = ask(&mut s, with(1, points, Value::Null)).unwrap();
+        assert_eq!(
+            (&got["ok"], &got["result"], &got["error"]),
+            (&json!(false), &Value::Null, &json!(why)),
+            "{points:?}"
+        );
+    }
+    let got = ask(&mut s, with(1, "no such file.txt", Value::Null)).unwrap();
+    assert_eq!(got["ok"], json!(false));
+    let error = got["error"].as_str().unwrap();
+    assert!(
+        error.starts_with("volar survey: ") && error.contains("no such file.txt"),
+        "{error}"
+    );
+    let got = ask(&mut s, with(99, "0,0,0", Value::Null)).unwrap();
+    assert_eq!(got["ok"], json!(false));
+    assert!(got["error"].is_string());
+
+    for bad in [
+        json!({"textDocument": id, "case": 0, "points": "0,0,0"}),
+        json!({"textDocument": id, "points": "0,0,0"}),
+        json!({"textDocument": id, "case": 1}),
+        json!({"case": 1, "points": "0,0,0"}),
+        json!({"textDocument": id, "case": 1, "points": "0,0,0", "state": 3}),
+    ] {
+        let e = ask(&mut s, bad).unwrap_err();
+        assert_eq!(e.message, "bad volar/survey parameters");
+    }
+    let other =
+        json!({"textDocument": {"uri": "file:///nowhere.avl"}, "case": 1, "points": "0,0,0"});
+    assert_eq!(ask(&mut s, other).unwrap(), Value::Null);
 }

@@ -88,9 +88,7 @@ fn blocks(page: &str) -> Vec<(String, String, Vec<String>)> {
 }
 
 fn page() -> String {
-    std::fs::read_to_string(workspace_root().join("docs/mrf-format.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
+    volar_testdata::doc_text("docs/mrf-format.md")
 }
 
 #[test]

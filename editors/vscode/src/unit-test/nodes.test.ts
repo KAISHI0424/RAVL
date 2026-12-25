@@ -10,8 +10,10 @@ import { clTarget, constraintSummary } from "../commands/report";
 import {
   badgeCount,
   buildNodes,
+  caseApart,
   caseDescription,
   caseTooltip,
+  titleApart,
   resultNodes,
   runCasesNode,
   runFileOf,
@@ -148,11 +150,11 @@ test("vanilla run cases, exact", () => {
   assert.strictEqual(
     runDump(runCasesNode(loadRunCases("vanilla"))),
     `Run cases (5) [vanilla.run] <run-all>
-  Case 1 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
-  Case 2 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
-  Case 3 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
-  Case 4 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
-  Case 5 [trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 1 [beta 0, trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 2 [beta 5, trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 3 [beta 10, trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 4 [beta 15, trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
+  Case 5 [beta 20, trims alpha (CL 1.16647), aileron, elevator, rudder] <debug-alt>
 runcase/1 runs 1
 runcase/2 runs 2
 runcase/3 runs 3
@@ -350,8 +352,23 @@ test("run case descriptions", () => {
   const bd = runCasesNode(loadRunCases("bd"));
   assert.ok(bd.children.every((n) => n.description === "trims alpha (CL 0.7), beta, elevator, rudder"));
   const vanilla = runCasesNode(loadRunCases("vanilla"));
-  assert.strictEqual(vanilla.children[0].description, "trims alpha (CL 1.16647), aileron, elevator, rudder");
+  assert.strictEqual(vanilla.children[1].description, "beta 5, trims alpha (CL 1.16647), aileron, elevator, rudder");
   assert.strictEqual(runCasesNode(loadRunCases("testdes")).children[0].description, "untrimmed");
+  // T2835: cases of one title and trims say what tells them apart, but not a CL target twice; equal cases say nothing.
+  const apart = [
+    { variable: "alpha", constraint: "CL", value: 0.5 },
+    { variable: "elevator", constraint: "Cm  pitchmom", value: 0.1 },
+    { variable: "flap", constraint: "flap", value: -12 },
+  ];
+  const c = { number: 1, title: "", trim: ["alpha", "elevator"], constraints: apart.slice(0, 2), apart };
+  assert.strictEqual(caseDescription(c), "Cm pitchmom 0.1, flap -12, trims alpha (CL 0.5), elevator");
+  assert.strictEqual(caseApart(c), "CL 0.5, Cm pitchmom 0.1, flap -12");
+  assert.strictEqual(caseDescription({ number: 1, title: "", trim: [], apart: apart.slice(2) }), "flap -12, untrimmed");
+  assert.strictEqual(caseApart({ apart: [] }), "");
+  assert.strictEqual(caseApart({}), "");
+  assert.strictEqual(titleApart("-unnamed-", "beta 5"), "-unnamed- (beta 5)");
+  assert.strictEqual(titleApart("", "beta 5"), "beta 5");
+  assert.strictEqual(titleApart("Cruise", ""), "Cruise");
   // Without constraints (an older server): the variables alone.
   assert.strictEqual(caseDescription({ number: 1, title: "", trim: ["alpha", "elevator"] }), "trims alpha, elevator");
 });

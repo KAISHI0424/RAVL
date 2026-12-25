@@ -162,10 +162,7 @@ fn join_slopes(polar: &[f64; 6]) -> [(f64, f64, f64); 2] {
 /// jump; each listed number is recomputed from `cdcl` to 1e-12.
 #[test]
 fn slope_jump_table_matches_cdcl() {
-    let page =
-        fs::read_to_string(volar_testdata::workspace_root().join("docs/theory/cdcl-drag-polar.md"))
-            .unwrap()
-            .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/theory/cdcl-drag-polar.md");
     // Rows: | label | join | CL | slope below | slope above | jump | ratio |
     let rows: Vec<Vec<String>> = page
         .lines()

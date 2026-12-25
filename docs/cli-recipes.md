@@ -159,6 +159,28 @@ solver warning, then a summary (exit code 1 when a trim fails):
 $ volar check vanilla.avl --solve
 ```
 
+## Is the mesh fine enough?
+
+`--convergence` solves each case's state once more with twice the vortices
+along the chord and the span (a VOLAR addition) and says how far CL and the
+induced drag are from their values on an endlessly fine mesh, by Richardson's
+estimate for a lattice that converges about like one over its counts:
+
+```console
+$ volar solve bd.avl --convergence
+```
+
+```text
+ Mesh convergence of run case 1 (Richardson, first order; VOLAR's own)
+
+            this mesh   twice the counts   extrapolated    this mesh is off by
+  CLtot     0.7000000          0.6912015      0.6824030    0.0175970 (+2.58 %)
+  CDind     0.0113123          0.0110559      0.0107995    0.0005128 (+4.75 %)
+```
+
+The finer mesh has four times the vortices, more than AVL's arrays hold on
+b737 (6020 against 5000): that takes about 8 seconds and 1.1 GB.
+
 ## Quiet runs in scripts
 
 `-q` leaves the files' warnings off stderr (suprabad.avl's missing body
@@ -219,13 +241,49 @@ behind the wing, and a plane across the wake:
 ```console
 $ volar survey vanilla.avl --alpha 5 --line=2,0,0.5:6,0,0.5:5
 $ volar survey vanilla.avl --alpha 5 --grid=6,-6,-1:6,6,-1:6,6,2:6,-6,2:25:7 --csv -o wake-plane.csv
+$ volar survey vanilla.avl --alpha 5 --grid=6,-6,-1:6,6,-1:6,6,2:6,-6,2:25:7 --vtk -o wake-plane.vtk
 ```
 
 `--grid` takes the four corners of a patch, in order around it, and the number
 of points along its two sides. `--points FILE` reads x y z from a file, one point
-to a line; the CSV can be read again this way. The velocity is that of the air
+to a line; the CSV can be read again this way. `--json` gives the points with
+the state and the reference values for a script, `--vtk` a file for ParaView:
+each patch as a surface, each line joined, the velocity as arrows or colours,
+to lay over the wing of `volar pressures --format vtk`. The velocity is that of the air
 in axes that do not turn with the aircraft, as in AVL: the survey of a rolling
 or pitching run case leaves out the rotation itself.
+
+## Pressures on the real surface
+
+`volar pressures` prints the pressure coefficient on the lower and the upper
+surface at every vortex element: half the element's load on either side, and
+the pressure from the airfoil's thickness. The points lie on the real airfoil,
+with its camber, thickness, twist and dihedral:
+
+```console
+$ volar pressures vanilla.avl --alpha 5 -o cp.csv
+$ volar pressures vanilla.avl --alpha 5 --format avl -o cpoml.dat
+$ volar pressures vanilla.avl --alpha 5 --format vtk -o vanilla-cp.vtk
+```
+
+The CSV's rows go with those of `volar loads` (the same surface, strip and
+vortex numbers). The second command writes the file of AVL's `CPOM`, digit for
+digit. Take care with its last two columns: AVL 3.52 has them swapped, so
+that the upper surface of a lifting wing gets the higher pressure. The CSV has
+them the right way round.
+
+The third command writes the two surfaces for ParaView, one quad below and one
+above per vortex element with its pressure `cp`, and `side` (0 below, 1 above),
+`surface`, `strip` and `vortex` to pick a part by. Each strip has points of its
+own, so a narrow gap can show where the dihedral or the twist changes. AVL's
+file has a slip here too: the grid of a vertical fin leaves out the tip edge
+and has the edge next to the root twice. The VTK file has every edge.
+
+A strip that is flat but for round-off has no pressure from its thickness; AVL
+prints random numbers there (three strips on each side of d81's fuselage).
+
+The thickness part is AVL's own estimate: a two-dimensional solution in each
+strip, at zero incidence and without compressibility.
 
 ## Where the time goes
 
@@ -1085,3 +1143,14 @@ the wave drag's share of CD there, the rise above without the second grid:
 ```console
 $ volar grid b737.avl --polars b737-wing.polars --karman-tsien --wave-drag 0.95 --vary mach=0.70:0.82:7 --json -o b737-drag-rise.json
 ```
+
+## The same from Python
+
+```sh
+pip install volar
+```
+
+installs the Python package, imported as `volar`, which loads the same
+files and gives the same numbers without the command line; its
+[page](../python/volar-py/README.md) starts with an example. The package
+does not bring the `volar` command.

@@ -24,9 +24,7 @@ fn root() -> PathBuf {
 }
 
 fn page() -> String {
-    std::fs::read_to_string(root().join("docs/cli.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
+    volar_testdata::doc_text("docs/cli.md")
 }
 
 #[test]
@@ -106,7 +104,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 345);
+    assert_eq!(options, 366);
 }
 
 #[test]
@@ -163,9 +161,25 @@ fn xtask_writes_the_page() {
 
 /// T1514: the subcommands with `-q, --quiet` (they read a configuration
 /// and print its files' warnings on stderr).
-const QUIET: [&str; 17] = [
-    "fmt", "stl", "solve", "derivs", "hinge", "modes", "trim", "shear", "run", "loads", "survey",
-    "grid", "response", "locus", "polars", "stall", "sweep",
+const QUIET: [&str; 18] = [
+    "fmt",
+    "stl",
+    "solve",
+    "derivs",
+    "hinge",
+    "modes",
+    "trim",
+    "shear",
+    "run",
+    "loads",
+    "survey",
+    "pressures",
+    "grid",
+    "response",
+    "locus",
+    "polars",
+    "stall",
+    "sweep",
 ];
 
 /// T1514: the subcommands without it: `check` reports the warnings as its

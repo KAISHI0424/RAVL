@@ -1,0 +1,210 @@
+// T2842: the Trefftz plane panel: a webview that draws AVL's Trefftz plane
+// plot (media/trefftz.js) of a file's last run. The geometry is asked from
+// the server at each run, so a later edit doesn't move the plot's strips.
+
+import * as vscode from "vscode";
+import type { LanguageClient } from "vscode-languageclient/node";
+import type { RunEvent } from "../commands/report";
+import { caseName } from "../tree/nodes";
+import { PlotPanel, fileName } from "./plot";
+import { RanFiles } from "./ran-files";
+
+export const SHOW_TREFFTZ_COMMAND = "volar.showTrefftz";
+export const TREFFTZ_VIEW_TYPE = "volar.trefftz";
+
+const PAGE = {
+  viewType: TREFFTZ_VIEW_TYPE,
+  title: "VOLAR Trefftz Plane",
+  script: "trefftz-panel.js",
+  body: `<div id="tables"><table id="numbers"></table><table id="controls"></table></div>
+<div id="note" role="status" hidden></div>
+<div id="toolbar" role="toolbar" aria-label="Trefftz plane plot"><div id="views" role="group" aria-label="View"></div><div id="curves" role="group" aria-label="Curves"></div><div id="limits" role="group" aria-label="Limits"><label><span id="across-name">y limits</span> <input id="across"></label><label>cl limits <input id="load"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
+  style: `
+  #tables { display: flex; flex-wrap: wrap; align-items: flex-start; margin-bottom: 8px; }
+  .key { vertical-align: middle; }
+  .curve { fill: none; stroke-width: 2; stroke-linejoin: round; }
+  .arrow { stroke-width: 1.25; }
+  .orange { stroke: var(--vscode-charts-orange); }
+  .red { stroke: var(--vscode-charts-red); }
+  .green { stroke: var(--vscode-charts-green); }
+  .blue { stroke: var(--vscode-charts-blue); }`,
+};
+
+/** The page's report after drawing. */
+export interface TrefftzDrawn {
+  /** T2863: the heading's text: "vanilla.avl, case 2: beta 5". */
+  readonly title: string;
+  /** "y", "z" or "trace". */
+  readonly view: string;
+  /** The curves shown (keys of media/trefftz.js CURVES). */
+  readonly shown: readonly string[];
+  readonly surfaces: number;
+  /** The lines drawn (a rear view: a trace per surface and an arrow per strip). */
+  readonly curves: number;
+  /** The places a hover finds a strip at. */
+  readonly points: number;
+  /** Why nothing is drawn, or a caution; "" without one. */
+  readonly note: string;
+  /** T2844: the surface numbers drawn. */
+  readonly numbers: number;
+  /** T2844: the heading's rows, then the controls': names and numbers in turn. */
+  readonly heading: readonly (readonly string[])[];
+  /** T2844: the limits typed for each axis ("auto" for its own) and why one was refused. */
+  readonly limits: Readonly<Record<string, string>>;
+  readonly errors: readonly string[];
+}
+
+/** The one case of `volar solve --json` in a run's answer, or null. */
+function caseOf(e: RunEvent): Record<string, unknown> | null {
+  const cases = (e.answer?.result as { cases?: unknown[] } | null | undefined)?.cases;
+  return e.answer?.ok === true && Array.isArray(cases) ? ((cases[0] as Record<string, unknown>) ?? null) : null;
+}
+
+/** The plot's heading: the file, the case, its title and (T2863) what tells it from others of that title. */
+export function trefftzHeading(uri: string, n: number, run: Record<string, unknown>, apart = ""): string {
+  const title = caseName(typeof run.title === "string" ? run.title : "", apart);
+  return `${fileName(uri)}, case ${n}${title === "" ? "" : `: ${title}`}`;
+}
+
+export class TrefftzPanel extends PlotPanel {
+  private readonly drawn = new vscode.EventEmitter<TrefftzDrawn>();
+  /** Fires after each drawing. */
+  readonly onDidDraw = this.drawn.event;
+  private readonly picked = new vscode.EventEmitter<{ uri: string; case: number; surface: number; strip: number }>();
+  /** Fires when a click picks a strip (surface and strip from 0). */
+  readonly onDidPickStrip = this.picked.event;
+  /** Each file's last solved run with its geometry, by URI. */
+  private readonly plots = new Map<string, { case: number; message: Record<string, unknown> }>();
+  /** The runs whose geometry is still on its way, by URI: the newest of each file. */
+  private readonly coming = new Map<string, Promise<void>>();
+  /** T2863: whether each file still is the one that ran. */
+  private readonly files = new RanFiles();
+  /** The file and the case shown. */
+  private shown: { uri: string; case: number } | undefined;
+
+  constructor(
+    extensionUri: vscode.Uri,
+    private readonly client: LanguageClient,
+  ) {
+    super(extensionUri, PAGE);
+  }
+
+  /** The case of `uri` the panel can show without a run. */
+  caseOf(uri: vscode.Uri): number | undefined {
+    return this.plots.get(uri.toString())?.case;
+  }
+
+  /** The case drawn last, for tests. */
+  get shownCase(): number | undefined {
+    return this.shown?.case;
+  }
+
+  /** Keeps run `e` for its file; an open panel turns to it. */
+  async ran(e: RunEvent): Promise<void> {
+    const run = caseOf(e);
+    if (run === null) {
+      return;
+    }
+    this.files.ran(e.uri);
+    const mine = this.keep(e, run, () => this.coming.get(e.uri) === mine);
+    this.coming.set(e.uri, mine);
+    try {
+      await mine;
+    } finally {
+      if (this.coming.get(e.uri) === mine) {
+        this.coming.delete(e.uri);
+      }
+    }
+  }
+
+  /** Keeps the plot of `run` unless a later run of the file came meanwhile. */
+  private async keep(e: RunEvent, run: Record<string, unknown>, newest: () => boolean): Promise<void> {
+    const geometry = await this.client.sendRequest<unknown>("volar/geometry", { textDocument: { uri: e.uri } });
+    if (!newest()) {
+      return;
+    }
+    this.plots.set(e.uri, {
+      case: e.case,
+      message: {
+        type: "plot",
+        uri: e.uri,
+        heading: trefftzHeading(e.uri, e.case, run, e.apart),
+        geometry,
+        run,
+        stale: e.answer?.stale === true,
+      },
+    });
+    if (this.visible) {
+      this.draw(e.uri);
+    }
+  }
+
+  /** T2863: the files may have changed: the note says when the one shown did since its run. */
+  edited(): void {
+    if (this.visible && this.shown !== undefined) {
+      this.post({ type: "changed", uri: this.shown.uri, changed: this.files.changed(this.shown.uri) });
+    }
+  }
+
+  /** Opens the panel (or brings it forward) with the last run of `uri`, never first with the run before it. */
+  async show(uri: vscode.Uri): Promise<void> {
+    await this.coming.get(uri.toString())?.catch(() => undefined);
+    this.open();
+    this.draw(uri.toString());
+  }
+
+  /** T2844, for tests: type `text` in the limits box of the axis "across" or "load". */
+  setLimits(box: "across" | "load", text: string): void {
+    this.post({ type: "limits", box, text });
+  }
+
+  /** For tests: the mouse on a strip, with a click when `click`. */
+  hover(surface: number, strip: number, click = false): void {
+    this.post({ type: "hover", surface, strip, click });
+  }
+
+  dispose(): void {
+    super.dispose();
+    this.drawn.dispose();
+    this.picked.dispose();
+  }
+
+  private draw(uri: string): void {
+    const plot = this.plots.get(uri);
+    if (plot !== undefined) {
+      this.shown = { uri, case: plot.case };
+      this.post({ ...plot.message, changed: this.files.changed(uri) }, fileName(uri));
+    }
+  }
+
+  protected svgFile(view: string): vscode.Uri | undefined {
+    if (this.shown === undefined) {
+      return undefined;
+    }
+    const { uri, case: n } = this.shown;
+    const name = fileName(uri).replace(/\.[^.]*$/, "");
+    return vscode.Uri.joinPath(vscode.Uri.parse(uri), "..", `${name}-case-${n}.trefftz-${view}.svg`);
+  }
+
+  protected receive(m: { type?: string } & Record<string, unknown>): void {
+    if (m.type === "drawn") {
+      // A page restored after a reload says what it still shows.
+      this.shown ??= typeof m.uri === "string" ? { uri: m.uri, case: Number(m.case) } : undefined;
+      this.drawn.fire({
+        title: String(m.title ?? ""),
+        view: String(m.view),
+        shown: Array.isArray(m.shown) ? m.shown.map(String) : [],
+        surfaces: Number(m.surfaces),
+        curves: Number(m.curves),
+        points: Number(m.points),
+        note: String(m.note ?? ""),
+        numbers: Number(m.numbers),
+        heading: Array.isArray(m.heading) ? (m.heading as string[][]) : [],
+        limits: (m.limits as Record<string, string> | undefined) ?? {},
+        errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
+      });
+    } else if (m.type === "pick" && this.shown !== undefined) {
+      this.picked.fire({ ...this.shown, surface: Number(m.surface), strip: Number(m.strip) });
+    }
+  }
+}

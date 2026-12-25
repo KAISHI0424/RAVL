@@ -2,7 +2,6 @@
 //! "Checks" in `docs/theory/induced-force.md` is recomputed here from
 //! fresh solves and must equal the page to the digits it prints.
 
-use std::fs;
 use std::path::Path;
 
 use volar_aero::{
@@ -12,7 +11,6 @@ use volar_aero::{
 use volar_geom::Vec3;
 use volar_geom::mesh::Mesh;
 use volar_io::avl::parse_avl;
-use volar_testdata::workspace_root;
 
 const ALPHA: f64 = 0.1;
 
@@ -157,9 +155,7 @@ fn compute(key: &str) -> f64 {
 
 /// `(key, printed value)` from the page's table.
 fn table() -> Vec<(String, String)> {
-    let page = fs::read_to_string(workspace_root().join("docs/theory/induced-force.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/theory/induced-force.md");
     page.lines()
         .filter_map(|l| {
             let cells: Vec<&str> = l.split('|').map(str::trim).collect();

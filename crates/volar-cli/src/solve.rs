@@ -94,6 +94,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         "loads"
     } else if listings.survey.is_some() {
         "survey"
+    } else if listings.pressures.is_some() {
+        "pressures"
     } else if listings.grid.is_some() {
         "grid"
     } else if listings.as_run {
@@ -276,6 +278,7 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         name: &name,
         file: &file,
         mesh: &mesh,
+        latin1,
         run: &run,
         overrides,
         controls,
@@ -482,6 +485,8 @@ pub const SETUP_STAGE: &str = "setup (AIC, LU, unit solutions, velocity matrices
 pub const SOLVE_STAGE: &str = "solve (GAMSUM, VELSUM, forces)";
 /// EXEC's whole trim, instead of the two above.
 pub const TRIM_STAGE: &str = "trim (EXEC: setup and Newton steps)";
+/// `--convergence`'s setup and solve at twice the vortex counts (T1601).
+pub const CONVERGENCE_STAGE: &str = "mesh convergence (setup and solve at twice the counts)";
 /// The listings' text, after the solve.
 pub const LISTING_STAGE: &str = "listings";
 /// `volar grid --timing`'s stage of every state's setup and solve (T953).
@@ -511,6 +516,8 @@ struct Model<'a> {
     name: &'a str,
     file: &'a AvlFile,
     mesh: &'a Mesh,
+    /// Whether the file's bytes were read as Latin-1.
+    latin1: bool,
     run: &'a RunFile,
     overrides: &'a Overrides,
     /// T1631: controls driven to zero of a moment (control index, constraint).
@@ -606,8 +613,11 @@ pub struct Listings {
     /// the strip's chord (`--at`, T2666).
     pub loads_per_strip: Option<f64>,
     /// `volar survey` (T2792): instead of FT, the velocities at these
-    /// points, as CSV when the flag is set.
-    pub survey: Option<(Vec<volar_geom::Vec3>, bool)>,
+    /// points.
+    pub survey: Option<(Vec<volar_geom::Vec3>, volar_cli::survey::SurveyFormat)>,
+    /// `volar pressures` (T2799): instead of FT, the pressures on the
+    /// outer surfaces in this format.
+    pub pressures: Option<Option<volar_cli::cli::PressureFormat>>,
     /// `volar shear --torsion` (T2668): each station's torsional moment
     /// about this fraction of the chord (`--at`).
     pub torsion: Option<f64>,
@@ -643,6 +653,10 @@ pub struct Listings {
     /// `volar solve --decamber` (T1592): the strips' stall margins by
     /// decambering onto `polars`, after the listings.
     pub decamber: bool,
+    /// `volar solve --convergence` (T1601): CL and CDind against their
+    /// Richardson estimates from a mesh at twice the vortex counts, after
+    /// the listings.
+    pub convergence: bool,
     /// `volar derivs --alpha-dot` (T1106): VOLAR's alpha-dot block
     /// (`volar_aero::operx::alpha_dot_text`) after the ST listing.
     pub alpha_dot: bool,
@@ -952,6 +966,8 @@ pub struct Grid {
     pub printed_moments: bool,
     /// `--json` (T952): one JSON object instead of the CSV.
     pub json: bool,
+    /// `--progress` (T2806): the states solved so far on stderr.
+    pub progress: bool,
     /// `--states TABLE.csv` (T957): the states of a sweep table instead of
     /// `axes`.
     pub states: Option<PathBuf>,
@@ -993,6 +1009,8 @@ impl Model<'_> {
             "volar loads"
         } else if self.listings.survey.is_some() {
             "volar survey"
+        } else if self.listings.pressures.is_some() {
+            "volar pressures"
         } else if self.listings.grid.is_some() {
             "volar grid"
         } else if self.listings.as_run {
@@ -1289,6 +1307,58 @@ impl Model<'_> {
             .decambered(case, point)?
             .listing(self.mesh, point.alpha);
         Ok(format!(" {}\n{block}", "-".repeat(63)))
+    }
+
+    /// `volar solve --convergence` (T1601): the estimates for run case
+    /// `case` solved at `point`, from one more setup and solve.
+    fn convergence(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<volar_aero::convergence::Convergence, Stop> {
+        let dir = self.path.parent().unwrap_or(Path::new(""));
+        self.timed(CONVERGENCE_STAGE, || {
+            volar_aero::convergence::check_solved(
+                self.file,
+                (dir, self.latin1),
+                point,
+                &self.deldes,
+                &solution.totals,
+            )
+        })
+        .map_err(|e| {
+            Stop::Error(format!(
+                "run case {case} of {}: --convergence: {e}",
+                self.name
+            ))
+        })
+    }
+
+    /// [`Self::convergence`]'s block, a line of dashes above it.
+    fn convergence_text(
+        &self,
+        case: usize,
+        point: &OperatingPoint,
+        solution: &Solution,
+    ) -> Result<String, Stop> {
+        let c = self.convergence(case, point, solution)?;
+        let mut out = format!(
+            " {}\n Mesh convergence of run case {case} (Richardson, first order; VOLAR's own)\n\n",
+            "-".repeat(63)
+        );
+        out += "            this mesh   twice the counts   extrapolated    this mesh is off by\n";
+        for (name, e) in [("CLtot", c.cl), ("CDind", c.cdi)] {
+            let percent = 100.0 * e.coarse_error() / e.extrapolated;
+            out += &format!(
+                "  {name} {:>13.7} {:>18.7} {:>14.7} {:>12.7} ({percent:+.2} %)\n",
+                e.coarse,
+                e.fine,
+                e.extrapolated,
+                e.coarse_error(),
+            );
+        }
+        Ok(out)
     }
 
     /// `volar solve --critical-mach` (T1338): the table of every strip's
@@ -1733,6 +1803,11 @@ impl Model<'_> {
         if self.listings.decamber {
             case["decambered"] = self.decambered(s.case, &s.point)?.json();
         }
+        // T1601: against a mesh at twice the vortex counts.
+        if self.listings.convergence {
+            let c = self.convergence(s.case, &s.point, &s.solution)?;
+            case["convergence"] = volar_cli::solve_json::convergence_json(&c);
+        }
         Ok(case)
     }
 
@@ -2073,8 +2148,10 @@ impl Model<'_> {
         case: usize,
         point: &OperatingPoint,
         points: &[volar_geom::Vec3],
-        csv: bool,
+        format: &volar_cli::survey::SurveyFormat,
+        title: &str,
     ) -> Result<String, Stop> {
+        use volar_cli::survey::SurveyFormat;
         let (file, mesh) = (self.file, self.mesh);
         let fail = |e: volar_aero::SolveError| {
             Stop::Error(format!(
@@ -2082,46 +2159,86 @@ impl Model<'_> {
                 self.name
             ))
         };
-        let xyz_ref = point.xyz_ref;
-        let prep =
-            volar_aero::Prepared::new(file, mesh, point.mach, xyz_ref, xyz_ref).map_err(fail)?;
-        // A thousand points at a time (the matrices grow with points times
-        // vortices), and never as many as there are vortices: AVL's VVOR
-        // would take them for control points and use other vortex cores.
-        let size = if mesh.vortices.len() == 1000 {
-            999
-        } else {
-            1000
-        };
-        let mut v = Vec::with_capacity(points.len());
-        for part in points.chunks(size) {
-            let cut = if part.len() == mesh.vortices.len() {
-                1
-            } else {
-                0
-            };
-            let (one, rest) = part.split_at(cut);
-            for some in [one, rest] {
-                let m = prep.off_body_matrices(&file.header, mesh, xyz_ref, some);
-                v.extend(
-                    prep.off_body_velocities(mesh, point, &self.deldes, &m)
-                        .map_err(fail)?,
-                );
+        let r = point.xyz_ref;
+        let prep = volar_aero::Prepared::new(file, mesh, point.mach, r, r).map_err(fail)?;
+        let v = volar_cli::survey::velocities(&prep, file, mesh, point, &self.deldes, points)
+            .map_err(fail)?;
+        let state = self.survey_state(point);
+        Ok(match format {
+            SurveyFormat::Listing => volar_aero::off_body_listing(&state, points, &v),
+            SurveyFormat::Csv => volar_cli::survey::survey_csv(&state, points, &v),
+            SurveyFormat::Vtk(shapes) => volar_cli::survey::survey_vtk(&state, points, &v, shapes),
+            SurveyFormat::Json => {
+                let head = self.case_json(case, title);
+                let v = volar_cli::survey::survey_json(head, &state, points, &v);
+                format!("{v}\n")
             }
-        }
-        let state = volar_aero::SurveyState {
-            refs: references(&file.header),
-            xyz_ref,
+        })
+    }
+
+    /// `volar pressures` (T2799): the outer surfaces with the pressures of
+    /// the loads `dcp`, as JSON without a `format`.
+    fn pressures_text(
+        &self,
+        (case, title): (usize, &str),
+        point: &OperatingPoint,
+        dcp: &[f64],
+        format: Option<volar_cli::cli::PressureFormat>,
+    ) -> Result<String, Stop> {
+        let surfaces = volar_aero::oml::oml_surfaces(self.mesh, dcp)
+            .map_err(|_| Stop::Error(volar_cli::survey::no_pressures(self.name, self.mesh)))?;
+        let Some(format) = format else {
+            let (head, state) = (self.case_json(case, title), self.survey_state(point));
+            let v = volar_cli::survey::pressures_json(head, &state, &surfaces);
+            return Ok(format!("{v}\n"));
+        };
+        Ok(match format {
+            volar_cli::cli::PressureFormat::Avl => volar_aero::oml::oml_text(&surfaces),
+            volar_cli::cli::PressureFormat::Csv => volar_aero::oml::oml_csv(&surfaces),
+            volar_cli::cli::PressureFormat::Vtk => volar_aero::oml::oml_vtk(&surfaces),
+        })
+    }
+
+    /// The solved state and the reference values for the survey's listing
+    /// and the JSON objects.
+    fn survey_state(&self, point: &OperatingPoint) -> volar_aero::SurveyState {
+        volar_aero::SurveyState {
+            refs: references(&self.file.header),
+            xyz_ref: point.xyz_ref,
             axes: AxisOptions::default(),
             alpha: point.alpha,
             beta: point.beta,
             mach: point.mach,
-        };
-        Ok(if csv {
-            volar_cli::survey::survey_csv(&state, points, &v)
-        } else {
-            volar_aero::off_body_listing(&state, points, &v)
+        }
+    }
+
+    /// The first keys of the JSON of one run case: the files, the case, its
+    /// title and the design variables.
+    fn case_json(&self, case: usize, title: &str) -> Value {
+        json!({
+            "file": self.name,
+            "run": self.run_json(),
+            "case": case,
+            "title": title.trim(),
+            "designs": self.designs_json(),
         })
+    }
+
+    /// The run file's name for a JSON object, null without one.
+    fn run_json(&self) -> Value {
+        match self.run {
+            RunFile::Read { .. } => json!(self.run_path.display().to_string()),
+            _ => Value::Null,
+        }
+    }
+
+    /// T1219: every design variable with its value (`--design`).
+    fn designs_json(&self) -> Value {
+        let names = self.file.design_names().into_iter().zip(&self.deldes);
+        names
+            .map(|(name, v)| (name.to_string(), number(*v)))
+            .collect::<serde_json::Map<String, Value>>()
+            .into()
     }
 
     /// `volar loads --json` (T1210): the loads CSV `csv` of run case `case`
@@ -2173,22 +2290,11 @@ impl Model<'_> {
                 })
             })
             .collect();
-        let run = match self.run {
-            RunFile::Read { .. } => json!(self.run_path.display().to_string()),
-            _ => Value::Null,
-        };
         let mut v = json!({
             "file": self.name,
-            "run": run,
+            "run": self.run_json(),
             "case": case,
-            // T1219: every design variable with its value (`--design`).
-            "designs": self
-                .file
-                .design_names()
-                .into_iter()
-                .zip(&self.deldes)
-                .map(|(name, v)| (name.to_string(), number(*v)))
-                .collect::<serde_json::Map<String, Value>>(),
+            "designs": self.designs_json(),
             "q": number(q),
             "loads": loads,
         });
@@ -2236,7 +2342,7 @@ impl Model<'_> {
     /// table in radians, as the library writes them). A state that fails
     /// to solve has its error in the table.
     fn grid_csv(&self, case: usize, point: &OperatingPoint, g: &Grid) -> Result<String, Stop> {
-        use volar_aero::sweep::{solve_grid, table_csv};
+        use volar_aero::sweep::{solve_grid_with, table_csv};
         use volar_cli::grid_table::{
             Columns, critical_lists, polar_grid, rows, table_states, vary_states,
         };
@@ -2249,6 +2355,17 @@ impl Model<'_> {
                     .map_err(|e| Stop::Error(format!("--vary: {e}")))?,
                 false,
             ),
+        };
+        // T2806: `--quiet` leaves the lines out.
+        let total = points.len();
+        let mut lines = volar_cli::progress::Lines::default();
+        let mut report = |done: usize| {
+            if g.progress
+                && !self.listings.quiet
+                && let Some(line) = lines.next(done, total)
+            {
+                eprintln!("volar grid: {line}");
+            }
         };
         let (results, setups, each) = match &self.polars {
             // T1104: each state with the section polars, as `solve --polars`.
@@ -2266,6 +2383,7 @@ impl Model<'_> {
                             &polars.span,
                             &reynolds,
                             cdw,
+                            &mut report,
                         )
                     })
                     .map_err(|e| {
@@ -2277,7 +2395,7 @@ impl Model<'_> {
             }
             None => {
                 let (results, setups) = self.timed(GRID_STAGE, || {
-                    solve_grid(file, self.mesh, &points, &self.deldes, g.fast)
+                    solve_grid_with(file, self.mesh, &points, &self.deldes, g.fast, &mut report)
                 });
                 (results, setups, None)
             }
@@ -2657,8 +2775,11 @@ impl Model<'_> {
         if let Some(g) = &self.listings.grid {
             return self.grid_csv(case, &point, g);
         }
-        if let Some((points, csv)) = &self.listings.survey {
-            return self.survey_text(case, &point, points, *csv);
+        if let Some((points, format)) = &self.listings.survey {
+            return self.survey_text(case, &point, points, format, &run_title);
+        }
+        if let Some(format) = self.listings.pressures {
+            return self.pressures_text((case, &run_title), &point, &solution.dcp, format);
         }
         let axes = AxisOptions::default();
         let control_names = file.control_names();
@@ -2796,6 +2917,9 @@ impl Model<'_> {
             if l.decamber {
                 out += &self.decambered_text(case, &point)?;
             }
+            if l.convergence {
+                out += &self.convergence_text(case, &point, &solution)?;
+            }
             return Ok(out);
         }
         if l.surfaces {
@@ -2876,6 +3000,9 @@ impl Model<'_> {
         }
         if l.decamber {
             out += &self.decambered_text(case, &point)?;
+        }
+        if l.convergence {
+            out += &self.convergence_text(case, &point, &solution)?;
         }
         Ok(out)
     }

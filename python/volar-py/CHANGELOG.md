@@ -1,0 +1,46 @@
+# What is new in volar (Python)
+
+## 0.0.2
+
+New functions:
+
+- `volar.solve` and `volar.solve_table`: a run case's forces, moments and
+  strips, or several cases as one table. `solve(convergence=True)` compares
+  them with a finer mesh.
+- `volar.derivatives`: the stability derivatives of a run case.
+- `volar.grid`: every combination of angles, rates, controls and Mach
+  numbers, or the states of a table.
+- `volar.hinge_moments`, `volar.shear` and `volar.loads`: the control
+  surfaces' hinge moments, the shear force, bending moment and torsion along
+  the span, and the forces on the structure.
+- `volar.survey` and `volar.pressures`: the flow's velocity at points off
+  the model, and the pressures on the wings' two surfaces.
+- `volar.strip_polars`: each strip's section numbers from a side file's
+  polars.
+- `volar.sensitivities`: the derivatives of a sweep's outputs by its
+  parameters, with error bounds.
+- `volar.sweep_best` and `volar.sweep_first`: the best row of a sweep's
+  results, and the first that passes a value.
+- `Prepared.trim`, `Prepared.derivatives` and `Prepared.stall`: trimming, the
+  derivatives and the lift past stall at a prepared setup.
+
+New options:
+
+- `polars=`, `karman_tsien=` and `kappa=`: section polars and the
+  compressibility corrections, in the functions above, `Prepared.evaluate`,
+  `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`.
+- `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
+  `yaw_zero=`), the wake's lag (`rate_terms=`, `lag=`, `lag_pairs=`), the
+  system's matrices (`matrices=`), Etkin's approximate equations of motion
+  (`approximate=`), how far aft the CG can go (`cg_margin=`) and the air's
+  apparent inertia about the CG (`apparent_about_cg=`).
+- `progress=` in `volar.sweep`, `volar.sweep_csv` and `volar.rerun_failed`: a
+  function told how far the run is, which can stop it.
+
+## 0.0.1
+
+The first release: `volar.load`, `Model.prepare`, `Prepared.evaluate`,
+`Prepared.evaluate_batch`, `Prepared.evaluate_arrays`, `volar.modes`,
+`volar.sweep`, `volar.sweep_csv`, `volar.sweep_points`,
+`volar.sweep_summary`, `volar.check_sweep`, `volar.failed_parameters` and
+`volar.rerun_failed`.

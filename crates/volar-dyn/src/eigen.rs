@@ -1368,6 +1368,60 @@ pub fn mass_margin(
     margin_by(scaled, inp.parval[k], scales, true).map(|(m, stop)| (m, stop.map(|i| scales[i])))
 }
 
+/// How far the CG can move before the stability changes: the CG moved aft
+/// by each of `offsets` in turn (along x, the length unit of the `.avl`
+/// file; [`crate::sysmat::SysInputs::with_cg_moved`]), trimmed back by a
+/// couple ([`crate::sysmat::SysInputs::with_moments_held`]), until the
+/// number of unstable modes changes, that offset refined to `1e-6` of
+/// `CREF` (a real root so close to zero is in the round-off of the
+/// position and heading, whose four roots are zero); `None` when it never does. `scale` in the answer is the offset,
+/// `value` the CG's x there, `frequency` that of the mode on the imaginary
+/// axis (0 for a real root, the static limit, next to the neutral point)
+/// and `destabilizing` whether there are more unstable modes past it. A
+/// VOLAR addition (T1242).
+///
+/// It counts modes instead of following them as [`mass_margin`] does: near
+/// the neutral point the phugoid splits into two real roots.
+///
+/// # Errors
+/// A state SYSMAT or the eigensolver refuses ([`MarginError::State`], the
+/// index of its offset, or of the one after it while refining).
+pub fn cg_margin(
+    inp: &crate::sysmat::SysInputs,
+    offsets: &[f64],
+) -> Result<Option<StabilityMargin>, MarginError> {
+    use crate::sysmat::ip;
+    let modes = |index: usize, x: f64| -> Result<Vec<Eigenvalue>, MarginError> {
+        let p = inp
+            .with_cg_moved([x, 0.0, 0.0])
+            .with_moments_held(inp.cmtot);
+        let a = crate::sysmat::sysmat(&p)
+            .map_err(|missing| SensitivitySweepError::Refused { index, missing })
+            .map_err(MarginError::State)?
+            .a;
+        eigenmodes(&a, p.parval[ip::VEE], p.bref, p.unitl)
+            .map(|m| m.iter().map(|m| m.value).collect())
+            .map_err(|error| MarginError::State(SensitivitySweepError::Eigen { index, error }))
+    };
+    if let [only] = offsets {
+        modes(0, *only)?;
+    }
+    for (index, w) in offsets.windows(2).enumerate() {
+        let at = |x: f64| modes(if x == w[0] { index } else { index + 1 }, x);
+        if let Some((scale, frequency, destabilizing)) =
+            count_change(at, w[0], w[1], 1e-6 * inp.cref)?
+        {
+            return Ok(Some(StabilityMargin {
+                scale,
+                value: inp.parval[ip::XCG] + scale,
+                frequency,
+                destabilizing,
+            }));
+        }
+    }
+    Ok(None)
+}
+
 fn margin_by(
     scaled: impl Fn(f64) -> crate::sysmat::SysInputs,
     base: f64,
@@ -1395,22 +1449,69 @@ fn margin_by(
         Ok(_) => (&states[..], None),
     };
     let order = track_modes(states).map_err(MarginError::Tracking)?;
-    let Some(c) = crossings(states, &order, &scales[..states.len()])
-        .into_iter()
-        .next()
-    else {
-        return Ok((None, stop));
-    };
-    let (lo, hi) = (scales[c.state], scales[c.state + 1]);
-    let r = refine_crossing(|s| solve(c.state, s).unwrap_or_default(), &c, lo, hi, 1e-10)
-        .expect("the crossing's own bracket crosses");
-    Ok((
-        Some(StabilityMargin {
-            scale: r.parameter,
-            value: base * r.parameter,
-            frequency: r.frequency,
-            destabilizing: c.destabilizing,
-        }),
-        stop,
-    ))
+    for c in crossings(states, &order, &scales[..states.len()]) {
+        let (lo, hi) = (scales[c.state], scales[c.state + 1]);
+        let modes = |s: f64| solve(c.state, s).unwrap_or_default();
+        let (scale, frequency, destabilizing) = match refine_crossing(modes, &c, lo, hi, 1e-10) {
+            Ok(r) => (r.parameter, r.frequency, c.destabilizing),
+            // T2816: a pair splits into two real roots (or two meet) inside
+            // the bracket, and the root nearest the crossing at each end is
+            // not the one that crosses.
+            Err(_) => {
+                let values = |s: f64| {
+                    let m = solve(c.state, s).map_err(MarginError::State)?;
+                    Ok(m.iter().map(|m| m.value).collect::<Vec<_>>())
+                };
+                match count_change(values, lo, hi, 1e-10)? {
+                    Some(found) => found,
+                    // As many at both ends: two tracks swapped, neither
+                    // crosses.
+                    None => continue,
+                }
+            }
+        };
+        let margin = StabilityMargin {
+            scale,
+            value: base * scale,
+            frequency,
+            destabilizing,
+        };
+        return Ok((Some(margin), stop));
+    }
+    Ok((None, stop))
+}
+
+fn unstable(modes: &[Eigenvalue]) -> usize {
+    modes.iter().filter(|e| e.re > 0.0).count()
+}
+
+/// Where between `lo` and `hi` the number of unstable modes first differs
+/// from `lo`'s, bisected to `tol`: that parameter, the imaginary part of the
+/// mode nearest the imaginary axis there, and whether there are more past
+/// it. `None` when `hi` has as many as `lo`.
+fn count_change(
+    modes_at: impl Fn(f64) -> Result<Vec<Eigenvalue>, MarginError>,
+    mut lo: f64,
+    mut hi: f64,
+    tol: f64,
+) -> Result<Option<(f64, f64, bool)>, MarginError> {
+    let start = unstable(&modes_at(lo)?);
+    let mut at_hi = modes_at(hi)?;
+    if unstable(&at_hi) == start {
+        return Ok(None);
+    }
+    while (hi - lo).abs() > tol {
+        let mid = 0.5 * (lo + hi);
+        let m = modes_at(mid)?;
+        if unstable(&m) == start {
+            lo = mid;
+        } else {
+            (hi, at_hi) = (mid, m);
+        }
+    }
+    let on_axis = at_hi
+        .iter()
+        .min_by(|a, b| a.re.abs().total_cmp(&b.re.abs()))
+        .map_or(f64::NAN, |e| e.im.abs());
+    Ok(Some((hi, on_axis, unstable(&at_hi) > start)))
 }

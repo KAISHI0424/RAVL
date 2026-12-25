@@ -11,11 +11,7 @@ use volar_io::sweep::{Parameter, Sampling, SweepFile, Values, parse_sweep, write
 /// The documented example of docs/sweep.md, without its `samples` and
 /// `seed` lines (they go with `lhs` only).
 fn doc_example() -> String {
-    let page = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/sweep.md"),
-    )
-    .unwrap()
-    .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     let start = page.find("```toml\n").unwrap() + 8;
     let end = start + page[start..].find("```").unwrap();
     page[start..end]

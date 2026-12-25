@@ -95,6 +95,15 @@ test("volar/run parameters for each kind of run", () => {
     runParams(u, 2, { modes: true }),
   );
   assert.deepStrictEqual(runParams(u, 2, {}, { conditionNumbers: true }), runParams(u, 2));
+  // T2827: the mesh convergence, only when asked for.
+  assert.deepStrictEqual(runParams(u, 2, { convergence: true }), {
+    textDocument: { uri: u },
+    case: 2,
+    derivatives: true,
+    elements: true,
+    convergence: true,
+  });
+  assert.deepStrictEqual(runParams(u, 2, { convergence: false }), runParams(u, 2));
   assert.deepStrictEqual(runParams(u, 1, { trimCl: 0.5 }), {
     textDocument: { uri: u },
     case: 1,
@@ -185,6 +194,7 @@ test("Trim's velocity, third argument and progress text", () => {
   );
   assert.strictEqual(runDescription({}), "solving");
   assert.strictEqual(runDescription({ modes: true }), "solving");
+  assert.strictEqual(runDescription({ convergence: true }), "checking the mesh convergence of");
   assert.strictEqual(runDescription({ trimCl: 0.5 }), "trimming to CL 0.5");
   assert.strictEqual(
     runDescription({ trimVelocity: 230, zeroMoments: { cm: ["elevator"], roll: [], yaw: ["rudder"] } }),
@@ -282,10 +292,19 @@ test("a velocity whose level-flight CL needs a high alpha warns", () => {
   const root = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests");
   const bd = JSON.parse(fs.readFileSync(path.join(root, "run", "bd.json"), "utf8")) as RunAnswer;
   const cases = JSON.parse(fs.readFileSync(path.join(root, "runcases", "bd.json"), "utf8")) as {
-    cases: { number: number; level?: { CL: number; velocity: number; velocityUnit?: string } }[];
+    cases: {
+      number: number;
+      level?: { CL: number; velocity: number; velocityUnit?: string; lengthUnit?: string; timeUnit?: string };
+    }[];
   };
   const level = cases.cases[0].level;
-  assert.deepStrictEqual(level, { CL: 0.7, velocity: 5.64806, velocityUnit: "m/s" });
+  assert.deepStrictEqual(level, {
+    CL: 0.7,
+    velocity: 5.64806,
+    velocityUnit: "m/s",
+    lengthUnit: "m",
+    timeUnit: "s",
+  });
   // The case's own velocity gives its own CL; half the speed, four times the CL.
   assert.strictEqual(levelFlightCl(level, 5.64806), 0.7);
   assert.strictEqual(levelFlightCl(level, 5.64806 / 2), 0.7 * 4);

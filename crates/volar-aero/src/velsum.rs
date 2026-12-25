@@ -137,17 +137,18 @@ pub(crate) fn sum_rows(w: &[Vec3], n: usize, g: &[f64]) -> Vec<Vec3> {
     if n == 0 {
         return Vec::new();
     }
-    w.par_chunks(n)
-        .map(|row| {
-            let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
-            for (a, c) in row.iter().zip(g) {
-                x += a.x * c;
-                y += a.y * c;
-                z += a.z * c;
-            }
-            Vec3::new(x, y, z)
-        })
-        .collect()
+    w.par_chunks(n).map(|row| sum_row(row, g)).collect()
+}
+
+/// One row of [`sum_rows`].
+fn sum_row(row: &[Vec3], g: &[f64]) -> Vec3 {
+    let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
+    for (a, c) in row.iter().zip(g) {
+        x += a.x * c;
+        y += a.y * c;
+        z += a.z * c;
+    }
+    Vec3::new(x, y, z)
 }
 
 /// `WCSRD_U(K,I,1)*VINF(1) + ... + WCSRD_U(K,I,6)*WROT(3)`, left to right.
@@ -201,6 +202,48 @@ pub fn velsum(
     let hv_unit: [PointVelocities; UNITS] = std::array::from_fn(|u| hv(&circ.gam_u[u]));
     let control = circ.gam_d.iter().map(|g| hv(g)).collect();
     let design = circ.gam_g.iter().map(|g| hv(g)).collect();
+    with_bodies(n, v, hv_unit, control, design, bodies, flow)
+}
+
+/// [`velsum`] without holding the velocity matrices (T2826): each of their
+/// rows is computed, summed against every circulation and dropped, so the
+/// result is `velsum`'s of [`velocity_matrices`]`(mesh, beta, planes, core)`
+/// bit for bit, for one state in a fraction of the memory.
+///
+/// # Panics
+/// As [`velsum`].
+pub fn velsum_once(
+    mesh: &Mesh,
+    (beta, planes, core): (f64, &ImagePlanes, &CoreSize),
+    circ: &Circulation,
+    bodies: Option<&BodyVelocities>,
+    flow: &Flow,
+) -> Velocities {
+    let hs = horseshoes(mesh);
+    let n = hs.len();
+    let mut gs: Vec<&[f64]> = vec![&circ.gam];
+    gs.extend(circ.gam_u.iter().map(|g| &g[..]));
+    gs.extend(circ.gam_d.iter().map(|g| &g[..]));
+    gs.extend(circ.gam_g.iter().map(|g| &g[..]));
+    for g in &gs {
+        assert_eq!(g.len(), n, "one circulation per vortex");
+    }
+    // Per point, one velocity per circulation.
+    let sums = |points: &[crate::influence::FieldPoint], self_test: bool| -> Vec<Vec<Vec3>> {
+        crate::influence::vvor_map_rows(beta, planes, core, &hs, points, self_test, |row| {
+            gs.iter().map(|g| sum_row(row, g)).collect()
+        })
+    };
+    let at_control = sums(&control_points(mesh), false);
+    let at_bound = sums(&bound_points(mesh), true);
+    let mut all = (0..gs.len()).map(|k| PointVelocities {
+        control: at_control.iter().map(|v| v[k]).collect(),
+        bound: at_bound.iter().map(|v| v[k]).collect(),
+    });
+    let v = all.next().expect("the state's circulation");
+    let hv_unit = std::array::from_fn(|_| all.next().expect("one per unit"));
+    let control = all.by_ref().take(circ.gam_d.len()).collect();
+    let design = all.collect();
     with_bodies(n, v, hv_unit, control, design, bodies, flow)
 }
 

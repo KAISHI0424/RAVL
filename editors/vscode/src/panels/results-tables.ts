@@ -5,6 +5,7 @@
 
 import { runDescription, type RunAnswer, type RunOptions } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
+import { caseName, titleApart } from "../tree/nodes";
 
 /**
  * T1674: results of a trimmed run name its targets after the heading, as
@@ -34,6 +35,8 @@ export interface Table {
   readonly diffs?: readonly (readonly string[])[];
   /** T1632: the panel shows the table folded until it is opened (each surface's strips). */
   readonly folded?: boolean;
+  /** T1640: each row has a button that animates its mode in the 3D view (the modes table). */
+  readonly animated?: true;
   /** T1637: per row, the title of the table its first cell opens (the Strips and modes tables). */
   readonly links?: readonly (string | null)[];
   /**
@@ -98,22 +101,23 @@ export interface Results {
 type Json = Record<string, unknown>;
 
 /**
- * A number as AVL's Fortran `F` format writes it with `d` decimals
- * (`F10.5` in FT, `F11.6` in ST): fixed point, the sign kept on a value
- * that rounds to zero (`-0.00000`). JSON's `"NaN"`, `"Infinity"` and
+ * A number with the `d` decimals of AVL's Fortran `F` format (`F10.5` in
+ * FT, `F11.6` in ST), T2839: but a value that rounds to zero without AVL's
+ * minus sign (`0.00000`, where AVL prints `-0.00000`). JSON's `"NaN"`, `"Infinity"` and
  * `"-Infinity"` and anything else that is not a number stay as text.
  */
 export function avlNumber(v: unknown, d: number): string {
   if (typeof v !== "number") {
     return v === null || v === undefined ? "" : String(v);
   }
-  return Object.is(v, -0) ? `-${(0).toFixed(d)}` : v.toFixed(d);
+  const text = v.toFixed(d);
+  return Number(text) === 0 ? (0).toFixed(d) : text;
 }
 
 /** A number in the panel's format (T131): AVL's `F` format, or 6 significant digits. */
 export function formatNumber(v: unknown, d: number, format: NumberFormat): string {
   if (format === "significant" && typeof v === "number") {
-    return Object.is(v, -0) ? "-0.00000" : v.toPrecision(6);
+    return v.toPrecision(6);
   }
   return avlNumber(v, d);
 }
@@ -344,6 +348,25 @@ export function missingModesNote(modes: readonly { name?: unknown }[]): string |
 }
 
 /**
+ * T2821: a case's `cg_margin` (`volar modes --cg-margin`) in the words of
+ * `volar modes --table`: how far aft the CG can move before the number of
+ * unstable modes changes, or that it doesn't (null); null for no line when
+ * an older volar gives none.
+ */
+export function cgMarginNote(margin: unknown, text: (x: unknown) => string): string | null {
+  if (margin === null) {
+    return "CG margin: no change in stability up to one Cref aft";
+  }
+  const m = obj(margin);
+  if (typeof m.offset !== "number") {
+    return null;
+  }
+  const kind = m.frequency === 0 ? "mode" : "oscillation";
+  const change = m.destabilizing === true ? "more" : "fewer";
+  return `CG margin: ${text(m.offset)} aft (${text(m.offset_cref)} Cref), to Xcg = ${text(m.xcg)}; past it one ${change} ${kind} is unstable`;
+}
+
+/**
  * T2756: what the short period's line under the modes table adds when the
  * short period of `modes` (the modes JSON's) is two real roots: that they
  * are judged as one motion (`volar_dyn::hq::short_period_pair`) and its
@@ -386,6 +409,40 @@ function raisedLimits(product: unknown, rise: unknown, text: (x: unknown) => str
 
 /** T1629: the title of the modes table (the tree's Modes node scrolls to it). */
 export const MODES_TABLE = "Modes (eigenvalues)";
+
+/** T2827: the title of the mesh convergence table. */
+export const CONVERGENCE_TABLE = "Mesh convergence";
+
+/**
+ * T2827: the `convergence` object of `volar solve --convergence --json` as
+ * the block the text command prints; undefined when the answer has none
+ * (not asked for, or refused: the reason is then in its error).
+ */
+function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): Table | undefined {
+  const rows = (
+    [
+      ["CLtot", "CL"],
+      ["CDind", "CDind"],
+    ] as const
+  ).flatMap(([label, key]) => {
+    const e = obj(obj(c)[key]);
+    if (typeof e.error !== "number" || typeof e.extrapolated !== "number") {
+      return [];
+    }
+    const percent = (100 * e.error) / e.extrapolated;
+    const off = Number.isFinite(percent) ? `${percent < 0 ? "" : "+"}${percent.toFixed(2)}` : "-";
+    return [[label, num(e.mesh, 7), num(e.twice, 7), num(e.extrapolated, 7), num(e.error, 7), off]];
+  });
+  return rows.length === 0
+    ? undefined
+    : {
+        title: CONVERGENCE_TABLE,
+        columns: ["", "this mesh", "twice the counts", "extrapolated", "this mesh is off by", "%"],
+        rows,
+        caption:
+          "Richardson's estimate, first order: what an endlessly fine mesh would give (volar solve --convergence)",
+      };
+}
 
 /** `volar modes --json` mode names as `volar modes --table` prints them. */
 const MODE_LABELS: Readonly<Record<string, string>> = {
@@ -526,6 +583,8 @@ export function rangeCases(
  * line of its error under title, the numbers blank (T1797: the whole
  * error in the table's `notes`, shown on hover). The heading names the
  * configuration (from the first answer that gives it) and the case count.
+ * T2835: `apart` is what tells a case from others of its title ("beta 5"),
+ * shown after the title.
  */
 export function allCasesTables(
   runs: readonly { readonly n: number; readonly answer: RunAnswer | null }[],
@@ -534,6 +593,7 @@ export function allCasesTables(
   waiting: readonly number[] = [],
   quantities: readonly string[] = ALL_CASES_QUANTITIES,
   note = "",
+  apart: ReadonlyMap<number, string> = new Map(),
 ): Results {
   const num = (v: unknown) => (v === undefined || v === null ? "" : formatNumber(v, 5, format));
   const blank = quantities.map(() => "");
@@ -558,7 +618,7 @@ export function allCasesTables(
     const title = typeof c.title === "string" ? c.title.trim() : "";
     const values = quantities.map((q) => quantityOf(c, d, q));
     solved.push({ n, row, values });
-    return [String(n), title, ...values.map(num)];
+    return [String(n), titleApart(title, apart.get(n) ?? ""), ...values.map(num)];
   });
   const ranges = quantities.map((_, j) =>
     rangeText(
@@ -649,13 +709,17 @@ export function caseOfRow(
   return Number.isNaN(n) ? undefined : { uri: r.allCasesOf, case: n };
 }
 
-/** The panel's content for answer `a` of run case `n`, numbers in `format` (T131). */
-export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "avl"): Results {
+/**
+ * The panel's content for answer `a` of run case `n`, numbers in `format`
+ * (T131); T2864: `apart` tells the case from others of its title ("beta 5").
+ */
+export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "avl", apart = ""): Results {
   const num = (v: unknown, d: number) => formatNumber(v, d, format);
   const c = obj((obj(a.result).cases as unknown[] | undefined)?.[0]);
   const d = obj((obj((a as unknown as Json).derivatives).cases as unknown[] | undefined)?.[0]);
   const tables: Table[] = [];
-  const title = typeof c.title === "string" ? c.title : "";
+  const own = typeof c.title === "string" ? c.title : "";
+  const title = apart === "" ? own : caseName(own, apart);
   const config = typeof c.configuration === "string" ? c.configuration : "";
   const heading = `${config === "" ? "" : `${config}, `}run case ${n}${title === "" ? "" : `: ${title}`}`;
   if (Object.keys(c).length > 0) {
@@ -692,6 +756,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       columns: ["", "value"],
       rows: pairs(obj(c.totals), TOTALS, 5, format),
     });
+    const convergence = convergenceTable(a.convergence, num);
+    if (convergence !== undefined) {
+      tables.push(convergence);
+    }
   }
   if (Object.keys(d).length > 0) {
     const der = obj(d.derivatives);
@@ -736,6 +804,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
     const notes = [
       missingModesNote(m.modes as Json[]),
+      cgMarginNote(m.cg_margin, (x) => v(x, 4)),
       typeof lv.category === "string" && typeof lv.class === "string"
         ? `MIL-F-8785C levels, category ${lv.category}, class ${named(lv.class)}`
         : null,
@@ -795,6 +864,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ...((m.modes as Json[]).some((k) => Array.isArray(k.vector))
         ? { links: (m.modes as Json[]).map((k, i) => (Array.isArray(k.vector) ? modeShapeTitle(i, k.name) : null)) }
         : {}),
+      // T1640: with the steady motion the modes are about (an older `volar` doesn't give it).
+      ...(typeof m.motion === "object" && m.motion !== null ? { animated: true as const } : {}),
     });
     // T1634: each mode's shape, folded under the modes table.
     (m.modes as Json[]).forEach((k, i) => {

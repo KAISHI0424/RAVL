@@ -40,9 +40,7 @@ fn page_bound(listed: f64) -> f64 {
 /// docs/sweeps.md, line ends as on Linux (T1495: one reader for every
 /// test).
 fn sweeps_page() -> String {
-    std::fs::read_to_string(volar_testdata::workspace_root().join("docs/sweeps.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
+    volar_testdata::doc_text("docs/sweeps.md")
 }
 
 /// T1500: sample `name`'s cell in the bounds table's column `column`,

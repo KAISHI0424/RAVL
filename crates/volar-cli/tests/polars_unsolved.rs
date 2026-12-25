@@ -177,7 +177,7 @@ fn a_solved_case_keeps_its_file() {
 
 #[test]
 fn the_docs_say_what_a_failed_case_does() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/cli-json.md")).unwrap();
+    let page = volar_testdata::doc_text("docs/cli-json.md");
     let row = page
         .lines()
         .find(|l| l.starts_with("| `alphas` |") && l.contains("(T1428)"))

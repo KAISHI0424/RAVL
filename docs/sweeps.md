@@ -121,13 +121,13 @@ folder; the `.avl` file's companions when not named), takes run case
 paths (`WING.section2.chord`, `Sref`, ...; docs/sweep.md) the geometry
 swept too, one mesh per geometry group, the groups in parallel, each row
 equal to the edited file's own sweep bit for bit (`sweep_geometry.rs`).
-When every row shares one Mach number and reference point (and no
-sensitivities are asked for) the groups' setups form a chain instead
-(T1606, T1609), each moved from the previous one: `Prepared::into_moved`
+The groups' setups at each Mach number and reference point form a chain
+instead (T1606, T1609, T1610; not when sensitivities are asked for, nor when
+the chains would save less than half the setups), each moved from the previous one: `Prepared::into_moved`
 updates the AIC's moved rows and columns (rows byte for byte the
-edited file's own sweep, one full assembly for the whole sweep:
+edited file's own sweep, one full assembly for each Mach number and reference point:
 `volar_aero::full_assemblies`, `sweep_chain_count.rs`); with `fast`,
-`Prepared::into_moved_fast` solves through the first setup's bordered
+`Prepared::into_moved_fast` solves through its chain's first setup's bordered
 factors (rows to 1e-10 of each column's peak, `sweep_chain.rs`), and a
 design-change set of at least `CHAIN_BATCH_MIN` states takes the fast
 path, a smaller one exact solves. A move of more than half the lattice
@@ -145,7 +145,9 @@ paths (`volar sweep --dry-run`). `dry_run_groups` (T1556, T1892) counts
 the geometries and design sets the points make (`PointGroups` from
 `point_groups`, re-exported from `volar_io::sweep` with `RUN_CASE_NAMES`;
 1 and 1 for a sweep of run-case names only), for the dry run, the
-Python `sweep_points` and the editor's preview. With the
+Python `sweep_points` and the editor's preview. `sweep_models` (T1552)
+gives the points' edited models themselves (`SweepModels`), for
+`volar sweep --models`. With the
 `[output]` key `sensitivities` it adds `d(COLUMN)/d(PATH)` columns
 (`sensitivity_column` names them, and `sensitivity_error_column` the
 error column that `sensitivity_tol` adds per path), each cell `geomsens::sensitivities`
@@ -163,8 +165,10 @@ each point sets its parameters as `volar trim` sets its options (a
 run-case variable or control parameter becomes direct at the value) and
 is trimmed with EXEC from a fresh session's state, bit for bit what
 `volar_aero::exec::exec` gives (`sweep_trimmed.rs`), points of one
-geometry, Mach number and reference point sharing their setup; after the
-outputs come `ITERATIONS_COLUMN` (`iterations`, the Newton steps) and a
+geometry, Mach number and reference point sharing their setup, which moves
+on to the next geometry (T2831, `sweep_chain_trimmed.rs`: one chain from
+`CHAIN_ALONE_MIN` vortices on, below that one per thread; not with the mesh
+error columns); after the outputs come `ITERATIONS_COLUMN` (`iterations`, the Newton steps) and a
 `trim_column` (`trim(alpha)`, `trim(elevator)`) per variable still
 trimmed, in the run file's units, a `TARGET_NAMES` parameter (`CL`, `CY`,
 `Cl`, `Cm`, `Cn`; T1560) sets the value its variable is trimmed to at each
@@ -177,7 +181,9 @@ unit) builds each point's system as `volar modes` does (docs/sweep.md,
 "Mode columns"); `LEVEL_COLUMNS` names the five level columns, which `level_needs_hq` refuses
 without their category and class, and `LEVEL_WORDS` says what each number 1 to 4
 means, as `volar sweep --summary` and Python's `volar.LEVELS` give it
-(T1987). A `RunSweepError`
+(T1987). `PAST_MCR` and the `MESH_ERRORS` columns (`CL_mesh_error`,
+`CDind_mesh_error`; T2828, `convergence::Doubled`, set up once for the points that share a setup, T2829) go this
+way too (docs/sweep.md). A `RunSweepError`
 names an unreadable file by its resolved path and a run case that does
 not exist. A sweep with more points than its `max_points`
 is refused before anything is loaded. Its `fast` argument (`Option<bool>`) picks the
@@ -186,8 +192,10 @@ the `[output]` `csv` file (resolved from the sweep file's folder) and
 returns a `SweepOutput`: `SweepOutput::Written` with its path, or `SweepOutput::Text` when
 no `csv` is named; nothing is written when the sweep fails.
 `sweep_file_csv_with` and `run_sweep_file_with` take a
-`progress(done, total)` callback, called after each set of design changes
-is solved (the last call is `(total, total)`; none for a refused sweep).
+`progress(done, total)` callback, called after every few points, as many as
+there are threads (T1583, T2805: fewer at the end of a set of design changes;
+the last call is `(total, total)`; none for a refused sweep).
+`solve_grid_with` is `solve_grid` with such a callback, `progress(done)`.
 The `volar sweep` command only wires it up. `read_sweep_file_csv` reads the
 text back into a `SweepFileTable` (parameter paths, output columns, a
 `SweepFileRow` per row with its values and outputs bit for bit or its error text), for scripts and

@@ -248,6 +248,58 @@ pub struct CaseOptions {
     /// `--mass-sensitivities` (T1906): each mode's eigenvalue change per
     /// unit of each mass property.
     pub mass_sensitivities: bool,
+    /// `--cg-margin` (T2817, T2820): the case's `cg_margin`, which
+    /// [`case_json`] adds and [`modes_value`] does not.
+    pub cg_margin: bool,
+}
+
+/// `volar modes --cg-margin` (T2817): how far aft a case's CG can move
+/// before the number of its unstable modes changes
+/// ([`volar_dyn::eigen::cg_margin`]), looked for every fortieth of `CREF`
+/// up to one. `None` when it doesn't change.
+///
+/// # Errors
+/// Why a state has no modes, as one line.
+pub fn cg_margin(cs: &CaseSystem) -> Result<Option<volar_dyn::eigen::StabilityMargin>, String> {
+    let cref = cs.inputs.cref;
+    let offsets: Vec<f64> = (0..=40).map(|k| f64::from(k) * 0.025 * cref).collect();
+    volar_dyn::eigen::cg_margin(&cs.inputs, &offsets).map_err(|e| e.to_string())
+}
+
+/// [`cg_margin`]'s answer as `--json`'s `cg_margin`: `null`, or `offset`
+/// and `xcg` (the `.avl` file's length unit), `offset_cref` (over `CREF`),
+/// `frequency` (rad/s, 0 for a real root) and `destabilizing`.
+#[must_use]
+pub fn cg_margin_json(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMargin>) -> Value {
+    m.map_or(Value::Null, |m| {
+        serde_json::json!({
+            "offset": number(m.scale),
+            "offset_cref": number(m.scale / cs.inputs.cref),
+            "xcg": number(m.value),
+            "frequency": number(m.frequency),
+            "destabilizing": m.destabilizing,
+        })
+    })
+}
+
+/// [`cg_margin`]'s answer as the line below `--table`'s table.
+#[must_use]
+pub fn cg_margin_text(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMargin>) -> String {
+    let Some(m) = m else {
+        return "   CG margin: no change in stability up to one Cref aft\n".into();
+    };
+    let kind = if m.frequency == 0.0 {
+        "mode"
+    } else {
+        "oscillation"
+    };
+    format!(
+        "   CG margin: {:.6} aft ({:.4} Cref), to Xcg = {:.6}; past it one {} {kind} is unstable\n",
+        m.scale,
+        m.scale / cs.inputs.cref,
+        m.value,
+        if m.destabilizing { "more" } else { "fewer" },
+    )
 }
 
 /// `--json`'s `modes` of a case whose sorted `modes` the binary has
@@ -352,17 +404,65 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
         .iter()
         .map(|e| serde_json::json!({"re": number(e.re), "im": number(e.im)}))
         .collect();
-    Ok(serde_json::json!({
+    let mut out = serde_json::json!({
         "case": cs.case,
-        "state": {
-            "alpha": number(cs.alpha),
-            "beta": number(cs.beta),
-            "velocity": number(cs.parval[ip::VEE]),
-            "mass": number(cs.parval[ip::MASS]),
-        },
+        "state": state_json(cs),
+        "parameters": parameters_json(cs),
+        "motion": motion_json(cs),
         "eigenvalues": eig,
         "modes": modes,
-    }))
+    });
+    if o.cg_margin {
+        out["cg_margin"] = cg_margin_json(cs, cg_margin(cs)?);
+    }
+    Ok(out)
+}
+
+/// A case's `state`: the trimmed angles (degrees) and the run case's
+/// velocity and mass, in its own units.
+#[must_use]
+pub fn state_json(cs: &CaseSystem) -> Value {
+    serde_json::json!({
+        "alpha": number(cs.alpha),
+        "beta": number(cs.beta),
+        "velocity": number(cs.parval[ip::VEE]),
+        "mass": number(cs.parval[ip::MASS]),
+    })
+}
+
+/// A case's `parameters` (T2845): the others AVL's root map lists above its
+/// plot (avl.f's `LPPAR`, `PLTPAR`), after the trim: the lift coefficient,
+/// the profile drag, the bank angle (degrees), the density, the turn radius
+/// and the CG's x and z.
+#[must_use]
+pub fn parameters_json(cs: &CaseSystem) -> Value {
+    serde_json::json!({
+        "CL": number(cs.parval[ip::CL]),
+        "CDo": number(cs.parval[ip::CD0]),
+        "bank": number(cs.parval[ip::PHI]),
+        "density": number(cs.parval[ip::RHO]),
+        "turn_radius": number(cs.parval[ip::RAD]),
+        "xcg": number(cs.parval[ip::XCG]),
+        "zcg": number(cs.parval[ip::ZCG]),
+    })
+}
+
+/// A case's `motion` (T1640): the steady motion its modes are about, which
+/// AVL's mode animation adds them to (aplotmd.f `PLOTMD`): the bank,
+/// elevation and heading (degrees), the body rates pb/2V, qc/2V and rb/2V
+/// (geometry axes, `PARVAL(IPROTX..Z)`), the CG the airplane turns about, and
+/// the lengths that scale them.
+#[must_use]
+pub fn motion_json(cs: &CaseSystem) -> Value {
+    let at = |k: usize| number(cs.parval[k]);
+    serde_json::json!({
+        "attitude": [at(ip::PHI), at(ip::THE), at(ip::PSI)],
+        "rates": [at(ip::ROTX), at(ip::ROTX + 1), at(ip::ROTX + 2)],
+        "xyz_cg": [at(ip::XCG), at(ip::XCG + 1), at(ip::ZCG)],
+        "Cref": number(cs.inputs.cref),
+        "Bref": number(cs.inputs.bref),
+        "Lunit": number(cs.inputs.unitl),
+    })
 }
 
 /// What `volar COMMAND` needs a run file for, as its message about one that
@@ -502,6 +602,9 @@ pub struct CaseSetup {
     /// The alpha-dot and beta-dot terms (`--rate-terms`, T2685) with these
     /// wake lags; not with `polars`.
     pub rate_terms: Option<crate::dynamics::LagModel>,
+    /// The air's apparent inertia about each case's CG
+    /// (`--apparent-about-cg`, T2822); not with `approximate`.
+    pub apparent_about_cg: bool,
     /// The object also holds the system built, `matrices` (`--system`,
     /// T2768; [`matrices_json`]).
     pub matrices: bool,
@@ -537,6 +640,12 @@ pub fn file_cases_json_with(
     }
     if setup.polars.is_some() && (setup.approximate || setup.rate_terms.is_some()) {
         return Err("section polars can't go with approximate or rate terms".to_string());
+    }
+    if setup.apparent_about_cg && (setup.approximate || o.cg_margin) {
+        return Err(
+            "the apparent inertia about the CG can't go with approximate or the CG margin"
+                .to_string(),
+        );
     }
     let mut loaded = load_quiet(path, "modes")?;
     // T2239: the run file's cases only, as `volar modes` refuses others.
@@ -586,6 +695,11 @@ pub fn file_cases_json_with(
             let rate_terms = setup.rate_terms.is_some();
             session_systems_model(&loaded, wanted, setup.approximate, rate_terms, &lag)?
         }
+    };
+    let outcomes = if setup.apparent_about_cg {
+        crate::dynamics::apparent_about_cg(&loaded, outcomes)
+    } else {
+        outcomes
     };
     Ok(outcomes
         .into_iter()

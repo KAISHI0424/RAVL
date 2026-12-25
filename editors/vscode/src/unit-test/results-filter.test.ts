@@ -721,6 +721,12 @@ test("textColumns finds the columns that hold text", async () => {
   // Number-like text is still text ("1.2.3", "1,5"), and so is a lower-case "nan".
   assert.deepStrictEqual(f.textColumns([["1.2.3"], ["1,5"]], 1), [true]);
   assert.deepStrictEqual(f.textColumns([["nan"]], 1), [true]);
+  // T2834: "-" (a missing value) beside a number, beside a word, alone and beside blanks.
+  const dashes = [
+    ["1.5", "one", "-", "", "-"],
+    ["-", "-", "-", "-", "NaN"],
+  ];
+  assert.deepStrictEqual(f.textColumns(dashes, 5), [false, true, true, true, false]);
 });
 
 // T1728: the sorted tables round-trip through the panel state.

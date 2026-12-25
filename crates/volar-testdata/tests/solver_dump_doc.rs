@@ -1,7 +1,7 @@
 //! T834: `docs/solver-dump.md` describes every row kind of `solver.txt`:
 //! its table lists exactly the parser's keys, in the order the rows come.
 
-use volar_testdata::{solver_keys, workspace_root};
+use volar_testdata::solver_keys;
 
 /// The keys of the doc's table rows (`` | `KEY` | ... ``), in order.
 fn documented(doc: &str) -> Vec<String> {
@@ -12,9 +12,7 @@ fn documented(doc: &str) -> Vec<String> {
 }
 
 fn doc() -> String {
-    std::fs::read_to_string(workspace_root().join("docs/solver-dump.md"))
-        .unwrap()
-        .replace("\r\n", "\n")
+    volar_testdata::doc_text("docs/solver-dump.md")
 }
 
 #[test]

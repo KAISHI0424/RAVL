@@ -113,7 +113,9 @@ suite("model tree", () => {
     const tree = a.tree;
     const runner = a.runner;
     const want: Record<string, string[]> = {
-      "vanilla.avl": [1, 2, 3, 4, 5].map((n) => `Case ${n} | trims alpha (CL 1.16647), aileron, elevator, rudder`),
+      "vanilla.avl": [1, 2, 3, 4, 5].map(
+        (n) => `Case ${n} | beta ${5 * (n - 1)}, trims alpha (CL 1.16647), aileron, elevator, rudder`,
+      ),
       "b737.avl": ["Case 1 | trims alpha (CL 0.544438), elevator"],
     };
     for (const [name, labels] of Object.entries(want)) {
@@ -481,6 +483,14 @@ suite("model tree", () => {
         rp.current?.tables[0]?.rows.map((r) => r[0]),
         ["1", "2", "3", "4", "5"],
       );
+      // T2835: five cases without titles, told apart by their sideslip.
+      assert.deepStrictEqual(
+        rp.current?.tables[0]?.rows.map((r) => r[1]),
+        // (Without the volar program each row is its failure.)
+        (rp.current?.tables[0]?.rows ?? []).map((r, k) =>
+          (r[1] ?? "").startsWith("failed: can't run ") ? r[1] : `-unnamed- (beta ${5 * k})`,
+        ),
+      );
     } finally {
       queueSub.dispose();
     }
@@ -665,5 +675,37 @@ suite("model tree", () => {
       new Promise((_, reject) => setTimeout(() => reject(new Error("no rebuild after the CSV")), 5000)),
     ]);
     assert.strictEqual(tree.getChildren(tree.getChildren().slice(-1)[0])[0].description, "3 points, factorial");
+  });
+
+  // T2838: the click of a tree node, of the 3D view and of a results row.
+  test("a jump uses the file's open tab, in its own column", async () => {
+    const uri = sample("vanilla.avl");
+    const jump = async (line: number) => {
+      await vscode.commands.executeCommand("volar.revealLine", uri, line);
+      const editor = vscode.window.activeTextEditor;
+      assert.strictEqual(editor?.document.uri.toString(), uri.toString());
+      assert.strictEqual(editor.selection.active.line, line);
+      return vscode.window.tabGroups.all.flatMap((g) =>
+        g.tabs
+          .filter((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === uri.toString())
+          .map((t) => [g.viewColumn, t.isActive]),
+      );
+    };
+    const open = (name: string, viewColumn: vscode.ViewColumn) =>
+      vscode.window.showTextDocument(sample(name), { viewColumn, preview: false });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    // Behind another tab of the second column, with a third file in the first.
+    await open("b737.avl", vscode.ViewColumn.One);
+    await open("vanilla.avl", vscode.ViewColumn.Two);
+    await open("bd.avl", vscode.ViewColumn.Two);
+    await open("b737.avl", vscode.ViewColumn.One);
+    assert.deepStrictEqual(await jump(5), [[2, true]]);
+    // Showing already, and the other column active.
+    await open("b737.avl", vscode.ViewColumn.One);
+    assert.deepStrictEqual(await jump(7), [[2, true]]);
+    // Not open at all: a new tab beside the text that shows.
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await open("b737.avl", vscode.ViewColumn.One);
+    assert.deepStrictEqual(await jump(9), [[1, true]]);
   });
 });

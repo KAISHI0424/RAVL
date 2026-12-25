@@ -1,6 +1,13 @@
 {
   "cases": [
     {
+      "apart": [
+        {
+          "constraint": "beta",
+          "value": 0.0,
+          "variable": "beta"
+        }
+      ],
       "constraints": [
         {
           "constraint": "CL",
@@ -25,6 +32,8 @@
       ],
       "level": {
         "CL": 1.16647,
+        "lengthUnit": "Lunit",
+        "timeUnit": "Tunit",
         "velocity": 30.8633,
         "velocityUnit": "Lunit/Tunit"
       },
@@ -38,6 +47,13 @@
       ]
     },
     {
+      "apart": [
+        {
+          "constraint": "beta",
+          "value": 5.0,
+          "variable": "beta"
+        }
+      ],
       "constraints": [
         {
           "constraint": "CL",
@@ -62,6 +78,8 @@
       ],
       "level": {
         "CL": 1.16647,
+        "lengthUnit": "Lunit",
+        "timeUnit": "Tunit",
         "velocity": 30.8633,
         "velocityUnit": "Lunit/Tunit"
       },
@@ -75,6 +93,13 @@
       ]
     },
     {
+      "apart": [
+        {
+          "constraint": "beta",
+          "value": 10.0,
+          "variable": "beta"
+        }
+      ],
       "constraints": [
         {
           "constraint": "CL",
@@ -99,6 +124,8 @@
       ],
       "level": {
         "CL": 1.16647,
+        "lengthUnit": "Lunit",
+        "timeUnit": "Tunit",
         "velocity": 30.8633,
         "velocityUnit": "Lunit/Tunit"
       },
@@ -112,6 +139,13 @@
       ]
     },
     {
+      "apart": [
+        {
+          "constraint": "beta",
+          "value": 15.0,
+          "variable": "beta"
+        }
+      ],
       "constraints": [
         {
           "constraint": "CL",
@@ -136,6 +170,8 @@
       ],
       "level": {
         "CL": 1.16647,
+        "lengthUnit": "Lunit",
+        "timeUnit": "Tunit",
         "velocity": 30.8633,
         "velocityUnit": "Lunit/Tunit"
       },
@@ -149,6 +185,13 @@
       ]
     },
     {
+      "apart": [
+        {
+          "constraint": "beta",
+          "value": 20.0,
+          "variable": "beta"
+        }
+      ],
       "constraints": [
         {
           "constraint": "CL",
@@ -173,6 +216,8 @@
       ],
       "level": {
         "CL": 1.16647,
+        "lengthUnit": "Lunit",
+        "timeUnit": "Tunit",
         "velocity": 30.8633,
         "velocityUnit": "Lunit/Tunit"
       },

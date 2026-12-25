@@ -1,6 +1,16 @@
 # volar (Python)
 
-VOLAR from Python (T805): load a configuration (`volar.load` gives a
+```
+pip install volar
+```
+
+installs the last release from [PyPI](https://pypi.org/project/volar/)
+(wheels for Linux, Windows and macOS, Python 3.9 or later); the module is
+`volar` too. What was added since that release needs a build from the
+[repository](https://github.com/KAISHI0424/VOLAR), at the end of this page;
+the pages named `docs/...` here are there too.
+
+VOLAR from Python: load a configuration (`volar.load` gives a
 `volar.Model`), prepare a setup about a run case's Mach number and
 reference point (`Model.prepare` gives a `volar.Prepared`), and evaluate
 states on it.
@@ -14,16 +24,16 @@ out["CL"], out["Cm"]                  # volar.OUTPUTS: CL CD CY Cl Cm Cn CLff CD
 setup.evaluate_batch([{"alpha": a} for a in (0.0, 0.05, 0.1)])
 ```
 
-`setup.evaluate_arrays(...)` (T806) takes the same state and returns
+`setup.evaluate_arrays(...)` takes the same state and returns
 numpy arrays: each strip's `le` (N, 3) and `chord`, `area`, `c_cl`, `ai`,
 `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`, `cm_LE`, `xcp` as `volar solve
 --json` names them per strip, `surface` (the strip's surface, from 0),
-one entry per vortex of `dcp`, `gamma` (T1582: the circulation over the
+one entry per vortex of `dcp`, `gamma` (the circulation over the
 flight speed), `vortex_point` and `vortex_force` (N, 3: the bound leg's
 midpoint and the force there per unit dynamic pressure, `volar loads`'
 surface loads), and `outputs` (`evaluate`'s dict).
 
-`setup.trim(case=2)` (T1581) trims a run case as `volar solve` does, bit
+`setup.trim(case=2)` trims a run case as `volar solve` does, bit
 for bit, at the setup's Mach number, reference point and CDo: it starts
 from a fresh state and moves alpha, beta, the rates and the controls until
 each of the run case's constraints holds. Without `case` it trims the run
@@ -36,67 +46,70 @@ case the setup was prepared for. The dict it returns holds
 
 `setup.trim(cl=0.5)` trims to that lift coefficient and
 `setup.trim(alpha=0.05)` at that angle of attack (radians) instead of what
-the run case drives alpha by (T2615), as `volar trim --cl` and `--alpha` (in
+the run case drives alpha by, as `volar trim --cl` and `--alpha` (in
 degrees) do; its other constraints stay.
 
-`setup.trim(polars="test.polars")` (T2630) trims with a side file's section
+`setup.trim(polars="test.polars")` trims with a side file's section
 polars, their drag and moments taking part, as `volar trim --polars` does,
 at the Reynolds numbers of the run case's velocity and density. The dict
 then has `clamped` too: the strips that read their table past an edge
 (`strip` from 1, and whether in `cl`, `reynolds` or `mach`), which a
-`UserWarning` names as well; and `re_range` and `re_range_at` (T2661) and
-`swept` (T2670), as `volar.solve` gives them. `setup.evaluate`,
-`evaluate_batch` and `evaluate_arrays` take `polars=` too (T2653), at the
+`UserWarning` names as well; and `re_range` and `re_range_at` and
+`swept`, as `volar.solve` gives them. `setup.evaluate`,
+`evaluate_batch` and `evaluate_arrays` take `polars=` too, at the
 Reynolds numbers of the setup's run case, equal to `volar grid --polars`;
 each dict then has the same four keys, and a warning from `evaluate_batch`
 names the state's index. All four, and `volar.modes`, take
-`karman_tsien=True` and `kappa=` (T2705) as `volar.solve` does;
+`karman_tsien=True` and `kappa=` as `volar.solve` does;
 `volar.strip_polars` takes `karman_tsien=True`, and `critical_mach=True`
-(with `kappa=`, T2706) for a column `mcr`, each row's critical Mach number.
+(with `kappa=`) for a column `mcr`, each row's critical Mach number.
 
 `setup.stall(np.radians(np.linspace(0, 16, 17)), polars="stall.polars")`
-(T2710) is the lift curve past stall, `volar stall`'s: every strip's lift held
+is the lift curve past stall, `volar stall`'s: every strip's lift held
 to its section polar by decambering (docs/decambering.md),
 at each angle in turn, so begin below stall. Its dict holds numpy arrays,
 angles in radians: `CL` and the lattice's own `CL_lattice` per angle; `cl`,
 `decambering`, `alpha_eff` and `stalled` per angle and strip; and
 `alpha_stall` per strip. `CLmax` and `onset` say where the lift peaks and where
 stall starts. An angle without a solution has NaN and its reason in `message`.
-`karman_tsien=True` and `kappa=` (T2734) are for polars measured at Mach 0.
+`karman_tsien=True` and `kappa=` are for polars measured at Mach 0.
 
 A trim that stops raises `ValueError` with AVL's message, such as `run case
 1: Cannot trim.  Alpha too large.  a = ...`.
 
-Sweep files (T807, docs/sweep.md) run from Python too:
+Sweep files (docs/sweep.md) run from Python too:
 `volar.sweep_csv("sweep.toml")` is the CSV `volar sweep` writes, byte for
 byte, and `volar.sweep("sweep.toml")` the same table as columns, ready for
 `pandas.DataFrame(volar.sweep("sweep.toml"))`: each column a float64 numpy
 array (NaN in a failed point's outputs) and `error` a list (None for a
 solved point). Both take `fast=True` or `fast=False` to override the
-file's `fast` key. `volar.sweep_points("sweep.toml")` (T1768) checks the
+file's `fast` key, and `progress=callable`, called with the points
+done and their total as they are solved (`progress=lambda n, of: print(n,
+of)`, or a progress bar's update); an exception it raises stops the sweep, as
+Ctrl-C does. `volar.sweep_points("sweep.toml")` checks the
 file as `volar sweep --dry-run` does and returns its `parameters`, its
 `points` (a numpy array, one row per point) and the `model`, `mass` and
-`run` paths it reads, with (T1891) the `geometries` and `design_sets` the
-points make and (T2435) the `levels` dict when `[output]` has
+`run` paths it reads, with the `geometries` and `design_sets` the
+points make and the `levels` dict when `[output]` has
 `hq_category` and `hq_class`, solving nothing; with `[[derived]]` tables
-also (T2593) `derived`, their `paths` and their values as `points`, one
-row per point; `volar.RUN_CASE_NAMES` (T1894) lists the
+also `derived`, their `paths` and their values as `points`, one
+row per point; `volar.RUN_CASE_NAMES` lists the
 run-case names a parameter may set besides the model's own names, and
-`volar.MODE_COLUMNS` (T1895) the `[output]` mode columns.
+`volar.MODE_COLUMNS` the `[output]` mode columns.
 `volar.sweep_summary("out.csv")`
-(T1776) returns the summary of a CSV a sweep wrote, as `volar sweep
+returns the summary of a CSV a sweep wrote, as `volar sweep
 --summary CSV --json` prints it (`solved`, `failed`, `failed_rows` and each
 column's `least` and `greatest` as `(value, row)` tuples, rows from 1);
-`volar.sweep_summary(text=csv_text)` (T1777) summarises `sweep_csv`'s text
-without a file, `volar.sweep_best("out.csv", "CD", per="CL")` (T2620)
+`volar.sweep_summary(text=csv_text)` summarises `sweep_csv`'s text
+without a file, `volar.sweep_best("out.csv", "CD", per="CL")`
 gives the row with the least CD for each CL, as `volar sweep --summary CSV
---best` does, `volar.sweep_first("out.csv", "past_mcr", 0)` (T2690) the first
+--best` does, `volar.sweep_first("out.csv", "past_mcr", 0)` the first
 row where an output reaches a value, as `--first past_mcr=0` does (with
-`between=True` (T2701) also the parameter's value on the straight line from
+`between=True` also the parameter's value on the straight line from
 the row before, as `--between`), and
-`volar.sweep(path, summary=True)` (T1778) returns the
+`volar.sweep(path, summary=True)` returns the
 pair `(columns, summary)`. `volar.sweep_csv(path, points=[[...], ...])`
-(T1789) runs only the given points, and `volar.rerun_failed(path, csv)`
+runs only the given points, and `volar.rerun_failed(path, csv)`
 returns a CSV's text with its failed rows solved again, as `volar sweep
 FILE --rerun-failed CSV` writes it; `volar.failed_parameters(path)` gives
 its failed points as `[[parameter]]` tables to paste into a sweep file.
@@ -104,99 +117,118 @@ its failed points as `[[parameter]]` tables to paste into a sweep file.
 --json` gives them (eigenvalues, eigenvectors, names, time scales; with
 `levels="A,IIL"`, `mass_sensitivities=True`, `conditions=True` or
 `eispack=True` as the options of the same names). `polars="test.polars"`
-(T2672) trims each case with a side file's section polars first, as `volar
+trims each case with a side file's section polars first, as `volar
 modes --polars` does, and the dict says with `clamped`, `re_range`,
-`re_range_at` and `swept` how the tables were read. `velocity=40` (T2679)
+`re_range_at` and `swept` how the tables were read. `velocity=40`
 trims the case for level flight at that speed first (in the .mass file's
 units), or `cl=0.6` to that lift coefficient, as `volar modes --velocity`
 and `--cl` do, so a loop over speeds needs no run files;
-`cm_zero="elevator"` (T2682; also `roll_zero` and `yaw_zero`, a name or a
-list) trims that control to zero moment too. `rate_terms=True` (T2685) adds
+`cg_margin=True` adds how far aft the CG can move before another mode
+turns unstable, as `volar modes --cg-margin` finds it;
+`apparent_about_cg=True` takes the air's apparent inertia about the
+CG instead of the `.avl` file's origin, as `volar modes --apparent-about-cg`
+does;
+`cm_zero="elevator"` (also `roll_zero` and `yaw_zero`, a name or a
+list) trims that control to zero moment too. `rate_terms=True` adds
 the alpha-dot and beta-dot terms of the lagged wake (`lag="along"` or
 `lag_pairs=[("WING", "STAB")]` choose the lags) and `approximate=True` takes
 Etkin's approximate equations, as `volar modes`' options do.
-`matrices=True` (T2768) adds the case's state-space system, as `volar modes
+`matrices=True` adds the case's state-space system, as `volar modes
 --system FILE --json` does: `m = case["matrices"]`, then
 `numpy.array(m["a"])` and `numpy.array(m["b"])`, their rows and columns named
 by `m["states"]` and `m["controls"]` (deflections in degrees). `case=[1, 3]` returns
 a list of those cases' dicts (each case once, in run-file order, as
 `volar modes --case 3,1` lists them) and `case=None` one for every
 run case.
-`volar.derivatives("plane.avl", 1)` (T2624) returns run case 1's stability
+`volar.derivatives("plane.avl", 1)` returns run case 1's stability
 and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per
 control. `axes="body"` gives AVL's body axis listing (SB) and
 `axes="mixed"` stability axis forces with body axis moments (SM).
-`setup.derivatives(alpha=0.05, beta=0.0, ...)` (T2634) returns the same dict
+`setup.derivatives(alpha=0.05, beta=0.0, ...)` returns the same dict
 at a state of your own (`evaluate`'s keywords, or `**setup.trim()["state"]`),
-without a trim; `polars=FILE` (T2703) solves it with section polars.
-`volar.solve("plane.avl", 1)` (T2639) solves run case 1 as `volar solve
+without a trim; `polars=FILE` solves it with section polars.
+`volar.solve("plane.avl", 1)` solves run case 1 as `volar solve
 --json` does and returns the same dict: `["totals"]["CL"]`,
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the
 surfaces with their strips. `elements=True` adds each vortex's Delta Cp, and
 `elements="gamma,force"` its circulation and force too.
 `alpha=5`, `beta=2` (degrees), `mach=0.3` and `controls={"elevator": -2}`
-(T2646) set those directly instead of the run case's values, in
+set those directly instead of the run case's values, in
 `derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too.
-`polars="test.polars"` (T2651) solves with a side file's section polars in
+`polars="test.polars"` solves with a side file's section polars in
 all of them, as the program's `--polars` does: a case's dict then has
 `clamped` (the strips read past a table's edge, which a `UserWarning` names
 too), `re_range`, the strips' smallest and largest Reynolds number,
 `re_range_at`, the strip, surface and sections whose tables those two read,
-and `swept` (T2670), true when the side file's `swept` line turned simple
-sweep theory on. `karman_tsien=True` (T2704) reads the side file's tables as
+and `swept`, true when the side file's `swept` line turned simple
+sweep theory on. `karman_tsien=True` reads the side file's tables as
 measured at Mach 0, with the Karman-Tsien rule at the case's Mach number, as
 `--karman-tsien` does, and lists the strips past their critical Mach number
 (`critical_mach_strips`) and near it (`near_critical_strips`), with the
 technology factor `kappa=` (0.87); a `UserWarning` names them.
-`volar.hinge_moments("plane.avl", 1)` (T2635) returns run case 1's control
+`volar.hinge_moments("plane.avl", 1)` returns run case 1's control
 hinge moments as `volar hinge --json` gives them: in `["hinges"]` a dict per
 control with its `chinge`, `deflection` (degrees) and `moment` (`None` where
 AVL prints no moments, with the density and velocity both 1).
-`volar.shear("plane.avl", 1)` (T2636) returns run case 1's shear force and
+`volar.shear("plane.avl", 1)` returns run case 1's shear force and
 bending moment along each surface as `volar shear --json` gives them, the
 stations of each dict in `["surfaces"]` as numpy columns `y`, `shear` and
-`moment` from the root to the tip; `torsion=True` (T2668) adds `torsion`,
+`moment` from the root to the tip; `torsion=True` adds `torsion`,
 about the elastic axis at the chord fraction `at=` (0.25).
-`volar.loads("plane.avl", 1, q=1.0)` (T2638) returns the force of every
+`volar.loads("plane.avl", 1, q=1.0)` returns the force of every
 vortex, strip drag polar and body segment as `volar loads --json` gives them,
 in numpy columns: `kind`, `surface_or_body`, `strip_or_segment`, `vortex`
 (-1 where the load has none), and `point` and `force` of shape (N, 3).
-`polars="test.polars"` (T2641) solves with a side file's section polars, as
+`polars="test.polars"` solves with a side file's section polars, as
 `volar loads --polars` does, and adds `clamped`, `re_range`,
 `re_range_at` and `swept` (as `setup.trim`'s);
 `couples=True` adds each strip's section moment as a `couple` entry.
-`per_strip=True` (T2665) gives one force and one `moment` per strip instead,
+`per_strip=True` gives one force and one `moment` per strip instead,
 about the strip's quarter-chord point (or the chord fraction `at=`), for a
 beam model.
-`volar.strip_polars("test.avl", [0, 4, 8])` (T2617) returns `volar polars`'
+`volar.survey("plane.avl", points, 1)` returns the flow's velocity at
+points off the aircraft as `volar survey` gives it, in arrays of the points'
+shape: `points` holds x, y, z in its last axis, so `(N, 3)` or a whole plane
+`(ny, nz, 3)` for a contour plot. The dict has `velocity` (over the
+freestream speed), `speed`, `mach`, `alpha_deg`, `beta_deg`, `cp0` and the
+solved `state`.
+`volar.pressures("plane.avl", 1)` returns `volar pressures`' numbers
+as columns, one entry per vortex element: `surface`, `strip`, `vortex`,
+`point_lower`, `point_upper`, `cp_lower` and `cp_upper`, with the `surfaces`'
+names.
+`volar.strip_polars("test.avl", [0, 4, 8])` returns `volar polars`'
 table as numpy columns: each strip's Reynolds and Mach number, cl, cd and cm
 at each alpha (degrees), solved with the section polars of the side file
 beside the .avl file (or `polars=FILE`), and its table's `table_cd` and
 `table_cm` (NaN for a strip without a section polar). Strips that read their
 table past an edge give a `UserWarning`.
-`derivatives`, `solve`, `hinge_moments`, `shear` and `loads` take several run
-cases as `modes` does (T2640): `volar.solve("bd.avl", [1, 3])` returns those
+`derivatives`, `solve`, `hinge_moments`, `shear`, `loads`, `survey` and
+`pressures` take several run
+cases as `modes` does: `volar.solve("bd.avl", [1, 3])` returns those
 cases' dicts in a list, and `volar.solve("bd.avl", None)` every run case's.
-`volar.solve("b737.avl", mach=0.78, critical_mach=True, kappa=0.95)` (T2677)
+`volar.solve("b737.avl", mach=0.78, critical_mach=True, kappa=0.95)`
 adds each strip's critical Mach number `mcr` from Korn's equation, and lists
 the strips past it, as `volar solve --critical-mach` does.
-`volar.solve_table("bd.avl")` (T2644) returns the run cases as one table for
+`volar.solve("bd.avl", convergence=True)` solves the case again on a
+mesh of twice the counts and adds how far `CL` and `CDind` are from an
+endlessly fine mesh, as `volar solve --convergence` does.
+`volar.solve_table("bd.avl")` returns the run cases as one table for
 pandas, a row per case: numpy columns `case`, `alpha`, `Mach`, `CL`, `CD` and
 the rest of `solve`'s `state` and `totals`, and `deflection(elevator)` for
 each control.
 `volar.grid("plane.avl", {"alpha": [0, 2, 4], "elevator": [-2, 2]})`
-(T2599) solves every combination of those values (angles in degrees, the
+solves every combination of those values (angles in degrees, the
 first name changing slowest) and returns `volar grid`'s table as numpy
 columns, as `volar.sweep` does: the states (`alpha` and `beta` in radians),
 `CL`, `CD` and the other outputs, and `error`. `case=` picks the run case the
 rest is taken from; `derivatives=True`, `printed_moments=True`,
 `critical_mach=True` (with `kappa=`) and `fast=True` are the program's
-options, `polars="test.polars"` (T2681) solves each state with a side
+options, `polars="test.polars"` solves each state with a side
 file's section polars (with `karman_tsien=True` and `wave_drag=0.87` as the
-program's options, T2684), and `states="table.csv"` solves the states of a table `volar grid`
-wrote instead.
-`volar.sensitivities("sweep.toml", "all", sort="CD", top=5)` (T2616) returns
+program's options), and `states="table.csv"` solves the states of a table `volar grid`
+wrote instead; `progress=callable` is `volar.sweep`'s.
+`volar.sensitivities("sweep.toml", "all", sort="CD", top=5)` returns
 the dict `volar sweep FILE --sensitivities PATH,... --json` prints: how the
 outputs of the sweep file's base run case change with model paths (one, a
 list, `"all"`, or `"shape"` for those that change the airplane's shape),
@@ -218,7 +250,7 @@ for a refused one.
 A sweep's mode columns take the rate terms with `rate_terms = true` in
 `[output]`. When every surface of the model shares one `COMPONENT` they find no
 wake lag and change nothing; `volar.sweep_points` and `volar.check_sweep` then
-have `no_wake_lag` (T2766): `component`, `surfaces`, the note as `message` and
+have `no_wake_lag`: `component`, `surfaces`, the note as `message` and
 the `lag_pairs` to put in the sweep file:
 
 ```python
@@ -228,9 +260,9 @@ if "no_wake_lag" in check:
     print("lag_pairs =", pairs)
 ```
 
-With pandas installed, `summary=True` also turns an `sp_level` (T1905),
-`dutch_roll_level` (T2733), `phugoid_level`, `roll_level` or `spiral_level` (T2750) column into an ordered categorical of the levels 1 to 4 (T1920), and
-`volar.LEVELS` (T1987) names them (`volar.REQUIREMENTS` names the
+With pandas installed, `summary=True` also turns an `sp_level`,
+`dutch_roll_level`, `phugoid_level`, `roll_level` or `spiral_level` column into an ordered categorical of the levels 1 to 4, and
+`volar.LEVELS` names them (`volar.REQUIREMENTS` names the
 MIL-F-8785C paragraph and table each mode's level is judged by):
 
 ```python
@@ -277,7 +309,7 @@ degrees. `evaluate` and `evaluate_batch` (parallel over the states) give
 the `volar` program's exact solves bit for bit; `fast=True` gives `volar
 grid --fast`'s (equal to round-off).
 
-Build and test (needs Rust and Python 3.9 or later):
+Build and test from the repository (needs Rust and Python 3.9 or later):
 
 ```
 pip install maturin pytest
@@ -291,12 +323,12 @@ The tests compare every state of `volar grid` tables (plane, supra, bd,
 b737) with the module's values bit for bit, and each strip's arrays with
 `volar solve --json`'s. This folder is its own Cargo
 workspace, so the root workspace's build and tests need no Python. CI
-(`.github/workflows/python.yml`, T808) builds the wheel on Linux, Windows
+(`.github/workflows/python.yml`) builds the wheel on Linux, Windows
 and macOS, installs it and runs these tests against the `volar` program of
 the same commit; the wheels are kept as the run's artifacts.
 
 The wheel ships type stubs (`volar.pyi` as `volar/__init__.pyi`, with a PEP
-561 `py.typed` marker; T1779), so editors and `mypy --strict` know every
+561 `py.typed` marker), so editors and `mypy --strict` know every
 function's arguments and the shapes of the dicts it returns: `volar.modes`
 gives typed case dicts whose option keys (`level`, `condition`,
 `mass_sensitivities`) are optional, as in `docs/schema/modes.schema.json`.

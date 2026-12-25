@@ -355,6 +355,11 @@ Each case holds:
 - `warnings` (T940): VOLAR's own solver warnings for the case, as the text
   `volar solve` also prints on stderr (T1015), such as a nearly singular
   influence matrix; AVL gives none, so it is usually empty;
+- `bodies` (T2854), only with `--elements` and a model with bodies: per
+  body its `name` and `dcp`, the loading `[x, y, z]` (geometry axes) of each
+  segment of its source line, front to back (AVL's `DCPB`, which its
+  geometry plot draws: the segment's force over the dynamic pressure, its
+  length and the sum of its two radii);
 - `clamped` (T1171), only with `--polars`: one object per strip whose
   section polar lookups went past a table's edge at the solved state
   (`strip`, from 1, and booleans `cl`, `reynolds`, `mach` for what was
@@ -387,6 +392,12 @@ Each case holds:
   `strips`, one object per strip: `strip` (from 1), `cl`, and in degrees
   `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
   `margin`, the block's columns, null for a strip without a polar;
+- `convergence` (T1601), only with `--convergence`: for `CL` and `CDind`
+  each `mesh` (the file's own vortex counts, the case's `totals`), `twice`
+  (the state solved again with twice the vortices along the chord and the
+  span), `extrapolated` (Richardson's estimate for an endlessly fine mesh,
+  `twice + (twice - mesh)`, as the lattice converges about like 1/N) and
+  `error` (`mesh - extrapolated`);
 - each strip: `number` (from 1, across surfaces), `Xle`, `Yle`, `Zle`,
   `chord`, `area`, `c_cl`, `ai`, `cl_norm`, `cl`, `cd`, `cdv`, `cm_c4`,
   `cm_LE` (the FS listing's columns) and `xcp` (`0.25 - cm_c4/cl`, or 999
@@ -532,7 +543,7 @@ those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 `--case 1`, shortened (`...`):
 
 ```text
-{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"modes":[{"damping_ratio":1.0,"im":0.0,"name":"roll","natural_frequency":17.42136119924572,"period":null,"re":-17.42136119924572,...,"vector":[{"im":0.0,"re":9.642678976182976e-10,"state":"u"},{"im":0.0,"re":-6.7969248928609355e-09,"state":"w"},...]},...],"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[],"system":"full"}
+{"cases":[{"case":1,"eigenvalues":[{"im":0.0,"re":-17.42136119924572},{"im":4.013370295857137,"re":-9.722536698060365},...],"modes":[{"damping_ratio":1.0,"im":0.0,"name":"roll","natural_frequency":17.42136119924572,"period":null,"re":-17.42136119924572,...,"vector":[{"im":0.0,"re":9.642678976182976e-10,"state":"u"},{"im":0.0,"re":-6.7969248928609355e-09,"state":"w"},...]},...],"motion":{"Bref":133.86,...},"parameters":{"CDo":0.017,"CL":0.6,...},"state":{"alpha":5.0,"beta":0.0,"mass":1.2502,"velocity":6.54829}}],"file":"supra.avl","run":"supra.run","skipped":[],"system":"full"}
 ```
 
 | Key | Type | Meaning |
@@ -542,6 +553,7 @@ those of `--polars FILE` and the object's `swept` (T2672). For `supra.avl` with
 | `system` | string | T946: `full` (SYSMAT's system, the MODE menu's `N`) or `approximate` (APPMAT's, `C`, with `--approximate`) |
 | `levels` | object | Only with `--levels CAT,CLASS` (T1914): `category` (`"A"`, `"B"` or `"C"`) and `class` (`"I"`, `"IIL"`, `"IIC"`, `"III"` or `"IV"`; `II-L` given reads as `IIL`), the MIL-F-8785C category and class of each mode's `level` |
 | `rate_terms` | `true` | Only with `--rate-terms` (T1107): each system holds VOLAR's alpha-dot and beta-dot terms |
+| `apparent_about_cg` | `true` | Only with `--apparent-about-cg` (T2822): the air's apparent inertia is about each case's CG, not the `.avl` file's origin as in AVL |
 | `lag` | `"along"` or `"pairs"` | Only with `--rate-terms --lag along` (T1316): the rate terms' wake lags are measured along the freestream instead of x; or with `--rate-terms --lag-pairs` (T1332): they come from the named surface pairs |
 | `lag_pairs` | array of `[upstream, downstream]` names | Only with `--rate-terms --lag-pairs` (T1332): the pairs as given |
 | `polars` | string | Only with `--polars FILE` (T1274): the side file's path as given |
@@ -582,7 +594,13 @@ does not decay); with `--mass-sensitivities` (T1906) also
 `mass_sensitivities`, the eigenvalue's change per unit of `mass`, `ixx`,
 `iyy`, `izz`, `ixy`, `iyz` and `izx`, each `{"re", "im"}`)
 and `state`: the trimmed `alpha` and `beta` (degrees) and the run case's
-`velocity` and `mass` parameters. With `--polars` each case also holds `clamped`
+`velocity` and `mass` parameters, and `parameters` (T2845): the others AVL's
+root map lists above its plot, after the trim: `CL`, `CDo`, `bank` (degrees),
+`density`, `turn_radius` (0 in level flight), `xcg` and `zcg`, and `motion`
+(T1640): the steady motion the modes are about, which AVL's mode animation adds
+them to: `attitude` (bank, elevation and heading, degrees), `rates` (pb/2V,
+qc/2V and rb/2V, geometry axes), `xyz_cg` (the point it turns about), `Cref`,
+`Bref` and `Lunit`. With `--polars` each case also holds `clamped`
 (T1274): the strips whose polar lookups went past a table's edge at the
 trimmed point, the same list as `volar trim --polars --json` gives for that case,
 `re_range` (T1485), the strips' Reynolds number range, and `re_range_at`
@@ -596,7 +614,12 @@ above, the order of the rows and of A's columns), `controls` (the order of
 B's columns, deflections in degrees), `a` and `b` (row by row). Their axes
 are those of `vector`, so `a` times a mode's vector is its eigenvalue times
 the vector; the file prints u, w, p, r, x and z with the other sign, as AVL
-does. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
+does. With `--cg-margin` (T2817) each case holds `cg_margin`: how far aft the
+CG can move, the trim held by a couple, before the number of unstable modes
+changes, or `null` when it doesn't within one Cref: `offset` (the `.avl`
+file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`
+(rad/s; 0 for a real root, the static limit next to the neutral point) and
+`destabilizing`. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)
@@ -816,6 +839,59 @@ With `--per-strip` (T2664) `loads` has one object per strip instead:
 `strip_or_segment`, `point` (the strip's quarter-chord point, or the
 `--at` fraction of its chord), `force`,
 and `moment` about that point (zero for a body segment).
+
+## `volar survey --json <file.avl> --line ...` (T2793)
+
+The off-body flow survey of `volar survey` as one object, the numbers as
+`--csv` has them (full precision). The schema is
+`docs/schema/survey.schema.json`. For `vanilla.avl` run case 5 with
+`--line=2,0,0.5:6,0,0.5:2`, shortened (`...`):
+
+```text
+{"case":5,"designs":{},"file":"vanilla.avl","points":[{"Mach":0.0,"alpha":3.9055873624236814,"beta":-20.451601167135873,"cp0":-0.01688814518011772,"point":[2.0,0.0,0.5],"speed":1.008408719309843,"velocity":[0.9429191910217037,-0.35163548140416806,0.06437416097125122]},...],"reference":{"Bref":10.0,"Cref":0.9,"Sref":9.0,"xyz":[0.65,0.0,0.0]},"run":"vanilla.run","state":{"Mach":0.0,"alpha":10.040611237470678,"beta":20.0},"title":"-unnamed-"}
+```
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `file` | string | The `.avl` file's name as given |
+| `run` | string or null | The `.run` file read (`--run`, or the one beside the `.avl` file), or null without one |
+| `case` | integer | The run case, from 1 |
+| `title` | string | The run case's name |
+| `designs` | object | Every design variable of the case and its value (`--design`, zero otherwise); empty without design variables |
+| `state` | object | The solved state: `alpha` and `beta` in degrees, `Mach` |
+| `reference` | object | `Sref`, `Cref`, `Bref` and the reference point `xyz` |
+| `points` | array | One object per point, in the order given: the files of `--points`, then the `--line`s, then the `--grid`s |
+
+Each point holds `point` and `velocity` (x, y, z in geometry axes, the
+velocity over the freestream speed), `speed` (the velocity's size), `Mach`
+(the freestream Mach number times `speed`), the flow angles `alpha` and
+`beta` in degrees, and `cp0`, the incompressible pressure coefficient
+`1 - speed^2`.
+
+## `volar pressures --json <file.avl>` (T2802)
+
+The pressures on the lower and the upper surface of `volar pressures` as one
+object, the numbers as its CSV has them (full precision). The schema is
+`docs/schema/pressures.schema.json`. For `vanilla.avl` run case 5, shortened
+(`...`):
+
+```text
+{"case":5,"designs":{},"elements":[{"lower":{"cp":2.5089227953960025,"point":[0.02751116762190389,0.04425165814889124,-0.0008837075201258765]},"strip":0,"surface":0,"upper":{"cp":-2.3679407373300094,"point":[0.028496653260712643,0.03873780829183041,0.027336908839477432]},"vortex":0},...],"file":"vanilla.avl","reference":{"Bref":10.0,"Cref":0.9,"Sref":9.0,"xyz":[0.65,0.0,0.0]},"run":"vanilla.run","state":{"Mach":0.0,"alpha":10.040611237470678,"beta":20.0},"surfaces":["Wing","Wing (YDUP)","H-stab","H-stab (YDUP)","V-stab"],"title":"-unnamed-"}
+```
+
+`file`, `run`, `case`, `title`, `designs`, `state` and `reference` are those of
+`volar survey --json` above.
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `surfaces` | array | The surfaces' names, by their number |
+| `elements` | array | One object per vortex element, in the order of `volar loads` |
+
+Each element holds its `surface`, `strip` and `vortex` (from 0), and `lower`
+and `upper`: the element's centre `point` on that side of the airfoil (x, y, z
+in geometry axes) and the pressure coefficient `cp` there. Where AVL's
+interpolation of an airfoil gives no number (the last section of d81's
+fuselage), the points or the pressures are `"NaN"`, as in AVL's file.
 
 ## `volar replay --json <file.avl> <keys> --check <log>` (T1537)
 

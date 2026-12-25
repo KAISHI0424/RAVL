@@ -15,9 +15,7 @@ const BASE: &str = "[sweep]\nmodel = \"sub.avl\"\nrun = \"sub.run\"\ncase = 1\n\
 /// The documented messages, in order.
 fn listed() -> Vec<String> {
     // Windows checks text files out with CRLF line ends.
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     let at = page.find("\n### Checks before the first solve\n").unwrap();
     let section = &page[at + 1..];
     let section = &section[..section.find("\n## ").unwrap()];
@@ -74,9 +72,7 @@ fn refusal(tag: &str, text: &str, mass: bool) -> String {
 
 /// T2224: `volar check`'s refusal of the same file, after `volar check: `.
 fn check_refusal(tag: &str, text: &str, mass: bool) -> String {
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     assert!(page.contains("`volar check FILE.toml` (T2223,"));
     let dir: PathBuf = std::env::temp_dir().join(format!(
         "volar-checks-doc-{}-c-{tag}",
@@ -166,9 +162,7 @@ fn the_listed_checks_give_their_messages_in_order() {
 /// parameter over 0.5 and 1.2 prints, and the dry run still succeeds.
 #[test]
 fn the_listed_mach_warning_is_exact() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     let at = page.find("\n### Checks before the first solve\n").unwrap();
     let section = &page[at..];
     let section = &section[..section.find("\n## ").unwrap()];
@@ -219,9 +213,7 @@ fn the_listed_mach_warning_is_exact() {
 /// prints on stderr, word for word.
 #[test]
 fn documented_dropped_trim_note_is_the_dry_run_s() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     let at = page.find("drops that trim").unwrap();
     let block = &page[at..];
     let start = block.find("```text\n").unwrap() + 8;
@@ -258,9 +250,7 @@ fn documented_dropped_trim_note_is_the_dry_run_s() {
 /// T2372: the dropped-trim paragraph names every place the note shows.
 #[test]
 fn dropped_trim_paragraph_names_every_output() {
-    let page = std::fs::read_to_string(workspace_root().join("docs/sweep.md"))
-        .unwrap()
-        .replace("\r\n", "\n");
+    let page = volar_testdata::doc_text("docs/sweep.md");
     let at = page.find("drops that trim").unwrap();
     let para = &page[at..];
     let para = para[..para.find("\n### ").unwrap()].replace('\n', " ");

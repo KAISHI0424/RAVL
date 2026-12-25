@@ -11,6 +11,12 @@
 //                       {type: "click", surface, panel}   (T1651, as if that panel were clicked)
 //                       {type: "strip", surface, strip}   (T1657, a results row: outline it, turn to it)
 //                       {type: "view", view}   (T1659, for tests: point the camera)
+//                       {type: "show", item, on} or {type: "show", scale}   (T2847, as if set in the Show menu)
+//                       {type: "show", survey}   (T2855, as if typed in the points box)
+//                       {type: "survey", uri, text, answer}   (T2855: `volar/survey`'s, for a "survey" asked)
+//                       {type: "animate", uri, run, mode, title, units}   (T1640: a run case of `volar modes --json`
+//                       and its mode from 0; units: {length, time, velocity})
+//                       {type: "player", button}   (T1640, for tests: press a button of the animation's bar)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
@@ -22,6 +28,11 @@
 //                       {type: "strip-shown", surface, strip, found, moved, target}   (T1657, after a "strip"
 //                       message; T1659: once the eased turn ends, with the camera's target)
 //                       {type: "viewed", target}   (T1659, after a "view" message)
+//                       {type: "items", shown, labels, scale, scaleError}   (T2847, the lines of each item shown)
+//                       {type: "survey", text}   (T2855: asks for the flow at these points)
+//                       {type: "picture", data, width, height}   (T2857: Save PNG's file, in base 64, and the drawing's size)
+//                       {type: "animated", state, refused}   (T1640: the frame on show, five times a second while it
+//                       plays; null once stopped; refused: that mode can't be animated)
 //                       {type: "turned", view, azimuth, elevation, target, distance}   (T1689, after a view key)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
@@ -30,12 +41,13 @@
 import * as THREE from "three";
 import {
   buildScene,
+  fittedView,
   frame,
+  hiddenParts,
   highlighted,
   easedTargets,
   inView,
   isSelected,
-  orbitPosition,
   panelColours,
   panelLabel,
   panelOfTriangle,
@@ -55,11 +67,30 @@ import {
   stripOfPanel,
   stripOutline,
   summary,
+  toggledParts,
+  anglesText,
+  parsedAngles,
+  pointCamera,
   triadAxes,
   VIEWS,
   viewStateOf,
+  overlaySvg,
   keptSelection,
+  SHOW_NOTHING,
 } from "./geometry-scene.js";
+import {
+  defaultSurvey,
+  hidingTriangles,
+  ITEMS,
+  itemLines,
+  needsSurvey,
+  partKey,
+  parts,
+  seen,
+  surveyLabel,
+} from "./geometry-items.js";
+import { airplaneLines, endPoints } from "./animation.js";
+import { Player, PLAYER_KEYS } from "./player.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
@@ -87,8 +118,18 @@ try {
 }
 
 const scene3 = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(40, 1, 0.001, 1e6);
-camera.up.set(0, 0, 1);
+// T1640: the airplane with the lines on it, which a mode's animation moves,
+// and its outline in the steady motion meanwhile.
+const airplane = new THREE.Group();
+airplane.matrixAutoUpdate = false;
+const steady = new THREE.Group();
+steady.matrixAutoUpdate = false;
+steady.visible = false;
+scene3.add(airplane, steady);
+const FOV = 40; // degrees, top to bottom
+// T2856: with perspective and, as AVL draws by default, without.
+const cameras = { with: new THREE.PerspectiveCamera(), without: new THREE.OrthographicCamera() };
+let camera = cameras.without;
 scene3.add(new THREE.AmbientLight(0xffffff, 0.9));
 const light = new THREE.DirectionalLight(0xffffff, 0.6);
 scene3.add(light);
@@ -96,14 +137,22 @@ scene3.add(light);
 let model = null;
 let current = null; // {scene, objects: [{kind, item, mesh, lines}]}
 let selection = null;
-let run = null; // T138: {uri, result, map}
+let run = null; // T138: {uri, result, map}; T2837: and notes, which run it is
 let geometryAnswer = null;
 // T1623: the legend's range setting (parseRange), kept in the state.
 let range = { mode: "auto" };
 let rangeError = null;
 // T1638: the strip quantity the panel colours by (QUANTITIES), kept in the state.
 let quantity = "cl";
-const view = { target: [0, 0, 0], distance: 5, azimuth: Math.PI / 5, elevation: Math.PI / 7 };
+// T2847: the Show menu's items and the loading arrows' scale, kept in the state.
+let show = { ...SHOW_NOTHING };
+let hidden = new Set(); // T2853: the `partKey`s of the parts not drawn
+let itemsAnswer = null; // the `volar/geometryItems` answer
+let survey = null; // T2855: the flow at the points of `show.survey` for the run, or null
+let surveyError = null;
+let itemParts = []; // the items' lines in the scene
+let labels = []; // itemLines' numbers, on points of the model
+const view = { target: [0, 0, 0], distance: 5, ...VIEWS.iso };
 // T131: after a reload, keep the camera and selection this panel last had.
 const saved = restoredView(vscode.getState());
 if (saved !== null) {
@@ -112,6 +161,7 @@ if (saved !== null) {
   selection = saved.selection;
   range = saved.range;
   quantity = saved.quantity;
+  show = saved.show;
 }
 
 function background() {
@@ -121,37 +171,199 @@ function background() {
 scene3.background = new THREE.Color(background());
 
 function placeCamera() {
-  const p = orbitPosition(view.target, view.distance, view.azimuth, view.elevation);
-  camera.position.set(p[0], p[1], p[2]);
-  camera.near = view.distance / 1000;
-  camera.far = view.distance * 100;
-  camera.updateProjectionMatrix();
-  camera.lookAt(view.target[0], view.target[1], view.target[2]);
+  const { w, h } = area();
+  camera = show.perspective ? cameras.with : cameras.without;
+  // The target stays near the model: the loading's arrows and trailing legs reach some sizes past it.
+  pointCamera(camera, view, FOV, w / h, 100 * (framedAt ?? view.distance));
   light.position.copy(camera.position);
 }
 
+const ANGLES_TITLE = "AVL's V: the observer's azimuth (0: from ahead) and elevation, in degrees";
+const ANGLES_ERROR = "Two angles in degrees, such as -45 20 (elevation -90 to 90)";
+
+/** T2856: the angles and the perspective in the Show menu, but for a box being typed in. */
+function showCamera() {
+  perspectiveBox.checked = show.perspective;
+  if (document.activeElement !== anglesBox) {
+    anglesError = null;
+    anglesBox.value = anglesText(view);
+  }
+  anglesBox.classList.toggle("bad", anglesError !== null);
+  anglesBox.title = anglesError ?? ANGLES_TITLE;
+}
+
+/** T2859: the distance `fit` last left, which the zoom's limits are about; null before it (a restored camera). */
+let fitDistance = null;
+
+/** T2834: the distance that framed the drawn model at the panel's last size, or null without one. */
+let framedAt = null;
+
+/** T2834: the drawing area's size below the heading. */
+function area() {
+  return { w: window.innerWidth, h: Math.max(window.innerHeight - head.offsetHeight, 1) };
+}
+
+/** The whole model of `bounds` framed in the panel as it is now (T2834: also a narrow one). */
+function framed(bounds) {
+  const { w, h } = area();
+  return frame(bounds, FOV, w / h);
+}
+
+/** The toolbar's height the drawing was last fitted under. */
+let headHeight = head.offsetHeight;
+
 function render() {
+  // T2859: a run's controls can make the toolbar a line higher, which leaves the drawing less room.
+  if (head.offsetHeight !== headHeight) {
+    headHeight = head.offsetHeight;
+    keepFraming();
+  }
   // T1714: keys, the wheel and a restored state zoom only so far from the framed model.
   if (current !== null && current.scene !== null) {
-    view.distance = clampedDistance(view.distance, frame(current.scene.bounds, camera.fov).distance);
+    view.distance = clampedDistance(view.distance, fitDistance ?? framed(current.scene.bounds).distance);
     // T1715: and a pan moves the target only so far from it.
-    view.target = clampedTarget(view.target, current.scene.bounds);
+    if (!player.left) {
+      view.target = clampedTarget(view.target, current.scene.bounds);
+    }
   }
   if (model !== null) {
-    vscode.setState(viewStateOf(model.uri, view, selection, range, quantity));
+    vscode.setState(viewStateOf(model.uri, view, selection, range, quantity, show));
   }
+  showCamera();
   if (renderer === null) {
     drawTriad();
     return;
   }
-  const w = window.innerWidth;
-  const h = Math.max(window.innerHeight - head.offsetHeight, 1);
+  const { w, h } = area();
   document.body.style.setProperty("--head", `${head.offsetHeight}px`);
   renderer.setSize(w, h);
   drawTriad();
-  camera.aspect = w / h;
   placeCamera();
+  dashSteady(h);
   renderer.render(scene3, camera);
+  placeLabels(w, h);
+}
+
+/** T2847: the items' colours: AVL's names in the theme's colours. */
+function itemColour(name) {
+  const css = getComputedStyle(document.body);
+  const of = (key) => css.getPropertyValue(`--vscode-${key}`).trim();
+  const theme = {
+    text: of("editor-foreground"),
+    magenta: of("terminal-ansiMagenta"),
+    cyan: of("terminal-ansiCyan"),
+    darkgreen: of("terminal-ansiGreen"),
+  };
+  const plain = { text: "#808080", magenta: "#c040c0", cyan: "#20a0b0", darkgreen: "#107010", orange: "#e08020" };
+  return new THREE.Color(theme[name] || of(`charts-${name}`) || plain[name] || name);
+}
+
+/** T2847: draws the Show menu's items again. */
+function drawItems() {
+  for (const part of itemParts) {
+    part.removeFromParent();
+    part.geometry.dispose();
+    part.material.dispose();
+  }
+  itemParts = [];
+  labels = [];
+  const result = run !== null && model !== null && run.uri === model.uri ? run.result : null;
+  const shown = {};
+  const flow = needsSurvey(show.items) ? survey : null;
+  for (const id of show.items) {
+    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scale, hidden, flow);
+    shown[id] = groups.length > 0 ? groups.reduce((n, g) => n + g.segments.length, 0) : numbers.length;
+    for (const { colour, segments } of groups.filter((g) => g.segments.length > 0)) {
+      const lines = new THREE.LineSegments(
+        geometryOf(segments.flat(2)),
+        new THREE.LineBasicMaterial({ color: itemColour(colour) }),
+      );
+      itemParts.push(lines);
+      (ITEMS[id].still === true ? scene3 : airplane).add(lines);
+    }
+    const still = ITEMS[id].still === true;
+    labels.push(...numbers.map((n) => ({ ...n, still, colour: itemColour(n.colour).getStyle() })));
+  }
+  // The larger numbers over the smaller ones.
+  labels.sort((a, b) => a.size - b.size);
+  for (const [id, box] of showBoxes) {
+    const without =
+      ITEMS[id].survey === true
+        ? result === null
+        : ITEMS[id].run === true && itemLines(id, geometryAnswer, itemsAnswer, result).groups.length === 0;
+    // T2854: no box for the bodies' item of a model without bodies.
+    box.parentElement.hidden = ITEMS[id].bodies === true && !(geometryAnswer?.bodies?.length > 0);
+    box.checked = show.items.includes(id);
+    box.parentElement.classList.toggle("without", without);
+    box.parentElement.title = without ? "Shown after a run of this file" : "";
+  }
+  showButton.hidden = itemsAnswer === null;
+  vscode.postMessage({ type: "items", shown, labels: labels.length, scale: show.scale, scaleError, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError, survey: show.survey, surveyError });
+}
+
+/** T2855: asks for the flow at the points box's points when it is shown and the file has a run. */
+function askSurvey() {
+  if (document.activeElement !== surveyBox) {
+    surveyBox.value = show.survey;
+  }
+  const matches = run !== null && model !== null && run.uri === model.uri;
+  if (!matches || !needsSurvey(show.items) || itemsAnswer?.status !== "loaded") {
+    return;
+  }
+  if (show.survey.trim() === "") {
+    show = { ...show, survey: defaultSurvey(itemsAnswer) };
+    surveyBox.value = show.survey;
+  }
+  vscode.postMessage({ type: "survey", text: show.survey });
+}
+
+/** T2855: the flow asked for, or why there is none. */
+function takeSurvey(answer) {
+  survey = answer?.ok === true ? answer.result : null;
+  surveyError = survey === null ? (answer?.error ?? "The language server gave no answer") : null;
+  surveyBox.classList.toggle("bad", surveyError !== null);
+  surveyNote.textContent = surveyError ?? "";
+  // The points are part of the drawing: a camera that framed it all frames them too.
+  if (current !== null && current.scene !== null && JSON.stringify(view) === fitted) {
+    fit();
+  }
+  drawItems();
+  render();
+}
+
+function applySurvey(text) {
+  show = { ...show, survey: text };
+  survey = null;
+  askSurvey();
+  drawItems();
+  render();
+}
+
+/** T2847: puts the labels on their points as the camera sees them, but those behind a surface (T2852). */
+function placeLabels(w, h) {
+  const project = (at) => {
+    const p = new THREE.Vector3(...at).project(camera);
+    // Behind the camera or past the far plane: no place, and it hides nothing.
+    return p.z < -1 || p.z > 1 ? [NaN, NaN, NaN] : [p.x, p.y, -p.z];
+  };
+  // T1640: a number on the airplane is where the animation has moved it.
+  const moved = (at) => project(new THREE.Vector3(...at).applyMatrix4(airplane.matrix).toArray());
+  const triangles = labels.length > 0 ? hidingTriangles(geometryAnswer, moved, hidden) : [];
+  document.getElementById("labels").replaceChildren(
+    ...labels.flatMap(({ text, at, colour, size, strip, still }) => {
+      const p = still ? project(at) : moved(at);
+      if (Number.isNaN(p[0]) || (strip !== null && !seen(p, strip, triangles))) {
+        return [];
+      }
+      const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      t.setAttribute("x", String(((p[0] + 1) / 2) * w));
+      t.setAttribute("y", String(((1 - p[1]) / 2) * h));
+      t.setAttribute("fill", colour);
+      t.setAttribute("font-size", String(11 * size ** 0.6));
+      t.textContent = text;
+      return [t];
+    }),
+  );
 }
 
 function geometryOf(flat) {
@@ -167,7 +379,7 @@ function clear() {
   for (const o of current.objects) {
     for (const part of [o.mesh, o.lines]) {
       if (part) {
-        scene3.remove(part);
+        part.removeFromParent();
         part.geometry.dispose();
         part.material.dispose();
       }
@@ -195,6 +407,10 @@ function paint() {
 }
 
 function draw(geometry, keepView) {
+  // T1640: a mode is the drawn model's: another's stops, the same one's goes on.
+  if (player.on && !(keepView && JSON.stringify(geometry) === JSON.stringify(geometryAnswer))) {
+    player.stop();
+  }
   clear();
   geometryAnswer = geometry;
   const scene = buildScene(geometry);
@@ -203,27 +419,36 @@ function draw(geometry, keepView) {
     for (const [index, s] of scene.surfaces.entries()) {
       const mesh = new THREE.Mesh(
         geometryOf(s.triangles),
-        new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
+        // T2847: pushed back a little, so that lines on the surface show.
+        new THREE.MeshLambertMaterial({
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85,
+          polygonOffset: true,
+          polygonOffsetFactor: 1,
+          polygonOffsetUnits: 1,
+        }),
       );
       mesh.geometry.computeVertexNormals();
       mesh.userData = { kind: "surface", source: s.source, surface: index };
       const lines = new THREE.LineSegments(geometryOf(s.grid), new THREE.LineBasicMaterial());
-      scene3.add(mesh, lines);
+      airplane.add(mesh, lines);
       objects.push({ kind: "surface", item: s, mesh, lines });
     }
     for (const b of scene.bodies) {
       const lines = new THREE.LineSegments(geometryOf(b.lines), new THREE.LineBasicMaterial());
-      scene3.add(lines);
+      airplane.add(lines);
       objects.push({ kind: "body", item: b, mesh: null, lines });
-    }
-    if (!keepView) {
-      const f = frame(scene.bounds, camera.fov);
-      view.target = f.target;
-      view.distance = f.distance;
     }
   }
   current = { scene, objects };
+  framedAt = scene === null ? null : framed(scene.bounds).distance;
   colourSurfaces(false);
+  hideParts();
+  if (scene !== null && !keepView) {
+    fit();
+  }
+  drawItems();
   // T1687: a strip the new geometry lacks is no longer selected, and the
   // hover outline (drawn on the old geometry) goes.
   selection = keptSelection(geometry, selection);
@@ -289,7 +514,8 @@ function colourSurfaces(report) {
   legend.innerHTML =
     values === null
       ? ""
-      : legendSvg({ title: legendTitle(quantity), min: values.min, max: values.max, map });
+      : legendSvg({ title: legendTitle(quantity), min: values.min, max: values.max, map, notes: run.notes });
+  document.body.classList.toggle("scaled", values !== null);
   if (report) {
     vscode.postMessage({
       type: "coloured",
@@ -300,6 +526,7 @@ function colourSurfaces(report) {
       panels,
       range: rangeText(range),
       rangeError,
+      notes: values === null ? [] : run.notes,
     });
   }
 }
@@ -365,14 +592,276 @@ function applyQuantity(q) {
 
 quantityBox.addEventListener("change", () => applyQuantity(quantityBox.value));
 
+// T2847: the Show menu: a tick box per item of AVL's geometry plot, and the
+// loading arrows' scale.
+const showButton = document.getElementById("show");
+const showMenu = document.getElementById("show-menu");
+const scaleBox = document.createElement("input");
+let scaleError = null;
+const surveyBox = document.createElement("input");
+const surveyNote = document.createElement("div");
+const SURVEY_TITLE =
+  "The points, apart by ;\nX,Y,Z: a point\nX,Y,Z:X,Y,Z:N: a line of N\nP1:P2:P3:P4:N:M: a grid with these corners\nor a file with x y z on each line";
+const showBoxes = new Map(
+  Object.entries(ITEMS).map(([id, { label }]) => {
+    const row = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.addEventListener("change", () => showItem(id, box.checked));
+    row.append(box, ` ${label}`);
+    showMenu.append(row);
+    if (id === "loading") {
+      const scale = document.createElement("label");
+      scaleBox.id = "scale";
+      scaleBox.value = String(show.scale);
+      scaleBox.addEventListener("change", () => applyScale(scaleBox.value));
+      scale.append("Loading arrow scale ", scaleBox);
+      scale.className = "sub";
+      showMenu.append(scale);
+    }
+    if (id === "flow") {
+      const points = document.createElement("label");
+      surveyBox.id = "survey";
+      surveyBox.title = SURVEY_TITLE;
+      surveyBox.value = show.survey;
+      surveyBox.addEventListener("change", () => applySurvey(surveyBox.value));
+      points.append("At points ", surveyBox);
+      points.className = "sub";
+      surveyNote.className = "sub error";
+      showMenu.append(points, surveyNote);
+    }
+    return [id, box];
+  }),
+);
+
+// T2856: the camera: AVL's azimuth and elevation, and the perspective.
+const anglesBox = document.createElement("input");
+let anglesError = null;
+const perspectiveBox = document.createElement("input");
+{
+  const angles = document.createElement("label");
+  anglesBox.id = "angles";
+  anglesBox.addEventListener("change", () => applyAngles(anglesBox.value));
+  angles.append("Azimuth, elevation ", anglesBox);
+  const perspective = document.createElement("label");
+  perspectiveBox.type = "checkbox";
+  perspectiveBox.addEventListener("change", () => showPerspective(perspectiveBox.checked));
+  perspective.append(perspectiveBox, " Perspective");
+  const title = document.createElement("div");
+  title.className = "title";
+  title.append("View");
+  showMenu.append(title, angles, perspective);
+}
+
+function applyAngles(text) {
+  const angles = parsedAngles(text);
+  anglesError = angles === null ? ANGLES_ERROR : null;
+  if (angles !== null) {
+    Object.assign(view, angles);
+  }
+  drawItems();
+  render();
+  anglesError = angles === null ? ANGLES_ERROR : null;
+  anglesBox.value = angles === null ? text : anglesText(view);
+  anglesBox.classList.toggle("bad", angles === null);
+  anglesBox.title = anglesError ?? ANGLES_TITLE;
+}
+
+function showPerspective(on) {
+  show = { ...show, perspective: on };
+  anglesError = null;
+  drawItems();
+  render();
+}
+
+// T2853: a tick box per surface and body, as AVL's `S` lists them.
+const partList = document.createElement("div");
+partList.id = "parts";
+showMenu.append(partList);
+
+/** T2853: leaves the hidden surfaces and bodies out of the drawing, and lists all of them in the Show menu. */
+function hideParts() {
+  hidden = hiddenParts(geometryAnswer, show.hidden);
+  for (const kind of ["surface", "body"]) {
+    (current?.objects ?? [])
+      .filter((o) => o.kind === kind)
+      .forEach((o, n) => {
+        for (const part of [o.mesh, o.lines].filter((p) => p !== null)) {
+          part.visible = !hidden.has(partKey(kind, n));
+        }
+      });
+  }
+  outlineSteady();
+  const rows = parts(geometryAnswer).map(({ key, label }) => {
+    const row = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !hidden.has(key);
+    box.addEventListener("change", () => showParts([key], box.checked));
+    row.append(box, ` ${label}`);
+    return row;
+  });
+  const all = document.createElement("button");
+  all.textContent = "Show all";
+  all.hidden = hidden.size === 0;
+  all.addEventListener("click", () => showParts([...hidden], true));
+  const title = document.createElement("div");
+  title.className = "title";
+  title.append("Surfaces and bodies ", all);
+  partList.replaceChildren(...(rows.length === 0 ? [] : [title, ...rows]));
+}
+
+/** T2853: shows (`on`), hides or turns over (`on` undefined) the parts `keys`. */
+function showParts(keys, on) {
+  show = { ...show, hidden: toggledParts(geometryAnswer, show.hidden, keys, on) };
+  hideParts();
+  outlineHover(null);
+  drawItems();
+  render();
+}
+
+function showItem(id, on) {
+  const items = Object.keys(ITEMS).filter((k) => (k === id ? on : show.items.includes(k)));
+  show = { ...show, items };
+  if (ITEMS[id]?.survey === true && on && survey === null) {
+    askSurvey();
+  }
+  if (!needsSurvey(items) && survey !== null) {
+    survey = null;
+    if (JSON.stringify(view) === fitted) {
+      fit();
+    }
+  }
+  drawItems();
+  render();
+}
+
+function applyScale(text) {
+  const v = Number(text);
+  scaleError = Number.isFinite(v) && v > 0 && text.trim() !== "" ? null : "The scale is a number over 0";
+  scaleBox.classList.toggle("bad", scaleError !== null);
+  scaleBox.title = scaleError ?? "1 is AVL's length: the smaller of 0.4 Cref and 0.1 Bref for a Delta Cp of 1";
+  if (scaleError === null) {
+    show = { ...show, scale: v };
+  }
+  drawItems();
+  render();
+}
+
+function showMenuOpen(open) {
+  showMenu.hidden = !open;
+  showButton.setAttribute("aria-expanded", String(open));
+}
+showButton.addEventListener("click", () => showMenuOpen(showMenu.hidden));
+
+// T1640, T2858: a mode's animation, as MODE's X shows it.
+const player = new Player(
+  document.getElementById("player"),
+  document.getElementById("motion"),
+  (frame) => {
+    const refit = current !== null && current.scene !== null && JSON.stringify(view) === fitted;
+    airplane.matrix.fromArray(frame?.displaced ?? new THREE.Matrix4().elements);
+    steady.matrix.fromArray(frame?.steady ?? new THREE.Matrix4().elements);
+    [airplane, steady].forEach((g) => (g.matrixWorldNeedsUpdate = true));
+    steady.visible = frame !== null;
+    if (refit) {
+      fit();
+    }
+    render();
+  },
+  (state) => vscode.postMessage({ type: "animated", state }),
+);
+
+/** The airplane's lines as PLOTMODE draws it in the steady motion, dashed. */
+function outlineSteady() {
+  for (const lines of [...steady.children]) {
+    lines.removeFromParent();
+    lines.geometry.dispose();
+    lines.material.dispose();
+  }
+  const { outline, inner } = airplaneLines(geometryAnswer, hidden);
+  for (const [segments, opacity] of [
+    [outline, 0.9],
+    [inner, 0.4],
+  ]) {
+    const material = new THREE.LineDashedMaterial({
+      color: itemColour("text"),
+      transparent: true,
+      opacity,
+      dashSize: 5,
+      gapSize: 4,
+    });
+    const lines = new THREE.LineSegments(geometryOf(segments.flat(2)), material);
+    lines.computeLineDistances();
+    steady.add(lines);
+  }
+}
+
+/** Dashes of as many pixels at any zoom, in a drawing `h` pixels high. */
+function dashSteady(h) {
+  const pixel = (2 * view.distance * Math.tan((FOV * Math.PI) / 360)) / h;
+  steady.children.forEach((lines) => (lines.material.scale = 1 / pixel));
+}
+
+// T2857: the Save PNG button: the drawing, its numbers, the legend and the
+// axes' directions at twice the size they have here.
+const saveButton = document.getElementById("save");
+saveButton.hidden = renderer === null;
+saveButton.addEventListener("click", () => void savePicture());
+
+async function savePicture() {
+  const { w, h } = area();
+  const css = getComputedStyle(document.body);
+  const own = (id) => new XMLSerializer().serializeToString(document.getElementById(id));
+  const legend = document.getElementById("legend");
+  const over = [{ x: 0, y: 0, svg: own("labels") }];
+  // T1640: a mode's numbers.
+  if (player.on) {
+    const box = document.getElementById("motion").getBoundingClientRect();
+    over.push({ x: box.left, y: box.top - head.offsetHeight, svg: own("motion") });
+  }
+  // The triad's own corner is its box's; both keep their places on the page.
+  for (const id of ["triad", "legend"].filter((k) => k !== "legend" || !legend.hidden)) {
+    const box = document.getElementById(id).getBoundingClientRect();
+    over.push({ x: box.left, y: box.top - head.offsetHeight, svg: id === "legend" ? legend.innerHTML : own(id) });
+  }
+  const background = `#${scene3.background.getHexString()}`;
+  const svg = overlaySvg(w, h, over, { colour: css.color, background, font: css.fontFamily });
+  const picture = document.createElement("canvas");
+  picture.width = 2 * w;
+  picture.height = 2 * h;
+  const context = picture.getContext("2d");
+  renderer.setPixelRatio(2);
+  render();
+  // At once: the page's canvas is empty again after this turn.
+  context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
+  renderer.setPixelRatio(window.devicePixelRatio);
+  render();
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await image.decode();
+  context.drawImage(image, 0, 0, picture.width, picture.height);
+  vscode.postMessage({ type: "picture", data: picture.toDataURL("image/png").split(",")[1], width: w, height: h });
+}
+
 // T1711: the ? button shows and hides the view's keys.
 const keysButton = document.getElementById("keys");
 const keysHelp = document.getElementById("keys-help");
-keysHelp.textContent = KEYS_HELP;
+keysHelp.textContent = `${KEYS_HELP} ${PLAYER_KEYS}`;
 function showKeys(shown) {
   keysHelp.hidden = !shown;
   keysButton.setAttribute("aria-expanded", String(shown));
-  vscode.postMessage({ type: "keys-help", shown, text: keysHelp.textContent });
+  // T2837: and whether it lies over the colour scale.
+  const [a, b] = [keysHelp, document.getElementById("legend")].map((e) => e.getBoundingClientRect());
+  const covers = a.width * b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  vscode.postMessage({
+    type: "keys-help",
+    shown,
+    text: keysHelp.textContent,
+    scale: b.width > 0,
+    covers,
+    width: window.innerWidth,
+  });
 }
 keysButton.addEventListener("click", () => showKeys(keysHelp.hidden));
 
@@ -390,7 +879,7 @@ let stripLines = null;
 /** T136: outline the selected strip. */
 function outlineStrip() {
   if (stripLines !== null) {
-    scene3.remove(stripLines);
+    stripLines.removeFromParent();
     stripLines.geometry.dispose();
     stripLines.material.dispose();
     stripLines = null;
@@ -403,7 +892,7 @@ function outlineStrip() {
         new THREE.LineBasicMaterial({ color: COLORS.selected, depthTest: false }),
       );
       stripLines.renderOrder = 1;
-      scene3.add(stripLines);
+      airplane.add(stripLines);
     }
   }
 }
@@ -425,7 +914,17 @@ window.addEventListener("message", (e) => {
   if (msg.type === "geometry") {
     const same = model !== null && msg.uri === model.uri;
     model = { uri: msg.uri };
+    itemsAnswer = msg.items ?? null;
     selection = msg.selection ?? (same ? selection : null);
+    // T2853: another file shows all of its parts.
+    show = same ? show : { ...show, hidden: [], survey: "" };
+    if (!same) {
+      survey = null;
+      surveyError = null;
+      surveyNote.textContent = "";
+      surveyBox.classList.remove("bad");
+      surveyBox.value = "";
+    }
     draw(msg.geometry, same);
   } else if (msg.type === "select") {
     select(msg.selection);
@@ -433,14 +932,62 @@ window.addEventListener("message", (e) => {
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: String(msg.key), shiftKey: msg.shift === true, cancelable: true }),
     );
-  } else if (msg.type === "press" && msg.button === "keys") {
-    // T1711: the extension's tests press the ? button.
-    document.getElementById("keys").click();
+  } else if (msg.type === "animate") {
+    // T1640: the extension's panels animate a mode of the file on show.
+    const started = msg.uri === model?.uri && current?.scene !== null && player.start(msg);
+    if (!started) {
+      vscode.postMessage({ type: "animated", state: null, refused: true });
+    }
+  } else if (msg.type === "player") {
+    // For tests: a button of the animation's bar.
+    player.press(String(msg.button));
+  } else if (msg.type === "press" && ["keys", "save"].includes(msg.button)) {
+    // T1711, T2857: the extension's tests press the ? or Save PNG button.
+    document.getElementById(msg.button).click();
   } else if (msg.type === "run") {
-    run = { uri: msg.uri, result: msg.result, map: msg.map };
+    run = { uri: msg.uri, result: msg.result, map: msg.map, notes: msg.notes ?? [] };
+    askSurvey();
     colourSurfaces(true);
+    drawItems();
     paint();
     render();
+  } else if (msg.type === "run-notes") {
+    // T2837: the same run, the file changed (or back as it was).
+    if (run !== null && run.uri === msg.uri) {
+      run.notes = msg.notes;
+      colourSurfaces(true);
+    }
+  } else if (msg.type === "parts") {
+    // T2853: the model tree's Hide or Show in 3D View: a surface with its image, or a body.
+    const keys = parts(geometryAnswer).filter((p) => p.kind === msg.kind && p.source === msg.index);
+    if (keys.length > 0) {
+      showParts(
+        keys.map((p) => p.key),
+        undefined,
+      );
+    }
+  } else if (msg.type === "camera") {
+    // T2856: the extension's tests type the angles or tick the perspective.
+    if (msg.angles === undefined) {
+      showPerspective(msg.perspective === true);
+    } else {
+      applyAngles(String(msg.angles));
+    }
+  } else if (msg.type === "show") {
+    // T2847: the extension's tests tick an item or type a scale.
+    if (msg.survey !== undefined) {
+      surveyBox.value = String(msg.survey);
+      applySurvey(surveyBox.value);
+    } else if (msg.scale === undefined) {
+      showItem(String(msg.item), msg.on === true);
+    } else {
+      scaleBox.value = String(msg.scale);
+      applyScale(scaleBox.value);
+    }
+  } else if (msg.type === "survey") {
+    if (msg.uri === model?.uri && msg.text === show.survey && needsSurvey(show.items)) {
+      takeSurvey(msg.answer);
+    }
   } else if (msg.type === "quantity") {
     applyQuantity(String(msg.quantity));
   } else if (msg.type === "range") {
@@ -506,7 +1053,7 @@ target.addEventListener("pointerup", (e) => {
   );
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, camera);
-  const hits = ray.intersectObjects(current.objects.filter((o) => o.mesh).map((o) => o.mesh));
+  const hits = ray.intersectObjects(current.objects.filter((o) => o.mesh?.visible).map((o) => o.mesh));
   if (hits.length > 0) {
     const surface = hits[0].object.userData.surface;
     const panels = geometryAnswer?.surfaces?.[surface]?.panels;
@@ -547,7 +1094,8 @@ function showStrip(surface, strip) {
     return;
   }
   select({ kind: "strip", index: surface, strip });
-  if (inView(centre, view, camera.fov, camera.aspect)) {
+  const { w, h } = area();
+  if (inView(centre, view, FOV, w / h, show.perspective)) {
     report(false);
     return;
   }
@@ -577,13 +1125,28 @@ function showTip(surface, panel, x, y) {
   const matches = run !== null && model !== null && run.uri === model.uri;
   const label = panelLabel(geometryAnswer, matches ? run.result : null, quantity, surface, panel);
   outlineHover(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
+  placeTip(label, x, y);
+  return label;
+}
+
+function placeTip(label, x, y) {
   tip.hidden = label === null;
   tip.textContent = label ?? "";
   if (label !== null) {
     tip.style.left = `${Math.min(x + 14, window.innerWidth - tip.offsetWidth - 4)}px`;
     tip.style.top = `${Math.min(y + 14, window.innerHeight - tip.offsetHeight - 4)}px`;
   }
-  return label;
+}
+
+/** T2855: the place among the survey's points of the one within 8 pixels of (x, y) in the drawing; -1 for none. */
+function surveyPointAt(x, y) {
+  const { w, h } = area();
+  const away = surveyPoints().map((at) => {
+    const p = new THREE.Vector3(...at).project(camera);
+    return Math.hypot(((p.x + 1) / 2) * w - x, ((1 - p.y) / 2) * h - y);
+  });
+  const least = Math.min(...away);
+  return least <= 8 ? away.indexOf(least) : -1;
 }
 
 target.addEventListener("pointermove", (e) => {
@@ -593,13 +1156,19 @@ target.addEventListener("pointermove", (e) => {
   cancelAnimationFrame(hoverFrame);
   hoverFrame = requestAnimationFrame(() => {
     const rect = renderer.domElement.getBoundingClientRect();
+    const point = surveyPointAt(e.clientX - rect.left, e.clientY - rect.top);
+    if (point >= 0) {
+      outlineHover(null);
+      placeTip(surveyLabel(survey, point), e.clientX, e.clientY);
+      return;
+    }
     const ndc = new THREE.Vector2(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1,
     );
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(current.objects.filter((o) => o.mesh).map((o) => o.mesh))[0];
+    const hit = ray.intersectObjects(current.objects.filter((o) => o.mesh?.visible).map((o) => o.mesh))[0];
     const surface = hit?.object.userData.surface;
     const panels = geometryAnswer?.surfaces?.[surface]?.panels;
     showTip(surface, panels === undefined ? -1 : panelOfTriangle(panels, hit.faceIndex), e.clientX, e.clientY);
@@ -625,7 +1194,7 @@ function outlineHover(strip) {
   }
   hovering = strip;
   if (hoverLines !== null) {
-    scene3.remove(hoverLines);
+    hoverLines.removeFromParent();
     hoverLines.geometry.dispose();
     hoverLines.material.dispose();
     hoverLines = null;
@@ -637,7 +1206,7 @@ function outlineHover(strip) {
       new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.8 }),
     );
     hoverLines.renderOrder = 2;
-    scene3.add(hoverLines);
+    airplane.add(hoverLines);
   }
   render();
 }
@@ -650,21 +1219,55 @@ target.addEventListener(
   },
   { passive: false },
 );
-/** T1659, T1689: frame the whole model. */
+/** T1659, T1689: frame the whole model, T2859: but its hidden parts. */
 function frameAll() {
   if (current !== null && current.scene !== null) {
-    const f = frame(current.scene.bounds, camera.fov);
-    view.target = f.target;
-    view.distance = f.distance;
+    fit();
     render();
   }
 }
+
+/** T2855: where the shown survey's points are. */
+const surveyPoints = () => (survey?.points ?? []).map((p) => p.point.map(Number));
+
+/** T2859: points the camera at the shown parts, as large as they fit at its angles. */
+function fit() {
+  const { w, h } = area();
+  const others = [...surveyPoints(), ...player.places(endPoints(geometryAnswer, hidden))];
+  const f = fittedView(geometryAnswer, hidden, view, FOV, w / h, show.perspective, others);
+  const { target, distance } = f ?? framed(current.scene.bounds);
+  Object.assign(view, { target, distance });
+  fitted = JSON.stringify(view);
+  fitDistance = distance;
+}
+/** T2859: the camera `fit` last left, to fit it again when the panel's size changes. */
+let fitted = null;
 target.addEventListener("dblclick", () => {
   // T1659: a double-click ends a turn to a strip and frames the whole model.
   clearTimeout(turning);
   frameAll();
 });
-window.addEventListener("resize", render);
+/** T2834: a panel made narrower or wider keeps the model as large against it as it was. */
+function keepFraming() {
+  if (current !== null && current.scene !== null) {
+    const now = framed(current.scene.bounds).distance;
+    if (JSON.stringify(view) === fitted) {
+      fit();
+    } else if (framedAt !== null) {
+      view.distance *= now / framedAt;
+    }
+    framedAt = now;
+  }
+}
+window.addEventListener("resize", () => {
+  keepFraming();
+  render();
+});
+new ResizeObserver(() => {
+  if (head.offsetHeight !== headHeight) {
+    render();
+  }
+}).observe(head);
 // T1688: Escape clears the selection (not while typing in the range box).
 // T1689: 1 to 4 turn to the toolbar's views, 0 frames the whole model (not
 // in the range box or the quantity picker, nor with a modifier).
@@ -675,6 +1278,25 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     showKeys(e.key === "?" ? keysHelp.hidden : false);
     return;
+  }
+  if (e.key === "Escape" && !showMenu.hidden) {
+    e.preventDefault();
+    showMenuOpen(false);
+    showButton.focus();
+    return;
+  }
+  // T1640: the animation's keys, but a button's own space.
+  const button = e.target instanceof HTMLButtonElement && e.key === " ";
+  if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && player.on) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      player.stop();
+      return;
+    }
+    if (!button && player.key(e.key)) {
+      e.preventDefault();
+      return;
+    }
   }
   if (e.key === "Escape" && selection !== null && !typing) {
     e.preventDefault();

@@ -33,6 +33,17 @@ fn ask(s: &mut Server, params: Value) -> Result<Value, String> {
         .map_err(|e| e.message)
 }
 
+fn ask_eigenvalues(params: Value) -> Result<Value, String> {
+    Server::new()
+        .handle_request(Request::new(
+            RequestId::from(4),
+            volar_lsp::run::EIGENVALUES_METHOD.to_string(),
+            params,
+        ))
+        .response_result
+        .map_err(|e| e.message)
+}
+
 #[test]
 fn without_the_program_the_answer_says_so() {
     let path = runs_dir().join("vanilla.avl");
@@ -136,10 +147,16 @@ fn bad_parameters_and_other_documents() {
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": 1}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": "true"}),
         json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "conditions": null}),
+        // T2827: convergence is true or false, and not true with a trim.
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": 1}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": null}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimCl": 0.5}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "trimVelocity": 230}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "zeroMoments": {"cm": ["elevator"]}}),
     ] {
         assert_eq!(
             ask(&mut s, p.clone()).unwrap_err(),
-            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false)",
+            "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false; convergence is true or false, not true with a trim)",
             "{p}"
         );
     }
@@ -170,6 +187,14 @@ fn bad_parameters_and_other_documents() {
         .unwrap(),
         Value::Null
     );
+    // T2827: convergence alone, false with a trim, or with no target.
+    for p in [
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": false, "trimCl": 0.5}),
+        json!({"textDocument": {"uri": "file:///tmp/m.mass"}, "case": 1, "convergence": true, "zeroMoments": {"cm": []}}),
+    ] {
+        assert_eq!(ask(&mut s, p.clone()).unwrap(), Value::Null, "{p}");
+    }
     // T1663: a trim goes with modes (volar modes takes the same targets).
     // T1907: every category and class passes.
     for p in [
@@ -242,11 +267,16 @@ fn run_cases_from_the_files() {
     ]);
     assert_eq!(got["error"], Value::Null);
     assert_eq!(got["cases"].as_array().unwrap().len(), 5);
+    // T2835: the five cases differ by their sideslip alone.
+    let betas = [0.0, 5.0, 10.0, 15.0, 20.0];
     for (k, c) in got["cases"].as_array().unwrap().iter().enumerate() {
+        let apart = json!([{"variable": "beta", "constraint": "beta", "value": betas[k]}]);
         assert_eq!(
             c,
             &json!({"number": k + 1, "title": "-unnamed-", "trim": trim, "constraints": constraints,
-                    "level": {"CL": 1.16647, "velocity": 30.8633, "velocityUnit": "Lunit/Tunit"}})
+                    "apart": apart,
+                    "level": {"CL": 1.16647, "velocity": 30.8633, "velocityUnit": "Lunit/Tunit",
+                              "lengthUnit": "Lunit", "timeUnit": "Tunit"}})
         );
     }
     // Copies in a scratch folder: titles, no .run, a bad number, a blank.
@@ -281,6 +311,56 @@ fn run_cases_from_the_files() {
     assert_eq!(got["run"], json!(run_name));
     assert_eq!(got["cases"][0]["title"], json!("Cruise at 5 deg"));
     assert_eq!(got["cases"][1]["title"], json!("-unnamed-"));
+    // T2835: its title tells the first case apart, the sideslip the others.
+    let apart = |got: &Value| -> Vec<Value> {
+        let cases = got["cases"].as_array().unwrap();
+        cases.iter().map(|c| c["apart"].clone()).collect()
+    };
+    let one = |variable: &str, constraint: &str, value: f64| json!({"variable": variable, "constraint": constraint, "value": value});
+    let beta = |v: f64| json!([one("beta", "beta", v)]);
+    let none = json!([]);
+    assert_eq!(
+        apart(&got),
+        [none.clone(), beta(5.0), beta(10.0), beta(15.0), beta(20.0)]
+    );
+    // Equal cases stay equal; then a lift target and a control's deflection
+    // that differ, in the file's order of variables.
+    let cut = |text: &str, n: usize| -> String {
+        let at = text.find(&format!("Run case  {n}:")).unwrap();
+        let line = text[..at].rfind("-----").unwrap();
+        text[..text[..line].rfind('\n').unwrap() + 1].to_string()
+    };
+    let mut equal = run.clone();
+    for v in ["5.00000", "10.0000", "15.0000", "20.0000"] {
+        let line = format!("beta        =   {v}");
+        assert!(equal.contains(&line), "{line}");
+        equal = equal.replace(&line, "beta        =   0.00000");
+    }
+    std::fs::write(d.join("v.run"), &equal).unwrap();
+    assert_eq!(apart(&cases(&mut s, uri.as_str())), vec![none.clone(); 5]);
+    let two = cut(&equal, 3);
+    let second = two.find("Run case  2:").unwrap();
+    let (first, rest) = two.split_at(second);
+    let rest = rest
+        .replacen("CL          =   1.16647", "CL          =  0.500000", 1)
+        .replacen("flap        =   0.00000", "flap        =   12.0000", 1);
+    std::fs::write(d.join("v.run"), format!("{first}{rest}")).unwrap();
+    assert_eq!(
+        apart(&cases(&mut s, uri.as_str())),
+        [
+            json!([one("alpha", "CL", 1.16647), one("flap", "flap", 0.0)]),
+            json!([one("alpha", "CL", 0.5), one("flap", "flap", 12.0)]),
+        ]
+    );
+    // Cases that trim other variables are told apart by those alone.
+    let other = rest.replacen(
+        "alpha        ->  CL          =  0.500000",
+        "alpha        ->  alpha       =   3.00000",
+        1,
+    );
+    assert_ne!(other, rest);
+    std::fs::write(d.join("v.run"), format!("{first}{other}")).unwrap();
+    assert_eq!(apart(&cases(&mut s, uri.as_str())), [none.clone(), none]);
     // A value that is not a number: AVL reads no case and uses its default.
     let bad = run.replacen("=   8.24035", "=   abc", 1);
     assert_ne!(bad, run);
@@ -545,4 +625,110 @@ fn trimmed_state_arguments() {
     );
     assert!(volar_lsp::run::trimmed_state(&Value::Null).is_empty());
     assert!(volar_lsp::run::trimmed_state(&json!({"cases": [{"state": {}}]})).is_empty());
+}
+
+/// T2846: `volar/eigenvalues` on the file AVL overlaid in
+/// `roots-overlay.ps`, which holds blank lines, commas, D exponents, a value
+/// on the next line, more on a line than is read, cases outside 1 to 25 and
+/// 13 roots of one case; the extension's unit test finds the answer's roots
+/// (`overlay.json`) in AVL's plot.
+#[test]
+fn an_eigenvalue_file_reads_as_avls_overlay() {
+    let plots = volar_testdata::workspace_root().join("tests/data/plots/plane");
+    let text = std::fs::read_to_string(plots.join("overlay.eig")).unwrap();
+    let got = ask_eigenvalues(json!({"text": text})).unwrap();
+    let recorded = plots.join("overlay.json");
+    let want: Value = serde_json::from_str(&std::fs::read_to_string(recorded).unwrap()).unwrap();
+    assert_eq!(got, want);
+    let count = |n: u64| {
+        got["roots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["case"] == n)
+            .count()
+    };
+    assert_eq!([0, 1, 2, 3, 9, 10, 26].map(count), [0, 3, 12, 2, 1, 1, 0]);
+    // As Windows saves it.
+    let crlf = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    assert_eq!(ask_eigenvalues(json!({"text": crlf})).unwrap(), want);
+}
+
+/// T2846: the files AVL refuses, and those without a root to draw.
+#[test]
+fn refused_eigenvalue_files_say_why() {
+    let head = "#\n#\n#\n";
+    let short = "not an eigenvalue file: it has fewer than the three lines of its heading";
+    let bad =
+        "not an eigenvalue file: a line under its heading isn't a run case, a sigma and an omega";
+    for (text, error) in [
+        (String::new(), short),
+        ("1 2 3\n1 2 3".to_string(), short),
+        (format!("{head}SURFACE\nWing\n"), bad),
+        (format!("{head}1 -1 2\n1.5 1 1\n"), bad),
+        (head.to_string(), "the file has no eigenvalues"),
+        (format!("{head}1 -1"), "the file has no eigenvalues"),
+        (
+            format!("{head}26 1 1\n1 NaN 1\n"),
+            "the file has no eigenvalues",
+        ),
+    ] {
+        assert_eq!(
+            ask_eigenvalues(json!({"text": text})).unwrap(),
+            json!({"schema": 1, "roots": [], "error": error}),
+            "{text:?}"
+        );
+    }
+    assert_eq!(
+        ask_eigenvalues(json!({"text": format!("{head}25 -1.5 2D0 more\n")})).unwrap(),
+        json!({"schema": 1, "roots": [{"case": 25, "re": -1.5, "im": 2.0}], "error": null})
+    );
+    for params in [json!({}), json!({"text": 3}), Value::Null] {
+        assert_eq!(
+            ask_eigenvalues(params).unwrap_err(),
+            "bad volar/eigenvalues parameters"
+        );
+    }
+}
+
+/// T2855: what the text of a survey's points names, and that points given
+/// one by one keep every digit.
+#[test]
+fn survey_points_read_as_volar_surveys_options() {
+    use volar_lsp::run::survey_points;
+    let args = |s: &str| survey_points(s).unwrap();
+    let none: Vec<String> = Vec::new();
+    assert_eq!(args("1,2,3"), (none.clone(), vec![[1.0, 2.0, 3.0]]));
+    assert_eq!(
+        args(" -1.5e-3 , +2 ,.5;0.1,0.2,0.30000000000000004; "),
+        (
+            none,
+            vec![[-1.5e-3, 2.0, 0.5], [0.1, 0.2, 0.300_000_000_000_000_04]]
+        )
+    );
+    let line = "0,-1,0:0,1,0:5";
+    let grid = "0,0,0:0,1,0:0,1,1:0,0,1:2:3";
+    let (options, points) = args(&format!(
+        "{line}; my points.txt;{grid};4,5,6;C:\\\\wake.dat"
+    ));
+    assert_eq!(
+        options,
+        [
+            format!("--line={line}"),
+            "--points=my points.txt".to_string(),
+            format!("--grid={grid}"),
+            "--points=C:\\\\wake.dat".to_string(),
+        ]
+    );
+    assert_eq!(points, [[4.0, 5.0, 6.0]]);
+    // Neither three numbers nor a line or grid: a file's name.
+    for s in ["1,2", "1,2,3,4", "1,2,inf", "1,2,nan", "a:b"] {
+        assert_eq!(args(s), (vec![format!("--points={s}")], vec![]), "{s}");
+    }
+    for s in ["", "  ", ";", " ; ;"] {
+        assert_eq!(
+            survey_points(s).unwrap_err(),
+            "give the points: X,Y,Z, a line, a grid or a file"
+        );
+    }
 }

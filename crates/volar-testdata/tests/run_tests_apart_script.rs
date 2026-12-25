@@ -1,0 +1,153 @@
+//! T3023: tools/run_tests_apart.py, which runs the coverage job's test
+//! programs side by side, on shell scripts in place of test programs. Linux
+//! only, as the other tests that need python3.
+#![cfg(target_os = "linux")]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use volar_testdata::{test_id, workspace_root};
+
+/// A folder with a crate per program: `(name, shell commands)`.
+fn folder(name: &str, programs: &[(&str, &str)]) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("volar-apart-{}-{name}", test_id()));
+    let mut messages = String::from("   Compiling something\nnot a message\n");
+    for (test, commands) in programs {
+        let home = dir.join(test);
+        std::fs::create_dir_all(&home).unwrap();
+        let program = home.join("program");
+        std::fs::write(&program, format!("#!/bin/sh\n{commands}\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        messages += &artifact(&home, true, Some(&program));
+        // Cargo names libraries and examples too: neither is a test.
+        messages += &artifact(&home, false, Some(&program));
+        messages += &artifact(&home, true, None);
+    }
+    messages += "{\"reason\":\"build-finished\",\"success\":true}\n";
+    std::fs::write(dir.join("tests.json"), messages).unwrap();
+    dir
+}
+
+fn artifact(home: &Path, test: bool, program: Option<&Path>) -> String {
+    // A path here has no character that JSON would write otherwise.
+    let program = program.map_or("null".into(), |p| format!("{p:?}"));
+    format!(
+        "{{\"reason\":\"compiler-artifact\",\"manifest_path\":{:?},\"target\":{{\"src_path\":{:?}}},\
+         \"profile\":{{\"test\":{test}}},\"executable\":{program}}}\n",
+        home.join("Cargo.toml"),
+        home.join("tests/a.rs"),
+    )
+}
+
+/// The script's exit code, output and error output.
+fn script(args: &[&str]) -> (i32, String, String) {
+    let out = Command::new("python3")
+        .arg(workspace_root().join("tools/run_tests_apart.py"))
+        .args(args)
+        .env_remove("RUST_MIN_STACK")
+        .env("VOLAR_APART", "kept")
+        .output()
+        .expect("run python3");
+    (
+        out.status.code().unwrap(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn every_program_runs_as_cargo_runs_it() {
+    let show = "echo $PWD $CARGO_MANIFEST_DIR; echo $RAYON_NUM_THREADS $RUST_TEST_THREADS \
+                $RUST_MIN_STACK $VOLAR_APART; echo to stderr >&2";
+    let dir = folder("runs", &[("one", show), ("two", show)]);
+    let (code, out, err) = script(&[dir.join("tests.json").to_str().unwrap()]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert_eq!(out.lines().count(), 2 * 4 + 1, "{out}");
+    for name in ["one", "two"] {
+        let home = dir.join(name);
+        let home = home.display();
+        // The stack is .cargo/config.toml's.
+        let want = format!("{home} {home}\n1 1 33554432 kept\nto stderr\n");
+        let (_, after) = out.split_once(&format!("== {name}/tests/a.rs: ")).unwrap();
+        let (seconds, words) = after.split_once(" s\n").unwrap();
+        assert!(seconds.parse::<f64>().unwrap() < 60.0);
+        assert!(words.starts_with(&want), "{words}");
+    }
+    assert!(out.ends_with("2 test programs, 0 failed\n"), "{out}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_failure_is_named_and_stops_nothing() {
+    let dir = folder(
+        "fails",
+        &[
+            ("bad", "echo it broke; exit 101"),
+            ("good", "echo fine"),
+            ("killed", "kill -6 $$"),
+        ],
+    );
+    let messages = dir.join("tests.json");
+    // One at a time, the order is cargo's.
+    let (code, out, err) = script(&[messages.to_str().unwrap(), "1"]);
+    assert_eq!(code, 1);
+    assert_eq!(
+        err,
+        "bad/tests/a.rs (exit code 101)\nkilled/tests/a.rs (exit code -6)\n"
+    );
+    let at = |what: &str| out.find(what).unwrap_or_else(|| panic!("{what}: {out}"));
+    assert!(at("== bad/") < at("it broke") && at("it broke") < at("== good/"));
+    assert!(at("fine") < at("== killed/"));
+    assert!(out.ends_with("3 test programs, 2 failed\n"), "{out}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Each of two programs waits for the other's file: one after the other,
+/// the first would never see it.
+#[test]
+fn programs_run_side_by_side() {
+    let meet = |mine: &str, other: &str| {
+        format!(
+            "touch ../{mine}; i=0; while [ ! -e ../{other} ]; do sleep 0.05; i=$((i+1)); \
+             [ $i -lt 600 ] || exit 1; done"
+        )
+    };
+    let (a, b) = (meet("a", "b"), meet("b", "a"));
+    let dir = folder("meet", &[("one", &a), ("two", &b)]);
+    let (code, out, _) = script(&[dir.join("tests.json").to_str().unwrap(), "2"]);
+    assert_eq!(code, 0, "{out}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn bad_input_is_refused() {
+    let dir = folder("none", &[("one", "true")]);
+    let file = dir.join("empty.json");
+    std::fs::write(&file, "{\"reason\":\"build-finished\"}\n").unwrap();
+    let file = file.to_str().unwrap();
+    let none = "no test program: are these the messages of `cargo test --no-run`?\n";
+    assert_eq!(script(&[file]), (1, String::new(), none.into()));
+    let usage = "usage: run_tests_apart.py MESSAGES.json [PROGRAMS]\n";
+    for args in [
+        vec![],
+        vec![file, "0"],
+        vec![file, "x"],
+        vec![file, "-1"],
+        vec![file, "2", "3"],
+    ] {
+        assert_eq!(script(&args), (1, String::new(), usage.into()), "{args:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The job builds first, then runs the programs with the script.
+#[test]
+fn the_job_uses_it() {
+    let job = workspace_root().join(".github/workflows/coverage.yml");
+    let job = std::fs::read_to_string(job).unwrap();
+    let at = |what: &str| job.find(what).unwrap_or_else(|| panic!("{what}"));
+    let build = at("cargo test --workspace --no-run --message-format=json > tests.json\n");
+    let run = at("python3 tools/run_tests_apart.py tests.json ");
+    assert!(at("cargo llvm-cov show-env") < build && build < run);
+    assert!(run < at("cargo llvm-cov report"));
+}

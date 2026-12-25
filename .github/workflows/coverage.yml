@@ -35,17 +35,22 @@ jobs:
       # debug information (the build is under half the size), and the
       # processes the tests start add to a few shared profiles (%14m)
       # instead of leaving one file each (%p, the default).
-      - name: Run the tests with coverage
+      # `show-env` sets cargo up for coverage in this and the later steps.
+      - name: Build the tests with coverage
         env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-          CARGO_INCREMENTAL: "0"
           LLVM_PROFILE_FILE_NAME: "volar-%14m.profraw"
         run: |
-          cargo llvm-cov --workspace --ignore-run-fail --no-report
+          printf '%s\n' CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          cargo llvm-cov show-env | sed -E "s/='(.*)'$/=\1/" >> "$GITHUB_ENV"
+      # The messages that name the test programs go to a file.
+      - run: cargo test --workspace --no-run --message-format=json > tests.json
+      # T3023: side by side, each on one thread. The threads of one program
+      # would share the counters and wait for each other (docs/ci.md).
+      - name: Run the tests with coverage
+        run: |
+          python3 tools/run_tests_apart.py tests.json || echo "::warning::A test failed with coverage on."
           df -h /
       - name: Reports (lcov, HTML, summary)
-        env:
-          LLVM_PROFILE_FILE_NAME: "volar-%14m.profraw"
         run: |
           cargo llvm-cov report --lcov --output-path lcov.info
           cargo llvm-cov report --html --output-dir coverage

@@ -35,3 +35,13 @@ b737.avl --alpha 3`, built as the job builds it, on four cores:
 | 4 | 10.1 s |
 
 Without coverage four threads are the faster ones.
+
+So since T3023 the job builds the tests first and `tools/run_tests_apart.py`
+runs the test programs side by side, one for each core, with one thread each:
+programs of their own share no counters. The report is the same to the last
+number. On this project's cloud machine with four cores:
+
+| Crates | `cargo test` | Side by side |
+|--------|--------------|--------------|
+| volar-geom and volar-dyn | 68 s | 25 s |
+| volar-lsp and volar-xtask | 63 s | 40 s |

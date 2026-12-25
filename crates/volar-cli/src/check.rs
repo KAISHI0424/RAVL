@@ -117,11 +117,24 @@ fn no_vortices(file: &AvlFile) -> Option<String> {
     }
 }
 
-/// `file`'s [`NoWakeLag`] (T2761), if any.
-pub fn lag_note(file: &AvlFile, dir: &Path, latin1: bool) -> Option<NoWakeLag> {
-    volar_geom::mesh::Mesh::from_avl(file, dir, latin1)
-        .ok()?
-        .no_wake_lag()
+/// What the wakes of `file`'s surfaces do to the ones behind them.
+#[derive(Debug, Default)]
+pub struct WakeNotes {
+    /// The [`NoWakeLag`] (T2761), if any.
+    lag: Option<NoWakeLag>,
+    /// The wakes whose vortex cores reach another surface (T2675).
+    cores: Vec<volar_geom::wake_cores::WakeCore>,
+}
+
+/// `file`'s [`WakeNotes`]; none for a model that can't be meshed.
+pub fn wake_notes(file: &AvlFile, dir: &Path, latin1: bool) -> WakeNotes {
+    let Ok(mesh) = volar_geom::mesh::Mesh::from_avl(file, dir, latin1) else {
+        return WakeNotes::default();
+    };
+    WakeNotes {
+        lag: mesh.no_wake_lag(),
+        cores: mesh.wake_cores(file.header.core_used()),
+    }
 }
 
 /// The surfaces and bodies AVL builds: the file's own plus the images
@@ -160,8 +173,8 @@ pub enum Outcome<'a> {
         mass: Option<serde_json::Value>,
         /// With `--polars FILE` (T1161): [`polars_json`]'s object.
         polars: Option<serde_json::Value>,
-        /// The [`NoWakeLag`] (T2761), if any.
-        lag: Option<NoWakeLag>,
+        /// T2761, T2675.
+        wakes: WakeNotes,
     },
     /// AVL would refuse the file, or stop while building it.
     Refused(&'a volar_io::lexer::LexError),
@@ -385,7 +398,7 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             limits,
             mass,
             polars,
-            lag,
+            wakes,
         } => {
             let (surfaces, bodies) = counts(file);
             let warnings = json_warnings(file);
@@ -415,12 +428,25 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             if let Some(m) = mass {
                 v["mass"] = m.clone();
             }
-            if let Some(n) = lag {
+            if let Some(n) = &wakes.lag {
                 v["no_wake_lag"] = json!({
                     "component": n.component,
                     "surfaces": n.surfaces,
                     "lag_pairs": n.pairs,
                 });
+            }
+            if !wakes.cores.is_empty() {
+                let cores = wakes.cores.iter().map(|w| {
+                    json!({
+                        "upstream": w.upstream,
+                        "downstream": w.downstream,
+                        "height": w.height,
+                        "radius": w.radius,
+                        "strip_width": w.strip_width,
+                        "core": [w.clear.chord_factor, w.clear.width_factor, w.clear.source_factor],
+                    })
+                });
+                v["wake_cores"] = cores.collect();
             }
             if let Some(p) = polars {
                 v["polars"] = p.clone();
@@ -504,7 +530,7 @@ pub fn run(
         let outcome = match &result {
             Ok(file) => Outcome::Loaded {
                 polars: side.map(|(v, _)| v),
-                lag: lag_note(file, dir, latin1),
+                wakes: wake_notes(file, dir, latin1),
                 file,
                 latin1,
                 controls,
@@ -567,10 +593,12 @@ pub fn run(
             let (refs_text, refs_error) = reference_lines(&name, &bytes, &file);
             print!("{refs_text}");
             // T2777: surfaces, but no vortex on any of them; T2761: surfaces
-            // the rate terms can't lag.
+            // the rate terms can't lag; T2675: wakes whose cores reach a tail.
             let empty = no_vortices(&file);
-            let lag = lag_note(&file, dir, latin1).map(|n| n.to_string());
-            for note in empty.into_iter().chain(lag) {
+            let wakes = wake_notes(&file, dir, latin1);
+            let lag = wakes.lag.map(|n| n.to_string());
+            let cores = wakes.cores.iter().map(ToString::to_string);
+            for note in empty.into_iter().chain(lag).chain(cores) {
                 use std::io::Write;
                 let text = file_text(&format!("{name}: note: {note}\n"), latin1);
                 let mut out = std::io::stdout().lock();
@@ -1199,7 +1227,7 @@ mod tests {
                     limits: None,
                     mass: None,
                     polars: None,
-                    lag: None,
+                    wakes: WakeNotes::default(),
                 }
             ),
             "{\"bodies\":0,\"file\":\"w.avl\",\"latin1\":false,\"status\":\"loaded\",\
@@ -1310,7 +1338,7 @@ mod tests {
                 dropped_bodies: Vec::new(),
                 warnings: ws.iter().map(|(l, m)| volar_io::Warning::new(*l, m.clone())).collect(),
             };
-            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, polars: None, lag: None });
+            let out = json_report(&name, &Outcome::Loaded { file: &f, latin1, controls: false, designs: false, airfoils: None, limits: None, mass: None, polars: None, wakes: WakeNotes::default() });
             proptest::prop_assert!(out.ends_with('\n'));
             proptest::prop_assert_eq!(out.matches('\n').count(), 1);
             let v: serde_json::Value = serde_json::from_str(&out).unwrap();

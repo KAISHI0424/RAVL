@@ -404,6 +404,56 @@
             }
           ]
         },
+        "wake_cores": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Only when the wake of a surface passes another component's surface inside its vortex cores (T2675), so that the downwash there depends on the mesh: one object per pair, a YDUPLICATE image under its surface's name",
+          "items": {
+            "type": "object",
+            "properties": {
+              "upstream": {
+                "type": "string",
+                "description": "The surface that sheds the wake"
+              },
+              "downstream": {
+                "type": "string",
+                "description": "The surface its cores reach"
+              },
+              "height": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "The least height over the wake of a control point the cores reach, in the file's units"
+              },
+              "radius": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "The largest core radius that reaches a control point"
+              },
+              "strip_width": {
+                "type": ["number", "null"],
+                "description": "The width of the upstream surface's strips whose cores are as large as height; null when the cores' chord part alone is larger"
+              },
+              "core": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "The numbers of a CORE line whose cores just stop short of the surface on this mesh"
+              }
+            },
+            "required": [
+              "upstream",
+              "downstream",
+              "height",
+              "radius",
+              "strip_width",
+              "core"
+            ],
+            "additionalProperties": false
+          }
+        },
         "no_wake_lag": {
           "type": "object",
           "description": "Only when every surface shares one COMPONENT though one lies behind another (T2761): the rate terms (volar modes --rate-terms) find no wake lag in the model.",

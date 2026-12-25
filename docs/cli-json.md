@@ -22,7 +22,7 @@ and ends with its warnings and a line such as `vanilla.run: 5 run cases,
 The file loads (exit code 0):
 
 ```json
-{"bodies":0,"file":"vanilla.avl","latin1":false,"status":"loaded","summary":{"bodies":0,"controls":4,"designs":0,"iysym":0,"izsym":0,"mach":0.0,"strips":41,"surfaces":5,"vortices":294,"ysym":0.0,"zsym":0.0},"surfaces":5,"warnings":[]}
+{"bodies":0,"file":"vanilla.avl","latin1":false,"status":"loaded","summary":{"bodies":0,"controls":4,"designs":0,"iysym":0,"izsym":0,"mach":0.0,"strips":41,"surfaces":5,"vortices":294,"ysym":0.0,"zsym":0.0},"surfaces":5,"wake_cores":[{"core":[0.0,0.22422607981566606,1.0],"downstream":"H-stab","height":0.0908484651908968,"radius":1.056041516,"strip_width":0.0454242325954484,"upstream":"Wing"}],"warnings":[]}
 ```
 
 | Key | Type | Meaning |
@@ -35,6 +35,7 @@ The file loads (exit code 0):
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
 | `no_wake_lag` | object | Only when every surface shares one `COMPONENT` though one lies behind another (T2761), so that `volar modes --rate-terms` finds no wake lag: `component`, `surfaces` (how many share it, images included) and `lag_pairs`, the `[upstream, downstream]` names `--lag-pairs` can lag instead (the text output's `note: all 11 surfaces share COMPONENT 1` line) |
+| `wake_cores` | array | Only when a surface's wake passes a surface of another component inside its vortex cores (T2675): per pair `upstream`, `downstream`, `height` (the surface's least height over the wake), `radius` (the largest core there), `strip_width` (the strips of `upstream` that would clear it, or null) and `core`, a `CORE` line's three numbers that do (the text output's `note: the wake of ...` line) |
 
 `summary` holds the numbers AVL prints, under AVL's names:
 

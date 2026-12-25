@@ -21,7 +21,8 @@ rules of `main` ask for a check of that name before a merge. Both kinds of
 machine build the packages for both kinds of Mac, and each machine tests the
 one it can run.
 
-After a merge, look at `main`'s Mac jobs: retry a dropped one, and fix a real
+After a merge, look at `main`'s Mac jobs (`tools/mac_jobs.py main` lists
+them): retry a dropped one, and fix a real
 failure before the next merge. A new merge cancels the run of the one before;
 its own run then covers both.
 

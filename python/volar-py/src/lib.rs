@@ -51,14 +51,18 @@ struct Loaded {
 }
 
 impl Loaded {
-    /// Sets the design variables `designs` names, a ValueError with the
-    /// program's words for one the configuration at `path` doesn't have.
-    fn set_designs(&mut self, path: &std::path::Path, designs: &[(String, f64)]) -> PyResult<()> {
+    /// The design variables' values with those `designs` names, zero for the
+    /// rest; a ValueError with the program's words for one the configuration
+    /// at `path` doesn't have.
+    fn design_values(
+        &self,
+        path: &std::path::Path,
+        designs: &[(String, f64)],
+    ) -> PyResult<Vec<f64>> {
         all_finite(designs.iter().map(|(n, v)| (n.as_str(), *v)))?;
         let (name, names) = (path.display().to_string(), self.case.avl.design_names());
-        self.deldes = volar_cli::names::design_values(&name, &names, designs)
-            .map_err(|(_, _, why)| PyValueError::new_err(why))?;
-        Ok(())
+        volar_cli::names::design_values(&name, &names, designs)
+            .map_err(|(_, _, why)| PyValueError::new_err(why))
     }
 
     /// Run case `case` (from 1): its constraints, Mach number, reference
@@ -85,6 +89,8 @@ struct Model {
 struct Prepared {
     model: Arc<Loaded>,
     prepared: Arc<RustPrepared>,
+    /// The design variables' values every state has.
+    deldes: Vec<f64>,
     /// The run case (from 1) `Model.prepare` was given.
     case: usize,
     mach: f64,
@@ -197,6 +203,13 @@ impl Model {
             .collect()
     }
 
+    /// The design variables' names, which `designs=` takes (T2731).
+    #[getter]
+    fn designs(&self) -> Vec<String> {
+        let names = self.inner.case.avl.design_names();
+        names.iter().map(|s| (*s).to_string()).collect()
+    }
+
     /// How many run cases the .run file holds (0 without one).
     #[getter]
     fn n_cases(&self) -> usize {
@@ -208,16 +221,23 @@ impl Model {
 
     /// A setup about run case `case`'s (from 1) Mach number, reference
     /// point and CDo, each of which `mach`, `xyz_ref` and `cdref` replace
-    /// when given.
-    #[pyo3(signature = (case = 1, *, mach = None, xyz_ref = None, cdref = None))]
+    /// when given. `designs`, a dict of values by name, sets design variables
+    /// for everything the setup solves (zero for the rest), as the programs'
+    /// `--design`.
+    #[pyo3(signature = (case = 1, *, mach = None, xyz_ref = None, cdref = None, designs = None))]
     fn prepare(
         &self,
         case: usize,
         mach: Option<f64>,
         xyz_ref: Option<[f64; 3]>,
         cdref: Option<f64>,
+        designs: Option<std::collections::BTreeMap<String, f64>>,
     ) -> PyResult<Prepared> {
         let m = &self.inner;
+        let deldes = match designs {
+            None => m.deldes.clone(),
+            Some(d) => m.design_values(&m.case.avl_path, &d.into_iter().collect::<Vec<_>>())?,
+        };
         let run = m.run_case(case)?;
         let mach = mach.unwrap_or(run.mach);
         let xyz_ref = xyz_ref.unwrap_or(run.xyz_ref);
@@ -226,6 +246,7 @@ impl Model {
         Ok(Prepared {
             model: Arc::clone(m),
             prepared: Arc::new(prepared),
+            deldes,
             case,
             mach,
             xyz_ref,
@@ -275,7 +296,7 @@ impl Prepared {
     }
 
     fn deldes(&self) -> Vec<f64> {
-        self.model.deldes.clone()
+        self.deldes.clone()
     }
 
     /// EXEC on `run` from a fresh state, about this setup.
@@ -808,7 +829,14 @@ impl Prepared {
         let alphas = alpha.list()?;
         let m = &self.model;
         let point = self.point(0.0, beta, wrot, delcon)?;
-        let prep = &self.prepared;
+        // The search takes no design variables of its own.
+        let twisted;
+        let prep = if self.deldes.iter().all(|&d| d == 0.0) {
+            &*self.prepared
+        } else {
+            twisted = RustPrepared::clone(&self.prepared).twisted(&self.deldes);
+            &twisted
+        };
         let (table, critical) = stall_table(
             py, m, prep, self.case, &point, &alphas, &polars, &args, damping,
         )?;
@@ -1788,7 +1816,7 @@ fn stall_polar<'py>(
         deldes: Vec::new(),
         mesh: loaded.mesh,
     };
-    m.set_designs(&path, &designs)?;
+    m.deldes = m.design_values(&path, &designs)?;
     let one = volar_cli::cli::CaseArg::One(case);
     volar_cli::modes_json::wanted_cases(one, n, &run_name).map_err(PyValueError::new_err)?;
     let names = m.case.avl.control_names();
@@ -2809,12 +2837,13 @@ fn solved_case(
         Some(s) => Prepared {
             model: Arc::clone(&s.model),
             prepared: Arc::clone(&s.prepared),
+            deldes: s.deldes.clone(),
             case,
             mach: s.mach,
             xyz_ref: s.xyz_ref,
             cdref: run.cdref,
         },
-        None => model.prepare(case, Some(run.mach), None, None)?,
+        None => model.prepare(case, Some(run.mach), None, None, None)?,
     };
     let name = path.display();
     let not_solved =
@@ -2969,7 +2998,7 @@ impl Overrides {
             controls: self.controls.iter().map(index).collect::<PyResult<_>>()?,
             ..TrimTargets::default()
         };
-        loaded.set_designs(path, &self.designs)?;
+        loaded.deldes = loaded.design_values(path, &self.designs)?;
         let r = volar_aero::references(&loaded.case.avl.header);
         let refs = volar_io::run::flight::FlightReferences {
             sref: r.sref,
@@ -3380,9 +3409,10 @@ fn grid<'py>(
     }
     let mut model = load(path.clone())?;
     let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
+    let deldes = model.inner.design_values(&path, &designs)?;
     Arc::get_mut(&mut model.inner)
         .expect("a model just read has one owner")
-        .set_designs(&path, &designs)?;
+        .deldes = deldes;
     let polars = polars
         .map(|side| {
             let m = &model.inner;

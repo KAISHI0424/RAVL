@@ -42,7 +42,8 @@ New options:
 - `damping=True`: the roll damping and the controls' rolling moments past
   stall, in `volar.stall_polar` and `Prepared.stall`.
 - `designs=`: values for the model's design variables, in the functions above
-  that solve a run case.
+  that solve a run case and in `Model.prepare`; `Model.designs` lists their
+  names.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
   `yaw_zero=`), the wake's lag (`rate_terms=`, `lag=`, `lag_pairs=`), the
   system's matrices (`matrices=`), Etkin's approximate equations of motion

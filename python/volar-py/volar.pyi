@@ -772,6 +772,8 @@ class Model:
     @property
     def controls(self) -> list[str]: ...
     @property
+    def designs(self) -> list[str]: ...
+    @property
     def n_cases(self) -> int: ...
     def prepare(
         self,
@@ -780,6 +782,7 @@ class Model:
         mach: Optional[float] = None,
         xyz_ref: Optional[Sequence[float]] = None,
         cdref: Optional[float] = None,
+        designs: Optional[Mapping[str, float]] = None,
     ) -> Prepared: ...
 
 class Prepared:

@@ -15,6 +15,8 @@ def main(folder: pathlib.Path) -> None:
     print(model.title, model.n_cases, names, volar.OUTPUTS)
     prepared = model.prepare(1, mach=0.3, xyz_ref=[0.0, 0.0, 0.0], cdref=0.01)
     print(prepared.mach, prepared.xyz_ref, prepared.cdref)
+    posed = model.prepare(designs={name: 0.5 for name in model.designs})
+    print(posed.evaluate(0.1)["CL"])
     curve = prepared.stall(np.radians(np.linspace(0, 16, 17)), polars=folder / "stall.polars")
     if curve["CLmax"] is not None and curve["onset"] is not None:
         print(curve["CLmax"]["alpha"] - curve["onset"]["alpha"], curve["stalled"].sum(axis=1), curve["message"][0])

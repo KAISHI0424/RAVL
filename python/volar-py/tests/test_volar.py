@@ -3826,6 +3826,55 @@ def test_design_variables_equal_the_programs(sample, case, designs):
             call(avl, designs={first: math.inf})
 
 
+@pytest.mark.parametrize(
+    "sample, designs",
+    [("testdes", {"Des1": 1, "Des3": -2.5}), ("testdes", {"Des2": 0.5}), ("supra", {"twist": 1.5})],
+)
+def test_prepared_design_variables_equal_the_programs(sample, designs):
+    """T2731: `Model.prepare(designs=)` is the programs' `--design`, bit for
+    bit, in every method of the setup; zero for the rest and without it."""
+    import numpy as np
+
+    avl = RUNS / f"{sample}.avl"
+    options = [f"--design={name}={value}" for name, value in designs.items()]
+    model = volar.load(avl)
+    setup, plain = model.prepare(designs=designs), model.prepare()
+    assert set(designs) <= set(model.designs)
+    solved = derivs_json(avl, "--case=1", *options, command="solve")["cases"][0]
+    assert model.designs == [d["name"] for d in solved["designs"]]
+    # The trim, and the program's numbers at its state.
+    trimmed = setup.trim()
+    state, out = trimmed["state"], trimmed["outputs"]
+    assert (out["CL"], out["CD"]) == (solved["totals"]["CL"], solved["totals"]["CD"])
+    assert out["CD"] != plain.trim()["outputs"]["CD"]
+    assert setup.evaluate(**state) == out != plain.evaluate(**state)
+    assert setup.evaluate_batch([state, state]) == [out, out]
+    arrays = setup.evaluate_arrays(**state)
+    assert arrays["outputs"] == out
+    strips = [s for surface in solved["surfaces"] for s in surface["strips"]]
+    assert arrays["c_cl"].tolist() == [s["c_cl"] for s in strips]
+    # `volar loads`' forces, at a dynamic pressure of 1.
+    loads = derivs_json(avl, "--case=1", "--q=1", *options, command="loads")["loads"]
+    forces = [x["force"] for x in loads if x["kind"] == "surface"]
+    assert sorted(arrays["vortex_force"].tolist()) == sorted(forces)
+    # The derivatives, one at a time and in a batch.
+    ours = setup.derivatives(**state)
+    assert setup.derivatives_batch([state])[0] == ours != plain.derivatives(**state)
+    printed = derivs_json(avl, "--case=1", *options, command="derivs")["cases"][0]
+    assert json.dumps(ours) == json.dumps(printed)
+    # Without design variables, and with zeros, the setup is the plain one.
+    for zero in [{}, None, dict.fromkeys(designs, 0.0)]:
+        assert model.prepare(designs=zero).evaluate(**state) == plain.evaluate(**state)
+    # A name the model doesn't have, and a value that is no number.
+    first = next(iter(designs))
+    with pytest.raises(ValueError) as e:
+        model.prepare(designs={first.upper(): 1})
+    assert str(e.value).startswith(f'{avl} has no design variable named "{first.upper()}" (its design variables: ')
+    assert str(e.value).endswith(f"; did you mean `{first}`?")
+    with pytest.raises(ValueError, match=f"^{first} must be finite$"):
+        model.prepare(designs={first: math.nan})
+
+
 def test_misspelt_names_say_the_one_meant():
     """T2979: a control's name in another case, or a letter or two off, is
     refused with the one meant, in the command line's words."""
@@ -4828,10 +4877,18 @@ def test_design_variables_of_stall_and_strip_polars(tmp_path, monkeypatch):
             warnings.simplefilter("ignore")
             lift = volar.stall_polar("test.avl", [0, 8, 14], polars="stall.polars", designs=designs)
             table = volar.strip_polars("test.avl", [0, 8], designs=designs)
+            setup = volar.load("test.avl").prepare(designs=designs)
+            state = setup.trim()["state"]
+            state["alpha"] = [math.radians(a) for a in [0, 8, 14]]
+            prepared = setup.stall(**state, polars="stall.polars")
         for key in ["CL", "CL_lattice", "CDvis", "stalled"]:
             assert lift[key].tolist() == [float(r[key]) for r in rows], (key, designs)
         for key in ["cl", "cd", "cm"]:
             assert table[key].tolist() == [float(r[key]) for r in strips], (key, designs)
+        # T2731: a prepared setup's has the twist too.
+        for key in ["CL", "CL_lattice", "CDvis"]:
+            assert prepared[key].tolist() == lift[key].tolist(), (key, designs)
+        assert prepared["stalled"].sum(axis=1).tolist() == lift["stalled"].tolist(), designs
         seen.append(lift["CL"].tolist())
     assert seen[0] != seen[1] != seen[2]
     want = 'test.avl has no design variable named "root" (its design variables: Root, Tip); did you mean `Root`?'

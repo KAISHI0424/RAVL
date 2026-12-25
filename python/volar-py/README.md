@@ -90,7 +90,7 @@ large.  a = ...` or `Trim convergence failed`) comes back like this:
 
 | Functions | What you get |
 |-----------|--------------|
-| `solve`, `solve_table`, `derivatives`, `modes`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
+| `solve`, `solve_table`, `derivatives`, `modes`, `response`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
 | `Prepared.trim` | `ValueError` with the message, `run case 2: Cannot trim. ...` |
 | `sweep`, `sweep_csv`, `rerun_failed` | the point's row without outputs, the reason in `error` |
 | `sensitivities` | the path's `derivatives` None, the reason in its `error` |
@@ -171,6 +171,16 @@ by `m["states"]` and `m["controls"]` (deflections in degrees). `case=[1, 3]` ret
 a list of those cases' dicts (each case once, in run-file order, as
 `volar modes --case 3,1` lists them) and `case=None` one for every
 run case.
+`volar.response("plane.avl", control="elevator", step=1)` returns the time
+history after a control step, as `volar response` writes it: a dict of numpy
+arrays, `t` in seconds and the changes of `u`, `w`, `q`, `theta`, `v`, `p`,
+`r`, `phi`, `x`, `y`, `z` and `psi` from the trimmed state (radians, or with
+`degrees=True` degrees, named `q_deg` and so on). `doublet=0.5` holds the step
+for half a second and its negative for another half; `gust="w"` in place of
+`control` moves the air along a body axis at `step` instead. `time=10` and
+`dt=0.1` set the times, and the options that build the system (`designs`,
+`approximate`, `rate_terms`, `lag`, `lag_pairs`, `polars` and those that go with
+it) are those of `volar.modes`.
 `volar.derivatives("plane.avl", 1)` returns run case 1's stability
 and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per

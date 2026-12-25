@@ -2215,6 +2215,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
         "solve_table": (lambda **k: volar.solve_table("two.avl", **k), lambda: skipped("solve")),
         "derivatives": (lambda **k: volar.derivatives("two.avl", **k), lambda: skipped("derivs")),
         "modes": (lambda **k: volar.modes("two.avl", **k), lambda: skipped("modes")),
+        "response": (lambda **k: volar.response("two.avl", control="elevator", step=1, **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
         "hinge_moments": (lambda **k: volar.hinge_moments("two.avl", **k), lambda: skipped("hinge")),
         "shear": (lambda **k: volar.shear("two.avl", **k), lambda: skipped("shear")),
         "loads": (lambda **k: volar.loads("two.avl", **k), lambda: says("loads", "two.avl", "--case=2")),
@@ -2806,6 +2807,109 @@ def test_modes_matrices_equal_the_cli(sample, tmp_path):
                 assert near <= 1e-8 * size, (sample, kwargs, v)
     one = volar.modes(path, 1, matrices=True)
     assert one["matrices"] == volar.modes(path, None, matrices=True)[0]["matrices"]
+
+
+def same_columns(got, text):
+    """A dict of float64 arrays equals a CSV's numbers bit for bit."""
+    import numpy as np
+
+    header, *rows = text.splitlines()
+    assert list(got) == header.split(",") and rows
+    cells = np.array([[float(c) for c in row.split(",")] for row in rows])
+    for k, (name, values) in enumerate(got.items()):
+        assert values.dtype == float and values.tobytes() == cells[:, k].tobytes(), name
+
+
+@pytest.mark.parametrize("sample", ["bd", "supra"])
+def test_response_equals_the_cli(sample):
+    path = RUNS / f"{sample}.avl"
+    control = {"control": "elevator", "step": 1.5}
+    flags = ["--control=elevator", "--step=1.5"]
+    first, second = {"bd": ("WING", "Horizontal tail"), "supra": ("Inner Wing", "Stab")}[sample]
+    told = []
+    for kwargs, args in [
+        (control, flags),
+        ({**control, "case": 2, "doublet": 0.5}, [*flags, "--case=2", "--doublet=0.5"]),
+        ({**control, "time": 3.0, "dt": 0.04, "degrees": True}, [*flags, "--time=3", "--dt=0.04", "--degrees"]),
+        ({"gust": "w", "step": -2.0}, ["--gust=w", "--step=-2"]),
+        ({"gust": "v", "step": 1.0, "approximate": True}, ["--gust=v", "--step=1", "--approximate"]),
+        ({**control, "rate_terms": True}, [*flags, "--rate-terms"]),
+        ({**control, "rate_terms": True, "lag": "along"}, [*flags, "--rate-terms", "--lag=along"]),
+        ({**control, "rate_terms": True, "lag_pairs": [(first, second)]}, [*flags, "--rate-terms", f"--lag-pairs={first}:{second}"]),
+    ]:
+        out = subprocess.run([VOLAR, "response", str(path), "-q", *args], check=True, capture_output=True, text=True).stdout
+        got = volar.response(path, **kwargs)
+        same_columns(got, out)
+        told.append(out)
+    assert len(set(told)) >= len(told) - 1
+
+
+def test_response_with_polars_and_designs_equals_the_cli(tmp_path):
+    folder = ROOT / "tests" / "data" / "polars"
+    for f in [*RUNS.glob("*.dat"), *folder.glob("*.csv"), folder / "test.polars", folder / "test.run"]:
+        shutil.copy(f, tmp_path)
+    shutil.copy(RUNS / "test.avl", tmp_path)
+    side = tmp_path / "test.polars"
+    seen = set()
+    for kwargs, args in [
+        ({}, []),
+        ({"polars": side}, [f"--polars={side}"]),
+        ({"polars": side, "karman_tsien": True, "kappa": 0.95}, [f"--polars={side}", "--karman-tsien", "--kappa=0.95"]),
+        ({"polars": side, "wave_drag": 0.3}, [f"--polars={side}", "--wave-drag=0.3"]),
+    ]:
+        want = subprocess.run(
+            [VOLAR, "response", str(tmp_path / "test.avl"), "--gust=w", "--step=1", "-q", *args], check=True, capture_output=True, text=True
+        ).stdout
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            same_columns(volar.response(tmp_path / "test.avl", gust="w", step=1, **kwargs), want)
+        seen.add(want)
+    assert len(seen) >= 3
+    path = RUNS / "supra.avl"
+    name = volar.load(path).designs[0]
+    out = subprocess.run(
+        [VOLAR, "response", str(path), "--control=elevator", "--step=1", f"--design={name}=1.5", "-q"], check=True, capture_output=True, text=True
+    ).stdout
+    twisted = volar.response(path, control="elevator", step=1, designs={name: 1.5})
+    same_columns(twisted, out)
+    assert twisted["q"].tolist() != volar.response(path, control="elevator", step=1)["q"].tolist()
+
+
+def test_response_refusals():
+    path = RUNS / "plane.avl"
+    on = {"control": "elevator", "step": 1}
+    for kwargs, said in [
+        ({"step": 1}, "give control or gust"),
+        ({**on, "gust": "w"}, "give either control or gust"),
+        ({"gust": "x", "step": 1}, 'gust must be "u", "v" or "w", not "x"'),
+        ({"gust": "w", "step": 1, "doublet": 1}, "doublet needs control"),
+        ({**on, "step": math.nan}, "step must be finite"),
+        ({**on, "doublet": 0}, "doublet must be a finite number above zero"),
+        ({**on, "time": -1}, "time must be a finite number above zero"),
+        ({**on, "dt": math.inf}, "dt must be a finite number above zero"),
+        ({**on, "lag": "along"}, "lag needs rate_terms=True"),
+        ({**on, "rate_terms": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
+        ({**on, "approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
+        ({**on, "karman_tsien": True}, "karman_tsien needs polars"),
+        ({**on, "designs": {"twist": math.nan}}, "twist must be finite"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.response(path, **kwargs)
+        assert str(e.value) == said
+    with pytest.raises(TypeError, match="step"):
+        volar.response(path, control="elevator")
+    # The program's own words.
+    for kwargs, args in [
+        ({"control": "Elevator"}, ["--control=Elevator"]),
+        ({"control": "flap"}, ["--control=flap"]),
+        ({"control": "elevator", "case": 9}, ["--control=elevator", "--case=9"]),
+        ({"control": "elevator", "designs": {"twist": 1.0}}, ["--control=elevator", "--design=twist=1"]),
+    ]:
+        out = subprocess.run([VOLAR, "response", str(path), "-q", "--step=1", *args], capture_output=True, text=True)
+        assert out.returncode == 1
+        with pytest.raises(ValueError) as e:
+            volar.response(path, step=1, **kwargs)
+        assert f"volar response: {e.value}\n" == out.stderr.replace("--design twist=1: ", "")
 
 
 def test_modes_rate_term_refusals():

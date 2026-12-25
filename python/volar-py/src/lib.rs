@@ -1639,14 +1639,8 @@ fn modes<'py>(
     apparent_about_cg: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    use volar_cli::dynamics::LagModel;
     let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
-    if !rate_terms && lag.is_some() {
-        return refuse("lag needs rate_terms=True");
-    }
-    if !rate_terms && lag_pairs.is_some() {
-        return refuse("lag_pairs needs rate_terms=True");
-    }
+    let lag = lag_model(rate_terms, lag, lag_pairs)?;
     if polars.is_some() && (rate_terms || approximate) {
         return refuse("polars can't go with rate_terms or approximate");
     }
@@ -1657,16 +1651,6 @@ fn modes<'py>(
         return refuse("apparent_about_cg can't go with approximate or cg_margin");
     }
     let args = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
-    let lag = match (lag, lag_pairs) {
-        (Some(_), Some(_)) => return refuse("give either lag or lag_pairs"),
-        (None, Some(pairs)) if pairs.is_empty() => return refuse("lag_pairs is empty"),
-        (None, Some(pairs)) => LagModel::Named(pairs),
-        (None | Some("x"), None) => LagModel::X,
-        (Some("along"), None) => LagModel::Along,
-        (Some(other), None) => {
-            return refuse(&format!("lag must be \"x\" or \"along\", not {other:?}"));
-        }
-    };
     if velocity.is_some() && cl.is_some() {
         return Err(PyValueError::new_err("give either velocity or cl"));
     }
@@ -1725,7 +1709,7 @@ fn modes<'py>(
         zero_moments,
         designs,
         approximate,
-        rate_terms: rate_terms.then_some(lag),
+        rate_terms: lag,
         apparent_about_cg,
         matrices,
     };
@@ -1758,6 +1742,228 @@ fn modes<'py>(
         list.append(loads.call1((t,))?)?;
     }
     Ok(list.into_any())
+}
+
+/// `rate_terms`, `lag` and `lag_pairs` as one choice: `None` without the rate
+/// terms.
+fn lag_model(
+    rate_terms: bool,
+    lag: Option<&str>,
+    lag_pairs: Option<Vec<(String, String)>>,
+) -> PyResult<Option<volar_cli::dynamics::LagModel>> {
+    use volar_cli::dynamics::LagModel;
+    let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
+    if !rate_terms && lag.is_some() {
+        return refuse("lag needs rate_terms=True");
+    }
+    if !rate_terms && lag_pairs.is_some() {
+        return refuse("lag_pairs needs rate_terms=True");
+    }
+    let model = match (lag, lag_pairs) {
+        (Some(_), Some(_)) => return refuse("give either lag or lag_pairs"),
+        (None, Some(pairs)) if pairs.is_empty() => return refuse("lag_pairs is empty"),
+        (None, Some(pairs)) => LagModel::Named(pairs),
+        (None | Some("x"), None) => LagModel::X,
+        (Some("along"), None) => LagModel::Along,
+        (Some(other), None) => {
+            return refuse(&format!("lag must be \"x\" or \"along\", not {other:?}"));
+        }
+    };
+    Ok(rate_terms.then_some(model))
+}
+
+/// A run case's system `x' = A x + B d`, the states in the order of
+/// `volar_dyn::sysmat::je`, with the controls' names.
+struct System {
+    a: [[f64; volar_dyn::sysmat::NSYS]; volar_dyn::sysmat::NSYS],
+    b: Vec<Vec<f64>>,
+    controls: Vec<String>,
+}
+
+/// The keywords that say how a [`System`] is built.
+struct SystemArgs {
+    designs: Option<Designs>,
+    approximate: bool,
+    lag: Option<volar_cli::dynamics::LagModel>,
+    side: SideArgs,
+}
+
+impl System {
+    /// Run case `case` (from 1) of the configuration at `path`, trimmed as
+    /// `volar modes` trims it; its warnings are UserWarnings.
+    fn of_case(
+        py: Python<'_>,
+        path: &std::path::Path,
+        case: usize,
+        args: SystemArgs,
+    ) -> PyResult<Self> {
+        use volar_cli::modes_json::{CaseOptions, CaseSetup, STATE_NAMES, file_cases_json_with};
+        let polars = args.side.file.is_some();
+        if polars && (args.lag.is_some() || args.approximate) {
+            return Err(PyValueError::new_err(
+                "polars can't go with rate_terms or approximate",
+            ));
+        }
+        let designs: Vec<(String, f64)> = args.designs.unwrap_or_default().into_iter().collect();
+        all_finite(designs.iter().map(|(n, v)| (n.as_str(), *v)))?;
+        if let Some(side) = &args.side.file {
+            side_opens(side)?;
+        }
+        let setup = CaseSetup {
+            karman_tsien: args.side.karman_tsien.then_some(args.side.kappa),
+            wave_drag: args.side.wave_drag,
+            polars: args.side.file,
+            designs,
+            approximate: args.approximate,
+            rate_terms: args.lag,
+            matrices: true,
+            ..CaseSetup::default()
+        };
+        let options = CaseOptions::default();
+        let mut cases = py
+            .detach(|| file_cases_json_with(path, &[case], &options, &setup))
+            .map_err(PyValueError::new_err)?;
+        let (v, notes) = cases
+            .pop()
+            .expect("one case asked for")
+            .map_err(PyValueError::new_err)?;
+        for note in notes {
+            warn(py, format!("run case {case} of {}: {note}", path.display()))?;
+        }
+        // The matrices' rows and columns are in the order of `STATE_NAMES`.
+        let m = &v["matrices"];
+        let number = |v: &serde_json::Value| v.as_f64().unwrap_or(f64::NAN);
+        let mut system = Self {
+            a: [[0.0; volar_dyn::sysmat::NSYS]; volar_dyn::sysmat::NSYS],
+            b: vec![Vec::new(); volar_dyn::sysmat::NSYS],
+            controls: Vec::new(),
+        };
+        for (row, (_, i)) in STATE_NAMES.iter().enumerate() {
+            for (column, (_, j)) in STATE_NAMES.iter().enumerate() {
+                system.a[*i][*j] = number(&m["a"][row][column]);
+            }
+            let inputs = m["b"][row].as_array();
+            system.b[*i] = inputs.map_or_else(Vec::new, |b| b.iter().map(number).collect());
+        }
+        let names = m["controls"].as_array().into_iter().flatten();
+        system.controls = names
+            .filter_map(|n| n.as_str().map(str::to_string))
+            .collect();
+        Ok(system)
+    }
+
+    /// The column of `b` of the control `name`.
+    fn control(&self, path: &std::path::Path, name: &str) -> PyResult<usize> {
+        let names: Vec<&str> = self.controls.iter().map(String::as_str).collect();
+        names.iter().position(|c| *c == name).ok_or_else(|| {
+            let file = path.display().to_string();
+            PyValueError::new_err(volar_cli::names::no_control(&file, name, &names))
+        })
+    }
+}
+
+/// The time history of run case `case` after a control step, a doublet or a
+/// step gust, from the case's trimmed state, as `volar response` writes it:
+/// a dict of float64 arrays by the CSV's column names, `t` (seconds) and the
+/// changes of the twelve states (`u`, `w`, `q`, `theta`, `v`, `p`, `r`,
+/// `phi`, `x`, `y`, `z`, `psi`; radians, or with `degrees=True` degrees,
+/// named `q_deg` and so on). Give either `control`, a control's name, or
+/// `gust`, "u", "v" or "w": the body axis the air moves along. `step` is the
+/// deflection (degrees) or the air's velocity (the run case's units).
+/// `doublet=HALF` deflects the control by `step` for so many seconds, by its
+/// negative for as many, and then not at all. `time` is the last time and
+/// `dt` the step between two, in seconds. `approximate`, `rate_terms`, `lag`,
+/// `lag_pairs`, `polars`, `karman_tsien`, `kappa`, `wave_drag` and `designs`
+/// are those of `volar.modes`. Raises ValueError with the program's message
+/// when the file, the case or the control is refused.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (path, case = 1, *, step, control = None, gust = None, doublet = None, time = 10.0, dt = 0.1, degrees = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+fn response<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    case: usize,
+    step: f64,
+    control: Option<&str>,
+    gust: Option<&str>,
+    doublet: Option<f64>,
+    time: f64,
+    dt: f64,
+    degrees: bool,
+    designs: Option<Designs>,
+    approximate: bool,
+    rate_terms: bool,
+    lag: Option<&str>,
+    lag_pairs: Option<Vec<(String, String)>>,
+    polars: Option<std::path::PathBuf>,
+    karman_tsien: bool,
+    kappa: Option<f64>,
+    wave_drag: Option<f64>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use volar_dyn::response::{
+        CSV_HEADER, CSV_HEADER_DEG, doublet_response, gust_response, step_response,
+    };
+    let refuse = |text: String| Err(PyValueError::new_err(text));
+    let axis = match (control, gust) {
+        (Some(_), Some(_)) => return refuse("give either control or gust".into()),
+        (None, None) => return refuse("give control or gust".into()),
+        (Some(_), None) => None,
+        (None, Some(axis)) => match ["u", "v", "w"].iter().position(|a| *a == axis) {
+            Some(i) => Some(i),
+            None => {
+                return refuse(format!("gust must be \"u\", \"v\" or \"w\", not {axis:?}"));
+            }
+        },
+    };
+    if doublet.is_some() && gust.is_some() {
+        return refuse("doublet needs control".into());
+    }
+    all_finite([("step", step)].into_iter())?;
+    for (name, value) in [
+        ("doublet", doublet.unwrap_or(1.0)),
+        ("time", time),
+        ("dt", dt),
+    ] {
+        if !(value.is_finite() && value > 0.0) {
+            return refuse(format!("{name} must be a finite number above zero"));
+        }
+    }
+    let args = SystemArgs {
+        designs,
+        approximate,
+        lag: lag_model(rate_terms, lag, lag_pairs)?,
+        side: SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?,
+    };
+    let system = System::of_case(py, &path, case, args)?;
+    let column = control.map(|c| system.control(&path, c)).transpose()?;
+    let times = volar_cli::dynamics::times(time, dt);
+    let states = py.detach(|| match (column, axis) {
+        (Some(i), _) => {
+            let mut u = vec![0.0; system.controls.len()];
+            u[i] = step;
+            match doublet {
+                Some(half) => doublet_response(&system.a, &system.b, &u, half, &times),
+                None => step_response(&system.a, &system.b, &u, &times),
+            }
+        }
+        (None, axis) => {
+            let mut air = [0.0; 3];
+            air[axis.expect("a control or a gust")] = step;
+            gust_response(&system.a, air, &times)
+        }
+    });
+    let names = if degrees { CSV_HEADER_DEG } else { CSV_HEADER };
+    let d = PyDict::new(py);
+    d.set_item(names[0], numpy::PyArray1::from_vec(py, times))?;
+    for (i, name) in names[1..].iter().enumerate() {
+        let value = |x: &[f64; volar_dyn::sysmat::NSYS]| match name.ends_with("_deg") {
+            true => x[i].to_degrees(),
+            false => x[i],
+        };
+        let values = states.iter().map(value).collect();
+        d.set_item(*name, numpy::PyArray1::from_vec(py, values))?;
+    }
+    Ok(d)
 }
 
 /// One control's name, or a list of them.
@@ -4535,6 +4741,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(check, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;
+    m.add_function(wrap_pyfunction!(response, m)?)?;
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_function(wrap_pyfunction!(solve_table, m)?)?;

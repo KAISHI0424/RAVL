@@ -23,6 +23,8 @@ New functions:
   polars.
 - `volar.stall_polar`: the lift curve and the profile drag past stall as a
   table.
+- `volar.response`: the time history after a control step, a doublet or a
+  gust, as numpy columns.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
 - `volar.write_csv` and `volar.read_csv`: the columns of `volar.sweep` or

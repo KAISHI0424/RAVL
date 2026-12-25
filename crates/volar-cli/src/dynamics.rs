@@ -620,3 +620,13 @@ pub fn session_systems_model(
     }
     Ok(out)
 }
+
+/// The time points of a history: `0, dt, 2 dt, ...` up to `end` (rounded to a
+/// whole number of steps), both positive and finite.
+#[must_use]
+pub fn times(end: f64, dt: f64) -> Vec<f64> {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let n = (end / dt).round() as usize;
+    #[allow(clippy::cast_precision_loss)]
+    (0..=n).map(|k| k as f64 * dt).collect()
+}

@@ -60,6 +60,12 @@ What the table shows:
   since T2721 (2026-12-25: the strips' inverse kept by column, so its
   products run for all strips at once), and the whole state at 14, 17 and
   18 deg 0.21 to 0.31 s instead of 0.36 to 0.57 s.
+- A `volar stall` sweep past the peak in small steps, 61 angles from 14 to
+  20 deg on `tests/data/flap-tables` with the flap at 10 deg: 1.7 s, 6.8 s
+  before T3044 (2026-12-25, 4 cores). A path along the polars' rows that
+  closes on itself went round until its 2000 pieces were used up, four pieces
+  of five; now it stops when it is back at its start, and the states with a
+  little more or less lift are tried side by side.
 - **A moved surface** (T1604, T1605): `update_aic` recomputes only the
   moved vortices' AIC rows and columns, bit for bit the full matrix;
   after b737's fin moves (77 of 1505 vortices) that takes 3.9 ms instead

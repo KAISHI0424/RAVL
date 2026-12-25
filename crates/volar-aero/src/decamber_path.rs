@@ -91,6 +91,10 @@ const SHIFTS: [f64; 6] = [1.0, -1.0, 2.0, -2.0, 4.0, -4.0];
 /// together: a symmetric wing's two sides, but for round-off.
 const TOGETHER: f64 = 1e-9;
 
+/// A path this close (radians) to where it started is back there: its other
+/// points at the same `t` are other combinations of the polars' intervals.
+const CLOSED: f64 = 1e-8;
+
 /// Where a path starts: the angle (radians) of a strip, by its number.
 type From<'a> = dyn Fn(usize, &StripSection) -> f64 + 'a;
 
@@ -225,6 +229,7 @@ fn walk(
         .iter()
         .flat_map(|a| strips.iter().map(|b| s[a.index][b.index]))
         .collect();
+    let first = strips.clone();
     let mut system = System {
         strips,
         camber,
@@ -267,6 +272,18 @@ fn walk(
             .map(|(a, &v)| reach(a, v))
             .collect();
         let step = reaches.iter().copied().fold(f64::INFINITY, f64::min);
+        // Back at the start, in its intervals and on the way it left, the
+        // path is closed: it goes round again (T3044).
+        let to_start = -t / dt;
+        if pieces > 1 && dt > 0.0 && (0.0..=step).contains(&to_start) {
+            let at_start = |((a, v), first): ((&Strip, &f64), &Strip)| {
+                let angle = a.angle + v * to_start;
+                a.piece == first.piece && (angle - first.angle).abs() < CLOSED
+            };
+            if (system.strips.iter().zip(&way).zip(&first)).all(at_start) {
+                return Some(pieces);
+            }
+        }
         let to_solution = (1.0 - t) / dt;
         if to_solution >= 0.0 && to_solution <= step {
             let mut delta = vec![0.0; cl0.len()];
@@ -539,5 +556,57 @@ mod tests {
             }
         }
         assert_eq!(anew, 2, "made anew every {REFRESH} changes");
+    }
+
+    /// T3044: a path that closes on itself stops when it is back at its
+    /// start: in small systems every path ends, there or past a polar's end,
+    /// long before the most pieces, and with one piece fewer it is not at an
+    /// end yet.
+    #[test]
+    fn a_closed_path_stops_at_its_start() {
+        // Lift to 12 deg, then a drop to under half of it.
+        let stalling = |k: usize| {
+            let alpha: Vec<f64> = (-10..=30).map(f64::from).collect();
+            let cl = |a: &f64| match *a {
+                a if a <= 12.0 => 0.1 * a,
+                a => (1.2 - (0.35 + 0.05 * k as f64) * (a - 12.0)).max(0.5),
+            };
+            StripSection::new(PolarSet {
+                cl: alpha.iter().map(cl).collect(),
+                cd: vec![0.01; alpha.len()],
+                cm: vec![0.0; alpha.len()],
+                alpha,
+                ..section(0).polar
+            })
+            .unwrap()
+        };
+        let sections: Vec<Option<StripSection>> = (0..4).map(|k| Some(stalling(k))).collect();
+        let mut closed = 0;
+        for n in 0..400 {
+            let x = |k: usize| ((n * 37 + k * 101) % 97) as f64 / 97.0;
+            let cl0: Vec<f64> = (0..4).map(|k| 0.9 + 0.8 * x(k)).collect();
+            let s: Vec<Vec<f64>> = (0..4)
+                .map(|a| {
+                    let of = |b: usize| if a == b { 4.5 } else { -0.8 * x(a + b + 5) };
+                    (0..4).map(of).collect()
+                })
+                .collect();
+            let start: Vec<f64> = (0..4).map(|k| -0.2 * x(k + 9)).collect();
+            let angle = |i: usize, sec: &StripSection| {
+                let cl = (0..4).fold(cl0[i], |c, j| c + s[i][j] * start[j]);
+                sec.curve.effective_alpha(cl, start[i])
+            };
+            let run = |most: usize| {
+                let problem = (&cl0[..], &s[..], &sections[..]);
+                let mut best = None;
+                let pieces = walk(problem, &start, &angle, (most, most), &mut best).unwrap();
+                (pieces, best)
+            };
+            let (pieces, best) = run(BRANCH_PIECES);
+            assert!(pieces < BRANCH_PIECES / 4, "path {n}: {pieces} pieces");
+            assert_eq!(run(pieces - 1).0, pieces - 1, "path {n}");
+            closed += usize::from(best.is_none());
+        }
+        assert!(closed > 40, "{closed} paths without a solution");
     }
 }

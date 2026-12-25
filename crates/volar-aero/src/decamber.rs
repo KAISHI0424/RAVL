@@ -627,14 +627,9 @@ fn around(
     start: &[f64],
     opts: DecamberOptions,
 ) -> Option<Decambered> {
-    let mut best: Option<(crate::decamber_path::Apart, Decambered)> = None;
-    let mut keep = |found: Decambered| {
-        let far = crate::decamber_path::apart(&found.delta, start, cl0);
-        if best.as_ref().is_none_or(|(d, _)| far < *d) {
-            best = Some((far, found));
-        }
-    };
-    for part in AROUND.into_iter().flat_map(|p| [p, -p]) {
+    use rayon::prelude::*;
+    let by_way_of = |part: f64| -> Vec<Decambered> {
+        let mut found = Vec::new();
         let mut steps = 0;
         let mut from = start.to_vec();
         let mut last = None;
@@ -645,21 +640,33 @@ fn around(
                 steps += d.iterations;
                 from.clone_from(&d.delta);
                 if left > 0.0
-                    && let Some(mut found) = on_path(cl0, s, sections, &from, opts)
+                    && let Some(mut d) = on_path(cl0, s, sections, &from, opts)
                 {
-                    found.iterations += steps;
-                    keep(found);
+                    d.iterations += steps;
+                    found.push(d);
                 }
             } else if steps == 0 {
                 break; // No state beside this one to come back from.
             }
         }
         // The last one is this state's own.
-        let Some(mut found) = last else { continue };
-        found.iterations = steps;
-        keep(found);
+        if let Some(mut d) = last {
+            d.iterations = steps;
+            found.push(d);
+        }
+        found
+    };
+    // Each way side by side (T3044); of solutions as near, the first counts.
+    let parts: Vec<f64> = AROUND.into_iter().flat_map(|p| [p, -p]).collect();
+    let found: Vec<Vec<Decambered>> = parts.into_par_iter().map(by_way_of).collect();
+    let mut best: Option<(crate::decamber_path::Apart, Decambered)> = None;
+    for d in found.into_iter().flatten() {
+        let far = crate::decamber_path::apart(&d.delta, start, cl0);
+        if best.as_ref().is_none_or(|(least, _)| far < *least) {
+            best = Some((far, d));
+        }
     }
-    best.map(|(_, found)| found)
+    best.map(|(_, d)| d)
 }
 
 /// [`decamber`]'s Newton iteration.

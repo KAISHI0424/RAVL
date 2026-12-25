@@ -155,7 +155,9 @@ surfaces with their strips. `elements=True` adds each vortex's Delta Cp, and
 `elements="gamma,force"` its circulation and force too.
 `alpha=5`, `beta=2` (degrees), `mach=0.3` and `controls={"elevator": -2}`
 set those directly instead of the run case's values, in
-`derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too.
+`derivatives`, `hinge_moments`, `shear`, `loads` and `solve_table` too, and
+`designs={"twist": 1.5}` sets design variables (the model's `DESIGN` lines),
+in `survey`, `pressures` and `grid` as well.
 `polars="test.polars"` solves with a side file's section polars in
 all of them, as the program's `--polars` does: a case's dict then has
 `clamped` (the strips read past a table's edge, which a `UserWarning` names

@@ -19,6 +19,7 @@ def main(folder: pathlib.Path) -> None:
     if curve["CLmax"] is not None and curve["onset"] is not None:
         print(curve["CLmax"]["alpha"] - curve["onset"]["alpha"], curve["stalled"].sum(axis=1), curve["message"][0])
     past = volar.stall_polar("test.avl", np.linspace(0, 16, 17), 2, polars="stall.polars", controls={"flap": 5.0})
+    print(volar.solve("supra.avl", designs={"twist": 1.5})["totals"], volar.grid("supra.avl", {"alpha": [0.0]}, designs={}))
     print(past["CL"].max(), past["stalled"][past["on_branch"]], past["message"][0])
     outputs: dict[str, float] = prepared.evaluate(0.1, 0.0, [0.0, 0.0, 0.0], [1.0], fast=True)
     arrays = prepared.evaluate_arrays(alpha=0.1)

@@ -32,6 +32,8 @@ New options:
 - `polars=`, `karman_tsien=` and `kappa=`: section polars and the
   compressibility corrections, in the functions above, `Prepared.evaluate`,
   `Prepared.evaluate_batch`, `Prepared.evaluate_arrays` and `volar.modes`.
+- `designs=`: values for the model's design variables, in the functions above
+  that solve a run case.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
   `yaw_zero=`), the wake's lag (`rate_terms=`, `lag=`, `lag_pairs=`), the
   system's matrices (`matrices=`), Etkin's approximate equations of motion

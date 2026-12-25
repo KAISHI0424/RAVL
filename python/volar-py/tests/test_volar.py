@@ -3385,6 +3385,67 @@ def test_overrides_of_the_other_functions(sample, control):
             getattr(volar, name)(avl, mach=math.nan)
 
 
+@pytest.mark.parametrize(
+    "sample, case, designs",
+    [
+        ("supra", 1, {"twist": 1.5}),
+        ("supra", 4, {"twist": -2}),
+        ("testdes", 1, {"Des1": 1, "Des3": -2.5}),
+        ("testdes", 1, {"Des2": 0.5}),
+    ],
+)
+def test_design_variables_equal_the_programs(sample, case, designs):
+    """T2985: `designs=` is the programs' `--design`, bit for bit, in every
+    function that has it, and without it the design variables are zero."""
+    avl = RUNS / f"{sample}.avl"
+    options = [f"--design={name}={value}" for name, value in designs.items()]
+
+    def cases(command):
+        return derivs_json(avl, f"--case={case}", *options, command=command)
+
+    solved = volar.solve(avl, case, designs=designs)
+    assert json.dumps(solved) == json.dumps(cases("solve")["cases"][0])
+    values = {d["name"]: d["deflection"] for d in solved["designs"]}
+    assert values == {**dict.fromkeys(values, 0.0), **designs} and set(designs) <= set(values)
+    plain = volar.solve(avl, case)
+    assert plain == volar.solve(avl, case, designs={}) and plain["totals"]["CD"] != solved["totals"]["CD"]
+    for function, command in [("derivatives", "derivs"), ("hinge_moments", "hinge")]:
+        got = getattr(volar, function)(avl, case, designs=designs)
+        assert json.dumps(got) == json.dumps(cases(command)["cases"][0]), function
+        assert got != getattr(volar, function)(avl, case) or got["hinges"] == [], function
+    got, want = volar.shear(avl, case, designs=designs), cases("shear")["cases"][0]
+    assert got["CL"] == want["CL"]
+    assert len(got["surfaces"]) == len(want["surfaces"])
+    for mine, printed in zip(got["surfaces"], want["surfaces"]):
+        for key in ["shear", "moment"]:
+            assert mine["stations"][key].tolist() == [s[key] for s in printed["stations"]], key
+    table = volar.solve_table(avl, case, designs=designs)
+    assert table["CD"].tolist() == [solved["totals"]["CD"]]
+    got, want = volar.loads(avl, case, designs=designs), cases("loads")["loads"]
+    assert got["force"].tolist() == [x["force"] for x in want]
+    assert got["point"].tolist() == [x["point"] for x in want]
+    got, want = volar.pressures(avl, case, designs=designs), cases("pressures")["elements"]
+    for side in ["lower", "upper"]:
+        assert got[f"cp_{side}"].tolist() == [e[side]["cp"] for e in want], side
+    points = [[3.0, 1.0, 0.5], [4.0, 1.0, 0.5]]
+    want = derivs_json(avl, f"--case={case}", *options, "--line=3,1,0.5:4,1,0.5:2", command="survey")["points"]
+    assert volar.survey(avl, points, case, designs=designs)["velocity"].tolist() == [p["velocity"] for p in want]
+    args = [f"--case={case}", "--vary", "alpha=-2:6:3", *options]
+    got = volar.grid(avl, {"alpha": [-2, 2, 6]}, case=case, designs=designs)
+    same_table(got, cli_grid(avl, *args))
+    fast = volar.grid(avl, {"alpha": [-2, 2, 6]}, case=case, designs=designs, fast=True)
+    same_table(fast, cli_grid(avl, *args, "--fast"))
+    # Another misspelt name, and a value that is no number.
+    first = next(iter(designs))
+    for call in [volar.solve, volar.loads, volar.pressures, lambda *a, **k: volar.grid(a[0], {"alpha": [0]}, **k)]:
+        with pytest.raises(ValueError) as e:
+            call(avl, designs={first.upper(): 1})
+        assert str(e.value).startswith(f'{avl} has no design variable named "{first.upper()}" (its design variables: ')
+        assert str(e.value).endswith(f"; did you mean `{first}`?")
+        with pytest.raises(ValueError, match=f"^{first} must be finite$"):
+            call(avl, designs={first: math.inf})
+
+
 def test_misspelt_names_say_the_one_meant():
     """T2979: a control's name in another case, or a letter or two off, is
     refused with the one meant, in the command line's words."""

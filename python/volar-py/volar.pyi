@@ -885,6 +885,7 @@ def derivatives(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -899,6 +900,7 @@ def derivatives(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -913,6 +915,7 @@ def derivatives(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -927,6 +930,7 @@ def derivatives(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -941,6 +945,7 @@ def solve(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     critical_mach: bool = False,
@@ -957,6 +962,7 @@ def solve(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     critical_mach: bool = False,
@@ -986,6 +992,7 @@ def solve_table(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
 ) -> dict[str, npt.NDArray[Any]]: ...
@@ -1003,6 +1010,7 @@ def grid(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     wave_drag: Optional[float] = None,
+    designs: Optional[dict[str, float]] = None,
     progress: Optional[_Progress] = None,
 ) -> dict[str, object]: ...
 @overload
@@ -1014,6 +1022,7 @@ def hinge_moments(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -1027,6 +1036,7 @@ def hinge_moments(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -1041,6 +1051,7 @@ def survey(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
 ) -> _Survey: ...
 @overload
 def survey(
@@ -1052,6 +1063,7 @@ def survey(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
 ) -> list[_Survey]: ...
 @overload
 def pressures(
@@ -1062,6 +1074,7 @@ def pressures(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
 ) -> _Pressures: ...
 @overload
 def pressures(
@@ -1072,6 +1085,7 @@ def pressures(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
 ) -> list[_Pressures]: ...
 @overload
 def shear(
@@ -1082,6 +1096,7 @@ def shear(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -1096,6 +1111,7 @@ def shear(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -1110,6 +1126,7 @@ def shear(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -1125,6 +1142,7 @@ def shear(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -1141,6 +1159,7 @@ def loads(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: None = None,
     couples: Literal[False] = False,
     per_strip: Literal[False] = False,
@@ -1155,6 +1174,7 @@ def loads(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: None = None,
     couples: Literal[False] = False,
     per_strip: Literal[False] = False,
@@ -1169,6 +1189,7 @@ def loads(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: _Path,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -1185,6 +1206,7 @@ def loads(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: _Path,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -1201,6 +1223,7 @@ def loads(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: None = None,
     couples: Literal[False] = False,
     per_strip: Literal[True],
@@ -1216,6 +1239,7 @@ def loads(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: None = None,
     couples: Literal[False] = False,
     per_strip: Literal[True],
@@ -1231,6 +1255,7 @@ def loads(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: _Path,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
@@ -1248,6 +1273,7 @@ def loads(
     beta: Optional[float] = None,
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
+    designs: Optional[dict[str, float]] = None,
     polars: _Path,
     karman_tsien: bool = False,
     kappa: Optional[float] = None,

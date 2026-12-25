@@ -46,9 +46,21 @@ const OUTPUTS: [&str; 10] = volar_aero::sweep::OUTPUTS;
 struct Loaded {
     case: Case,
     mesh: Mesh,
+    /// The design variables' values (AVL's DELDES): zero, or `designs=`.
+    deldes: Vec<f64>,
 }
 
 impl Loaded {
+    /// Sets the design variables `designs` names, a ValueError with the
+    /// program's words for one the configuration at `path` doesn't have.
+    fn set_designs(&mut self, path: &std::path::Path, designs: &[(String, f64)]) -> PyResult<()> {
+        all_finite(designs.iter().map(|(n, v)| (n.as_str(), *v)))?;
+        let (name, names) = (path.display().to_string(), self.case.avl.design_names());
+        self.deldes = volar_cli::names::design_values(&name, &names, designs)
+            .map_err(|(_, _, why)| PyValueError::new_err(why))?;
+        Ok(())
+    }
+
     /// Run case `case` (from 1): its constraints, Mach number, reference
     /// point and `CDo`.
     fn run_case(&self, case: usize) -> PyResult<RunConstraints> {
@@ -157,7 +169,11 @@ fn load(path: std::path::PathBuf) -> PyResult<Model> {
     let mesh =
         Mesh::from_avl(&case.avl, dir, false).map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(Model {
-        inner: Arc::new(Loaded { case, mesh }),
+        inner: Arc::new(Loaded {
+            case,
+            deldes: vec![0.0; mesh.n_designs],
+            mesh,
+        }),
     })
 }
 
@@ -259,7 +275,7 @@ impl Prepared {
     }
 
     fn deldes(&self) -> Vec<f64> {
-        vec![0.0; self.model.mesh.n_designs]
+        self.model.deldes.clone()
     }
 
     /// EXEC on `run` from a fresh state, about this setup.
@@ -1525,8 +1541,7 @@ fn stall_polar<'py>(
     let numbers = [("mach", mach), ("beta", beta)];
     let numbers = numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?)));
     let deflections = controls.iter().map(|(n, v)| (n.as_str(), *v));
-    let values = designs.iter().map(|(n, v)| (n.as_str(), *v));
-    all_finite(numbers.chain(deflections).chain(values))?;
+    all_finite(numbers.chain(deflections))?;
     let side = match polars {
         Some(side) => side,
         None => {
@@ -1560,8 +1575,10 @@ fn stall_polar<'py>(
             run_path: volar_io::case::companion_path(&path, "run"),
             run: loaded.run,
         },
+        deldes: Vec::new(),
         mesh: loaded.mesh,
     };
+    m.set_designs(&path, &designs)?;
     let one = volar_cli::cli::CaseArg::One(case);
     volar_cli::modes_json::wanted_cases(one, n, &run_name).map_err(PyValueError::new_err)?;
     let names = m.case.avl.control_names();
@@ -1574,10 +1591,8 @@ fn stall_polar<'py>(
     if let (Some(mach), RunFile::Read { tables, .. }) = (mach, &mut m.case.run) {
         tables.parval[case - 1][volar_io::run::tables::Parameter::Mach as usize] = mach;
     }
-    let deldes = volar_cli::names::design_values(&name, &m.case.avl.design_names(), &designs)
-        .map_err(|(_, _, why)| PyValueError::new_err(why))?;
     let (mut point, _) = py
-        .detach(|| base_state(&m.case, &m.mesh, case, &run_name, &deldes))
+        .detach(|| base_state(&m.case, &m.mesh, case, &run_name, &m.deldes))
         .map_err(PyValueError::new_err)?;
     if let Some(beta) = beta {
         point.beta = beta.to_radians();
@@ -1593,7 +1608,7 @@ fn stall_polar<'py>(
         point.xyz_ref,
     )
     .map_err(|e| PyValueError::new_err(format!("run case {case} of {name}: {e}")))?
-    .twisted(&deldes);
+    .twisted(&m.deldes);
     let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
     let (table, _) = stall_table(py, m, &prepared, case, &point, &radians, &side, &args)?;
     let points = &table.sweep.points;
@@ -2504,14 +2519,15 @@ fn all_finite<'a>(mut numbers: impl Iterator<Item = (&'a str, f64)>) -> PyResult
 }
 
 // T2646.
-/// `volar solve`'s `--alpha`, `--beta`, `--mach` and `--control`: angles
-/// and deflections in degrees.
+/// `volar solve`'s `--alpha`, `--beta`, `--mach`, `--control` and
+/// `--design`: angles and deflections in degrees.
 #[derive(Default)]
 struct Overrides {
     alpha: Option<f64>,
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Vec<(String, f64)>,
+    designs: Vec<(String, f64)>,
     /// T2641: `--polars`, a side file of section polars.
     side: SideArgs,
 }
@@ -2528,8 +2544,15 @@ impl Overrides {
             beta,
             mach,
             controls: controls.unwrap_or_default().into_iter().collect(),
+            designs: Vec::new(),
             side: SideArgs::default(),
         }
+    }
+
+    /// These with the design variables `designs`.
+    fn with_designs(self, designs: Option<std::collections::BTreeMap<String, f64>>) -> Self {
+        let designs = designs.unwrap_or_default().into_iter().collect();
+        Self { designs, ..self }
     }
 
     /// These with a side file's section polars.
@@ -2567,6 +2590,7 @@ impl Overrides {
             controls: self.controls.iter().map(index).collect::<PyResult<_>>()?,
             ..TrimTargets::default()
         };
+        loaded.set_designs(path, &self.designs)?;
         let r = volar_aero::references(&loaded.case.avl.header);
         let refs = volar_io::run::flight::FlightReferences {
             sref: r.sref,
@@ -2708,6 +2732,8 @@ impl ElementsArg {
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar solve`'s options of those names.
+/// `designs`, a dict of values by name, sets design variables, as `--design`
+/// does.
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar solve --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
@@ -2734,7 +2760,7 @@ impl ElementsArg {
 /// at `twice` its counts and `extrapolated` to an endlessly fine mesh, and
 /// the `error` of the file's own (not with `polars`).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, convergence = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, convergence = false))]
 #[allow(clippy::too_many_arguments)]
 fn solve<'py>(
     py: Python<'py>,
@@ -2745,6 +2771,7 @@ fn solve<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
     critical_mach: bool,
     kappa: Option<f64>,
@@ -2759,7 +2786,9 @@ fn solve<'py>(
     let side = SideArgs::new(polars, karman_tsien, kappa, Some(critical_mach))?;
     let kappa = side.kappa;
     let elements = elements.wanted()?;
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
+    let overrides = Overrides::new(alpha, beta, mach, controls)
+        .with_designs(designs)
+        .with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let steps = r.steps(py).map_err(|e| {
             PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
@@ -2903,11 +2932,12 @@ fn compare<'py>(
 /// table's edge at any state. With `polars`, `karman_tsien=True` reads the
 /// tables as measured at Mach 0 and `wave_drag` adds Lock's wave drag with
 /// that technology factor (which `critical_mach` then uses too), as the
-/// options of those names. The numbers equal the CSV's bit for bit.
+/// options of those names. `designs` (a dict of values by name) sets design
+/// variables for every state. The numbers equal the CSV's bit for bit.
 /// `progress` is that of `sweep_csv`, called with the states done so far
 /// and their total.
 #[pyfunction]
-#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None, progress = None))]
+#[pyo3(signature = (path, vary = None, *, states = None, case = 1, derivatives = false, printed_moments = false, critical_mach = false, kappa = None, fast = false, polars = None, karman_tsien = false, wave_drag = None, designs = None, progress = None))]
 #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
 fn grid<'py>(
     py: Python<'py>,
@@ -2923,6 +2953,7 @@ fn grid<'py>(
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     wave_drag: Option<f64>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
     progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use volar_cli::grid_table::{
@@ -2965,7 +2996,11 @@ fn grid<'py>(
     if fast && polars.is_some() {
         return Err(refuse("give either fast or polars".into()));
     }
-    let model = load(path.clone())?;
+    let mut model = load(path.clone())?;
+    let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
+    Arc::get_mut(&mut model.inner)
+        .expect("a model just read has one owner")
+        .set_designs(&path, &designs)?;
     let polars = polars
         .map(|side| {
             let m = &model.inner;
@@ -3070,12 +3105,14 @@ fn critical_kappa(critical_mach: bool, kappa: Option<f64>) -> PyResult<f64> {
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar solve`'s options of those names.
+/// `designs`, a dict of values by name, sets design variables, as `--design`
+/// does.
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar solve --polars` does, and
 /// a UserWarning names the strips read past a table's edge;
 /// `karman_tsien=True` reads its tables with the Karman-Tsien rule.
 #[pyfunction]
-#[pyo3(signature = (path, case = None, *, alpha = None, beta = None, mach = None, controls = None, polars = None, karman_tsien = false))]
+#[pyo3(signature = (path, case = None, *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false))]
 #[allow(clippy::too_many_arguments)]
 fn solve_table<'py>(
     py: Python<'py>,
@@ -3085,6 +3122,7 @@ fn solve_table<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
@@ -3092,7 +3130,9 @@ fn solve_table<'py>(
     use volar_cli::solve_json::{SolvedCase, solve_json};
     let rows = std::cell::RefCell::new((Vec::<i64>::new(), Vec::<Vec<(String, f64)>>::new()));
     let side = SideArgs::new(polars, karman_tsien, None, None)?;
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
+    let overrides = Overrides::new(alpha, beta, mach, controls)
+        .with_designs(designs)
+        .with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let solved = SolvedCase {
             case,
@@ -3145,6 +3185,8 @@ fn solve_table<'py>(
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar hinge`'s options of those names.
+/// `designs`, a dict of values by name, sets design variables, as `--design`
+/// does.
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar hinge --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
@@ -3157,7 +3199,7 @@ fn solve_table<'py>(
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None, karman_tsien = false, kappa = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, kappa = None))]
 #[allow(clippy::too_many_arguments)]
 fn hinge_moments<'py>(
     py: Python<'py>,
@@ -3167,6 +3209,7 @@ fn hinge_moments<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     kappa: Option<f64>,
@@ -3174,7 +3217,9 @@ fn hinge_moments<'py>(
     use volar_cli::hinge_json::{density_velocity, hinge_json};
     let side = SideArgs::new(polars, karman_tsien, kappa, None)?;
     let kappa = side.kappa;
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
+    let overrides = Overrides::new(alpha, beta, mach, controls)
+        .with_designs(designs)
+        .with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let (c, t) = (&m.case, &r.solved);
         let air = density_velocity(&c.run, case);
@@ -3202,6 +3247,8 @@ fn hinge_moments<'py>(
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar shear`'s options of those names.
+/// `designs`, a dict of values by name, sets design variables, as `--design`
+/// does.
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar shear --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
@@ -3214,7 +3261,7 @@ fn hinge_moments<'py>(
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, polars = None, torsion = false, at = None, karman_tsien = false, kappa = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, torsion = false, at = None, karman_tsien = false, kappa = None))]
 #[allow(clippy::too_many_arguments)]
 fn shear<'py>(
     py: Python<'py>,
@@ -3224,6 +3271,7 @@ fn shear<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
     torsion: bool,
     at: Option<f64>,
@@ -3237,7 +3285,9 @@ fn shear<'py>(
     let names = &names[..if torsion { 4 } else { 3 }];
     let side = SideArgs::new(polars, karman_tsien, kappa, None)?;
     let kappa = side.kappa;
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
+    let overrides = Overrides::new(alpha, beta, mach, controls)
+        .with_designs(designs)
+        .with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let t = &r.solved;
         let mut value = shear_json(
@@ -3284,6 +3334,8 @@ fn shear<'py>(
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar loads`' options of those names.
+/// `designs`, a dict of values by name, sets design variables, as `--design`
+/// does.
 /// `polars` names a side file of section polars: the case is solved (or
 /// trimmed) with them and the viscous loads hold their drag, as `volar
 /// loads --polars` does; with `couples=True` a "couple" entry per strip
@@ -3302,7 +3354,7 @@ fn shear<'py>(
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, polars = None, couples = false, per_strip = false, at = None, karman_tsien = false, kappa = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, couples = false, per_strip = false, at = None, karman_tsien = false, kappa = None))]
 #[allow(clippy::too_many_arguments)]
 fn loads<'py>(
     py: Python<'py>,
@@ -3313,6 +3365,7 @@ fn loads<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
     couples: bool,
     per_strip: bool,
@@ -3333,7 +3386,9 @@ fn loads<'py>(
     let at = chord_fraction(at, per_strip, "per_strip")?;
     let side = SideArgs::new(polars, karman_tsien, kappa, None)?;
     let kappa = side.kappa;
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
+    let overrides = Overrides::new(alpha, beta, mach, controls)
+        .with_designs(designs)
+        .with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let (prepared, point) = (&r.setup.prepared, &r.solved.point);
         let deldes = r.setup.deldes();
@@ -3461,6 +3516,8 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar derivs`'s options of those names.
+/// `designs`, a dict of values by name, sets design variables, as `--design`
+/// does.
 /// `polars` names a side file of section polars: each case is solved (or
 /// trimmed) with their drag and moments, as `volar derivs --polars` does, and
 /// its dict has `clamped` (a dict per strip read past a table's edge:
@@ -3473,7 +3530,7 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None, polars = None, karman_tsien = false, kappa = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, kappa = None))]
 #[allow(clippy::too_many_arguments)]
 fn derivatives<'py>(
     py: Python<'py>,
@@ -3484,6 +3541,7 @@ fn derivatives<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     kappa: Option<f64>,
@@ -3492,7 +3550,9 @@ fn derivatives<'py>(
     let kind = derivative_axes(axes)?;
     let side = SideArgs::new(polars, karman_tsien, kappa, None)?;
     let kappa = side.kappa;
-    let overrides = Overrides::new(alpha, beta, mach, controls).with_side(side);
+    let overrides = Overrides::new(alpha, beta, mach, controls)
+        .with_designs(designs)
+        .with_side(side);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let t = &r.solved;
         let mut value = derivs_json(&m.case.avl, kind, case, &t.point, &t.solution);
@@ -3530,8 +3590,10 @@ fn state_dict<'py>(py: Python<'py>, p: &OperatingPoint) -> PyResult<Bound<'py, P
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar survey`'s options of those names.
+/// `designs`, a dict of values by name, sets design variables, as `--design`
+/// does.
 #[pyfunction]
-#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None))]
+#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None))]
 #[allow(clippy::too_many_arguments)]
 fn survey<'py>(
     py: Python<'py>,
@@ -3542,6 +3604,7 @@ fn survey<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::{PyArray1, PyArrayMethods};
     let np = py.import("numpy")?;
@@ -3561,7 +3624,7 @@ fn survey<'py>(
         .chunks_exact(3)
         .map(|p| Vec3::new(p[0], p[1], p[2]))
         .collect();
-    let overrides = Overrides::new(alpha, beta, mach, controls);
+    let overrides = Overrides::new(alpha, beta, mach, controls).with_designs(designs);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let (prepared, point) = (&r.setup.prepared, &r.solved.point);
         let deldes = r.setup.deldes();
@@ -3612,8 +3675,11 @@ fn survey<'py>(
 /// `alpha` and `beta` (degrees), `mach` and `controls` (a dict of
 /// deflections in degrees by name) set those of each case directly, as
 /// `volar pressures`' options of those names.
+/// `designs`, a dict of values by name, sets design variables, as `--design`
+/// does.
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None))]
+#[allow(clippy::too_many_arguments)]
 fn pressures<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -3622,9 +3688,10 @@ fn pressures<'py>(
     beta: Option<f64>,
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
+    designs: Option<std::collections::BTreeMap<String, f64>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
-    let overrides = Overrides::new(alpha, beta, mach, controls);
+    let overrides = Overrides::new(alpha, beta, mach, controls).with_designs(designs);
     of_cases(py, &path, case, &overrides, |m, case, r| {
         let surfaces =
             volar_aero::oml::oml_surfaces(&m.mesh, &r.solved.solution.dcp).map_err(|_| {

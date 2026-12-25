@@ -45,8 +45,8 @@ const KARMAN_TSIEN_STALL_HELP: &str = "The polar tables were measured at Mach 0;
 /// `--kappa`'s help on `volar stall` (T2734).
 const KAPPA_STALL_HELP: &str = "With --karman-tsien: the technology factor of the critical Mach check at the largest lift (the warnings and the JSON's strip lists; default 0.87, a conventional section; VOLAR's own)";
 
-/// `--kappa`'s help on `volar solve` and `volar grid`, which also have
-/// `--critical-mach` (T1338, T2678).
+/// `--kappa`'s help on `volar solve`, `volar trim` and `volar grid`, which
+/// also have `--critical-mach` (T1338, T2678, T2939).
 const KAPPA_SOLVE_HELP: &str = "With --karman-tsien or --critical-mach: the technology factor of the critical Mach checks (the warnings, the table and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own)";
 
 /// `--wave-drag`'s longer help on `volar solve` and `volar trim`.
@@ -773,7 +773,7 @@ pub enum Command {
     /// Trim one run case of a configuration with AVL's Newton loop (EXEC,
     /// as OPER's X command does, also for a case that needs no trim) and
     /// print its iteration listing and the total forces (FT)
-    #[command(after_help = TRIM_EXAMPLES)]
+    #[command(after_help = TRIM_EXAMPLES, group = clap::ArgGroup::new("critical_checks").args(["karman_tsien", "critical_mach"]).multiple(true))]
     Trim {
         /// The .avl file
         file: PathBuf,
@@ -822,8 +822,13 @@ pub enum Command {
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_SOLVE_HELP)]
         wave_drag: Option<f64>,
-        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "critical_checks", conflicts_with = "wave_drag", help = KAPPA_SOLVE_HELP)]
         kappa: Option<f64>,
+        /// Also print each strip's critical Mach number at the trimmed
+        /// state, as `volar solve --critical-mach` does (VOLAR's own);
+        /// with --json, each strip gains "t_c", "sweep" and "mcr"
+        #[arg(long = "critical-mach")]
+        critical_mach: bool,
         /// Trim alpha to this lift coefficient (CL) instead of the run
         /// case's alpha constraint
         #[arg(long, value_name = "X", value_parser = finite, allow_negative_numbers = true, conflicts_with = "alpha")]

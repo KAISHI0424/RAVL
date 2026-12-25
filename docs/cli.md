@@ -327,7 +327,8 @@ Usage: `volar trim [OPTIONS] <FILE>`
 | `--polars` | `<FILE>` |  | Trim with each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (VOLAR's own), as volar solve --polars reads them |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
 | `--wave-drag` | `<KAPPA>` |  | With --polars: add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number (its cl, thickness ratio and quarter-chord sweep), to its profile drag; KAPPA is Korn's technology factor, 0.87 for a conventional section and 0.95 for a supercritical one (VOLAR's own); with --json, cdw is its share of CD |
-| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien or --critical-mach: the technology factor of the critical Mach checks (the warnings, the table and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
+| `--critical-mach` |  |  | Also print each strip's critical Mach number at the trimmed state, as `volar solve --critical-mach` does (VOLAR's own); with --json, each strip gains "t_c", "sweep" and "mcr" |
 | `--cl` | `<X>` |  | Trim alpha to this lift coefficient (CL) instead of the run case's alpha constraint |
 | `--velocity` | `<V>` |  | Trim for level flight at this velocity (in the .mass file's units), as OPER's C1 menu does after V: the CL from the run case's mass, gravity and density, the rates zero (a run case of a .run file) |
 | `--cm-zero` | `<CONTROL>` |  | Trim this control to zero pitching moment (Cm), as a .run line `NAME -> Cm pitchmom = 0` does; may be given once per control |

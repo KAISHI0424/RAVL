@@ -51,7 +51,8 @@ loads.
 `volar solve --critical-mach` (T1338) prints a table AVL doesn't have after
 the other listings: each strip's cl, thickness ratio, quarter-chord sweep and
 critical Mach number from Korn's equation, with `past` beside the strips the
-case's Mach number passes and `near` beside those within 0.05 below. The
+case's Mach number passes and `near` beside those within 0.05 below. `volar
+trim --critical-mach` (T2939) prints it at the trimmed state. The
 equation and its technology factor (`--kappa`) are in
 [polars.md](polars.md#critical-mach-number-per-strip-volar_aerocompress).
 

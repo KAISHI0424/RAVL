@@ -1,4 +1,4 @@
-//! T1338: `volar solve --critical-mach` lists each strip's critical Mach
+//! T1338, T2939: `volar solve` and `volar trim --critical-mach` list each strip's critical Mach
 //! number (Korn's equation), VOLAR's own.
 //!
 //! On b737 case 1 at Mach 0.78 (one 9.6% thick airfoil on the wing, flat
@@ -87,7 +87,7 @@ fn list(v: &Value) -> Vec<usize> {
         .collect()
 }
 
-/// Checks text and JSON of `volar solve ARGS --critical-mach EXTRA` at
+/// Checks text and JSON of `volar COMMAND ARGS --critical-mach EXTRA` at
 /// Mach `mach` against the library with technology factor `kappa`;
 /// returns the strips past and near.
 fn check(
@@ -97,7 +97,18 @@ fn check(
     mach: f64,
     kappa: f64,
 ) -> (Vec<usize>, Vec<usize>) {
-    let args = [&["solve", "-q"], args, extra].concat();
+    check_command("solve", dir, args, extra, mach, kappa)
+}
+
+fn check_command(
+    command: &str,
+    dir: &Path,
+    args: &[&str],
+    extra: &[&str],
+    mach: f64,
+    kappa: f64,
+) -> (Vec<usize>, Vec<usize>) {
+    let args = [&[command, "-q"], args, extra].concat();
     let with = [&args[..], &["--critical-mach"]].concat();
     let text = stdout(dir, &with);
     let v: Value = serde_json::from_str(&stdout(dir, &[&with[..], &["--json"]].concat())).unwrap();
@@ -231,15 +242,70 @@ fn with_section_polars_the_rules_kappa_counts() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// T2939: `volar trim` prints the same table at the state it trimmed to:
+/// the strips' own cl, and `volar solve`'s numbers at that state.
+#[test]
+fn a_trimmed_state_has_the_table_too() {
+    let d = scratch("trim");
+    let targets = ["b737.avl", "--mach", "0.78", "--cl", "0.9"];
+    let zero = [&targets[..], &["--cm-zero", "elevator"]].concat();
+    let low = check_command("trim", &d, &targets[..3], &[], 0.78, 0.87);
+    for args in [&targets[..], &zero[..]] {
+        let (past, near) = check_command("trim", &d, args, &[], 0.78, 0.87);
+        assert!(
+            past.len() > low.0.len(),
+            "{near:?}: a higher CL, more strips past"
+        );
+        let (super_past, _) = check_command("trim", &d, args, &["--kappa", "0.95"], 0.78, 0.95);
+        assert!(super_past.len() < past.len());
+
+        let json = |args: &[&str]| -> Value {
+            let args = [args, &["-q", "--json", "--critical-mach"]].concat();
+            serde_json::from_str(&stdout(&d, &args)).unwrap()
+        };
+        let trimmed = json(&[&["trim"], args].concat());
+        let got = &trimmed["cases"][0];
+        assert!((got["totals"]["CL"].as_f64().unwrap() - 0.9).abs() < 1e-9);
+        let alpha = format!("--alpha={}", got["state"]["alpha"]);
+        let mut solve = vec![
+            "solve".to_string(),
+            "b737.avl".into(),
+            "--mach=0.78".into(),
+            alpha,
+        ];
+        for c in got["controls"].as_array().unwrap() {
+            let name = c["name"].as_str().unwrap();
+            solve.push(format!("--control={name}={}", c["deflection"]));
+        }
+        let solve: Vec<&str> = solve.iter().map(String::as_str).collect();
+        let solved = json(&solve);
+        let strips = |v: &Value| -> Vec<f64> {
+            let surfaces = v["cases"][0]["surfaces"].as_array().unwrap();
+            let strips = surfaces
+                .iter()
+                .flat_map(|s| s["strips"].as_array().unwrap());
+            strips.map(|s| s["mcr"].as_f64().unwrap()).collect()
+        };
+        let (a, b) = (strips(&trimmed), strips(&solved));
+        assert_eq!(a.len(), b.len());
+        for (a, b) in a.iter().zip(&b) {
+            assert!((a - b).abs() <= 1e-12, "{a} {b}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn kappa_needs_a_critical_mach_option() {
     let d = scratch("refused");
-    let (code, out, err) = run(&d, &["solve", "b737.avl", "--kappa", "0.95"]);
-    assert_eq!((code, out.as_str()), (Some(2), ""));
-    assert!(
-        err.contains("--karman-tsien") && err.contains("--critical-mach"),
-        "{err}"
-    );
+    for command in ["solve", "trim"] {
+        let (code, out, err) = run(&d, &[command, "b737.avl", "--kappa", "0.95"]);
+        assert_eq!((code, out.as_str()), (Some(2), ""));
+        assert!(
+            err.contains("--karman-tsien") && err.contains("--critical-mach"),
+            "{err}"
+        );
+    }
     let both = ["solve", "b737.avl", "--critical-mach", "--kappa"];
     for bad in ["0", "-1", "nan", "thick"] {
         let (code, _, err) = run(&d, &[&both[..], &[bad]].concat());

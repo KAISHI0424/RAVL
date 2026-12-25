@@ -180,6 +180,13 @@ thickness in percent (`"2412"`, `"2412 11.5"`). It answers `{"name", "file",
 already. A file with other text is kept (`naca2412-2.dat` is next). For an
 airfoil that does not exist the answer is `{"error"}`. Nothing is written.
 
+`volar/polarsFile` (T3059) takes `textDocument` (an open `.avl` document of a
+file on disk) and answers `{"file", "path", "text"}`, the `NAME.polars` that
+"New Section Polars File" writes beside the model: a commented line per
+section with a proposed polar file, one per airfoil, and `text` `null` when
+there is such a file already. For a model that can't be read or has no surface the
+answer is `{"error"}`, and `null` for any other document. Nothing is written.
+
 `volar/stlFacts` (T2970) takes `textDocument` (an `.avl` file on disk) and
 optionally `flatThickness` (the setting `volar.stlFlatThickness`; 0 leaves
 flat surfaces out). It answers what Export STL's message says about the mesh:
@@ -420,7 +427,9 @@ file.
 
 The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},
 "case": N, "alphas": TEXT}`, and optionally `"sectionPolars"`, as `volar/run`
-takes it, and `"damping": true` for `--damping`'s numbers (T3020). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
+takes it, and `"damping": true` for `--damping`'s numbers (T3020). Without a
+`NAME.polars` the answer's `needsPolars` is the name of the one missing, which
+`volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
 its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json
 --quiet` with the `NAME.polars` beside the file, with `--trim-with-polars` for
 `sectionPolars` (the runs then trim with them too), and with an unsaved `.run`

@@ -217,6 +217,11 @@
         "icon": "$(new-file)"
       },
       {
+        "command": "volar.newPolarsFile",
+        "title": "VOLAR: New Section Polars File",
+        "icon": "$(new-file)"
+      },
+      {
         "command": "volar.newAirfoilFile",
         "title": "VOLAR: New Airfoil File...",
         "icon": "$(new-file)"
@@ -510,7 +515,7 @@
         "volar.sectionPolars": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Run a model `NAME.avl` that has a `NAME.polars` beside it with those section polars, from the next run on: each strip's profile drag and moment come from its airfoils' tables (`volar solve --polars`), also in trims, stability derivatives and modes. The results' heading then names the file."
+          "markdownDescription": "Run a model `NAME.avl` that has a `NAME.polars` beside it with those section polars, from the next run on: each strip's profile drag and moment come from its airfoils' tables (`volar solve --polars`), also in trims, stability derivatives and modes. The results' heading then names the file. **VOLAR: New Section Polars File** starts one."
         }
       }
     },
@@ -589,6 +594,11 @@
           "group": "1_volar"
         },
         {
+          "command": "volar.newPolarsFile",
+          "when": "resourceLangId == avl",
+          "group": "1_volar"
+        },
+        {
           "command": "volar.checkSweep",
           "when": "resourceLangId == volar-sweep",
           "group": "1_volar"
@@ -601,6 +611,10 @@
         },
         {
           "command": "volar.newAirfoilFile",
+          "when": "editorLangId == avl"
+        },
+        {
+          "command": "volar.newPolarsFile",
           "when": "editorLangId == avl"
         },
         {

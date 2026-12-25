@@ -67,6 +67,7 @@ function chooseLower() {
     ),
   );
 }
+element("polars").addEventListener("click", () => vscode.postMessage({ type: "polars" }));
 const svgNow = () =>
   stallFile(curve, size, axes, { heading: message.heading, notes: notes.visible, roll: drawnRoll() }, themeColours());
 add("options", "svg", "Save plot", "Save the plot as an SVG or PNG file", async () => {
@@ -137,6 +138,10 @@ function draw() {
     .filter((s) => s !== "")
     .join("\n");
   note.hidden = note.textContent === "";
+  // T3059: the side file that the model misses.
+  const missing = message?.needsPolars ?? "";
+  element("start").hidden = missing === "";
+  element("polars").textContent = missing === "" ? "" : "New polars file";
   points = [];
   area = null;
   let errors = [];
@@ -171,6 +176,7 @@ function draw() {
     onset: texts(".onset-text").join(""),
     title: heading.textContent,
     note: note.textContent,
+    start: element("polars").textContent,
     limits,
     errors,
     notes: plot.querySelectorAll(".note").length,
@@ -220,6 +226,8 @@ window.addEventListener("message", ({ data: m }) => {
     // For tests: a text typed in the angles or a limits box, or picked for the lower plot.
     element(m.box).value = m.text;
     element(m.box).dispatchEvent(new Event("change"));
+  } else if (m.type === "polars") {
+    element("polars").click();
   } else if (m.type === "hover") {
     // For tests: the mouse on a state (from 0).
     vscode.postMessage({ type: "hovered", lines: show(points.findIndex((p) => p.state === m.state)) });

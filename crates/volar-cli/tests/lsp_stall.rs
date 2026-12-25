@@ -253,6 +253,8 @@ fn without_a_curve_the_error_says_why() {
          \"SURFACE, SECTION, POLAR.csv\" for each section, and the polar files it names (alpha, cl, \
          cd and cm past the largest cl; docs/polars.md in the VOLAR repository has both formats)."
     );
+    // T3059: the page offers to start it.
+    assert_eq!(got["needsPolars"], "test.polars");
     s.set_cli(None);
     let got = request(&mut s, asked("0,5", 1)).unwrap();
     assert!(

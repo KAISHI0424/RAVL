@@ -25,7 +25,7 @@ export interface NacaFix {
 }
 
 /** Writes a file that is not there yet; says why when it can't. */
-async function writeNew(path: string, name: string, text: string): Promise<boolean> {
+export async function writeNew(path: string, name: string, text: string): Promise<boolean> {
   try {
     await fs.promises.writeFile(path, text, { flag: "wx" });
     return true;

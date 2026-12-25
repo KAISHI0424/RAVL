@@ -43,6 +43,7 @@ import {
 } from "./panels/sweep-files";
 import { Debouncer, affects, polarFiles } from "./commands/autorun";
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
+import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
 import { avlTarget, registerCommands } from "./commands/palette";
 import { terminalEnv, volarProgram } from "./program";
@@ -457,6 +458,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         return undefined;
       }
       return newAirfoilFile(client, avl);
+    }),
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand(NEW_POLARS_COMMAND, async (uri?: vscode.Uri) => {
+      // T3059: beside the .avl file, never over a file.
+      const avl = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (avl === undefined || avl.scheme !== "file" || !/\.avl$/i.test(avl.fsPath)) {
+        void vscode.window.showWarningMessage("VOLAR: open an .avl file first.");
+        return undefined;
+      }
+      if (client === undefined) {
+        void vscode.window.showWarningMessage("VOLAR: this needs the volar-lsp server, which is not running.");
+        return undefined;
+      }
+      return newPolarsFile(client, avl);
     }),
   );
   context.subscriptions.push(

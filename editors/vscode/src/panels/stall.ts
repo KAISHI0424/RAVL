@@ -5,6 +5,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { ranPolars, type RunAnswer } from "../commands/report";
+import { NEW_POLARS_COMMAND } from "../commands/polars";
 import { openForServer } from "../commands/run";
 import { PlotPanel, fileName, type PlotPlace } from "./plot";
 import { casesApart } from "./ran-files";
@@ -19,6 +20,7 @@ const PAGE = {
   title: "VOLAR Stall Curve",
   script: "stall-panel.js",
   body: `<div id="note" role="status" hidden></div>
+<div id="start" hidden><button id="polars" title="Writes the file with a line for each section, for you to fill in"></button></div>
 <div id="toolbar" role="toolbar" aria-label="Stall curve plot"><div id="solved" role="group" aria-label="Angles"><label>angles <input id="angles" title="The angles of attack (deg) in the order solved: numbers and ranges FROM:TO:COUNT, apart by commas, such as 0:20:21, or 0:20:41,20:0:41 for up and back down. Start below stall."></label><label>under it <select id="lower" title="A second plot over the same angles: the roll damping Clp per p'b/2V, or a control's rolling moment Cl_d per degree, both about the stability axis. Above zero, Clp drives a roll on by itself."></select></label></div><div id="limits" role="group" aria-label="Limits"><label>alpha limits <input id="x"></label><label>CL limits <input id="y"></label><label id="roll-limits">lower limits <input id="roll"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
   style: `
   #note { white-space: pre-line; }
@@ -55,6 +57,8 @@ export interface StallDrawn {
   readonly title: string;
   /** The program's messages; "" without one. */
   readonly note: string;
+  /** T3059: the words of the button that starts the missing side file; "" without it. */
+  readonly start: string;
   readonly limits: Readonly<Record<string, string>>;
   readonly errors: readonly string[];
   readonly notes: number;
@@ -118,6 +122,7 @@ export class StallPanel extends PlotPanel {
         result: answer.result,
         error: answer.error,
         stale: answer.stale,
+        needsPolars: answer.needsPolars ?? "",
       },
       name,
     );
@@ -127,6 +132,11 @@ export class StallPanel extends PlotPanel {
   /** For tests: type `text` in the box "angles", "x" (alpha limits), "y" (CL limits) or "roll" (the lower plot's), or pick it in "lower". */
   type(box: "angles" | "x" | "y" | "roll" | "lower", text: string): void {
     this.post({ type: "type", box, text });
+  }
+
+  /** For tests: a click on "New polars file". */
+  startPolars(): void {
+    this.post({ type: "polars" });
   }
 
   /** For tests: the mouse on state `state` (from 0). */
@@ -167,11 +177,14 @@ export class StallPanel extends PlotPanel {
         onset: String(m.onset ?? ""),
         title: String(m.title ?? ""),
         note: String(m.note ?? ""),
+        start: String(m.start ?? ""),
         limits: (m.limits as Record<string, string> | undefined) ?? {},
         errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
         notes: Number(m.notes),
         place: m.place as PlotPlace,
       });
+    } else if (m.type === "polars" && this.shown !== undefined) {
+      void vscode.commands.executeCommand(NEW_POLARS_COMMAND, vscode.Uri.parse(this.shown.uri));
     } else if (m.type === "again" && this.shown !== undefined) {
       this.alphas = String(m.alphas).trim() || STALL_ALPHAS;
       this.damping = m.damping === true;

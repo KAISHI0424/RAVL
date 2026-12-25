@@ -35,6 +35,10 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   (`23012`, or `2412 11.5` for 11.5 % thickness) and writes its coordinates
   beside the model, for an `AFILE` line. It never writes over a file.
 
+- **VOLAR: New Section Polars File** writes the model's `NAME.polars`: a line
+  for each section with a proposed file name for its airfoil's polar, each
+  behind a `#` until you have that file. It never writes over a file.
+
 **Surfaces:**
 
 - Hovering a surface's name says which surfaces its wake lag is with
@@ -376,7 +380,7 @@ lattice's own CL dashed, a ring at the largest CL and a line where the first
 strip stalls. The program's words above the plot name that strip. The
 **angles** box takes the angles in the order solved, `0:20:41,20:0:41` for up
 and back down; a hollow circle does not continue the angle before it. A model
-without polars gets a line on how to add them.
+without polars gets a line on how to add them and a **New polars file** button.
 
 **under it** adds a second plot over the same angles: the roll damping `Clp`
 of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
@@ -607,6 +611,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Hide or Show in 3D View** |  |  |  | yes |
 | **VOLAR: Open Sweep Editor** | yes | yes |  |  |
 | **VOLAR: New Sweep File** | yes | yes |  |  |
+| **VOLAR: New Section Polars File** | yes | yes |  |  |
 | **VOLAR: New Airfoil File...** | yes | yes |  |  |
 | **VOLAR: Run Case** | yes | yes |  | yes |
 | **VOLAR: Trim** | yes | yes |  | yes |

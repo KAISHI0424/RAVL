@@ -153,8 +153,30 @@ suite("Stall curve panel", () => {
     const uri = vscode.Uri.file(path.join(dir, "test.avl"));
     const said = next(api.stall.onDidDraw, "the words", (d) => d.note !== "");
     assert.strictEqual(await vscode.commands.executeCommand("volar.showStallCurve", uri, 1), false);
-    const { note, states, title } = await said;
+    const { note, states, title, start } = await said;
     assert.deepStrictEqual([states, title], [[], "test.avl, case 1"]);
     assert.match(note, /^The stall curve needs the airfoils' polars\. Write test\.polars beside test\.avl, /);
+
+    // T3059: its button starts the file, once.
+    assert.strictEqual(start, "New polars file");
+    const side = path.join(dir, "test.polars");
+    const opened = next(
+      vscode.window.onDidChangeActiveTextEditor,
+      "the editor",
+      (e) => e?.document.uri.fsPath === side,
+    );
+    api.stall.startPolars();
+    await opened;
+    const text = fs.readFileSync(side, "utf8");
+    assert.match(text, /^# Section polars of test\.avl, a line per section: SURFACE, SECTION, POLAR$/m);
+    assert.deepStrictEqual(text.match(/^# Wing, .*$/gm), ["# Wing, 1, sd7037.csv", "# Wing, 2, sd7037.csv"]);
+    fs.writeFileSync(side, "Wing, 1, stall.csv\nWing, 2, stall.csv\n");
+    const again = await vscode.commands.executeCommand<vscode.Uri>("volar.newPolarsFile", uri);
+    assert.strictEqual(again.fsPath, side);
+    assert.strictEqual(fs.readFileSync(side, "utf8"), "Wing, 1, stall.csv\nWing, 2, stall.csv\n");
+    // Filled in, the curve is there and the button is gone.
+    const drawn = next(api.stall.onDidDraw, "the curve", (d) => d.states.length > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showStallCurve", uri, 1), true);
+    assert.deepStrictEqual([(await drawn).start, (await drawn).note.includes("needs")], ["", false]);
   });
 });

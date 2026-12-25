@@ -47,6 +47,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.openSweepEditor", title: "VOLAR: Open Sweep Editor", icon: "$(list-tree)" },
     // T1762: a starter sweep file beside the .avl file.
     { command: "volar.newSweepFile", title: "VOLAR: New Sweep File", icon: "$(new-file)" },
+    // T3059: the model's NAME.polars with a line per section to fill in.
+    { command: "volar.newPolarsFile", title: "VOLAR: New Section Polars File", icon: "$(new-file)" },
     // T2581: a NACA section's coordinates beside the .avl file.
     { command: "volar.newAirfoilFile", title: "VOLAR: New Airfoil File...", icon: "$(new-file)" },
     { command: "volar.runCase", title: "VOLAR: Run Case", icon: "$(play)" },
@@ -124,6 +126,7 @@ test("menus and when clauses, exact", () => {
     },
     { command: "volar.newSweepFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newAirfoilFile", when: "resourceLangId == avl", group: "1_volar" },
+    { command: "volar.newPolarsFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.checkSweep", when: "resourceLangId == volar-sweep", group: "1_volar" },
   ]);
   const runCase = "view == volar.model && viewItem == runCase";
@@ -172,6 +175,7 @@ test("menus and when clauses, exact", () => {
   assert.deepStrictEqual(m.commandPalette, [
     { command: "volar.newSweepFile", when: "editorLangId == avl" },
     { command: "volar.newAirfoilFile", when: "editorLangId == avl" },
+    { command: "volar.newPolarsFile", when: "editorLangId == avl" },
     {
       command: "volar.showGeometry",
       when: "editorLangId == avl || view == volar.model || activeWebviewPanelId == volar.geometry",

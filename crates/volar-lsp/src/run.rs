@@ -661,7 +661,8 @@ pub fn stall(
                 .into_owned()
         };
         let side = name(&volar_io::case::companion_path(avl, "polars"));
-        return failure(
+        // T3059: the page then offers to start the file.
+        let mut answer = failure(
             format!(
                 "The stall curve needs the airfoils' polars. Write {side} beside {}, with a line \
                  \"SURFACE, SECTION, POLAR.csv\" for each section, and the polar files it names \
@@ -671,6 +672,8 @@ pub fn stall(
             ),
             stale,
         );
+        answer["needsPolars"] = json!(side);
+        return answer;
     };
     let unsaved = match companions(avl, run_text, mass_text) {
         Ok(u) => u,

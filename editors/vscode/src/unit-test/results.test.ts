@@ -5,6 +5,7 @@
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
+import { avlNumber } from "../numbers";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
 import type { RunAnswer } from "../commands/report";
@@ -27,8 +28,9 @@ import {
   MODE_REQUIREMENTS,
   CONVERGENCE_TABLE,
   MODES_TABLE,
+  SHEAR_TABLE,
+  shearTableTitle,
   STRIPS_TABLE,
-  avlNumber,
   cellDifference,
   csvCell,
   csvFileName,
@@ -41,7 +43,9 @@ import {
   modeLabel,
   modeShapeRows,
   modeShapeTitle,
+  comparingLine,
   comparisonLine,
+  notComparedLine,
   copiedTable,
   resultsCsv,
   resultsMarkdown,
@@ -52,12 +56,16 @@ import {
   dcpColumns,
   dcpTableTitle,
   pickedTableTitle,
+  stripOfRow,
   stripTableSurface,
   stripTableTitle,
   tableMarkdown,
   tableText,
   withDifferences,
   type Results,
+  sameModes,
+  withDifferenceColumns,
+  type Table as ResultTable,
 } from "../panels/results-tables";
 
 const FIXTURES = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
@@ -902,6 +910,14 @@ test("bd case 1 compared with case 2: report and CSV", () => {
   const before = withDifferences(one, resultTables(load("bd-2"), 2));
   assert.strictEqual(comparisonLine(before), "Differences from the previous run");
   assert.strictEqual(comparisonLine(withPinned(before, true)), "Differences from the pinned run");
+  // T2893: while a case is solved for a comparison, and when it gave none; the exports leave it out.
+  assert.strictEqual(comparingLine(2), "Comparing with run case 2...");
+  assert.strictEqual(notComparedLine(2, " trim failed \nmore"), "Not compared with run case 2: trim failed");
+  for (const none of [null, undefined, "", " \n"]) {
+    assert.strictEqual(notComparedLine(3, none), "Not compared with run case 3: no answer");
+  }
+  assert.strictEqual(resultsMarkdown({ ...one, comparing: comparingLine(2) }), resultsMarkdown(one));
+  assert.strictEqual(resultsCsv({ ...one, comparing: comparingLine(2) }), resultsCsv(one));
   // A compared table with no difference keeps its columns.
   const same = withDifferences(one, one);
   assert.strictEqual(
@@ -1064,6 +1080,20 @@ test("the surface a strip or Delta Cp table lists", () => {
   assert.strictEqual(stripTableSurface("Delta Cp: Fin", names), -1);
   assert.strictEqual(stripTableSurface("Forces and moments (FT)", names), -1);
   assert.strictEqual(stripTableSurface("Delta Cp: Wing", []), -1);
+  // T2891: a row of a strip table is its strip, one of the shear stations the
+  // strip between the root's row and the tip's (lsp_run.rs checks the places).
+  const surfaces = names.map((name, i) => ({ name, strips: 6 - i }));
+  assert.deepStrictEqual(stripOfRow("Strips: H-stab", 0, surfaces), { surface: 2, strip: 0 });
+  assert.deepStrictEqual(stripOfRow("Delta Cp: H-stab", 3, surfaces), { surface: 2, strip: 3 });
+  assert.strictEqual(stripOfRow("Strips: H-stab", 4, surfaces), null);
+  assert.strictEqual(stripOfRow("Strips: H-stab", -1, surfaces), null);
+  assert.deepStrictEqual(
+    [-1, 0, 1, 4, 5, 6].map((row) => stripOfRow("Shear and bending: H-stab", row, surfaces)),
+    [null, null, { surface: 2, strip: 0 }, { surface: 2, strip: 3 }, null, null],
+  );
+  assert.deepStrictEqual(stripOfRow("Shear and bending: Wing (YDUP)", 1, surfaces), { surface: 1, strip: 0 });
+  assert.strictEqual(stripOfRow("Shear and bending", 1, surfaces), null);
+  assert.strictEqual(stripOfRow("Shear and bending: Fin", 1, surfaces), null);
 });
 
 // T1696: the table a 3D click scrolls to.
@@ -1705,4 +1735,211 @@ test("the heading of a case without a title of its own", () => {
   // In the copied report too.
   const r = resultTables(untitled("-unnamed-"), 2, "avl", "beta 5");
   assert.match(resultsMarkdown(r), /^#+ Plane Vanilla, run case 2: beta 5\n/);
+});
+
+// T2671: AVL's VM curves (`volar shear --torsion --json`), bd's.
+test("the shear, bending and torsion tables", () => {
+  const answer = { ...load("bd"), ...(load("bd-shear") as unknown as object) } as RunAnswer;
+  type Station = { y: number; shear: number; moment: number; torsion: number };
+  type Curves = { cases: { surfaces: { name: string; stations: Station[] }[] }[] };
+  const surfaces = (answer.shear as Curves).cases[0].surfaces;
+  assert.strictEqual(surfaces.length, 5);
+  const { tables } = resultTables(answer, 1);
+  const i = tables.findIndex((t) => t.title === SHEAR_TABLE);
+  const t = tables[i];
+  assert.deepStrictEqual(t.columns, ["curve", "largest", "at 2y/Bref"]);
+  assert.deepStrictEqual(t.rows.slice(0, 6), [
+    ["WING: shear", "0.3552928", "0.0000"],
+    ["WING: bending", "0.0765073", "0.0000"],
+    ["WING: torsion", "-0.0020955", "0.0000"],
+    ["WING (YDUP): shear", "0.3552928", "0.0000"],
+    ["WING (YDUP): bending", "-0.0765073", "0.0000"],
+    ["WING (YDUP): torsion", "-0.0020955", "0.0000"],
+  ]);
+  assert.strictEqual(t.rows.length, 15);
+  // A click anywhere on a row charts it: no link in the way.
+  assert.strictEqual(t.links, undefined);
+  // The rows' names are unique, so a comparison with another case finds them.
+  assert.strictEqual(new Set(t.rows.map((r) => r[0])).size, 15);
+  // Every curve: its points in full precision, its largest value the largest of them, its stations a table.
+  surfaces.forEach((f, s) => {
+    const stations = tables[i + 1 + s];
+    assert.strictEqual(stations.title, shearTableTitle(f.name));
+    assert.strictEqual(stations.folded, true);
+    assert.deepStrictEqual(stations.columns, [
+      "2y/Bref",
+      "shear Vz/(q Sref)",
+      "bending Mx/(q Bref Sref)",
+      "torsion T/(q Bref Sref)",
+    ]);
+    assert.deepStrictEqual(
+      stations.rows,
+      f.stations.map((p) => [avlNumber(p.y, 4), ...[p.shear, p.moment, p.torsion].map((v) => avlNumber(v, 7))]),
+    );
+    (["shear", "moment", "torsion"] as const).forEach((key, k) => {
+      const row = 3 * s + k;
+      const label = stations.columns[k + 1];
+      const size = Math.max(...f.stations.map((p) => Math.abs(p[key])));
+      const at = f.stations.find((p) => Math.abs(p[key]) === size);
+      assert.deepStrictEqual(t.rows[row], [
+        `${f.name}: ${label.split(" ")[0]}`,
+        avlNumber(at?.[key], 7),
+        avlNumber(at?.y, 4),
+      ]);
+      // The vertical tail has no span along y to chart over.
+      const flat = f.name === "Vertical tail";
+      assert.deepStrictEqual(t.points?.[row], flat ? null : f.stations.map((p) => [p.y, p[key]]));
+      assert.deepStrictEqual(t.charts?.[row], {
+        label: f.name,
+        axes: { x: "2y/Bref", y: label },
+        stations: { table: stations.title, column: k + 1 },
+      });
+    });
+  });
+  assert.ok(t.caption?.endsWith("\nNo chart without a span along y: Vertical tail"), t.caption);
+  // The Strips tables follow, and a run without the curves has none of this.
+  assert.strictEqual(tables.length, resultTables(load("bd"), 1).tables.length + 6);
+  assert.ok(!resultTables(load("bd"), 1).tables.some((x) => x.title.startsWith(SHEAR_TABLE)));
+  // Six significant digits, when the setting asks for them.
+  const s6 = resultTables(answer, 1, "significant").tables[i];
+  assert.deepStrictEqual(s6.rows[8], ["Horizontal tail: torsion", "-8.25109e-7", "0.00000"]);
+});
+
+test("T2906: a charted row has its points in the run compared with", () => {
+  const shear = load("bd-shear") as unknown as { shear: { cases: { surfaces: { name: string }[] }[] } };
+  const now = resultTables({ ...load("bd"), ...shear } as RunAnswer, 1);
+  const before = structuredClone(shear);
+  const surfaces = before.shear.cases[0].surfaces;
+  const gone = surfaces.shift()?.name;
+  surfaces.reverse();
+  for (const f of surfaces as unknown as { stations: { moment: number }[] }[]) {
+    f.stations.forEach((p) => (p.moment *= 2));
+  }
+  const old = resultTables({ ...load("bd"), ...before } as RunAnswer, 2);
+  const table = (r: { tables: readonly ResultTable[] }) => r.tables.find((t) => t.title === SHEAR_TABLE) as ResultTable;
+  const t = table(withDifferences(now, old));
+  assert.strictEqual(t.was?.length, t.rows.length);
+  t.rows.forEach(([name], row) => {
+    const own = t.points?.[row] ?? null;
+    const want = own?.map(([y, v]) => [y, name.endsWith("bending") ? 2 * v : v]);
+    assert.deepStrictEqual(t.was?.[row], name.startsWith(`${gone}:`) ? null : (want ?? null), name);
+  });
+  assert.ok(t.was?.filter((w) => w !== null).length === 9, "three surfaces of four with a span along y");
+  // A run without the curves has none, and only charted tables have the list.
+  assert.deepStrictEqual(new Set(table(withDifferences(now, resultTables(load("bd"), 2))).was), new Set([null]));
+  assert.ok(withDifferences(now, old).tables.every((x) => (x.was === undefined) === (x.points === undefined)));
+  // Sorted with its rows.
+  const o = t.rows.map((_, i) => t.rows.length - 1 - i);
+  const sorted = table(orderedResults(withDifferences(now, old), new Map([[SHEAR_TABLE, o]])));
+  assert.deepStrictEqual(sorted.was, [...(t.was ?? [])].reverse());
+});
+
+// T2671: answers with something missing or not finite.
+test("odd shear answers", () => {
+  const tablesOf = (shear: unknown) => resultTables({ ...load("bd"), shear } as RunAnswer, 1).tables;
+  const plain = tablesOf(undefined).length;
+  const surface = (stations: unknown) => ({ cases: [{ surfaces: [{ name: "W", stations }] }] });
+  for (const none of [null, {}, { cases: [] }, { cases: [{}] }, surface([]), surface("no")]) {
+    assert.strictEqual(tablesOf(none).length, plain, JSON.stringify(none));
+  }
+  const at = (y: number, shear: unknown) => ({ y, shear, moment: 0, torsion: 0 });
+  const t = tablesOf(surface([at(0, "NaN"), at(-0.5, -2), at(-1, 1)])).find((x) => x.title === SHEAR_TABLE);
+  // One station that isn't finite: no chart of that curve, the others stay.
+  assert.strictEqual(t?.points?.[0], null);
+  assert.deepStrictEqual(t.points[1], [
+    [0, 0],
+    [-0.5, 0],
+    [-1, 0],
+  ]);
+  const whole = tablesOf(surface([at(0, 1), at(-0.5, -2), at(-1, 1)])).find((x) => x.title === SHEAR_TABLE);
+  assert.deepStrictEqual(whole?.rows[0], ["W: shear", "-2.0000000", "-0.5000"]);
+  assert.ok(!whole.caption?.includes("No chart"));
+});
+
+// T2896: bd's modes with the CG at 3.4 and, further aft, at 5.0 (crates/volar-lsp/tests/run/bd-modes-aft.json).
+test("a mode compares with the same mode, wherever it stands", () => {
+  type Modes = { modes: { cases: { modes: Record<string, unknown>[] }[] } };
+  const own = load("bd-modes") as unknown as Modes;
+  const shapes = load("bd-mode-shapes") as unknown as Modes;
+  own.modes.cases[0].modes.forEach((m, i) => (m.vector = shapes.modes.cases[0].modes[i].vector));
+  const results = (m: Modes) => resultTables({ ...load("bd"), ...(m as unknown as object) } as RunAnswer, 1);
+  const before = results(own);
+  const now = results(load("bd-modes-aft") as unknown as Modes);
+  const table = (r: Results, title: string) => {
+    const t = r.tables.find((x) => x.title === title);
+    assert.ok(t, title);
+    return t;
+  };
+  const rows = [table(now, MODES_TABLE).rows, table(before, MODES_TABLE).rows];
+  assert.deepStrictEqual(
+    rows.map((r) => r.map((x) => x[0])),
+    [
+      ["roll", "short period", "short period", "Dutch roll", "Dutch roll", "phugoid", "spiral", "phugoid"],
+      ["roll", "short period", "short period", "Dutch roll", "Dutch roll", "spiral", "phugoid", "phugoid"],
+    ],
+  );
+  // The short period and the phugoid are real roots now; the spiral stands after a phugoid.
+  // (The phugoid's old pair is as far from one root as from the other: the nearer root, 0.06, takes the first.)
+  assert.deepStrictEqual(sameModes(rows[0], rows[1]), [0, 1, 2, 3, 4, 7, 5, 6]);
+  const r = withDifferences(now, before);
+  const diffs = table(r, MODES_TABLE).diffs;
+  assert.ok(diffs);
+  assert.ok(diffs.every((d) => d[0] === ""), "every name is one it had"); // prettier-ignore
+  const spiral = [rows[0][6], rows[1][5]].map((x) => Number(x[1]));
+  assert.strictEqual(Number(diffs[6][1]), Number((spiral[0] - spiral[1]).toFixed(5)));
+  // Its shape's table too, by its new number, from its own before: nothing that isn't small.
+  const shape = table(r, "Mode 7 shape: spiral");
+  const old = table(before, "Mode 6 shape: spiral");
+  shape.rows.forEach((x, i) => {
+    assert.strictEqual(shape.diffs?.[i][1], cellDifference(x[1], old.rows[i][1]), x[0]);
+  });
+  assert.ok(shape.diffs?.some((d) => d[1] !== ""));
+  // Without a table of that mode before, no differences.
+  const bare = { ...before, tables: before.tables.filter((t) => !t.title.startsWith("Mode ")) };
+  const alone = table(withDifferences(now, bare), "Mode 7 shape: spiral");
+  assert.ok(alone.diffs?.flat().every((d) => d === ""));
+});
+
+test("a mode whose name changed says the one it had", () => {
+  const modes = (rows: string[][]): Results => ({
+    heading: "h",
+    tables: [{ title: MODES_TABLE, columns: ["mode", "real", "imag"], rows }],
+    error: null,
+    stale: false,
+  });
+  // Two phugoids of the three before, by the nearest eigenvalues; the third is the short period now.
+  const before = modes([["phugoid", "-9.0", "0.0"], ["phugoid", "-1.0", "2.0"], ["phugoid", "-1.0", "-2.0"], ["spiral", "0.1", "0.0"]]); // prettier-ignore
+  const now = modes([["phugoid", "-1.5", "-2.0"], ["phugoid", "-1.5", "2.0"], ["short period", "-8.0", "0.0"]]); // prettier-ignore
+  const r = withDifferences(now, before);
+  assert.deepStrictEqual(r.tables[0].diffs, [["", "-0.5", ""], ["", "-0.5", ""], ["was phugoid", "+1.0", ""]]); // prettier-ignore
+  // The exports have it in a column of its own.
+  const cols = withDifferenceColumns(r.tables[0]);
+  assert.deepStrictEqual(cols.columns, ["mode", "mode change", "real", "real change", "imag"]);
+  assert.deepStrictEqual(cols.rows[2], ["short period", "was phugoid", "-8.0", "+1.0", "0.0"]);
+  // More modes than before: the one left over has nothing to compare with.
+  assert.deepStrictEqual(sameModes([["roll", "-1", "0"], ["roll", "-2", "0"]], [["roll", "-2", "0"]]), [undefined, 0]); // prettier-ignore
+  assert.deepStrictEqual(sameModes([], [["roll", "-2", "0"]]), []);
+});
+
+// T2895: a mode's two conjugate eigenvalues have one name: each compares with its own.
+test("rows of one name compare in order", () => {
+  const answer = { ...load("bd"), ...(load("bd-modes") as unknown as object) } as RunAnswer;
+  const r = resultTables(answer, 1);
+  const names = r.tables.find((t) => t.title === MODES_TABLE)?.rows.map((row) => row[0]) ?? [];
+  assert.ok(new Set(names).size < names.length, "bd has conjugate pairs");
+  const same = withDifferences(r, r);
+  assert.deepStrictEqual(
+    same.tables.flatMap((t) => t.diffs?.flat() ?? []).filter((d) => d !== ""),
+    [],
+  );
+  const table = (rows: string[][]): Results => ({
+    heading: "h",
+    tables: [{ title: "T", columns: ["mode", "imag"], rows }],
+    error: null,
+    stale: false,
+  });
+  const before = table([["a", "1.00"], ["a", "-1.00"], ["b", "3.00"]]); // prettier-ignore
+  const now = table([["b", "3.50"], ["a", "1.25"], ["a", "-1.25"], ["a", "9.00"]]); // prettier-ignore
+  // A third row of the name is new: nothing to compare it with.
+  assert.deepStrictEqual(withDifferences(now, before).tables[0].diffs, [["", "+0.50"], ["", "+0.25"], ["", "-0.25"], ["", ""]]); // prettier-ignore
 });

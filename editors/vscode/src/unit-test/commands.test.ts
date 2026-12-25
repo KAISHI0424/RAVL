@@ -13,6 +13,8 @@ import {
   QUANTITY_NOTES,
   SETTINGS_QUERY,
   columnItems,
+  levelItems,
+  modesOptionItems,
   pickedColumns,
   isLineOf,
   mayBeLineOf,
@@ -31,7 +33,7 @@ import {
   checkSweepCommand,
   type Shell,
 } from "../commands/messages";
-import { ALL_CASES_QUANTITIES } from "../settings";
+import { ALL_CASES_QUANTITIES, readSettings } from "../settings";
 
 const PKG = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
 
@@ -50,10 +52,14 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.trim", title: "VOLAR: Trim", icon: "$(target)" },
     { command: "volar.trimToCl", title: "VOLAR: Trim to This CL...", icon: "$(target)" },
     { command: "volar.showModes", title: "VOLAR: Show Modes", icon: "$(pulse)" },
+    // T1912: the condition numbers and levels of its table.
+    { command: "volar.modesOptions", title: "VOLAR: Modes Options...", icon: "$(settings-gear)" },
     // T2842: AVL's Trefftz plane plot of the last run.
     { command: "volar.showTrefftz", title: "VOLAR: Show Trefftz Plane", icon: "$(graph-line)" },
     // T2845: AVL's root map of every run case.
     { command: "volar.showRootLocus", title: "VOLAR: Show Root Locus", icon: "$(graph-scatter)" },
+    // T2671: volar shear --torsion.
+    { command: "volar.showShear", title: "VOLAR: Show Shear and Bending", icon: "$(graph)" },
     // T2827: volar solve --convergence.
     { command: "volar.checkConvergence", title: "VOLAR: Check Mesh Convergence", icon: "$(symbol-numeric)" },
     { command: "volar.runAllCases", title: "VOLAR: Run All Cases", icon: "$(run-all)" },
@@ -77,6 +83,8 @@ test("the commands, their titles and codicons, exact", () => {
     "volar.trim",
     "volar.trimToCl",
     "volar.showModes",
+    "volar.modesOptions",
+    "volar.showShear",
     "volar.checkConvergence",
     "volar.runAllCases",
     "volar.runFailedCases",
@@ -112,13 +120,16 @@ test("menus and when clauses, exact", () => {
   const runCase = "view == volar.model && viewItem == runCase";
   const config = "view == volar.model && viewItem == configuration";
   assert.deepStrictEqual(m["view/item/context"], [
+    // T1912: the gear on a run's Modes node.
+    { command: "volar.modesOptions", when: "view == volar.model && viewItem == modes", group: "inline" },
     { command: "volar.runCase", when: runCase, group: "inline" },
     { command: "volar.runCase", when: runCase, group: "1_run@1" },
     { command: "volar.trim", when: runCase, group: "1_run@2" },
     { command: "volar.trimToCl", when: runCase, group: "1_run@3" },
     { command: "volar.showModes", when: runCase, group: "1_run@4" },
     { command: "volar.showTrefftz", when: runCase, group: "1_run@5" },
-    { command: "volar.checkConvergence", when: runCase, group: "1_run@6" },
+    { command: "volar.showShear", when: runCase, group: "1_run@6" },
+    { command: "volar.checkConvergence", when: runCase, group: "1_run@7" },
     // T1721: the Run cases node runs them all.
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "inline" },
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "1_run@1" },
@@ -163,13 +174,19 @@ test("menus and when clauses, exact", () => {
     // T1679: a run case's own CL needs the case: the tree's menu only.
     { command: "volar.trimToCl", when: "false" },
     { command: "volar.showModes", when: run },
+    { command: "volar.modesOptions", when: `${run} || activeWebviewPanelId == volar.results` },
     { command: "volar.showTrefftz", when: `${run} || activeWebviewPanelId == volar.results` },
     { command: "volar.showRootLocus", when: `${run} || activeWebviewPanelId == volar.results` },
+    { command: "volar.showShear", when: run },
     { command: "volar.checkConvergence", when: run },
     { command: "volar.runAllCases", when: run },
     { command: "volar.runFailedCases", when: run },
     { command: "volar.cancelRuns", when: "volar.runningCases" },
-    { command: "volar.compareCase", when: "activeWebviewPanelId == volar.results" },
+    // T2906: wherever a comparison shows; it says so when there is no run yet.
+    {
+      command: "volar.compareCase",
+      when: "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results || activeWebviewPanelId == volar.trefftz || activeWebviewPanelId == volar.geometry",
+    },
     { command: "volar.allCasesColumns", when: "activeWebviewPanelId == volar.results" },
     { command: "volar.runSweep", when: "editorLangId == volar-sweep" },
     { command: "volar.checkSweep", when: "editorLangId == volar-sweep" },
@@ -460,6 +477,48 @@ test("Run All Cases' summary, exact", () => {
   assert.strictEqual(runAllSummary([true], [1]), "VOLAR: 1 case run.");
   assert.strictEqual(runAllSummary([true, true], [1, 2, 3], true), "VOLAR: 2 cases run, then cancelled.");
   assert.strictEqual(runAllSummary([], [1, 2], true), "VOLAR: 0 cases run, then cancelled.");
+});
+
+test("T1912: Modes Options' questions, exact", () => {
+  const picked = (now: { conditionNumbers: boolean; levels: string }) => modesOptionItems(now).map((x) => x.picked);
+  assert.deepStrictEqual(modesOptionItems({ conditionNumbers: false, levels: "" }), [
+    {
+      label: "Condition numbers",
+      description: "how much a small change of the model can move each eigenvalue",
+      picked: false,
+      key: "conditionNumbers",
+    },
+    {
+      label: "Flying-quality levels",
+      description: "MIL-F-8785C, Level 1 to 3 or worse",
+      picked: false,
+      key: "levels",
+    },
+  ]);
+  assert.deepStrictEqual(picked({ conditionNumbers: true, levels: "" }), [true, false]);
+  assert.deepStrictEqual(picked({ conditionNumbers: false, levels: "A,IIL" }), [false, true]);
+  assert.strictEqual(
+    modesOptionItems({ conditionNumbers: false, levels: "A,IIL" })[1].description,
+    "MIL-F-8785C, Level 1 to 3 or worse (now for A,IIL)",
+  );
+  // The one of now comes first, the others in the standard's order.
+  assert.deepStrictEqual(levelItems(0, "B,IV"), [
+    { label: "Category B", description: "gradual manoeuvres: climb, cruise, descent (now)", value: "B" },
+    { label: "Category A", description: "rapid manoeuvring or precise tracking", value: "A" },
+    { label: "Category C", description: "take-off and landing", value: "C" },
+  ]);
+  const classes = (levels: string) => levelItems(1, levels).map((x) => x.value);
+  assert.deepStrictEqual(classes(""), ["I", "IIL", "IIC", "III", "IV"]);
+  assert.deepStrictEqual(classes("A,III"), ["III", "I", "IIL", "IIC", "IV"]);
+  assert.strictEqual(levelItems(1, "A,III")[0].label, "Class III");
+  assert.ok(!levelItems(1, "").some((x) => x.description.includes("(now)")));
+  // Every pair of answers is a value the setting takes.
+  for (const c of levelItems(0, "")) {
+    for (const k of levelItems(1, "")) {
+      const levels = `${c.value},${k.value}`;
+      assert.strictEqual(readSettings((key) => (key === "levels" ? levels : undefined)).levels, levels);
+    }
+  }
 });
 
 test("T1733: the All cases Columns... items and the columns picked, exact", () => {

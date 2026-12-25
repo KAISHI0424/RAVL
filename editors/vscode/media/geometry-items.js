@@ -4,12 +4,14 @@
 // DOM, so the unit tests compare the lines with AVL's own hardcopies
 // (tests/data/plots).
 
+import { fixed } from "./numbers.js";
 import { axisAdjust } from "./trefftz.js";
 
 /**
  * The Show menu's items in its order: `{label, run, bodies}`, `run` true for
  * one that needs a run's results, `bodies` for one of a model with bodies,
- * and (T1640) `still` for one that a mode's animation doesn't move.
+ * (T1640) `still` for one that a mode's animation doesn't move, and (T2886)
+ * `scale` for one of arrows: its box's label and the length at 1, AVL's.
  */
 export const ITEMS = {
   chords: { label: "Chord lines" },
@@ -17,17 +19,37 @@ export const ITEMS = {
   trailing: { label: "Trailing vortex legs" },
   camber: { label: "Camber lines" },
   points: { label: "Control points" },
-  normals: { label: "Normal vectors" },
-  loading: { label: "Loading", run: true },
+  normals: {
+    label: "Normal vectors",
+    scale: { label: "Normal vector scale", length: "the smaller of 0.3 Cref and 0.06 Bref" },
+  },
+  loading: {
+    label: "Loading",
+    run: true,
+    scale: { label: "Loading arrow scale", length: "the smaller of 0.4 Cref and 0.1 Bref for a Delta Cp of 1" },
+  },
   source: { label: "Body source lines", bodies: true },
   axes: { label: "Axes and reference point", still: true },
   surfaceNumbers: { label: "Surface numbers" },
   stripNumbers: { label: "Strip numbers" },
   vortexNumbers: { label: "Vortex numbers" },
   bodyNumbers: { label: "Body numbers", bodies: true },
-  flow: { label: "Off-body flow", run: true, survey: true, still: true },
+  flow: {
+    label: "Off-body flow",
+    run: true,
+    survey: true,
+    still: true,
+    scale: { label: "Off-body arrow scale", length: "the smaller of 0.3 Cref and 0.06 Bref for the freestream" },
+  },
   flowNumbers: { label: "Off-body point numbers", run: true, survey: true, still: true },
 };
+
+/** T2886: the items with a scale box, and each one's scale in AVL's plot. */
+export const AVL_SCALES = Object.fromEntries(
+  Object.entries(ITEMS)
+    .filter(([, { scale }]) => scale !== undefined)
+    .map(([id]) => [id, 1]),
+);
 
 /** T2855: whether one of the Show menu's `ids` needs the flow at points off the model (`volar survey`). */
 export const needsSurvey = (ids) => ids.some((id) => ITEMS[id]?.survey === true);
@@ -53,7 +75,7 @@ export function surveyLabel(survey, n) {
     return null;
   }
   const [speed, alpha, beta, cp] = [p.speed, p.alpha, p.beta, p.cp0].map(Number);
-  return `Point ${n + 1}: V/Vinf ${speed.toFixed(4)}, alpha ${alpha.toFixed(2)}°, beta ${beta.toFixed(2)}°, Cp ${cp.toFixed(4)}`;
+  return `Point ${n + 1}: V/Vinf ${fixed(speed, 4)}, alpha ${fixed(alpha, 2)}°, beta ${fixed(beta, 2)}°, Cp ${fixed(cp, 4)}`;
 }
 
 /** T2853: a surface's or body's key in `hidden`: its kind and place in the geometry (images included). */
@@ -271,7 +293,7 @@ export function axesLines(limits, xyz) {
  * to], ...]}], numbers: [{text, at, colour, size, strip}]}`, colours by AVL's
  * names, the group AVL draws last being last, a number's size by AVL's
  * (1 for a strip's) and `strip` the one it lies on, for `seen`. No groups when the answers don't match, or
- * without the run an item needs. `scale` stretches the loading's arrows;
+ * without the run an item needs. `scale` stretches the item's arrows, if it has any;
  * the surfaces and bodies in `hidden` (`partKey`s) are left out, the others
  * keeping their numbers (T2853). `survey` is the `volar survey --json` whose
  * points are drawn too, or null (T2855).
@@ -289,6 +311,7 @@ export function itemLines(id, geometry, items, result, scale = 1, hidden = new S
   const run = matching(geometry, items, result);
   const { Cref, Bref } = items.reference;
   const lengths = scales(items.reference);
+  const normal = lengths.normal * scale;
   const surfaces = geometry.surfaces.map((s, n) => ({ ...items.surfaces[n], ...s }));
   const each = (f) => surfaces.flatMap((s, n) => (hidden.has(partKey("surface", n)) ? [] : f(s, n)));
   const bodies = geometry.bodies.filter((_, n) => !hidden.has(partKey("body", n)));
@@ -317,7 +340,7 @@ export function itemLines(id, geometry, items, result, scale = 1, hidden = new S
       );
     }
     case "normals": {
-      const arrows = (s, normals) => normals.flatMap((n, k) => arrow(s.controlPoints[k], n, lengths.normal));
+      const arrows = (s, normals) => normals.flatMap((n, k) => arrow(s.controlPoints[k], n, normal));
       return both(
         {
           colour: "orange",
@@ -462,7 +485,7 @@ export function itemLines(id, geometry, items, result, scale = 1, hidden = new S
       };
     case "flow": {
       const half = 0.02 * Math.min(Cref, 0.5 * Bref);
-      const size = lengths.normal;
+      const size = normal;
       const points = (survey?.points ?? []).map((p) => [p.point.map(Number), p.velocity.map(Number)]);
       return points.length === 0
         ? none

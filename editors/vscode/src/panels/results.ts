@@ -4,7 +4,7 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
-import type { RunAnswer, RunEvent } from "../commands/report";
+import type { ComparedRun, RunAnswer, RunEvent } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
 import { COMMANDS } from "../commands/messages";
 import type { AnimationWanted, ModesCase } from "./geometry";
@@ -14,6 +14,8 @@ import {
   csvFileName,
   orderedResults,
   canGoBack,
+  comparingLine,
+  notComparedLine,
   caseOfRow,
   rowOfCase,
   copiedTable,
@@ -27,18 +29,40 @@ import {
   solveJsonFileName,
   solveJsonText,
   pickedTableTitle,
-  stripTableSurface,
+  shearTableTitle,
+  stripOfRow,
   trimmedAs,
   withTargets,
   type Results,
 } from "./results-tables";
 
+import { numberedPath } from "./file-names";
+import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
 import { RunHistory, comparedCases, withPinned } from "./history";
 
 export const RESULTS_VIEW_TYPE = "volar.results";
 
+/** The text of the file `uri`, if it can be read. */
+async function fileText(uri: vscode.Uri): Promise<string | undefined> {
+  try {
+    return Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/** T2671: what the chart shows, in its file's name. */
+const CHART_KINDS = ["delta-cp", "shear", "bending", "torsion"] as const;
+type ChartKind = (typeof CHART_KINDS)[number];
+
+function chartKind(kind: unknown): ChartKind {
+  return CHART_KINDS.find((k) => k === kind) ?? "delta-cp";
+}
+
 /** What the webview reports back (tests wait on it). */
 export type ResultsReport =
+  /** T2874: the row outlined for the strip under the Trefftz plot's mouse (null: none). */
+  | { readonly type: "under"; readonly at: { readonly title: string; readonly row: number } | null }
   /** T1809: the All cases table's Run failed button, for its file. */
   | { readonly type: "runFailed"; readonly uri: string }
   | {
@@ -88,10 +112,19 @@ export type ResultsReport =
       readonly as: "text" | "markdown" | "errors";
     }
   | { readonly type: "exported"; readonly path: string | undefined }
+  /** T1820: Open JSON shows an editor (its file's path, also of an unsaved one). */
+  | { readonly type: "opened"; readonly path: string | undefined }
   /** T1682: the Recent dropdown's filters, newest first, after they changed. */
   | { readonly type: "recent"; readonly items: readonly string[]; readonly pinned: readonly string[] }
+  /** T1710: the cell of the chart's dot under the mouse (its table, row and column, from 0), or null for none. */
+  | {
+      readonly type: "dot";
+      readonly at: { readonly title: string; readonly row: number; readonly column: number } | null;
+    }
   /** T1701: the chart's data was copied: how many strips and rows. */
   | { readonly type: "chart-copied"; readonly lines: number; readonly rows: number }
+  /** T2884: after the chart's Copy picture. */
+  | ({ readonly type: "picture-copied" } & CopiedPicture)
   /** T2740: the chart was copied as SVG text this long. */
   | { readonly type: "chart-svg-copied"; readonly characters: number }
   /** T1641: the report was copied (false without tables). */
@@ -123,6 +156,8 @@ export type ResultsReport =
       readonly row: number | null;
       readonly points: number;
       readonly lines: readonly string[];
+      /** T2906: of each, the compared run whose curve is behind it, or null. */
+      readonly behind: readonly (string | null)[];
     }
   /**
    * T1726: after a click on column `column`'s heading sorted the table
@@ -177,6 +212,16 @@ export class ResultsPanel implements vscode.Disposable {
   private readonly reports = new vscode.EventEmitter<ResultsReport>();
   /** Fires each time the webview has drawn the tables. */
   readonly onDidReport = this.reports.event;
+  /** T2903: the answers behind the tables of the runs shown, for {@link onDidCompare}. */
+  private readonly answers = new WeakMap<Results, RunEvent["answer"]>();
+  /** T2903: the answer of the case last compared with. */
+  private other: RunEvent["answer"] = null;
+  private told: ComparedRun | undefined;
+  private readonly compares = new vscode.EventEmitter<ComparedRun | undefined>();
+  /** T2903: fires when the run shown is compared with another run case or the pinned run, or no longer is (undefined). */
+  readonly onDidCompare = this.compares.event;
+  /** T2893: the comparison whose case is still being solved (undefined: none). */
+  private waiting: object | undefined;
   private readonly needComparison = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
   /** T1653: fires when a new run of a compared case needs the other case's answer again. */
   readonly onDidNeedComparison = this.needComparison.event;
@@ -188,13 +233,36 @@ export class ResultsPanel implements vscode.Disposable {
   }>();
   /** T1657: fires when a click on a strip table's row picks a strip of the run shown. */
   readonly onDidPickStrip = this.pickedStrip.event;
+  private readonly strippedRow = new vscode.EventEmitter<{
+    readonly uri: string;
+    readonly case: number;
+    readonly surface: number;
+    readonly strip: number;
+  } | null>();
+  /** T2880: fires when the mouse comes on another strip's row (surface and strip from 0), or leaves it (null). */
+  readonly onDidHoverStrip = this.strippedRow.event;
+  private readonly hoveredVortex = new vscode.EventEmitter<{
+    readonly uri: string;
+    readonly surface: number;
+    readonly strip: number;
+    readonly vortex?: number;
+  } | null>();
+  /**
+   * T1710: fires with the vortex (from 0, front to back) of the Delta Cp
+   * chart's dot under the mouse, T2891: or the strip of a shear curve's (no
+   * vortex); null when it leaves.
+   */
+  readonly onDidHoverVortex = this.hoveredVortex.event;
   private readonly pickedCase = new vscode.EventEmitter<{ readonly uri: string; readonly case: number }>();
   private readonly askedAnimation = new vscode.EventEmitter<AnimationWanted>();
   /** T1640: fires when a mode's Animate button is pressed. */
   readonly onDidAskAnimation = this.askedAnimation.event;
   private readonly askedColumns = new vscode.EventEmitter<void>();
+  private readonly askedModesOptions = new vscode.EventEmitter<void>();
   /** T1733: fires on the All cases table's Columns... button. */
   readonly onDidAskColumns = this.askedColumns.event;
+  /** T1912: fires when the Modes table's Options... button was pressed. */
+  readonly onDidAskModesOptions = this.askedModesOptions.event;
   /** T1723: fires when a click on a row of the All cases table picks its run case. */
   readonly onDidPickCase = this.pickedCase.event;
   /**
@@ -247,6 +315,7 @@ export class ResultsPanel implements vscode.Disposable {
     if (solveJsonText(e.answer) !== undefined) {
       fresh = { ...fresh, json: true };
     }
+    this.answers.set(fresh, e.answer);
     // T1621: a new run of the case shown is compared with its last tables
     // (T1636: or its pinned baseline); another case starts afresh.
     this.last = e;
@@ -254,10 +323,12 @@ export class ResultsPanel implements vscode.Disposable {
     // T1684: a comparison with the run before (or the pin) redraws from the history.
     this.redo = this.shown.compared === true ? (m) => this.history.again(m) : undefined;
     this.shownMode = this.differences();
+    this.waiting = undefined;
     // T1653: a case compared with another stays compared: that case is run
-    // again (onDidNeedComparison) and compareWith shows the new differences.
+    // again (onDidNeedComparison) and compareWhen shows the new differences.
     const other = this.history.comparing;
     if (other !== undefined && fresh.tables.length > 0) {
+      this.shown = { ...this.shown, comparing: comparingLine(other) };
       this.needComparison.fire({ uri: e.uri, case: other });
     }
     if (this.panel === undefined) {
@@ -280,6 +351,7 @@ export class ResultsPanel implements vscode.Disposable {
     runs?: readonly { n: number; answer: RunAnswer | null }[],
   ): void {
     this.last = undefined;
+    this.waiting = undefined;
     this.shown = build(this.format());
     // T1832: an All cases table whose runs gave JSON can be saved as one document.
     if (runs !== undefined && this.shown.allCasesOf !== undefined && allCasesSolveJson(runs) !== undefined) {
@@ -350,6 +422,7 @@ export class ResultsPanel implements vscode.Disposable {
         topTitle?: string | null;
         points?: number;
         lines?: unknown[] | number;
+        behind?: unknown[];
         text?: string;
         mode?: string;
         items?: unknown[];
@@ -360,14 +433,20 @@ export class ResultsPanel implements vscode.Disposable {
         orders?: Record<string, unknown> | null;
         flip?: boolean;
         svg?: string;
+        label?: string;
+        kind?: string;
         down?: number;
         further?: number;
         lastTitle?: string | null;
         lastTop?: number | null;
+        at?: { title: string; row: number; column: number } | null;
       }) => {
         if (m.type === "ready") {
           this.ready = true;
           this.post();
+          if (this.wanted !== undefined) {
+            this.scroll(...this.wanted);
+          }
         } else if (m.type === "drawn") {
           this.reports.fire({
             type: "drawn",
@@ -392,6 +471,14 @@ export class ResultsPanel implements vscode.Disposable {
             lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
             lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
           });
+        } else if (m.type === "row-under") {
+          const at = m.at ?? null;
+          const strip = at === null ? null : this.stripOfRow(at.title, at.row);
+          this.strippedRow.fire(
+            strip === null || this.last === undefined ? null : { uri: this.last.uri, case: this.last.case, ...strip },
+          );
+        } else if (m.type === "under") {
+          this.reports.fire({ type: "under", at: m.at ?? null });
         } else if (m.type === "scrolled") {
           this.reports.fire({
             type: "scrolled",
@@ -418,6 +505,19 @@ export class ResultsPanel implements vscode.Disposable {
           if (picked !== undefined) {
             this.pickedCase.fire(picked);
           }
+        } else if (m.type === "dot") {
+          const at = m.at ?? null;
+          const strip = at === null ? null : this.stripOfRow(at.title, at.row);
+          this.reports.fire({ type: "dot", at });
+          this.hoveredVortex.fire(
+            at === null || strip === null || this.last === undefined
+              ? null
+              : {
+                  uri: this.last.uri,
+                  ...strip,
+                  ...(at.title.startsWith(shearTableTitle("")) ? {} : { vortex: at.column - 1 }),
+                },
+          );
         } else if (m.type === "chart") {
           this.reports.fire({
             type: "chart",
@@ -425,6 +525,7 @@ export class ResultsPanel implements vscode.Disposable {
             row: typeof m.row === "number" ? m.row : null,
             points: Number(m.points),
             lines: Array.isArray(m.lines) ? m.lines.map(String) : [],
+            behind: Array.isArray(m.behind) ? m.behind.map((b) => (b === null ? null : String(b))) : [],
           });
         } else if (m.type === "keyed") {
           this.reports.fire({ type: "keyed", title: String(m.title), open: m.open === true });
@@ -459,6 +560,8 @@ export class ResultsPanel implements vscode.Disposable {
             // T1707: the pinned filters, first in the list.
             pinned: Array.isArray(m.pinned) ? m.pinned.map(String) : [],
           });
+        } else if (m.type === "rename-pin") {
+          void this.renamePin(String(m.filter), String(m.label ?? ""));
         } else if (m.type === "copy-chart") {
           const lines = Number(m.lines);
           const rows = Number(m.rows);
@@ -470,10 +573,12 @@ export class ResultsPanel implements vscode.Disposable {
           void vscode.env.clipboard
             .writeText(svg)
             .then(() => this.reports.fire({ type: "chart-svg-copied", characters: svg.length }));
+        } else if (m.type === "picture-copied") {
+          this.reports.fire({ type: "picture-copied", ...pictureCopied(m) });
         } else if (m.type === "save-chart") {
           const target = this.chartTarget;
           this.chartTarget = undefined;
-          void this.writeChart(String(m.svg ?? ""), target).then((uri) =>
+          void this.writeChart(plotOf(m), chartKind(m.kind), target).then((uri) =>
             this.reports.fire({ type: "exported", path: uri?.fsPath }),
           );
         } else if (m.type === "difference-mode") {
@@ -503,6 +608,8 @@ export class ResultsPanel implements vscode.Disposable {
           void this.copyReport().then((t) => this.reports.fire({ type: "reported", copied: t !== undefined }));
         } else if (m.type === "save-json") {
           void this.saveJson().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
+        } else if (m.type === "open-json") {
+          void this.openJson().then((e) => this.reports.fire({ type: "opened", path: e?.document.uri.fsPath }));
         } else if (m.type === "save-report") {
           void this.saveReport().then((uri) => this.reports.fire({ type: "exported", path: uri?.fsPath }));
         } else if (m.type === "export") {
@@ -526,6 +633,8 @@ export class ResultsPanel implements vscode.Disposable {
           this.reports.fire({ type: "chart-flipped", flip: m.flip === true });
         } else if (m.type === "pick-columns") {
           this.askedColumns.fire();
+        } else if (m.type === "modes-options") {
+          this.askedModesOptions.fire();
         } else if (m.type === "run-failed") {
           // T1809: the All cases table's file runs its failed cases again.
           const of = this.shown?.allCasesOf;
@@ -542,7 +651,7 @@ export class ResultsPanel implements vscode.Disposable {
             // T1725: the case just viewed stays picked in the table.
             const row = viewed === undefined ? undefined : rowOfCase(this.shown, viewed);
             if (row !== undefined) {
-              void this.panel?.webview.postMessage({ type: "scroll", title: ALL_CASES_TABLE, row });
+              this.scroll(ALL_CASES_TABLE, row);
             }
           }
           this.reports.fire({ type: "back", shown: this.last === undefined && this.allCases !== undefined });
@@ -552,7 +661,19 @@ export class ResultsPanel implements vscode.Disposable {
     panel.onDidDispose(() => {
       this.panel = undefined;
       this.ready = false;
+      this.wanted = undefined;
     });
+  }
+
+  /** T2894: a scroll asked for before the page loaded, done once it has drawn the tables. */
+  private wanted: [title: string, row?: number] | undefined;
+
+  /** Scroll the page to the table titled `title`, or to its row `row` (from 0). */
+  private scroll(title: string, row?: number): void {
+    this.wanted = this.ready ? undefined : [title, row];
+    if (this.ready) {
+      void this.panel?.webview.postMessage({ type: "scroll", title, ...(row === undefined ? {} : { row }) });
+    }
   }
 
   /**
@@ -564,7 +685,7 @@ export class ResultsPanel implements vscode.Disposable {
       return false;
     }
     this.panel.reveal(undefined, true);
-    void this.panel.webview.postMessage({ type: "scroll", title });
+    this.scroll(title);
     return true;
   }
 
@@ -588,7 +709,7 @@ export class ResultsPanel implements vscode.Disposable {
     if (this.panel === undefined || !shown || !this.shown?.tables.some((t) => t.title === MODES_TABLE)) {
       return false;
     }
-    void this.panel.webview.postMessage({ type: "scroll", title: MODES_TABLE, row: mode });
+    this.scroll(MODES_TABLE, mode);
     return true;
   }
 
@@ -607,27 +728,46 @@ export class ResultsPanel implements vscode.Disposable {
     // No reveal: the 3D view may share the panel's group, and the strip's
     // outline there is what the click is for (the panel keeps its context
     // while hidden, so it is scrolled when next shown).
-    const titles = this.shown?.tables.map((t) => t.title) ?? [];
-    void this.panel.webview.postMessage({
-      type: "scroll",
-      title: pickedTableTitle(String(name), quantity, titles),
-      row: strip,
-    });
+    this.scroll(this.stripTable(String(name), quantity), strip);
     return true;
+  }
+
+  /** The title of the table that lists the strips of the surface named `name`. */
+  private stripTable(name: string, quantity?: string): string {
+    return pickedTableTitle(name, quantity, this.shown?.tables.map((t) => t.title) ?? []);
+  }
+
+  /**
+   * T2874: outline the row of a strip (surface and strip from 0) of the run
+   * shown, without scrolling or opening its table; null: none. The page
+   * answers with an "under" report.
+   */
+  markStrip(at: { readonly surface: number; readonly strip: number } | null): void {
+    const c = (this.last?.answer?.result as { cases?: { surfaces?: { name?: unknown }[] }[] } | null)?.cases?.[0];
+    const name = at === null ? undefined : c?.surfaces?.[at.surface]?.name;
+    void this.panel?.webview.postMessage({
+      type: "under",
+      at: at === null || name === undefined ? null : { title: this.stripTable(String(name)), row: at.strip },
+    });
   }
 
   /**
    * T1657: the strip (surface and strip, from 0) that row `row` of the
    * table titled `title` lists, when that is a strip table (T1695: or a
-   * Delta Cp table) of the run shown.
+   * Delta Cp table, T2891: or the shear stations) of the run shown.
    */
   private stripOfRow(title: string, row: number): { surface: number; strip: number } | null {
     const c = (
       this.last?.answer?.result as { cases?: { surfaces?: { name?: unknown; strips?: unknown[] }[] }[] } | null
     )?.cases?.[0];
-    const surface = stripTableSurface(title, c?.surfaces?.map((f) => String(f.name)) ?? []);
-    const strips = c?.surfaces?.[surface]?.strips;
-    return surface < 0 || !Array.isArray(strips) || row < 0 || row >= strips.length ? null : { surface, strip: row };
+    return stripOfRow(
+      title,
+      row,
+      (c?.surfaces ?? []).map((f) => ({
+        name: String(f.name),
+        strips: Array.isArray(f.strips) ? f.strips.length : 0,
+      })),
+    );
   }
 
   /**
@@ -639,6 +779,25 @@ export class ResultsPanel implements vscode.Disposable {
     void this.panel?.webview.postMessage({ type: "pick-recent", value });
   }
 
+  /** T1709, for tests: what the next Rename pin answers, without asking. */
+  pinLabel: string | undefined;
+
+  /** T1709: ask for the label of pinned filter `filter` (now `label`, or "" for none) and show it in the Recent list. */
+  private async renamePin(filter: string, label: string): Promise<void> {
+    const given = this.pinLabel;
+    this.pinLabel = undefined;
+    const text =
+      given ??
+      (await vscode.window.showInputBox({
+        title: `Name for the pinned filter "${filter}"`,
+        prompt: "Shown in the Recent list in place of the filter's text (up to 40 characters); empty shows the text",
+        value: label === "" ? filter : label,
+      }));
+    if (text !== undefined) {
+      void this.panel?.webview.postMessage({ type: "label-pin", filter, label: text });
+    }
+  }
+
   /** T1657, for tests: click row `row` (from 0) of the table titled `title` as the mouse does. */
   clickRow(title: string, row: number): void {
     void this.panel?.webview.postMessage({ type: "click-row", title, row });
@@ -647,6 +806,16 @@ export class ResultsPanel implements vscode.Disposable {
   /** T1704, for tests: click dot `dot` of line `line` of the Delta Cp chart. */
   clickDot(line: number, dot: number): void {
     void this.panel?.webview.postMessage({ type: "click-dot", line, dot });
+  }
+
+  /** T2880, for tests: the mouse on row `row` of the table titled `title`, or (row -1) off the rows. */
+  hoverRow(title: string, row: number): void {
+    void this.panel?.webview.postMessage({ type: "hover-row", title, row });
+  }
+
+  /** T1710, for tests: the mouse on dot `dot` of line `line` of the Delta Cp chart, or (line -1) off the dots. */
+  hoverDot(line: number, dot = 0): void {
+    void this.panel?.webview.postMessage({ type: "hover-dot", line, dot });
   }
 
   /**
@@ -663,11 +832,13 @@ export class ResultsPanel implements vscode.Disposable {
     if (other === undefined || other.tables.length === 0) {
       return false;
     }
+    this.waiting = undefined;
     // T1675: the other case was trimmed to this run's targets.
     const as = trimmedAs(this.last);
     this.shown = comparedCases(plain, other, n, as, this.differences());
     this.redo = (m) => comparedCases(plain, other, n, as, m);
     this.shownMode = this.differences();
+    this.other = answer;
     // T1653: later runs of the case compare with case n again.
     this.history.compareWith(n);
     if (this.panel === undefined) {
@@ -677,10 +848,42 @@ export class ResultsPanel implements vscode.Disposable {
     return true;
   }
 
+  /**
+   * T1653: compare the run shown with case `n` once its `answer` comes.
+   * T2892: "stopped", and nothing changes, when the panel moved on
+   * meanwhile: another run or comparison is shown, or Clear ended this one.
+   * T2893: the panel says that it waits, and why the comparison failed.
+   */
+  async compareWhen(n: number, answer: Promise<RunEvent["answer"]>): Promise<"compared" | "failed" | "stopped"> {
+    if (this.last === undefined || n === this.last.case) {
+      return "failed";
+    }
+    const mine = (this.waiting = {});
+    this.sayComparing(comparingLine(n));
+    const other = await answer;
+    if (this.waiting !== mine) {
+      return "stopped";
+    }
+    this.waiting = undefined;
+    if (this.compareWith(n, other)) {
+      return "compared";
+    }
+    this.sayComparing(notComparedLine(n, other?.error));
+    return "failed";
+  }
+
+  private sayComparing(line: string): void {
+    if (this.shown !== undefined && this.shown.comparing !== line) {
+      this.shown = { ...this.shown, comparing: line };
+      this.post();
+    }
+  }
+
   /** T1621: show the tables without the differences (the Clear button); false when none are shown. */
   clearDifferences(): boolean {
+    this.waiting = undefined;
     const plain = this.history.cleared();
-    if (this.shown?.compared !== true || plain === undefined) {
+    if ((this.shown?.compared !== true && this.shown?.comparing === undefined) || plain === undefined) {
       return false;
     }
     this.shown = plain;
@@ -700,7 +903,8 @@ export class ResultsPanel implements vscode.Disposable {
       return false;
     }
     this.shownMode = mode;
-    this.shown = again;
+    const comparing = this.shown?.comparing;
+    this.shown = comparing === undefined ? again : { ...again, comparing };
     this.post();
     return true;
   }
@@ -777,90 +981,120 @@ export class ResultsPanel implements vscode.Disposable {
    * derivatives and modes beside it; the solve file written, if any.
    */
   async saveJson(target?: vscode.Uri): Promise<vscode.Uri | undefined> {
-    const last = this.last;
-    // T1832: the All cases table: one document of all its runs.
-    const all = this.allCases;
-    if (last === undefined && all?.runs !== undefined && this.shown?.allCasesOf === all.uri) {
-      const doc = allCasesSolveJson(all.runs);
-      if (doc === undefined) {
-        return undefined;
-      }
-      const avl = vscode.Uri.parse(all.uri);
-      return this.writeJson(
-        target,
-        vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, null, "volar-solve.json")),
-        doc,
-      );
-    }
-    const text = solveJsonText(last?.answer);
-    if (last === undefined || text === undefined) {
+    const answer = this.last?.answer;
+    const json = this.shownJson();
+    if (json === undefined) {
       return undefined;
     }
-    const avl = vscode.Uri.parse(last.uri);
     const uri =
       target ??
       (await vscode.window.showSaveDialog({
-        defaultUri: vscode.Uri.joinPath(avl, "..", solveJsonFileName(avl.path, last.case)),
+        defaultUri: json.offered,
         filters: { JSON: ["json"] },
-        title: "Save the VOLAR run as JSON",
+        title: json.single ? "Save the VOLAR run as JSON" : "Save the VOLAR runs as JSON",
       }));
     if (uri === undefined) {
       return undefined;
     }
-    await vscode.workspace.fs.writeFile(uri, Buffer.from(text, "utf8"));
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(json.text, "utf8"));
+    this.savedJson = uri;
     // T1819: and the run's derivatives and modes beside it, each for its own schema.
-    for (const f of extraJsonFiles(last.answer, uri.path)) {
+    for (const f of json.single ? extraJsonFiles(answer, uri.path) : []) {
       await vscode.workspace.fs.writeFile(uri.with({ path: f.path }), Buffer.from(f.text, "utf8"));
     }
     return uri;
   }
 
-  /** T1736, for tests: where the next Save SVG writes, without asking. */
+  /** What Save JSON writes for the results shown, and the file it offers, if there is any. */
+  private shownJson(): { text: string; offered: vscode.Uri; single: boolean } | undefined {
+    const last = this.last;
+    // T1832: the All cases table: one document of all its runs.
+    const all = this.allCases;
+    const table = last === undefined && this.shown?.allCasesOf === all?.uri ? all : undefined;
+    const text = table?.runs !== undefined ? allCasesSolveJson(table.runs) : solveJsonText(last?.answer);
+    const file = last?.uri ?? table?.uri;
+    if (text === undefined || file === undefined) {
+      return undefined;
+    }
+    const avl = vscode.Uri.parse(file);
+    const name =
+      last === undefined ? csvFileName(avl.path, null, "volar-solve.json") : solveJsonFileName(avl.path, last.case);
+    return { text, offered: vscode.Uri.joinPath(avl, "..", name), single: last !== undefined };
+  }
+
+  /** T1820: the file Save JSON wrote last. */
+  private savedJson: vscode.Uri | undefined;
+
+  /**
+   * T1820: show the JSON answer of the results shown in an editor (Open
+   * JSON): the file it was saved to, or else an unsaved editor with the
+   * name Save JSON offers. By that name VS Code checks it against the solve
+   * schema and explains its fields. A file or editor of that name with
+   * another answer is left alone: the next free name is taken
+   * (NAME-case-N-2.volar-solve.json).
+   */
+  async openJson(): Promise<vscode.TextEditor | undefined> {
+    const json = this.shownJson();
+    if (json === undefined) {
+      return undefined;
+    }
+    const { text, offered } = json;
+    // On Windows an editor and its file have the text's lines end in CR LF.
+    const same = (t: string | undefined) => t?.replace(/\r\n/g, "\n") === text;
+    const show = (d: vscode.TextDocument) => vscode.window.showTextDocument(d, { preview: false });
+    if (this.savedJson !== undefined && same(await fileText(this.savedJson))) {
+      return show(await vscode.workspace.openTextDocument(this.savedJson));
+    }
+    for (let k = 1; ; k++) {
+      const file = k === 1 ? offered : offered.with({ path: numberedPath(offered.path, k) });
+      const there = await fileText(file);
+      if (same(there)) {
+        return show(await vscode.workspace.openTextDocument(file));
+      }
+      if (there !== undefined) {
+        continue;
+      }
+      const uri = file.with({ scheme: "untitled" });
+      const open = vscode.workspace.textDocuments.find((d) => !d.isClosed && d.uri.toString() === uri.toString());
+      if (open !== undefined && open.getText() !== "" && !same(open.getText())) {
+        continue;
+      }
+      const doc = await vscode.workspace.openTextDocument(uri);
+      if (!same(doc.getText())) {
+        const edit = new vscode.WorkspaceEdit();
+        edit.insert(uri, new vscode.Position(0, 0), text);
+        await vscode.workspace.applyEdit(edit);
+      }
+      return show(doc);
+    }
+  }
+
+  /** T1736, for tests: where the next Save chart writes, without asking. */
   private chartTarget: vscode.Uri | undefined;
 
-  /** T1736, for tests: press the chart's Save SVG button, with `target` for the file (its "exported" report follows). */
+  /** T1736, for tests: press the chart's Save chart button, with `target` for the file (its "exported" report follows). */
   saveChart(target: vscode.Uri): boolean {
     this.chartTarget = target;
     return this.press("chart-save");
   }
 
   /**
-   * T1736: write the Delta Cp chart `svg` to `target`, or to a file the
-   * user picks (offered beside the .avl file as NAME-case-N.delta-cp.svg);
-   * the file written, if any.
+   * T1736: write the chart to `target`, or to a file the user picks
+   * (offered beside the .avl file as NAME-case-N.delta-cp.svg, T2671: or
+   * .shear.svg, .bending.svg, .torsion.svg); the file written, if any.
    */
-  private async writeChart(svg: string, target: vscode.Uri | undefined): Promise<vscode.Uri | undefined> {
+  private async writeChart(
+    plot: PlotFile,
+    kind: ChartKind,
+    target: vscode.Uri | undefined,
+  ): Promise<vscode.Uri | undefined> {
     const last = this.last;
-    if (last === undefined || svg === "") {
+    if (last === undefined) {
       return undefined;
     }
     const avl = vscode.Uri.parse(last.uri);
-    const uri =
-      target ??
-      (await vscode.window.showSaveDialog({
-        defaultUri: vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, "delta-cp.svg")),
-        filters: { SVG: ["svg"] },
-        title: "Save the Delta Cp chart as SVG",
-      }));
-    if (uri !== undefined) {
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(svg, "utf8"));
-    }
-    return uri;
-  }
-
-  /** T1832: write `text` to `target`, or to a JSON file the user picks (offered as `offered`). */
-  private async writeJson(target: vscode.Uri | undefined, offered: vscode.Uri, text: string) {
-    const uri =
-      target ??
-      (await vscode.window.showSaveDialog({
-        defaultUri: offered,
-        filters: { JSON: ["json"] },
-        title: "Save the VOLAR runs as JSON",
-      }));
-    if (uri !== undefined) {
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(text, "utf8"));
-    }
-    return uri;
+    const offered = vscode.Uri.joinPath(avl, "..", csvFileName(avl.path, last.case, `${kind}.svg`));
+    return writePlot(plot, target, offered, `Save the ${kind === "delta-cp" ? "Delta Cp" : kind} chart`);
   }
 
   /** T1729: the results shown, each sorted table in the order the panel shows it. */
@@ -905,6 +1139,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "report"
       | "save-report"
       | "save-json"
+      | "open-json"
       | "clear"
       | "trefftz"
       | "pin"
@@ -916,10 +1151,12 @@ export class ResultsPanel implements vscode.Disposable {
       | "chart-flip"
       | "chart-save"
       | "chart-copy-svg"
+      | "chart-copy-picture"
       | "diff-mode"
       | "back"
       | "sort"
       | "columns"
+      | "options"
       | "run-failed",
     title?: string,
     row?: number,
@@ -961,7 +1198,28 @@ export class ResultsPanel implements vscode.Disposable {
     void this.panel?.webview.postMessage({ type: "view" });
   }
 
+  /** T2903: the run the one shown is compared with (the run before it doesn't count), or undefined. */
+  private comparedRun(): ComparedRun | undefined {
+    const { last, shown } = this;
+    if (last === undefined || shown?.compared !== true) {
+      return undefined;
+    }
+    const at = { uri: last.uri, case: last.case };
+    if (shown.comparedWith !== undefined) {
+      const as = shown.comparedAs === undefined ? "" : `, ${shown.comparedAs}`;
+      return { ...at, label: `case ${shown.comparedWith}${as}`, answer: this.other };
+    }
+    const base = this.history.pinnedBase;
+    return base === undefined ? undefined : { ...at, label: "the pinned run", answer: this.answers.get(base) ?? null };
+  }
+
   private post(): void {
+    const c = this.comparedRun();
+    const same = (["uri", "case", "label", "answer"] as const).every((k) => c?.[k] === this.told?.[k]);
+    if (!same) {
+      this.told = c;
+      this.compares.fire(c);
+    }
     if (this.panel !== undefined && this.ready && this.shown !== undefined) {
       void this.panel.webview.postMessage({
         type: "results",
@@ -981,6 +1239,8 @@ export class ResultsPanel implements vscode.Disposable {
       "default-src 'none'",
       `style-src ${webview.cspSource} 'unsafe-inline'`,
       `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+      // T2883: a saved plot's picture is drawn from its SVG text.
+      "img-src data:",
     ].join("; ");
     return `<!DOCTYPE html>
 <html lang="en">
@@ -1019,6 +1279,7 @@ export class ResultsPanel implements vscode.Disposable {
   details.noted-list ul { margin: 2px 0 0; padding-left: 18px; }
   td a { color: var(--vscode-textLink-foreground); text-decoration: none; }
   td a:hover { text-decoration: underline; }
+  td.under-dot, tr.under-dot { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
   tr.picked td { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
   #banner { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin-bottom: 8px; white-space: pre-wrap; }
   #filter { margin-left: auto; min-width: 10em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); padding: 1px 6px; font-family: inherit; font-size: 0.85em; }
@@ -1035,12 +1296,13 @@ export class ResultsPanel implements vscode.Disposable {
   svg.chart .frame { fill: none; stroke: var(--vscode-panel-border); }
   svg.chart .zero { stroke: var(--vscode-descriptionForeground); stroke-dasharray: 3 3; }
   svg.chart .line { fill: none; stroke: var(--vscode-charts-blue); stroke-width: 1.5; }
+  svg.chart .was { fill: none; stroke: var(--vscode-charts-blue); stroke-width: 1; stroke-opacity: 0.6; }
   svg.chart .line-0 .dots, svg.chart text.line-0 { fill: var(--vscode-charts-blue); }
-  svg.chart .line-1 .line { stroke: var(--vscode-charts-orange); }
+  svg.chart .line-1 .line, svg.chart .line-1 .was { stroke: var(--vscode-charts-orange); }
   svg.chart .line-1 .dots, svg.chart text.line-1 { fill: var(--vscode-charts-orange); }
-  svg.chart .line-2 .line { stroke: var(--vscode-charts-green); }
+  svg.chart .line-2 .line, svg.chart .line-2 .was { stroke: var(--vscode-charts-green); }
   svg.chart .line-2 .dots, svg.chart text.line-2 { fill: var(--vscode-charts-green); }
-  svg.chart .line-3 .line { stroke: var(--vscode-charts-purple); }
+  svg.chart .line-3 .line, svg.chart .line-3 .was { stroke: var(--vscode-charts-purple); }
   svg.chart .line-3 .dots, svg.chart text.line-3 { fill: var(--vscode-charts-purple); }
 </style>
 </head>
@@ -1051,6 +1313,7 @@ export class ResultsPanel implements vscode.Disposable {
 <button id="report" hidden title="Copy all tables as one Markdown report">Copy report</button>
 <button id="save-report" hidden title="Save all tables as one Markdown file">Save report</button>
 <button id="save-json" hidden title="Save the answer as JSON (NAME-case-N.volar-solve.json, or NAME-all-cases.volar-solve.json for the All cases table; checked against the solve schema)">Save JSON</button>
+<button id="open-json" hidden title="Show the answer's JSON in an editor (the saved file, or an unsaved one); hover a field there for what it is, its unit and its sign">Open JSON</button>
 <button id="export" hidden title="Save all tables as one CSV file">Export CSV</button>
 <span id="sep" class="sep" hidden aria-hidden="true"></span>
 <button id="trefftz" hidden title="Show AVL's Trefftz plane plot of this run">Trefftz plane</button>
@@ -1077,9 +1340,13 @@ export class ResultsPanel implements vscode.Disposable {
     this.panel?.dispose();
     this.reports.dispose();
     this.needComparison.dispose();
+    this.compares.dispose();
     this.pickedStrip.dispose();
+    this.hoveredVortex.dispose();
+    this.strippedRow.dispose();
     this.pickedCase.dispose();
     this.askedColumns.dispose();
+    this.askedModesOptions.dispose();
     this.askedAnimation.dispose();
   }
 }

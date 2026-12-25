@@ -5,6 +5,8 @@
 // AVL's; free of the DOM, so the unit tests compare them with AVL's own
 // hardcopies (tests/data/plots).
 
+import { fixed } from "./numbers.js";
+
 /** PLOTTP's scales: the plot's height over its width, the part of the height left for the heading, and the induced angle's scale over the loads'. */
 export const PLOTAR = 0.75;
 const VTITLEFRAC = 0.15;
@@ -96,6 +98,26 @@ export function trefftzData(geometry, run) {
   }
   const finite = surfaces.every((s) => s.strips.every((t) => CURVES.every((c) => Number.isFinite(t[c.key]))));
   return finite && surfaces.some((s) => s.strips.length > 0) ? { cref, surfaces } : null;
+}
+
+/**
+ * T2903: the strips of a run compared with the one drawn, as trefftzData
+ * has them but for what only its own geometry gives (which may have changed
+ * since): enough for the plots over y and z. Null when a value is missing.
+ */
+export function comparedData(run) {
+  const cref = num(run?.reference?.Cref);
+  const surfaces = (Array.isArray(run?.surfaces) ? run.surfaces : []).map((f) => ({
+    name: String(f.name),
+    strips: (Array.isArray(f.strips) ? f.strips : []).map((s) => {
+      const at = [num(s.Yle), num(s.Zle)];
+      const values = { cl: num(s.cl), cl_norm: num(s.cl_norm), cnc: num(s.c_cl) / cref, ai: -num(s.ai) };
+      return { y: at[0], z: at[1], from: at, to: at, ...values };
+    }),
+  }));
+  const strips = surfaces.flatMap((s) => s.strips);
+  const finite = strips.every((t) => ["y", "z", ...CURVES.map((c) => c.key)].every((k) => Number.isFinite(t[k])));
+  return cref > 0 && strips.length > 0 && finite ? { cref, surfaces } : null;
 }
 
 /**
@@ -263,10 +285,7 @@ export function numberPlaces(data, key) {
  * each, as AVL lines them up, and `controls`, the deflections.
  */
 export function headingNumbers(run) {
-  const text = (v, decimals) => {
-    const t = typeof v === "number" ? v.toFixed(decimals) : "?";
-    return Number(t) === 0 ? (0).toFixed(decimals) : t;
-  };
+  const text = (v, decimals) => (typeof v === "number" ? fixed(v, decimals) : "?");
   const [state, totals] = [run?.state ?? {}, run?.totals ?? {}];
   const item = (name, from, key, decimals) => [name, text(from[key], decimals)];
   return {

@@ -8,6 +8,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
+import { plotFileName } from "../panels/file-names";
 
 interface Row {
   row: number;
@@ -37,6 +38,8 @@ interface Results {
   plotLines(table: Table, columns: Columns, x: number, y: number): Line[];
   ticks(from: number, to: number): number[];
   plotSvg(lines: Line[], x: string, y: string): string;
+  plotFile(lines: Line[], x: string, y: string, heading: string, colours?: Record<string, string>): string;
+  FILE_LINES: string[];
   resultsCaption(reply: unknown, table: Partial<Table>): string;
   plotNote(columns: Columns, lines: Line[] | null): string;
 }
@@ -263,6 +266,62 @@ test("the plot's markup: where the points are, their hover, no markup from names
   assert.ok(!single.includes("NaN"));
 });
 
+/** The tags of `xml` opened and closed in pairs, with every attribute quoted: throws when they are not. */
+function checkXml(xml: string): void {
+  const body = xml.replace(/^<\?xml [^?]*\?>\n/, "");
+  const open: string[] = [];
+  let at = 0;
+  for (const m of body.matchAll(/<(\/?)([a-z]+)((?: [\w:-]+="[^"<]*")*)(\/?)>/gi)) {
+    assert.ok(!/[<>]/.test(body.slice(at, m.index)), `a stray bracket before ${m[0]}`);
+    at = m.index + m[0].length;
+    if (m[1] === "/") {
+      assert.strictEqual(open.pop(), m[2], m[0]);
+    } else if (m[4] === "") {
+      open.push(m[2]);
+    }
+  }
+  assert.deepStrictEqual([open, body.slice(at).trim()], [[], ""]);
+  assert.ok(!/&(?!(amp|lt|gt|quot);)/.test(body), "every & is an entity");
+}
+
+test("T2832: the plot as a file", async () => {
+  const r = await results();
+  const t = r.readResults(text("grid"));
+  const columns = r.inputColumns(t.header, answer(["alpha", "Mach"], ["Cref"]));
+  const [x, y] = [t.header.indexOf("alpha"), t.header.indexOf("CL")];
+  const lines = r.plotLines(t, columns, x, y);
+  const colours = { blue: "#010203", orange: "rgb(1, 2, 3)", background: "#111111", text: "#eeeeee" };
+  const file = r.plotFile(lines, "alpha", "CL", "grid.csv: CL against alpha", colours);
+  checkXml(file);
+  // Its points and axes are the plot's own.
+  const inner = r.plotSvg(lines, "alpha", "CL").replace(/^<svg /, "");
+  assert.ok(file.includes(inner), "the plot itself");
+  for (const name of ["grid.csv: CL against alpha", ">alpha</text>", ">CL</text>", "● Mach 0<", "● Mach 0.3<"]) {
+    assert.ok(file.includes(name), name);
+  }
+  for (const rule of [".line-0 path { fill: none; stroke: #010203;", ".line-1 circle { fill: rgb(1, 2, 3); }"]) {
+    assert.ok(file.includes(rule), rule);
+  }
+  assert.ok(file.includes('<rect width="100%" height="100%" fill="#111111"/>') && !file.includes("var(--"));
+  // One line has no name to list; markup in a name is text; no point, no file.
+  const one = r.plotFile([{ label: "", points: [[1, 2, 1]], joined: true }], "x", "y", "h");
+  checkXml(one);
+  assert.ok(!one.includes("●"));
+  const odd = r.plotFile([{ label: '<b> & "c"', points: [[1, 2, 1]], joined: true }], "<x>", "a&b", "1 < 2");
+  checkXml(odd);
+  assert.ok(odd.includes("● &lt;b&gt; &amp; &quot;c&quot;<"));
+  assert.strictEqual(r.plotFile([], "x", "y", "h"), "");
+  // The editor's own colours, in its order.
+  assert.deepStrictEqual(
+    r.FILE_LINES.map((c) => `var(--vscode-charts-${c})`),
+    /LINE_COLOURS = \[([^\]]*)\]/
+      .exec(fs.readFileSync(path.join(ROOT, "src", "panels", "sweep.ts"), "utf8"))?.[1]
+      .split(", ")
+      .map((c) => `var(--vscode-charts-${c.replace(/"/g, "")})`),
+  );
+  assert.strictEqual(r.FILE_LINES.length, r.MAX_LINES);
+});
+
 test("the captions and notes", async () => {
   const r = await results();
   const caption = (name: string) =>
@@ -293,4 +352,11 @@ test("the captions and notes", async () => {
     r.plotNote(null, null),
     "No plot: the CSV's columns are not this sweep file's. Run the sweep again.",
   );
+});
+
+test("T2832: the name offered for a saved plot", () => {
+  assert.strictEqual(plotFileName("out.csv", "CL"), "out-CL.svg");
+  assert.strictEqual(plotFileName("a.b.CSV", "FT.CLtot"), "a.b-FT.CLtot.svg");
+  assert.strictEqual(plotFileName("out", "target(CL)/x"), "out-target-CL-x.svg");
+  assert.strictEqual(plotFileName("out.csv", "()"), "out-plot.svg");
 });

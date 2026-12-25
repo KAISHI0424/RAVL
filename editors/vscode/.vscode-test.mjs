@@ -6,12 +6,18 @@ import { fileURLToPath } from "url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+// T2868: WebGL drawn by software, the same on every system: the tests compare
+// the 3D view's pictures, and a CI machine may have no graphics driver.
+// VS Code doesn't know these flags and would take the folder after the last one
+// for its value, so a flag it knows comes after them.
+const softwareWebgl = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+
 export default defineConfig([
   {
     label: "main",
     files: "out/test/**/*.test.js",
     workspaceFolder: "../../reference/avl-3.52/runs",
-    launchArgs: ["--disable-extensions"],
+    launchArgs: [...softwareWebgl, "--disable-extensions"],
     mocha: { ui: "tdd", timeout: 60000 },
     // T510: CI sets this when the server is bundled in server/.
     env: { VOLAR_EXPECT_BUNDLED: process.env.VOLAR_EXPECT_BUNDLED ?? "" },
@@ -22,7 +28,7 @@ export default defineConfig([
     label: "stand-in",
     files: "out/test-standin/**/*.test.js",
     workspaceFolder: "../../reference/avl-3.52/runs",
-    launchArgs: ["--disable-extensions"],
+    launchArgs: [...softwareWebgl, "--disable-extensions"],
     mocha: { ui: "tdd", timeout: 60000 },
     env: {
       VOLAR_CLI: path.join(here, "test", "stand-in", process.platform === "win32" ? "volar.cmd" : "volar.js"),
@@ -34,7 +40,7 @@ export default defineConfig([
     label: "no-program",
     files: ["commands", "results", "tree"].map((f) => `out/test/${f}.test.js`),
     workspaceFolder: "../../reference/avl-3.52/runs",
-    launchArgs: ["--disable-extensions"],
+    launchArgs: [...softwareWebgl, "--disable-extensions"],
     mocha: { ui: "tdd", timeout: 60000 },
     env: { VOLAR_CLI: path.join(here, "no-such-volar"), VOLAR_EXPECT_BUNDLED: "" },
   },

@@ -1,7 +1,18 @@
 // T1699: a small line chart of one strip's chordwise Delta Cp for the
 // results panel: x/c across (the leading edge at the left), Delta Cp up
-// (AVL's sign: positive where the strip lifts), the zero line drawn. Free of
-// the DOM, so the unit tests check its numbers.
+// (AVL's sign: positive where the strip lifts), the zero line drawn. T2671:
+// a line may name other `axes` ({x, y}: a shear curve along the span). Free
+// of the DOM, so the unit tests check its numbers.
+
+import { pictureFile } from "./plot-frame.js";
+
+/** T2671: the axes of a line that names none. */
+const DELTA_CP = { x: "x/c", y: "Delta Cp" };
+
+/** T2671: the axes the chart's `lines` share (addedLine keeps them the same). */
+export function chartAxes(lines) {
+  return (Array.isArray(lines) ? lines.at(-1)?.axes : undefined) ?? DELTA_CP;
+}
 
 /** The chart's size in pixels and the margin around the plot. */
 export const CHART = { width: 360, height: 160, pad: 30 };
@@ -31,9 +42,10 @@ export function chartRange(points) {
 
 /** Point `[x, y]` in the chart's pixels for range `r`, to 2 decimals (T1708: `flip`, y down). */
 function pixel([x, y], r, size, flip = false) {
-  const w = size.width - 2 * size.pad;
+  const left = size.left ?? size.pad;
+  const w = size.width - left - size.pad;
   const h = size.height - 2 * size.pad;
-  const px = size.pad + ((x - r.xmin) / (r.xmax - r.xmin)) * w;
+  const px = left + ((x - r.xmin) / (r.xmax - r.xmin)) * w;
   const up = ((y - r.ymin) / (r.ymax - r.ymin)) * h;
   const py = flip ? size.pad + up : size.height - size.pad - up;
   return [Number(px.toFixed(2)), Number(py.toFixed(2))];
@@ -53,16 +65,19 @@ export const MAX_LINES = 4;
 
 /**
  * T1700: the chart's lines after a click on `line` ({label, points}): the
- * same label moves to the end, the oldest goes past `MAX_LINES`.
+ * same label moves to the end, the oldest goes past `MAX_LINES`. T2671:
+ * lines of other axes go, as they can't share the plot.
  */
 export function addedLine(lines, line) {
-  const kept = lines.filter((l) => l.label !== line.label);
+  const { x, y } = chartAxes([line]);
+  const same = (l) => chartAxes([l]).x === x && chartAxes([l]).y === y;
+  const kept = lines.filter((l) => l.label !== line.label && same(l));
   return [...kept, line].slice(-MAX_LINES);
 }
 
-/** T1700: the range over every line's points (as `chartRange`). */
+/** T1700: the range over every line's points (as `chartRange`), T2906: and the compared run's. */
 export function linesRange(lines) {
-  return chartRange(lines.flatMap((l) => (Array.isArray(l.points) ? l.points : [])));
+  return chartRange(lines.flatMap((l) => [l.points, l.was?.points].filter(Array.isArray).flat()));
 }
 
 /** T1700: the path of `points` on range `r` (as `chartPath`; T1708: `flip`, negative up). */
@@ -77,19 +92,34 @@ export function pathOn(points, r, size = CHART, flip = false) {
 }
 
 /** T1703: a dot's hover text: "Wing strip 3: x/c 0.199, Delta Cp 1.5375" (no label: from "x/c"). */
-export function dotTitle(label, [x, y]) {
-  const text = `x/c ${x.toFixed(3)}, Delta Cp ${Number(y.toPrecision(5))}`;
+export function dotTitle(label, [x, y], axes = DELTA_CP) {
+  const text = `${axes.x} ${x.toFixed(3)}, ${axes.y} ${Number(y.toPrecision(5))}`;
   return label === "" || label === undefined ? text : `${label}: ${text}`;
 }
 
 /**
  * T1704: the table row a dot of line `k` of `lines` came from, `{table,
  * row}` (the Delta Cp table's title and the strip's row), or null when the
- * line has none.
+ * line has none. T2671: a line whose dots have a row each (its `stations`)
+ * gives dot `dot`'s, with the number's `column`.
  */
-export function dotTarget(lines, k) {
+export function dotTarget(lines, k, dot = 0) {
   const l = Array.isArray(lines) ? lines[k] : undefined;
+  if (l?.stations !== undefined) {
+    return dot >= 0 && dot < l.points.length ? { ...l.stations, row: dot } : null;
+  }
   return typeof l?.table === "string" && Number.isInteger(l.row) && l.row >= 0 ? { table: l.table, row: l.row } : null;
+}
+
+/**
+ * T1710: the column of the cell that dot `dot` (from 0) of a line shows in
+ * its row `cells` (texts, the strip's number first): the chart leaves out
+ * the vortices without a number, so the dots count the cells with one; -1
+ * when there is no such cell.
+ */
+export function dotColumn(cells, dot) {
+  let k = -1;
+  return cells.findIndex((c, j) => j > 0 && c.trim() !== "" && Number.isFinite(Number(c)) && ++k === dot);
 }
 
 const escape = (s) =>
@@ -108,6 +138,8 @@ export function chartSvg(points, title, size = CHART) {
  * T1700: the chart of several `lines` ({label, points}, one colour each:
  * classes line-0 to line-3) on one range, with a legend of their labels at
  * the top right when there are two or more; "" when no point is finite.
+ * T2906: a line's `was` ({name, points}: the same strip in the run compared
+ * with) is drawn thin behind it, and the legend names that run.
  */
 export function linesSvg(lines, title, size = CHART, flip = false) {
   const r = linesRange(lines);
@@ -115,8 +147,11 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
     return "";
   }
   const { width, height, pad } = size;
-  const [, zero] = pixel([0, 0], r, size, flip);
   const label = (v) => String(Number(v.toPrecision(3)));
+  // T2671: room at the left for the longest end of the axis up (6 px a character).
+  const left = Math.max(pad, 6 + 6 * Math.max(label(r.ymin).length, label(r.ymax).length));
+  size = { ...size, left };
+  const [, zero] = pixel([0, 0], r, size, flip);
   const t = escape(title);
   const drawn = lines
     .map((l, k) => {
@@ -127,50 +162,60 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
       const dots = points
         .map((p) => {
           const [x, y] = pixel(p, r, size, flip);
-          return `<circle cx="${x}" cy="${y}" r="2"><title>${escape(dotTitle(l.label, p))}</title></circle>`;
+          return `<circle cx="${x}" cy="${y}" r="2"><title>${escape(dotTitle(l.label, p, l.axes))}</title></circle>`;
         })
         .join("");
-      return `<g class="line-${k}"><path class="line" d="${pathOn(points, r, size, flip)}"/><g class="dots">${dots}</g></g>`;
+      const was = l.was === undefined ? "" : `<path class="was" d="${pathOn(l.was.points, r, size, flip)}"/>`;
+      return `<g class="line-${k}">${was}<path class="line" d="${pathOn(points, r, size, flip)}"/><g class="dots">${dots}</g></g>`;
     })
     .join("");
+  const names = lines.length < 2 ? [] : lines.map((l, k) => [`line-${k}`, l.label]);
+  const thin = lines.find((l) => l.was !== undefined)?.was.name;
   const legend =
-    lines.length < 2
+    names.length === 0 && thin === undefined
       ? ""
-      : `<g class="legend">${lines
+      : `<g class="legend">${[...names, ...(thin === undefined ? [] : [["thin", `Thin: ${thin}`]])]
           .map(
-            (l, k) =>
-              `<text class="line-${k}" x="${width - pad}" y="${pad + 12 + 12 * k}" text-anchor="end">${escape(l.label)}</text>`,
+            ([name, text], k) =>
+              `<text class="${name}" x="${width - pad}" y="${pad + 12 + 12 * k}" text-anchor="end">${escape(text)}</text>`,
           )
           .join("")}</g>`;
   return (
     `<svg class="chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${t}">` +
     `<title>${t}</title>` +
-    `<rect class="frame" x="${pad}" y="${pad}" width="${width - 2 * pad}" height="${height - 2 * pad}"/>` +
-    `<line class="zero" x1="${pad}" y1="${zero}" x2="${width - pad}" y2="${zero}"/>` +
+    `<rect class="frame" x="${left}" y="${pad}" width="${width - left - pad}" height="${height - 2 * pad}"/>` +
+    `<line class="zero" x1="${left}" y1="${zero}" x2="${width - pad}" y2="${zero}"/>` +
     drawn +
     legend +
-    `<text x="${pad}" y="${height - pad + 14}">${label(r.xmin)}</text>` +
+    `<text x="${left}" y="${height - pad + 14}">${label(r.xmin)}</text>` +
     `<text x="${width - pad}" y="${height - pad + 14}" text-anchor="end">${label(r.xmax)}</text>` +
-    `<text x="${width / 2}" y="${height - 4}" text-anchor="middle">x/c</text>` +
+    `<text x="${(left + width - pad) / 2}" y="${height - 4}" text-anchor="middle">${escape(chartAxes(lines).x)}</text>` +
     // T1708: flipped, the lowest Delta Cp is at the top.
-    `<text x="${pad - 4}" y="${pad + 4}" text-anchor="end">${label(flip ? r.ymin : r.ymax)}</text>` +
-    `<text x="${pad - 4}" y="${height - pad}" text-anchor="end">${label(flip ? r.ymax : r.ymin)}</text>` +
-    `<text x="${pad}" y="${pad - 8}">${t}</text>` +
+    `<text x="${left - 4}" y="${pad + 4}" text-anchor="end">${label(flip ? r.ymin : r.ymax)}</text>` +
+    `<text x="${left - 4}" y="${height - pad}" text-anchor="end">${label(flip ? r.ymax : r.ymin)}</text>` +
+    `<text x="${left}" y="${pad - 8}">${t}</text>` +
     `</svg>`
   );
 }
 
 /**
  * T1701: the charted `lines` as tab-separated text for a spreadsheet: a
- * pair of columns per strip ("x/c" and its label), a row per vortex (blank
- * where a strip has fewer), full precision, lines ending in "\n".
+ * pair of columns per strip ("x/c" and its label; T2671: with what it is
+ * when it isn't Delta Cp), a row per vortex (blank where a strip has
+ * fewer), full precision, lines ending in "\n". T2906: the compared run's
+ * pair follows each strip's.
  */
-export function chartText(lines) {
+export function chartText(charted) {
+  const lines = charted.flatMap((l) =>
+    l.was === undefined ? [l] : [l, { ...l, label: `${l.label} (${l.was.name})`, points: l.was.points }],
+  );
   const points = lines.map((l) =>
     (Array.isArray(l.points) ? l.points : []).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])),
   );
   const n = Math.max(0, ...points.map((p) => p.length));
-  const head = lines.flatMap((l) => ["x/c", String(l.label)]).join("\t");
+  const head = lines
+    .flatMap((l) => [chartAxes([l]).x, l.axes === undefined ? String(l.label) : `${l.label}: ${l.axes.y}`])
+    .join("\t");
   const rows = Array.from({ length: n }, (_, i) =>
     points.flatMap((p) => (i < p.length ? [String(p[i][0]), String(p[i][1])] : ["", ""])).join("\t"),
   );
@@ -183,47 +228,44 @@ export function chartText(lines) {
  * Delta Cp when flipped (T1708), so a flipped chart can't be misread.
  */
 export function chartTitle(lines, flip = false) {
-  const what = `Delta Cp${flip ? " (negative up)" : ""} against x/c`;
+  const { x, y } = chartAxes(lines);
+  const what = `${y}${flip ? " (negative up)" : ""} against ${x}`;
   return Array.isArray(lines) && lines.length === 1 ? `${lines[0].label}: ${what}` : what;
 }
 
-/** T1736: the colours of a chart saved without a theme's (a light page's), by name. */
-export const CHART_COLOURS = {
-  background: "#ffffff",
-  text: "#616161",
-  frame: "#c8c8c8",
-  lines: ["#1a85ff", "#d18616", "#388a34", "#652d90"],
-};
+/** The colours of a saved chart's lines, by plot-frame.js's names. */
+export const CHART_LINES = ["blue", "orange", "green", "purple"];
 
 /**
- * T1736: the chart as an SVG file that needs no style sheet: `linesSvg`'s
- * markup with the SVG namespace, a background and `colours` (as
- * CHART_COLOURS; a missing one, or one that isn't a plain CSS colour,
- * takes its value there) written in; "" when no point is finite.
+ * T1736, T2872: the chart as an SVG file with `heading` above it (the run),
+ * written as the plot panels' files are, in `colours` (see pictureFile); ""
+ * when no point is finite.
  */
-export function standaloneSvg(lines, title, colours = {}, size = CHART, flip = false) {
+export function chartFile(lines, heading, title, colours = {}, size = CHART, flip = false) {
   const svg = linesSvg(lines, title, size, flip);
   if (svg === "") {
     return "";
   }
-  const plain = (c, or) => (typeof c === "string" && /^[#\w\s.,%()/-]+$/.test(c.trim()) ? c.trim() : or);
-  const [background, text, frame] = ["background", "text", "frame"].map((k) => plain(colours[k], CHART_COLOURS[k]));
-  const style = [
-    `svg { font: 10px sans-serif; fill: ${text}; }`,
-    `.frame { fill: none; stroke: ${frame}; }`,
-    `.zero { stroke: ${text}; stroke-dasharray: 3 3; }`,
-    `.line { fill: none; stroke-width: 1.5; }`,
-    ...CHART_COLOURS.lines.flatMap((or, k) => {
-      const c = plain(colours.lines?.[k], or);
-      return [`.line-${k} .line { stroke: ${c}; }`, `.line-${k} .dots, text.line-${k} { fill: ${c}; }`];
-    }),
-  ].join("\n");
-  const at = svg.indexOf("</title>") + "</title>".length;
-  return (
-    `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    svg.slice(0, at).replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ') +
-    `\n<style>\n${style}\n</style>\n` +
-    `<rect width="${size.width}" height="${size.height}" fill="${background}"/>\n` +
-    `${svg.slice(at)}\n`
-  );
+  return pictureFile({
+    svg,
+    size,
+    heading,
+    texts: [],
+    styles: (colour) => [
+      `.frame { fill: none; stroke: ${colour.text}; stroke-opacity: 0.6; }`,
+      `.zero { stroke: ${colour.text}; stroke-dasharray: 3 3; }`,
+      `.line { fill: none; stroke-width: 1.5; }`,
+      ...CHART_LINES.map(
+        (c, k) => `.line-${k} .line { stroke: ${colour[c]}; } .line-${k} .dots, text.line-${k} { fill: ${colour[c]}; }`,
+      ),
+      // T2906: the compared run's curves.
+      ...(lines.some((l) => l.was !== undefined)
+        ? [
+            ".was { fill: none; stroke-width: 1; stroke-opacity: 0.6; }",
+            ...CHART_LINES.map((c, k) => `.line-${k} .was { stroke: ${colour[c]}; }`),
+          ]
+        : []),
+    ],
+    colours,
+  });
 }

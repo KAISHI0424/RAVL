@@ -57,7 +57,12 @@ interface State {
     differences?: string,
     pinned?: string[],
     sorts?: { table: string; column: string; descending: boolean }[],
+    labels?: [string, string][],
   ): unknown;
+  labelledPins(labels: [string, string][], filter: string, label: string): [string, string][];
+  restoredLabels(state: unknown): [string, string][];
+  MAX_LABEL: number;
+  RENAME_PIN: string;
   restoredSorts(state: unknown): { table: string; column: string; descending: boolean }[];
   limitedFilters(recent: string[], pinned?: string[]): string[];
   pinnedFilters(pinned: string[], filter: string): string[];
@@ -77,7 +82,8 @@ interface State {
     recent: unknown,
     pinned?: unknown,
     current?: string,
-  ): { value: string; label: string; group?: string }[];
+    labels?: [string, string][],
+  ): { value: string; label: string; group?: string; title?: string }[];
   CLEAR_RECENT: string;
   recalled(recent: string[], at: number, step: number, typed: string): { at: number; filter: string } | null;
 }
@@ -521,6 +527,25 @@ test("the Delta Cp chart's state round trip", async () => {
   assert.deepStrictEqual(s.restoredChart(JSON.parse(JSON.stringify(saved))), { table: "Delta Cp: Wing", lines });
   assert.deepStrictEqual(s.stateOf(r), { schema: 1, results: r });
   assert.strictEqual(s.restoredChart(s.stateOf(r)), null);
+  // T2671: a shear curve keeps its axes and its stations; broken ones are left out.
+  const shear = {
+    label: "WING",
+    points: [[-1, 0]],
+    axes: { x: "2y/Bref", y: "shear" },
+    stations: { table: "Shear and bending: WING", column: 1 },
+  };
+  const back = (l: object) => s.restoredChart({ schema: 1, chart: { table: "T", lines: [{ ...shear, ...l }] } });
+  assert.deepStrictEqual(back({}), { table: "T", lines: [shear] });
+  assert.deepStrictEqual(back({ axes: { x: "2y/Bref" }, stations: { table: "T", column: 0 } }), {
+    table: "T",
+    lines: [{ label: "WING", points: [[-1, 0]] }],
+  });
+  // T2906: the compared run's curve behind it; a broken one is left out.
+  const was = { name: "run case 2", points: [[-1, 0.5]] };
+  assert.deepStrictEqual(back({ was }), { table: "T", lines: [{ ...shear, was }] });
+  for (const broken of [null, { points: was.points }, { name: "x", points: [[1]] }, { name: "x" }]) {
+    assert.deepStrictEqual(back({ was: broken }), { table: "T", lines: [shear] });
+  }
   // Bad lines are dropped; none left, or no table, is no chart.
   const bad = [
     { label: 3, points: [] },
@@ -614,6 +639,7 @@ test("pinned filters come first in the dropdown and don't count to the limit", a
     { value: "", label: "Recent" },
     { value: "Cl", label: "Cl", group: "pinned" },
     { value: s.UNPIN_FILTER, label: 'Unpin "Cl"' },
+    { value: s.RENAME_PIN, label: 'Rename pin "Cl"...' },
   ]);
   // No recent filters yet: Pin alone, for the text typed.
   assert.deepStrictEqual(s.recentOptions([], [], "x>0"), [
@@ -662,6 +688,51 @@ test("pinned filters come first in the dropdown and don't count to the limit", a
   assert.strictEqual(s.restoredRecent({ schema: 1, recent, pinned: [3] }).length, s.MAX_RECENT);
   assert.deepStrictEqual(s.restoredPinned({ schema: 1, pinned: ["a", "a", "b"] }), ["a", "b"]);
   assert.deepStrictEqual(s.restoredPinned({ schema: 2, pinned: ["a"] }), []);
+});
+
+// T1709: a pinned filter's label.
+test("a pinned filter shows its label and filters by its text", async () => {
+  const s = await media<State>("results-state.js");
+  assert.strictEqual(s.RENAME_PIN, "\u0000rename");
+  const labels = s.labelledPins([], "|gamma|>1", "  climbing cases ");
+  assert.deepStrictEqual(labels, [["|gamma|>1", "climbing cases"]]);
+  assert.deepStrictEqual(s.recentOptions(["a"], ["Cl", "|gamma|>1"], "|gamma|>1", labels), [
+    { value: "", label: "Recent" },
+    { value: "Cl", label: "Cl", group: "pinned" },
+    { value: "|gamma|>1", label: "climbing cases", group: "pinned", title: "|gamma|>1" },
+    { value: "a", label: "a", group: "recent" },
+    { value: s.UNPIN_FILTER, label: 'Unpin "|gamma|>1"' },
+    { value: s.RENAME_PIN, label: 'Rename pin "|gamma|>1"...' },
+    { value: s.CLEAR_RECENT, label: "Clear recent" },
+  ]);
+  // The label goes with its filter, wherever the pin is in the list.
+  const moved = s.recentOptions([], ["|gamma|>1", "Cl"], "", labels);
+  assert.deepStrictEqual(
+    moved.map((o) => o.label),
+    ["Recent", "climbing cases", "Cl"],
+  );
+  // Renamed, a second filter's label, taken off by a blank or by the filter's own text.
+  const two = s.labelledPins(s.labelledPins(labels, "|gamma|>1", "up"), "Cl", "roll");
+  assert.deepStrictEqual(two, [["|gamma|>1", "up"], ["Cl", "roll"]]); // prettier-ignore
+  assert.deepStrictEqual(s.labelledPins(two, "Cl", "  "), [["|gamma|>1", "up"]]);
+  assert.deepStrictEqual(s.labelledPins(two, "Cl", " Cl"), [["|gamma|>1", "up"]]);
+  // At most 40 characters, none cut in two.
+  assert.strictEqual(s.MAX_LABEL, 40);
+  assert.strictEqual(s.labelledPins([], "a", "x".repeat(41))[0][1], "x".repeat(40));
+  assert.strictEqual(s.labelledPins([], "a", "\u{1F6E9}".repeat(41))[0][1], "\u{1F6E9}".repeat(40));
+  // State round trip; labels of filters no longer pinned, and broken ones, go.
+  const r = { heading: "h", tables: [], error: null, stale: false };
+  const state = (pins: string[], l: unknown) =>
+    JSON.parse(
+      JSON.stringify(s.stateOf(r, "", [], [], null, null, "absolute", pins, [], l as [string, string][])),
+    ) as unknown;
+  assert.deepStrictEqual(s.restoredLabels(state(["Cl", "|gamma|>1"], two)), two);
+  assert.deepStrictEqual(s.restoredLabels(state(["Cl"], two)), [["Cl", "roll"]]);
+  assert.deepStrictEqual(s.restoredLabels(state(["Cl"], [3, ["Cl"], ["Cl", 4], ["Cl", " "], null])), []);
+  assert.deepStrictEqual(s.restoredLabels(state(["Cl"], [])), []);
+  assert.ok(!("labels" in (state(["Cl"], []) as object)));
+  assert.deepStrictEqual(s.restoredLabels(null), []);
+  assert.deepStrictEqual(s.restoredLabels({ schema: 1, pinned: ["Cl"], labels: "Cl" }), []);
 });
 
 // T1704: a restored chart keeps where each line came from.

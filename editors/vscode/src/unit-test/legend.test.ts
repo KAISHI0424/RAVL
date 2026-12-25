@@ -18,6 +18,7 @@ interface Legend {
     map?: string;
     height?: number;
     notes?: readonly string[];
+    room?: number;
   }): string;
   wrapped(text: string, width: number, most: number): string[];
   parseRange(text: unknown): Range | { error: string };
@@ -117,6 +118,49 @@ test("the notes under the legend", async () => {
     ],
   );
   assert.strictEqual(size(svg), 292);
+});
+
+// T2865: a low panel's legend: shorter, then with fewer notes, then without its bar.
+test("the legend fits the room it has", async () => {
+  const l = await legend();
+  const all = {
+    title: "Strip cl",
+    min: -0.0918,
+    max: 1.3234,
+    notes: ["Run case 2: a", "The file has changed since this run"],
+  };
+  const full = l.legendSvg(all);
+  assert.strictEqual(l.legendSvg({ ...all, room: 292 }), full, "just enough room");
+  assert.strictEqual(l.legendSvg({ ...all, room: 584 }), full);
+  const shown = (room: number) => {
+    const svg = l.legendSvg({ ...all, room });
+    const texts = [...svg.matchAll(/<text x="(\d+)" y="([\d.]+)"([^>]*)>([^<]*)</g)];
+    return {
+      height: Number(/ height="(\d+)" font-size/.exec(svg)?.[1]),
+      bar: Number(/height="(\d+)" fill="none"/.exec(svg)?.[1] ?? 0),
+      ticks: texts.filter((t) => t[1] === "26").map((t) => Number(t[2])),
+      // The lowest a text reaches: a tick's label is centred on its place.
+      bottom: Math.max(...texts.map((t) => Number(t[2]) + (t[3].includes("middle") ? 6 : 3))),
+      lines: texts.filter((t) => t[1] === "4").map((t) => t[4]),
+    };
+  };
+  const notes = ["Run case 2: a", "The file has changed", "since this run"];
+  const first = ["Strip cl", "min -0.0918  max 1.323"];
+  // Panels of 150, 300 and 600 pixels, the toolbar's one line and 8 pixels above and below taken off.
+  const at = (panel: number) => shown(panel - 28 - 16);
+  assert.deepStrictEqual([at(600).bar, at(600).lines], [200, [...first, ...notes]]);
+  assert.deepStrictEqual([at(300).bar, at(300).lines, at(300).height], [164, [...first, ...notes], 256]);
+  assert.deepStrictEqual([at(150).bar, at(150).lines, at(150).height], [42, [...first, notes[0]], 106]);
+  for (let room = 46; room <= 300; room++) {
+    const s = shown(room);
+    assert.ok(s.height <= room && s.bottom <= s.height, `${room}: ${JSON.stringify(s)}`);
+    assert.ok(s.bar === 0 ? room < 86 : s.bar >= 40, `${room}: a bar of ${s.bar}`);
+    assert.ok(s.bar === 0 || s.ticks.length > 0, `${room}: ticks`);
+    s.ticks.slice(1).forEach((y, k) => assert.ok(Math.abs(y - s.ticks[k]) >= 13, `${room}: labels overlap`));
+    assert.deepStrictEqual(s.lines.slice(0, 2), first);
+  }
+  // Too little even for the words: they stay.
+  assert.deepStrictEqual([shown(20).lines, shown(20).height], [first, 46]);
 });
 
 test("text wrapped at spaces, at most so many lines", async () => {

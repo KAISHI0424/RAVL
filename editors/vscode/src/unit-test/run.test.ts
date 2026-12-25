@@ -14,6 +14,7 @@ import {
   runParams,
   runReport,
   TRIM_MODES_ITEMS,
+  compareOptions,
   trimOptions,
   trimTarget,
   velocityTarget,
@@ -104,6 +105,9 @@ test("volar/run parameters for each kind of run", () => {
     convergence: true,
   });
   assert.deepStrictEqual(runParams(u, 2, { convergence: false }), runParams(u, 2));
+  // T2671: the shear curves, only when asked for.
+  assert.deepStrictEqual(runParams(u, 2, { shear: true }), { ...runParams(u, 2), shear: true });
+  assert.deepStrictEqual(runParams(u, 2, { shear: false }), runParams(u, 2));
   assert.deepStrictEqual(runParams(u, 1, { trimCl: 0.5 }), {
     textDocument: { uri: u },
     case: 1,
@@ -208,7 +212,7 @@ const plainEvent = { uri: "u", case: 1, answer: null, modes: false };
 // its modes), whatever else the run event holds.
 test("a comparison run's parameters", () => {
   const shown = { uri: "file:///a.avl", case: 1, answer: null, trimCl: 0.5, modes: true };
-  assert.deepStrictEqual(runParams("file:///a.avl", 2, trimOptions(shown)), {
+  assert.deepStrictEqual(runParams("file:///a.avl", 2, compareOptions(shown)), {
     textDocument: { uri: "file:///a.avl" },
     case: 2,
     derivatives: true,
@@ -223,7 +227,7 @@ test("a comparison run's parameters", () => {
     trimVelocity: 7,
     zeroMoments: { cm: [], yaw: ["rudder"] },
   };
-  assert.deepStrictEqual(runParams("file:///a.avl", 1, trimOptions(level)), {
+  assert.deepStrictEqual(runParams("file:///a.avl", 1, compareOptions(level)), {
     textDocument: { uri: "file:///a.avl" },
     case: 1,
     derivatives: true,
@@ -231,7 +235,10 @@ test("a comparison run's parameters", () => {
     trimVelocity: 7,
     zeroMoments: { yaw: ["rudder"] },
   });
-  assert.deepStrictEqual(runParams("file:///a.avl", 2, trimOptions(plainEvent)), {
+  // T2906: and its shear curves.
+  assert.deepStrictEqual(compareOptions({ ...plainEvent, shear: true }), { shear: true });
+  assert.deepStrictEqual(compareOptions({ shear: false, trimCl: 0.5 }), { trimCl: 0.5 });
+  assert.deepStrictEqual(runParams("file:///a.avl", 2, compareOptions(plainEvent)), {
     textDocument: { uri: "file:///a.avl" },
     case: 2,
     derivatives: true,

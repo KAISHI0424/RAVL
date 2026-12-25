@@ -3,7 +3,9 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewOf, previewText, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotLines, plotNote, plotSvg, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
+import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
+import { Notes } from "./plot-notes.js";
+import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 let answer = null;
@@ -328,6 +330,25 @@ let results = null;
 let sort = null;
 let plotted = { across: null, up: null };
 
+/** T2888: the plot's own element and Note button, kept across redraws, with the notes on each CSV's columns. */
+const sweepPlot = el("div", {});
+let noteButton = null;
+const notes = new Notes(
+  sweepPlot,
+  (_group, _key, label, title, press) => (noteButton = el("button", { title, onclick: press }, label)),
+  vscode.getState()?.notes,
+  (all) => {
+    vscode.setState({ notes: all });
+    vscode.postMessage({ type: "notes", notes: notes.list });
+  },
+);
+sweepPlot.addEventListener("click", (e) => {
+  const row = Number(e.target.getAttribute?.("data-row"));
+  if (row > 0) {
+    vscode.postMessage({ type: "open-row", name: results.reply.csv, row });
+  }
+});
+
 /** One of the plot's two column lists. */
 function columnPicker(label, key, names, chosen) {
   const s = el("select", { class: `plot-${key}`, "aria-label": label, onchange: (e) => {
@@ -355,6 +376,7 @@ function showResults(reply) {
   const head = el("p", {}, caption);
   box.replaceChildren(head);
   if (!Array.isArray(table.rows) || table.rows.length === 0) {
+    notes.show(null);
     vscode.postMessage({ type: "results-shown", rows: 0, lines: 0, caption });
     return;
   }
@@ -367,18 +389,34 @@ function showResults(reply) {
     const pick = (key) => offered[key].find((k) => table.header[k] === plotted[key]) ?? offered[key][0];
     const [x, y] = [pick("across"), pick("up")];
     lines = plotLines(table, columns, x, y);
+    const svgNow = () => {
+      const name = String(reply.csv).split(/[\\/]/).pop();
+      const heading = `${name}: ${table.header[y]} against ${table.header[x]}`;
+      return plotFile(lines, table.header[x], table.header[y], heading, themeColours(), notes.list);
+    };
     box.append(el("p", { class: "plot-columns" },
       columnPicker("Plot", "up", names(offered.up), table.header[y]), " ",
-      columnPicker("against", "across", names(offered.across), table.header[x])));
-    const plot = el("div", {});
-    plot.innerHTML = plotSvg(lines, table.header[x], table.header[y]);
-    plot.addEventListener("click", (e) => {
-      const row = Number(e.target.getAttribute?.("data-row"));
-      if (row > 0) {
-        openRow(row);
-      }
-    });
-    box.append(plot);
+      columnPicker("against", "across", names(offered.across), table.header[x]), " ",
+      el("button", {
+        class: "save-plot",
+        title: "Save the plot as an SVG or PNG file",
+        onclick: async () => {
+          const svg = svgNow();
+          const png = await pngOf(svg);
+          vscode.postMessage({ type: "save-plot", csv: reply.csv, column: table.header[y], svg, png });
+        },
+      }, "Save plot"), " ",
+      el("button", {
+        class: "copy-picture",
+        title: COPY_TITLE,
+        onclick: async (e) => {
+          const button = e.currentTarget;
+          vscode.postMessage(await copyPicture(await pngOf(svgNow()), button));
+        },
+      }, "Copy picture"), " ", noteButton));
+    sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y]);
+    box.append(sweepPlot);
+    notes.show(sweepPlot.firstElementChild === null ? null : JSON.stringify([reply.csv, table.header[x], table.header[y]]));
     if (lines.some((l) => l.label !== "")) {
       box.append(el("ul", { class: "plot-legend" },
         ...lines.slice(0, MAX_LINES).map((l, k) => el("li", { class: `line-${k}` }, l.label))));
@@ -523,6 +561,19 @@ window.addEventListener("message", (e) => {
     showSummary(m.reply);
   } else if (m.type === "results") {
     showResults(m.reply);
+  } else if (m.type === "press-save-plot") {
+    // For the tests.
+    document.querySelector("#results button.save-plot")?.click();
+  } else if (m.type === "press-copy-picture") {
+    // For the tests.
+    document.querySelector("#results button.copy-picture")?.click();
+  } else if (m.type === "note") {
+    // For the tests.
+    notes.act(m);
+  } else if (m.type === "pick-column") {
+    const list = document.querySelector("#results select.plot-up");
+    list.value = m.column;
+    list.dispatchEvent(new Event("change"));
   } else if (m.type === "points") {
     showPreview(m.points);
   } else if (m.type === "error") {

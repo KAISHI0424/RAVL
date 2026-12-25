@@ -4,7 +4,18 @@
 // click that selects a root.
 
 import { nearest } from "./plot-frame.js";
-import { follow, roomFor, showTip, themeColours, toolbar } from "./plot-page.js";
+import { Notes } from "./plot-notes.js";
+import {
+  copyPicture,
+  COPY_TITLE,
+  follow,
+  placeOf,
+  pngOf,
+  roomFor,
+  showTip,
+  themeColours,
+  toolbar,
+} from "./plot-page.js";
 import { PARAMETERS, caseColour, rootAxes, rootCases } from "./roots.js";
 import { parameterText, rootLines, rootsFile, rootsSvg } from "./roots-view.js";
 import { typedAxis } from "./trefftz.js";
@@ -59,12 +70,29 @@ add(
 add("options", "again", "Run again", "Find every run case's roots again, after an edit", () =>
   vscode.postMessage({ type: "again" }),
 );
-add("options", "svg", "Save SVG", "Save the plot with its parameters as an SVG file", () =>
-  vscode.postMessage({
-    type: "save",
-    svg: rootsFile(cases, size, axes, { overlay: overlay?.roots, selected }, message.heading, themeColours()),
-  }),
-);
+/** The plot with its parameters as an SVG file. */
+const svgNow = () =>
+  rootsFile(
+    cases,
+    size,
+    axes,
+    { overlay: overlay?.roots, selected, notes: notes.list },
+    message.heading,
+    themeColours(),
+  );
+add("options", "svg", "Save plot", "Save the plot with its parameters as an SVG or PNG file", async () => {
+  const svg = svgNow();
+  vscode.postMessage({ type: "save", svg, png: await pngOf(svg) });
+});
+const copyButton = add("options", "copy", "Copy picture", COPY_TITLE, async () => {
+  vscode.postMessage(await copyPicture(await pngOf(svgNow()), copyButton));
+});
+/** T2887: the notes on each file's plot. */
+const notes = new Notes(plot, add, saved.notes, () => {
+  keep();
+  vscode.postMessage({ type: "notes", notes: notes.list });
+});
+const keep = () => vscode.setState({ message, limits, overlay, notes: notes.all });
 const boxes = { x: element("x"), y: element("y") };
 for (const [name, box] of Object.entries(boxes)) {
   box.addEventListener("change", () => {
@@ -157,7 +185,8 @@ function draw() {
     .filter((s) => s !== "")
     .join("\n");
   note.hidden = note.textContent === "";
-  vscode.setState({ message, limits, overlay });
+  notes.show(ready ? message.uri : null);
+  keep();
   vscode.postMessage({
     type: "drawn",
     uri: message?.uri,
@@ -169,6 +198,8 @@ function draw() {
     note: note.textContent,
     limits,
     errors,
+    notes: plot.querySelectorAll(".note").length,
+    place: placeOf(plot),
   });
 }
 
@@ -203,6 +234,9 @@ window.addEventListener("message", ({ data: m }) => {
     overlay = m.error === null ? { name: m.name, roots: m.roots } : null;
     overlayError = m.error === null ? "" : `${m.name}: ${m.error}`;
     draw();
+  } else if (m.type === "note") {
+    // For tests: the mouse and the keys on the notes.
+    notes.act(m);
   } else if (m.type === "press") {
     buttons.get(m.button)?.click();
   } else if (m.type === "limits") {

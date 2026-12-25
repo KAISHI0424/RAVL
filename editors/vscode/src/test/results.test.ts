@@ -9,6 +9,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { assertCopied, assertPictureOf } from "./png";
 import { solved } from "./bundled";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
@@ -136,6 +137,7 @@ suite("results panel", () => {
       "report",
       "save-report",
       "save-json",
+      "open-json",
       "export",
       "trefftz",
       "pin",
@@ -340,6 +342,20 @@ suite("results panel", () => {
     const pinnedNow = next("recent");
     results.pickRecent("\u0000pin");
     assert.deepStrictEqual((await pinnedNow).pinned, ["gamma>0"]);
+    // T1709: Rename pin shows its label in the list, which still filters by
+    // the filter's text.
+    const labelled = next("recent");
+    results.pinLabel = " climbing ";
+    results.pickRecent("\u0000rename");
+    const renamed = await labelled;
+    assert.deepStrictEqual([renamed.items[0], ...renamed.pinned], ["climbing", "gamma>0"]);
+    const byLabel = next("filtered");
+    results.pickRecent("gamma>0");
+    assert.strictEqual((await byLabel).filter, "gamma>0");
+    const unlabelled = next("recent");
+    results.pinLabel = "";
+    results.pickRecent("\u0000rename");
+    assert.strictEqual((await unlabelled).items[0], "gamma>0");
     let last: readonly string[] = [];
     for (let i = 0; i < 11; i++) {
       const used = next("recent");
@@ -389,6 +405,7 @@ suite("results panel", () => {
       "report",
       "save-report",
       "save-json",
+      "open-json",
       "export",
       "trefftz",
       "pin",
@@ -484,6 +501,7 @@ suite("results panel", () => {
       "report",
       "save-report",
       "save-json",
+      "open-json",
       "export",
       "trefftz",
       "pin",
@@ -509,6 +527,16 @@ suite("results panel", () => {
       copiedFt ?? "",
       /^### Forces and moments \(FT\)\n\nDifferences from run case 2\.\n\n\| {2}\| value \| value change \|\n/,
     );
+    /** The next drawing with this comparison line. */
+    const said = (text: string) =>
+      new Promise<Extract<ResultsReport, { type: "drawn" }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === "drawn" && r.comparedText === text) {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
     // T1653: a re-run of case 4 asks for case 2 again (no volar program
     // here, so its answer is given as the extension's handler would).
     const needed = new Promise<{ uri: string; case: number }>((resolve) => {
@@ -521,7 +549,7 @@ suite("results panel", () => {
     results.show({ uri, case: 4, answer: answer() });
     await next;
     assert.deepStrictEqual(await needed, { uri, case: 2 });
-    next = drawn();
+    next = said("Differences from run case 2");
     assert.strictEqual(results.compareWith(2, two), true);
     assert.strictEqual((await next).comparedWith, 2);
     next = drawn();
@@ -536,6 +564,70 @@ suite("results panel", () => {
     await next;
     sub.dispose();
     assert.strictEqual(asked, 0);
+    // T2892: Clear, or another run, while case 2 is still being solved: its
+    // late answer changes nothing.
+    let solvedLate: (a: RunEvent["answer"]) => void = () => undefined;
+    const late = () => new Promise<RunEvent["answer"]>((resolve) => (solvedLate = resolve));
+    assert.strictEqual(results.compareWith(2, two), true);
+    let again = results.compareWhen(2, late());
+    assert.strictEqual(results.clearDifferences(), true);
+    solvedLate(two);
+    assert.strictEqual(await again, "stopped");
+    assert.strictEqual(results.current?.comparedWith, undefined);
+    assert.strictEqual(results.compareWith(2, two), true);
+    again = results.compareWhen(2, late());
+    results.show({ uri, case: 4, answer: answer(), trimCl: 0.7 });
+    const newer = results.current;
+    solvedLate(two);
+    assert.strictEqual(await again, "stopped");
+    assert.strictEqual(results.current?.comparedWith, undefined);
+    assert.strictEqual(results.current?.heading, newer?.heading);
+    // Nothing happened meanwhile: compared.
+    assert.strictEqual(await results.compareWhen(2, Promise.resolve(two)), "compared");
+    assert.strictEqual(results.current?.comparedWith, 2);
+    assert.strictEqual(results.clearDifferences(), true);
+    // Every redraw above is over once this run's is.
+    const settled = new Promise<void>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "drawn" && r.heading.endsWith(" (trimmed to CL 0.9)")) {
+          d.dispose();
+          resolve();
+        }
+      });
+    });
+    results.show({ uri, case: 4, answer: answer(), trimCl: 0.9 });
+    await settled;
+    // T2893: the line under the heading says that case 2 is being solved; Clear takes it and the comparison away.
+    const waiting = said("Comparing with run case 2...");
+    again = results.compareWhen(2, late());
+    const shownWaiting = await waiting;
+    assert.strictEqual(shownWaiting.comparedWith, null);
+    assert.ok(shownWaiting.buttons.includes("clear"));
+    const over = said("");
+    assert.strictEqual(results.press("clear"), true);
+    assert.ok(!(await over).buttons.includes("clear"));
+    solvedLate(two);
+    assert.strictEqual(await again, "stopped");
+    assert.strictEqual(results.current?.comparing, undefined);
+    // A failed answer says why; a comparison shown before it stays.
+    assert.strictEqual(results.compareWith(2, two), true);
+    const both = "Differences from run case 2, trimmed to CL 0.9. Not compared with run case 1: trim failed";
+    const failed = said(both);
+    const answerless = { schema: 1, ok: false, result: null, error: "trim failed", stale: false };
+    assert.strictEqual(await results.compareWhen(1, Promise.resolve(answerless)), "failed");
+    assert.strictEqual((await failed).comparedWith, 2);
+    // Percentages keep the line, a run ends it.
+    const percent = said(both);
+    assert.strictEqual(results.showDifferencesAs("relative"), true);
+    await percent;
+    assert.strictEqual(results.showDifferencesAs("absolute"), true);
+    const plain = said("");
+    assert.strictEqual(results.clearDifferences(), true);
+    await plain;
+    assert.strictEqual(results.current?.comparing, undefined);
+    // Not with the case itself.
+    assert.strictEqual(await results.compareWhen(4, Promise.resolve(two)), "failed");
+    assert.strictEqual(results.current?.comparing, undefined);
     // T1675: a trimmed run's comparison names its targets (the other case
     // is run trimmed alike; its answer is given here).
     next = drawn();
@@ -624,6 +716,7 @@ suite("results panel", () => {
       row: 0,
       points: 8,
       lines: ["Wing strip 1"],
+      behind: [null],
     });
     // T1700: a row of another table adds a second line; Escape clears them.
     charted = next("chart");
@@ -634,6 +727,7 @@ suite("results panel", () => {
       row: 2,
       points: 6,
       lines: ["Wing strip 1", "H-stab strip 3"],
+      behind: [null, null],
     });
     // T1704: a click on a dot of the first line opens its row and picks its strip.
     const dotRow = next("row");
@@ -653,6 +747,16 @@ suite("results panel", () => {
       unfolded: true,
       row: 0,
     });
+    // T1710: the mouse on a dot marks its vortex's cell; off the dots, none.
+    for (const [line, dot, at] of [
+      [0, 3, { title: "Delta Cp: Wing", row: 0, column: 4 }],
+      [1, 5, { title: "Delta Cp: H-stab", row: 2, column: 6 }],
+      [-1, 0, null],
+    ] as const) {
+      const hovered = next("dot");
+      results.hoverDot(line, dot);
+      assert.deepStrictEqual(await hovered, { type: "dot", at });
+    }
     // T1701: Copy data puts both strips' numbers on the clipboard.
     const copiedChart = next("chart-copied");
     results.press("chart-copy");
@@ -661,7 +765,7 @@ suite("results panel", () => {
     assert.strictEqual(clip[0], "x/c\tWing strip 1\tx/c\tH-stab strip 3");
     assert.strictEqual(clip.length, 10);
     assert.ok(clip[8].endsWith("\t\t"), clip[8]);
-    // T1736: Save SVG writes the chart, in the theme's colours.
+    // T1736: Save chart writes the chart, in the theme's colours.
     const svgFile = vscode.Uri.file(path.join(os.tmpdir(), `volar-chart-${process.pid}.svg`));
     const savedChart = next("exported");
     assert.strictEqual(results.saveChart(svgFile), true);
@@ -671,7 +775,20 @@ suite("results panel", () => {
     assert.ok(svg.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" '), svg);
     assert.ok(svg.endsWith("</svg>\n"), svg);
     assert.strictEqual(svg.match(/<circle /g)?.length, 8 + 6, svg);
+    // T2872: under the run's heading.
+    assert.ok(svg.includes(` font-weight="bold">${results.current?.heading}</text>`), svg);
     assert.ok(svg.includes(">H-stab strip 3</text>") && !svg.includes("var("), svg);
+    // T2883: and its picture.
+    const pngFile = vscode.Uri.file(path.join(os.tmpdir(), `volar-chart-${process.pid}.png`));
+    const savedPicture = next("exported");
+    assert.strictEqual(results.saveChart(pngFile), true);
+    assert.deepStrictEqual(await savedPicture, { type: "exported", path: pngFile.fsPath });
+    assertPictureOf(fs.readFileSync(pngFile.fsPath), svg);
+    // T2884: the same picture for the clipboard.
+    const copiedPicture = next("picture-copied");
+    results.press("chart-copy-picture");
+    assertCopied(await copiedPicture, fs.readFileSync(pngFile.fsPath));
+    fs.rmSync(pngFile.fsPath);
     // T2740: Copy SVG puts the same text on the clipboard.
     const copiedSvg = next("chart-svg-copied");
     results.press("chart-copy-svg");
@@ -679,7 +796,68 @@ suite("results panel", () => {
     assert.strictEqual(await vscode.env.clipboard.readText(), svg);
     charted = next("chart");
     results.key("Escape");
-    assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [] });
+    assert.deepStrictEqual(await charted, { type: "chart", title: null, row: null, points: 0, lines: [], behind: [] });
+    // T2671: the shear curves (bd-shear.json): a row charts its curve, only
+    // with curves of its kind, and a dot is a row of the stations' table.
+    const shearAnswer = {
+      ...answer,
+      ...JSON.parse(fs.readFileSync(fixture.replace("vanilla-strip-table.json", "bd-shear.json"), "utf8")),
+    } as RunEvent["answer"];
+    const shearDrawn = next("drawn");
+    results.show({ uri, case: 9, answer: shearAnswer, shear: true });
+    // The curves' table and 5 of stations, folded.
+    const sd = await shearDrawn;
+    assert.deepStrictEqual([sd.tables, sd.folded], [15, 10]);
+    const curve = async (row: number) => {
+      const c = next("chart");
+      results.clickRow("Shear and bending", row);
+      const { title, points, lines } = await c;
+      return [title, points, ...lines];
+    };
+    assert.deepStrictEqual(await curve(0), ["Shear and bending", 32, "WING"]);
+    assert.deepStrictEqual(await curve(3), ["Shear and bending", 32, "WING", "WING (YDUP)"]);
+    assert.deepStrictEqual(await curve(4), ["Shear and bending", 32, "WING (YDUP)"]);
+    const station = next("dot");
+    results.hoverDot(0, 5);
+    assert.deepStrictEqual(await station, {
+      type: "dot",
+      at: { title: "Shear and bending: WING (YDUP)", row: 5, column: 2 },
+    });
+    const stationAt = next("scrolled");
+    results.clickDot(0, 5);
+    assert.deepStrictEqual(await stationAt, {
+      type: "scrolled",
+      title: "Shear and bending: WING (YDUP)",
+      found: true,
+      unfolded: true,
+      row: 5,
+    });
+    const copiedCurve = next("chart-copied");
+    results.press("chart-copy");
+    assert.deepStrictEqual(await copiedCurve, { type: "chart-copied", lines: 1, rows: 32 });
+    const heads = (await vscode.env.clipboard.readText()).split("\n")[0];
+    assert.strictEqual(heads, "2y/Bref\tWING (YDUP): bending Mx/(q Bref Sref)");
+    // T2906: compared with another case, its curve is behind; Clear takes it away.
+    const behind = async () => {
+      const c = next("chart");
+      results.clickRow("Shear and bending", 4);
+      return (await c).behind;
+    };
+    let comparedNow = next("drawn");
+    assert.strictEqual(results.compareWith(2, shearAnswer), true);
+    await comparedNow;
+    assert.deepStrictEqual(await behind(), ["run case 2"]);
+    const copiedBoth = next("chart-copied");
+    results.press("chart-copy");
+    await copiedBoth;
+    assert.strictEqual(
+      (await vscode.env.clipboard.readText()).split("\n")[0],
+      `${heads}\t2y/Bref\tWING (YDUP) (run case 2): bending Mx/(q Bref Sref)`,
+    );
+    comparedNow = next("drawn");
+    assert.strictEqual(results.clearDifferences(), true);
+    await comparedNow;
+    assert.deepStrictEqual(await behind(), [null]);
     const again = next("drawn");
     results.show({ uri, case: 7, answer });
     assert.strictEqual((await again).tables, 9);
@@ -781,6 +959,48 @@ suite("results panel", () => {
   // T2836: another file's results start at the page's start, the same
   // file's stay where they were; the last table can reach the top of the
   // view, and the page ends there.
+  // T2894: the first Show Modes opened the panel at its top: the scroll to
+  // the modes table was sent before the page had loaded, and lost.
+  test("a table asked for while the panel opens is scrolled to", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const results = a.results;
+    const runs = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run");
+    const read = (name: string) => JSON.parse(fs.readFileSync(path.join(runs, name), "utf8")) as object;
+    const next = <T extends ResultsReport["type"]>(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    for (const [answer, ask, want] of [
+      [
+        { ...read("bd.json"), ...read("bd-shear.json") },
+        () => results.reveal("Shear and bending"),
+        { title: "Shear and bending", found: true, unfolded: false },
+      ],
+      [
+        read("vanilla-strip-table.json"),
+        () => results.revealStrip(1, 2, 3),
+        { title: "Strips: H-stab", found: true, unfolded: true, row: 3 },
+      ],
+    ] as const) {
+      // A closed panel: the next run opens a new page.
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      const scrolled = next("scrolled");
+      results.show({ uri: "file:///r/bd.avl", case: 1, answer: answer as RunEvent["answer"] });
+      assert.strictEqual(ask(), true);
+      assert.deepStrictEqual(await scrolled, { type: "scrolled", ...want });
+      const view = next("view");
+      results.view();
+      assert.ok((await view).down > 0, "scrolled down");
+    }
+  });
   test("another model's results open at the top; the page ends with its last table at the top", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder);

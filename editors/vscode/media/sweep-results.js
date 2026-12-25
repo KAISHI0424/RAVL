@@ -4,6 +4,8 @@
 // the other parameters' values. Free of the DOM, so the unit tests check its
 // numbers.
 
+import { pictureFile } from "./plot-frame.js";
+
 /** The table shows at most this many rows (Copy takes them all). */
 export const MAX_ROWS = 500;
 
@@ -256,6 +258,39 @@ export function resultsCaption(reply, table) {
   const failed = table.rows.filter((r) => r.cells[r.cells.length - 1] !== "").length;
   const shown = n > MAX_ROWS ? `; the first ${MAX_ROWS} shown` : "";
   return `${name}: ${n} row${n === 1 ? "" : "s"}, ${failed} failed${shown}`;
+}
+
+/** T2832: the lines' colours in a saved plot, by plot-frame.js's names (sweep.ts's LINE_COLOURS). */
+export const FILE_LINES = ["blue", "orange", "green", "purple", "red", "yellow"];
+
+/**
+ * T2832: the plot as an SVG file that needs no style sheet: `heading`, the
+ * lines' names in their colours, and what plotSvg draws with `notes`
+ * (T2888), in the theme's `colours` (see pictureFile); "" when there is no point.
+ */
+export function plotFile(lines, xName, yName, heading, colours = {}, notes = []) {
+  const svg = plotSvg(lines, xName, yName);
+  if (svg === "") {
+    return "";
+  }
+  const names = lines.slice(0, MAX_LINES).map((l) => l.label);
+  return pictureFile({
+    svg,
+    size: PLOT,
+    heading,
+    texts: names.every((n) => n === "")
+      ? []
+      : names.map((n, k) => ({ text: `● ${n}`, x: 12, line: k, colour: FILE_LINES[k] })),
+    styles: (colour) => [
+      `.frame { fill: none; stroke: ${colour.text}; stroke-opacity: 0.6; }`,
+      ...FILE_LINES.map(
+        (c, k) =>
+          `.line-${k} path { fill: none; stroke: ${colour[c]}; stroke-width: 1.5; } .line-${k} circle { fill: ${colour[c]}; }`,
+      ),
+    ],
+    colours,
+    notes,
+  });
 }
 
 /** Why the plot leaves something out, "" when it does not. */

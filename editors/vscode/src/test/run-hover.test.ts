@@ -833,4 +833,41 @@ suite(".run file hovers", () => {
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
+
+  // T2507: AVL's starting values, by the setting.
+  test("volar.startValueHints shows and hides the starting values", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.run"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    const row = doc
+      .getText()
+      .split(/\r?\n/)
+      .findIndex((l) => l.startsWith(" velocity  ="));
+    const starts = async () =>
+      (
+        (await vscode.commands.executeCommand<vscode.InlayHint[]>(
+          "vscode.executeInlayHintProvider",
+          uri,
+          new vscode.Range(row, 0, row + 1, 0),
+        )) ?? []
+      ).filter((h) => h.label === "start 0").length;
+    const reach = async (n: number) => {
+      const end = Date.now() + 20000;
+      while ((await starts()) !== n) {
+        assert.ok(Date.now() < end, `not ${n}`);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    };
+    await reach(0);
+    const settings = vscode.workspace.getConfiguration("volar");
+    await settings.update("startValueHints", true, vscode.ConfigurationTarget.Global);
+    try {
+      await reach(1);
+    } finally {
+      await settings.update("startValueHints", undefined, vscode.ConfigurationTarget.Global);
+    }
+    await reach(0);
+  });
 });

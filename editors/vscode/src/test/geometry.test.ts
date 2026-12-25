@@ -16,7 +16,7 @@ import type {
   SelectedReport,
 } from "../panels/geometry";
 import * as fs from "fs";
-import { png } from "./png";
+import { assertCopied, png, type Picture } from "./png";
 import { STRIPS_TABLE } from "../panels/results-tables";
 
 function sample(name: string): vscode.Uri {
@@ -162,13 +162,30 @@ suite("3D geometry panel", () => {
     });
     assert.strictEqual((await run).shown.loading, 294 + 294 - 41, "an arrow each, and the line through their ends");
     const refused = shows("refusal", (r) => r.scaleError !== null);
-    geometry.setLoadingScale("-1");
+    geometry.setScale("loading", "-1");
     const bad = await refused;
-    assert.deepStrictEqual([bad.scale, bad.scaleError], [1, "The scale is a number over 0"]);
-    const twice = shows("scale", (r) => r.scale === 2);
-    geometry.setLoadingScale("2");
+    assert.deepStrictEqual(
+      [bad.scales, bad.scaleError],
+      [{ normals: 1, loading: 1, flow: 1 }, "The scale is a number over 0"],
+    );
+    const twice = shows("scale", (r) => r.scales.loading === 2);
+    geometry.setScale("loading", "2");
     const good = await twice;
-    assert.deepStrictEqual([good.scale, good.scaleError], [2, null]);
+    assert.deepStrictEqual([good.scales, good.scaleError], [{ normals: 1, loading: 2, flow: 1 }, null]);
+    // T2886: the normal vectors have a box of their own, which a bad value leaves as it was.
+    const half = shows("the normals' scale", (r) => r.scales.normals === 0.5);
+    geometry.setScale("normals", "0.5");
+    assert.deepStrictEqual((await half).scales, { normals: 0.5, loading: 2, flow: 1 });
+    const kept = shows("the second refusal", (r) => r.scaleError !== null);
+    geometry.setScale("normals", "long");
+    assert.deepStrictEqual((await kept).scales, { normals: 0.5, loading: 2, flow: 1 });
+    const back = shows(
+      "AVL's scales",
+      (r) => r.scaleError === null && r.scales.normals === 1 && r.scales.loading === 1,
+    );
+    geometry.setScale("normals", "1");
+    geometry.setScale("loading", "1");
+    await back;
   });
 
   test("T2854: bd.avl's Show menu: the body's source line and its loading", async () => {
@@ -255,9 +272,7 @@ suite("3D geometry panel", () => {
     await tree.refresh();
     const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
     await vscode.commands.executeCommand("volar.showGeometry");
-    if ((await drawn).renderer !== "webgl") {
-      return; // Without WebGL there is no picture, and no button.
-    }
+    assert.strictEqual((await drawn).renderer, "webgl", "the tests' VS Code draws WebGL by software");
     const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-3d-${process.pid}.png`));
     const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
     geometry.savePicture(target);
@@ -268,6 +283,10 @@ suite("3D geometry panel", () => {
     const { width, height, pixels } = png(file);
     assert.deepStrictEqual([width, height], [2 * report.width, 2 * report.height]);
     assert.ok(width > 200 && height > 200, `${width} by ${height}`);
+    // T2884: the same picture for the clipboard.
+    const copied = next(geometry.onDidCopyPicture, "the picture copied");
+    geometry.copyPicture();
+    assertCopied(await copied, file);
     // The model fills the middle: its colours, and the background around it.
     const colours = new Set<number>();
     for (let y = Math.floor(height / 4); y < (3 * height) / 4; y++) {
@@ -276,6 +295,86 @@ suite("3D geometry panel", () => {
       }
     }
     assert.ok(colours.size > 10, `${colours.size} colours`);
+  });
+
+  test("T2889: a note on the view, in its picture, that a turn leaves where it is", async () => {
+    const uri = sample("bd.avl");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { tree, geometry } = await api();
+    assert.ok(tree && geometry);
+    await tree.refresh();
+    const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+    await vscode.commands.executeCommand("volar.showGeometry");
+    await drawn;
+    let count = 0;
+    const picture = async () => {
+      const target = vscode.Uri.file(path.join(os.tmpdir(), `volar-note-${process.pid}-${count++}.png`));
+      const saved = next<PictureReport>(geometry.onDidSavePicture, "the picture");
+      geometry.savePicture(target);
+      await saved;
+      const file = Buffer.from(await vscode.workspace.fs.readFile(target));
+      await vscode.workspace.fs.delete(target);
+      return png(file);
+    };
+    const turned = async (angles: string) => {
+      const there = next<ItemsReport>(geometry.onDidShowItems, angles, (r) => r.angles === angles);
+      geometry.setAngles(angles);
+      await there;
+    };
+    const notesAfter = async (what: string, act: () => void) => {
+      const changed = next(geometry.onDidChangeNotes, what);
+      act();
+      return changed;
+    };
+    /** The box of the pixels in which `a` and `b` differ, as fractions of the picture, or null. */
+    const difference = (a: Picture, b: Picture) => {
+      assert.deepStrictEqual([a.width, a.height], [b.width, b.height]);
+      const at = Array.from({ length: a.width * a.height }, (_, k) => k).filter(
+        (k) => a.pixels.readUInt32BE(4 * k) !== b.pixels.readUInt32BE(4 * k),
+      );
+      const of = (vs: number[], size: number) => [
+        vs.reduce((m, v) => Math.min(m, v), Infinity) / size,
+        vs.reduce((m, v) => Math.max(m, v), 0) / size,
+      ];
+      return at.length === 0
+        ? null
+        : {
+            x: of(
+              at.map((k) => k % a.width),
+              a.width,
+            ),
+            y: of(
+              at.map((k) => Math.floor(k / a.width)),
+              a.height,
+            ),
+          };
+    };
+    await turned("-45 20");
+    const iso = await picture();
+    await turned("0 0");
+    const side = await picture();
+    const [note] = await notesAfter("the note", () =>
+      geometry.note({ action: "put", x: 0.25, y: 0.125, text: "CG range" }),
+    );
+    assert.ok(note.text === "CG range" && Math.abs(note.x - 0.25) < 0.01 && Math.abs(note.y - 0.125) < 0.01);
+    // The note's 8 letters of 12 pixels, from its place to the right and up.
+    const noted = (before: Picture, after: Picture) => {
+      const box = difference(before, after);
+      assert.ok(box !== null, "the picture has the note");
+      const [w, h] = [before.width / 2, before.height / 2];
+      const near = (v: number, want: number, within: number) =>
+        assert.ok(Math.abs(v - want) <= within, `${v}, not ${want}: ${JSON.stringify(box)}`);
+      near(w * (box.x[0] - note.x), 0, 4);
+      near(w * (box.x[1] - note.x), 55, 25);
+      near(h * (note.y - box.y[1]), 0, 6);
+      near(h * (note.y - box.y[0]), 11, 6);
+    };
+    noted(side, await picture());
+    await turned("-45 20");
+    noted(iso, await picture());
+    geometry.note({ action: "click", note: 0 });
+    assert.deepStrictEqual(await notesAfter("none", () => geometry.note({ action: "key", key: "Delete" })), []);
+    assert.strictEqual(difference(iso, await picture()), null);
   });
 
   test("T2853: surfaces and bodies hide from the tree, and all show again in another file", async () => {
@@ -536,6 +635,61 @@ suite("3D geometry panel", () => {
     assert.strictEqual(await hovered(2, 13), "H-stab, strip 3: Strip cl 0.61084");
     assert.strictEqual(await hovered(0, 95), "Wing, strip 12: Strip cl 0.27654");
     assert.strictEqual(await hovered(0, 96), null);
+    // T2905: compared with another run, Change colours by the difference, on a range of its own.
+    const before = structuredClone(result);
+    before.cases[0].surfaces[0].strips.forEach((t: { cl: number }) => (t.cl -= 0.25));
+    before.cases[0].surfaces[2].strips[2].cl += 0.5;
+    const half = before.cases[0].surfaces[2].strips[2].cl - result.cases[0].surfaces[2].strips[2].cl;
+    const compared = async (label: string | null, at = 1) => {
+      const c2 = next<ColouredReport>(geometry.onDidColour, `compared with ${label}`);
+      geometry.compare(
+        label === null
+          ? undefined
+          : {
+              uri: uri.toString(),
+              case: at,
+              label,
+              answer: { schema: 1, ok: true, result: before, error: null, stale: false },
+            },
+      );
+      return c2;
+    };
+    const change = async () => {
+      const c2 = next<ColouredReport>(geometry.onDidColour, "the Change button");
+      geometry.pressChange();
+      return c2;
+    };
+    assert.deepStrictEqual([r.comparable, r.change], [false, false]);
+    r = await compared("case 5");
+    assert.deepStrictEqual(
+      [r.comparable, r.change, r.min, r.map],
+      [true, false, lowest, c.map],
+      "nothing changes before Change is pressed",
+    );
+    assert.strictEqual(await hovered(2, 13), "H-stab, strip 3: Strip cl 0.61084 (-0.5 from case 5)");
+    r = await change();
+    assert.deepStrictEqual(
+      [r.change, r.quantity, r.min, r.max, r.map, r.panels, r.range],
+      [true, "cl", -half, half, "blue-white-red", 294, "auto"],
+    );
+    assert.deepStrictEqual([r.notes[0], r.notes[r.notes.length - 1]], ["Run case 1: beta 0", "Change from case 5"]);
+    r = await ranged("-0.2 0.2");
+    assert.deepStrictEqual([r.min, r.max, r.range], [-0.2, 0.2, "-0.2 0.2"]);
+    r = await change();
+    assert.deepStrictEqual([r.change, r.min, r.range, r.map], [false, lowest, "auto", c.map], "the run's own range");
+    r = await change();
+    assert.deepStrictEqual([r.change, r.range], [true, "-0.2 0.2"]);
+    r = await ranged("auto");
+    // The comparison over, or with another case's run on show: the run's own colours.
+    r = await compared(null);
+    assert.deepStrictEqual([r.comparable, r.change, r.min, r.map], [false, false, lowest, c.map]);
+    r = await compared("case 5", 3);
+    assert.strictEqual(r.comparable, false);
+    r = await compared("the pinned run");
+    assert.deepStrictEqual([r.change, r.max], [true, half], "Change stays pressed for the next comparison");
+    r = await change();
+    r = await compared(null);
+    assert.strictEqual(r.change, false);
     // T1651: a click on H-stab strip 3 with vanilla's run shown scrolls the
     // results panel to that strip's row (the strip tables' fixture).
     const a = await api();
@@ -552,8 +706,12 @@ suite("3D geometry panel", () => {
     });
     // T1695: with each strip's Delta Cp too (vanilla-dcp.json), for its tables.
     const tableAnswer = JSON.parse(fs.readFileSync(tableFixture, "utf8"));
-    tableAnswer.result.cases[0].surfaces.forEach((f: { strips: { dcp?: number[] }[] }, i: number) =>
-      f.strips.forEach((t, j) => (t.dcp = dcp.cases[0].surfaces[i].strips[j].dcp)),
+    // T1710: and its x/c, for the chart.
+    tableAnswer.result.cases[0].surfaces.forEach((f: { strips: { dcp?: number[]; x_c?: number[] }[] }, i: number) =>
+      f.strips.forEach((t, j) => {
+        t.dcp = dcp.cases[0].surfaces[i].strips[j].dcp;
+        t.x_c = t.dcp?.map((_, k, all) => (k + 0.25) / all.length);
+      }),
     );
     results.show({ uri: uri.toString(), case: 1, answer: tableAnswer });
     await drawnResults;
@@ -648,6 +806,34 @@ suite("3D geometry panel", () => {
     results.clickRow("Strips: H-stab", 2);
     const again = await turned;
     assert.deepStrictEqual([again.moved, again.target], [false, t.target]);
+    // T1670: from far out, where the strip is in view but tiny, the row brings the camera near.
+    const viewed = next(geometry.onDidView, "the camera far out");
+    geometry.setView({ target: [...t.target], distance: 200, azimuth: 0.6, elevation: 0.5 });
+    await viewed;
+    turned = next(geometry.onDidShowStrip, "the camera near the strip");
+    results.clickRow("Strips: H-stab", 2);
+    const near = await turned;
+    assert.strictEqual(near.moved, true);
+    near.target.forEach((x, i) => assert.ok(Math.abs(x - t.target[i]) < 1e-12));
+    // H-stab's strips are 0.4 long or so: a tenth of the view's height at 40 degrees.
+    assert.ok(near.distance > 0.3 / 0.0728 && near.distance < 0.9 / 0.0728, String(near.distance));
+    // T2873: so does a surface picked in the tree, seen whole; in view, the camera stays.
+    await point(edge);
+    const chosen = () => next(geometry.onDidShowSelection, "the turn to the wing");
+    let part = chosen();
+    geometry.select("surface/0");
+    const wing = await part;
+    assert.deepStrictEqual([wing.selection, wing.found, wing.moved], [{ kind: "surface", index: 0 }, true, true]);
+    assert.ok(Math.abs(wing.target[1]) < 1e-9, "between the wing and its image");
+    assert.ok(wing.distance > 10, String(wing.distance));
+    part = chosen();
+    geometry.select("surface/0/section/1");
+    const stays = await part;
+    assert.deepStrictEqual([stays.found, stays.moved, stays.target], [true, false, wing.target]);
+    part = chosen();
+    geometry.select("controls/0");
+    const nothing = await part;
+    assert.deepStrictEqual([nothing.selection, nothing.found, nothing.moved], [null, false, false]);
     // T1695: a row of a Delta Cp table picks its strip the same way.
     row = rowReport("Delta Cp: H-stab");
     const dcpShown = next(geometry.onDidShowStrip, "the Delta Cp row's strip");
@@ -660,6 +846,40 @@ suite("3D geometry panel", () => {
     });
     const ds = await dcpShown;
     assert.deepStrictEqual([ds.surface, ds.strip, ds.found], [2, 4, true]);
+    // T1710: the mouse on the third dot of its chart outlines the third panel of that strip.
+    const markedDot = next(geometry.onDidMark, "the vortex marked");
+    results.hoverDot(0, 2);
+    assert.deepStrictEqual(await markedDot, { at: { surface: 2, strip: 4, vortex: 2 }, lines: 4 });
+    const unmarked = next(geometry.onDidMark, "no vortex marked");
+    results.hoverDot(-1);
+    assert.deepStrictEqual(await unmarked, { at: null, lines: 0 });
+    // T2891: a dot of a shear curve outlines the strip of its station (the
+    // fourth station is the third strip's); the root's outlines none.
+    const stations = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ y: k / 28, shear: 7 - k, moment: 0, torsion: 0 }));
+    const charted = new Promise<unknown>((resolve) => {
+      const d = results.onDidReport((r) => {
+        if (r.type === "chart" && r.title === "Shear and bending") {
+          d.dispose();
+          resolve(r.lines);
+        }
+      });
+    });
+    results.show({
+      uri: uri.toString(),
+      case: 1,
+      answer: {
+        ...tableAnswer,
+        shear: { cases: [{ surfaces: [{ name: "H-stab", stations }] }] },
+      } as typeof tableAnswer,
+    });
+    results.clickRow("Shear and bending", 0);
+    assert.deepStrictEqual(await charted, ["H-stab"]);
+    const markedStation = next(geometry.onDidMark, "the station's strip marked", (m) => m.at !== null);
+    results.hoverDot(0, 3);
+    assert.deepStrictEqual((await markedStation).at, { surface: 2, strip: 2 });
+    const root = next(geometry.onDidMark, "nothing marked at the root", (m) => m.at === null);
+    results.hoverDot(0, 0);
+    assert.strictEqual((await root).lines, 0);
     // T1712: ? shows the key list; Escape then hides it and keeps the selection.
     let keyHelp = next(geometry.onDidShowKeys, "the key list from ?");
     geometry.key("?");

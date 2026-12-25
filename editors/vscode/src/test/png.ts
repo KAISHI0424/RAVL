@@ -54,3 +54,32 @@ function paeth(a: number, b: number, c: number): number {
   const [pa, pb, pc] = [Math.abs(b - c), Math.abs(a - c), Math.abs(a + b - 2 * c)];
   return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 }
+
+/** T2883: checks that the PNG file `file` is the picture of the SVG file's text `svg`: twice its size, its background and its lines. */
+/**
+ * T2884: Copy picture gave the clipboard a PNG of the size of `file`, the
+ * one Save plot writes. VS Code takes it only while its window has the
+ * focus, which a test's window needn't have: the page then says so.
+ */
+export function assertCopied(copied: { width: number; height: number; error: string | null }, file: Buffer): void {
+  const { width, height } = png(file);
+  assert.deepStrictEqual([copied.width, copied.height], [width, height]);
+  assert.ok(copied.error === null || /not focused/.test(copied.error), String(copied.error));
+}
+
+export function assertPictureOf(file: Buffer, svg: string): void {
+  const size = /<svg xmlns="[^"]*" width="(\d+)" height="(\d+)"/.exec(svg);
+  assert.ok(size, svg.slice(0, 300));
+  const { width, height, pixels } = png(file);
+  assert.deepStrictEqual([width, height], [2 * Number(size[1]), 2 * Number(size[2])]);
+  const counts = new Map<number, number>();
+  for (let i = 0; i < pixels.length; i += 4) {
+    const colour = pixels.readUInt32BE(i);
+    counts.set(colour, (counts.get(colour) ?? 0) + 1);
+  }
+  const corner = pixels.readUInt32BE(0);
+  assert.strictEqual(corner & 0xff, 0xff, "an opaque background");
+  const drawn = 1 - (counts.get(corner) ?? 0) / (width * height);
+  assert.ok(drawn > 0.002 && drawn < 0.5, `${drawn} of the picture is drawn`);
+  assert.ok(counts.size > 20, `${counts.size} colours`);
+}

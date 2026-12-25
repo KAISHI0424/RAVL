@@ -5,6 +5,7 @@
 
 import { runDescription, type RunAnswer, type RunOptions } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
+import { avlNumber } from "../numbers";
 import { caseName, titleApart } from "../tree/nodes";
 
 /**
@@ -21,6 +22,14 @@ export function withTargets(r: Results, opts: RunOptions): Results {
 export function trimmedAs(opts: RunOptions): string | undefined {
   const d = runDescription(opts);
   return d === "solving" ? undefined : d.replace(/^trimming/, "trimmed");
+}
+
+/** T2671: a charted line that isn't a strip's Delta Cp: its name, its axes and where its dots' numbers are. */
+export interface ChartLine {
+  readonly label: string;
+  readonly axes: { readonly x: string; readonly y: string };
+  /** The table with a row per dot, and the column (from 0) of the line's number in it. */
+  readonly stations: { readonly table: string; readonly column: number };
 }
 
 /** One table: a title, column headings and rows of text cells. */
@@ -41,11 +50,18 @@ export interface Table {
   readonly links?: readonly (string | null)[];
   /**
    * T1699: per row, the points a click on it charts ([x/c, Delta Cp] for
-   * each vortex of the Delta Cp tables' strips, when the run gives x/c).
+   * each vortex of the Delta Cp tables' strips, when the run gives x/c;
+   * T2671: [2y/Bref, load] of a shear curve's stations), or null for none.
    */
-  readonly points?: readonly (readonly (readonly [number, number])[])[];
+  readonly points?: readonly (readonly (readonly [number, number])[] | null)[];
+  /** T2906: per row, the points of the same row of the run compared with, or null for none. */
+  readonly was?: Table["points"];
+  /** T2671: per row, what its chart's line is when it isn't a strip's Delta Cp against x/c. */
+  readonly charts?: readonly ChartLine[];
   /** T1726: a click on a column heading sorts the rows by that column's numbers (the All cases table). */
   readonly sortable?: boolean;
+  /** T1912: the heading has an Options... button (the modes table's). */
+  readonly optionsButton?: true;
   /** T1733: the heading has a Columns... button (the All cases table's quantities). */
   readonly columnsButton?: boolean;
   /**
@@ -88,6 +104,8 @@ export interface Results {
   readonly comparedWith?: number;
   /** T1675: that case was trimmed to the shown run's targets ("trimmed to CL 0.5"). */
   readonly comparedAs?: string;
+  /** T2893: that a comparison is still being solved, or why there is none ({@link comparingLine}, {@link notComparedLine}). */
+  readonly comparing?: string;
   /** T1621: the tables carry differences from the previous run. */
   readonly compared?: boolean;
   /** T1636: the differences are from a pinned baseline run. */
@@ -99,20 +117,6 @@ export interface Results {
 }
 
 type Json = Record<string, unknown>;
-
-/**
- * A number with the `d` decimals of AVL's Fortran `F` format (`F10.5` in
- * FT, `F11.6` in ST), T2839: but a value that rounds to zero without AVL's
- * minus sign (`0.00000`, where AVL prints `-0.00000`). JSON's `"NaN"`, `"Infinity"` and
- * `"-Infinity"` and anything else that is not a number stay as text.
- */
-export function avlNumber(v: unknown, d: number): string {
-  if (typeof v !== "number") {
-    return v === null || v === undefined ? "" : String(v);
-  }
-  const text = v.toFixed(d);
-  return Number(text) === 0 ? (0).toFixed(d) : text;
-}
 
 /** A number in the panel's format (T131): AVL's `F` format, or 6 significant digits. */
 export function formatNumber(v: unknown, d: number, format: NumberFormat): string {
@@ -188,6 +192,29 @@ export function dcpTableTitle(name: string): string {
  */
 export function stripTableSurface(title: string, names: readonly string[]): number {
   return names.findIndex((n) => stripTableTitle(n) === title || dcpTableTitle(n) === title);
+}
+
+/**
+ * T1657: the strip (surface and strip, from 0) that row `row` of the table
+ * titled `title` is of, in a run whose surfaces have the names and counts
+ * of strips `surfaces`; null for none. T2891: the shear stations have a row
+ * per strip between those of the root and the tip.
+ */
+export function stripOfRow(
+  title: string,
+  row: number,
+  surfaces: readonly { readonly name: string; readonly strips: number }[],
+): { surface: number; strip: number } | null {
+  const station = surfaces.findIndex((f) => shearTableTitle(f.name) === title);
+  const surface =
+    station >= 0
+      ? station
+      : stripTableSurface(
+          title,
+          surfaces.map((f) => f.name),
+        );
+  const strip = station >= 0 ? row - 1 : row;
+  return surface < 0 || strip < 0 || strip >= surfaces[surface].strips ? null : { surface, strip };
 }
 
 /**
@@ -430,7 +457,8 @@ function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): T
       return [];
     }
     const percent = (100 * e.error) / e.extrapolated;
-    const off = Number.isFinite(percent) ? `${percent < 0 ? "" : "+"}${percent.toFixed(2)}` : "-";
+    const text = avlNumber(percent, 2);
+    const off = Number.isFinite(percent) ? `${Number(text) > 0 ? "+" : ""}${text}` : "-";
     return [[label, num(e.mesh, 7), num(e.twice, 7), num(e.extrapolated, 7), num(e.error, 7), off]];
   });
   return rows.length === 0
@@ -442,6 +470,80 @@ function convergenceTable(c: unknown, num: (v: unknown, d: number) => string): T
         caption:
           "Richardson's estimate, first order: what an endlessly fine mesh would give (volar solve --convergence)",
       };
+}
+
+/** T2671: the title of the table of AVL's VM curves (`volar shear --torsion`). */
+export const SHEAR_TABLE = "Shear and bending";
+
+/** T2671: the title of surface `name`'s stations under it. */
+export function shearTableTitle(name: string): string {
+  return `${SHEAR_TABLE}: ${name}`;
+}
+
+/** T2671: the curves of `volar shear --torsion --json`: the station's key, its name and what it is, as AVL's VM listing heads it. */
+const SHEAR_CURVES = [
+  ["shear", "shear", "Vz/(q Sref)"],
+  ["moment", "bending", "Mx/(q Bref Sref)"],
+  ["torsion", "torsion", "T/(q Bref Sref)"],
+] as const;
+
+/**
+ * T2671: the answer of `volar shear --torsion --json` as tables: a row per
+ * surface and curve with the curve's largest value (by size) and its place,
+ * which a click charts, then each surface's stations, folded. The curves
+ * run along y, so a surface without a span along it (a vertical tail) has
+ * no chart, and the caption says why.
+ */
+function shearTables(answer: unknown, num: (v: unknown, d: number) => string): Table[] {
+  const run = obj((obj(answer).cases as unknown[] | undefined)?.[0]);
+  const surfaces = (Array.isArray(run.surfaces) ? (run.surfaces as Json[]) : []).filter(
+    (f) => Array.isArray(f.stations) && f.stations.length > 0,
+  );
+  if (surfaces.length === 0) {
+    return [];
+  }
+  const flat: string[] = [];
+  const curves = surfaces.flatMap((f) => {
+    const name = String(f.name);
+    const stations = f.stations as Json[];
+    const spans = stations.some((s) => s.y !== stations[0].y);
+    if (!spans) {
+      flat.push(name);
+    }
+    return SHEAR_CURVES.map(([key, curve, unit], k) => {
+      const largest = stations.reduce((a, s) => (Math.abs(Number(s[key])) > Math.abs(Number(a[key])) ? s : a));
+      const points = stations.map((s): [number, number] => [Number(s.y), Number(s[key])]);
+      return {
+        row: [`${name}: ${curve}`, num(largest[key], 7), num(largest.y, 4)],
+        // A number that isn't finite arrives as text: no chart of half a curve.
+        points: spans && points.every((p) => p.every(Number.isFinite)) ? points : null,
+        chart: {
+          label: name,
+          axes: { x: "2y/Bref", y: `${curve} ${unit}` },
+          stations: { table: shearTableTitle(name), column: k + 1 },
+        },
+      };
+    });
+  });
+  return [
+    {
+      title: SHEAR_TABLE,
+      columns: ["curve", "largest", "at 2y/Bref"],
+      rows: curves.map((c) => c.row),
+      points: curves.map((c) => c.points),
+      charts: curves.map((c) => c.chart),
+      caption: [
+        `What each surface carries of the loads outboard of a station, as AVL's VM: ${SHEAR_CURVES.map(([, curve, unit]) => `${curve} ${unit}`).join(", ")} about the quarter chord. Click a row to chart it.`,
+        ...(flat.length === 0 ? [] : [`No chart without a span along y: ${flat.join(", ")}`]),
+      ].join("\n"),
+    },
+    ...surfaces.map((f) => ({
+      title: shearTableTitle(String(f.name)),
+      columns: ["2y/Bref", ...SHEAR_CURVES.map(([, curve, unit]) => `${curve} ${unit}`)],
+      rows: (f.stations as Json[]).map((s) => [num(s.y, 4), ...SHEAR_CURVES.map(([key]) => num(s[key], 7))]),
+      folded: true,
+    })),
+  ];
 }
 
 /** `volar modes --json` mode names as `volar modes --table` prints them. */
@@ -819,6 +921,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const caption = notes.length === 0 ? null : notes.join("\n");
     tables.push({
       title: MODES_TABLE,
+      optionsButton: true,
       columns: [
         "mode",
         "real",
@@ -879,6 +982,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       }
     });
   }
+  // T2671: AVL's shear, bending and torsion curves.
+  tables.push(...shearTables(a.shear, num));
   // T1626: each surface's strips as AVL's FS listing shows them (4 decimals,
   // 3 for the centre of pressure).
   const surfaces = Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [];
@@ -1007,6 +1112,15 @@ export function comparisonLine(r: Results): string | null {
   return r.pinned === true ? "Differences from the pinned run" : "Differences from the previous run";
 }
 
+/** T2893: the line shown while run case `n` is solved for a comparison. */
+export const comparingLine = (n: number): string => `Comparing with run case ${n}...`;
+
+/** T2893: the line shown when run case `n` gave no tables to compare with, by its run's `error` (its first line). */
+export function notComparedLine(n: number, error: string | null | undefined): string {
+  const why = (error ?? "").trim().split("\n")[0].trim();
+  return `Not compared with run case ${n}: ${why === "" ? "no answer" : why}`;
+}
+
 /**
  * T1654: table `t` for an export: each column with a difference in any row
  * is followed by a "<column> change" column holding the differences (the
@@ -1017,7 +1131,8 @@ export function withDifferenceColumns(t: Table): Table {
   if (!Array.isArray(diffs)) {
     return t;
   }
-  const has = t.columns.map((_, j) => j > 0 && diffs.some((r) => (r[j] ?? "") !== ""));
+  // T2896: a mode's first cell can hold one too: the name it had before.
+  const has = t.columns.map((_, j) => diffs.some((r) => (r[j] ?? "") !== ""));
   if (!has.some(Boolean)) {
     return t;
   }
@@ -1202,12 +1317,16 @@ export function orderedResults(r: Results, orders: ReadonlyMap<string, readonly 
       const diffs = pick(t.diffs, o);
       const links = pick(t.links, o);
       const points = pick(t.points, o);
+      const charts = pick(t.charts, o);
+      const was = pick(t.was, o);
       return {
         ...t,
         rows: o.map((i) => t.rows[i]),
         ...(diffs === undefined ? {} : { diffs }),
         ...(links === undefined ? {} : { links }),
         ...(points === undefined ? {} : { points }),
+        ...(charts === undefined ? {} : { charts }),
+        ...(was === undefined ? {} : { was }),
       };
     }),
   };
@@ -1239,22 +1358,67 @@ export function cellDifference(now: string, before: string, mode: DifferenceMode
 }
 
 /**
+ * T2896: the row of `before` that is the same mode as each row of `now`
+ * (rows of the modes table: name, real, imaginary), undefined for none. A
+ * mode keeps its name's; of several with one name the nearest eigenvalues
+ * go together, and so do the modes left over, whose name changed.
+ */
+export function sameModes(
+  now: readonly (readonly string[])[],
+  before: readonly (readonly string[])[],
+): (number | undefined)[] {
+  const same: (number | undefined)[] = now.map(() => undefined);
+  const free = new Set(before.keys());
+  const near = now.flatMap((r, i) =>
+    before.map((o, k) => ({ i, k, named: r[0] === o[0], far: Math.hypot(+r[1] - +o[1], +r[2] - +o[2]) })),
+  );
+  // Those of one name first; a sort keeps the order of equals.
+  near.sort((a, b) => Number(b.named) - Number(a.named) || a.far - b.far);
+  for (const { i, k } of near) {
+    if (same[i] === undefined && free.delete(k)) {
+      same[i] = k;
+    }
+  }
+  return same;
+}
+
+/**
  * T1621: `now` with each table's differences from the table of the same
  * title in `before`, cells matched by row name (first cell) and column
  * heading; a table, row or column that `before` lacks gets blank ones.
+ * T2906: a row's charted points have those of its row in `before` beside them (`was`).
+ * T2895: rows of one name match in order; T2896: a mode's by {@link sameModes}, and its shape's table with it.
  */
 export function withDifferences(now: Results, before: Results, mode: DifferenceMode = "absolute"): Results {
-  const tables = now.tables.map((t) => {
-    const old = before.tables.find((x) => x.title === t.title);
-    const rowOf = new Map(old?.rows.map((r) => [r[0], r]) ?? []);
-    const colOf = t.columns.map((c) => old?.columns.indexOf(c) ?? -1);
-    const diffs = t.rows.map((r) => {
-      const o = rowOf.get(r[0]);
-      return r.map((cell, j) =>
-        j === 0 || o === undefined || colOf[j] < 1 ? "" : cellDifference(cell, o[colOf[j]] ?? "", mode),
-      );
+  const modesOf = (r: Results) => r.tables.find((t) => t.title === MODES_TABLE)?.rows ?? [];
+  const [modes, oldModes] = [modesOf(now), modesOf(before)];
+  const same = sameModes(modes, oldModes);
+  // The shape's table of each mode now, by its title, has the number of its mode before.
+  const shapes = new Map(modes.map((r, i) => [modeShapeTitle(i, r[0]), same[i]]));
+  const cells = (t: Table, r: readonly string[], old: Table | undefined, o: readonly string[] | undefined) =>
+    r.map((cell, j) => {
+      const at = old?.columns.indexOf(t.columns[j]) ?? -1;
+      return j === 0 || o === undefined || at < 1 ? "" : cellDifference(cell, o[at] ?? "", mode);
     });
-    return { ...t, diffs };
+  const tables = now.tables.map((t) => {
+    if (t.title === MODES_TABLE) {
+      const old = before.tables.find((x) => x.title === t.title);
+      const diffs = t.rows.map((r, i) => {
+        const o = oldModes[same[i] ?? -1];
+        const d = cells(t, r, old, o);
+        return o === undefined || o[0] === r[0] ? d : [`was ${o[0]}`, ...d.slice(1)];
+      });
+      return { ...t, diffs };
+    }
+    const k = shapes.get(t.title);
+    const title = shapes.has(t.title) ? (k === undefined ? undefined : modeShapeTitle(k, oldModes[k][0])) : t.title;
+    const old = before.tables.find((x) => x.title === title);
+    const rowsOf = new Map<string, number[]>();
+    (old?.rows ?? []).forEach((r, i) => rowsOf.set(r[0], [...(rowsOf.get(r[0]) ?? []), i]));
+    const at = t.rows.map((r) => rowsOf.get(r[0])?.shift() ?? -1);
+    const diffs = t.rows.map((r, i) => cells(t, r, old, old?.rows[at[i]]));
+    const was = t.points === undefined ? {} : { was: at.map((i) => old?.points?.[i] ?? null) };
+    return { ...t, diffs, ...was };
   });
   return { ...now, tables, compared: true };
 }

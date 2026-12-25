@@ -147,6 +147,66 @@ test("T2842: hidden curves, the angle's axis and the hover text", async () => {
   assert.strictEqual(view.stripLines(data, 0, 999), null);
 });
 
+test("T2903: another run's curves, thin under the run's own", async () => {
+  const { view, plot, data, draw } = await drawing("vanilla");
+  const two = JSON.parse(fs.readFileSync(path.join(PLOTS, "vanilla", "case-2.json"), "utf8")).case;
+  const one = JSON.parse(fs.readFileSync(path.join(PLOTS, "vanilla", "case-1.json"), "utf8")).case;
+  type Drawing = { svg: string; points: Placed[] };
+  const both = (v: string, other: unknown, options = {}, shown = ALL) =>
+    view.trefftzSvg(data, v, shown, SIZE, { ...options, other }) as Drawing;
+  const paths = (svg: string, name: string) =>
+    [...svg.matchAll(new RegExp(`<path class="${name} (\\w+)"[^>]* d="([^"]+)"`, "g"))].map((m) => ({
+      colour: m[1],
+      d: m[2],
+    }));
+  assert.strictEqual(paths(draw("y").svg, "other").length, 0);
+
+  // A run compared with itself: its thin lines are exactly under its own, on the same axes.
+  for (const v of ["y", "z"]) {
+    const same = both(v, plot.comparedData(one));
+    assert.deepStrictEqual(paths(same.svg, "other"), paths(same.svg, "curve"), v);
+    assert.deepStrictEqual(paths(same.svg, "curve"), paths(draw(v).svg, "curve"), v);
+    assert.deepStrictEqual(same.points, draw(v).points, "only the run's own points are picked");
+    assert.ok(same.svg.lastIndexOf('class="other') < same.svg.indexOf('class="curve'), "drawn under them");
+  }
+
+  // Case 2 (beta 5): each strip where its own values are on the shared axes.
+  const other = plot.comparedData(two) as Data;
+  const drawn = both("y", other);
+  const limits = plot.trefftzLimits({ surfaces: [...data.surfaces, ...other.surfaces] });
+  assert.deepStrictEqual(view.plotLimits(data, other), limits);
+  const thin = paths(drawn.svg, "other");
+  assert.strictEqual(thin.length, 4 * two.surfaces.length);
+  assert.notDeepStrictEqual(thin, paths(drawn.svg, "curve"));
+  const alone = view.trefftzSvg(other, "y", ALL, SIZE, { other: data }) as Drawing;
+  assert.deepStrictEqual(paths(alone.svg, "curve"), thin, "as when that run is the one drawn");
+  assert.deepStrictEqual(paths(alone.svg, "other"), paths(drawn.svg, "curve"));
+  const strip = two.surfaces[0].strips[3];
+  assert.deepStrictEqual(
+    [other.surfaces[0].strips[3].cl, other.surfaces[0].strips[3].ai, other.surfaces[0].strips[3].y],
+    [strip.cl, -strip.ai, strip.Yle],
+  );
+
+  // Hidden curves are hidden in both; the trace has no thin lines; typed limits cut both.
+  assert.strictEqual(paths(both("y", other, {}, ["cl"]).svg, "other").length, two.surfaces.length);
+  assert.strictEqual(paths(both("trace", other).svg, "other").length, 0);
+  assert.match(both("y", other, { limits: { load: "0 0.2" } }).svg, /<g clip-path="url\(#limits\)"><path class="other/);
+
+  // The saved file says how they are drawn.
+  const file = (options: unknown) =>
+    view.trefftzFile(data, "y", ALL, SIZE, options, "h", { rows: [], controls: [] }, {}) as string;
+  assert.strictEqual(paths(file({ other }), "other").length, thin.length);
+  assert.ok(file({ other }).includes(".other { fill: none; stroke-width: 1;"));
+
+  // A run without all its values isn't drawn.
+  for (const bad of [null, {}, { ...two, reference: {} }, { ...two, surfaces: [] }]) {
+    assert.strictEqual(plot.comparedData(bad), null);
+  }
+  const gone = JSON.parse(JSON.stringify(two));
+  delete gone.surfaces[1].strips[0].ai;
+  assert.strictEqual(plot.comparedData(gone), null);
+});
+
 test("T2844: surface numbers and typed limits in the picture", async () => {
   const { view, plot, data } = await drawing("plane");
   const draw = (v: string, options: unknown, shown = ALL) =>
@@ -211,6 +271,23 @@ test("T2844: the saved SVG stands alone, with the heading and the theme's colour
   const height = Number(/height="(\d+)"/.exec(svg)?.[1]);
   assert.strictEqual(height, SIZE.height + 34 + 16 * 6);
   assert.match(svg, new RegExp(`<svg y="${height - SIZE.height}" `));
+  // T2887: notes over it, at their fractions of the plot's size; none otherwise.
+  assert.ok(!svg.includes("note"));
+  const noted = view.trefftzFile(
+    data,
+    "y",
+    ALL,
+    SIZE,
+    { numbers: true, notes: [{ x: 0.5, y: 0.25, text: "a < b $&" }] },
+    'a & b "c".avl, case 1',
+    numbers,
+    { orange: "#ff8800", red: "url(x);}", background: " #101010 " },
+  ) as string;
+  const mark = `<text class="note" x="${0.5 * SIZE.width}" y="${0.25 * SIZE.height}">a &lt; b $&amp;</text>`;
+  assert.strictEqual(
+    noted.replace(".note { font-size: 12px; }\n", ""),
+    svg.replace(/<\/svg>\n<\/svg>\n$/, () => `${mark}</svg>\n</svg>\n`),
+  );
   // Every tag closes.
   const open = (svg.match(/<(svg|g|text|style|clipPath)\b/g) ?? []).length;
   assert.strictEqual((svg.match(/<\/(svg|g|text|style|clipPath)>/g) ?? []).length, open);

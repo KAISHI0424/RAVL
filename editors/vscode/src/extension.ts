@@ -47,7 +47,7 @@ import { avlTarget, registerCommands } from "./commands/palette";
 import { terminalEnv, volarProgram } from "./program";
 import { readSettings } from "./settings";
 import { CaseRunner, openForServer } from "./commands/run";
-import { trimOptions } from "./commands/report";
+import { compareOptions } from "./commands/report";
 import { ModelStatusBar } from "./status/bar";
 import { ModelTreeProvider, REVEAL_COMMAND, SHOW_RESULTS_COMMAND, revealLine, showFile } from "./tree/provider";
 import { HIDDEN, nulRuns } from "./nul-bytes";
@@ -210,13 +210,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     context.subscriptions.push(
       r.onDidRun((e) => t2.addRun(e)),
       // T1653: a re-run of a case compared with another runs that one too.
-      rp.onDidNeedComparison(async (c) => {
+      rp.onDidNeedComparison((c) =>
         // T1675: trimmed to the shown run's targets.
-        const answer = await r.answer(vscode.Uri.parse(c.uri), c.case, trimOptions(rp.last ?? {}));
-        if (rp.last?.uri === c.uri) {
-          rp.compareWith(c.case, answer);
-        }
-      }),
+        rp.compareWhen(c.case, r.answer(vscode.Uri.parse(c.uri), c.case, compareOptions(rp.last ?? {}))),
+      ),
       vscode.commands.registerCommand(SHOW_RESULTS_COMMAND, (title: string) => rp.reveal(title)),
       // T1626: a strip node also scrolls the results panel to its row.
       view.onDidChangeSelection((e) => {
@@ -240,6 +237,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     );
     // T1733: the All cases table's Columns... button picks its quantities.
     context.subscriptions.push(rp.onDidAskColumns(() => void vscode.commands.executeCommand(COMMANDS.allCasesColumns)));
+    context.subscriptions.push(
+      rp.onDidAskModesOptions(() => void vscode.commands.executeCommand(COMMANDS.modesOptions)),
+    );
     // T1723: a click on a row of the All cases table runs that case and shows its results.
     context.subscriptions.push(
       rp.onDidPickCase((p) => void vscode.commands.executeCommand(COMMANDS.runCase, vscode.Uri.parse(p.uri), p.case)),
@@ -263,10 +263,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     // strip shows its row in the results panel and its place in the 3D view.
     const plane = new TrefftzPanel(context.extensionUri, client);
     trefftz = plane;
+    const outline = (at: { uri: string; surface: number; strip: number; vortex?: number } | null) =>
+      panel.mark(at !== null && at.uri === tree?.document?.toString() ? at : null);
     context.subscriptions.push(
       plane,
       r.onDidRun((e) => void plane.ran(e)),
       t.onDidRefresh(() => plane.edited()),
+      // T2903: the run compared in the results panel, thin behind the plot's
+      // own; T2905: the 3D view can colour by the change from it.
+      rp.onDidCompare((c) => {
+        plane.compare(c);
+        panel.compare(c);
+      }),
       plane.onDidPickStrip((p) => {
         if (rp.last?.uri === p.uri && rp.last.case === p.case) {
           rp.revealStrip(p.case, p.surface, p.strip);
@@ -274,6 +282,34 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         if (panel.visible && p.uri === tree?.document?.toString()) {
           panel.showStrip(p.surface, p.strip);
         }
+      }),
+      // T2874, T2880: the strip under the mouse in one of the three panels
+      // is marked in the others while it is there; T1710: a dot of the
+      // Delta Cp chart outlines its own panel in the 3D view.
+      plane.onDidHoverStrip((p) => {
+        rp.markStrip(p !== null && rp.last?.uri === p.uri && rp.last.case === p.case ? p : null);
+        outline(p);
+      }),
+      rp.onDidHoverStrip((p) => {
+        plane.markStrip(p);
+        outline(p);
+      }),
+      rp.onDidHoverVortex((v) => {
+        plane.markStrip(v);
+        outline(v);
+      }),
+      // T2882: a strip chosen by a click there stays marked in the plot.
+      rp.onDidPickStrip((p) => plane.choose(p)),
+      panel.onDidPickStrip((p) => {
+        const uri = tree?.document?.toString();
+        if (uri !== undefined) {
+          plane.choose({ uri, surface: p.surface, strip: p.strip });
+        }
+      }),
+      panel.onDidHoverStrip((p) => {
+        const uri = tree?.document?.toString();
+        rp.markStrip(p !== null && rp.last?.uri === uri ? p : null);
+        plane.markStrip(p !== null && uri !== undefined ? { uri, ...p } : null);
       }),
       vscode.window.registerWebviewPanelSerializer(TREFFTZ_VIEW_TYPE, {
         deserializeWebviewPanel: async (p) => plane.restore(p),
@@ -524,6 +560,7 @@ function autoRun(c: LanguageClient, runner: CaseRunner, panel: ResultsPanel): vs
     if (last !== undefined && panel.isOpen) {
       void runner.run(vscode.Uri.parse(last.uri), last.case, {
         modes: last.modes,
+        shear: last.shear,
         trimCl: last.trimCl,
         trimVelocity: last.trimVelocity,
         zeroMoments: last.zeroMoments,

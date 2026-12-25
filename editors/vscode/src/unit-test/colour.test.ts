@@ -16,12 +16,23 @@ interface Scene {
   panelColours(panels: unknown[], values: number[], map: string, min: number, max: number): number[];
   triadAxes(az: number, el: number): { x: Vec; y: Vec; z: Vec };
   panelOfTriangle(panels: unknown[], face: number): number;
-  panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number): string | null;
+  panelChanges(
+    g: unknown,
+    r: unknown,
+    other: unknown,
+    q: string,
+  ): { min: number; max: number; values: number[][] } | null;
+  panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number, other?: unknown): string | null;
+  changeTitle(q: string): string;
   legendTitle(q: string): string;
   QUANTITIES: Record<string, string>;
   stripOfPanel(g: unknown, index: number, panel: number): { surface: number; strip: number } | null;
   stripOutline(g: unknown, index: number, strip: number): number[];
   stripCentre(g: unknown, index: number, strip: number): number[] | null;
+  vortexOutline(g: unknown, index: number, strip: number, vortex: number): number[];
+  stripSize(g: unknown, index: number, strip: number): number;
+  zoomedDistance(size: number, distance: number, fovDeg?: number): number;
+  STRIP_SHARE: number;
   easedTargets(from: number[], to: number[], steps?: number): number[][];
   TURN_FRAMES: number;
   inView(
@@ -254,6 +265,61 @@ test("vanilla's Delta Cp hover labels name the vortex, exact", async () => {
   );
 });
 
+test("T2905: the change from a compared run, panel by panel", async () => {
+  const s = await scene();
+  const g = json(path.join(CRATE, "geometry", "vanilla.avl.json"));
+  const plots = path.resolve(ROOT, "..", "..", "tests", "data", "plots", "vanilla");
+  const [one, two] = [1, 2].map((n) => ({ cases: [json(path.join(plots, `case-${n}.json`)).case] }));
+  for (const q of ["cl", "cl_norm", "c_cl"]) {
+    const c = s.panelChanges(g, two, one, q);
+    assert.ok(c);
+    const strips = (r: typeof one, i: number) => r.cases[0].surfaces[i].strips as Record<string, number>[];
+    g.surfaces.forEach((f: Surface, i: number) => {
+      assert.strictEqual(c.values[i].length, f.panels.length);
+      c.values[i].forEach((v, k) => {
+        const j = Math.floor(k / f.chordwise);
+        assert.strictEqual(v, strips(two, i)[j][q] - strips(one, i)[j][q]);
+      });
+    });
+    assert.deepStrictEqual([c.min, c.max], [Math.min(...c.values.flat()), Math.max(...c.values.flat())]);
+    assert.ok(c.min < 0 && c.max > 0, "sideslip loads one wing more and the other less");
+    // The other way round it is the negative; from itself nothing.
+    const back = s.panelChanges(g, one, two, q);
+    assert.deepStrictEqual([back?.min, back?.max], [-c.max, -c.min]);
+    const none = s.panelChanges(g, one, one, q);
+    assert.deepStrictEqual([none?.min, none?.max], [0, 0]);
+  }
+  // Case 2's strips have no Delta Cp, and a run before the strips changed doesn't fit.
+  assert.strictEqual(s.panelChanges(g, one, two, "dcp"), null);
+  const fewer = JSON.parse(JSON.stringify(two));
+  fewer.cases[0].surfaces[0].strips.pop();
+  for (const [now, then] of [
+    [one, fewer],
+    [fewer, one],
+    [one, null],
+  ]) {
+    assert.strictEqual(s.panelChanges(g, now, then, "cl"), null);
+  }
+
+  assert.deepStrictEqual(["cl", "cl_norm", "c_cl", "dcp"].map(s.changeTitle), [
+    "Change: strip cl",
+    "Change: strip cl (normal)",
+    "Change: strip c cl / Cref",
+    "Change: Delta Cp",
+  ]);
+
+  // The hover names the change with its sign.
+  const label = (now: unknown, result: unknown) => s.panelLabel(g, now, "cl", 0, 9, { label: "case 2", result });
+  const [a, b] = [one, two].map((r) => r.cases[0].surfaces[0].strips[1].cl as number);
+  const plain = s.panelLabel(g, one, "cl", 0, 9);
+  assert.strictEqual(plain, `Wing, strip 2: Strip cl ${Number(a.toPrecision(5))}`);
+  const text = Number((a - b).toPrecision(5));
+  assert.strictEqual(label(one, two), `${plain} (${a > b ? "+" : ""}${text} from case 2)`);
+  assert.strictEqual(label(two, one)?.includes(` (${b > a ? "+" : ""}${-text} from case 2)`), true);
+  assert.strictEqual(label(one, one), `${plain} (0 from case 2)`);
+  assert.strictEqual(label(one, fewer), plain);
+});
+
 test("the panel a mesh triangle belongs to", async () => {
   const s = await scene();
   const q = [
@@ -289,6 +355,22 @@ test("the strip of a panel and its outline", async () => {
   assert.deepStrictEqual(s.stripOfPanel(g, 4, 0), { surface: 4, strip: 0 });
   assert.strictEqual(s.stripOfPanel(g, 0, 96), null);
   assert.strictEqual(s.stripOfPanel(g, 9, 0), null);
+  // T1710: a vortex's panel: the 6 of each H-stab strip lie one after the other.
+  const panels = (g.surfaces as { panels: number[][][] }[])[2].panels;
+  for (let vortex = 0; vortex < 6; vortex++) {
+    const lines = s.vortexOutline(g, 2, 2, vortex);
+    assert.strictEqual(lines.length, 24);
+    assert.deepStrictEqual(lines.slice(0, 3), panels[2 * 6 + vortex][0]);
+    assert.deepStrictEqual(s.stripOfPanel(g, 2, 2 * 6 + vortex), { surface: 2, strip: 2 });
+  }
+  for (const [surface, strip, vortex] of [
+    [2, 2, 6],
+    [2, 2, -1],
+    [2, 99, 0],
+    [9, 0, 0],
+  ]) {
+    assert.deepStrictEqual(s.vortexOutline(g, surface, strip, vortex), []);
+  }
   // H-stab strip 3's outline: its strip quad's four edges (8 points, 24
   // numbers), which enclose its 6 chordwise panels' corners.
   const outline = s.stripOutline(g, 2, 2);
@@ -363,6 +445,26 @@ test("an eased turn of the camera", async () => {
   }
   assert.deepStrictEqual(s.easedTargets(from, to, 1), [to]);
   assert.deepStrictEqual(s.easedTargets(from, to, 0), []);
+});
+
+// T1670: how near a turn to a strip comes.
+test("the distance to see a strip from", async () => {
+  const s = await scene();
+  const square = [0, 1].flatMap((x) => [0, 1].map((y) => [3 * x, 4 * y, 7]));
+  const g = { surfaces: [{ strips: [square, [[0, 0, 0]]] }] };
+  assert.strictEqual(s.stripSize(g, 0, 0), 5, "the diagonal");
+  assert.deepStrictEqual([s.stripSize(g, 0, 1), s.stripSize(g, 0, 2), s.stripSize(g, 1, 0), s.stripSize(null, 0, 0)], [0, 0, 0, 0]); // prettier-ignore
+  for (const fov of [20, 40, 90]) {
+    const height = (d: number) => 2 * d * Math.tan((fov * Math.PI) / 360);
+    const d = s.zoomedDistance(5, 1000, fov);
+    assert.ok(Math.abs(5 / height(d) - s.STRIP_SHARE) < 1e-12, `${fov}: a tenth of the view`);
+    assert.strictEqual(s.zoomedDistance(5, d, fov), d, "there already");
+    assert.strictEqual(s.zoomedDistance(5, 0.9 * d, fov), 0.9 * d, "nearer already: it stays");
+    assert.strictEqual(s.zoomedDistance(5, 1.1 * d, fov), d);
+  }
+  // Never nearer than its size (a view so wide that a tenth of it would be).
+  assert.strictEqual(s.zoomedDistance(5, 1000, 179), 5);
+  assert.strictEqual(s.zoomedDistance(0, 7), 7);
 });
 
 // T1697: the colour scale's titles, and the README names every quantity.

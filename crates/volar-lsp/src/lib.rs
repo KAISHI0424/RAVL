@@ -14,7 +14,7 @@
 //! edits (`volar/sweepEdit`, T1615).
 
 /// The error for bad `volar/run` parameters.
-const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false; convergence is true or false, not true with a trim)";
+const RUN_PARAMS: &str = "bad volar/run parameters (case is a number from 1; derivatives, modes and elements are true or false; trimCl is a finite number and trimVelocity a positive one, not both; zeroMoments holds lists of control names under cm, roll and yaw; levels is CAT,CLASS such as A,IIL; conditions is true or false; convergence and shear are true or false, not true with a trim)";
 
 pub mod airfoil;
 pub mod completion;
@@ -125,6 +125,8 @@ pub struct Server {
     inlay_refresh: bool,
     /// T2382: the id of the next request to the client.
     next_request: i32,
+    /// T2507: the client's `volar.startValueHints` setting (off until it says so).
+    start_value_hints: bool,
 }
 
 impl Server {
@@ -308,6 +310,17 @@ impl Server {
                     self.refresh_inlay_hints();
                 }
             }
+            // T2507: the client's settings, `{"volar": {...}}`, at the start
+            // and whenever one changes.
+            lsp_types::notification::DidChangeConfiguration::METHOD => {
+                if let Some(p) = params::<lsp_types::DidChangeConfigurationParams>(&n) {
+                    let on = p.settings["volar"]["startValueHints"] == true;
+                    if on != self.start_value_hints {
+                        self.start_value_hints = on;
+                        self.refresh_inlay_hints();
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -403,6 +416,10 @@ impl Server {
                     h.extend(run::run_unit_hints(doc.text(), path.as_deref(), p.range));
                     // T2528: and SI values with a ft/slug .mass file.
                     h.extend(run::run_si_hints(doc.text(), path.as_deref(), p.range));
+                    // T2507: and AVL's starting values, with the setting.
+                    if let (true, Some(path)) = (self.start_value_hints, &path) {
+                        h.extend(run::run_start_value_hints(doc.text(), path, p.range));
+                    }
                     h
                 }
                 Some((doc, language)) if language == MASS_LANGUAGE => {
@@ -994,6 +1011,12 @@ impl Server {
                 .params
                 .get("convergence")
                 .map_or(Some(false), serde_json::Value::as_bool);
+            // T2671: `shear`, optional, adds `volar shear --torsion`, which
+            // takes no trim targets either.
+            let shear = r
+                .params
+                .get("shear")
+                .map_or(Some(false), serde_json::Value::as_bool);
             let (
                 Ok(p),
                 Some(case @ 1..),
@@ -1006,6 +1029,7 @@ impl Server {
                 Some(levels),
                 Some(conditions),
                 Some(convergence),
+                Some(shear),
             ) = (
                 doc_id,
                 case,
@@ -1018,6 +1042,7 @@ impl Server {
                 levels,
                 conditions,
                 convergence,
+                shear,
             )
             else {
                 return Response::new_err(
@@ -1036,11 +1061,12 @@ impl Server {
                 levels,
                 conditions,
                 convergence,
+                shear,
                 run_text: None,
                 mass_text: None,
             };
             if trim_cl.is_some() && trim_velocity.is_some()
-                || convergence && opts.trim_args().is_some()
+                || (convergence || shear) && opts.trim_args().is_some()
             {
                 return Response::new_err(
                     r.id,

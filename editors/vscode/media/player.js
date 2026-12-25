@@ -8,6 +8,7 @@ import {
   animationOf,
   atStart,
   firstSpeed,
+  framesOf,
   lasting,
   movement,
   movementMatrix,
@@ -68,6 +69,7 @@ const BAR = [
   [
     ["flip", "Flip", "The motion with the other sign (S)"],
     ["follow", "Follow", "The camera follows the airplane, or stands still as it flies past (P)"],
+    ["frames", "Save frames", "Save one period as numbered PNG files, 20 for each second at this speed"],
     ["stop", "Stop", "End the animation (Escape)"],
   ],
 ];
@@ -77,10 +79,11 @@ const factorText = (f) => String(Number(f.toPrecision(3)));
 export class Player {
   /**
    * `bar` holds the controls, `page` (an SVG) the numbers; `draw(frame)`
-   * shows a frame, or null at the end; `report(state)` tells of it.
+   * shows a frame, or null at the end; `report(state)` tells of it;
+   * `save({case, mode, count})` asks for a file to save the frames to.
    */
-  constructor(bar, page, draw, report) {
-    Object.assign(this, { bar, page, draw, report, shown: null, timer: 0, told: 0 });
+  constructor(bar, page, draw, report, save) {
+    Object.assign(this, { bar, page, draw, report, save, shown: null, timer: 0, told: 0, saving: false });
     this.parts = new Map();
     bar.replaceChildren(
       ...BAR.map((group) => {
@@ -195,6 +198,14 @@ export class Player {
       this.stop();
       return;
     }
+    if (this.saving) {
+      return;
+    }
+    if (key === "frames") {
+      const { animation, speed } = s;
+      this.save({ case: animation.case, mode: animation.mode, count: framesOf(animation, speed).count });
+      return;
+    }
     if (key === "play") {
       this.play(!s.playing);
       return;
@@ -216,6 +227,41 @@ export class Player {
     }
     this.told = 0;
     this.show();
+  }
+
+  /**
+   * T2866: shows each frame of a period (`framesOf`) from time 0 and waits
+   * for `take(frame)`, then goes on from where it was. False when the
+   * animation ended meanwhile.
+   */
+  async each(take) {
+    const s = this.shown;
+    if (s === null || this.saving) {
+      return false;
+    }
+    const { at, track } = this;
+    const { playing } = s;
+    const { count, step } = framesOf(s.animation, s.speed);
+    this.saving = true;
+    try {
+      this.play(false);
+      this.restart();
+      for (let k = 0; k < count; k++) {
+        this.show();
+        await take(k);
+        // The page's turn, for a Stop.
+        await new Promise((done) => setTimeout(done));
+        if (this.shown !== s) {
+          return false;
+        }
+        this.move(step);
+      }
+    } finally {
+      this.saving = false;
+    }
+    Object.assign(this, { at, track });
+    this.play(playing);
+    return true;
   }
 
   /** Whether `key` is one of the player's, which it then did. */

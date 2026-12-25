@@ -539,6 +539,66 @@ fn modes_are_volar_modes_json_and_the_panel_fixture() {
     }
 }
 
+/// T2896: bd case 1 with its CG moved aft (X_cg 5.0 in place of 3.4), where
+/// the short period is two real roots and the modes' order differs: `volar
+/// modes --json` is the results panel's fixture
+/// crates/volar-lsp/tests/run/bd-modes-aft.json (eigenvectors phase-fixed as
+/// above; bit for bit with glibc's math, 1e-12 of the peak off it). Set
+/// `VOLAR_UPDATE_SNAPSHOTS=1` to rewrite it.
+#[test]
+fn modes_at_an_aft_cg_are_the_panel_fixture() {
+    let dir = std::env::temp_dir().join(format!("volar-aft-cg-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in std::fs::read_dir(runs_dir()).unwrap() {
+        let f = f.unwrap().path();
+        if f.is_file() {
+            std::fs::copy(&f, dir.join(f.file_name().unwrap())).unwrap();
+        }
+    }
+    let run = dir.join("bd.run");
+    let text = std::fs::read_to_string(&run).unwrap();
+    assert!(text.contains("X_cg      =   3.40000"), "bd.run's own CG");
+    std::fs::write(
+        &run,
+        text.replacen("X_cg      =   3.40000", "X_cg      =   5.00000", 1),
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+        .arg("modes")
+        .arg(dir.join("bd.avl"))
+        .args(["--case", "1", "--json", "--quiet"])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let mut modes = want["cases"][0]["modes"].as_array().unwrap().clone();
+    for m in &mut modes {
+        m["vector"] = phase_fixed(&m["vector"]);
+    }
+    let short: Vec<&Value> = modes
+        .iter()
+        .filter(|m| m["name"] == "short_period")
+        .collect();
+    assert_eq!(short.len(), 2);
+    assert!(short.iter().all(|m| m["im"] == 0.0), "two real roots");
+    let got = json!({"modes": {"cases": [{"case": 1, "modes": modes}]}});
+    let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../volar-lsp/tests/run/bd-modes-aft.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    match volar_testdata::exact_match_tol() {
+        None => assert_eq!(got, fixture),
+        Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "bd modes, aft CG"),
+    }
+}
+
 /// T1630: `volar/run` with `"trimCl": X` is `volar trim FILE --case N --json
 /// --quiet --cl X` (CL reaches X), and its derivatives are `volar derivs` at
 /// the trimmed alpha and deflections.
@@ -821,7 +881,7 @@ fn an_unsaved_run_editor_runs() {
             RequestId::from(9),
             volar_lsp::run::METHOD.to_string(),
             json!({"textDocument": {"uri": uri.as_str()}, "case": case, "derivatives": true, "modes": true,
-                   "convergence": true}),
+                   "convergence": true, "shear": true}),
         ))
         .response_result
         .unwrap()
@@ -834,6 +894,7 @@ fn an_unsaved_run_editor_runs() {
             .args(["--case", &case.to_string(), "--json", "--quiet", "--run"])
             .arg(&saved_copy)
             .args((command == "modes").then_some("--cg-margin"))
+            .args((command == "shear").then_some("--torsion"))
             .output()
             .unwrap();
         assert!(
@@ -858,6 +919,10 @@ fn an_unsaved_run_editor_runs() {
     assert_eq!(blank(got["result"].clone()), blank(cli("solve", 6)));
     assert_eq!(blank(got["derivatives"].clone()), blank(cli("derivs", 6)));
     assert_eq!(blank(got["modes"].clone()), blank(cli("modes", 6)));
+    // T2671: the shear and bending curves too, a torsion at each station.
+    assert_eq!(blank(got["shear"].clone()), blank(cli("shear", 6)));
+    let stations = got["shear"]["cases"][0]["surfaces"][0]["stations"].as_array();
+    assert!(stations.unwrap().iter().all(|s| s["torsion"].is_number()));
     // T2827: the mesh convergence reads the same text.
     let (want, _) = convergence_of(&path, 6, &["--run", saved_copy.to_str().unwrap()]);
     assert_eq!(got["convergence"], want["cases"][0]["convergence"]);
@@ -1210,6 +1275,91 @@ fn convergence_is_volar_solves() {
         );
         for k in ["CL", "CDind"] {
             assert!(got["convergence"][k]["error"].is_number(), "{name} {k}");
+        }
+    }
+}
+
+/// T2671: `"shear": true` adds `volar shear FILE --case N --torsion --json
+/// --quiet` under `"shear"` and changes nothing else; without it (or with
+/// false) there is no key. bd's curves are the results panel's fixture
+/// crates/volar-lsp/tests/run/bd-shear.json (bit for bit with glibc's math,
+/// 1e-12 of the peak off it; `VOLAR_UPDATE_SNAPSHOTS=1` rewrites it).
+#[test]
+fn shear_is_volar_shears_and_the_panel_fixture() {
+    for (name, case) in [("plane", 1), ("bd", 1), ("bd", 2), ("b737", 1)] {
+        let (mut s, uri) = server_with(name);
+        let mut ask = |shear: Option<bool>| {
+            let mut p = json!({"textDocument": {"uri": uri}, "case": case});
+            if let Some(v) = shear {
+                p["shear"] = json!(v);
+            }
+            s.handle_request(Request::new(
+                RequestId::from(6),
+                volar_lsp::run::METHOD.to_string(),
+                p,
+            ))
+            .response_result
+            .unwrap()
+        };
+        let plain = ask(None);
+        assert_eq!(plain["ok"], json!(true), "{name}");
+        assert!(plain.get("shear").is_none(), "{name}");
+        assert_eq!(ask(Some(false)), plain, "{name}");
+        let mut got = ask(Some(true));
+        let shear = got.as_object_mut().unwrap().remove("shear").unwrap();
+        assert_eq!(got, plain, "{name}");
+        let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+            .current_dir(runs_dir())
+            .arg("shear")
+            .arg(served_path(name))
+            .args(["--case", &case.to_string(), "--torsion", "--json"])
+            .arg("--quiet")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{name}");
+        let want: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(shear, want, "{name} {case}");
+        let surfaces = shear["cases"][0]["surfaces"].as_array().unwrap();
+        assert_eq!(
+            surfaces.len(),
+            plain["result"]["cases"][0]["surfaces"]
+                .as_array()
+                .unwrap()
+                .len(),
+            "{name}"
+        );
+        // T2891: a strip of the solution's between each two of the root's,
+        // the strips' and the tip's stations, at its own y (the panel's
+        // stations outline their strip).
+        let solved = &plain["result"]["cases"][0];
+        let half = solved["reference"]["Bref"].as_f64().unwrap() / 2.0;
+        for (curves, f) in surfaces.iter().zip(solved["surfaces"].as_array().unwrap()) {
+            let stations = curves["stations"].as_array().unwrap();
+            let strips = f["strips"].as_array().unwrap();
+            assert_eq!(curves["name"], f["name"], "{name}");
+            assert_eq!(stations.len(), strips.len() + 2, "{name}");
+            for (station, strip) in stations[1..].iter().zip(strips) {
+                let y = strip["Yle"].as_f64().unwrap() / half;
+                assert!(
+                    (station["y"].as_f64().unwrap() - y).abs() <= 1e-12,
+                    "{name}"
+                );
+            }
+        }
+        if name != "bd" || case != 1 {
+            continue;
+        }
+        let got = json!({"shear": {"cases": [{"case": 1, "surfaces": surfaces}]}});
+        let snap = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../volar-lsp/tests/run/bd-shear.json");
+        if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+            std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+        }
+        let fixture: Value =
+            serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+        match volar_testdata::exact_match_tol() {
+            None => assert_eq!(got, fixture),
+            Some(rel) => assert_close(&got, &fixture, rel * peak(&fixture), "bd shear"),
         }
     }
 }

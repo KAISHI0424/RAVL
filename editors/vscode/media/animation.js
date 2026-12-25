@@ -9,6 +9,7 @@
 // radians, unless said otherwise.
 
 import { chordLines, partKey } from "./geometry-items.js";
+import { fixed } from "./numbers.js";
 
 const DEG = Math.PI / 180;
 const STATES = ["u", "w", "q", "the", "v", "p", "r", "phi", "x", "y", "z", "psi"];
@@ -194,6 +195,23 @@ export function lasting({ sigma, omega }) {
   return Math.min(5 * period, Math.max(period, change));
 }
 
+/** T2866: AVL's DTMOVIE and TMOVIE (its T menu's output-frame time step and maximum movie time), seconds. */
+const [FRAME_TIME, LONGEST] = [0.05, 10];
+
+/**
+ * T2866: the frames of one period (all of a motion that isn't an
+ * oscillation) at `speed`: how many, AVL's time step apart on the screen and
+ * at most its longest movie, and the airplane's seconds between two. The
+ * step is rounded so that the frame after the last is the period's end: a
+ * steady oscillation's frames can play in a loop.
+ */
+export function framesOf(animation, speed) {
+  const { omega } = animation;
+  const time = omega === 0 ? lasting(animation) : (2 * Math.PI) / Math.abs(omega);
+  const count = Math.min(Math.round(LONGEST / FRAME_TIME), Math.max(2, Math.round(time / speed / FRAME_TIME)));
+  return { count, step: time / count };
+}
+
 /** The speed at first (1 is real time): a period, or all of a motion that isn't an oscillation, in PERIOD_SHOWN. */
 export function firstSpeed(animation) {
   const { omega } = animation;
@@ -206,9 +224,6 @@ export function stepped(factor, up) {
   const passes = (factor - 1) * (next - 1) < 0;
   return passes || Math.abs(next - 1) < 0.01 ? 1 : next;
 }
-
-/** `x` with `digits` decimals, without the sign of a zero. */
-const text = (x, digits) => x.toFixed(digits).replace(/^-(0(\.0+)?)$/, "$1");
 
 /**
  * What AVL writes beside the frame, as `[symbol, value, digits, unit]`: the
@@ -231,7 +246,7 @@ export function readouts(animation, at, pose, units) {
     ["V", pose.speed * velocity, digits(velocity), ` ${units.velocity}`],
     ["α", pose.alpha / DEG, 2, "°"],
     ["β", pose.beta / DEG, 2, "°"],
-  ].map(([symbol, value, places, after]) => ({ symbol, value, text: `${text(value, places)}${after}` }));
+  ].map(([symbol, value, places, after]) => ({ symbol, value, text: `${fixed(value, places)}${after}` }));
 }
 
 /**

@@ -17,10 +17,10 @@ function fixture(name: string): { result: unknown; derivatives: unknown } {
   return JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), "utf8"));
 }
 
-async function until<T>(what: string, get: () => T | undefined, ms = 20000): Promise<T> {
+async function until<T>(what: string, get: () => T | undefined | Promise<T | undefined>, ms = 20000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
-    const v = get();
+    const v = await get();
     if (v !== undefined) {
       return v;
     }
@@ -78,6 +78,138 @@ suite("stand-in volar", () => {
       JSON.parse(JSON.stringify(fixture("bd-2").derivatives)),
     );
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("T1843: bd case 1's node holds its results; Derivatives scrolls to the ST table", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.tree && a.results);
+    const { tree, results: rp } = a;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    await tree.refresh();
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    const cases = tree.getChildren().find((n) => n.id === "runcases");
+    const first = cases === undefined ? undefined : tree.getChildren(cases).find((n) => n.id === "runcase/1");
+    assert.ok(first, "bd's run case 1");
+    const nodes = tree.getChildren(first).filter((n) => n.results !== undefined);
+    assert.deepStrictEqual(
+      nodes.map((n) => [n.label, n.results]),
+      [
+        ["Forces", "Forces and moments (FT)"],
+        ["Derivatives", "Stability derivatives (ST)"],
+      ],
+    );
+    for (const node of nodes.slice(0, 2)) {
+      // What a click on the node runs.
+      const command = tree.getTreeItem(node).command;
+      assert.ok(command);
+      const scrolled = new Promise<unknown>((resolve) => {
+        const d = rp.onDidReport((r) => {
+          if (r.type === "scrolled") {
+            d.dispose();
+            resolve(r);
+          }
+        });
+      });
+      assert.strictEqual(await vscode.commands.executeCommand(command.command, ...(command.arguments ?? [])), true);
+      assert.deepStrictEqual(await scrolled, { type: "scrolled", title: node.results, found: true, unfolded: false });
+    }
+  });
+
+  test("T1820: Open JSON shows the answer in an unsaved editor, or in the file it was saved to", async () => {
+    const ext = vscode.extensions.getExtension<VolarApi>("volar.volar");
+    assert.ok(ext);
+    const a = await ext.activate();
+    assert.ok(a.results);
+    const rp = a.results;
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl"));
+    const named = (name: string) => path.join(folder.uri.fsPath, name);
+    /** Press Open JSON: the editor it shows, once it is there. */
+    const open = async () => {
+      const opened = new Promise<string | undefined>((resolve) => {
+        const d = rp.onDidReport((r) => {
+          if (r.type === "opened") {
+            d.dispose();
+            resolve(r.path);
+          }
+        });
+      });
+      assert.ok(rp.press("open-json"));
+      const file = await opened;
+      const doc = vscode.window.activeTextEditor?.document;
+      assert.ok(doc);
+      assert.strictEqual(doc.uri.fsPath, file);
+      assert.strictEqual(doc.languageId, "json");
+      return doc;
+    };
+    const want = (stem: string) => JSON.parse(JSON.stringify(fixture(stem).result)) as unknown;
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    const first = await open();
+    assert.ok(first.isUntitled);
+    assert.strictEqual(first.uri.fsPath, named("bd-case-1.volar-solve.json"));
+    assert.deepStrictEqual(JSON.parse(first.getText()), want("bd"));
+    // The solve schema explains its fields there.
+    const where = first.getText().indexOf('"alpha"');
+    assert.ok(where > 0);
+    const at = first.positionAt(where + 2);
+    const text = await until("the schema's hover", async () => {
+      const hovers = await vscode.commands.executeCommand<vscode.Hover[]>("vscode.executeHoverProvider", first.uri, at);
+      const all = hovers.flatMap((h) => h.contents.map((c) => (typeof c === "string" ? c : c.value))).join("\n");
+      return all === "" ? undefined : all;
+    });
+    assert.match(text, /^The angle of attack, degrees/);
+    // Again: the same editor, its text once.
+    assert.strictEqual(await open(), first);
+    assert.deepStrictEqual(JSON.parse(first.getText()), want("bd"));
+    // An edited one is left alone.
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(first.uri, new vscode.Position(0, 0), "\n");
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    const second = await open();
+    assert.strictEqual(second.uri.fsPath, named("bd-case-1-2.volar-solve.json"));
+    assert.ok(second.isUntitled && /^\r?\n/.test(first.getText()));
+    // Another case, saved: its file, and an unsaved editor once the file is gone.
+    await vscode.commands.executeCommand("volar.runCase", uri, 2);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-standin-"));
+    const saved = vscode.Uri.file(path.join(dir, "mine.volar-solve.json"));
+    assert.ok(await rp.saveJson(saved));
+    const third = await open();
+    assert.strictEqual(third.uri.toString(), saved.toString());
+    assert.strictEqual(third.getText(), fs.readFileSync(saved.fsPath, "utf8"));
+    // The file alone: Windows keeps the folder while VS Code watches it.
+    fs.rmSync(saved.fsPath);
+    const fourth = await open();
+    assert.ok(fourth.isUntitled);
+    assert.strictEqual(fourth.uri.fsPath, named("bd-case-2.volar-solve.json"));
+    assert.deepStrictEqual(JSON.parse(fourth.getText()), want("bd-2"));
+    // Where editors end their lines in CR LF, as on Windows: still the same editor.
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    const files = vscode.workspace.getConfiguration("files");
+    await files.update("eol", "\r\n", vscode.ConfigurationTarget.Global);
+    let fifth: vscode.TextDocument;
+    try {
+      fifth = await open();
+      assert.ok(fifth.isUntitled && fifth.getText().includes("\r\n"));
+      assert.strictEqual(await open(), fifth);
+      assert.deepStrictEqual(JSON.parse(fifth.getText()), want("bd-2"));
+    } finally {
+      await files.update("eol", undefined, vscode.ConfigurationTarget.Global);
+    }
+    for (const doc of [first, second, third, fifth]) {
+      await vscode.window.showTextDocument(doc);
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    }
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // Still watched: a temporary folder, left to the system.
+    }
   });
 
   test("T1834: Show Modes on bd case 1, and its modes saved beside the run", async () => {

@@ -6,6 +6,10 @@ import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { layout } from "./layout";
+import { assertCopied, assertPictureOf } from "./png";
+import type { ResultsReport } from "../panels/results";
+import type { PlotNote } from "../panels/plot";
 import type { TrefftzDrawn, TrefftzPanel } from "../panels/trefftz";
 
 async function api(): Promise<VolarApi> {
@@ -40,8 +44,8 @@ suite("Trefftz plane panel", () => {
     assert.ok(folder);
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
-    const { trefftz, results, tree } = await api();
-    assert.ok(trefftz && results && tree);
+    const { trefftz, results, tree, geometry } = await api();
+    assert.ok(trefftz && results && tree && geometry);
     await tree.refresh();
     const panel: TrefftzPanel = trefftz;
     const drawn = (what: string, ok: (d: TrefftzDrawn) => boolean) => next(panel.onDidDraw, what, ok);
@@ -58,7 +62,7 @@ suite("Trefftz plane panel", () => {
     // 5 surfaces (3 with images): 4 curves each, a point per strip and curve.
     const strips = plot.points / 4;
     assert.deepStrictEqual(
-      { ...plot, points: 0, heading: [] },
+      { ...plot, points: 0, heading: [], place: null },
       {
         title: "vanilla.avl, case 1: beta 0",
         view: "y",
@@ -66,11 +70,15 @@ suite("Trefftz plane panel", () => {
         surfaces: 5,
         curves: 20,
         points: 0,
+        others: 0,
+        chosen: 0,
         note: "",
         numbers: 0,
+        notes: 0,
         heading: [],
         limits: { y: "auto", z: "auto", load: "auto" },
         errors: [],
+        place: null,
       },
     );
     assert.ok(Number.isInteger(strips) && strips > 20, String(strips));
@@ -79,6 +87,17 @@ suite("Trefftz plane panel", () => {
         .flatMap((g) => g.tabs)
         .some((t) => t.input instanceof vscode.TabInputWebview && t.label === "VOLAR Trefftz Plane: vanilla.avl"),
     );
+
+    // T2899: a narrow panel's plot stays in view: its limits, options and tables are under it.
+    const thin = drawn("the narrow panel", (d) => d.place.width <= 400);
+    await layout(0.75, 0.25);
+    const { place } = await thin;
+    assert.deepStrictEqual([...place.under].sort(), ["limits", "options", "tables"]);
+    assert.ok(place.content <= place.width, `${place.content} wide in ${place.width}`);
+    assert.ok(place.top < 250, `the plot starts ${place.top} pixels down`);
+    const wide = drawn("the wide panel", (d) => d.place.width > 480);
+    await layout(0.3, 0.7);
+    assert.deepStrictEqual((await wide).place.under, []);
 
     // AVL's D switch: without the induced angle.
     const without = drawn("no ai", (d) => !d.shown.includes("ai"));
@@ -107,9 +126,84 @@ suite("Trefftz plane panel", () => {
       "c cl / Cref",
       "ai",
     ]);
+    // T2874: the strip's row and its place in the 3D view are outlined meanwhile.
+    const under = (what: string, row: number | null) =>
+      next(
+        results.onDidReport as vscode.Event<ResultsReport>,
+        what,
+        (r) => r.type === "under" && (r.at?.row ?? null) === row,
+      );
+    // (Run again first: an earlier test may have run this case and closed the results since.)
+    const opened = drawn("the plot of the run", (d) => d.surfaces === 5);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    await opened;
+    await vscode.commands.executeCommand("volar.showGeometry", uri);
+    const row4 = under("the row of strip 4", 3);
+    const in3d = next(geometry.onDidMark, "strip 4 in the 3D view", (m) => m.at !== null);
+    panel.hover(1, 3);
+    assert.deepStrictEqual(await row4, { type: "under", at: { title: "Strips: Wing (YDUP)", row: 3 } });
+    assert.deepStrictEqual(await in3d, { at: { surface: 1, strip: 3 }, lines: 4 });
+    const none = under("no row", null);
+    const none3d = next(geometry.onDidMark, "nothing in the 3D view", (m) => m.at === null);
     const nothing = next(panel.onDidHover, "no box");
     panel.hover(9, 0);
     assert.strictEqual(await nothing, null);
+    assert.deepStrictEqual(await none, { type: "under", at: null });
+    assert.deepStrictEqual(await none3d, { at: null, lines: 0 });
+
+    // T2880: the mouse on a strip of the 3D view marks its four points here, and its row.
+    const curves = drawn("the curves", (d) => d.view === "y");
+    panel.press("views/y");
+    await curves;
+    let points = next(panel.onDidMark, "strip 4's points");
+    const rowOf4 = under("the row of the 3D view's strip", 3);
+    geometry.hover(1, 3 * 8 + 2);
+    assert.deepStrictEqual(await points, { at: { surface: 1, strip: 3 }, points: 4 });
+    assert.deepStrictEqual(await rowOf4, { type: "under", at: { title: "Strips: Wing (YDUP)", row: 3 } });
+    points = next(panel.onDidMark, "no points");
+    const noRow = under("no row for no strip", null);
+    geometry.hover(1, -1);
+    assert.deepStrictEqual(await points, { at: null, points: 0 });
+    await noRow;
+    // And on a row of the results: here and in the 3D view.
+    points = next(panel.onDidMark, "strip 3's points");
+    const row3d = next(geometry.onDidMark, "strip 3 in the 3D view");
+    results.hoverRow("Strips: Wing", 2);
+    assert.deepStrictEqual(await points, { at: { surface: 0, strip: 2 }, points: 4 });
+    assert.deepStrictEqual(await row3d, { at: { surface: 0, strip: 2 }, lines: 4 });
+    // T2882: a click chooses the strip: its points stay marked, in another view too, until Escape.
+    let chosen = next(panel.onDidChoose, "the row's strip chosen");
+    results.clickRow("Strips: Wing", 2);
+    assert.deepStrictEqual(await chosen, { at: { surface: 0, strip: 2 }, points: 4 });
+    chosen = next(panel.onDidChoose, "the 3D view's strip chosen");
+    geometry.click(1, 3 * 8 + 2);
+    assert.deepStrictEqual(await chosen, { at: { surface: 1, strip: 3 }, points: 4 });
+    chosen = next(panel.onDidChoose, "the plot's own strip chosen");
+    panel.hover(0, 1, true);
+    assert.deepStrictEqual(await chosen, { at: { surface: 0, strip: 1 }, points: 4 });
+    const overZ = drawn("the chosen strip over z", (d) => d.view === "z");
+    panel.press("views/z");
+    assert.strictEqual((await overZ).chosen, 4);
+    const overY = drawn("and over y", (d) => d.view === "y");
+    panel.press("views/y");
+    assert.strictEqual((await overY).chosen, 4);
+    chosen = next(panel.onDidChoose, "no strip chosen");
+    panel.key("Escape");
+    assert.deepStrictEqual(await chosen, { at: null, points: 0 });
+    // A row that is no strip's, and no row.
+    points = next(panel.onDidMark, "no strip's points");
+    results.hoverRow("Strips", 1);
+    assert.deepStrictEqual(await points, { at: null, points: 0 });
+    // Another run, or another file, isn't the one on show.
+    for (const [at, count] of [
+      [{ uri: uri.toString(), case: 1, surface: 0, strip: 2 }, 4],
+      [{ uri: uri.toString(), case: 2, surface: 0, strip: 2 }, 0],
+      [{ uri: `${uri.toString()}x`, surface: 0, strip: 2 }, 0],
+    ] as const) {
+      points = next(panel.onDidMark, "the answer");
+      panel.markStrip(at);
+      assert.strictEqual((await points).points, count);
+    }
 
     const picked = next(panel.onDidPickStrip, "the pick");
     panel.hover(1, 3, true);
@@ -145,15 +239,71 @@ suite("Trefftz plane panel", () => {
     panel.setLimits("across", "");
     assert.deepStrictEqual((await cleared).errors, []);
 
-    // Save SVG.
+    // T2887: a note where a click puts it, which a click elsewhere, a run or another view leaves as it is.
+    const notesAfter = async (what: string, act: () => void): Promise<readonly PlotNote[]> => {
+      const changed = next(panel.onDidChangeNotes, what);
+      act();
+      return changed;
+    };
+    const near = (n: PlotNote, x: number, y: number) =>
+      assert.ok(Math.abs(n.x - x) < 0.01 && Math.abs(n.y - y) < 0.01, `${n.text} at ${n.x}, ${n.y}, not ${x}, ${y}`);
+    const [put] = await notesAfter("a note", () =>
+      panel.note({ action: "put", x: 0.25, y: 0.5, text: " tip <stalls> & drops " }),
+    );
+    assert.strictEqual(put.text, "tip <stalls> & drops");
+    near(put, 0.25, 0.5);
+    const two = await notesAfter("a second", () => panel.note({ action: "put", x: 0.75, y: 0.25, text: "flap" }));
+    assert.deepStrictEqual([two[0], two.length], [put, 2]);
+    const dragged = await notesAfter("the drag", () => panel.note({ action: "move", note: 1, x: 0.5, y: 0.75 }));
+    near(dragged[1], 0.5, 0.75);
+    assert.deepStrictEqual(dragged[0], put);
+    const reworded = await notesAfter("the change", () => panel.note({ action: "change", note: 1, text: "flap end" }));
+    assert.deepStrictEqual(reworded, [put, { ...dragged[1], text: "flap end" }]);
+    const over2 = drawn("over z", (d) => d.view === "z");
+    panel.press("views/z");
+    assert.strictEqual((await over2).notes, 0, "a view's notes are its own");
+    const overAgain = drawn("over y again", (d) => d.view === "y");
+    panel.press("views/y");
+    assert.strictEqual((await overAgain).notes, 2);
+    // Delete takes the one a click selected, and only that; without one it takes none.
+    panel.note({ action: "click", note: 0 });
+    panel.note({ action: "key", key: "Escape" });
+    panel.note({ action: "key", key: "Delete" });
+    panel.note({ action: "click", note: 1 });
+    assert.deepStrictEqual(await notesAfter("the deletion", () => panel.note({ action: "key", key: "Delete" })), [put]);
+
+    // Save plot.
     const target = vscode.Uri.joinPath(folder.uri, "vanilla-case-1.trefftz-y.svg");
     const saved = next(panel.onDidSave, "the SVG file");
-    panel.saveSvg(target);
+    panel.savePlot(target);
     assert.strictEqual((await saved).toString(), target.toString());
     const text = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
     await vscode.workspace.fs.delete(target);
     assert.ok(text.includes(">vanilla.avl, case 1: beta 0</text>"));
+    // T2883: a name ending in .png saves the picture instead.
+    const picture = vscode.Uri.joinPath(folder.uri, "vanilla-case-1.trefftz-y.PNG");
+    const drawnTo = next(panel.onDidSave, "the PNG file");
+    panel.savePlot(picture);
+    assert.strictEqual((await drawnTo).toString(), picture.toString());
+    assertPictureOf(Buffer.from(await vscode.workspace.fs.readFile(picture)), text);
+    // T2884: the same picture for the clipboard.
+    const copied = next(panel.onDidCopyPicture, "the picture copied");
+    panel.press("options/copy");
+    assertCopied(await copied, Buffer.from(await vscode.workspace.fs.readFile(picture)));
+    await vscode.workspace.fs.delete(picture);
     assert.strictEqual((text.match(/class="curve /g) ?? []).length, 20);
+    // T2887: with the note, at its place in the plot.
+    const written = /<text class="note" x="([\d.]+)" y="([\d.]+)">([^<]*)<\/text><\/svg>\n<\/svg>\n$/.exec(text);
+    const [, width, height] = /<svg y="\d+" [^>]*width="(\d+)" height="(\d+)"/.exec(text) ?? [];
+    assert.ok(written);
+    assert.strictEqual(written[3], "tip &lt;stalls&gt; &amp; drops");
+    near(
+      { x: Number(written[1]) / Number(width), y: Number(written[2]) / Number(height), text: "saved" },
+      put.x,
+      put.y,
+    );
+    // A note without a text is none.
+    assert.deepStrictEqual(await notesAfter("no text", () => panel.note({ action: "change", note: 0, text: " " })), []);
 
     // T2863: a note once the file is no longer the one that ran, in the file too, until it is again.
     const edit = async (line: string) => {
@@ -168,7 +318,7 @@ suite("Trefftz plane panel", () => {
     const now = await noted;
     assert.deepStrictEqual([now.note, now.curves], ["The file has changed since this run.", 20]);
     const savedNote = next(panel.onDidSave, "the SVG file with the note");
-    panel.saveSvg(target);
+    panel.savePlot(target);
     await savedNote;
     const withNote = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
     await vscode.workspace.fs.delete(target);
@@ -189,6 +339,18 @@ suite("Trefftz plane panel", () => {
     results.press("trefftz");
     await again;
 
+    // T2874: closing the plot under the mouse takes the marks away.
+    const marked = under("the row of strip 3", 2);
+    panel.hover(0, 2);
+    await marked;
+    const unmarked = under("no row once the plot is closed", null);
+    const tab = vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .find((t) => t.input instanceof vscode.TabInputWebview && t.label.startsWith("VOLAR Trefftz Plane"));
+    assert.ok(tab);
+    assert.ok(await vscode.window.tabGroups.close(tab));
+    await unmarked;
+
     // T2867: the root locus names the five cases by their sideslip.
     const { roots } = await api();
     assert.ok(roots);
@@ -198,5 +360,66 @@ suite("Trefftz plane panel", () => {
       (await table).parameters.map((r) => r[0].trim()),
       ["case", "1, beta 0", "2, beta 5", "3, beta 10", "4, beta 15", "5, beta 20"],
     );
+  });
+
+  test("T2903: the run compared in the results panel is drawn thin behind the plot's own", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "vanilla.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const { trefftz, results } = await api();
+    assert.ok(trefftz && results);
+    const drawn = (what: string, others: number, title: string) =>
+      next(trefftz.onDidDraw, what, (d) => d.others === others && d.title === title);
+    const alone = "vanilla.avl, case 1: beta 0";
+
+    // Another case is run first: nothing pinned or compared is left of an earlier test.
+    await vscode.commands.executeCommand("volar.runCase", uri, 3);
+    let plot = drawn("case 1 alone", 0, alone);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showTrefftz", uri, 1), true);
+    await plot;
+
+    // Compare with case 2: its 5 surfaces' 4 curves.
+    plot = drawn("case 2 behind it", 20, `${alone}. Thin lines: case 2`);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.compareCase", 2), true);
+    assert.strictEqual((await plot).curves, 20, "the run's own are still there");
+    const target = vscode.Uri.file(path.join(folder.uri.fsPath, "compared.svg"));
+    const saved = next(trefftz.onDidSave, "the SVG file");
+    trefftz.savePlot(target);
+    await saved;
+    const svg = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
+    await vscode.workspace.fs.delete(target);
+    assert.strictEqual(svg.match(/<path class="other /g)?.length, 20);
+    assert.ok(svg.includes(`>${alone}. Thin lines: case 2</text>`));
+    // The trace of the strips has none, and says so by its heading.
+    plot = drawn("the trace alone", 0, alone);
+    trefftz.press("views/trace");
+    await plot;
+    plot = drawn("over y again", 20, `${alone}. Thin lines: case 2`);
+    trefftz.press("views/y");
+    await plot;
+    // Closed and opened again: still compared.
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    plot = drawn("the plot opened again", 20, `${alone}. Thin lines: case 2`);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showTrefftz", uri, 1), true);
+    await plot;
+
+    // Clear differences takes them away.
+    plot = drawn("no comparison", 0, alone);
+    assert.strictEqual(results.clearDifferences(), true);
+    await plot;
+
+    // A pinned run is behind each later run, until the differences from it are gone.
+    assert.strictEqual(results.setPinned(true), true);
+    plot = drawn("the pinned run behind it", 20, `${alone}. Thin lines: the pinned run`);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    await plot;
+    assert.strictEqual(results.setPinned(false), true);
+    // The run before is not drawn: only what one asked to compare with.
+    plot = drawn("the next run alone", 0, alone);
+    await vscode.commands.executeCommand("volar.runCase", uri, 1);
+    await plot;
+    assert.strictEqual(results.clearDifferences(), true);
   });
 });

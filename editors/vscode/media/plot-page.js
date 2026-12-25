@@ -31,11 +31,105 @@ export function themeColours() {
   };
 }
 
+/**
+ * The picture at `src`, ready to draw. Chromium's decode now and then fails or
+ * never answers on a busy machine: after `wait` milliseconds a new picture is
+ * tried, and the third failure is an error.
+ */
+export async function decoded(src, wait = 2000) {
+  for (let left = 2; ; left--) {
+    const image = new Image();
+    image.src = src;
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("the picture was not ready in time")), wait);
+    });
+    try {
+      await Promise.race([image.decode(), late]);
+      return image;
+    } catch (e) {
+      if (left === 0) {
+        throw e;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/** T2883: the SVG file `svg` as a PNG picture of twice its size, in base 64 ("" for no plot). */
+export async function pngOf(svg) {
+  if (svg === "") {
+    return "";
+  }
+  const image = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+  const canvas = document.createElement("canvas");
+  canvas.width = 2 * image.naturalWidth;
+  canvas.height = 2 * image.naturalHeight;
+  canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png").split(",")[1];
+}
+
+/**
+ * T2884: puts the PNG file `png` (base 64) on the clipboard, as `button`
+ * says for a moment, and gives what to tell the extension: the picture's
+ * size and why VS Code refused it (null: it is there to paste).
+ */
+export async function copyPicture(png, button) {
+  const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+  const [width, height] = [16, 20].map((at) => new DataView(bytes.buffer).getUint32(at));
+  let error = null;
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([bytes], { type: "image/png" }) })]);
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e);
+  }
+  if (error === null && button.dataset.label === undefined) {
+    button.dataset.label = button.textContent;
+    button.textContent = "Copied";
+    setTimeout(() => {
+      button.textContent = button.dataset.label;
+      delete button.dataset.label;
+    }, 1500);
+  }
+  return { type: "picture-copied", width, height, error };
+}
+
+/** T2884: the Copy picture button's hover text. */
+export const COPY_TITLE = "Copy the picture, to paste into a slide or a message";
+
 /** The size for a plot under what the page shows above it: its width, and the height left, at most `ratio` of the width. */
 export function roomFor(plot, ratio = 0.75) {
   const width = Math.max(200, Math.floor(plot.clientWidth));
   const room = Math.floor(window.innerHeight - plot.getBoundingClientRect().top - 8);
   return { width, height: Math.max(180, Math.min(room, Math.round(ratio * width))) };
+}
+
+/** T2899: where `plot` is in its page, for the tests: the page's size, the plot's top edge and the ids of the parts under it. */
+export function placeOf(plot) {
+  const { top, bottom } = plot.getBoundingClientRect();
+  const at = window.scrollY;
+  const parts = [...document.querySelectorAll("body > [id], #toolbar > [id]")].filter((p) => p !== plot);
+  return {
+    width: window.innerWidth,
+    content: document.documentElement.scrollWidth,
+    height: window.innerHeight,
+    top: top + at,
+    under: parts.filter((p) => p.clientHeight > 0 && p.getBoundingClientRect().top >= bottom).map((p) => p.id),
+  };
+}
+
+/** Marks `marks` ({x, y}) on the plot, and nothing else, with dots of class `kind`: "mark" under the mouse, "chosen" by a click. */
+export function markPoints(plot, marks, kind = "mark") {
+  plot.querySelectorAll(`.${kind}`).forEach((m) => m.remove());
+  for (const q of marks) {
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("class", kind);
+    dot.setAttribute("cx", q.x);
+    dot.setAttribute("cy", q.y);
+    dot.setAttribute("r", "4");
+    plot.firstElementChild.append(dot);
+  }
 }
 
 /**
@@ -44,7 +138,7 @@ export function roomFor(plot, ratio = 0.75) {
  */
 export function showTip(plot, at, lines, marks = []) {
   const tip = element("tip");
-  plot.querySelectorAll(".mark").forEach((m) => m.remove());
+  markPoints(plot, lines === null ? [] : marks);
   tip.hidden = lines === null;
   if (lines === null) {
     return null;
@@ -56,14 +150,6 @@ export function showTip(plot, at, lines, marks = []) {
       return row;
     }),
   );
-  for (const q of marks) {
-    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    dot.setAttribute("class", "mark");
-    dot.setAttribute("cx", q.x);
-    dot.setAttribute("cy", q.y);
-    dot.setAttribute("r", "4");
-    plot.firstElementChild.append(dot);
-  }
   const box = plot.getBoundingClientRect();
   const [w, h] = [tip.offsetWidth, tip.offsetHeight];
   const x = box.left + at.x + 14;
@@ -72,9 +158,16 @@ export function showTip(plot, at, lines, marks = []) {
   return lines;
 }
 
-/** Calls `show` with the point under the mouse as it moves over `plot` (-1 off every point) and `pick` on a click. */
+/**
+ * Calls `show` with the point under the mouse as it moves over `plot` (-1 off
+ * every point, and T2887 on a note or while one is put or dragged) and `pick`
+ * on a click.
+ */
 export function follow(plot, under, show, pick) {
   const at = (e) => {
+    if (e.target.closest(".note, .placing, .dragging") !== null) {
+      return -1;
+    }
     const box = plot.getBoundingClientRect();
     return under(e.clientX - box.left, e.clientY - box.top);
   };

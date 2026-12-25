@@ -15,6 +15,8 @@ export interface RunAnswer {
   readonly modes?: unknown;
   /** The `convergence` object of `volar solve --convergence --json` (T2827), when asked for. */
   readonly convergence?: unknown;
+  /** `volar shear --torsion --json` for the case (T2671), when asked for. */
+  readonly shear?: unknown;
 }
 
 /** One finished run: what was asked and the answer. */
@@ -28,12 +30,23 @@ export interface RunEvent {
   readonly modes?: boolean;
   /** T2827: the run also checked the mesh convergence (the re-run on save doesn't: it solves again at twice the counts). */
   readonly convergence?: boolean;
+  /** T2671: the run also asked for the shear, bending and torsion curves (a re-run asks again). */
+  readonly shear?: boolean;
   /** T1630: the run trimmed alpha to this CL (a re-run trims again). */
   readonly trimCl?: number;
   /** T1648: the run trimmed for level flight at this velocity. */
   readonly trimVelocity?: number;
   /** T1648: the controls the run trimmed to zero moment. */
   readonly zeroMoments?: ZeroMoments;
+}
+
+/** T2903: a run that the one on show, case `case` of file `uri`, is compared with. */
+export interface ComparedRun {
+  readonly uri: string;
+  readonly case: number;
+  /** What it is: "case 2", "case 2, trimmed to CL 0.5" or "the pinned run". */
+  readonly label: string;
+  readonly answer: RunAnswer | null;
 }
 
 /** T1648: controls trimmed to zero pitching (Cm), rolling (Cl) and yawing (Cn) moment, by name. */
@@ -56,6 +69,8 @@ export interface RunOptions {
   readonly modes?: boolean;
   /** T2827: how far CL and CDind are from an endlessly fine mesh (`volar solve --convergence`), not with a trim. */
   readonly convergence?: boolean;
+  /** T2671: the shear, bending and torsion along each surface (`volar shear --torsion`), not with a trim. */
+  readonly shear?: boolean;
   /** T1630: trim alpha to this CL (`volar trim --cl`), not with `modes`. */
   readonly trimCl?: number;
   /** T1648: trim for level flight at this velocity (`volar trim --velocity`), not with `trimCl` or `modes`. */
@@ -101,6 +116,7 @@ export function runParams(
     elements: true,
     ...(opts.modes === true ? { modes: true } : {}),
     ...(opts.convergence === true ? { convergence: true } : {}),
+    ...(opts.shear === true ? { shear: true } : {}),
     ...(opts.modes === true && levels !== "" ? { levels } : {}),
     ...(opts.modes === true && settings.conditionNumbers === true ? { conditions: true } : {}),
     ...(opts.trimCl !== undefined ? { trimCl: opts.trimCl } : {}),
@@ -188,6 +204,14 @@ export function trimOptions(t: number | null | RunOptions): RunOptions {
     ...(zeroMoments !== undefined ? { zeroMoments } : {}),
     ...(t.modes === true ? { modes: true } : {}),
   };
+}
+
+/**
+ * T2906: the options of a run to compare with run `shown`: its trim and, as
+ * that run has them, the modes and the shear curves.
+ */
+export function compareOptions(shown: RunOptions): RunOptions {
+  return { ...trimOptions(shown), ...(shown.shear === true ? { shear: true } : {}) };
 }
 
 /** T1648: Trim's velocity as typed: a positive finite number, else the message to show. */

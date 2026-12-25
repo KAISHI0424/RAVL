@@ -27,7 +27,10 @@ import {
   PIN_FILTER,
   UNPIN_FILTER,
   limitedFilters,
+  labelledPins,
   pinnedFilters,
+  RENAME_PIN,
+  restoredLabels,
   restoredPinned,
   restoredSorts,
   restoredRecent,
@@ -36,7 +39,8 @@ import {
   stateOf,
   notedLines,
 } from "./results-state.js";
-import { addedLine, chartText, chartTitle, dotTarget, linesSvg, standaloneSvg } from "./chart.js";
+import { addedLine, chartAxes, chartFile, chartText, chartTitle, dotColumn, dotTarget, linesSvg } from "./chart.js";
+import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
 const vscode = acquireVsCodeApi();
 
@@ -78,6 +82,7 @@ function saveState() {
         differenceMode,
         pinned,
         [...sorts].map(([table, x]) => ({ table, ...x })),
+        pinLabels,
       ),
     );
   }
@@ -126,11 +131,13 @@ function draw(r) {
   document.getElementById("save-report").hidden = r.tables.length === 0;
   // T1818: a single run's JSON answer.
   document.getElementById("save-json").hidden = r.json !== true;
+  document.getElementById("open-json").hidden = r.json !== true;
   // T1646: the toolbar's separator, between the export and comparison buttons.
   document.getElementById("sep").hidden = r.tables.length === 0;
   // T2842: one run's plot, not the All cases table's.
   document.getElementById("trefftz").hidden = r.tables.length === 0 || r.allCasesOf !== undefined;
-  document.getElementById("clear").hidden = r.compared !== true;
+  // T2893: a comparison still being solved is one to clear too.
+  document.getElementById("clear").hidden = r.compared !== true && typeof r.comparing !== "string";
   // T1684: switch the differences between plain changes and percentages.
   const diffMode = document.getElementById("diff-mode");
   diffMode.hidden = r.compared !== true;
@@ -141,10 +148,14 @@ function draw(r) {
   document.getElementById("keys").hidden = r.tables.length === 0;
   const compared = document.getElementById("compared");
   const other = typeof r.comparedWith === "number" ? r.comparedWith : null;
-  compared.hidden = other === null;
   // T1675: and the trim targets that case was run with.
   const as = typeof r.comparedAs === "string" ? `, ${r.comparedAs}` : "";
-  compared.textContent = other === null ? "" : `Differences from run case ${other}${as}`;
+  // T2893: and that another case is still being solved for one, or why it gave none.
+  compared.textContent = [
+    ...(other === null ? [] : [`Differences from run case ${other}${as}`]),
+    ...(typeof r.comparing === "string" ? [r.comparing] : []),
+  ].join(". ");
+  compared.hidden = compared.textContent === "";
   // T1636: pin this run as the baseline, or unpin it.
   const pin = document.getElementById("pin");
   pin.hidden = r.tables.length === 0;
@@ -172,6 +183,14 @@ function draw(r) {
       cols.addEventListener("click", () => vscode.postMessage({ type: "pick-columns" }));
       h.append(cols);
     }
+    // T1912: what the modes table shows, picked the same way.
+    if (t.optionsButton === true) {
+      const opts = el("button", "Options...");
+      opts.className = "options";
+      opts.title = "Add condition numbers or flying-quality levels to this table";
+      opts.addEventListener("click", () => vscode.postMessage({ type: "modes-options" }));
+      h.append(opts);
+    }
     // T1809: the All cases table runs its failed cases again.
     // T1811: the button says how many failed and its tooltip which.
     const failedCases = Array.isArray(t.notes)
@@ -185,7 +204,8 @@ function draw(r) {
       h.append(again);
     }
     // T1798: the failed cases' whole errors as text.
-    if (Array.isArray(t.notes) && t.notes.some((n) => typeof n === "string" && n !== "")) {
+    // T2895: a modes table's notes are its levels' requirements, not errors.
+    if (t.notesHeading === undefined && Array.isArray(t.notes) && t.notes.some((n) => typeof n === "string" && n !== "")) {
       const errs = el("button", "Copy errors");
       errs.className = "copy-errors";
       errs.title = "Copy each failed case's number and whole message";
@@ -276,7 +296,7 @@ function draw(r) {
       tr.addEventListener("click", (e) => {
         if (e.target.closest("a, button") === null) {
           pickRow(tr, t.title, i);
-          // T1699: a Delta Cp row charts its strip under the table.
+          // T1699: a Delta Cp row charts its strip under the table, T2671: a shear row its curve.
           if (Array.isArray(t.points?.[i])) {
             showChart(table, t, i);
           }
@@ -502,6 +522,8 @@ function applyFilter(report) {
 let recent = [];
 // T1707: the pinned filters (first in the Recent dropdown, outside its limit).
 let pinned = [];
+// T1709: their labels, [filter, label] pairs.
+let pinLabels = [];
 let recallAt = -1;
 let typed = "";
 /** T1668: remember the box's text as used (Enter, leaving the box). */
@@ -517,7 +539,7 @@ function remember() {
 const recentBox = document.getElementById("recent");
 let recentReported = "";
 function showRecent() {
-  const items = recentOptions(recent, pinned, filterBox.value);
+  const items = recentOptions(recent, pinned, filterBox.value, pinLabels);
   recentBox.replaceChildren(
     ...items
       .filter((o) => o.group === undefined)
@@ -556,6 +578,7 @@ function showRecent() {
 function option(o) {
   const opt = el("option", o.label);
   opt.value = o.value;
+  opt.title = o.title ?? "";
   return opt;
 }
 recentBox.addEventListener("change", () => {
@@ -567,9 +590,19 @@ recentBox.addEventListener("change", () => {
   } else if (v === PIN_FILTER || v === UNPIN_FILTER) {
     const f = filterBox.value.trim();
     pinned = v === PIN_FILTER ? pinnedFilters(pinned, f) : pinned.filter((x) => x !== f);
+    pinLabels = pinLabels.filter(([x]) => pinned.includes(x));
     recent = limitedFilters(rememberedFilters(recent, f, pinned), pinned);
     saveState();
     showRecent();
+  } else if (v === RENAME_PIN) {
+    // T1709: the extension asks for the label and sends it back ("label-pin").
+    const filter = filterBox.value.trim();
+    recentBox.value = "";
+    vscode.postMessage({
+      type: "rename-pin",
+      filter,
+      label: pinLabels.find(([x]) => x === filter)?.[1] ?? "",
+    });
   } else if (v !== "") {
     filterBox.value = v;
     recallAt = -1;
@@ -593,7 +626,7 @@ function onKey(e) {
     chartTable = null;
     removeCharts();
     saveState();
-    vscode.postMessage({ type: "chart", title: null, row: null, points: 0, lines: [] });
+    vscode.postMessage({ type: "chart", title: null, row: null, points: 0, lines: [], behind: [] });
     return;
   }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "f" || e.key === "F")) {
@@ -723,6 +756,7 @@ let chartFlip = false;
 
 /** T1699, T1700: the chart rows of every table, removed. */
 function removeCharts() {
+  hoverDot(null);
   for (const tr of document.querySelectorAll("tr.chart")) {
     tr.remove();
   }
@@ -742,6 +776,10 @@ function showChart(table, t, row) {
     // T1704: where a click on its dots goes.
     table: t.title,
     row,
+    // T2671: a shear curve's own name, axes and stations.
+    ...t.charts?.[row],
+    // T2906: the compared run's curve, thin behind it.
+    ...(t.was?.[row] ? { was: { name: comparedRun(), points: t.was[row] } } : {}),
   });
   renderChart(table, t.columns.length);
   chartTable = t.title;
@@ -752,7 +790,16 @@ function showChart(table, t, row) {
     row,
     points: t.points[row].length,
     lines: chartLines.map((l) => l.label),
+    behind: chartLines.map((l) => l.was?.name ?? null),
   });
+}
+
+/** T2906: the run that the differences are from: "run case 2", "the pinned run", "the previous run". */
+function comparedRun() {
+  if (typeof shown.comparedWith === "number") {
+    return `run case ${shown.comparedWith}${typeof shown.comparedAs === "string" ? `, ${shown.comparedAs}` : ""}`;
+  }
+  return shown.pinned === true ? "the pinned run" : "the previous run";
 }
 
 /** T1699, T1700: draw `chartLines` in the chart row of `table` (made if missing, spanning `columns`). */
@@ -766,22 +813,29 @@ function renderChart(table, columns) {
     td.colSpan = columns;
     // T1704: a click on a dot opens its strip's row and picks the strip, as a row click does.
     td.addEventListener("click", (e) => {
-      const g = e.target.closest?.("circle")?.closest("g[class^='line-']");
-      const to = g ? dotTarget(chartLines, Number(g.getAttribute("class").slice(5))) : null;
+      const circle = e.target.closest?.("circle");
+      const g = circle?.closest("g[class^='line-']");
+      const dot = g ? [...g.querySelectorAll("circle")].indexOf(circle) : -1;
+      const to = g ? dotTarget(chartLines, Number(g.getAttribute("class").slice(5)), dot) : null;
       if (to !== null) {
         scrollTo(to.table, to.row);
         vscode.postMessage({ type: "row", title: to.table, row: to.row });
       }
     });
+    // T1710: the dot under the mouse marks its vortex's cell, and its panel in the 3D view.
+    td.addEventListener("mouseover", (e) => hoverDot(e.target.closest?.("circle") ?? null));
+    td.addEventListener("mouseleave", () => hoverDot(null));
     tr.append(td);
     table.append(tr);
   }
+  hoverDot(null);
   const title = chartTitle(chartLines, chartFlip);
+  const { x, y } = chartAxes(chartLines);
   tr.firstChild.innerHTML = linesSvg(chartLines, title, undefined, chartFlip);
   // T1701: the charted numbers to the clipboard.
   const copy = el("button", "Copy data");
   copy.className = "chart-copy";
-  copy.title = "Copy the charted x/c and Delta Cp as tab-separated columns";
+  copy.title = `Copy the charted ${x} and ${y} as tab-separated columns`;
   const lines = chartLines;
   copy.addEventListener("click", () =>
     vscode.postMessage({
@@ -794,7 +848,7 @@ function renderChart(table, columns) {
   // T1708: the Delta Cp axis negative up (as pressure plots are read), or back.
   const flip = el("button", "Flip");
   flip.className = "chart-flip";
-  flip.title = "Draw Delta Cp negative up, or positive up again";
+  flip.title = `Draw ${y} negative up, or positive up again`;
   flip.setAttribute("aria-pressed", String(chartFlip));
   flip.addEventListener("click", () => {
     chartFlip = !chartFlip;
@@ -802,30 +856,31 @@ function renderChart(table, columns) {
     saveState();
     vscode.postMessage({ type: "chart-flipped", flip: chartFlip });
   });
-  // T1736: the chart as an .svg file, in the panel's colours.
-  const save = el("button", "Save SVG");
+  // T1736, T2883: the chart as an SVG or PNG file, in the panel's colours.
+  const save = el("button", "Save chart");
   save.className = "chart-save";
-  save.title = "Save the chart as an .svg file (NAME-case-N.delta-cp.svg)";
-  const svg = () => standaloneSvg(lines, title, panelColours(), undefined, chartFlip);
-  save.addEventListener("click", () => vscode.postMessage({ type: "save-chart", svg: svg() }));
+  const kind = y === "Delta Cp" ? "delta-cp" : y.split(" ")[0];
+  save.title = `Save the chart as an SVG or PNG file (NAME-case-N.${kind}.svg)`;
+  // T2872: with the run's heading, as the plot panels' files have.
+  const svg = () =>
+    chartFile(lines, document.getElementById("heading").textContent, title, themeColours(), undefined, chartFlip);
+  save.addEventListener("click", async () => {
+    const text = svg();
+    vscode.postMessage({ type: "save-chart", kind, svg: text, png: await pngOf(text) });
+  });
+  // T2884: the picture on the clipboard.
+  const copyPng = el("button", "Copy picture");
+  copyPng.className = "chart-copy-picture";
+  copyPng.title = COPY_TITLE;
+  copyPng.addEventListener("click", async () =>
+    vscode.postMessage(await copyPicture(await pngOf(svg()), copyPng)),
+  );
   // T2740: the same text on the clipboard.
   const copySvg = el("button", "Copy SVG");
   copySvg.className = "chart-copy-svg";
   copySvg.title = "Copy the chart as SVG text, for pasting into Inkscape or a document";
   copySvg.addEventListener("click", () => vscode.postMessage({ type: "copy-chart-svg", svg: svg() }));
-  tr.firstChild.prepend(copy, flip, save, copySvg, el("br"));
-}
-
-/** T1736: the colours the chart is drawn in (results.ts's styles), read from the VS Code theme. */
-function panelColours() {
-  const css = getComputedStyle(document.body);
-  const of = (name) => css.getPropertyValue(`--vscode-${name}`);
-  return {
-    background: of("editor-background"),
-    text: of("descriptionForeground"),
-    frame: of("panel-border"),
-    lines: ["blue", "orange", "green", "purple"].map((c) => of(`charts-${c}`)),
-  };
+  tr.firstChild.prepend(copy, flip, save, copyPng, copySvg, el("br"));
 }
 
 /** T1729: tell the extension the sorted tables' row orders. */
@@ -912,6 +967,65 @@ function scrollTo(title, row) {
   vscode.postMessage({ type: "scrolled", title, found, unfolded, ...(typeof row === "number" ? { row } : {}) });
 }
 
+/** T1710: the cell of the chart's dot under the mouse, marked; `{title, row, column}`, or null for no dot. */
+let hoveredDot = null;
+function hoverDot(circle) {
+  const g = circle?.closest("g[class^='line-']");
+  const line = g ? Number(g.getAttribute("class").slice(5)) : -1;
+  const dot = g ? [...g.querySelectorAll("circle")].indexOf(circle) : -1;
+  const to = dotTarget(chartLines, line, dot);
+  let cell = null;
+  if (to !== null) {
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === to.table);
+    const tr = h?.nextElementSibling?.querySelector(`tr[data-row="${to.row}"]`);
+    const cells = [...(tr?.children ?? [])];
+    // A cell's own text, without a comparison's difference after it.
+    const texts = cells.map((td) => td.firstChild?.textContent ?? "");
+    const column = to.column ?? dotColumn(texts, dot);
+    if (column >= 0) {
+      cell = { title: to.table, row: to.row, column, td: cells[column] };
+    }
+  }
+  if (hoveredDot?.td === cell?.td) {
+    return;
+  }
+  hoveredDot?.td.classList.remove("under-dot");
+  cell?.td.classList.add("under-dot");
+  hoveredDot = cell;
+  const at = cell === null ? null : { title: cell.title, row: cell.row, column: cell.column };
+  vscode.postMessage({ type: "dot", at });
+}
+
+/**
+ * T2880: tell the extension which row the mouse is on, as {title, row}, when
+ * it comes on another one, and null when it is on none. While it is still
+ * on its way down to the cell, so that a chart's dot is told after it.
+ */
+let toldRow = null;
+function tellRow(tr) {
+  const title = tr?.closest("table").previousElementSibling?.dataset.title;
+  const at = title === undefined ? null : { title, row: Number(tr.dataset.row) };
+  if (at?.title !== toldRow?.title || at?.row !== toldRow?.row) {
+    toldRow = at;
+    vscode.postMessage({ type: "row-under", at });
+  }
+}
+document
+  .getElementById("tables")
+  .addEventListener("mouseover", (e) => tellRow(e.target.closest?.("tr[data-row]") ?? null), true);
+document.getElementById("tables").addEventListener("mouseleave", () => tellRow(null));
+
+/** T2874: outline row `at` ({title, row}) while the mouse is on its strip in the Trefftz plot, or none (null). */
+function markUnder(at) {
+  for (const r of document.querySelectorAll("tr.under-dot")) {
+    r.classList.remove("under-dot");
+  }
+  const h = at && [...document.querySelectorAll("h2")].find((x) => x.dataset.title === at.title);
+  const tr = h?.nextElementSibling?.querySelector(`tr[data-row="${at.row}"]`);
+  tr?.classList.add("under-dot");
+  vscode.postMessage({ type: "under", at: tr ? at : null });
+}
+
 /** T1637: open or fold every folded table under heading `h`'s table; report how many are folded. */
 function setAll(h, open) {
   for (const [fh, ft] of h.foldGroup ?? []) {
@@ -929,6 +1043,7 @@ document.getElementById("back").addEventListener("click", () => vscode.postMessa
 document.getElementById("report").addEventListener("click", () => vscode.postMessage({ type: "report" }));
 document.getElementById("save-report").addEventListener("click", () => vscode.postMessage({ type: "save-report" }));
 document.getElementById("save-json").addEventListener("click", () => vscode.postMessage({ type: "save-json" }));
+document.getElementById("open-json").addEventListener("click", () => vscode.postMessage({ type: "open-json" }));
 document.getElementById("clear").addEventListener("click", () => vscode.postMessage({ type: "clear" }));
 document.getElementById("trefftz").addEventListener("click", () => vscode.postMessage({ type: "trefftz" }));
 document
@@ -959,6 +1074,7 @@ window.addEventListener("message", (e) => {
       "report",
       "save-report",
       "save-json",
+      "open-json",
       "clear",
       "trefftz",
       "pin",
@@ -967,7 +1083,7 @@ window.addEventListener("message", (e) => {
       "back",
     ].includes(e.data.button)
       ? document.getElementById(e.data.button)
-      : ["chart-copy", "chart-flip", "chart-save", "chart-copy-svg"].includes(e.data.button)
+      : ["chart-copy", "chart-flip", "chart-save", "chart-copy-picture", "chart-copy-svg"].includes(e.data.button)
         ? document.querySelector(`button.${e.data.button}`)
         : e.data.button === "sort"
           ? // T1729: a sortable table's column heading (row: the column, from 0).
@@ -1032,6 +1148,24 @@ window.addEventListener("message", (e) => {
     // T1704: the extension's tests click dot `dot` of chart line `line`.
     const dot = document.querySelectorAll(`tr.chart g.line-${Number(e.data.line)} circle`)[Number(e.data.dot)];
     dot?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  } else if (e.data?.type === "hover-dot") {
+    // T1710: the extension's tests put the mouse on a dot, or (line -1) take it away.
+    const dot = document.querySelectorAll(`tr.chart g.line-${Number(e.data.line)} circle`)[Number(e.data.dot)];
+    (dot ?? document.querySelector("tr.chart td"))?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  } else if (e.data?.type === "hover-row") {
+    // T2880: the extension's tests put the mouse on a row, or (row -1) take it away.
+    const h = [...document.querySelectorAll("h2")].find((x) => x.dataset.title === e.data.title);
+    const td = h?.nextElementSibling?.querySelector(`tr[data-row="${e.data.row}"] td`);
+    (td ?? document.getElementById("tables")).dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  } else if (e.data?.type === "under") {
+    markUnder(e.data.at);
+  } else if (e.data?.type === "label-pin") {
+    // T1709: unpinned meanwhile, there is nothing to label.
+    if (pinned.includes(e.data.filter)) {
+      pinLabels = labelledPins(pinLabels, e.data.filter, e.data.label);
+      saveState();
+      showRecent();
+    }
   } else if (e.data?.type === "pick-recent") {
     // T1682: the extension's tests pick an item of the Recent dropdown.
     recentBox.value = String(e.data.value);
@@ -1068,6 +1202,7 @@ window.addEventListener("resize", fitRoom);
 const saved = restoredResults(vscode.getState());
 filterBox.value = restoredFilter(vscode.getState());
 pinned = restoredPinned(vscode.getState());
+pinLabels = restoredLabels(vscode.getState());
 recent = restoredRecent(vscode.getState());
 showRecent();
 for (const t of restoredOpened(vscode.getState())) {
@@ -1082,7 +1217,8 @@ for (const x of restoredSorts(vscode.getState())) {
 // T1706: the Percent/Absolute button reads as before the reload.
 differenceMode = restoredDifferences(vscode.getState());
 if (saved !== null) {
-  draw(saved);
+  // T2893: nothing is being solved after a reload.
+  draw({ ...saved, comparing: undefined });
   // T1702: the chart, back in its table.
   const chartHead = [...document.querySelectorAll("#tables h2")].find((x) => x.dataset.title === chart?.table);
   const chartOf = saved.tables.find((x) => x.title === chart?.table);

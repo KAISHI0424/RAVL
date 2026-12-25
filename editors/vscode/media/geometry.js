@@ -3,7 +3,7 @@
 // highlights the model-tree selection, and reports back to the extension:
 //
 //   extension -> panel: {type: "geometry", geometry, selection}
-//                       {type: "select", selection}
+//                       {type: "select", selection}   (a tree item; T2873: turn to it)
 //                       {type: "run", uri, result, map}   (T138; T1638: the quantity is the panel's)
 //                       {type: "range", text}   (T1623, as if typed in the range box)
 //                       {type: "quantity", quantity}   (T1638, as if picked)
@@ -16,7 +16,9 @@
 //                       {type: "survey", uri, text, answer}   (T2855: `volar/survey`'s, for a "survey" asked)
 //                       {type: "animate", uri, run, mode, title, units}   (T1640: a run case of `volar modes --json`
 //                       and its mode from 0; units: {length, time, velocity})
+//                       {type: "mark", at}   (T1710: outline the panel of {surface, strip, vortex}, without vortex the strip, null: none)
 //                       {type: "player", button}   (T1640, for tests: press a button of the animation's bar)
+//                       {type: "save-frames"}   (T2866: send the animation's frames)
 //                       {type: "key", key}   (T1688, for tests: a key pressed on the view)
 //   panel -> extension: {type: "ready"}
 //                       {type: "drawn", summary, renderer, error}
@@ -25,14 +27,21 @@
 //                       T1696: the quantity coloured by)
 //                       {type: "coloured", quantity, min, max, map, panels, range, rangeError}
 //                       {type: "hovered", label}   (T1644, after a "hover" message)
-//                       {type: "strip-shown", surface, strip, found, moved, target}   (T1657, after a "strip"
-//                       message; T1659: once the eased turn ends, with the camera's target)
+//                       {type: "under", at}   (T2880: the mouse came on this strip {surface, strip}, or null: left it)
+//                       {type: "marked", at, lines}   (T1710, after a "mark" message: how many lines are drawn)
+//                       {type: "strip-shown", surface, strip, found, moved, target, distance}   (T1657, after a
+//                       "strip" message; T1659: once the eased turn ends, with the camera's target; T1670: and distance)
+//                       {type: "selection-shown", selection, found, moved, target, distance}   (T2873, after a
+//                       "select" message, once the eased turn ends)
 //                       {type: "viewed", target}   (T1659, after a "view" message)
 //                       {type: "items", shown, labels, scale, scaleError}   (T2847, the lines of each item shown)
 //                       {type: "survey", text}   (T2855: asks for the flow at these points)
 //                       {type: "picture", data, width, height}   (T2857: Save PNG's file, in base 64, and the drawing's size)
 //                       {type: "animated", state, refused}   (T1640: the frame on show, five times a second while it
 //                       plays; null once stopped; refused: that mode can't be animated)
+//                       {type: "save-frames", case, mode, count}   (T2866: asks where to save an animation's frames)
+//                       {type: "frame", data, width, height}   (T2866: one of them, as a "picture")
+//                       {type: "frames", count, complete}   (T2866: that was the last; not complete: stopped before)
 //                       {type: "turned", view, azimuth, elevation, target, distance}   (T1689, after a view key)
 //
 // Drag: orbit. Shift+drag or right drag: pan. Wheel: zoom. Double-click:
@@ -51,6 +60,8 @@ import {
   panelColours,
   panelLabel,
   panelOfTriangle,
+  changeTitle,
+  panelChanges,
   panelValues,
   QUANTITIES,
   DCP_MAP,
@@ -64,6 +75,7 @@ import {
   legendTitle,
   restoredView,
   stripCentre,
+  stripSize,
   stripOfPanel,
   stripOutline,
   summary,
@@ -74,6 +86,9 @@ import {
   triadAxes,
   VIEWS,
   viewStateOf,
+  selectionBox,
+  vortexOutline,
+  zoomedDistance,
   overlaySvg,
   keptSelection,
   SHOW_NOTHING,
@@ -91,6 +106,8 @@ import {
 } from "./geometry-items.js";
 import { airplaneLines, endPoints } from "./animation.js";
 import { Player, PLAYER_KEYS } from "./player.js";
+import { copyPicture, COPY_TITLE, decoded } from "./plot-page.js";
+import { Notes } from "./plot-notes.js";
 import { colourRange, legendSvg, parseRange, rangeText } from "./legend.js";
 
 const vscode = acquireVsCodeApi();
@@ -137,13 +154,16 @@ scene3.add(light);
 let model = null;
 let current = null; // {scene, objects: [{kind, item, mesh, lines}]}
 let selection = null;
-let run = null; // T138: {uri, result, map}; T2837: and notes, which run it is
+let run = null; // T138: {uri, result, map}; T2837: and notes, which run it is; T2905: and other, {label, result} of the run compared with it, or null
 let geometryAnswer = null;
 // T1623: the legend's range setting (parseRange), kept in the state.
 let range = { mode: "auto" };
 let rangeError = null;
 // T1638: the strip quantity the panel colours by (QUANTITIES), kept in the state.
 let quantity = "cl";
+// T2905: colour by the change from the compared run while there is one; its colour range is its own.
+let change = false;
+let changeRange = { mode: "auto" };
 // T2847: the Show menu's items and the loading arrows' scale, kept in the state.
 let show = { ...SHOW_NOTHING };
 let hidden = new Set(); // T2853: the `partKey`s of the parts not drawn
@@ -162,6 +182,38 @@ if (saved !== null) {
   range = saved.range;
   quantity = saved.quantity;
   show = saved.show;
+}
+
+/** T2889: the notes typed on each file's view, in a layer over the drawing. */
+const noteLayer = document.getElementById("notes");
+const notes = new Notes(
+  noteLayer,
+  (_group, _key, label, title, press) => {
+    const b = document.createElement("button");
+    b.title = title.replace("on the plot", "on the view");
+    b.append(label);
+    b.addEventListener("click", press);
+    document.getElementById("keys").before(b);
+    return b;
+  },
+  vscode.getState()?.notes,
+  () => {
+    keepState();
+    vscode.postMessage({ type: "notes", notes: notes.list });
+  },
+);
+const keepState = () =>
+  vscode.setState({ ...viewStateOf(model.uri, view, selection, range, quantity, show), notes: notes.all });
+
+/** Lays the notes' layer over the drawing, `w` by `h` pixels, for the file shown. */
+let laid = "";
+function layNotes(w, h) {
+  const now = `${w} ${h} ${model?.uri}`;
+  if (now !== laid) {
+    laid = now;
+    noteLayer.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" id="note-layer" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"></svg>`;
+    notes.show(model?.uri ?? null);
+  }
 }
 
 function background() {
@@ -211,12 +263,19 @@ function framed(bounds) {
 
 /** The toolbar's height the drawing was last fitted under. */
 let headHeight = head.offsetHeight;
+/** The room the colour scale was last drawn for: 8 pixels stay free above and below it. */
+let scaleRoom = null;
+/** What the colour scale shows, or null without colours. */
+let scaleShown = null;
 
 function render() {
   // T2859: a run's controls can make the toolbar a line higher, which leaves the drawing less room.
   if (head.offsetHeight !== headHeight) {
     headHeight = head.offsetHeight;
     keepFraming();
+  }
+  if (scaleRoom !== null && area().h - 16 !== scaleRoom) {
+    drawScale();
   }
   // T1714: keys, the wheel and a restored state zoom only so far from the framed model.
   if (current !== null && current.scene !== null) {
@@ -227,7 +286,7 @@ function render() {
     }
   }
   if (model !== null) {
-    vscode.setState(viewStateOf(model.uri, view, selection, range, quantity, show));
+    keepState();
   }
   showCamera();
   if (renderer === null) {
@@ -237,6 +296,7 @@ function render() {
   const { w, h } = area();
   document.body.style.setProperty("--head", `${head.offsetHeight}px`);
   renderer.setSize(w, h);
+  layNotes(w, h);
   drawTriad();
   placeCamera();
   dashSteady(h);
@@ -271,7 +331,7 @@ function drawItems() {
   const shown = {};
   const flow = needsSurvey(show.items) ? survey : null;
   for (const id of show.items) {
-    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scale, hidden, flow);
+    const { groups, numbers } = itemLines(id, geometryAnswer, itemsAnswer, result, show.scales[id], hidden, flow);
     shown[id] = groups.length > 0 ? groups.reduce((n, g) => n + g.segments.length, 0) : numbers.length;
     for (const { colour, segments } of groups.filter((g) => g.segments.length > 0)) {
       const lines = new THREE.LineSegments(
@@ -298,7 +358,7 @@ function drawItems() {
     box.parentElement.title = without ? "Shown after a run of this file" : "";
   }
   showButton.hidden = itemsAnswer === null;
-  vscode.postMessage({ type: "items", shown, labels: labels.length, scale: show.scale, scaleError, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError, survey: show.survey, surveyError });
+  vscode.postMessage({ type: "items", shown, labels: labels.length, scales: show.scales, scaleError: Object.values(scaleErrors).find((e) => e !== null) ?? null, hidden: [...hidden], perspective: show.perspective, angles: anglesText(view), anglesError, survey: show.survey, surveyError });
 }
 
 /** T2855: asks for the flow at the points box's points when it is shown and the file has a run. */
@@ -474,12 +534,18 @@ function draw(geometry, keepView) {
 function colourSurfaces(report) {
   const legend = document.getElementById("legend");
   const matches = run !== null && model !== null && run.uri === model.uri;
-  const data = matches ? panelValues(geometryAnswer, run.result, quantity) : null;
+  const own = matches ? panelValues(geometryAnswer, run.result, quantity) : null;
+  // T2905: the change from the compared run, white where there is none.
+  const other = matches ? run.other : null;
+  const changes = other === null ? null : panelChanges(geometryAnswer, run.result, other.result, quantity);
+  const changed = change && changes !== null;
+  const data = changed ? changes : own;
   // T1623: the range the user set (auto: the data's own; T1691: symmetric
   // about zero for Delta Cp, on its own map).
-  const dcp = quantity === "dcp";
-  const setting = dcp && range.mode === "auto" ? { mode: "symmetric" } : range;
-  const map = dcp ? DCP_MAP : run?.map;
+  const signed = changed || quantity === "dcp";
+  const picked = changed ? changeRange : range;
+  const setting = signed && picked.mode === "auto" ? { mode: "symmetric" } : picked;
+  const map = signed ? DCP_MAP : run?.map;
   const values = data === null ? null : { ...data, ...colourRange(data.min, data.max, setting) };
   // T1691: the picker stays while the run matches, so a quantity the run
   // lacks can be changed back.
@@ -511,10 +577,15 @@ function colourSurfaces(report) {
   legend.hidden = values === null;
   rangeBox.hidden = values === null;
   quantityBox.hidden = !pickable;
-  legend.innerHTML =
-    values === null
-      ? ""
-      : legendSvg({ title: legendTitle(quantity), min: values.min, max: values.max, map, notes: run.notes });
+  changeButton.hidden = changes === null;
+  changeButton.setAttribute("aria-pressed", String(changed));
+  if (rangeError === null) {
+    rangeBox.value = rangeText(picked);
+  }
+  const notes = values === null ? [] : [...run.notes, ...(changed ? [`Change from ${other.label}`] : [])];
+  const title = changed ? changeTitle(quantity) : legendTitle(quantity);
+  scaleShown = values === null ? null : { title, min: values.min, max: values.max, map, notes };
+  drawScale();
   document.body.classList.toggle("scaled", values !== null);
   if (report) {
     vscode.postMessage({
@@ -524,11 +595,19 @@ function colourSurfaces(report) {
       max: values === null ? null : values.max,
       map: values === null ? null : map,
       panels,
-      range: rangeText(range),
+      range: rangeText(picked),
       rangeError,
-      notes: values === null ? [] : run.notes,
+      notes,
+      change: changed,
+      comparable: changes !== null,
     });
   }
+}
+
+/** T2865: the colour scale, no higher than the panel. */
+function drawScale() {
+  scaleRoom = area().h - 16;
+  legend.innerHTML = scaleShown === null ? "" : legendSvg({ ...scaleShown, room: scaleRoom });
 }
 
 /** T138: the orientation triad, turned with the camera. */
@@ -559,9 +638,10 @@ function applyRange(text) {
   rangeError = r.error ?? null;
   rangeBox.classList.toggle("bad", rangeError !== null);
   rangeBox.title = rangeError ?? "Colour range: auto, symmetric, or the min and max";
-  if (rangeError === null) {
+  if (rangeError === null && changeButton.getAttribute("aria-pressed") === "true") {
+    changeRange = r;
+  } else if (rangeError === null) {
     range = r;
-    rangeBox.value = rangeText(range);
   }
   colourSurfaces(true);
   paint();
@@ -592,32 +672,49 @@ function applyQuantity(q) {
 
 quantityBox.addEventListener("change", () => applyQuantity(quantityBox.value));
 
+// T2905: the Change button, there while the results panel compares the run with another.
+const changeButton = document.getElementById("change");
+changeButton.addEventListener("click", () => {
+  change = !change;
+  // A range refused was typed for the other colours.
+  rangeError = null;
+  rangeBox.classList.remove("bad");
+  colourSurfaces(true);
+  paint();
+  render();
+});
+
 // T2847: the Show menu: a tick box per item of AVL's geometry plot, and the
-// loading arrows' scale.
+// scales of its arrows (T2886).
 const showButton = document.getElementById("show");
 const showMenu = document.getElementById("show-menu");
-const scaleBox = document.createElement("input");
-let scaleError = null;
+/** The scale boxes by their items, and why the last scale typed in each was refused. */
+const scaleBoxes = {};
+const scaleErrors = {};
+const scaleTitle = (id) => scaleErrors[id] ?? `1 is AVL's length: ${ITEMS[id].scale.length}`;
 const surveyBox = document.createElement("input");
 const surveyNote = document.createElement("div");
 const SURVEY_TITLE =
   "The points, apart by ;\nX,Y,Z: a point\nX,Y,Z:X,Y,Z:N: a line of N\nP1:P2:P3:P4:N:M: a grid with these corners\nor a file with x y z on each line";
 const showBoxes = new Map(
-  Object.entries(ITEMS).map(([id, { label }]) => {
+  Object.entries(ITEMS).map(([id, { label, scale }]) => {
     const row = document.createElement("label");
     const box = document.createElement("input");
     box.type = "checkbox";
     box.addEventListener("change", () => showItem(id, box.checked));
     row.append(box, ` ${label}`);
     showMenu.append(row);
-    if (id === "loading") {
-      const scale = document.createElement("label");
-      scaleBox.id = "scale";
-      scaleBox.value = String(show.scale);
-      scaleBox.addEventListener("change", () => applyScale(scaleBox.value));
-      scale.append("Loading arrow scale ", scaleBox);
-      scale.className = "sub";
-      showMenu.append(scale);
+    if (scale !== undefined) {
+      const row = document.createElement("label");
+      const box = document.createElement("input");
+      box.className = "scale";
+      box.value = String(show.scales[id]);
+      box.title = scaleTitle(id);
+      box.addEventListener("change", () => applyScale(id, box.value));
+      scaleBoxes[id] = box;
+      row.append(`${scale.label} `, box);
+      row.className = "sub";
+      showMenu.append(row);
     }
     if (id === "flow") {
       const points = document.createElement("label");
@@ -736,13 +833,14 @@ function showItem(id, on) {
   render();
 }
 
-function applyScale(text) {
+function applyScale(id, text) {
   const v = Number(text);
-  scaleError = Number.isFinite(v) && v > 0 && text.trim() !== "" ? null : "The scale is a number over 0";
-  scaleBox.classList.toggle("bad", scaleError !== null);
-  scaleBox.title = scaleError ?? "1 is AVL's length: the smaller of 0.4 Cref and 0.1 Bref for a Delta Cp of 1";
-  if (scaleError === null) {
-    show = { ...show, scale: v };
+  const error = Number.isFinite(v) && v > 0 && text.trim() !== "" ? null : "The scale is a number over 0";
+  scaleErrors[id] = error;
+  scaleBoxes[id].classList.toggle("bad", error !== null);
+  scaleBoxes[id].title = scaleTitle(id);
+  if (error === null) {
+    show = { ...show, scales: { ...show.scales, [id]: v } };
   }
   drawItems();
   render();
@@ -770,6 +868,7 @@ const player = new Player(
     render();
   },
   (state) => vscode.postMessage({ type: "animated", state }),
+  (wanted) => vscode.postMessage({ type: "save-frames", ...wanted }),
 );
 
 /** The airplane's lines as PLOTMODE draws it in the steady motion, dashed. */
@@ -809,12 +908,41 @@ const saveButton = document.getElementById("save");
 saveButton.hidden = renderer === null;
 saveButton.addEventListener("click", () => void savePicture());
 
+// T2884: and the Copy picture button: the same picture on the clipboard.
+const copyButton = document.getElementById("copy-picture");
+copyButton.hidden = renderer === null;
+copyButton.title = COPY_TITLE;
+copyButton.addEventListener("click", async () => {
+  vscode.postMessage(await copyPicture((await pictureNow()).data, copyButton));
+});
+
 async function savePicture() {
+  vscode.postMessage({ type: "picture", ...(await pictureNow()) });
+}
+
+/** T2866: every frame of the animation's period, then whether they are all. */
+async function saveFrames() {
+  let count = 0;
+  let complete = false;
+  let error = null;
+  try {
+    complete = await player.each(async () => {
+      vscode.postMessage({ type: "frame", ...(await pictureNow()) });
+      count += 1;
+    });
+  } catch (e) {
+    error = `frame ${count + 1}: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  vscode.postMessage({ type: "frames", count, complete, error });
+}
+
+/** The view as it is now: a PNG file in base 64, and the drawing's size. */
+async function pictureNow() {
   const { w, h } = area();
   const css = getComputedStyle(document.body);
   const own = (id) => new XMLSerializer().serializeToString(document.getElementById(id));
   const legend = document.getElementById("legend");
-  const over = [{ x: 0, y: 0, svg: own("labels") }];
+  const over = ["labels", "note-layer"].map((id) => ({ x: 0, y: 0, svg: own(id) }));
   // T1640: a mode's numbers.
   if (player.on) {
     const box = document.getElementById("motion").getBoundingClientRect();
@@ -837,11 +965,9 @@ async function savePicture() {
   context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
   renderer.setPixelRatio(window.devicePixelRatio);
   render();
-  const image = new Image();
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  await image.decode();
+  const image = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   context.drawImage(image, 0, 0, picture.width, picture.height);
-  vscode.postMessage({ type: "picture", data: picture.toDataURL("image/png").split(",")[1], width: w, height: h });
+  return { data: picture.toDataURL("image/png").split(",")[1], width: w, height: h };
 }
 
 // T1711: the ? button shows and hides the view's keys.
@@ -928,6 +1054,7 @@ window.addEventListener("message", (e) => {
     draw(msg.geometry, same);
   } else if (msg.type === "select") {
     select(msg.selection);
+    showSelection();
   } else if (msg.type === "key") {
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: String(msg.key), shiftKey: msg.shift === true, cancelable: true }),
@@ -941,16 +1068,26 @@ window.addEventListener("message", (e) => {
   } else if (msg.type === "player") {
     // For tests: a button of the animation's bar.
     player.press(String(msg.button));
-  } else if (msg.type === "press" && ["keys", "save"].includes(msg.button)) {
-    // T1711, T2857: the extension's tests press the ? or Save PNG button.
+  } else if (msg.type === "save-frames") {
+    void saveFrames();
+  } else if (msg.type === "press" && ["keys", "save", "copy-picture", "change"].includes(msg.button)) {
+    // T1711, T2857: the extension's tests press the ?, Save PNG, Copy picture or Change button.
     document.getElementById(msg.button).click();
   } else if (msg.type === "run") {
-    run = { uri: msg.uri, result: msg.result, map: msg.map, notes: msg.notes ?? [] };
+    run = { uri: msg.uri, result: msg.result, map: msg.map, notes: msg.notes ?? [], other: msg.other ?? null };
     askSurvey();
     colourSurfaces(true);
     drawItems();
     paint();
     render();
+  } else if (msg.type === "compare") {
+    // T2905: another run compared with the one shown, or none.
+    if (run !== null && run.uri === msg.uri) {
+      run.other = msg.other;
+      colourSurfaces(true);
+      paint();
+      render();
+    }
   } else if (msg.type === "run-notes") {
     // T2837: the same run, the file changed (or back as it was).
     if (run !== null && run.uri === msg.uri) {
@@ -973,6 +1110,9 @@ window.addEventListener("message", (e) => {
     } else {
       applyAngles(String(msg.angles));
     }
+  } else if (msg.type === "note") {
+    // T2889: the extension's tests work on the notes.
+    notes.act(msg);
   } else if (msg.type === "show") {
     // T2847: the extension's tests tick an item or type a scale.
     if (msg.survey !== undefined) {
@@ -981,8 +1121,8 @@ window.addEventListener("message", (e) => {
     } else if (msg.scale === undefined) {
       showItem(String(msg.item), msg.on === true);
     } else {
-      scaleBox.value = String(msg.scale);
-      applyScale(scaleBox.value);
+      scaleBoxes[msg.item].value = String(msg.scale);
+      applyScale(msg.item, scaleBoxes[msg.item].value);
     }
   } else if (msg.type === "survey") {
     if (msg.uri === model?.uri && msg.text === show.survey && needsSurvey(show.items)) {
@@ -1003,6 +1143,9 @@ window.addEventListener("message", (e) => {
     vscode.postMessage({ type: "viewed", target: [...view.target] });
   } else if (msg.type === "strip") {
     showStrip(Number(msg.surface), Number(msg.strip));
+  } else if (msg.type === "mark") {
+    outlineHover(msg.at);
+    vscode.postMessage({ type: "marked", at: msg.at, lines: (hoverLines?.geometry.attributes.position.count ?? 0) / 2 });
   } else if (msg.type === "hover") {
     // T1644: the extension's tests hover a panel the way the mouse does.
     const label = showTip(Number(msg.surface), Number(msg.panel), window.innerWidth / 2, window.innerHeight / 2);
@@ -1075,7 +1218,8 @@ function pick(surface, panel) {
 /**
  * T1657: a click on a results row: outline strip `strip` of geometry
  * surface `surface` as the selection, and turn the camera to it when it is
- * out of view.
+ * out of view; T1670: nearer when the strip would be tiny there, also from a
+ * camera farther out than the whole model needs.
  */
 function showStrip(surface, strip) {
   const centre = stripCentre(geometryAnswer, surface, strip);
@@ -1087,6 +1231,7 @@ function showStrip(surface, strip) {
       found: centre !== null,
       moved,
       target: [...view.target],
+      distance: view.distance,
     });
   clearTimeout(turning);
   if (centre === null) {
@@ -1095,16 +1240,55 @@ function showStrip(surface, strip) {
   }
   select({ kind: "strip", index: surface, strip });
   const { w, h } = area();
-  if (inView(centre, view, FOV, w / h, show.perspective)) {
+  const near = zoomedDistance(stripSize(geometryAnswer, surface, strip), view.distance, FOV);
+  const far = near < view.distance && view.distance > (fitDistance ?? view.distance) * (1 + 1e-9);
+  if (inView(centre, view, FOV, w / h, show.perspective) && !far) {
     report(false);
     return;
   }
+  turnTo(centre, near, report);
+}
+
+/**
+ * T2873: a surface, body or strip picked in the model tree: turn the camera
+ * to it when its middle is out of view, far enough out to see all of it.
+ */
+function showSelection() {
+  const box = selectionBox(current?.scene ?? null, geometryAnswer, selection);
+  const report = (moved) =>
+    vscode.postMessage({
+      type: "selection-shown",
+      selection,
+      found: box !== null,
+      moved,
+      target: [...view.target],
+      distance: view.distance,
+    });
+  clearTimeout(turning);
+  if (box === null) {
+    report(false);
+    return;
+  }
+  const { w, h } = area();
+  const { target, distance } = frame(box, FOV, w / h);
+  if (inView(target, view, FOV, w / h, show.perspective)) {
+    report(false);
+    return;
+  }
+  const near = zoomedDistance(Math.hypot(...box.max.map((x, k) => x - box.min[k])), view.distance, FOV);
+  turnTo(target, Math.max(near, distance), report);
+}
+
+/** Eases the camera to `centre` and the distance `near`; `report(true)` follows once it is there. */
+function turnTo(centre, near, report) {
   // T1659: ease the turn over a few frames (timers, not animation frames,
   // which a hidden panel doesn't get); the report follows the last, and a
   // later pick or a double-click ends the turn without one.
-  const steps = easedTargets(view.target, centre);
+  const steps = easedTargets([...view.target, Math.log(view.distance)], [...centre, Math.log(near)]);
   const next = () => {
-    view.target = steps.shift();
+    const at = steps.shift();
+    view.target = at.slice(0, 3);
+    view.distance = steps.length > 0 ? Math.exp(at[3]) : near;
     render();
     if (steps.length > 0) {
       turning = setTimeout(next, 16);
@@ -1123,8 +1307,15 @@ let hoverFrame = 0;
 /** The label of panel `panel` of geometry surface `surface` (null for none), shown at (x, y) or hidden. */
 function showTip(surface, panel, x, y) {
   const matches = run !== null && model !== null && run.uri === model.uri;
-  const label = panelLabel(geometryAnswer, matches ? run.result : null, quantity, surface, panel);
-  outlineHover(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
+  const label = panelLabel(
+    geometryAnswer,
+    matches ? run.result : null,
+    quantity,
+    surface,
+    panel,
+    matches ? run.other : null,
+  );
+  hoverStrip(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
   placeTip(label, x, y);
   return label;
 }
@@ -1158,7 +1349,7 @@ target.addEventListener("pointermove", (e) => {
     const rect = renderer.domElement.getBoundingClientRect();
     const point = surveyPointAt(e.clientX - rect.left, e.clientY - rect.top);
     if (point >= 0) {
-      outlineHover(null);
+      hoverStrip(null);
       placeTip(surveyLabel(survey, point), e.clientX, e.clientY);
       return;
     }
@@ -1177,19 +1368,30 @@ target.addEventListener("pointermove", (e) => {
 target.addEventListener("pointerleave", () => {
   cancelAnimationFrame(hoverFrame);
   tip.hidden = true;
-  outlineHover(null);
+  hoverStrip(null);
 });
 target.addEventListener("pointerdown", () => {
   tip.hidden = true;
-  outlineHover(null);
+  hoverStrip(null);
 });
 
 // T1651: the hovered strip's outline (thinner than the selected strip's).
 let hoverLines = null;
 let hovering = null;
 
+/** T2880: outlines the strip under the mouse and tells the extension when it is another one (null: none). */
+let told = null;
+function hoverStrip(strip) {
+  outlineHover(strip);
+  if (strip?.surface !== told?.surface || strip?.strip !== told?.strip) {
+    told = strip;
+    vscode.postMessage({ type: "under", at: strip && { surface: strip.surface, strip: strip.strip } });
+  }
+}
+
+/** T1651: outlines `{surface, strip}`, or (T1710) with a `vortex` only that one's panel; null: nothing. */
 function outlineHover(strip) {
-  if (strip?.surface === hovering?.surface && strip?.strip === hovering?.strip) {
+  if (["surface", "strip", "vortex"].every((k) => strip?.[k] === hovering?.[k])) {
     return;
   }
   hovering = strip;
@@ -1199,7 +1401,12 @@ function outlineHover(strip) {
     hoverLines.material.dispose();
     hoverLines = null;
   }
-  const flat = strip === null ? [] : stripOutline(geometryAnswer, strip.surface, strip.strip);
+  const flat =
+    strip === null
+      ? []
+      : strip.vortex === undefined
+        ? stripOutline(geometryAnswer, strip.surface, strip.strip)
+        : vortexOutline(geometryAnswer, strip.surface, strip.strip, strip.vortex);
   if (flat.length > 0) {
     hoverLines = new THREE.LineSegments(
       geometryOf(flat),

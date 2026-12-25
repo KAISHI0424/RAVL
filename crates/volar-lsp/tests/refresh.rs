@@ -213,3 +213,61 @@ fn watched_model_change_republishes_run_files() {
     assert_eq!(s.take_requests().len(), 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// T2507: the starting-value hints of a .run file come only with the
+/// client's setting, and a change of the setting refreshes the hints.
+#[test]
+fn start_value_hints_follow_the_setting() {
+    use lsp_server::{Notification, Request, RequestId};
+    use serde_json::json;
+    let run = volar_testdata::workspace_root().join("reference/avl-3.52/runs/bd.run");
+    let uri = volar_lsp::diagnostics::path_to_uri(&run).unwrap();
+    let text = String::from_utf8_lossy(&std::fs::read(&run).unwrap()).into_owned();
+    let mut s = Server::new();
+    s.set_client_capabilities(&caps(Some(true)));
+    s.handle_notification(Notification::new(
+        "textDocument/didOpen".to_string(),
+        json!({"textDocument": {"uri": uri, "languageId": "avl-run", "version": 1, "text": text}}),
+    ));
+    let starts = |s: &mut Server| {
+        let r = s.handle_request(Request::new(
+            RequestId::from(1),
+            "textDocument/inlayHint".to_string(),
+            json!({"textDocument": {"uri": uri}, "range": {
+                "start": {"line": 0, "character": 0}, "end": {"line": 100_000, "character": 0}}}),
+        ));
+        let hints = r.response_result.unwrap();
+        hints
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|h| h["label"].as_str().is_some_and(|l| l.starts_with("start ")))
+            .count()
+    };
+    assert_eq!(starts(&mut s), 0, "off at first");
+    let say = |s: &mut Server, settings: serde_json::Value| {
+        s.handle_notification(Notification::new(
+            "workspace/didChangeConfiguration".to_string(),
+            json!({ "settings": settings }),
+        ));
+        s.take_requests().len()
+    };
+    // Off as it was: no refresh.
+    for off in [
+        json!(null),
+        json!({}),
+        json!({"volar": null}),
+        json!({"volar": {"startValueHints": false}}),
+        json!({"volar": {"startValueHints": "yes"}}),
+    ] {
+        assert_eq!(say(&mut s, off.clone()), 0, "{off}");
+        assert_eq!(starts(&mut s), 0, "{off}");
+    }
+    let on = json!({"volar": {"startValueHints": true, "autoRun": true}});
+    assert_eq!(say(&mut s, on.clone()), 1, "one refresh");
+    assert!(starts(&mut s) > 10);
+    assert_eq!(say(&mut s, on), 0, "another setting changed");
+    assert!(starts(&mut s) > 10);
+    assert_eq!(say(&mut s, json!({"volar": {}})), 1);
+    assert_eq!(starts(&mut s), 0);
+}

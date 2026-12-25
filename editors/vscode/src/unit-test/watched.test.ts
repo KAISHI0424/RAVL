@@ -11,7 +11,7 @@ test("T2384: the watched files are the .avl, .mass and .run files", () => {
   // The client hands the watcher to the server as its file events.
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "src", "server.ts"), "utf8").replace(/\r\n/g, "\n");
   assert.ok(src.includes("vscode.workspace.createFileSystemWatcher(WATCHED_FILES)"));
-  assert.ok(src.includes("synchronize: { fileEvents: watcher }"));
+  assert.ok(src.includes("synchronize: { fileEvents: watcher,"));
   assert.ok(src.includes("context.subscriptions.push(watcher)"));
 });
 

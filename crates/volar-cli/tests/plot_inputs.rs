@@ -112,6 +112,31 @@ fn the_plots_inputs_are_what_volar_gives() {
     }
 }
 
+/// T2903: run case 2 of vanilla (beta 5), which the extension's unit tests
+/// compare with case 1 in the Trefftz plane plot: its state and its strips.
+#[test]
+fn the_compared_plots_inputs_are_what_volar_gives() {
+    let out = Command::new(env!("CARGO_BIN_EXE_volar"))
+        .current_dir(runs_dir())
+        .args(["solve", "vanilla.avl", "--case", "2", "--json", "--quiet"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let mut solve: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let got = rounded(json!({"case": solve["cases"][0].take()}));
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/data/plots/vanilla/case-2.json");
+    if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(&file, format!("{got}\n")).unwrap();
+    }
+    let want: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    same("vanilla 2", &got, &want);
+    assert_eq!(got["case"]["case"], 2);
+    let strips = |s: &Value| s["strips"].as_array().unwrap().len();
+    let surfaces = got["case"]["surfaces"].as_array().unwrap();
+    assert!(surfaces.len() == 5 && surfaces.iter().all(|s| strips(s) > 0));
+}
+
 /// T2855: the off-body flow's arrows: `volar/survey`'s result for the points
 /// of the survey AVL plotted for bd (`geometry-flow.ps`, `whole-flow.ps`).
 #[test]

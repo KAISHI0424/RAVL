@@ -4,6 +4,7 @@
 
 import * as crypto from "crypto";
 import * as vscode from "vscode";
+import { pictureCopied, plotOf, writePlot, type CopiedPicture, type PlotFile } from "./save-plot";
 
 /** What a plot panel's page is made of. */
 export interface PlotPage {
@@ -16,6 +17,12 @@ export interface PlotPage {
   /** Styles of its own, after {@link STYLE}. */
   readonly style?: string;
 }
+
+/** T2887: the styles of media/plot-notes.js. */
+export const NOTE_STYLE = `  .placing { cursor: crosshair; }
+  svg .note { font-size: 12px; fill: currentColor; cursor: move; user-select: none; }
+  svg .note.picked { text-decoration: underline; }
+  .note-text { position: absolute; width: 14em; }`;
 
 const STYLE = `
   body { margin: 0; padding: 8px 12px; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: 13px; }
@@ -35,13 +42,49 @@ const STYLE = `
   th { font-weight: normal; text-align: left; padding: 0 8px 0 0; color: var(--vscode-descriptionForeground); }
   td { text-align: right; padding: 0 28px 0 0; }
   #plot svg { display: block; }
+  /* T2899: a narrow panel's plot comes right after what chooses it; the limits, the options and the tables follow it. */
+  @media (max-width: 480px) {
+    body { display: flex; flex-direction: column; }
+    #toolbar { display: contents; }
+    #views, #curves { margin-bottom: 6px; }
+    #limits, #options { order: 1; margin-top: 6px; }
+    #tables, #table { order: 2; margin: 8px 0 0; }
+  }
+${NOTE_STYLE}
   svg text { fill: currentColor; font-size: 11px; font-family: var(--vscode-font-family); }
   svg .name { font-size: 12px; }
   .grid { stroke: currentColor; stroke-opacity: 0.14; fill: none; }
   .axis { stroke: currentColor; stroke-opacity: 0.6; fill: none; }
+  .chosen { fill: none; stroke: var(--vscode-focusBorder); stroke-width: 2; }
+  .chosen, .mark { pointer-events: none; }
   .mark { fill: var(--vscode-foreground); stroke: var(--vscode-editor-background); stroke-width: 2; }
   #tip { position: fixed; pointer-events: none; padding: 4px 8px; font-size: 12px; white-space: nowrap; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); }
   #tip div:first-child { font-weight: 600; }`;
+
+/** T2899: where the plot is in its page: the page's size, the plot's top edge and the ids of the parts under it. */
+export interface PlotPlace {
+  readonly width: number;
+  /** The width of what is in it, wider than the page where that has to scroll. */
+  readonly content: number;
+  readonly height: number;
+  readonly top: number;
+  readonly under: readonly string[];
+}
+
+/** T2887: a note typed on a plot, its place as fractions of the plot's width and height. */
+export interface PlotNote {
+  readonly x: number;
+  readonly y: number;
+  readonly text: string;
+}
+
+/** T2887, for tests: what the mouse and the keys do to the notes (media/plot-notes.js `act`). */
+export type NoteAct =
+  | { readonly action: "put"; readonly x: number; readonly y: number; readonly text: string }
+  | { readonly action: "move"; readonly note: number; readonly x: number; readonly y: number }
+  | { readonly action: "change"; readonly note: number; readonly text: string }
+  | { readonly action: "click"; readonly note: number }
+  | { readonly action: "key"; readonly key: string };
 
 type Message = { type?: string } & Record<string, unknown>;
 
@@ -53,9 +96,15 @@ export abstract class PlotPanel implements vscode.Disposable {
   /** For tests: the hover box's lines after a hover message (null: nothing there). */
   readonly onDidHover = this.hovered.event;
   private readonly saved = new vscode.EventEmitter<vscode.Uri>();
-  /** Fires with the file Save SVG wrote. */
+  /** Fires with the file Save plot wrote. */
   readonly onDidSave = this.saved.event;
-  /** For tests: where the next Save SVG writes, without asking. */
+  private readonly copied = new vscode.EventEmitter<CopiedPicture>();
+  /** T2884: fires after Copy picture. */
+  readonly onDidCopyPicture = this.copied.event;
+  private readonly noted = new vscode.EventEmitter<readonly PlotNote[]>();
+  /** T2887: fires with the plot's notes when they change. */
+  readonly onDidChangeNotes = this.noted.event;
+  /** For tests: where the next Save plot writes, without asking. */
   private target: vscode.Uri | undefined;
 
   constructor(
@@ -79,14 +128,21 @@ export abstract class PlotPanel implements vscode.Disposable {
     this.post({ type: "press", button });
   }
 
-  /** For tests: press Save SVG, with `target` for the file ({@link onDidSave} follows). */
-  saveSvg(target: vscode.Uri): void {
+  /** For tests: press Save plot, with `target` for the file ({@link onDidSave} follows). */
+  savePlot(target: vscode.Uri): void {
     this.target = target;
     this.press("options/svg");
   }
 
+  /** T2887, for tests: work on the plot's notes with the mouse and the keys. */
+  note(act: NoteAct): void {
+    this.post({ type: "note", ...act });
+  }
+
   dispose(): void {
     this.panel?.dispose();
+    this.noted.dispose();
+    this.copied.dispose();
     this.hovered.dispose();
     this.saved.dispose();
   }
@@ -94,7 +150,7 @@ export abstract class PlotPanel implements vscode.Disposable {
   /** A message of the page's own: its drawings and picks. */
   protected abstract receive(m: Message): void;
 
-  /** The file Save SVG offers for the plot shown (`view` names it), or undefined without one. */
+  /** The file Save plot offers for the plot shown (`view` names it), or undefined without one. */
   protected abstract svgFile(view: string): vscode.Uri | undefined;
 
   /** Opens the panel beside the editor, or brings it forward. */
@@ -144,8 +200,12 @@ export abstract class PlotPanel implements vscode.Disposable {
         queued.forEach((q) => this.post(q));
       } else if (m.type === "hovered") {
         this.hovered.fire(Array.isArray(m.lines) ? m.lines.map(String) : null);
+      } else if (m.type === "notes") {
+        this.noted.fire(m.notes as PlotNote[]);
+      } else if (m.type === "picture-copied") {
+        this.copied.fire(pictureCopied(m));
       } else if (m.type === "save") {
-        void this.write(String(m.svg), String(m.view ?? ""));
+        void this.write(plotOf(m), String(m.view ?? ""));
       } else {
         this.receive(m);
       }
@@ -154,26 +214,25 @@ export abstract class PlotPanel implements vscode.Disposable {
       this.panel = undefined;
       this.ready = false;
       this.queue = [];
+      this.closed();
     });
   }
 
-  /** Writes the picture `svg` to the tests' target, or to a file the user picks. */
-  private async write(svg: string, view: string): Promise<void> {
+  /** Called once the panel is closed. */
+  protected closed(): void {
+    return;
+  }
+
+  /** Writes the plot to the tests' target, or to a file the user picks. */
+  private async write(plot: PlotFile, view: string): Promise<void> {
     const target = this.target;
     this.target = undefined;
     const offered = this.svgFile(view);
-    if (svg === "" || (target === undefined && offered === undefined)) {
+    if (target === undefined && offered === undefined) {
       return;
     }
-    const uri =
-      target ??
-      (await vscode.window.showSaveDialog({
-        defaultUri: offered,
-        filters: { SVG: ["svg"] },
-        title: "Save the plot as SVG",
-      }));
+    const uri = await writePlot(plot, target, offered, "Save the plot");
     if (uri !== undefined) {
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(svg, "utf8"));
       this.saved.fire(uri);
     }
   }
@@ -185,6 +244,8 @@ export abstract class PlotPanel implements vscode.Disposable {
       "default-src 'none'",
       `style-src ${webview.cspSource} 'unsafe-inline'`,
       `script-src 'nonce-${nonce}' ${webview.cspSource}`,
+      // T2883: a saved plot's picture is drawn from its SVG text.
+      "img-src data:",
     ].join("; ");
     return `<!DOCTYPE html>
 <html lang="en">

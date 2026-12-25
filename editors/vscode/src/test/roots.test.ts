@@ -6,6 +6,8 @@ import * as assert from "assert";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { layout } from "./layout";
+import { assertCopied, assertPictureOf } from "./png";
 import type { RootsDrawn, RootsPanel } from "../panels/roots";
 
 function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
@@ -51,6 +53,16 @@ suite("Root locus panel", () => {
     assert.strictEqual(plot.parameters.length, 8, "a heading and a row per case");
     assert.deepStrictEqual(plot.parameters[0].slice(0, 6), ["case", "alpha", "beta", "CL", "CDo", "bank"]);
     assert.deepStrictEqual([plot.parameters[2][0], plot.parameters[2][5]], ["2", "10"]);
+
+    // T2899: a narrow panel's plot stays in view: its limits, options and table are under it.
+    const thin = drawn("the narrow panel", (d) => d.place.width <= 400);
+    await layout(0.75, 0.25);
+    const { place } = await thin;
+    assert.deepStrictEqual([...place.under].sort(), ["limits", "options", "table"]);
+    assert.ok(place.top < 150, `the plot starts ${place.top} pixels down`);
+    const wide = drawn("the wide panel", (d) => d.place.width > 480);
+    await layout(0.3, 0.7);
+    assert.deepStrictEqual((await wide).place.under, []);
 
     const box = next(panel.onDidHover, "the hover box");
     panel.hover(2, 0);
@@ -99,13 +111,32 @@ suite("Root locus panel", () => {
     assert.ok(results.revealMode(uri.toString(), 2, pick.mode));
     assert.strictEqual(results.revealMode(uri.toString(), 3, 0), false, "another case isn't shown");
 
+    // T2887: a note, which the click on a root leaves alone.
+    const noted = next(panel.onDidChangeNotes, "the note");
+    panel.note({ action: "put", x: 0.5, y: 0.25, text: "Dutch roll" });
+    const [note] = await noted;
+    assert.strictEqual(note.text, "Dutch roll");
+    assert.ok(Math.abs(note.x - 0.5) < 0.01 && Math.abs(note.y - 0.25) < 0.01, `${note.x}, ${note.y}`);
+
     const target = file("bd.roots.svg");
     const saved = next(panel.onDidSave, "the SVG file");
-    panel.saveSvg(target);
+    panel.savePlot(target);
     assert.strictEqual((await saved).toString(), target.toString());
     const text = Buffer.from(await vscode.workspace.fs.readFile(target)).toString("utf8");
     await vscode.workspace.fs.delete(target);
     assert.ok(text.includes(">bd.avl, every run case</text>"));
+    // T2883: and its picture.
+    const picture = file("bd.roots.png");
+    const drawnTo = next(panel.onDidSave, "the PNG file");
+    panel.savePlot(picture);
+    await drawnTo;
+    assertPictureOf(Buffer.from(await vscode.workspace.fs.readFile(picture)), text);
+    // T2884: the same picture for the clipboard.
+    const copied = next(panel.onDidCopyPicture, "the picture copied");
+    panel.press("options/copy");
+    assertCopied(await copied, Buffer.from(await vscode.workspace.fs.readFile(picture)));
+    await vscode.workspace.fs.delete(picture);
     assert.strictEqual((text.match(/<circle class="root /g) ?? []).length, plot.roots);
+    assert.match(text, /<text class="note" [^>]*>Dutch roll<\/text><\/svg>\n<\/svg>\n$/);
   });
 });

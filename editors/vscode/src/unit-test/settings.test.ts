@@ -27,6 +27,7 @@ test("the settings schema, exact", () => {
     "volar.allCasesColumns",
     "volar.levels",
     "volar.conditionNumbers",
+    "volar.startValueHints",
     "volar.stlFlatThickness",
   ]);
   assert.deepStrictEqual(
@@ -44,6 +45,7 @@ test("the settings schema, exact", () => {
       "volar.allCasesColumns": ["array", ["alpha", "CL", "CD", "Cm", "e"]],
       "volar.levels": ["string", ""],
       "volar.conditionNumbers": ["boolean", false],
+      "volar.startValueHints": ["boolean", false],
       "volar.stlFlatThickness": ["number", 0],
     },
   );
@@ -200,7 +202,7 @@ test("the 3D panel's state round trip", async () => {
   const sel = { kind: "surface", index: 2 };
   const auto = { mode: "auto" };
   const quantity = "cl";
-  const show = { items: [], scale: 1, hidden: [], perspective: false, survey: "" };
+  const show = { items: [], scales: { normals: 1, loading: 1, flow: 1 }, hidden: [], perspective: false, survey: "" };
   assert.deepStrictEqual(m.restoredView(JSON.parse(JSON.stringify(m.viewStateOf("file:///a.avl", view, sel)))), {
     uri: "file:///a.avl",
     view,
@@ -278,12 +280,18 @@ test("the 3D panel's state round trip", async () => {
         show: unknown;
       }
     ).show;
-  assert.deepStrictEqual(shown({ items: ["axes", "chords", "toString"], scale: 2.5 }), {
+  assert.deepStrictEqual(shown({ items: ["axes", "chords", "toString"], scales: { normals: 2.5, axes: 3 } }), {
     items: ["chords", "axes"],
-    scale: 2.5,
+    scales: { normals: 2.5, loading: 1, flow: 1 },
     hidden: [],
     perspective: false,
     survey: "",
+  });
+  // T2886: a state saved before each item had a scale holds the loading's.
+  assert.deepStrictEqual(shown({ scale: 3 }), { ...show, scales: { ...show.scales, loading: 3 } });
+  assert.deepStrictEqual(shown({ scale: 3, scales: { loading: 4, flow: -1, normals: "2" } }), {
+    ...show,
+    scales: { ...show.scales, loading: 4 },
   });
   // T2855: the off-body flow's points.
   assert.deepStrictEqual(shown({ survey: "1,2,3" }), { ...show, survey: "1,2,3" });
@@ -294,7 +302,7 @@ test("the 3D panel's state round trip", async () => {
   const parts = [{ key: "surface/1", label: "2 Wing" }, { key: "body/0" }, null, "surface/0", { key: 1, label: "x" }];
   assert.deepStrictEqual(shown({ hidden: parts }), { ...show, hidden: parts.slice(0, 1) });
   assert.deepStrictEqual(shown({ hidden: "surface/1" }), show);
-  for (const bad of [null, 3, { items: "axes", scale: 0 }, { scale: "2" }, { items: null, scale: -1 }]) {
+  for (const bad of [null, 3, { items: "axes", scale: 0 }, { scale: "2" }, { items: null, scale: -1 }, { scales: 3 }]) {
     assert.deepStrictEqual(shown(bad), show, JSON.stringify(bad));
   }
   assert.strictEqual(m.restoredView({ schema: 1, view }), null);

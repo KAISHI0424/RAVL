@@ -545,6 +545,113 @@ fn geometry_outputs() {
     assert!(check_against(&bad, &s).unwrap().ends_with("no key dx"));
 }
 
+/// Every property of `s`, with its path, that has no `description`.
+fn undescribed(s: &Value, path: &str, out: &mut Vec<String>) {
+    let Some(o) = s.as_object() else { return };
+    for (k, v) in o {
+        if k == "properties" {
+            for (name, p) in v.as_object().unwrap() {
+                if p["description"].as_str().is_none_or(str::is_empty) {
+                    out.push(format!("{path}/{name}"));
+                }
+            }
+        }
+        undescribed(v, &format!("{path}/{k}"), out);
+    }
+}
+
+/// T2878: VS Code shows a field's `description` when the mouse is on it in
+/// a saved answer: every field of `solve.schema.json` has one.
+#[test]
+fn solve_fields_are_described() {
+    let mut s = schema("solve.schema.json");
+    let mut out = Vec::new();
+    undescribed(&s, "", &mut out);
+    assert_eq!(out, Vec::<String>::new());
+    // The check finds one that is gone, however deep.
+    s["$defs"]["case"]["properties"]["totals"]["properties"]["CX"]
+        .as_object_mut()
+        .unwrap()
+        .remove("description");
+    undescribed(&s, "", &mut out);
+    assert_eq!(out, ["/$defs/case/properties/totals/CX"]);
+}
+
+/// T2878: what the descriptions say of signs, axes and sums holds for
+/// AVL's samples.
+#[test]
+fn solve_descriptions_hold() {
+    let s = schema("solve.schema.json");
+    let text = |o: &str, k: &str| s["$defs"][o]["properties"][k]["description"].to_string();
+    assert!(text("strip", "xcp").contains("0.25 - cm_c4/cl"));
+    assert!(text("strip", "ai").contains("positive down"));
+    let mut strips = 0;
+    let cases = ["vanilla", "bd", "test", "allegro", "supra"];
+    for (name, beta) in cases.iter().flat_map(|n| [(n, "0"), (n, "3")]) {
+        let v = volar(
+            &runs_dir(),
+            &[
+                "solve",
+                "--json",
+                "--alpha",
+                "4",
+                "--beta",
+                beta,
+                &format!("{name}.avl"),
+            ],
+        );
+        let c = &v["cases"][0];
+        let f = |o: &Value, k: &str| o[k].as_f64().unwrap_or_else(|| panic!("{name}: {k}"));
+        let near = |a: f64, b: f64, what: &str| {
+            assert!(
+                (a - b).abs() < 1e-12 * (1.0 + a.abs()),
+                "{name}: {what}: {a} {b}"
+            );
+        };
+        let (t, r) = (&c["totals"], &c["reference"]);
+        near(f(t, "CD"), f(t, "CDvis") + f(t, "CDind"), "CD");
+        // Forward and down: lift turns by alpha; the stability axes too.
+        let (sa, ca) = f(&c["state"], "alpha").to_radians().sin_cos();
+        near(f(t, "CL"), f(t, "CX") * sa - f(t, "CZ") * ca, "CL");
+        // The run case's CDo turns with beta too.
+        if beta == "0" {
+            near(f(t, "CD"), -f(t, "CX") * ca - f(t, "CZ") * sa, "CD in axes");
+        }
+        near(f(t, "Cl'"), f(t, "Cl") * ca + f(t, "Cn") * sa, "Cl'");
+        near(f(t, "Cn'"), f(t, "Cn") * ca - f(t, "Cl") * sa, "Cn'");
+        let ar = f(r, "Bref").powi(2) / f(r, "Sref");
+        let far = f(t, "CLff").powi(2) + f(t, "CYff").powi(2);
+        near(
+            f(t, "e"),
+            far / (std::f64::consts::PI * ar * f(t, "CDff")),
+            "e",
+        );
+        assert!(f(t, "CL") > 0.0 && f(t, "CZ") < 0.0);
+        for u in c["surfaces"].as_array().unwrap() {
+            let list = u["strips"].as_array().unwrap();
+            // The surface's numbers are its strips' over other areas.
+            let sum = |k: &str| list.iter().map(|x| f(x, k) * f(x, "area")).sum::<f64>();
+            // A surface's CD turns with alpha only, a strip's with beta too.
+            if beta == "0" {
+                near(f(u, "CD") * f(r, "Sref"), sum("cd"), "CD of a surface");
+            }
+            near(f(u, "CDv") * f(r, "Sref"), sum("cdv"), "CDv of a surface");
+            near(f(u, "CD_surface") * f(u, "area"), sum("cd"), "CD_surface");
+            for x in list {
+                near(f(x, "xcp"), 0.25 - f(x, "cm_c4") / f(x, "cl"), "xcp");
+                strips += 1;
+            }
+        }
+        // The wing carries lift: the wake behind it goes down.
+        let wing = c["surfaces"][0]["strips"].as_array().unwrap();
+        assert!(
+            wing.iter().map(|x| f(x, "ai")).sum::<f64>() > 0.0,
+            "{name}: ai"
+        );
+    }
+    assert!(strips > 100, "{strips}");
+}
+
 /// T115: `volar run FILE.run --json` against `solve.schema.json`.
 #[test]
 fn run_outputs() {

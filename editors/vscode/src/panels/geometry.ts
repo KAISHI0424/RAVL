@@ -9,9 +9,12 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import type { RunCases } from "../tree/model";
 import { revealLine, type ModelTreeProvider } from "../tree/provider";
-import type { RunEvent } from "../commands/report";
+import type { ComparedRun, RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
+import { firstFrameName, frameNames } from "./file-names";
+import { NOTE_STYLE, fileName, type NoteAct, type PlotNote } from "./plot";
+import { pictureCopied, type CopiedPicture } from "./save-plot";
 import { RanFiles } from "./ran-files";
 import { runNotes } from "./run-notes";
 import { selectionOf, type Selection } from "./selection";
@@ -58,6 +61,10 @@ export interface ColouredReport {
   readonly rangeError: string | null;
   /** T2837: the lines under the colour scale: which run the colours are from. */
   readonly notes: readonly string[];
+  /** T2905: whether the colours are the change from the compared run. */
+  readonly change: boolean;
+  /** T2905: whether there is a run to compare with (the Change button). */
+  readonly comparable: boolean;
 }
 
 /** T1711: the ? button showed or hid the view's keys. */
@@ -77,6 +84,21 @@ export interface SelectedReport {
   readonly highlighted: number;
 }
 
+/** T2873: after a tree item is selected: whether it has a place in the view, and the camera then. */
+export interface SelectionShownReport {
+  readonly selection: Selection | null;
+  readonly found: boolean;
+  readonly moved: boolean;
+  readonly target: readonly number[];
+  readonly distance: number;
+}
+
+/** T1710: the 3D panel's answer to mark: the vortex or strip and how many lines outline it. */
+export interface MarkedReport {
+  readonly at: { readonly surface: number; readonly strip: number; readonly vortex?: number } | null;
+  readonly lines: number;
+}
+
 /** T1657: the 3D panel's answer to showStrip. */
 export interface StripShownReport {
   readonly surface: number;
@@ -85,8 +107,9 @@ export interface StripShownReport {
   readonly found: boolean;
   /** It was out of view and the camera turned to it. */
   readonly moved: boolean;
-  /** T1659: the camera's target once the (eased) turn ended. */
+  /** T1659: the camera's target once the (eased) turn ended; T1670: and its distance from it. */
   readonly target: readonly number[];
+  readonly distance: number;
 }
 
 /** T1659, for tests: a camera orbit ({@link GeometryPanel.setView}). */
@@ -109,8 +132,8 @@ export interface ItemsReport {
   readonly shown: Readonly<Record<string, number>>;
   /** The numbers beside points of the model. */
   readonly labels: number;
-  /** The loading arrows' scale, and why the last one typed was refused. */
-  readonly scale: number;
+  /** The arrows' scales by their items (T2886), and why the last one typed was refused. */
+  readonly scales: Readonly<Record<string, number>>;
   readonly scaleError: string | null;
   /** T2853: the hidden surfaces and bodies by their places in the geometry: "surface/1", "body/0". */
   readonly hidden: readonly string[];
@@ -197,13 +220,34 @@ export class GeometryPanel implements vscode.Disposable {
   private readonly shownStrip = new vscode.EventEmitter<StripShownReport>();
   /** T1657: fires after showStrip: whether the strip exists and the camera turned to it. */
   readonly onDidShowStrip = this.shownStrip.event;
+  private readonly shownSelection = new vscode.EventEmitter<SelectionShownReport>();
+  /** T2873: fires after {@link select}: whether the camera turned to the item, once it has. */
+  readonly onDidShowSelection = this.shownSelection.event;
   private readonly items = new vscode.EventEmitter<ItemsReport>();
   /** T2847: fires after the Show menu's items are drawn. */
   readonly onDidShowItems = this.items.event;
+  private readonly copied = new vscode.EventEmitter<CopiedPicture>();
+  /** T2884: fires after Copy picture. */
+  readonly onDidCopyPicture = this.copied.event;
+  private readonly noted = new vscode.EventEmitter<readonly PlotNote[]>();
+  /** T2889: fires with the view's notes when they change. */
+  readonly onDidChangeNotes = this.noted.event;
   private readonly animated = new vscode.EventEmitter<AnimatedReport | null>();
   /** T1640: fires with a mode's frame, five times a second while it plays, and with null when it stops. */
   readonly onDidAnimate = this.animated.event;
   private pictureTarget: vscode.Uri | undefined;
+  private readonly framesSaved = new vscode.EventEmitter<readonly vscode.Uri[]>();
+  /** T2866: fires after an animation's frames are written, with their files (none: cancelled or stopped). */
+  readonly onDidSaveFrames = this.framesSaved.event;
+  /** T2866: where the frames on their way go, and those that came. */
+  private frames: { readonly first: vscode.Uri; readonly data: string[] } | undefined;
+  private framesTarget: vscode.Uri | null | undefined;
+  private readonly under = new vscode.EventEmitter<{ readonly surface: number; readonly strip: number } | null>();
+  /** T2880: fires when the mouse comes on another strip of the drawing (surface and strip from 0), or leaves it (null). */
+  readonly onDidHoverStrip = this.under.event;
+  private readonly marked = new vscode.EventEmitter<MarkedReport>();
+  /** T1710: fires after mark. */
+  readonly onDidMark = this.marked.event;
   private readonly picture = new vscode.EventEmitter<PictureReport>();
   /** T2857: fires after the view's picture is written, with its file. */
   readonly onDidSavePicture = this.picture.event;
@@ -213,6 +257,8 @@ export class GeometryPanel implements vscode.Disposable {
   private shownUri: string | undefined;
   /** T2559: each file's last solved run (by URI), for a panel opened or turned to the file after it. */
   private readonly runs = new Map<string, RunEvent>();
+  /** T2905: the run the results panel compares with (undefined: none). */
+  private compared: ComparedRun | undefined;
   /** T2837: the text of the file each of those runs read. */
   private readonly files = new RanFiles();
   /** T2837: the lines under the colour scale now. */
@@ -330,7 +376,31 @@ export class GeometryPanel implements vscode.Disposable {
   /** T138: send run `e` of the file shown to the page. */
   private sendRun(e: RunEvent): void {
     this.notes = this.notesOf(e);
-    this.post({ type: "run", uri: e.uri, result: e.answer?.result, map: this.colourMap(), notes: this.notes });
+    this.post({
+      type: "run",
+      uri: e.uri,
+      result: e.answer?.result,
+      map: this.colourMap(),
+      notes: this.notes,
+      other: this.other(e),
+    });
+  }
+
+  /** T2905: the results panel compares with run `c` (undefined: with none): the Change button colours by the difference. */
+  compare(c: ComparedRun | undefined): void {
+    this.compared = c;
+    const run = this.shownUri === undefined ? undefined : this.runs.get(this.shownUri);
+    if (this.panel !== undefined && run !== undefined) {
+      this.post({ type: "compare", uri: run.uri, other: this.other(run) });
+    }
+  }
+
+  /** What run `e` is compared with, for the page, or null. */
+  private other(e: RunEvent): { label: string; result: unknown } | null {
+    const c = this.compared;
+    return c !== undefined && c.uri === e.uri && c.case === e.case && c.answer?.ok === true
+      ? { label: c.label, result: c.answer.result }
+      : null;
   }
 
   /**
@@ -377,6 +447,21 @@ export class GeometryPanel implements vscode.Disposable {
   }
 
   /**
+   * T1710: outline the panel of vortex `vortex` (from 0, front to back) of a
+   * strip, or (T2874) without one the whole strip, as the mouse on it does;
+   * null: none.
+   */
+  mark(at: { readonly surface: number; readonly strip: number; readonly vortex?: number } | null): void {
+    this.post({
+      type: "mark",
+      at:
+        at === null
+          ? null
+          : { surface: at.surface, strip: at.strip, ...(at.vortex === undefined ? {} : { vortex: at.vortex }) },
+    });
+  }
+
+  /**
    * T1657: outline strip `strip` (from 0) of geometry surface `surface` as
    * the selection and turn the camera to it when it is out of view (a
    * click on a results row; T1659: eased over a few frames); the panel
@@ -391,9 +476,14 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "show", item, on });
   }
 
-  /** T2850, for tests: type `text` in the Show menu's scale box; onDidShowItems answers. */
-  setLoadingScale(text: string): void {
-    this.post({ type: "show", scale: text });
+  /** T2889, for tests: work on the view's notes with the mouse and the keys. */
+  note(act: NoteAct): void {
+    this.post({ type: "note", ...act });
+  }
+
+  /** T2850, for tests: type `text` in the Show menu's scale box of `item`; onDidShowItems answers. */
+  setScale(item: string, text: string): void {
+    this.post({ type: "show", item, scale: text });
   }
 
   /** T2855, for tests: type `text` in the off-body flow's points box; onDidShowItems answers. */
@@ -482,6 +572,11 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "press", button: "save" });
   }
 
+  /** T2884, for tests: press Copy picture; {@link onDidCopyPicture} follows. */
+  copyPicture(): void {
+    this.post({ type: "press", button: "copy-picture" });
+  }
+
   /** Writes the picture (a PNG file in base 64) to the tests' target, or to a file the user picks. */
   private async writePicture(data: string, width: number, height: number): Promise<void> {
     const target = this.pictureTarget;
@@ -504,6 +599,60 @@ export class GeometryPanel implements vscode.Disposable {
     }
   }
 
+  /** T2866, for tests: the next Save frames saves its first frame at `first` without asking; null: as a dialog cancelled. */
+  saveFramesTo(first: vscode.Uri | null): void {
+    this.framesTarget = first;
+  }
+
+  /** T2866: asks where the frames of mode `mode` (from 0) of run case `n` go, then the page for them. */
+  private async askFrames(n: number, mode: number): Promise<void> {
+    const target = this.framesTarget;
+    this.framesTarget = undefined;
+    const shown = this.shownUri === undefined ? undefined : vscode.Uri.parse(this.shownUri);
+    if (shown === undefined) {
+      return;
+    }
+    const first =
+      target !== undefined
+        ? target
+        : await vscode.window.showSaveDialog({
+            defaultUri: vscode.Uri.joinPath(shown, "..", firstFrameName(fileName(this.shownUri ?? ""), n, mode)),
+            filters: { PNG: ["png"] },
+            title: "Save the animation's frames as numbered PNG files: the first one",
+          });
+    if (first === undefined || first === null) {
+      this.framesSaved.fire([]);
+      return;
+    }
+    this.frames = { first, data: [] };
+    this.post({ type: "save-frames" });
+  }
+
+  /** T2866: writes the frames, once they are all there. */
+  private async writeFrames(complete: boolean): Promise<void> {
+    const frames = this.frames;
+    this.frames = undefined;
+    if (frames === undefined) {
+      return;
+    }
+    const files = complete
+      ? frameNames(fileName(frames.first.toString()), frames.data.length).map((name) =>
+          vscode.Uri.joinPath(frames.first, "..", name),
+        )
+      : [];
+    await Promise.all(files.map((f, k) => vscode.workspace.fs.writeFile(f, Buffer.from(frames.data[k], "base64"))));
+    if (files.length > 0) {
+      const last = fileName(files[files.length - 1].toString());
+      void vscode.window.setStatusBarMessage(`VOLAR: ${files.length} frames saved, up to ${last}`, 8000);
+    }
+    this.framesSaved.fire(files);
+  }
+
+  /** T2905, for tests: press Change; {@link onDidColour} follows. */
+  pressChange(): void {
+    this.post({ type: "press", button: "change" });
+  }
+
   /** T1711, for tests: press the toolbar's ? button (onDidShowKeys answers). */
   pressKeys(): void {
     this.post({ type: "press", button: "keys" });
@@ -522,7 +671,7 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "click", surface, panel });
   }
 
-  /** Highlight what a model-tree item (by id) selects. */
+  /** Highlight what a model-tree item (by id) selects; T2873: the camera turns to it when it is out of view. */
   select(nodeId: string | undefined): void {
     this.selection = selectionOf(nodeId);
     this.post({ type: "select", selection: this.selection });
@@ -558,7 +707,7 @@ export class GeometryPanel implements vscode.Disposable {
       this.items.fire({
         shown: (m.shown as Record<string, number> | undefined) ?? {},
         labels: Number(m.labels),
-        scale: Number(m.scale),
+        scales: (m.scales as Record<string, number> | undefined) ?? {},
         scaleError: (m.scaleError as string | null) ?? null,
         hidden: Array.isArray(m.hidden) ? m.hidden.map(String) : [],
         perspective: m.perspective === true,
@@ -567,8 +716,21 @@ export class GeometryPanel implements vscode.Disposable {
         survey: String(m.survey ?? ""),
         surveyError: (m.surveyError as string | null) ?? null,
       });
+    } else if (m.type === "notes") {
+      this.noted.fire(m.notes as PlotNote[]);
+    } else if (m.type === "picture-copied") {
+      this.copied.fire(pictureCopied(m));
     } else if (m.type === "picture") {
       void this.writePicture(String(m.data), Number(m.width), Number(m.height));
+    } else if (m.type === "save-frames") {
+      void this.askFrames(Number(m.case), Number(m.mode));
+    } else if (m.type === "frame") {
+      this.frames?.data.push(String(m.data));
+    } else if (m.type === "frames") {
+      if (typeof m.error === "string") {
+        void vscode.window.showErrorMessage(`VOLAR: the frames weren't saved: ${m.error}.`);
+      }
+      void this.writeFrames(m.complete === true);
     } else if (m.type === "animated") {
       if (m.refused === true) {
         void vscode.window.showErrorMessage(
@@ -589,7 +751,13 @@ export class GeometryPanel implements vscode.Disposable {
         range: String(m.range ?? "auto"),
         rangeError: (m.rangeError as string | null) ?? null,
         notes: Array.isArray(m.notes) ? m.notes.map(String) : [],
+        change: m.change === true,
+        comparable: m.comparable === true,
       });
+    } else if (m.type === "under") {
+      this.under.fire((m.at as { surface: number; strip: number } | null) ?? null);
+    } else if (m.type === "marked") {
+      this.marked.fire({ at: (m.at as MarkedReport["at"]) ?? null, lines: Number(m.lines) });
     } else if (m.type === "strip-shown") {
       this.shownStrip.fire({
         surface: Number(m.surface),
@@ -597,6 +765,15 @@ export class GeometryPanel implements vscode.Disposable {
         found: m.found === true,
         moved: m.moved === true,
         target: Array.isArray(m.target) ? m.target.map(Number) : [],
+        distance: Number(m.distance),
+      });
+    } else if (m.type === "selection-shown") {
+      this.shownSelection.fire({
+        selection: (m.selection as Selection | null) ?? null,
+        found: m.found === true,
+        moved: m.moved === true,
+        target: Array.isArray(m.target) ? m.target.map(Number) : [],
+        distance: Number(m.distance),
       });
     } else if (m.type === "turned") {
       this.turned.fire({
@@ -671,6 +848,7 @@ export class GeometryPanel implements vscode.Disposable {
   #legend { position: absolute; top: calc(var(--head, 28px) + 8px); right: 8px; pointer-events: none; }
   #range { width: 9em; margin-left: 8px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 1px 4px; }
   #quantity { margin-left: 8px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; }
+  #change[aria-pressed="false"] { opacity: 0.65; }
   #range.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #keys-help { position: absolute; top: calc(var(--head, 28px) + 4px); right: 8px; max-width: 26em; padding: 4px 8px; font-size: 12px; color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border)); z-index: 2; max-height: calc(100% - var(--head, 28px) - 24px); overflow-y: auto; box-sizing: border-box; }
   /* T2837: beside the colour scale (150 pixels wide), not over it. */
@@ -683,12 +861,17 @@ export class GeometryPanel implements vscode.Disposable {
   #show-menu .title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 0 2px; border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border)); }
   #show-menu { max-height: calc(100% - var(--head, 28px) - 24px); overflow-y: auto; box-sizing: border-box; }
   #show-menu .sub { padding-left: 20px; }
-  #scale, #angles { width: 4em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
+  .scale, #angles { width: 4em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
   #angles { width: 7em; }
   #survey { width: 13em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; padding: 0 4px; }
   #show-menu .error { max-width: 22em; color: var(--vscode-errorForeground); overflow-wrap: anywhere; }
-  #scale.bad, #angles.bad, #survey.bad { border-color: var(--vscode-inputValidation-errorBorder); }
+  .scale.bad, #angles.bad, #survey.bad { border-color: var(--vscode-inputValidation-errorBorder); }
   #labels { position: absolute; left: 0; top: var(--head, 28px); width: 100%; height: calc(100% - var(--head, 28px)); overflow: hidden; pointer-events: none; }
+  #notes { position: absolute; left: 0; top: var(--head, 28px); pointer-events: none; }
+  #notes .note { pointer-events: all; paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 2.5px; stroke-linejoin: round; }
+  #notes.placing svg { pointer-events: all; }
+${NOTE_STYLE}
+  .note-text { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: inherit; font-size: 12px; z-index: 2; }
   #triad { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
   #motion { position: absolute; left: 8px; top: calc(var(--head, 28px) + 4px); pointer-events: none; font-variant-numeric: tabular-nums; }
   #motion text { fill: currentColor; }
@@ -703,10 +886,11 @@ export class GeometryPanel implements vscode.Disposable {
 </head>
 <body>
 <div id="head"><div id="status">Loading…</div>
-<div id="toolbar"><button id="show" title="Show the other items of AVL's geometry plot" aria-expanded="false" aria-controls="show-menu">Show</button><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="save" title="Save the view as a PNG picture, twice the size it has here">Save PNG</button><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
+<div id="toolbar"><button id="show" title="Show the other items of AVL's geometry plot" aria-expanded="false" aria-controls="show-menu">Show</button><button data-view="front" title="Front view (1)">Front</button><button data-view="top" title="Top view (2)">Top</button><button data-view="side" title="Side view (3)">Side</button><button data-view="iso" title="Iso view (4); 0 frames the whole model">Iso</button><select id="quantity" hidden title="Colour by" aria-label="Colour by"></select><button id="change" hidden aria-pressed="false" title="Colour by the change from the run the results panel compares with">Change</button><input id="range" hidden placeholder="auto" title="Colour range: auto, symmetric, or the min and max" aria-label="Colour range"><button id="save" title="Save the view as a PNG picture, twice the size it has here">Save PNG</button><button id="copy-picture">Copy picture</button><button id="keys" title="Keyboard shortcuts" aria-expanded="false">?</button></div></div>
 <div id="keys-help" hidden></div>
 <div id="show-menu" role="group" aria-label="Show" hidden></div>
 <svg id="labels" text-anchor="middle" dominant-baseline="central"></svg>
+<div id="notes"></div>
 <svg id="motion" width="260" height="260" font-size="12"></svg>
 <div id="player" role="toolbar" aria-label="Animation of the mode" hidden></div>
 <div id="legend" hidden></div>
@@ -722,11 +906,17 @@ export class GeometryPanel implements vscode.Disposable {
     this.subscriptions.forEach((s) => s.dispose());
     this.coloured.dispose();
     this.items.dispose();
+    this.noted.dispose();
+    this.copied.dispose();
     this.picture.dispose();
+    this.marked.dispose();
+    this.under.dispose();
+    this.framesSaved.dispose();
     this.animated.dispose();
     this.hovered.dispose();
     this.pickedStrip.dispose();
     this.shownStrip.dispose();
+    this.shownSelection.dispose();
     this.viewed.dispose();
     this.turned.dispose();
     this.keysHelp.dispose();

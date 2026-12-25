@@ -1,6 +1,7 @@
 // The VOLAR Model tree's nodes, built from a `volar/model` answer (T506).
 // Pure functions of the model, so they can be tested without a server.
 
+import { avlNumber } from "../numbers";
 import type { Model, RunCases, Variable } from "./model";
 
 /** A tree node: what it shows and where it jumps to. */
@@ -59,7 +60,8 @@ export const UNNAMED = "-unnamed-";
  */
 /** T136: what the tree keeps of a run: each surface's name and strip cl. */
 export interface RunSummary {
-  readonly surfaces: readonly { readonly name: string; readonly strips: readonly { readonly cl: unknown }[] }[];
+  /** T1843: not there when the answer has no strip forces. */
+  readonly surfaces?: readonly { readonly name: string; readonly strips: readonly { readonly cl: unknown }[] }[];
   /** T1719: the solve's total CL and alpha (degrees), when it gives them. */
   readonly CL?: number;
   readonly alpha?: number;
@@ -81,7 +83,8 @@ export function runSummary(result: unknown): RunSummary | undefined {
   const c = (
     result as { cases?: { surfaces?: unknown; totals?: { CL?: unknown }; state?: { alpha?: unknown } }[] } | null
   )?.cases?.[0];
-  if (!Array.isArray(c?.surfaces)) {
+  // T1843: a run without its strips still has its forces and derivatives.
+  if (!Array.isArray(c?.surfaces) && (c?.surfaces !== undefined || typeof c?.totals !== "object")) {
     return undefined;
   }
   const CL = c.totals?.CL;
@@ -89,17 +92,42 @@ export function runSummary(result: unknown): RunSummary | undefined {
   return {
     ...(typeof CL === "number" ? { CL } : {}),
     ...(typeof alpha === "number" ? { alpha } : {}),
-    surfaces: (c.surfaces as { name?: unknown; strips?: unknown }[]).map((f) => ({
-      name: String(f.name),
-      strips: Array.isArray(f.strips) ? (f.strips as { cl: unknown }[]).map((t) => ({ cl: t.cl })) : [],
-    })),
+    ...(c.surfaces === undefined
+      ? {}
+      : {
+          surfaces: (c.surfaces as { name?: unknown; strips?: unknown }[]).map((f) => ({
+            name: String(f.name),
+            strips: Array.isArray(f.strips) ? (f.strips as { cl: unknown }[]).map((t) => ({ cl: t.cl })) : [],
+          })),
+        }),
   };
 }
 
 /** T136: the results nodes under run case `n` once it has run. */
 export function resultNodes(n: number, run: RunSummary): Node[] {
   const id = `runcase/${n}`;
-  const cl = (v: unknown) => (typeof v === "number" ? `cl ${v.toFixed(4)}` : "");
+  const cl = (v: unknown) => (typeof v === "number" ? `cl ${avlNumber(v, 4)}` : "");
+  const strips = (surfaces: NonNullable<RunSummary["surfaces"]>): Node => ({
+    id: `${id}/strips`,
+    label: "Strips",
+    description: `${surfaces.reduce((k, f) => k + f.strips.length, 0)} strips`,
+    icon: "list-flat",
+    // T1632: the table with a row per surface.
+    results: "Strips",
+    children: surfaces.map((f, i) => ({
+      id: `${id}/strips/${i}`,
+      label: f.name,
+      description: `${f.strips.length} strips`,
+      icon: "symbol-class",
+      children: f.strips.map((t, k) => ({
+        id: `${id}/strips/${i}/${k}`,
+        label: `Strip ${k + 1}`,
+        description: cl(t.cl),
+        icon: "symbol-field",
+        children: [],
+      })),
+    })),
+  });
   return [
     { id: `${id}/forces`, label: "Forces", icon: "symbol-number", results: "Forces and moments (FT)", children: [] },
     {
@@ -109,29 +137,10 @@ export function resultNodes(n: number, run: RunSummary): Node[] {
       results: "Stability derivatives (ST)",
       children: [],
     },
-    {
-      id: `${id}/strips`,
-      label: "Strips",
-      description: `${run.surfaces.reduce((k, f) => k + f.strips.length, 0)} strips`,
-      icon: "list-flat",
-      // T1632: the table with a row per surface.
-      results: "Strips",
-      children: run.surfaces.map((f, i) => ({
-        id: `${id}/strips/${i}`,
-        label: f.name,
-        description: `${f.strips.length} strips`,
-        icon: "symbol-class",
-        children: f.strips.map((t, k) => ({
-          id: `${id}/strips/${i}/${k}`,
-          label: `Strip ${k + 1}`,
-          description: cl(t.cl),
-          icon: "symbol-field",
-          children: [],
-        })),
-      })),
-    },
+    ...(run.surfaces === undefined ? [] : [strips(run.surfaces)]),
     {
       id: `${id}/modes`,
+      contextValue: "modes",
       label: "Modes",
       description: "eigenvalues",
       icon: "pulse",
@@ -243,7 +252,7 @@ export function caseTooltip(c: RunCases["cases"][number], run?: RunSummary): str
   // T1719: the last solve's CL and alpha, once the case has run.
   const last =
     run?.CL !== undefined && run.alpha !== undefined
-      ? [`last run: CL ${run.CL.toFixed(3)} at alpha ${run.alpha.toFixed(2)} deg`]
+      ? [`last run: CL ${avlNumber(run.CL, 3)} at alpha ${avlNumber(run.alpha, 2)} deg`]
       : [];
   // T1720: or the failure of the last run.
   const failed = run?.failed !== undefined ? [`last run failed: ${run.failed}`] : [];

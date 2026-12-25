@@ -9,6 +9,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { VolarApi } from "../extension";
+import { assertCopied, assertPictureOf } from "./png";
 import type { SweepReport } from "../panels/sweep";
 
 const TEXT = `# a sweep (this comment stays)
@@ -268,6 +269,67 @@ suite("sweep editor", () => {
     const caption = "out.csv: 6 rows, 0 failed";
     assert.deepStrictEqual(await done, { type: "results-shown", uri, rows: 6, lines: 2, caption });
     assert.strictEqual((await editor.sweepResults(doc)).text, fs.readFileSync(path.join(dir, "out.csv"), "utf8"));
+    // T2832: Save plot writes the text the page sent.
+    const target = vscode.Uri.file(path.join(dir, "out-CL.svg"));
+    const saved = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the saved plot");
+    assert.strictEqual(editor.savePlot(doc, target), true);
+    const plot = await saved;
+    assert.ok(plot.type === "plot-saved" && plot.uri === uri && plot.file === target.toString());
+    assert.strictEqual(fs.readFileSync(target.fsPath, "utf8"), plot.svg);
+    for (const part of ["<?xml", "out.csv: CL against alpha", "● Mach 0<", "● Mach 0.3<"]) {
+      assert.ok(plot.svg.includes(part), part);
+    }
+    assert.strictEqual((plot.svg.match(/<circle /g) ?? []).length, 6);
+    // T2883: and its picture.
+    const picture = vscode.Uri.file(path.join(dir, "out-CL.png"));
+    const drawnTo = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the saved picture");
+    assert.strictEqual(editor.savePlot(doc, picture), true);
+    await drawnTo;
+    assertPictureOf(fs.readFileSync(picture.fsPath), plot.svg);
+    // T2884: the same picture for the clipboard.
+    const copiedTo = next(editor.onDidReport, (r) => r.type === "picture-copied", 30_000, "the picture copied");
+    editor.copyPicture(doc);
+    const copied = await copiedTo;
+    assert.ok(copied.type === "picture-copied" && copied.uri === uri);
+    assertCopied(copied, fs.readFileSync(picture.fsPath));
+
+    // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
+    const notesAfter = async (what: string, act: () => void) => {
+      const changed = next(editor.onDidReport, (r) => r.type === "notes" && r.uri === uri, 30_000, what);
+      act();
+      const r = await changed;
+      assert.ok(r.type === "notes");
+      return r.notes;
+    };
+    const [note] = await notesAfter("the note", () =>
+      editor.note(doc, { action: "put", x: 0.5, y: 0.25, text: "linear" }),
+    );
+    assert.ok(note.text === "linear" && Math.abs(note.x - 0.5) < 0.01 && Math.abs(note.y - 0.25) < 0.01);
+    const [dragged] = await notesAfter("the drag", () =>
+      editor.note(doc, { action: "move", note: 0, x: 0.25, y: 0.5 }),
+    );
+    assert.ok(Math.abs(dragged.x - 0.25) < 0.01 && Math.abs(dragged.y - 0.5) < 0.01, `${dragged.x}, ${dragged.y}`);
+    const savedAs = async (name: string): Promise<string> => {
+      const written = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, name);
+      editor.savePlot(doc, vscode.Uri.file(path.join(dir, name)));
+      const r = await written;
+      assert.ok(r.type === "plot-saved");
+      return r.svg;
+    };
+    const marks = (svg: string) => [...svg.matchAll(/<text class="note" x="([\d.]+)" y="([\d.]+)">([^<]*)</g)];
+    const [mark, ...others] = marks(await savedAs("noted.svg"));
+    assert.deepStrictEqual([mark[3], others.length], ["linear", 0]);
+    const [, width, height] = /<svg y="\d+" [^>]*viewBox="0 0 (\d+) (\d+)"/.exec(await savedAs("again.svg")) ?? [];
+    assert.ok(Math.abs(Number(mark[1]) - dragged.x * Number(width)) < 0.01);
+    assert.ok(Math.abs(Number(mark[2]) - dragged.y * Number(height)) < 0.01);
+    editor.plotColumn(doc, "CD");
+    const other = await savedAs("cd.svg");
+    assert.ok(other.includes("out.csv: CD against alpha"));
+    assert.deepStrictEqual(marks(other), []);
+    editor.plotColumn(doc, "CL");
+    assert.strictEqual(marks(await savedAs("back.svg")).length, 1);
+    editor.note(doc, { action: "click", note: 0 });
+    assert.deepStrictEqual(await notesAfter("none", () => editor.note(doc, { action: "key", key: "Delete" })), []);
   });
   test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
     const a = await api();

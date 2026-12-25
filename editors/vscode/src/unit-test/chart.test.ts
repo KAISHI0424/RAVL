@@ -127,6 +127,50 @@ test("two strips share the chart's range, each its own colour, with a legend", a
   assert.deepStrictEqual(label(c.addedLine([{ label: "a" }, { label: "b" }], { label: "a", points: [] })), ["b", "a"]);
 });
 
+test("T2906: the compared run's curve is thin behind the strip's own", async () => {
+  const c = (await chart()) as Chart & {
+    linesRange(lines: unknown): unknown;
+    pathOn(points: unknown, r: unknown, size?: unknown, flip?: boolean): string;
+    linesSvg(lines: unknown, title: string, size?: unknown, flip?: boolean): string;
+    chartText(lines: unknown): string;
+    chartFile(lines: unknown, heading: string, title: string): string;
+  };
+  const result = JSON.parse(fs.readFileSync(FIXTURE, "utf8"));
+  const [one, two] = [0, 11].map((k) => dcpPoints(result.cases[0].surfaces[0].strips[k]) as number[][]);
+  const low = two.map(([x, y]) => [x, y - 9]);
+  const line = { label: "Wing strip 1", points: one, was: { name: "run case 2, trimmed to CL 0.5", points: low } };
+  assert.deepStrictEqual(c.linesRange([line]), c.chartRange([...one, ...low]), "the axes have room for both");
+  const size = { width: 360, height: 160, pad: 30 };
+  for (const flip of [false, true]) {
+    const svg = c.linesSvg([line], "t", undefined, flip);
+    const left = Number(/class="frame" x="(\d+)"/.exec(svg)?.[1]);
+    const on = (p: unknown) => c.pathOn(p, c.linesRange([line]), { ...size, left }, flip);
+    assert.ok(svg.includes(`<g class="line-0"><path class="was" d="${on(low)}"/><path class="line" d="${on(one)}"/>`));
+    assert.strictEqual(svg.match(/<circle /g)?.length, one.length, "its dots are the run's own");
+  }
+  const thin = (y: number) =>
+    `<text class="thin" x="330" y="${y}" text-anchor="end">Thin: run case 2, trimmed to CL 0.5</text>`;
+  assert.ok(c.linesSvg([line], "t").includes(`<g class="legend">${thin(42)}</g>`));
+  // Beside a strip that the other run doesn't have: named once, after the strips.
+  const both = c.linesSvg([{ label: "new", points: two }, line], "t");
+  assert.strictEqual(both.match(/class="was"/g)?.length, 1);
+  assert.ok(both.includes(`>Wing strip 1</text>${thin(66)}</g>`), both);
+
+  // Copied beside the strip's own numbers.
+  const rows = c.chartText([line]).split("\n");
+  assert.strictEqual(rows[0], "x/c\tWing strip 1\tx/c\tWing strip 1 (run case 2, trimmed to CL 0.5)");
+  one.forEach((p, k) => assert.strictEqual(rows[k + 1], [...p, ...low[k]].join("\t")));
+  assert.strictEqual(rows.length, one.length + 2);
+
+  // The saved file draws it thin, in its strip's colour.
+  const file = c.chartFile([line], "h", "t");
+  assert.ok(file.includes('<path class="was" d="M '));
+  assert.ok(
+    file.includes(".was { fill: none; stroke-width: 1; stroke-opacity: 0.6; }\n.line-0 .was { stroke: #1a85ff; }"),
+  );
+  assert.ok(!c.chartFile([{ label: "a", points: one }], "h", "t").includes("was"));
+});
+
 // T1701: the chart's data as text.
 test("the charted strips as tab-separated columns", async () => {
   const c = (await chart()) as Chart & { chartText(lines: unknown): string };
@@ -178,6 +222,7 @@ test("each dot names its strip, x/c and Delta Cp", async () => {
 // T1704: a dot click goes to the row its line came from.
 test("a dot's line names its table and row", async () => {
   const c = (await chart()) as Chart & {
+    dotColumn(cells: string[], dot: number): number;
     dotTarget(lines: unknown, k: number): { table: string; row: number } | null;
     linesSvg(lines: unknown, title: string): string;
   };
@@ -187,6 +232,11 @@ test("a dot's line names its table and row", async () => {
   ];
   assert.deepStrictEqual(c.dotTarget(lines, 0), { table: "Delta Cp: Wing", row: 0 });
   assert.deepStrictEqual(c.dotTarget(lines, 1), { table: "Delta Cp: H-stab", row: 2 });
+  // T1710: dots count the cells with a number, after the strip's own.
+  const cells = ["7", "1.00000", "0.50000", "-0.25000"];
+  assert.deepStrictEqual([0, 1, 2, 3, -1].map((d) => c.dotColumn(cells, d)), [1, 2, 3, -1, -1]); // prettier-ignore
+  assert.deepStrictEqual([0, 1, 2].map((d) => c.dotColumn(["7", "NaN", "0.5", "", "2", "?"], d)), [2, 4, -1]); // prettier-ignore
+  assert.strictEqual(c.dotColumn([], 0), -1);
   // The dots sit in their line's group, line-0 and line-1, which the click reads.
   const svg = c.linesSvg(lines, "t");
   assert.match(svg, /<g class="line-0">.*?<circle [^>]*><title>Wing strip 1: [^<]*<\/title><\/circle>/);
@@ -247,11 +297,18 @@ test("T1735: the chart's title says when Delta Cp is negative up", async () => {
   assert.strictEqual(c.chartTitle(undefined), "Delta Cp against x/c");
 });
 
-test("T1736: the chart as a standalone SVG file, exact", async () => {
+test("T1736, T2872: the chart as an SVG file, exact", async () => {
   const c = (await chart()) as Chart & {
-    CHART_COLOURS: { background: string; text: string; frame: string; lines: string[] };
+    CHART_LINES: string[];
     linesSvg(lines: unknown, title: string, size?: unknown, flip?: boolean): string;
-    standaloneSvg(lines: unknown, title: string, colours?: unknown, size?: unknown, flip?: boolean): string;
+    chartFile(
+      lines: unknown,
+      heading: string,
+      title: string,
+      colours?: unknown,
+      size?: unknown,
+      flip?: boolean,
+    ): string;
   };
   const lines = [
     {
@@ -265,28 +322,30 @@ test("T1736: the chart as a standalone SVG file, exact", async () => {
   const colours = {
     background: " #1e1e1e",
     text: "rgba(204, 204, 204, 0.7)",
-    frame: "#80808059",
-    lines: ["#3794ff", "#d18616", "#89d185", "rgb(177 128 215 / 50%)"],
+    blue: "#3794ff",
+    orange: "#d18616",
+    green: "#89d185",
+    purple: "rgb(177 128 215 / 50%)",
   };
   const want = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<svg xmlns="http://www.w3.org/2000/svg" class="chart" width="360" height="160" viewBox="0 0 360 160" role="img" aria-label="one &quot;t&quot;"><title>one &quot;t&quot;</title>',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="194" viewBox="0 0 360 194">',
     "<style>",
-    "svg { font: 10px sans-serif; fill: rgba(204, 204, 204, 0.7); }",
-    ".frame { fill: none; stroke: #80808059; }",
+    "svg { font: 11px sans-serif; fill: rgba(204, 204, 204, 0.7); color: rgba(204, 204, 204, 0.7); }",
+    ".grid { stroke: rgba(204, 204, 204, 0.7); stroke-opacity: 0.14; fill: none; }",
+    ".axis { stroke: rgba(204, 204, 204, 0.7); stroke-opacity: 0.6; fill: none; }",
+    ".frame { fill: none; stroke: rgba(204, 204, 204, 0.7); stroke-opacity: 0.6; }",
     ".zero { stroke: rgba(204, 204, 204, 0.7); stroke-dasharray: 3 3; }",
     ".line { fill: none; stroke-width: 1.5; }",
-    ".line-0 .line { stroke: #3794ff; }",
-    ".line-0 .dots, text.line-0 { fill: #3794ff; }",
-    ".line-1 .line { stroke: #d18616; }",
-    ".line-1 .dots, text.line-1 { fill: #d18616; }",
-    ".line-2 .line { stroke: #89d185; }",
-    ".line-2 .dots, text.line-2 { fill: #89d185; }",
-    ".line-3 .line { stroke: rgb(177 128 215 / 50%); }",
-    ".line-3 .dots, text.line-3 { fill: rgb(177 128 215 / 50%); }",
+    ".line-0 .line { stroke: #3794ff; } .line-0 .dots, text.line-0 { fill: #3794ff; }",
+    ".line-1 .line { stroke: #d18616; } .line-1 .dots, text.line-1 { fill: #d18616; }",
+    ".line-2 .line { stroke: #89d185; } .line-2 .dots, text.line-2 { fill: #89d185; }",
+    ".line-3 .line { stroke: rgb(177 128 215 / 50%); } .line-3 .dots, text.line-3 { fill: rgb(177 128 215 / 50%); }",
     "</style>",
-    '<rect width="360" height="160" fill="#1e1e1e"/>',
-    '<rect class="frame" x="30" y="30" width="300" height="100"/>' +
+    '<rect width="100%" height="100%" fill="#1e1e1e"/>',
+    '<text x="12" y="22" font-size="14" font-weight="bold">a &lt;b&gt;, case 1</text>',
+    '<svg y="34" class="chart" width="360" height="160" viewBox="0 0 360 160" role="img" aria-label="one &quot;t&quot;"><title>one &quot;t&quot;</title>' +
+      '<rect class="frame" x="30" y="30" width="300" height="100"/>' +
       '<line class="zero" x1="30" y1="130" x2="330" y2="130"/>' +
       '<g class="line-0"><path class="line" d="M 30 30 L 330 130"/><g class="dots">' +
       '<circle cx="30" cy="30" r="2"><title>A &quot;B&quot; &amp; &lt;C&gt;: x/c 0.000, Delta Cp 1</title></circle>' +
@@ -295,9 +354,10 @@ test("T1736: the chart as a standalone SVG file, exact", async () => {
       '<text x="180" y="156" text-anchor="middle">x/c</text>' +
       '<text x="26" y="34" text-anchor="end">1</text><text x="26" y="130" text-anchor="end">0</text>' +
       '<text x="30" y="22">one &quot;t&quot;</text></svg>',
+    "</svg>",
     "",
   ].join("\n");
-  assert.strictEqual(c.standaloneSvg(lines, 'one "t"', colours), want);
+  assert.strictEqual(c.chartFile(lines, "a <b>, case 1", 'one "t"', colours), want);
   // Every drawn line of the panel's chart is in the file, flipped too, with its legend.
   const four = ["a", "b", "c", "d"].map((label, k) => ({
     label,
@@ -306,21 +366,91 @@ test("T1736: the chart as a standalone SVG file, exact", async () => {
       [1, -k],
     ],
   }));
-  const body = (svg: string) => svg.slice(svg.indexOf('<rect class="frame"')).trim();
-  const flipped = c.standaloneSvg(four, "t", colours, undefined, true);
+  const body = (svg: string) => svg.slice(svg.indexOf('<rect class="frame"'), svg.indexOf("</svg>"));
+  const flipped = c.chartFile(four, "h", "t", colours, undefined, true);
   assert.strictEqual(body(flipped), body(c.linesSvg(four, "t", undefined, true)));
   assert.strictEqual(flipped.match(/<text class="line-/g)?.length, 4);
   // A colour a theme doesn't have, or that isn't one, is the light page's.
-  const plain = c.standaloneSvg(lines, "t");
+  const plain = c.chartFile(lines, "h", "t");
+  const names = ["background", "text", ...c.CHART_LINES];
   for (const odd of [undefined, "", "  ", "red; } </style><script>", 'x"', 7]) {
-    const all = { background: odd, text: odd, frame: odd, lines: [odd, odd, odd, odd] };
-    assert.strictEqual(c.standaloneSvg(lines, "t", all), plain, String(odd));
+    const all = Object.fromEntries(names.map((n) => [n, odd]));
+    assert.strictEqual(c.chartFile(lines, "h", "t", all), plain, String(odd));
   }
-  const { background, text, frame } = c.CHART_COLOURS;
-  assert.deepStrictEqual([background, text, frame], ["#ffffff", "#616161", "#c8c8c8"]);
-  for (const colour of [background, text, frame, ...c.CHART_COLOURS.lines]) {
+  for (const colour of ["#ffffff", "#333333", "#1a85ff", "#d18616", "#388a34", "#652d90"]) {
     assert.ok(plain.includes(colour), colour);
   }
   assert.ok(!plain.includes("var("));
-  assert.strictEqual(c.standaloneSvg([{ label: "a", points: [] }], "t"), "");
+  // A long heading widens the file.
+  assert.ok(c.chartFile(lines, "h".repeat(60), "t").includes('width="564" height="194"'));
+  assert.strictEqual(c.chartFile([{ label: "a", points: [] }], "h", "t"), "");
+});
+
+// T2671: a shear curve's own axes, and its dots' rows in the stations table.
+test("a line with its own axes", async () => {
+  const c = (await chart()) as Chart & {
+    addedLine(lines: unknown, line: unknown): { label: string }[];
+    chartText(lines: unknown): string;
+    chartTitle(lines: unknown, flip?: boolean): string;
+    dotTarget(lines: unknown, k: number, dot?: number): unknown;
+    dotTitle(label: string, p: number[], axes?: unknown): string;
+    linesSvg(lines: unknown, title: string): string;
+  };
+  const shear = (label: string, y = "shear") => ({
+    label,
+    points: [
+      [0, 0.5],
+      [-1, 0],
+    ],
+    axes: { x: "2y/Bref", y },
+    stations: { table: `Shear and bending: ${label}`, column: 1 },
+  });
+  const strip = { label: "Wing strip 1", points: [[0.1, 1]], table: "Delta Cp: Wing", row: 0 };
+  const labels = (lines: unknown, line: unknown) => c.addedLine(lines, line).map((l) => l.label);
+  // Only lines of the same axes share the plot.
+  assert.deepStrictEqual(labels([strip], shear("Wing")), ["Wing"]);
+  assert.deepStrictEqual(labels([shear("Wing")], strip), ["Wing strip 1"]);
+  assert.deepStrictEqual(labels([shear("Wing")], shear("Tail")), ["Wing", "Tail"]);
+  assert.deepStrictEqual(labels([shear("Wing")], shear("Tail", "bending")), ["Tail"]);
+  assert.deepStrictEqual(labels([shear("Wing"), shear("Tail")], shear("Wing")), ["Tail", "Wing"]);
+  const two = [shear("Wing"), shear("Tail")];
+  assert.strictEqual(c.chartTitle([two[0]]), "Wing: shear against 2y/Bref");
+  assert.strictEqual(c.chartTitle(two, true), "shear (negative up) against 2y/Bref");
+  assert.strictEqual(c.chartText(two), "2y/Bref\tWing: shear\t2y/Bref\tTail: shear\n0\t0.5\t0\t0.5\n-1\t0\t-1\t0\n");
+  assert.strictEqual(c.dotTitle("Wing", [0.25, 1 / 3], two[0].axes), "Wing: 2y/Bref 0.250, shear 0.33333");
+  const svg = c.linesSvg(two, "t");
+  assert.ok(svg.includes('text-anchor="middle">2y/Bref</text>'));
+  assert.ok(svg.includes("<title>Tail: 2y/Bref -1.000, shear 0</title>"));
+  assert.ok(!svg.includes("Cp"));
+  // The left half's stations reach -1.
+  assert.ok(svg.includes(">-1</text>"));
+  // Each dot is a row of the stations table; no such dot, none.
+  assert.deepStrictEqual(c.dotTarget(two, 1, 1), { table: "Shear and bending: Tail", column: 1, row: 1 });
+  assert.strictEqual(c.dotTarget(two, 1, 2), null);
+  assert.strictEqual(c.dotTarget(two, 1, -1), null);
+  assert.strictEqual(c.dotTarget(two, 2, 0), null);
+});
+
+// T2671: the ends of the axis up were cut off at the chart's left edge.
+test("the axis up has room for its longest number", async () => {
+  const c = (await chart()) as Chart & { linesSvg(lines: unknown, title: string): string };
+  const ends = (points: number[][]) => {
+    const svg = c.linesSvg([{ label: "a", points }], "t");
+    const labels = [...svg.matchAll(/<text x="([\d.]+)" y="(?:34|130)" text-anchor="end">([^<]*)<\/text>/g)];
+    assert.strictEqual(labels.length, 2, svg);
+    const frame = Number(/class="frame" x="(\d+)" y="30" width="(\d+)"/.exec(svg)?.[1]);
+    const width = Number(/class="frame" x="(\d+)" y="30" width="(\d+)"/.exec(svg)?.[2]);
+    // The frame ends where it did, and the line starts and ends on it.
+    assert.strictEqual(frame + width, 330);
+    assert.ok(svg.includes(` d="M ${frame} `) && svg.includes(" L 330 "), svg);
+    for (const [, x, text] of labels) {
+      assert.strictEqual(Number(x), frame - 4);
+      // 10 px type is 6 px a character.
+      assert.ok(Number(x) - 6 * text.length >= 0, `${text} at ${x}`);
+    }
+    return [frame, ...labels.map((l) => l[2])];
+  };
+  assert.deepStrictEqual(ends([[0, 4.25], [1, 0]]), [30, "4.25", "0"]); // prettier-ignore
+  assert.deepStrictEqual(ends([[0, 0.1236753], [1, -0.1236753]]), [42, "0.124", "-0.124"]); // prettier-ignore
+  assert.deepStrictEqual(ends([[0, -8.25109e-7], [1, 0]]), [54, "0", "-8.25e-7"]); // prettier-ignore
 });

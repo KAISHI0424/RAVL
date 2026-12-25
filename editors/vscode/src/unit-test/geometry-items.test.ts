@@ -46,6 +46,7 @@ interface Answers {
 }
 interface Module {
   ITEMS: Record<string, { label: string; run?: boolean; survey?: boolean }>;
+  AVL_SCALES: Record<string, number>;
   scales(reference: { Cref: number; Bref: number }): { loading: number; normal: number };
   axisLimits(limits: { min: number[]; max: number[] }): { min: number; max: number; step: number }[];
   hidingTriangles(geometry: unknown, project: (p: Point) => Point, hidden?: Set<string>): Triangle[];
@@ -249,6 +250,21 @@ class Paper {
   }
 }
 
+/** T2886: checks that `twice` is `once` with each arrow, of `count` lines, drawn twice as large from its first point. */
+function doubled(once: Segment[], twice: Segment[], count: number): void {
+  assert.ok(once.length > 0);
+  assert.strictEqual(twice.length, once.length);
+  once.forEach((s, k) => {
+    const [from] = once[k - (k % count)];
+    s.forEach((p, e) =>
+      p.forEach((v, c) => {
+        const want = from[c] + 2 * (v - from[c]);
+        assert.ok(Math.abs(twice[k][e][c] - want) <= 1e-12 * Math.max(1, Math.abs(want)), `line ${k}: ${twice[k][e]}`);
+      }),
+    );
+  });
+}
+
 /** Whether `l` is a stroke of the plus sign AVL puts on each body node. */
 function plus(l: AvlLine): boolean {
   const [[ax, ay], [bx, by]] = [l.points[0], l.points[1]];
@@ -292,6 +308,12 @@ for (const sample of ["vanilla", "bd"]) {
     const points = new Paper(a, sample, "whole-points");
     assert.strictEqual(points.same("yellow", controlPoints.segments), 2 * vortices);
     assert.strictEqual(points.same("orange", legCentres.segments), 2 * vortices);
+
+    // T2886: the normals' scale stretches both colours' arrows.
+    item("normals").forEach(({ segments }, k) =>
+      doubled(segments, m.itemLines("normals", a.geometry, a.items, result, 2).groups[k].segments, 3),
+    );
+    assert.deepStrictEqual(m.AVL_SCALES, { normals: 1, loading: 1, flow: 1 });
 
     // AVL draws the deflected ones of every surface; here only where a control turns them.
     const plain = { cases: [{ ...a.case, controls: a.case.controls.map((c) => ({ ...c, deflection: 0 })) }] };
@@ -552,6 +574,10 @@ test("T2855: bd's off-body flow is AVL's", async () => {
     at.map((_, k) => String(k + 1)),
   );
   const paper = new Paper(a, "bd", "whole-flow", -45, 20, at);
+  // T2886: at twice the scale each arrow's lines are twice as long, from the same point.
+  const [twice, still] = m.itemLines("flow", a.geometry, a.items, null, 2, new Set(), survey).groups;
+  assert.deepStrictEqual(still, marks);
+  doubled(arrows.segments, twice.segments, 5);
   // AVL's cross on each point has a fixed size on the paper, 0.3 of a digit.
   const cross = (l: AvlLine) => {
     const [[ax, ay], [bx, by]] = l.points;

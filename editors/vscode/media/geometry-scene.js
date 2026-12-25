@@ -7,7 +7,7 @@
 // Coordinates stay in AVL's axes (x aft, y right, z up); the panel's camera
 // uses z as up.
 
-import { ITEMS, partKey, parts } from "./geometry-items.js";
+import { AVL_SCALES, ITEMS, partKey, parts } from "./geometry-items.js";
 import { colourAt, fraction, isRange } from "./legend.js";
 
 /** The `volar/geometry` shape this panel reads. */
@@ -242,6 +242,12 @@ export function legendTitle(quantity) {
   return quantity === "dcp" ? "Delta Cp (loading)" : (QUANTITIES[quantity] ?? quantity);
 }
 
+/** T2905: the colour scale's title for the change of `quantity` from the compared run. */
+export function changeTitle(quantity) {
+  const name = QUANTITIES[quantity] ?? quantity;
+  return `Change: ${name.replace(/^Strip/, "strip")}`;
+}
+
 /** T1691: Delta Cp's colour map, white at zero over a range symmetric about it. */
 export const DCP_MAP = "blue-white-red";
 
@@ -282,6 +288,23 @@ export function panelValues(geometry, result, quantity) {
     values.push(per);
   }
   return Number.isFinite(min) ? { quantity, min, max, values } : null;
+}
+
+/**
+ * T2905: `panelValues` of the change of `quantity` from the run of `other`
+ * to the run of `result`; `null` when either gives none for `geometry` (the
+ * compared run may be of the file before its strips changed).
+ */
+export function panelChanges(geometry, result, other, quantity) {
+  const now = panelValues(geometry, result, quantity);
+  const then = panelValues(geometry, other, quantity);
+  if (now === null || then === null) {
+    return null;
+  }
+  const values = now.values.map((per, i) => per.map((v, k) => v - then.values[i][k]));
+  const known = values.flat().filter(Number.isFinite);
+  const [min, max] = known.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)], [Infinity, -Infinity]);
+  return known.length === 0 ? null : { quantity, min, max, values };
 }
 
 /**
@@ -482,12 +505,12 @@ export function viewStateOf(uri, view, selection, range = { mode: "auto" }, quan
 }
 
 /**
- * T2847: the Show menu with nothing picked: its items, the loading arrows'
- * scale, (T2853) the surfaces and bodies hidden (`hiddenParts`) and (T2856)
+ * T2847: the Show menu with nothing picked: its items, the arrows'
+ * scales (`AVL_SCALES`), (T2853) the surfaces and bodies hidden (`hiddenParts`) and (T2856)
  * no perspective, as in AVL's plot, and (T2855) the off-body flow's points
  * as `volar/survey` takes them, "" for `defaultSurvey`'s.
  */
-export const SHOW_NOTHING = { items: [], scale: 1, hidden: [], perspective: false, survey: "" };
+export const SHOW_NOTHING = { items: [], scales: AVL_SCALES, hidden: [], perspective: false, survey: "" };
 
 /**
  * T2853: the keys (`partKey`) of the surfaces and bodies that `hidden`
@@ -502,8 +525,8 @@ export function hiddenParts(geometry, hidden) {
 /**
  * T2857: what lies over the drawing in its picture, as one SVG of `w` by
  * `h`: `parts` (`{x, y, svg}`, each SVG text placed with its corner there)
- * in the text colour `colour` and `font`, the labels (`#labels`) outlined in
- * `background` as on the page.
+ * in the text colour `colour` and `font`, the labels (`#labels`) and
+ * notes outlined in `background` as on the page.
  */
 export function overlaySvg(w, h, parts, { colour, background, font }) {
   const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -511,7 +534,7 @@ export function overlaySvg(w, h, parts, { colour, background, font }) {
   const outline = `stroke:${esc(background)};stroke-width:2.5px;stroke-linejoin:round;paint-order:stroke`;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" color="${esc(colour)}" font-family="${esc(font)}">` +
-    `<style>#labels text{${outline}}</style>${placed.join("")}</svg>`
+    `<style>#labels text,.note{${outline}}.note{font-size:12px;fill:currentColor}</style>${placed.join("")}</svg>`
   );
 }
 
@@ -528,18 +551,22 @@ export function toggledParts(geometry, hidden, keys, on) {
     .map(({ key, label }) => ({ key, label }));
 }
 
-/** T2847: the Show menu's part of a saved state: known items only, and a scale over 0. */
+/** T2847: the Show menu's part of a saved state: known items only, and scales over 0 (`scale`, before T2886, was the loading's). */
 function restoredShow(show) {
   const items = Array.isArray(show?.items) ? Object.keys(ITEMS).filter((id) => show.items.includes(id)) : [];
   const hidden = (Array.isArray(show?.hidden) ? show.hidden : [])
     .filter((h) => typeof h?.key === "string" && typeof h.label === "string")
     .map(({ key, label }) => ({ key, label }));
+  const scales = { loading: show?.scale, ...show?.scales };
+  const over0 = (v) => Number.isFinite(v) && v > 0;
   return {
     items,
     hidden,
     perspective: show?.perspective === true,
     survey: typeof show?.survey === "string" ? show.survey : "",
-    scale: Number.isFinite(show?.scale) && show.scale > 0 ? show.scale : 1,
+    scales: Object.fromEntries(
+      Object.entries(AVL_SCALES).map(([id, one]) => [id, over0(scales[id]) ? scales[id] : one]),
+    ),
   };
 }
 
@@ -611,6 +638,13 @@ export function stripOutline(geometry, index, strip) {
   return Array.isArray(q) ? quadEdges([q]) : [];
 }
 
+/** T1710: the outline of the panel of vortex `vortex` (from 0, front to back) of a strip, or [] when there is none. */
+export function vortexOutline(geometry, index, strip, vortex) {
+  const s = geometry?.surfaces?.[index];
+  const q = vortex >= 0 && vortex < s?.chordwise ? s.panels[strip * s.chordwise + vortex] : undefined;
+  return Array.isArray(q) ? quadEdges([q]) : [];
+}
+
 /**
  * T1644: the panel (index into `panels`) that triangle `face` of the mesh
  * `quadTriangles(panels)` built belongs to: two triangles per quad, none
@@ -636,10 +670,11 @@ export function panelOfTriangle(panels, face) {
  * when it has one, else the strip's place on the surface from 1), and,
  * when `result` (`volar solve --json`) matches the geometry, the coloured
  * quantity's value to 5 significant digits; T1693: for Delta Cp also the
- * panel's chordwise vortex, from 1 at the leading edge. `null` for no such
- * panel.
+ * panel's chordwise vortex, from 1 at the leading edge; T2905: and the
+ * change from the compared run `other` (`{label, result}`), if any. `null`
+ * for no such panel.
  */
-export function panelLabel(geometry, result, quantity, index, panel) {
+export function panelLabel(geometry, result, quantity, index, panel, other = null) {
   const s = geometry?.surfaces?.[index];
   if (s === undefined || !Number.isInteger(panel) || panel < 0 || panel >= s.panels.length) {
     return null;
@@ -654,7 +689,10 @@ export function panelLabel(geometry, result, quantity, index, panel) {
   }
   const v = values.values[index][panel];
   const where = quantity === "dcp" ? `${name}, vortex ${(panel % s.chordwise) + 1}` : name;
-  return `${where}: ${QUANTITIES[quantity] ?? quantity} ${Number.isFinite(v) ? String(Number(v.toPrecision(5))) : String(v)}`;
+  const text = (x) => (Number.isFinite(x) ? String(Number(x.toPrecision(5))) : String(x));
+  const d = other === null ? undefined : panelChanges(geometry, result, other.result, quantity)?.values[index][panel];
+  const change = Number.isFinite(d) ? ` (${d > 0 ? "+" : ""}${text(d)} from ${other.label})` : "";
+  return `${where}: ${QUANTITIES[quantity] ?? quantity} ${text(v)}${change}`;
 }
 
 /**
@@ -710,13 +748,65 @@ export function inView(point, view, fovDeg = 40, aspect = 1, perspective = true)
   return Math.abs(dot(d, up)) <= half && Math.abs(dot(d, right)) <= half * aspect;
 }
 
+/** T1670: the longest side or diagonal of strip `strip` of geometry surface `index`, or 0 when there is no such strip. */
+export function stripSize(geometry, index, strip) {
+  if (stripCentre(geometry, index, strip) === null) {
+    return 0;
+  }
+  const q = geometry.surfaces[index].strips[strip];
+  const pairs = q.flatMap((a, i) => q.slice(i + 1).map((b) => a.map((x, k) => x - b[k])));
+  return Math.max(...pairs.map((d) => Math.hypot(...d)));
+}
+
+/**
+ * T2873: the box `{min, max}` around what `selection` highlights in `scene`
+ * (`buildScene(geometry)`): a surface or body with its image, or a strip;
+ * null when it highlights nothing with a place.
+ */
+export function selectionBox(scene, geometry, selection) {
+  if (scene === null || selection === null) {
+    return null;
+  }
+  const flat =
+    selection.kind === "strip"
+      ? stripOutline(geometry, selection.index, selection.strip)
+      : [
+          ...scene.surfaces.filter((s) => isSelected(selection, "surface", s)).map((s) => s.triangles),
+          ...scene.bodies.filter((b) => isSelected(selection, "body", b)).map((b) => b.lines),
+        ].flat();
+  if (flat.length === 0) {
+    return null;
+  }
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  flat.forEach((x, i) => {
+    min[i % 3] = Math.min(min[i % 3], x);
+    max[i % 3] = Math.max(max[i % 3], x);
+  });
+  return { min, max };
+}
+
+/** T1670: how much of the view's height a strip turned to takes at least. */
+export const STRIP_SHARE = 0.1;
+
+/**
+ * T1670: the camera distance to see something `size` long from: `distance`
+ * when it takes STRIP_SHARE of the view's height there, else as near as it
+ * takes for that, but never nearer than `size` itself.
+ */
+export function zoomedDistance(size, distance, fovDeg = 40) {
+  const height = 2 * Math.tan(((fovDeg / 2) * Math.PI) / 180);
+  const near = Math.max(size, size / (STRIP_SHARE * height));
+  return near > 0 && near < distance * (1 - 1e-9) ? near : distance;
+}
+
 /** T1659: how many frames the camera takes to turn to a strip picked in the results. */
 export const TURN_FRAMES = 12;
 
 /**
- * T1659: the camera targets of an eased turn from `from` to `to` over
- * `steps` frames (smoothstep: slow, fast, slow), one per frame; the last
- * is `to` itself. No steps for `steps` below 1.
+ * T1659: the camera targets (or, T1670, any numbers) of an eased turn from
+ * `from` to `to` over `steps` frames (smoothstep: slow, fast, slow), one per
+ * frame; the last is `to` itself. No steps for `steps` below 1.
  */
 export function easedTargets(from, to, steps = TURN_FRAMES) {
   const out = [];
@@ -726,7 +816,7 @@ export function easedTargets(from, to, steps = TURN_FRAMES) {
     } else {
       const t = k / steps;
       const s = t * t * (3 - 2 * t);
-      out.push([0, 1, 2].map((i) => from[i] + (to[i] - from[i]) * s));
+      out.push(from.map((x, i) => x + (to[i] - x) * s));
     }
   }
   return out;

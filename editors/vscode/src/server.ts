@@ -61,7 +61,8 @@ export async function startClient(context: vscode.ExtensionContext): Promise<Sta
   const watcher = vscode.workspace.createFileSystemWatcher(WATCHED_FILES);
   context.subscriptions.push(watcher);
   const clientOptions: LanguageClientOptions = {
-    synchronize: { fileEvents: watcher },
+    // T2507: the server gives some hints only by a setting, and hears of its changes.
+    synchronize: { fileEvents: watcher, configurationSection: "volar" },
     documentSelector: [
       { scheme: "file", language: "avl" },
       { scheme: "untitled", language: "avl" },

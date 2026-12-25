@@ -14,6 +14,9 @@ import {
   COMMANDS,
   MESSAGES,
   columnItems,
+  levelItems,
+  modesOptionItems,
+  type ModesOptions,
   pickedColumns,
   rerunNote,
   replaceQuestion,
@@ -33,12 +36,20 @@ import {
   sweepDone,
   checkSweepCommand,
 } from "./messages";
-import { allCasesTables, CONVERGENCE_TABLE, failedCases, mergedRuns, MODES_TABLE } from "../panels/results-tables";
-import { ALL_CASES_QUANTITIES, DEFAULTS } from "../settings";
+import {
+  allCasesTables,
+  CONVERGENCE_TABLE,
+  failedCases,
+  mergedRuns,
+  MODES_TABLE,
+  SHEAR_TABLE,
+} from "../panels/results-tables";
+import { ALL_CASES_QUANTITIES, DEFAULTS, readSettings } from "../settings";
 import { SHOW_RESULTS_COMMAND, type ModelTreeProvider } from "../tree/provider";
 import { progressText, type StatusText } from "../status/text";
 import {
   TRIM_KINDS,
+  compareOptions,
   trimOptions,
   trimTarget,
   highAlphaWarning,
@@ -372,13 +383,15 @@ export function registerCommands(
       slot?.done();
     }
   }
-  /** A run with options; with the modes (T1673) or the mesh convergence (T2827), the results panel then shows their table. */
+  /** A run with options; with the modes (T1673), the mesh convergence (T2827) or the shear curves (T2671), the results panel then shows their table. */
   async function trimRun(target: { uri: vscode.Uri; n: number }, opts: RunOptions): Promise<RunAnswer | null> {
     const answer = await runner.run(target.uri, target.n, opts);
     if (opts.modes === true) {
       void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, MODES_TABLE);
     } else if (opts.convergence === true && (answer?.convergence ?? null) !== null) {
       void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, CONVERGENCE_TABLE);
+    } else if (opts.shear === true && (answer?.shear ?? null) !== null) {
+      void vscode.commands.executeCommand(SHOW_RESULTS_COMMAND, SHEAR_TABLE);
     }
     return answer;
   }
@@ -392,6 +405,36 @@ export function registerCommands(
   }
   /** T1731: the last Run All Cases answers of each file (by URI), for Run Failed Cases. */
   const allCasesRuns = new Map<string, readonly { n: number; answer: RunAnswer | null }[]>();
+
+  /** T1912: Modes Options' questions; undefined when one is left. */
+  async function askModesOptions(): Promise<ModesOptions | undefined> {
+    const config = vscode.workspace.getConfiguration("volar");
+    const now = readSettings((key) => config.get(key));
+    const title = "VOLAR: Modes Options";
+    const on = await vscode.window.showQuickPick(modesOptionItems(now), {
+      canPickMany: true,
+      title,
+      placeHolder: "What the Modes table shows besides the eigenvalues",
+    });
+    if (on === undefined) {
+      return undefined;
+    }
+    const conditionNumbers = on.some((x) => x.key === "conditionNumbers");
+    if (!on.some((x) => x.key === "levels")) {
+      return { conditionNumbers, levels: "" };
+    }
+    const category = await vscode.window.showQuickPick(levelItems(0, now.levels), {
+      title: `${title}: flight phase`,
+      placeHolder: "The levels' flight phase category",
+    });
+    const kind =
+      category &&
+      (await vscode.window.showQuickPick(levelItems(1, now.levels), {
+        title: `${title}: airplane`,
+        placeHolder: "The levels' airplane class",
+      }));
+    return category && kind && { conditionNumbers, levels: `${category.value},${kind.value}` };
+  }
 
   /** T1721: the `.avl` file Run All Cases acts on: the tree's file for its Run cases node. */
   function runCasesTarget(arg: unknown): vscode.Uri | undefined {
@@ -749,6 +792,41 @@ export function registerCommands(
       // T1821: during Run All Cases, in its turn.
       inTurn(arg, n, caseGiven(arg, n), () => Promise.resolve<RunOptions>({ modes: true }), trimRun),
     ),
+    // T1912: what the Modes table shows, picked (or given, for tests),
+    // saved in volar.conditionNumbers and volar.levels, then the case's
+    // modes again: the Modes node's, the run the results panel shows (with
+    // its trim), or the one Show Modes would choose.
+    vscode.commands.registerCommand(COMMANDS.modesOptions, async (arg?: unknown, n?: number, given?: ModesOptions) => {
+      const chosen = given ?? (await askModesOptions());
+      if (chosen === undefined) {
+        return undefined;
+      }
+      const config = vscode.workspace.getConfiguration("volar");
+      for (const key of ["conditionNumbers", "levels"] as const) {
+        // Where the setting is: the folder's own would hide the user's.
+        const here = config.inspect(key)?.workspaceValue !== undefined;
+        await config.update(
+          key,
+          chosen[key],
+          here ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global,
+        );
+      }
+      const node = arg as Node | undefined;
+      const last = arg === undefined ? results?.last : undefined;
+      const at =
+        last !== undefined
+          ? { uri: vscode.Uri.parse(last.uri), n: last.case }
+          : typeof node === "object" && "commandCase" in node && node.commandCase !== undefined
+            ? { uri: tree?.document, n: node.commandCase }
+            : { uri: arg, n };
+      const opts: RunOptions = { ...trimOptions(last ?? {}), modes: true };
+      return inTurn(at.uri, at.n, caseGiven(at.uri, at.n), () => Promise.resolve(opts), trimRun);
+    }),
+    // T2671: the case run with AVL's VM curves; the results panel then
+    // shows their table.
+    vscode.commands.registerCommand(COMMANDS.showShear, (arg?: unknown, n?: number) =>
+      inTurn(arg, n, caseGiven(arg, n), () => Promise.resolve<RunOptions>({ shear: true }), trimRun),
+    ),
     // T2827: the case run with the estimate of its mesh error; the results
     // panel then shows that table.
     vscode.commands.registerCommand(COMMANDS.checkConvergence, (arg?: unknown, n?: number) =>
@@ -790,14 +868,20 @@ export function registerCommands(
         other = pick.n;
       }
       // T1675: a trimmed run compares with the other case trimmed alike.
-      const answer = given !== undefined ? given : await runner.answer(uri, other, trimOptions(last));
-      const done = results.compareWith(other, answer);
-      if (!done) {
+      const answered = given !== undefined ? Promise.resolve(given) : runner.answer(uri, other, compareOptions(last));
+      const done =
+        given === undefined
+          ? await results.compareWhen(other, answered)
+          : results.compareWith(other, given)
+            ? "compared"
+            : "failed";
+      if (done === "failed") {
+        const answer = await answered;
         void vscode.window.showErrorMessage(
           `VOLAR: case ${other} gave no tables to compare with: ${answer?.error ?? "no answer"}`,
         );
       }
-      return done;
+      return done === "compared";
     }),
     vscode.commands.registerCommand(COMMANDS.runSweep, async (arg?: unknown) => {
       // T1764: a Sweeps tree item names its file.

@@ -154,5 +154,6 @@ export function rootsFile(cases, size, axes, options, heading, colours = {}) {
       ...CASE_COLOURS.map((c, k) => `.c${k} { stroke: ${colour[c]}; }`),
     ],
     colours,
+    notes: options.notes,
   });
 }

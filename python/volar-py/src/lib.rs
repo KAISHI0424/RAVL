@@ -1373,9 +1373,11 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// in run-file order as `volar modes --case 3,1` lists them. Raises
 /// ValueError when the file can't be loaded, a case is not in the run file
 /// or has no modes (the message `volar modes` prints).
+/// `skip=True` leaves out of a list each case that can't be trimmed, with a
+/// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, apparent_about_cg = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, apparent_about_cg = false, skip = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1401,6 +1403,7 @@ fn modes<'py>(
     matrices: bool,
     cg_margin: bool,
     apparent_about_cg: bool,
+    skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::dynamics::LagModel;
     let refuse = |text: &str| Err(PyValueError::new_err(text.to_string()));
@@ -1496,14 +1499,22 @@ fn modes<'py>(
         .detach(|| volar_cli::modes_json::file_cases_json_with(&path, &wanted, &o, &setup))
         .map_err(PyValueError::new_err)?;
     let mut texts = Vec::with_capacity(cases.len());
+    let mut skipped = Skipped::new(skip && !one);
     for c in cases {
-        let (v, notes) = c.map_err(PyValueError::new_err)?;
+        let (v, notes) = match c {
+            Ok(c) => c,
+            Err(why) => {
+                skipped.leave_out(py, PyValueError::new_err(why))?;
+                continue;
+            }
+        };
         let name = path.display();
         for note in notes {
             warn(py, format!("run case {} of {name}: {note}", v["case"]))?;
         }
         texts.push(v.to_string());
     }
+    skipped.tell(py, !texts.is_empty())?;
     let loads = py.import("json")?.getattr("loads")?;
     if one {
         return loads.call1((texts.pop().expect("one case asked for"),));
@@ -3099,11 +3110,13 @@ fn warn_side(py: Python<'_>, m: &Loaded, case: usize, r: &SolvedRun, kappa: f64)
 /// `answer` of each run case `cases` names of the configuration at `path`:
 /// of one case its own value, of several (each once, in run-file order) or
 /// of `None`, every run case, a list. `overrides` change each case first.
+/// With `skip` (T3018) a list leaves out each case of the run file that can't
+/// be solved, with a UserWarning, unless none is left.
 fn of_cases<'py>(
     py: Python<'py>,
     path: &std::path::Path,
     cases: Option<Cases>,
-    overrides: &Overrides,
+    (overrides, skip): (&Overrides, bool),
     answer: impl Fn(&Loaded, usize, &SolvedRun) -> PyResult<Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let empty = matches!(&cases, Some(Cases::Many(cs)) if cs.is_empty());
@@ -3144,13 +3157,59 @@ fn of_cases<'py>(
     let targets = overrides.apply(&mut model, path, &wanted)?;
     let list = pyo3::types::PyList::empty(py);
     let mut earlier: Option<Prepared> = None;
+    let mut skipped = Skipped::new(skip);
     for case in wanted {
-        let r = solved_case(py, path, &model, case, earlier.as_ref(), &targets, polars)?;
+        let r = match solved_case(py, path, &model, case, earlier.as_ref(), &targets, polars) {
+            Ok(r) => r,
+            // A case that isn't in the file is a mistake of the call.
+            Err(e) if model.inner.run_case(case).is_ok() => {
+                skipped.leave_out(py, e)?;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         warn_side(py, &model.inner, case, &r, overrides.side.kappa)?;
         list.append(answer(&model.inner, case, &r)?)?;
         earlier = Some(r.setup);
     }
+    skipped.tell(py, !list.is_empty())?;
     Ok(list.into_any())
+}
+
+/// The cases a list leaves out with `skip=True` (T3018), each by its
+/// exception.
+struct Skipped {
+    skip: bool,
+    errors: Vec<PyErr>,
+}
+
+impl Skipped {
+    fn new(skip: bool) -> Self {
+        let errors = Vec::new();
+        Self { skip, errors }
+    }
+
+    /// Leaves out a case that failed with `e`; without `skip`, or for
+    /// another exception (Ctrl-C), `e` itself.
+    fn leave_out(&mut self, py: Python<'_>, e: PyErr) -> PyResult<()> {
+        if !self.skip || !e.is_instance_of::<PyValueError>(py) {
+            return Err(e);
+        }
+        self.errors.push(e);
+        Ok(())
+    }
+
+    /// A UserWarning for each case left out, or the first one's exception
+    /// when no case is `left`.
+    fn tell(self, py: Python<'_>, left: bool) -> PyResult<()> {
+        for e in self.errors {
+            if !left {
+                return Err(e);
+            }
+            warn(py, e.value(py).to_string())?;
+        }
+        Ok(())
+    }
 }
 
 /// A JSON value as Python's `json.loads` gives it.
@@ -3229,8 +3288,10 @@ impl ElementsArg {
 /// --convergence` does: for `CL` and `CDind` the value on the file's `mesh`,
 /// at `twice` its counts and `extrapolated` to an endlessly fine mesh, and
 /// the `error` of the file's own (not with `polars`).
+/// `skip=True` leaves out of a list each case that can't be trimmed, with a
+/// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, convergence = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, elements = ElementsArg::Flag(false), alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, critical_mach = false, kappa = None, karman_tsien = false, wave_drag = None, convergence = false, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn solve<'py>(
     py: Python<'py>,
@@ -3248,6 +3309,7 @@ fn solve<'py>(
     karman_tsien: bool,
     wave_drag: Option<f64>,
     convergence: bool,
+    skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::solve_json::{SolvedCase, convergence_json, run_title, solve_json};
     if convergence && polars.is_some() {
@@ -3265,7 +3327,7 @@ fn solve<'py>(
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
         .with_side(side);
-    of_cases(py, &path, case, &overrides, |m, case, r| {
+    of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let steps = r.steps(py).map_err(|e| {
             PyValueError::new_err(format!("run case {case}: {}", e.to_string().trim_end()))
         })?;
@@ -3584,8 +3646,10 @@ fn critical_kappa(critical_mach: bool, kappa: Option<f64>) -> PyResult<f64> {
 /// `karman_tsien=True` reads its tables with the Karman-Tsien rule, and
 /// `wave_drag=KAPPA` adds Lock's wave drag, with its share of `CD` in the
 /// column `cdw`.
+/// `skip=True` leaves out of a list each case that can't be trimmed, with a
+/// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = None, *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, wave_drag = None))]
+#[pyo3(signature = (path, case = None, *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, wave_drag = None, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn solve_table<'py>(
     py: Python<'py>,
@@ -3599,6 +3663,7 @@ fn solve_table<'py>(
     polars: Option<std::path::PathBuf>,
     karman_tsien: bool,
     wave_drag: Option<f64>,
+    skip: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::PyArray1;
     use volar_cli::solve_json::{SolvedCase, solve_json};
@@ -3607,7 +3672,7 @@ fn solve_table<'py>(
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
         .with_side(side);
-    of_cases(py, &path, case, &overrides, |m, case, r| {
+    of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let solved = SolvedCase {
             case,
             title: "",
@@ -3674,8 +3739,10 @@ fn solve_table<'py>(
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings; so does
 /// `wave_drag=KAPPA`.
+/// `skip=True` leaves out of a list each case that can't be trimmed, with a
+/// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn hinge_moments<'py>(
     py: Python<'py>,
@@ -3690,6 +3757,7 @@ fn hinge_moments<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::hinge_json::{density_velocity, hinge_json};
     let side = SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?;
@@ -3697,7 +3765,7 @@ fn hinge_moments<'py>(
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
         .with_side(side);
-    of_cases(py, &path, case, &overrides, |m, case, r| {
+    of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let (c, t) = (&m.case, &r.solved);
         let air = density_velocity(&c.run, case);
         let mut value = hinge_json(&c.avl, air, case, &t.point, &t.solution);
@@ -3738,8 +3806,10 @@ fn hinge_moments<'py>(
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings; so does
 /// `wave_drag=KAPPA`.
+/// `skip=True` leaves out of a list each case that can't be trimmed, with a
+/// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, torsion = false, at = None, karman_tsien = false, kappa = None, wave_drag = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, torsion = false, at = None, karman_tsien = false, kappa = None, wave_drag = None, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn shear<'py>(
     py: Python<'py>,
@@ -3756,6 +3826,7 @@ fn shear<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
     use volar_cli::shear_json::shear_json;
@@ -3767,7 +3838,7 @@ fn shear<'py>(
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
         .with_side(side);
-    of_cases(py, &path, case, &overrides, |m, case, r| {
+    of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let t = &r.solved;
         let mut value = shear_json(
             &m.case.avl,
@@ -3833,8 +3904,10 @@ fn shear<'py>(
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings; so does
 /// `wave_drag=KAPPA`.
+/// `skip=True` leaves out of a list each case that can't be trimmed, with a
+/// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, couples = false, per_strip = false, at = None, karman_tsien = false, kappa = None, wave_drag = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, q = 1.0, alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, couples = false, per_strip = false, at = None, karman_tsien = false, kappa = None, wave_drag = None, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn loads<'py>(
     py: Python<'py>,
@@ -3853,6 +3926,7 @@ fn loads<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::{PyArray1, PyArray2};
     use volar_aero::loads::{Load, strip_loads};
@@ -3870,7 +3944,7 @@ fn loads<'py>(
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
         .with_side(side);
-    of_cases(py, &path, case, &overrides, |m, case, r| {
+    of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let (prepared, point) = (&r.setup.prepared, &r.solved.point);
         let deldes = r.setup.deldes();
         let found = match &r.side {
@@ -4011,8 +4085,10 @@ fn derivative_axes(axes: &str) -> PyResult<volar_cli::derivs_json::Derivs> {
 /// `karman_tsien=True` (with `kappa=`) goes with `polars` as in
 /// `volar.solve`, adds the same keys and gives the same warnings; so does
 /// `wave_drag=KAPPA`.
+/// `skip=True` leaves out of a list each case that can't be trimmed, with a
+/// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, axes = "stability", alpha = None, beta = None, mach = None, controls = None, designs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn derivatives<'py>(
     py: Python<'py>,
@@ -4028,6 +4104,7 @@ fn derivatives<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use volar_cli::derivs_json::derivs_json;
     let kind = derivative_axes(axes)?;
@@ -4036,7 +4113,7 @@ fn derivatives<'py>(
     let overrides = Overrides::new(alpha, beta, mach, controls)
         .with_designs(designs)
         .with_side(side);
-    of_cases(py, &path, case, &overrides, |m, case, r| {
+    of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let t = &r.solved;
         let mut value = derivs_json(&m.case.avl, kind, case, &t.point, &t.solution);
         r.add_side(m, kappa, &mut value)?;
@@ -4075,8 +4152,10 @@ fn state_dict<'py>(py: Python<'py>, p: &OperatingPoint) -> PyResult<Bound<'py, P
 /// `volar survey`'s options of those names.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
+/// `skip=True` leaves out of a list each case that can't be trimmed, with a
+/// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None))]
+#[pyo3(signature = (path, points, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn survey<'py>(
     py: Python<'py>,
@@ -4088,6 +4167,7 @@ fn survey<'py>(
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
     designs: Option<std::collections::BTreeMap<String, f64>>,
+    skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::{PyArray1, PyArrayMethods};
     let np = py.import("numpy")?;
@@ -4108,7 +4188,7 @@ fn survey<'py>(
         .map(|p| Vec3::new(p[0], p[1], p[2]))
         .collect();
     let overrides = Overrides::new(alpha, beta, mach, controls).with_designs(designs);
-    of_cases(py, &path, case, &overrides, |m, case, r| {
+    of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let (prepared, point) = (&r.setup.prepared, &r.solved.point);
         let deldes = r.setup.deldes();
         let v = volar_cli::survey::velocities(prepared, &m.case.avl, &m.mesh, point, &deldes, &at);
@@ -4160,8 +4240,10 @@ fn survey<'py>(
 /// `volar pressures`' options of those names.
 /// `designs`, a dict of values by name, sets design variables, as `--design`
 /// does.
+/// `skip=True` leaves out of a list each case that can't be trimmed, with a
+/// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, alpha = None, beta = None, mach = None, controls = None, designs = None, skip = false))]
 #[allow(clippy::too_many_arguments)]
 fn pressures<'py>(
     py: Python<'py>,
@@ -4172,10 +4254,11 @@ fn pressures<'py>(
     mach: Option<f64>,
     controls: Option<std::collections::BTreeMap<String, f64>>,
     designs: Option<std::collections::BTreeMap<String, f64>>,
+    skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyArray1;
     let overrides = Overrides::new(alpha, beta, mach, controls).with_designs(designs);
-    of_cases(py, &path, case, &overrides, |m, case, r| {
+    of_cases(py, &path, case, (&overrides, skip), |m, case, r| {
         let surfaces =
             volar_aero::oml::oml_surfaces(&m.mesh, &r.solved.solution.dcp).map_err(|_| {
                 let name = path.display().to_string();

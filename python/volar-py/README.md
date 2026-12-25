@@ -93,8 +93,10 @@ large.  a = ...` or `Trim convergence failed`) comes back like this:
 | `Model.prepare`, `Prepared.evaluate`, `Prepared.evaluate_batch`, `Prepared.evaluate_arrays`, `Prepared.derivatives`, `Prepared.derivatives_batch`, `Prepared.stall` | no error: they trim nothing |
 
 With several cases (`case=None` or a list) one such case ends the whole call,
-where the program's `--json` leaves it out and lists it in `skipped`. To keep
-the others, ask for one case at a time.
+where the program's `--json` leaves it out and lists it in `skipped`. With
+`skip=True` the functions that take several cases leave it out too, with a
+UserWarning that has the message; only when no case is left do they raise the
+first one's ValueError.
 
 Sweep files (docs/sweep.md) run from Python too:
 `volar.sweep_csv("sweep.toml")` is the CSV `volar sweep` writes, byte for

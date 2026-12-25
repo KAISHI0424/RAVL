@@ -1030,6 +1030,7 @@ def derivatives(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_StabilityDerivatives]: ...
 @overload
 def derivatives(
@@ -1046,6 +1047,7 @@ def derivatives(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_BodyDerivatives]: ...
 @overload
 def solve(
@@ -1082,6 +1084,7 @@ def solve(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     convergence: bool = False,
+    skip: bool = False,
 ) -> list[_Solved]: ...
 @overload
 def compare(first: _Solved, second: _Solved, case: Optional[int] = None, *, strips: bool = False) -> _Compared: ...
@@ -1110,6 +1113,7 @@ def solve_table(
     polars: Optional[_Path] = None,
     karman_tsien: bool = False,
     wave_drag: Optional[float] = None,
+    skip: bool = False,
 ) -> dict[str, npt.NDArray[Any]]: ...
 def grid(
     path: _Path,
@@ -1157,6 +1161,7 @@ def hinge_moments(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_HingeMoments]: ...
 @overload
 def survey(
@@ -1181,6 +1186,7 @@ def survey(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     designs: Optional[dict[str, float]] = None,
+    skip: bool = False,
 ) -> list[_Survey]: ...
 @overload
 def pressures(
@@ -1203,6 +1209,7 @@ def pressures(
     mach: Optional[float] = None,
     controls: Optional[dict[str, float]] = None,
     designs: Optional[dict[str, float]] = None,
+    skip: bool = False,
 ) -> list[_Pressures]: ...
 @overload
 def shear(
@@ -1235,6 +1242,7 @@ def shear(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
     torsion: Literal[False] = False,
+    skip: bool = False,
 ) -> list[_Shear]: ...
 @overload
 def shear(
@@ -1269,6 +1277,7 @@ def shear(
     wave_drag: Optional[float] = None,
     torsion: Literal[True],
     at: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_ShearTorsion]: ...
 @overload
 def loads(
@@ -1299,6 +1308,7 @@ def loads(
     polars: None = None,
     couples: Literal[False] = False,
     per_strip: Literal[False] = False,
+    skip: bool = False,
 ) -> list[_Loads]: ...
 @overload
 def loads(
@@ -1335,6 +1345,7 @@ def loads(
     wave_drag: Optional[float] = None,
     couples: bool = False,
     per_strip: Literal[False] = False,
+    skip: bool = False,
 ) -> list[_PolarLoads]: ...
 @overload
 def loads(
@@ -1367,6 +1378,7 @@ def loads(
     couples: Literal[False] = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_StripLoads]: ...
 @overload
 def loads(
@@ -1405,6 +1417,7 @@ def loads(
     couples: bool = False,
     per_strip: Literal[True],
     at: Optional[float] = None,
+    skip: bool = False,
 ) -> list[_PolarStripLoads]: ...
 def sensitivities(
     path: _Path,
@@ -1530,6 +1543,7 @@ def modes(
     matrices: bool = False,
     cg_margin: bool = False,
     apparent_about_cg: bool = False,
+    skip: bool = False,
 ) -> list[_ModesCase]: ...
 @overload
 def modes(
@@ -1553,6 +1567,7 @@ def modes(
     matrices: bool = False,
     cg_margin: bool = False,
     apparent_about_cg: bool = False,
+    skip: bool = False,
 ) -> list[_PolarModesCase]: ...
 def write_csv(columns: _Columns, path: _Path, *, force: bool = False) -> None: ...
 @overload

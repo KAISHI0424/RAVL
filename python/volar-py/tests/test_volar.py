@@ -2113,7 +2113,11 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
         "grid": (lambda **k: volar.grid("two.avl", {"alpha": [0.0]}, **k), lambda: says("grid", "two.avl", "--case=2", "--vary=alpha=0:1:2")),
     }
     assert raising == list(calls)
-    lists = ["solve", "solve_table", "derivatives", "modes", "hinge_moments", "shear", "loads"]
+    def digits(answer):
+        numbers = {k: v.tolist() if hasattr(v, "tolist") else v for k, v in answer.items()}
+        return repr(numbers)
+
+    lists = ["solve", "solve_table", "derivatives", "modes", "hinge_moments", "shear", "loads", "survey", "pressures"]
     for name, (call, message) in calls.items():
         want = message()
         assert want.startswith("run case 2 of two.run: Cannot trim.  Alpha too large.  a = "), (name, want)
@@ -2124,7 +2128,25 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
         # The first case alone is no trouble.
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            call(case=1)
+            alone = call(case=1)
+        if name not in lists:
+            continue
+        # T3018: `skip=True` leaves the second out, with the message.
+        for case in [None, [2, 1]]:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                kept = call(case=case, skip=True)
+            assert [str(w.message) for w in caught] == [want], name
+            if name != "solve_table":
+                [kept] = kept
+            assert digits(kept) == digits(alone), name
+        # None left, one case, or a case that isn't there: as without it.
+        for case, text in [([2], want), (2, want), ([1, 3], None)]:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                with pytest.raises(ValueError) as e:
+                    call(case=case, skip=True)
+            assert (str(e.value) == text) if text else (str(e.value) != want), (name, case)
 
     # Prepared.trim, and what trims nothing.
     model = volar.load("two.avl")

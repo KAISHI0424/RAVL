@@ -192,6 +192,8 @@ def main(folder: pathlib.Path) -> None:
     print(volar.shear(folder / "plane.avl", alpha=1)["alpha"])
     grid_columns = volar.grid(folder / "plane.avl", {"alpha": [0, 2], "beta": np.linspace(0, 4, 3)})
     print(list(grid_columns), volar.grid("plane.avl", states=folder / "t.csv", polars=folder / "p"))
+    kept = volar.solve(folder / "plane.avl", None, skip=True)
+    print(kept[0]["case"], volar.loads(folder / "plane.avl", [1, 2], skip=True)[0]["case"])
     volar.write_csv(grid_columns, folder / "grid.csv", force=True)
     read_back: dict[str, object] = volar.read_csv(folder / "grid.csv")
     print(list(read_back))

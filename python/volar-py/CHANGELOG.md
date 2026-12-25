@@ -43,6 +43,8 @@ New options:
   above that take them but the stall ones.
 - `damping=True`: the roll damping and the controls' rolling moments past
   stall, in `volar.stall_polar` and `Prepared.stall`.
+- `skip=True`: a list of run cases leaves out those that can't be trimmed, with
+  a UserWarning each, in the functions that take several.
 - `designs=`: values for the model's design variables, in the functions above
   that solve a run case, in `volar.modes` and in `Model.prepare`;
   `Model.designs` lists their names.

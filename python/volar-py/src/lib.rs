@@ -2311,28 +2311,18 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
 /// ValueError with `volar sweep`'s message for a file that is not a sweep
 /// CSV. `text=` summarises the CSV text itself (what `sweep_csv`
 /// returns) instead of a file; give one of the two (TypeError otherwise).
+/// In place of the path it takes the columns `volar.sweep` or `volar.grid`
+/// returned.
 #[pyfunction]
 #[pyo3(signature = (path=None, *, text=None))]
 fn sweep_summary<'py>(
     py: Python<'py>,
-    path: Option<std::path::PathBuf>,
+    path: Option<TableSource<'py>>,
     text: Option<String>,
 ) -> PyResult<Bound<'py, PyDict>> {
-    use pyo3::exceptions::{PyOSError, PyTypeError};
-    let s = match (path, text) {
-        (Some(_), Some(_)) => {
-            return Err(PyTypeError::new_err("give a CSV path or text=, not both"));
-        }
-        (None, None) => return Err(PyTypeError::new_err("give a CSV path or text=")),
-        (None, Some(t)) => volar_aero::sweep::sweep_summary(&t)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?,
-        (Some(path), None) => {
-            let bytes = std::fs::read(&path)
-                .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
-            volar_aero::sweep::sweep_summary(&String::from_utf8_lossy(&bytes))
-                .map_err(|e| PyValueError::new_err(format!("{}: {e}", path.display())))?
-        }
-    };
+    let (text, name) = table_text(path, text)?;
+    let s = volar_aero::sweep::sweep_summary(&text)
+        .map_err(|e| PyValueError::new_err(format!("{name}{e}")))?;
     summary_dict(py, s)
 }
 
@@ -2343,14 +2333,15 @@ fn sweep_summary<'py>(
 /// `parameters` and `outputs` (values by column name, None for NaN). `per`
 /// names a parameter: one row for each of its values. Failed rows and NaN
 /// take no part; the first of equal rows is taken. `text=` reads the CSV
-/// text itself instead of a file. Raises OSError when the file can't be
-/// read, and ValueError with `volar sweep`'s message for a file that is
+/// text itself instead of a file, and in place of the path it takes the
+/// columns `volar.sweep` or `volar.grid` returned. Raises OSError when the
+/// file can't be read, and ValueError with `volar sweep`'s message for a file that is
 /// not a sweep CSV or a name that is no column of it.
 #[pyfunction]
 #[pyo3(signature = (path=None, column=None, *, text=None, greatest=false, per=None))]
 fn sweep_best<'py>(
     py: Python<'py>,
-    path: Option<std::path::PathBuf>,
+    path: Option<TableSource<'py>>,
     column: Option<&str>,
     text: Option<String>,
     greatest: bool,
@@ -2381,7 +2372,8 @@ fn sweep_best<'py>(
 /// value where a straight line from the row before meets `value` (None when
 /// the output is infinite in one of the two), and `before`, that row (None
 /// when the row found has the value itself). `text=` reads the CSV text itself instead of a
-/// file. Raises OSError when the file can't be read, and ValueError with
+/// file, and in place of the path it takes the columns `volar.sweep` or
+/// `volar.grid` returned. Raises OSError when the file can't be read, and ValueError with
 /// `volar sweep`'s message when no row at all reaches the value, for a file
 /// that is not a sweep CSV, a name that is no column of it, or `between`
 /// with more than one varying parameter.
@@ -2389,7 +2381,7 @@ fn sweep_best<'py>(
 #[pyo3(signature = (path=None, column=None, value=None, *, text=None, per=None, between=false))]
 fn sweep_first<'py>(
     py: Python<'py>,
-    path: Option<std::path::PathBuf>,
+    path: Option<TableSource<'py>>,
     column: Option<&str>,
     value: Option<f64>,
     text: Option<String>,
@@ -2420,26 +2412,102 @@ fn sweep_first<'py>(
         .call1((json.to_string(),))
 }
 
-/// The table of a sweep's CSV, from its file or its text, and what goes in
-/// front of a message about it (`PATH: `, or nothing for the text).
-fn csv_table(
-    path: Option<std::path::PathBuf>,
-    text: Option<String>,
-) -> PyResult<(volar_aero::sweep::SweepFileTable, String)> {
-    use pyo3::exceptions::{PyOSError, PyTypeError};
-    let (text, name) = match (path, text) {
-        (Some(_), Some(_)) => {
-            return Err(PyTypeError::new_err("give a CSV path or text=, not both"));
+/// Where a sweep's table comes from: its CSV's path, or the columns that
+/// `volar.sweep` and `volar.grid` return, as their dict or a pandas
+/// DataFrame of it.
+#[derive(FromPyObject)]
+enum TableSource<'py> {
+    #[pyo3(transparent)]
+    Path(std::path::PathBuf),
+    #[pyo3(transparent)]
+    Columns(Bound<'py, PyAny>),
+}
+
+/// The CSV text of a dict of columns, `error` last: what `volar.sweep` and
+/// `volar.grid` read their dict from.
+fn columns_text(columns: &Bound<'_, PyAny>) -> PyResult<String> {
+    let refuse = |e: String| PyValueError::new_err(e);
+    let (mut names, mut values) = (Vec::new(), Vec::<Vec<f64>>::new());
+    let mut errors: Option<Vec<Option<String>>> = None;
+    let items = columns.call_method0("items").map_err(|_| {
+        pyo3::exceptions::PyTypeError::new_err("give a CSV path or the columns of a sweep")
+    })?;
+    for item in items.try_iter()? {
+        let (name, column): (String, Bound<'_, PyAny>) = item?.extract()?;
+        if name == "error" {
+            // pandas writes a missing message as NaN.
+            let message = |m: PyResult<Bound<'_, PyAny>>| {
+                let m = m?;
+                let none = m.is_none() || m.extract::<f64>().is_ok_and(f64::is_nan);
+                if none { Ok(None) } else { m.extract() }
+            };
+            errors = Some(column.try_iter()?.map(message).collect::<PyResult<_>>()?);
+            continue;
         }
-        (None, None) => return Err(PyTypeError::new_err("give a CSV path or text=")),
-        (None, Some(t)) => (t, String::new()),
-        (Some(path), None) => {
+        if name.contains([',', '\n', '\r']) {
+            return Err(refuse(format!("`{name}` is no column of a sweep")));
+        }
+        let column = column
+            .extract()
+            .map_err(|_| refuse(format!("the column `{name}` is not a list of numbers")))?;
+        names.push(name);
+        values.push(column);
+    }
+    let rows = values.first().map_or(0, Vec::len);
+    let errors = errors.unwrap_or_else(|| vec![None; rows]);
+    let lengths = values.iter().map(Vec::len).chain([errors.len()]);
+    if let Some((k, n)) = lengths.enumerate().find(|&(_, n)| n != rows) {
+        let (first, name) = (&names[0], names.get(k).map_or("error", |n| n));
+        return Err(refuse(format!(
+            "the column `{name}` has {n} rows and `{first}` has {rows}"
+        )));
+    }
+    let head = names.join(",");
+    let table = volar_aero::sweep::read_sweep_file_csv(&format!("{head},error\n"))
+        .map_err(|e| refuse(e.message))?;
+    let inputs = table.parameters.len();
+    let mut text = format!("{head},error\n");
+    for (row, error) in errors.iter().enumerate() {
+        for (k, column) in values.iter().enumerate() {
+            // A failed row's outputs are empty in the CSV, NaN in the dict.
+            if error.is_none() || k < inputs {
+                text += &column[row].to_string();
+            }
+            text.push(',');
+        }
+        text += &error
+            .as_deref()
+            .unwrap_or_default()
+            .replace(['\n', '\r'], " ");
+        text.push('\n');
+    }
+    Ok(text)
+}
+
+/// A sweep's CSV text, from its file, its columns or the text itself, and
+/// what goes in front of a message about it (`PATH: `, or nothing).
+fn table_text(source: Option<TableSource<'_>>, text: Option<String>) -> PyResult<(String, String)> {
+    use pyo3::exceptions::{PyOSError, PyTypeError};
+    match (source, text) {
+        (Some(_), Some(_)) => Err(PyTypeError::new_err("give a CSV path or text=, not both")),
+        (None, None) => Err(PyTypeError::new_err("give a CSV path or text=")),
+        (None, Some(t)) => Ok((t, String::new())),
+        (Some(TableSource::Columns(c)), None) => Ok((columns_text(&c)?, String::new())),
+        (Some(TableSource::Path(path)), None) => {
             let bytes = std::fs::read(&path)
                 .map_err(|e| PyOSError::new_err(format!("can't read {}: {e}", path.display())))?;
             let text = String::from_utf8_lossy(&bytes).into_owned();
-            (text, format!("{}: ", path.display()))
+            Ok((text, format!("{}: ", path.display())))
         }
-    };
+    }
+}
+
+/// [`table_text`]'s table, and what goes in front of a message about it.
+fn csv_table(
+    source: Option<TableSource<'_>>,
+    text: Option<String>,
+) -> PyResult<(volar_aero::sweep::SweepFileTable, String)> {
+    let (text, name) = table_text(source, text)?;
     let table = volar_aero::sweep::read_sweep_file_csv(&text)
         .map_err(|e| PyValueError::new_err(format!("{name}{e}")))?;
     Ok((table, name))

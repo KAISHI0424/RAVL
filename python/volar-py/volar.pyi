@@ -5,7 +5,7 @@
 
 from os import PathLike
 from pathlib import Path
-from typing import Any, Callable, Literal, Mapping, Optional, Sequence, TypedDict, Union, overload
+from typing import Any, Callable, Iterable, Literal, Mapping, Optional, Protocol, Sequence, TypedDict, Union, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -471,6 +471,10 @@ class _CheckError(TypedDict):
 class _MachWarning(TypedDict):
     point: int
     message: str
+
+# What volar.sweep and volar.grid return: their dict, or a DataFrame of it.
+class _Columns(Protocol):
+    def items(self) -> Iterable[tuple[Any, Any]]: ...
 
 class _FileWarning(TypedDict):
     line: int
@@ -1509,12 +1513,12 @@ def modes(
     apparent_about_cg: bool = False,
 ) -> list[_PolarModesCase]: ...
 @overload
-def sweep_summary(path: _Path) -> _SweepSummary: ...
+def sweep_summary(path: Union[_Path, _Columns]) -> _SweepSummary: ...
 @overload
 def sweep_summary(*, text: str) -> _SweepSummary: ...
 @overload
 def sweep_best(
-    path: _Path, column: str, *, greatest: bool = False, per: Optional[str] = None
+    path: Union[_Path, _Columns], column: str, *, greatest: bool = False, per: Optional[str] = None
 ) -> _SweepBest: ...
 @overload
 def sweep_best(
@@ -1522,7 +1526,7 @@ def sweep_best(
 ) -> _SweepBest: ...
 @overload
 def sweep_first(
-    path: _Path,
+    path: Union[_Path, _Columns],
     column: str,
     value: float,
     *,

@@ -3127,6 +3127,75 @@ def test_sweep_best_equals_the_cli(tmp_path):
     assert volar.sweep_best(bad, "CL")["rows"][0]["outputs"]["CD"] is None
 
 
+def test_a_grids_columns_equal_its_csv(tmp_path):
+    """`sweep_summary`, `sweep_best` and `sweep_first` on the columns
+    `volar.grid` and `volar.sweep` return give what they give on the CSV the
+    program writes: failed states, every output, infinite and NaN cells."""
+    pd = pytest.importorskip("pandas")
+    vary = {"alpha": [0.0, 2.0, 4.0], "mach": [0.0, 0.75, 1.5]}
+    grid = volar.grid(RUNS / "b737.avl", vary, derivatives=True, critical_mach=True)
+    out = tmp_path / "grid.csv"
+    args = ["--vary=alpha=0:4:3", "--vary=mach=0:1.5:3", "--derivatives", "--critical-mach"]
+    text = subprocess.run([VOLAR, "grid", str(RUNS / "b737.avl"), "-q", *args], capture_output=True, text=True).stdout
+    out.write_text(text)
+    names = text.split("\n")[0].split(",")
+    assert list(grid) == names and sum(e is not None for e in grid["error"]) == 3
+    swept = volar.sweep(sweep_folder(tmp_path))
+    csv_text = volar.sweep_csv(sweep_folder(tmp_path / "again"))
+    for table, of in [(grid, text), (swept, csv_text), (pd.DataFrame(grid), text), ({k: list(v) for k, v in grid.items()}, text)]:
+        want = volar.sweep_summary(text=of)
+        assert volar.sweep_summary(table) == want
+        for c in want["columns"]:
+            name = c["name"]
+            for greatest in [False, True]:
+                for per in [None, of.split(",")[0]]:
+                    if c["least"] is None:
+                        with pytest.raises(ValueError):
+                            volar.sweep_best(table, name, greatest=greatest, per=per)
+                        continue
+                    got = volar.sweep_best(table, name, greatest=greatest, per=per)
+                    assert got == volar.sweep_best(text=of, column=name, greatest=greatest, per=per)
+    [best] = volar.sweep_best(grid, "CL", greatest=True)["rows"]
+    assert best == cli_best(out, "--best=CL", "--greatest")["rows"][0]
+    got = volar.sweep_first(grid, "CL", 0.5, per="mach", between=True)
+    assert got == volar.sweep_first(out, "CL", 0.5, per="mach", between=True)
+    # Without `error`, as after a filter, every row is a solved one.
+    solved = pd.DataFrame(grid)
+    solved = solved[solved["error"].isna()].drop(columns="error")
+    assert volar.sweep_summary(solved)["solved"] == 6
+    odd = {"p": [1.0, 2.0, 3.0], "CL": [math.inf, math.nan, -0.0], "error": [None, None, "a, b\nc"]}
+    s = volar.sweep_summary(odd)
+    assert (s["solved"], s["failed_rows"]) == (2, [3]) and s == volar.sweep_summary(text="p,CL,error\n1,inf,\n2,NaN,\n3,,a, b c\n")
+
+
+def test_refused_columns(tmp_path):
+    """What is no sweep's columns is refused, each with its reason."""
+    good = {"p": [1.0, 2.0], "CL": [0.1, 0.2], "error": [None, None]}
+    assert volar.sweep_best(good, "CL")["rows"][0]["row"] == 1
+    for change, message in [
+        ({"CL": [0.1]}, "the column `CL` has 1 rows and `p` has 2"),
+        ({"error": [None]}, "the column `error` has 1 rows and `p` has 2"),
+        ({"CL": ["a", "b"]}, "the column `CL` is not a list of numbers"),
+        ({"CL": 0.1}, "the column `CL` is not a list of numbers"),
+        ({"q,r": [1.0, 2.0]}, "`q,r` is no column of a sweep"),
+        ({"note": [1.0, 2.0]}, "no output column before 'error'"),
+    ]:
+        for f in [volar.sweep_summary, lambda t: volar.sweep_best(t, "CL"), lambda t: volar.sweep_first(t, "CL", 0)]:
+            with pytest.raises(ValueError) as e:
+                f({**good, **change})
+            assert str(e.value) == message
+    with pytest.raises(ValueError):
+        volar.sweep_best({}, "CL")
+    with pytest.raises(ValueError, match="no column `CD`|CD"):
+        volar.sweep_best(good, "CD")
+    with pytest.raises(TypeError, match="not both"):
+        volar.sweep_best(good, "CL", text="p,CL,error\n")
+    with pytest.raises(TypeError, match="give a CSV path or the columns of a sweep"):
+        volar.sweep_best(3, "CL")
+    nan = {**good, "error": [math.nan, "gone"]}
+    assert volar.sweep_summary(nan)["failed_rows"] == [2]
+
+
 def test_sweep_best_refusals(tmp_path):
     csv_file = tmp_path / "x.csv"
     csv_file.write_text("a,CL,error\n0,0.1,\n")

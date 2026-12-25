@@ -26,7 +26,8 @@ New functions:
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
 - `volar.sweep_best` and `volar.sweep_first`: the best row of a sweep's
-  results, and the first that passes a value.
+  results, and the first that passes a value. They and `volar.sweep_summary`
+  take a CSV or the columns that `volar.sweep` and `volar.grid` return.
 - `Prepared.trim`, `Prepared.derivatives`, `Prepared.derivatives_batch` (many
   states in parallel) and `Prepared.stall`: trimming, the derivatives and the
   lift past stall at a prepared setup.

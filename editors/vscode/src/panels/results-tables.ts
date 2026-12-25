@@ -106,6 +106,8 @@ export interface Results {
   readonly comparedAs?: string;
   /** T2893: that a comparison is still being solved, or why there is none ({@link comparingLine}, {@link notComparedLine}). */
   readonly comparing?: string;
+  /** T2952: the technology factor of the strip tables' critical Mach numbers, when they have them. */
+  readonly technologyFactor?: number;
   /** T1621: the tables carry differences from the previous run. */
   readonly compared?: boolean;
   /** T1636: the differences are from a pinned baseline run. */
@@ -1091,7 +1093,9 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ...(strips.some((t) => Array.isArray(t.x_c)) ? { points: strips.map(dcpPoints) } : {}),
     });
   }
-  return { heading, tables, error: a.error, stale: a.stale };
+  const kappa = obj(a.result).kappa;
+  const factor = critical !== null && typeof kappa === "number" ? { technologyFactor: kappa } : {};
+  return { heading, tables, error: a.error, stale: a.stale, ...factor };
 }
 
 /**
@@ -1470,6 +1474,7 @@ export function movedRoots(own: unknown, other: unknown): Move[] {
  * title in `before`, cells matched by row name (first cell) and column
  * heading; a table, row or column that `before` lacks gets blank ones.
  * T2906: a row's charted points have those of its row in `before` beside them (`was`).
+ * T2952: tables with critical Mach numbers name both runs' technology factors when these differ.
  * T2895: rows of one name match in order; T2896: a mode's by {@link sameModes}, and its shape's table with it.
  */
 export function withDifferences(now: Results, before: Results, mode: DifferenceMode = "absolute"): Results {
@@ -1483,6 +1488,15 @@ export function withDifferences(now: Results, before: Results, mode: DifferenceM
       const at = old?.columns.indexOf(t.columns[j]) ?? -1;
       return j === 0 || o === undefined || at < 1 ? "" : cellDifference(cell, o[at] ?? "", mode);
     });
+  // T2952: a change of Mcr is also the technology factor's, when that changed.
+  const [factor, oldFactor] = [now.technologyFactor, before.technologyFactor];
+  const factors =
+    factor !== undefined && oldFactor !== undefined && factor !== oldFactor
+      ? {
+          caption: `Critical Mach numbers for technology factor ${factor}, compared with ${oldFactor} (volar.technologyFactor)`,
+        }
+      : {};
+  const hasMcr = (t: Table) => t.columns.some((c) => c === PAST_MCR || CRITICAL_COLUMNS.some((x) => x === c));
   const tables = now.tables.map((t) => {
     if (t.title === MODES_TABLE) {
       const old = before.tables.find((x) => x.title === t.title);
@@ -1501,7 +1515,7 @@ export function withDifferences(now: Results, before: Results, mode: DifferenceM
     const at = t.rows.map((r) => rowsOf.get(r[0])?.shift() ?? -1);
     const diffs = t.rows.map((r, i) => cells(t, r, old, old?.rows[at[i]]));
     const was = t.points === undefined ? {} : { was: at.map((i) => old?.points?.[i] ?? null) };
-    return { ...t, diffs, ...was };
+    return { ...t, diffs, ...was, ...(old !== undefined && hasMcr(t) ? factors : {}) };
   });
   return { ...now, tables, compared: true };
 }

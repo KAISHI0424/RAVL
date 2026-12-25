@@ -2061,6 +2061,24 @@ test("tables with critical Mach numbers name an unusual technology factor", () =
   assert.strictEqual(all([at(0.95), null, load("bd")]), said("0.95"));
   assert.strictEqual(all([at(0.95), at(0.87), at(0.95)]), said("0.87 and 0.95"));
   assert.strictEqual(all([at(0.95)], ["CL"]), undefined);
+  // T2952: compared with a run of another factor, both are named, in those tables only.
+  const compared = (a: RunAnswer, b: RunAnswer) =>
+    withDifferences(resultTables(a, 1), resultTables(b, 1)).tables.filter((t) => t.caption !== undefined);
+  const both = (now: string, was: string) =>
+    `Critical Mach numbers for technology factor ${now}, compared with ${was} (volar.technologyFactor)`;
+  for (const [now, was] of [
+    [0.95, 0.87],
+    [0.87, 0.95],
+  ]) {
+    const t = compared(at(now), at(was));
+    assert.strictEqual(t.length, tables);
+    assert.ok(t.every((x) => x.caption === both(String(now), String(was)) && x.columns.some((c) => /Mcr$/.test(c))));
+  }
+  // The same factor, or a run without one: as when not compared.
+  assert.deepStrictEqual(compared(at(0.87), at(0.87)), []);
+  assert.deepStrictEqual([...new Set(compared(at(0.95), at(0.95)).map((t) => t.caption))], [said("0.95")]);
+  assert.deepStrictEqual([...new Set(compared(at(0.95), at(0.87, 0)).map((t) => t.caption))], [said("0.95")]);
+  assert.deepStrictEqual(compared(at(0.87), load("bd")), []);
 });
 
 // T2943: the count of strips past it as a column of the All cases table.

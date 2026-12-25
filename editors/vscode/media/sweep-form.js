@@ -1162,7 +1162,7 @@ export function reachChoices(reply, answer) {
 }
 
 /** A number as the sweep editor's sentences write it: six digits at most. */
-function shortNumber(v) {
+export function shortNumber(v) {
   return String(Number(v.toPrecision(6)));
 }
 
@@ -1198,4 +1198,57 @@ export function reachLines(reply) {
       return { text: `${at(u.at)}${column} never reaches ${value} (${range})`, row: null };
     }),
   ];
+}
+
+/** T2643: the outputs whose strongest dimensions the form can ask for: the file's columns, else AVL's totals and derivatives. */
+export function strongestOutputs(answer) {
+  const own = (answer?.sweep?.columns ?? []).map((c) => c.name).filter((c) => !isModeColumn(c));
+  return own.length > 0
+    ? own
+    : ["CL", "CD", "CY", "Cl", "Cm", "Cn", "CDff", "e", "CLa", "CYb", "Clp", "Cmq", "Cnr", "Cma"];
+}
+
+/** The parameter that sweeps `path` from one percent under `value` to one percent over it. */
+export function onePercentParameter(answer, path, value) {
+  // Twelve digits: 1.01 times 0.6 is 0.606, not 0.6060000000000001.
+  const [low, high] = [0.99, 1.01].map((f) => Number((f * value).toPrecision(12))).sort((a, b) => a - b);
+  const sampling = answer?.sweep?.sampling?.kind;
+  const first = answer?.sweep?.parameters?.[0]?.values;
+  const count = first?.kind === "list" ? first.values.length : first?.count;
+  const values =
+    sampling === "lhs"
+      ? { kind: "bounds", start: low, stop: high }
+      : sampling === "zip" && count > 1
+        ? { kind: "count", start: low, stop: high, count }
+        : { kind: "list", values: [low, value, high] };
+  return { op: "addParameter", path, values };
+}
+
+/**
+ * T2643: the answer to "Strongest dimensions" (`{column, json, error}`, with
+ * `json` what `volar sweep FILE --sensitivities shape --sort COLUMN --top 10
+ * --columns COLUMN --json` prints) as a caption and rows: each path, its
+ * value, how much the output changes for one percent more of it, and
+ * whether it can be swept (its value is not zero and the sweep doesn't have
+ * it yet).
+ */
+export function strongestRows(reply, answer) {
+  if (typeof reply?.error === "string") {
+    return { caption: reply.error, rows: [] };
+  }
+  const { column, json } = reply;
+  const swept = new Set((answer?.sweep?.parameters ?? []).map((p) => p.path));
+  const rows = json.paths
+    .filter((p) => p.error === null && typeof p.derivatives?.[column] === "number")
+    .map((p) => ({
+      path: p.path,
+      value: p.value,
+      change: 0.01 * p.value * p.derivatives[column],
+      sweep: p.value !== 0 && !swept.has(p.path),
+    }));
+  const caption =
+    rows.length === 0
+      ? `No dimension of the model changes ${column}.`
+      : `${column} in run case ${json.case} changes most with these dimensions:`;
+  return { caption, rows };
 }

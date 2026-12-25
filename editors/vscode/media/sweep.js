@@ -2,7 +2,7 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, previewText, reachChoices, reachLines, runState, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
 import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
@@ -272,6 +272,66 @@ function showPreview(points) {
     box.append(wide(table));
   }
   vscode.postMessage({ type: "previewed", rows: p.rows.length, beyond: beyond(), farRight: farRight(box) });
+}
+
+// T2643: the last answer on the strongest dimensions, kept across redraws, the
+// output picked, and whether one is being worked out.
+let strongest = { shown: false, column: null, reply: null, busy: false };
+
+/** The strongest dimensions: the output to pick, and the last answer's rows. */
+function showStrongest() {
+  const box = document.getElementById("strongest");
+  if (box === null || !strongest.shown) {
+    return;
+  }
+  const names = strongestOutputs(answer);
+  const pick = el("select", { class: "strongest-column", "aria-label": "Output", onchange: (e) => {
+    strongest.column = e.target.value;
+  } });
+  for (const n of names) {
+    const o = el("option", { value: n }, n);
+    o.selected = n === strongest.column;
+    pick.append(o);
+  }
+  strongest.column = pick.value;
+  const find = el("button", {
+    title: "volar sweep FILE --sensitivities shape: solves the run case again for each dimension, minutes for a large model",
+    onclick: () => {
+      strongest = { ...strongest, reply: null, busy: true };
+      vscode.postMessage({ type: "strongest", column: strongest.column });
+      showStrongest();
+    },
+  }, "Find");
+  find.disabled = strongest.busy;
+  box.replaceChildren(el("p", { class: "strongest-of" }, "Which dimensions change ", pick, " the most? ", find));
+  if (strongest.busy) {
+    box.append(el("p", { role: "status" }, "Working it out; the notification can cancel it."));
+  }
+  if (strongest.reply === null) {
+    return;
+  }
+  const { caption, rows } = strongestRows(strongest.reply, answer);
+  box.append(el("p", { class: "strongest-caption", role: "status" }, caption));
+  if (rows.length > 0) {
+    const table = el("table", { class: "preview strongest" });
+    table.append(el("tr", {}, ...["Dimension", "Value", `${strongest.reply.column} for +1%`, ""].map((h) => el("th", {}, h))));
+    for (const r of rows) {
+      const change = onePercentParameter(answer, r.path, r.value);
+      const button = el("button", {
+        class: "sweep-this",
+        title: r.sweep
+          ? `Add ${r.path} to the parameters, one percent either way`
+          : r.value === 0 ? "One percent of zero is nothing" : "Already a parameter of this sweep",
+        onclick: () => {
+          lastSent = null;
+          vscode.postMessage({ type: "change", change });
+        },
+      }, "Sweep this");
+      button.disabled = !r.sweep;
+      table.append(el("tr", {}, el("td", {}, r.path), el("td", {}, shortNumber(r.value)), el("td", {}, shortNumber(r.change)), el("td", {}, button)));
+    }
+    box.append(wide(table));
+  }
 }
 
 // T1772: the last summary and the csv key it was taken for, kept across
@@ -633,10 +693,22 @@ function draw() {
     onclick: () => vscode.postMessage({ type: "results" }),
   }, "Show results");
   resultsButton.disabled = sum.disabled;
-  root.append(el("div", { class: "actions" }, run, previewButton, summaryButton, resultsButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
+  // T2643: under the form, as the summary.
+  const strongestButton = el("button", {
+    class: "show-strongest",
+    title: trusted ? "The dimensions of the model an output changes most with" : "Trust the folder to run volar",
+    onclick: () => {
+      strongest.shown = true;
+      showStrongest();
+    },
+  }, "Strongest dimensions");
+  strongestButton.disabled = !trusted;
+  root.append(el("div", { class: "actions" }, run, previewButton, summaryButton, resultsButton, strongestButton, el("span", { class: "points", role: "status" }, pointsText(answer))));
   root.append(el("div", { id: "preview" }));
   root.append(el("div", { id: "summary" }));
   root.append(el("div", { id: "results" }));
+  root.append(el("div", { id: "strongest" }));
+  showStrongest();
   if (results !== null && results.csv !== null && results.csv === (answer?.sweep?.csv ?? null)) {
     showResults(results.reply);
   } else {
@@ -667,6 +739,21 @@ window.addEventListener("message", (e) => {
     vscode.postMessage({ type: "drawn", fields: fieldsOf(answer).fields.length });
   } else if (m.type === "summary") {
     showSummary(m.reply);
+  } else if (m.type === "strongest") {
+    strongest = { ...strongest, shown: true, column: m.reply.column, reply: m.reply, busy: false };
+    showStrongest();
+    const { caption, rows } = strongestRows(m.reply, answer);
+    vscode.postMessage({ type: "strongest-shown", caption, dimensions: rows });
+  } else if (m.type === "press-strongest") {
+    // For the tests.
+    document.querySelector("button.show-strongest").click();
+    const pick = document.querySelector(".strongest-column");
+    pick.value = m.column;
+    pick.dispatchEvent(new Event("change"));
+    document.querySelector(".strongest-of button").click();
+  } else if (m.type === "press-sweep-this") {
+    // For the tests.
+    document.querySelectorAll("#strongest button.sweep-this")[m.row]?.click();
   } else if (m.type === "first") {
     showReach(m.reply);
   } else if (m.type === "ask-first") {

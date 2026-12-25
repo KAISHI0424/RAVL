@@ -472,6 +472,52 @@ suite("sweep editor", () => {
     editor.note(doc, { action: "click", note: 0 });
     assert.deepStrictEqual(await notesAfter("none", () => editor.note(doc, { action: "key", key: "Delete" })), []);
   });
+  test("T2643: the strongest dimensions, one of them swept", async () => {
+    const a = await api();
+    const editor = a.sweepEditor;
+    assert.ok(editor, "the server is running");
+    const [folder] = vscode.workspace.workspaceFolders ?? [];
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-strongest-")));
+    for (const f of ["vanilla.avl", "sd7037.dat"]) {
+      fs.copyFileSync(path.join(folder.uri.fsPath, f), path.join(dir, f));
+    }
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    fs.writeFileSync(file.fsPath, TEXT);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const uri = file.toString();
+    const drawn = () => next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === uri, 30_000, "the form drawn");
+    const first = drawn();
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await first;
+    const ask = async (column: string) => {
+      const shown = next(editor.onDidReport, (r) => r.type === "strongest-shown" && r.uri === uri, 100_000, column);
+      editor.pressStrongest(doc, { column });
+      const r = await shown;
+      assert.ok(r.type === "strongest-shown");
+      return r;
+    };
+    const { caption, dimensions } = await ask("CL");
+    assert.strictEqual(caption, "CL in run case 1 changes most with these dimensions:");
+    assert.strictEqual(dimensions.length, 10);
+    const sizes = dimensions.map((d) => Math.abs(d.change));
+    assert.deepStrictEqual(
+      sizes,
+      [...sizes].sort((x, y) => y - x),
+    );
+    const row = dimensions.findIndex((d) => d.sweep);
+    const { path: swept, value } = dimensions[row];
+    // The button writes the parameter, and the server takes it for the model's.
+    const redrawn = drawn();
+    editor.pressStrongest(doc, { row });
+    await redrawn;
+    const near = [0.99, 1, 1.01].map((k) => Number((k * value).toPrecision(12))).sort((x, y) => x - y);
+    assert.ok(doc.getText().includes(`path = "${swept}"\nvalues = [${near.join(", ")}]`), doc.getText());
+    const errors = vscode.languages.getDiagnostics(file).map((d) => d.message);
+    assert.deepStrictEqual(errors, []);
+    const again = await ask("CL");
+    assert.strictEqual(again.dimensions.find((d) => d.path === swept)?.sweep, false);
+    assert.strictEqual(doc.isDirty, false, "saved for the program");
+  });
   test("T1774: Open CSV opens the summary's CSV beside the form", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

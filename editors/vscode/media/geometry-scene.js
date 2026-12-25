@@ -228,18 +228,45 @@ export function orbitPosition(target, distance, azimuth, elevation) {
 
 /**
  * The quantities the panel can colour by (T138): `volar solve --json` strip
- * keys, and (T1691) `dcp`, each vortex's Delta Cp (`--elements`).
+ * keys, (T1691) `dcp`, each vortex's Delta Cp (`--elements`), and (T2940)
+ * `m_mcr`, how far the case's Mach number is above the strip's critical one
+ * (`--critical-mach`).
  */
 export const QUANTITIES = {
   cl: "Strip cl",
   cl_norm: "Strip cl (normal)",
   c_cl: "Strip c cl / Cref",
   dcp: "Delta Cp",
+  m_mcr: "M - Mcr",
 };
+
+/** T2940: whether `quantity` is coloured white at zero, on DCP_MAP. */
+export function aboutZero(quantity) {
+  return quantity === "dcp" || quantity === "m_mcr";
+}
+
+/**
+ * T2940: the `auto` range of `quantity` for data up to `max`, as a
+ * range setting: the data's own; for `dcp` symmetric about zero; for `m_mcr`
+ * as far either way as the strip furthest past its critical Mach number,
+ * and at least NEAR_CRITICAL, so the strips far below it (a tail's) don't
+ * wash out the ones past it.
+ */
+export function autoRange(quantity, max) {
+  if (quantity === "m_mcr") {
+    const m = Math.max(NEAR_CRITICAL, max);
+    return { mode: "fixed", min: -m, max: m };
+  }
+  return { mode: quantity === "dcp" ? "symmetric" : "auto" };
+}
+
+/** T2940: a strip is near its critical Mach number within this much below it (volar's CRITICAL_BAND). */
+export const NEAR_CRITICAL = 0.05;
 
 /** T1697: the colour scale's title for `quantity`. */
 export function legendTitle(quantity) {
-  return quantity === "dcp" ? "Delta Cp (loading)" : (QUANTITIES[quantity] ?? quantity);
+  const titles = { dcp: "Delta Cp (loading)", m_mcr: "M - Mcr (past > 0)" };
+  return titles[quantity] ?? QUANTITIES[quantity] ?? quantity;
 }
 
 /** T2905: the colour scale's title for the change of `quantity` from the compared run. */
@@ -248,7 +275,7 @@ export function changeTitle(quantity) {
   return `Change: ${name.replace(/^Strip/, "strip")}`;
 }
 
-/** T1691: Delta Cp's colour map, white at zero over a range symmetric about it. */
+/** T1691: Delta Cp's colour map (T2940: and M - Mcr's), white at zero over a range symmetric about it. */
 export const DCP_MAP = "blue-white-red";
 
 /**
@@ -256,8 +283,9 @@ export const DCP_MAP = "blue-white-red";
  * `volar/geometry` answer) from a run's `result` (`volar solve --json`):
  * each panel takes its strip's value (the panels of a strip are
  * consecutive, `chordwise` of them), or for `dcp` (T1691) its own vortex's
- * value from the strip's `dcp` list (front to back, as the panels are).
- * `null` when the run's surfaces or strips don't match the geometry's (the
+ * value from the strip's `dcp` list (front to back, as the panels are);
+ * for `m_mcr` (T2940) the case's Mach number, when above 0, less the
+ * strip's `mcr`. `null` when the run's surfaces or strips don't match the geometry's (the
  * file changed since the run).
  */
 export function panelValues(geometry, result, quantity) {
@@ -266,6 +294,11 @@ export function panelValues(geometry, result, quantity) {
   if (!Array.isArray(runSurfaces) || !Array.isArray(surfaces) || runSurfaces.length !== surfaces.length) {
     return null;
   }
+  const mach = Number(result.cases[0].state?.Mach);
+  const valueOf = {
+    dcp: (strip, vortex) => Number(strip.dcp?.[vortex]),
+    m_mcr: (strip) => (mach > 0 && typeof strip.mcr === "number" ? mach - strip.mcr : NaN),
+  };
   let min = Infinity;
   let max = -Infinity;
   const values = [];
@@ -278,7 +311,7 @@ export function panelValues(geometry, result, quantity) {
     const per = [];
     for (let k = 0; k < s.panels.length; k++) {
       const strip = strips[Math.floor(k / s.chordwise)];
-      const v = quantity === "dcp" ? Number(strip.dcp?.[k % s.chordwise]) : Number(strip[quantity]);
+      const v = Object.hasOwn(valueOf, quantity) ? valueOf[quantity](strip, k % s.chordwise) : Number(strip[quantity]);
       per.push(v);
       if (Number.isFinite(v)) {
         min = Math.min(min, v);

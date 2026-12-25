@@ -25,6 +25,8 @@ interface Scene {
   panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number, other?: unknown): string | null;
   changeTitle(q: string): string;
   legendTitle(q: string): string;
+  aboutZero(q: string): boolean;
+  autoRange(q: string, max: number): { mode: string; min?: number; max?: number };
   QUANTITIES: Record<string, string>;
   stripOfPanel(g: unknown, index: number, panel: number): { surface: number; strip: number } | null;
   stripOutline(g: unknown, index: number, strip: number): number[];
@@ -158,6 +160,51 @@ test("vanilla coloured by Delta Cp per panel, exact", async () => {
   ]);
   // A run without Delta Cp (no --elements) has nothing to colour by it.
   assert.strictEqual(s.panelValues(g, json(path.join(CRATE, "run", "vanilla-strips.json")), "dcp"), null);
+});
+
+// T2940: b737 case 1 at Mach 0.7 (crates/volar-lsp/tests/run/b737-critical.json,
+// checked against `volar solve --critical-mach` in crates/volar-cli/tests/lsp_run.rs),
+// on a geometry of its strips with 2 panels each.
+test("b737 coloured by M - Mcr per strip, exact", async () => {
+  const s = await scene();
+  const r = json(path.join(CRATE, "run", "b737-critical.json")).result;
+  interface Strip {
+    number: number;
+    mcr: number | null;
+  }
+  const c = r.cases[0] as { state: { Mach: number }; critical_mach_strips: number[]; surfaces: { strips: Strip[] }[] };
+  const quad = [0, 1, 2, 3].map((k) => [k, k * k, 0]);
+  const g = {
+    surfaces: c.surfaces.map((f) => ({
+      spanwise: f.strips.length,
+      chordwise: 2,
+      panels: f.strips.flatMap(() => [quad, quad]),
+    })),
+  };
+  const v = s.panelValues(g, r, "m_mcr");
+  assert.ok(v);
+  assert.deepStrictEqual(
+    v.values,
+    c.surfaces.map((f) => f.strips.flatMap((t) => [0.7 - Number(t.mcr), 0.7 - Number(t.mcr)])),
+  );
+  const range = s.autoRange("m_mcr", v.max);
+  assert.deepStrictEqual(range, { mode: "fixed", min: -v.max, max: v.max });
+  // Red (more red than blue) are exactly the strips past it.
+  const red = c.surfaces.flatMap((f, i) => {
+    const rgb = s.panelColours(g.surfaces[i].panels, v.values[i], "blue-white-red", -v.max, v.max);
+    return f.strips.filter((_, j) => rgb[j * 36] > rgb[j * 36 + 2]).map((t) => t.number);
+  });
+  assert.deepStrictEqual(red, c.critical_mach_strips);
+  // Nothing at Mach 0, and nothing where a strip has no critical Mach number.
+  c.surfaces[0].strips[0].mcr = null;
+  assert.ok(Number.isNaN(s.panelValues(g, r, "m_mcr")?.values[0][0]));
+  c.state.Mach = 0;
+  assert.strictEqual(s.panelValues(g, r, "m_mcr"), null);
+  // The auto range: at least the 0.05 a strip is "near" within.
+  assert.deepStrictEqual(s.autoRange("m_mcr", -0.3), { mode: "fixed", min: -0.05, max: 0.05 });
+  assert.deepStrictEqual(s.autoRange("dcp", 2), { mode: "symmetric" });
+  assert.deepStrictEqual(s.autoRange("cl", 2), { mode: "auto" });
+  assert.deepStrictEqual(Object.keys(s.QUANTITIES).filter(s.aboutZero), ["dcp", "m_mcr"]);
 });
 
 test("a run that doesn't match the geometry colours nothing", async () => {
@@ -471,6 +518,8 @@ test("the distance to see a strip from", async () => {
 test("legend titles, and the README names every 3D quantity", async () => {
   const s = await scene();
   assert.strictEqual(s.legendTitle("dcp"), "Delta Cp (loading)");
+  assert.strictEqual(s.legendTitle("m_mcr"), "M - Mcr (past > 0)");
+  assert.strictEqual(s.changeTitle("m_mcr"), "Change: M - Mcr");
   assert.strictEqual(s.legendTitle("cl"), "Strip cl");
   assert.strictEqual(s.legendTitle("c_cl"), "Strip c cl / Cref");
   assert.strictEqual(s.legendTitle("other"), "other");
@@ -478,7 +527,7 @@ test("legend titles, and the README names every 3D quantity", async () => {
   for (const label of Object.values(s.QUANTITIES)) {
     assert.ok(readme.includes(label), label);
   }
-  assert.deepStrictEqual(Object.keys(s.QUANTITIES), ["cl", "cl_norm", "c_cl", "dcp"]);
+  assert.deepStrictEqual(Object.keys(s.QUANTITIES), ["cl", "cl_norm", "c_cl", "dcp", "m_mcr"]);
 });
 
 // T1689: the view keys.

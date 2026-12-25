@@ -14,6 +14,7 @@ import { solved } from "./bundled";
 import { AUTORUN_DELAY_MS } from "../commands/autorun";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer, RunEvent } from "../commands/report";
+import type { ColouredReport } from "../panels/geometry";
 import type { ResultsReport } from "../panels/results";
 import {
   allCasesTables,
@@ -142,6 +143,26 @@ suite("results panel", () => {
     assert.strictEqual(wing.rows[0].at(-1), "past");
     const surfaces = tables.find((t) => t.title === "Strips");
     assert.deepStrictEqual([surfaces?.columns.at(-1), surfaces?.rows[0].at(-1)], ["past Mcr", "22"]);
+    // T2940: and the 3D view colours by how far past they are.
+    const coloured = new Promise<ColouredReport>((resolve) => {
+      const d = a.geometry?.onDidColour((r) => {
+        if (r.quantity === "m_mcr") {
+          d?.dispose();
+          resolve(r);
+        }
+      });
+    });
+    await vscode.window.showTextDocument(uri);
+    await vscode.commands.executeCommand("volar.showGeometry");
+    a.geometry?.setQuantity("m_mcr");
+    const r = await coloured;
+    a.geometry?.setQuantity("cl");
+    const c = (
+      results.last?.answer as unknown as { result: { cases: { surfaces: { strips: { mcr: number }[] }[] }[] } }
+    ).result.cases[0];
+    const past = 0.7 - Math.min(...c.surfaces.flatMap((f) => f.strips.map((t) => t.mcr)));
+    assert.ok(past > 0.05);
+    assert.deepStrictEqual([r.min, r.max, r.range, r.map], [-past, past, "auto", "blue-white-red"]);
   });
   // T1620: with bd's answer shown (crates/volar-lsp/tests/run/bd.json, so
   // this runs without the `volar` program), the Copy button puts its table

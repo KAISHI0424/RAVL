@@ -181,6 +181,9 @@ suite("sweep editor", () => {
     const r = await previewed;
     assert.ok(r.type === "previewed");
     assert.deepStrictEqual([r.rows, r.beyond], [3, 0]);
+    // T2929: at the table's far right its first column, the point's number, is still at the box's edge.
+    assert.ok(r.farRight[0] > 1000, `${r.farRight[0]} pixels to the right`);
+    assert.ok(r.farRight[1] <= 0 && r.farRight[1] >= -1, `${r.farRight[1]} pixels from the edge`);
   });
   test("T1771: Show summary says why there is none until the CSV is written", async () => {
     const a = await api();

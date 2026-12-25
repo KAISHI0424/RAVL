@@ -49,13 +49,21 @@ export type SweepReport =
   | { readonly type: "drawn"; readonly uri: string; readonly fields: number }
   | { readonly type: "shownError"; readonly uri: string; readonly message: string }
   /** T2928: `beyond`, here and in "summarised": how far the page itself goes to the right (pixels). */
-  | { readonly type: "previewed"; readonly uri: string; readonly rows: number; readonly beyond: number }
+  /** T2929: `farRight`, here and in "summarised": how far the table goes in its box, and its first column's distance from the box's left edge there (pixels). */
+  | {
+      readonly type: "previewed";
+      readonly uri: string;
+      readonly rows: number;
+      readonly beyond: number;
+      readonly farRight: readonly [number, number];
+    }
   | {
       readonly type: "summarised";
       readonly uri: string;
       readonly rows: number;
       readonly caption: string;
       readonly beyond: number;
+      readonly farRight: readonly [number, number];
     }
   | {
       readonly type: "results-shown";
@@ -296,6 +304,7 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             rows: Number(m.rows),
             caption: String(m.caption),
             beyond: Number(m.beyond),
+            farRight: (m.farRight ?? [0, 0]) as [number, number],
           });
         } else if (m.type === "copy-text") {
           // T1750: the points preview as tab-separated text.
@@ -318,7 +327,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
         } else if (m.type === "notes") {
           this.reports.fire({ type: "notes", uri, notes: m.notes as PlotNote[] });
         } else if (m.type === "previewed") {
-          this.reports.fire({ type: "previewed", uri, rows: Number(m.rows), beyond: Number(m.beyond) });
+          this.reports.fire({
+            type: "previewed",
+            uri,
+            rows: Number(m.rows),
+            beyond: Number(m.beyond),
+            farRight: (m.farRight ?? [0, 0]) as [number, number],
+          });
         } else if (m.type === "results-shown") {
           this.reports.fire({
             type: "results-shown",
@@ -715,6 +730,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   #title { color: var(--vscode-descriptionForeground); margin: 4px 0 8px; }
   table.preview { border-collapse: collapse; margin-top: 4px; }
   .wide { overflow-x: auto; }
+  /* T2929: the first column stays, with a line where the others pass under it (a collapsed border would scroll away, and half of the left one is outside the cell). */
+  .wide :is(th, td):first-child { position: sticky; left: -1px; z-index: 1; background: linear-gradient(to left, var(--vscode-descriptionForeground) 1px, transparent 1px), var(--vscode-editor-background); }
   table.results td { white-space: nowrap; }
   table.results td:last-child, table.results th:last-child { text-align: left; }
   button.sort { background: none; border: none; color: inherit; font-weight: 600; margin: 0; padding: 0; }

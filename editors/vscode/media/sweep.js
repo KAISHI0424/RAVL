@@ -221,6 +221,23 @@ function beyond() {
   return page.scrollWidth - page.clientWidth;
 }
 
+/**
+ * T2929, for the tests: with the wide table in `box` at its far right, how
+ * far it went and how far its first column is from the box's left edge.
+ */
+function farRight(box) {
+  const scroll = box.querySelector(".wide");
+  if (scroll === null) {
+    return [0, 0];
+  }
+  const was = scroll.scrollLeft;
+  scroll.scrollLeft = scroll.scrollWidth;
+  const first = scroll.querySelector("td").getBoundingClientRect().left - scroll.getBoundingClientRect().left;
+  const far = [scroll.scrollLeft, Math.round(first)];
+  scroll.scrollLeft = was;
+  return far;
+}
+
 function showPreview(points) {
   const box = document.getElementById("preview");
   if (box === null) {
@@ -248,7 +265,7 @@ function showPreview(points) {
     }
     box.append(wide(table));
   }
-  vscode.postMessage({ type: "previewed", rows: p.rows.length, beyond: beyond() });
+  vscode.postMessage({ type: "previewed", rows: p.rows.length, beyond: beyond(), farRight: farRight(box) });
 }
 
 // T1772: the last summary and the csv key it was taken for, kept across
@@ -332,7 +349,7 @@ function showSummary(reply) {
     }
     box.append(wide(table));
   }
-  vscode.postMessage({ type: "summarised", rows: t.rows.length, caption: t.caption, beyond: beyond() });
+  vscode.postMessage({ type: "summarised", rows: t.rows.length, caption: t.caption, beyond: beyond(), farRight: farRight(box) });
 }
 
 // T1617: the last results answer and the csv key it was taken for, the

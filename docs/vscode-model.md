@@ -22,7 +22,7 @@ All `line` and `endLine` values are 0-based (LSP convention).
 | `title` | object or `null` | The configuration header block: `name` (the title line), `line`, `endLine` |
 | `header` | object or `null` | Header values: `title`, `mach`, `iysym`, `izsym`, `zsym`, `sref`, `cref`, `bref`, `xyzRef` (3 numbers), `cdp` (number or `null`) |
 | `summary` | object or `null` | AVL's counts after `LOAD`: `bodies`, `surfaces`, `strips`, `vortices` (images included), `controls`, `designs` |
-| `surfaces` | array | Each: `name`, `detail` (Nchord, Nspan), `line` (the `SURFACE` line), `endLine`, `sections` |
+| `surfaces` | array | Each: `name`, `detail` (Nchord, Nspan), `line` (the `SURFACE` line), `endLine`, `noThickness` (T2971: the numbers of its sections without a thickness, for any of which `volar stl` leaves the surface out unless `--flat-thickness` gives it one; empty while the file has an error), `sections` |
 | `surfaces[].sections` | array | Each: `index` (1-based in its surface), `detail` (y, chord), `airfoil` (T2584: the airfoil with its largest thickness and camber, as `volar check --airfoils` prints it; `null` for a flat section or while the file has an error), `line`, `endLine`, `controls` and `designs` (each `{name, line}`) |
 | `bodies` | array | Each: `name`, `detail` (Nbody), `line`, `endLine` |
 | `controls` | array | One per AVL control variable, in order: `name`, `uses` (each `{surface, section, line}`) |

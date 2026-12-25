@@ -460,7 +460,8 @@ either way as the strip furthest past it, at least 0.05.
   PowerShell or cmd), so a folder with spaces, `$`, `&` or accents in its
   name works.
 - Export STL leaves out surfaces that have no airfoil, such as flat tails,
-  unless `volar.stlFlatThickness` gives them a thickness.
+  unless `volar.stlFlatThickness` gives them a thickness. A hover on such a
+  surface in the VOLAR Model tree says which of the two it will do.
 - When Export STL is done, a message names the file, with a **Show in
   Folder** button. It also names what a CFD mesher would stumble over: the
   surfaces that were left out and the solids that overlap. When Run Sweep is done, a message has the number of

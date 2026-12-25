@@ -27,6 +27,8 @@ export interface Surface {
   readonly detail: string | null;
   readonly line: number;
   readonly endLine: number;
+  /** T2971: the numbers of its sections without a thickness: Export STL leaves the surface out for any of them. */
+  readonly noThickness?: readonly number[];
   readonly sections: readonly Section[];
 }
 

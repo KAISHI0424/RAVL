@@ -154,7 +154,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       sweepEditor,
       vscode.window.registerCustomEditorProvider(SWEEP_EDITOR_VIEW_TYPE, sweepEditor),
     );
-    tree = new ModelTreeProvider(client);
+    tree = new ModelTreeProvider(client, () => settings().stlFlatThickness);
     const view = vscode.window.createTreeView("volar.model", { treeDataProvider: tree, showCollapseAll: true });
     tree.view = view;
     const t = tree;
@@ -166,6 +166,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       tree,
       view,
       vscode.window.onDidChangeActiveTextEditor(() => t.schedule()),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration("volar.stlFlatThickness")) {
+          t.rebuild();
+        }
+      }),
       // A saved .run file changes the run cases.
       vscode.workspace.onDidSaveTextDocument((d) => {
         if (d.languageId === LANGUAGE_IDS.run) {

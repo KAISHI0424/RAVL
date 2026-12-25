@@ -63,6 +63,20 @@ suite("model tree", () => {
       surfaces.map((n) => n.label),
       ["Wing", "H-stab", "V-stab"],
     );
+    // T2971: what Export STL does with the flat tails, by the setting.
+    const tips = () => tree.getChildren(tree.getChildren()[1]).map((n) => tree.getTreeItem(n).tooltip);
+    const leaves = "No thickness: Export STL leaves the surface out (setting volar.stlFlatThickness)";
+    assert.deepStrictEqual(tips(), [undefined, leaves, leaves]);
+    const stl = vscode.workspace.getConfiguration("volar");
+    await stl.update("stlFlatThickness", 0.12, vscode.ConfigurationTarget.Global);
+    try {
+      const gives = "No thickness: Export STL gives it 12 % of the chord (setting volar.stlFlatThickness)";
+      await until("the new tooltips", () => (tips()[1] === gives ? true : undefined));
+      assert.deepStrictEqual(tips(), [undefined, gives, gives]);
+    } finally {
+      await stl.update("stlFlatThickness", undefined, vscode.ConfigurationTarget.Global);
+    }
+    await until("the old tooltips", () => (tips()[1] === leaves ? true : undefined));
     const sections = tree.getChildren(surfaces[0]);
     assert.deepStrictEqual(
       sections.map((n) => `${n.label} ${n.description}`),

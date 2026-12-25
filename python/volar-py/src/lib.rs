@@ -1331,6 +1331,80 @@ fn stall_table(
     Ok((table, Some(v)))
 }
 
+/// T3052: `volar.stall_polar` at each deflection of the control `varied`
+/// about the state `point`: `volar stall --control NAME=LIST`'s columns.
+#[allow(clippy::too_many_arguments)]
+fn stall_deflections<'py>(
+    py: Python<'py>,
+    m: &Loaded,
+    prepared: &RustPrepared,
+    case: usize,
+    point: &OperatingPoint,
+    alphas: &[f64],
+    side: &std::path::Path,
+    args: &SideArgs,
+    varied: (&str, &[f64]),
+) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::PyArray1;
+    use volar_cli::critical::{critical_notes, thickness_ratios};
+    use volar_cli::stall_deflections::StallDeflections;
+    use volar_cli::stall_table::StallTable;
+    let (control, deflections) = varied;
+    let name = m.case.avl_path.display().to_string();
+    let index = control_index(&m.case.avl.control_names(), control, &name)
+        .map_err(PyValueError::new_err)?;
+    side_opens(side)?;
+    let polars = read_polars_with_flaps(side, &m.case.avl, &m.case.avl_path);
+    let mut polars = on_mesh(m, polars)?;
+    polars.span.karman_tsien = args.karman_tsien;
+    let reynolds = side_reynolds(m, case, &polars)?;
+    let head = format!("run case {case} of {name}");
+    let radians: Vec<f64> = alphas.iter().map(|a| a.to_radians()).collect();
+    let all = py.detach(|| {
+        StallDeflections::sweep(control, deflections, |deg| {
+            let mut point = point.clone();
+            point.delcon[index] = deg;
+            volar_cli::stall_table::stall_table(
+                prepared,
+                (&m.case.avl, &m.mesh),
+                (&polars.span, &polars.flaps),
+                &reynolds,
+                &point,
+                &radians,
+                false,
+            )
+        })
+    });
+    let mut notes = all.notes(StallTable::clamp_note);
+    if args.karman_tsien {
+        let t = thickness_ratios(&m.case.avl, &m.case.avl_path)
+            .map_err(|e| PyValueError::new_err(format!("{head}: {e}")))?;
+        notes.extend(all.notes_at_clmax(|table| {
+            let rows = table.criticals_at_clmax(&m.mesh, &t, args.kappa);
+            let machs: Vec<f64> = rows.iter().map(|r| r.mach).collect();
+            critical_notes(&machs, point.mach)
+        }));
+    }
+    for note in notes {
+        warn(py, format!("{head}: {note}"))?;
+    }
+    let rows = all.rows(alphas);
+    let column = |of: &dyn Fn(&volar_cli::stall_deflections::DeflectionRow) -> Option<f64>| {
+        let cells = rows.iter().map(|r| of(r).unwrap_or(f64::NAN));
+        PyArray1::from_vec(py, cells.collect())
+    };
+    let d = PyDict::new(py);
+    d.set_item(control, PyArray1::from_vec(py, deflections.to_vec()))?;
+    d.set_item("CLmax", column(&|r| r.clmax.map(|c| c.0)))?;
+    d.set_item("alpha_CLmax", column(&|r| r.clmax.map(|c| c.1)))?;
+    d.set_item("alpha_stall", column(&|r| r.start.map(|s| s.0)))?;
+    d.set_item("strip", column(&|r| r.start.map(|s| s.1 as f64)))?;
+    d.set_item("failed", column(&|r| r.failed.map(|n| n as f64)))?;
+    let why: Vec<Option<String>> = rows.iter().map(|r| r.message.clone()).collect();
+    d.set_item("message", why)?;
+    Ok(d)
+}
+
 /// With `damping`, the arrays `Clp` and `Cl_d(NAME)` per control in `d`: NaN
 /// for a state without them.
 fn roll_items(
@@ -2239,6 +2313,31 @@ impl Alphas {
     }
 }
 
+/// A control's deflection in `volar.stall_polar`'s `controls`: one, or
+/// several (T3052).
+#[derive(FromPyObject)]
+enum Deflections {
+    One(f64),
+    Many(Vec<f64>),
+}
+
+impl Deflections {
+    /// The deflections; a ValueError without any, or for one of `name`'s that
+    /// is not finite.
+    fn list(self, name: &str) -> PyResult<Vec<f64>> {
+        let list = match self {
+            Self::One(d) => vec![d],
+            Self::Many(list) if list.is_empty() => {
+                let why = format!("the list of deflections of {name} is empty");
+                return Err(PyValueError::new_err(why));
+            }
+            Self::Many(list) => list,
+        };
+        all_finite(list.iter().map(|d| (name, *d)))?;
+        Ok(list)
+    }
+}
+
 /// Each strip's section polar over an alpha sweep (degrees) about a run
 /// case's state, as `volar polars FILE --alpha A,B,... --case N` prints it:
 /// a dict of numpy arrays under the CSV's column names, one entry per strip
@@ -2352,8 +2451,14 @@ fn strip_polars<'py>(
 /// their critical Mach number are named in a UserWarning only, as those read
 /// past a table's edge are. `damping=True` adds `volar stall --damping`'s
 /// columns: the roll damping `Clp` and each control's rolling moment per
-/// degree, `Cl_d(NAME)`. Raises OSError when a file is missing, and
-/// ValueError with `volar stall`'s message when a file, the run case or a
+/// degree, `Cl_d(NAME)`. With a list of deflections for one of `controls`,
+/// the dict has a row per deflection instead, as `volar stall --control
+/// NAME=A,B,...` prints it: the deflections under the control's name,
+/// `CLmax` and its angle `alpha_CLmax`, the angle `alpha_stall` where stall
+/// starts and the `strip` (from 1) it starts on, how many angles `failed`,
+/// and which and why in `message`; NaN where there is none, and in every
+/// column for a deflection outside a flap table. Raises OSError when a file
+/// is missing, and ValueError with `volar stall`'s message when a file, the run case or a
 /// name is refused.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
@@ -2366,7 +2471,7 @@ fn stall_polar<'py>(
     polars: Option<std::path::PathBuf>,
     mach: Option<f64>,
     beta: Option<f64>,
-    controls: Option<std::collections::BTreeMap<String, f64>>,
+    controls: Option<std::collections::BTreeMap<String, Deflections>>,
     designs: Option<Designs>,
     karman_tsien: bool,
     kappa: Option<f64>,
@@ -2376,12 +2481,27 @@ fn stall_polar<'py>(
     use numpy::PyArray1;
     use volar_cli::strip_polars::{no_side_file, session, stall_state};
     let degrees = alpha.list()?;
-    let controls = controls.unwrap_or_default();
+    let controls = controls.unwrap_or_default().into_iter();
+    let controls = controls
+        .map(|(name, d)| d.list(&name).map(|list| (name, list)))
+        .collect::<PyResult<Vec<_>>>()?;
     let designs: Vec<(String, f64)> = designs.unwrap_or_default().into_iter().collect();
     let numbers = [("mach", mach), ("beta", beta)];
-    let numbers = numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?)));
-    let deflections = controls.iter().map(|(n, v)| (n.as_str(), *v));
-    all_finite(numbers.chain(deflections))?;
+    all_finite(numbers.iter().filter_map(|(n, v)| Some((*n, (*v)?))))?;
+    // T3052: the control with several deflections.
+    let mut several = controls.iter().filter(|(_, list)| list.len() > 1);
+    let varied = several.next();
+    if let (Some((first, _)), Some((other, _))) = (varied, several.next()) {
+        return Err(PyValueError::new_err(format!(
+            "{other}: only one control may have several deflections, and {first} has them"
+        )));
+    }
+    if let (Some((name, list)), true) = (varied, damping) {
+        return Err(PyValueError::new_err(format!(
+            "damping needs one deflection of {name}: the table over {} has no column for it",
+            list.len()
+        )));
+    }
     let side = match polars {
         Some(side) => side,
         None => {
@@ -2425,7 +2545,7 @@ fn stall_polar<'py>(
     let name = path.display().to_string();
     let deflections = controls
         .iter()
-        .map(|(wanted, deg)| Ok((control_index(&names, wanted, &name)?, *deg)))
+        .map(|(wanted, list)| Ok((control_index(&names, wanted, &name)?, list[0])))
         .collect::<Result<Vec<_>, String>>()
         .map_err(PyValueError::new_err)?;
     if let (Some(mach), RunFile::Read { tables, .. }) = (mach, &mut m.case.run) {
@@ -2463,6 +2583,19 @@ fn stall_polar<'py>(
     )
     .map_err(|e| PyValueError::new_err(format!("run case {case} of {name}: {e}")))?
     .twisted(&m.deldes);
+    if let Some((name, list)) = varied {
+        return stall_deflections(
+            py,
+            m,
+            &prepared,
+            case,
+            &point,
+            &degrees,
+            &side,
+            &args,
+            (name, list),
+        );
+    }
     let radians: Vec<f64> = degrees.iter().map(|a| a.to_radians()).collect();
     let (table, _) = stall_table(
         py, m, &prepared, case, &point, &radians, &side, &args, damping,

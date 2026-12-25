@@ -5,6 +5,7 @@
 
 use std::fmt::Write as _;
 
+use rayon::prelude::*;
 use serde_json::{Value, json};
 use volar_geom::mesh::Mesh;
 
@@ -25,6 +26,20 @@ pub struct StallDeflections {
     pub tables: Vec<Result<StallTable, String>>,
 }
 
+/// A deflection's row (T3052).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeflectionRow {
+    /// The largest lift coefficient and its angle (degrees), with a solution.
+    pub clmax: Option<(f64, f64)>,
+    /// The angle (degrees) where stall starts and its strip, from 1.
+    pub start: Option<(f64, usize)>,
+    /// How many states did not solve; `None` for a deflection outside a flap
+    /// table.
+    pub failed: Option<usize>,
+    /// At which angles and why, or why there is no row.
+    pub message: Option<String>,
+}
+
 /// The angles of `alphas` (degrees) without a solution, and the first one's
 /// reason, or `None` when every state solved.
 fn unsolved(table: &StallTable, alphas: &[f64]) -> Option<String> {
@@ -38,6 +53,41 @@ fn unsolved(table: &StallTable, alphas: &[f64]) -> Option<String> {
 }
 
 impl StallDeflections {
+    /// The sweeps `one` gives at each of `deflections` (degrees) of
+    /// `control`, side by side.
+    #[must_use]
+    pub fn sweep(
+        control: &str,
+        deflections: &[f64],
+        one: impl Fn(f64) -> Result<StallTable, String> + Sync,
+    ) -> Self {
+        Self {
+            control: control.to_string(),
+            deflections: deflections.to_vec(),
+            tables: deflections.par_iter().map(|d| one(*d)).collect(),
+        }
+    }
+
+    /// Each deflection's row, for the angles `alphas` (degrees).
+    #[must_use]
+    pub fn rows(&self, alphas: &[f64]) -> Vec<DeflectionRow> {
+        let rows = self.tables.iter().map(|table| match table {
+            Ok(t) => DeflectionRow {
+                clmax: t.clmax.map(|(cl, a)| (cl, a.to_degrees())),
+                start: t.start().map(|(a, i)| (a.to_degrees(), i + 1)),
+                failed: Some(t.failed()),
+                message: unsolved(t, alphas),
+            },
+            Err(e) => DeflectionRow {
+                clmax: None,
+                start: None,
+                failed: None,
+                message: Some(e.clone()),
+            },
+        });
+        rows.collect()
+    }
+
     /// Whether every state of every deflection solved.
     #[must_use]
     pub fn solved(&self) -> bool {
@@ -53,24 +103,17 @@ impl StallDeflections {
     #[must_use]
     pub fn csv(&self, alphas: &[f64]) -> String {
         let mut out = format!("{},{HEADER}\n", csv_cell(&self.control));
-        for (deflection, table) in self.deflections.iter().zip(&self.tables) {
-            let _ = match table {
-                Ok(t) => {
-                    let (cl, at) = t.clmax.map_or_else(Default::default, |(cl, a)| {
-                        (cl.to_string(), a.to_degrees().to_string())
-                    });
-                    let (start, strip) = t.start().map_or_else(Default::default, |(a, i)| {
-                        (a.to_degrees().to_string(), (i + 1).to_string())
-                    });
-                    let message = csv_cell(&unsolved(t, alphas).unwrap_or_default());
-                    let failed = t.failed();
-                    writeln!(
-                        out,
-                        "{deflection},{cl},{at},{start},{strip},{failed},{message}"
-                    )
-                }
-                Err(e) => writeln!(out, "{deflection},,,,,,{}", csv_cell(e)),
-            };
+        for (deflection, row) in self.deflections.iter().zip(self.rows(alphas)) {
+            let cells = |(cl, at): (f64, f64)| (cl.to_string(), at.to_string());
+            let (cl, at) = row.clmax.map(cells).unwrap_or_default();
+            let cells = |(at, strip): (f64, usize)| (at.to_string(), strip.to_string());
+            let (start, strip) = row.start.map(cells).unwrap_or_default();
+            let failed = row.failed.map(|n| n.to_string()).unwrap_or_default();
+            let message = csv_cell(&row.message.unwrap_or_default());
+            let _ = writeln!(
+                out,
+                "{deflection},{cl},{at},{start},{strip},{failed},{message}"
+            );
         }
         out
     }
@@ -118,6 +161,22 @@ impl StallDeflections {
                 .filter_map(|(d, note)| Some(format!("{}: {}", self.at(d), note?)))
                 .collect(),
         }
+    }
+
+    /// The notes `of` gives of each deflection's table at its largest lift.
+    #[must_use]
+    pub fn notes_at_clmax(&self, of: impl Fn(&StallTable) -> Vec<String>) -> Vec<String> {
+        let mut out = Vec::new();
+        for (deflection, table) in self.deflections.iter().zip(&self.tables) {
+            let at = self.at(*deflection);
+            let notes = table.as_ref().map_or_else(|_| Vec::new(), &of);
+            out.extend(
+                notes
+                    .iter()
+                    .map(|n| format!("{at}: at the largest CL, {n}")),
+            );
+        }
+        out
     }
 
     /// The table's parts of the JSON: `control` and `deflections`, each with

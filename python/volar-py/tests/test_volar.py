@@ -5412,6 +5412,79 @@ def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
     assert one["CL"].tolist() == [float(rows[0]["CL"])] and one["message"] == [None]
 
 
+@pytest.mark.parametrize("sample", ["wing.avl", "test.avl"])
+def test_stall_at_several_deflections(tmp_path, monkeypatch, sample):
+    """T3052: `volar.stall_polar` with several deflections of one control:
+    every cell and warning of `volar stall --control NAME=LIST`, on a flap
+    table (with a deflection outside it) and on a flap without one (with an
+    angle that has no solution)."""
+    import numpy as np
+
+    if sample == "wing.avl":
+        for f in (ROOT / "tests" / "data" / "flap-tables").iterdir():
+            (tmp_path / f.name).write_bytes(f.read_bytes())
+        flaps, degrees, options, kw = [0.0, 5.0, 20.0, 30.0], [0.0, 8.0, 12.0], ["--polars=wing.polars"], {}
+    else:
+        stall_folder(tmp_path)
+        flaps, degrees = [10.0, -5.0], [0.0, 12.0, 60.0]
+        options = ["--polars=stall.polars", "--mach=0.3", "--beta=2", "--karman-tsien", "--control=elevator=-1"]
+        kw = {"polars": "stall.polars", "mach": 0.3, "beta": 2.0, "karman_tsien": True}
+    monkeypatch.chdir(tmp_path)
+    more = {} if sample == "wing.avl" else {"elevator": -1}
+    words = ",".join(map(str, flaps))
+    angles = "--alpha=" + ",".join(map(str, degrees))
+    rows, notes, _ = stall_csv(sample, angles, f"--control=flap={words}", *options, code=1)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        got = volar.stall_polar(sample, degrees, controls={"flap": np.array(flaps), **more}, **kw)
+    assert [str(w.message) for w in caught] == [f"run case 1 of {sample}: {n}" for n in notes]
+    assert list(got) == list(rows[0]) == [
+        "flap", "CLmax", "alpha_CLmax", "alpha_stall", "strip", "failed", "message"
+    ]
+    assert len(rows) == len(flaps)
+    for name, column in got.items():
+        for k, row in enumerate(rows):
+            if name == "message":
+                assert (column[k] or "") == row[name]
+            elif row[name] == "":
+                assert math.isnan(column[k]), (name, k)
+            else:
+                assert column[k] == float(row[name]), (name, k)
+    if sample == "wing.avl":
+        assert got["message"][:3] == [None] * 3 and "30" in got["message"][3]
+        assert np.isnan(got["failed"]).tolist() == [False] * 3 + [True]
+        assert np.all(np.diff(got["CLmax"][:3]) > 0)
+    else:
+        assert got["failed"].tolist() == [1.0, 1.0] and all("alpha 60" in m for m in got["message"])
+        # A row is what the curve of that deflection has.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            one = volar.stall_polar(sample, degrees, controls={"flap": [flaps[0]], **more}, **kw)
+        assert "CL" in one and np.nanmax(one["CL"]) == got["CLmax"][0]
+
+
+def test_several_deflections_that_are_refused(tmp_path, monkeypatch):
+    """T3052: the refusals, with the program's words after its option."""
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    def message(controls, **kw):
+        with pytest.raises(ValueError) as e:
+            volar.stall_polar("test.avl", 0, polars="stall.polars", controls=controls, **kw)
+        return str(e.value)
+
+    two = {"aileron": [0, 1], "flap": [0, 10]}
+    args = ["--polars=stall.polars", "--control=aileron=0,1", "--control=flap=0,10"]
+    printed = stall_csv("test.avl", "--alpha=0", *args, code=1)[2]
+    assert printed == f"volar stall: --control flap=0,10: {message(two).removeprefix('flap: ')}\n"
+    printed = stall_csv("test.avl", "--alpha=0", args[0], args[2], "--damping", code=1)[2]
+    assert printed == f"volar stall: --{message({'flap': [0, 10]}, damping=True)}\n"
+    printed = stall_csv("test.avl", "--alpha=0", args[0], "--control=flp=0,10", code=1)[2]
+    assert printed == f"volar stall: --control flp=0,10: {message({'flp': [0, 10]})}\n"
+    assert message({"flap": []}) == "the list of deflections of flap is empty"
+    assert message({"flap": [0, math.nan]}) == "flap must be finite"
+
+
 def test_roll_damping_past_stall(tmp_path, monkeypatch):
     """T3010: `damping=True` of `volar.stall_polar` and `Prepared.stall`: every
     cell of `volar stall --damping`'s columns, NaN for the angle without a

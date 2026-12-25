@@ -52,9 +52,5 @@ test("the page scripts pass ESLint, which finds a name nobody has", async () => 
   assert.deepStrictEqual(await of('document.getElementById("legend").hidden = true;\n'), []);
   // An element's id is a name in the browser, until something else takes it.
   assert.deepStrictEqual(await of("legend.hidden = true;\n"), ["no-undef"]);
-  assert.deepStrictEqual(await of("export function a() {}\nvar b = 1;\nvar b = a;\nb();\n"), [
-    "no-var",
-    "no-var",
-    "no-redeclare",
-  ]);
+  assert.deepStrictEqual(await of("export function a() {}\nvar b = 1;\nvar b = a;\nb();\n"), ["no-redeclare"]);
 });

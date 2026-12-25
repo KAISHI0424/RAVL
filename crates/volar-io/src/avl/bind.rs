@@ -241,8 +241,9 @@ fn slot<'a>(avl: &'a mut AvlFile, path: &str) -> Result<&'a mut f64, String> {
     }
     match found.len() {
         0 => Err(format!(
-            "`{path}` names no header value ({}), SURFACE or BODY",
-            HEADER_KEYS.join(", ")
+            "`{path}` names no header value ({}), SURFACE or BODY{}",
+            HEADER_KEYS.join(", "),
+            meant(start_meant(avl, path))
         )),
         1 => {
             let (is_surface, k, len) = found[0];
@@ -278,6 +279,110 @@ fn starts_block(path: &str, name: &str) -> bool {
     }
 }
 
+/// How many letters `a` must have changed, added, dropped or swapped with
+/// their neighbour to read `b`, in any case (T2610).
+fn letters_off(a: &str, b: &str) -> usize {
+    let lower = |s: &str| -> Vec<char> { s.chars().flat_map(char::to_lowercase).collect() };
+    let (a, b) = (lower(a), lower(b));
+    let mut rows: Vec<Vec<usize>> = vec![(0..=b.len()).collect()];
+    for i in 1..=a.len() {
+        let mut row = vec![i];
+        for j in 1..=b.len() {
+            let mut least = (rows[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]))
+                .min(rows[i - 1][j] + 1)
+                .min(row[j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                least = least.min(rows[i - 2][j - 2] + 1);
+            }
+            row.push(least);
+        }
+        rows.push(row);
+    }
+    rows[a.len()][b.len()]
+}
+
+/// The one name of `names` that is written in another case or a letter off
+/// (two from six letters on) in the word beside it (T2610): the nearest, or
+/// none when two names are as near.
+fn name_meant<'a>(names: impl Iterator<Item = (&'a str, &'a str)>) -> Option<String> {
+    let mut best: Option<(usize, Vec<&str>)> = None;
+    for (word, name) in names {
+        let off = letters_off(word, name);
+        let most = match word.chars().count() {
+            0..=2 => 0,
+            3..=5 => 1,
+            _ => 2,
+        };
+        if name.is_empty() || word == name || off > most {
+            continue;
+        }
+        match &mut best {
+            Some((least, near)) if *least == off => {
+                if !near.contains(&name) {
+                    near.push(name);
+                }
+            }
+            Some((least, _)) if *least < off => {}
+            _ => best = Some((off, vec![name])),
+        }
+    }
+    match best {
+        Some((_, near)) if near.len() == 1 => Some(near[0].to_string()),
+        _ => None,
+    }
+}
+
+/// What a path that names nothing may start with (T2610): the header value
+/// in another case, or the surface or body whose name is a letter or two off
+/// the part before one of the path's dots.
+fn start_meant(avl: &AvlFile, path: &str) -> Option<String> {
+    let header = HEADER_KEYS.iter().find(|k| k.eq_ignore_ascii_case(path));
+    if let Some(k) = header {
+        return Some((*k).to_string());
+    }
+    let heads = path.match_indices('.').map(|(dot, _)| &path[..dot]);
+    let names: Vec<&str> = (avl.surfaces.iter().map(|s| s.name.as_str()))
+        .chain(avl.bodies.iter().map(|b| b.name.as_str()))
+        .collect();
+    name_meant(heads.flat_map(|h| names.iter().map(move |n| (h, *n))))
+}
+
+/// The key of a `BODY` a word stands for (T2610), a `SURFACE`'s too: the key
+/// in another case, or the everyday word or AVL's own label for it.
+fn placement_word(word: &str) -> Option<&'static str> {
+    let word = word.to_ascii_lowercase();
+    if let Some(k) = BODY_KEYS.iter().find(|k| **k == word) {
+        return Some(k);
+    }
+    Some(match word.as_str() {
+        "x" | "dx" => "translate_x",
+        "y" | "dy" => "translate_y",
+        "z" | "dz" => "translate_z",
+        "xscale" => "scale_x",
+        "yscale" => "scale_y",
+        "zscale" => "scale_z",
+        "ydupl" | "yduplicate" => "ydup",
+        _ => return None,
+    })
+}
+
+/// The key of a `CONTROL` a word stands for (T2610).
+fn control_word(word: &str) -> Option<&'static str> {
+    let word = word.to_ascii_lowercase();
+    if let Some(k) = CONTROL_KEYS.iter().find(|k| **k == word) {
+        return Some(k);
+    }
+    Some(match word.as_str() {
+        "cgain" => "gain",
+        "hinge" | "x_hinge" => "xhinge",
+        "x" => "hinge_x",
+        "y" => "hinge_y",
+        "z" => "hinge_z",
+        "sign" | "sgn" => "sgndup",
+        _ => return None,
+    })
+}
+
 /// The section key a word stands for (T2605): the key in another case, or
 /// the everyday word for it.
 fn section_word(word: &str) -> Option<&'static str> {
@@ -305,13 +410,12 @@ fn meant(key: Option<String>) -> String {
 fn surface_hint(word: &str) -> String {
     let lower = word.to_ascii_lowercase();
     let own = SURFACE_KEYS.iter().find(|k| **k == lower).copied();
-    let own = own.or(match lower.as_str() {
-        "x" => Some("translate_x"),
-        "y" => Some("translate_y"),
-        "z" => Some("translate_z"),
-        "incidence" => Some("angle"),
-        _ => None,
-    });
+    let own = own
+        .or_else(|| placement_word(word))
+        .or(match lower.as_str() {
+            "incidence" | "dainc" => Some("angle"),
+            _ => None,
+        });
     meant(
         own.map(str::to_string)
             .or_else(|| section_word(word).map(|k| format!("sectionK.{k}"))),
@@ -372,15 +476,19 @@ fn section_slot<'a>(
         });
     }
     if let Some((control, key)) = rest.rsplit_once('.') {
-        let Some(c) = sec.controls.iter_mut().find(|c| c.name == control) else {
+        let Some(at) = sec.controls.iter().position(|c| c.name == control) else {
+            let names = sec.controls.iter().map(|c| (control, c.name.as_str()));
             return Err(format!(
-                "`{path}`: section {number} has no CONTROL `{control}`"
+                "`{path}`: section {number} has no CONTROL `{control}`{}",
+                meant(name_meant(names))
             ));
         };
+        let c = &mut sec.controls[at];
         let k = key_index(&CONTROL_KEYS, key).ok_or_else(|| {
             format!(
-                "`{path}`: `{key}` is not a CONTROL key ({})",
-                CONTROL_KEYS.join(", ")
+                "`{path}`: `{key}` is not a CONTROL key ({}){}",
+                CONTROL_KEYS.join(", "),
+                meant(control_word(key).map(str::to_string))
             )
         })?;
         return Ok(match k {
@@ -401,8 +509,9 @@ fn body_slot<'a>(b: &'a mut Body, path: &str, rest: &str) -> Result<&'a mut f64,
     let name = b.name.clone();
     let k = key_index(&BODY_KEYS, rest).ok_or_else(|| {
         format!(
-            "`{path}`: `{rest}` is not a BODY key ({})",
-            BODY_KEYS.join(", ")
+            "`{path}`: `{rest}` is not a BODY key ({}){}",
+            BODY_KEYS.join(", "),
+            meant(placement_word(rest).map(str::to_string))
         )
     })?;
     Ok(match k {

@@ -509,3 +509,172 @@ fn shape_paths_leave_out_what_is_no_shape() {
     }
     assert!(claf > 0, "a sample with CLAF lines");
 }
+
+/// T2610: a refusal names the header value, surface, body or control meant
+/// by a word in another case or a letter or two off, and nothing else's.
+#[test]
+fn names_a_letter_off_are_named() {
+    let plane = runs("plane.avl");
+    let bd = runs("bd.avl");
+    let header = "names no header value (Mach, Sref, Cref, Bref, Xref, Yref, Zref, Zsym, CDp), \
+                  SURFACE or BODY";
+    for (avl, path, name) in [
+        // Another case.
+        (&plane, "sref", Some("Sref")),
+        (&plane, "MACH", Some("Mach")),
+        (&bd, "cdP", Some("CDp")),
+        (&plane, "wing.angle", Some("WING")),
+        (&bd, "fuse POD.scale_x", Some("Fuse pod")),
+        // One letter of a short name: changed, dropped, added, swapped.
+        (&plane, "WINK.angle", Some("WING")),
+        (&plane, "WIG.section1.chord", Some("WING")),
+        (&plane, "FINN.translate_z", Some("FIN")),
+        (&plane, "STBA.section2.elevator.gain", Some("STAB")),
+        // Two of a long one.
+        (&bd, "Horizntal tial.angle", Some("Horizontal tail")),
+        (&bd, "Fusepodd.scale_y", Some("Fuse pod")),
+        // Too far off, a header value's own near ones, and no name at all.
+        (&plane, "WIGN2.angle", None),
+        (&plane, "FI.angle", None),
+        (&plane, "Dref", None),
+        (&plane, "TAIL.angle", None),
+        (&plane, ".angle", None),
+        (&bd, "Horizntl tial.angle", None),
+    ] {
+        let hint = name.map_or(String::new(), |n| format!("; did you mean `{n}`?"));
+        assert_eq!(
+            model_value(avl, path).unwrap_err(),
+            format!("`{path}` {header}{hint}")
+        );
+        // The path with the name meant is one of the model's.
+        if let Some(n) = name {
+            let rest = &path[path.find('.').unwrap_or(path.len())..];
+            assert!(model_value(avl, &format!("{n}{rest}")).is_ok(), "{n}{rest}");
+        }
+    }
+    // As near to two names: neither. To one twice (its two blocks): that one.
+    let mut twins = plane.clone();
+    twins.surfaces[1].name = "WINK".to_string();
+    assert_eq!(
+        model_value(&twins, "WINE.angle").unwrap_err(),
+        format!("`WINE.angle` {header}")
+    );
+    twins.surfaces[1].name = "WING".to_string();
+    assert_eq!(
+        model_value(&twins, "WINE.angle").unwrap_err(),
+        format!("`WINE.angle` {header}; did you mean `WING`?")
+    );
+    // The nearer of two, and a name with a dot of its own.
+    twins.surfaces[1].name = "wing.tip".to_string();
+    assert_eq!(
+        model_value(&twins, "WING.tpi.angle").unwrap_err(),
+        "`WING.tpi.angle`: `tpi.angle` is not a SURFACE key (angle, cspace, ydup, scale_x, \
+         scale_y, scale_z, translate_x, translate_y, translate_z, or sectionK.key)"
+    );
+    twins.surfaces[0].name = "Main".to_string();
+    assert_eq!(
+        model_value(&twins, "wing.tpi.angle").unwrap_err(),
+        format!("`wing.tpi.angle` {header}; did you mean `wing.tip`?")
+    );
+
+    let no_control =
+        |path: &str, name: &str| format!("`{path}`: section 1 has no CONTROL `{name}`");
+    for (name, meant) in [
+        ("Aileron", true),
+        ("ailron", true),
+        ("alieorn", true),
+        ("elevator", false),
+        ("ail", false),
+    ] {
+        let path = format!("WING.section1.{name}.gain");
+        let hint = if meant {
+            "; did you mean `aileron`?"
+        } else {
+            ""
+        };
+        assert_eq!(
+            model_value(&plane, &path).unwrap_err(),
+            no_control(&path, name) + hint
+        );
+    }
+}
+
+/// T2610: a `BODY`'s and a `CONTROL`'s keys by an everyday word, AVL's label
+/// or another case, as T2605 has a section's.
+#[test]
+fn everyday_words_name_a_body_or_control_key() {
+    let (plane, bd) = (runs("plane.avl"), runs("bd.avl"));
+    let ended = |key: Option<&str>| key.map_or(String::new(), |k| format!("; did you mean `{k}`?"));
+    for (word, key) in [
+        ("x", Some("translate_x")),
+        ("dY", Some("translate_y")),
+        ("Z", Some("translate_z")),
+        ("Xscale", Some("scale_x")),
+        ("Yscale", Some("scale_y")),
+        ("Zscale", Some("scale_z")),
+        ("Scale_X", Some("scale_x")),
+        ("length", None),
+        ("angle", None),
+        ("", None),
+    ] {
+        let path = format!("Fuse pod.{word}");
+        assert_eq!(
+            model_value(&bd, &path).unwrap_err(),
+            if word.is_empty() {
+                "`Fuse pod.` names no header value (Mach, Sref, Cref, Bref, Xref, Yref, Zref, \
+                 Zsym, CDp), SURFACE or BODY"
+                    .to_string()
+            } else {
+                format!(
+                    "`{path}`: `{word}` is not a BODY key (ydup, scale_x, scale_y, scale_z, \
+                     translate_x, translate_y, translate_z){}",
+                    ended(key)
+                )
+            }
+        );
+        if let Some(k) = key {
+            assert!(model_value(&bd, &format!("Fuse pod.{k}")).is_ok(), "{k}");
+        }
+    }
+    // A surface's by AVL's labels too; `Ydupl` for a value the surface has not.
+    for (word, key) in [
+        ("Xscale", "scale_x"),
+        ("dZ", "translate_z"),
+        ("dAinc", "angle"),
+        ("Ydupl", "ydup"),
+    ] {
+        let e = model_value(&plane, &format!("WING.{word}")).unwrap_err();
+        assert!(e.ends_with(&ended(Some(key))), "{e}");
+        assert!(model_value(&plane, &format!("WING.{key}")).is_ok(), "{key}");
+    }
+    for (word, key) in [
+        ("Cgain", Some("gain")),
+        ("Gain", Some("gain")),
+        ("hinge", Some("xhinge")),
+        ("Xhinge", Some("xhinge")),
+        ("x_hinge", Some("xhinge")),
+        ("x", Some("hinge_x")),
+        ("y", Some("hinge_y")),
+        ("Z", Some("hinge_z")),
+        ("SgnDup", Some("sgndup")),
+        ("sign", Some("sgndup")),
+        ("angle", None),
+        ("", None),
+    ] {
+        let path = format!("WING.section1.aileron.{word}");
+        assert_eq!(
+            model_value(&plane, &path).unwrap_err(),
+            format!(
+                "`{path}`: `{word}` is not a CONTROL key (gain, xhinge, hinge_x, hinge_y, \
+                 hinge_z, sgndup){}",
+                ended(key)
+            )
+        );
+        if let Some(k) = key {
+            assert!(
+                model_value(&plane, &format!("WING.section1.aileron.{k}")).is_ok(),
+                "{k}"
+            );
+        }
+    }
+}

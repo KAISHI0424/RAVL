@@ -560,7 +560,6 @@ fn run(cli: Cli) -> ExitCode {
             quiet,
         } => {
             use volar_cli::survey::{Shape, SurveyFormat};
-            let case = volar_cli::cli::CaseArg::One(case);
             // T2855: the state another command's JSON holds, as `derivs` reads it.
             let (alpha, beta, rates, controls) = match &state_from {
                 None => (alpha, beta, [None; 3], controls),
@@ -635,7 +634,7 @@ fn run(cli: Cli) -> ExitCode {
             quiet,
         } => solve::run(
             &file,
-            volar_cli::cli::CaseArg::One(case),
+            case,
             &solve::Overrides {
                 alpha,
                 beta,

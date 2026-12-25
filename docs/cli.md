@@ -463,7 +463,7 @@ Usage: `volar survey [OPTIONS] <FILE>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N>` | `1` | The run case, from 1 |
+| `--case` | `<N\|all>` | `1` | The run case, from 1; or all, or a list of cases and ranges such as 1,3 or 2-4, each written as NAME_caseK.EXT (K the case) into the folder --output names (cases whose trim fails are named on stderr) |
 | `--points` | `<FILE>` |  | Read the points from this file: x y z on each line, apart by blanks or commas (`!` and `#` start a comment); may be given more than once |
 | `--line` | `<X,Y,Z:X,Y,Z:COUNT>` |  | COUNT points evenly from one point to another; may be given more than once |
 | `--grid` | `<P1:P2:P3:P4:N:M>` |  | A patch of points with these four corners, in order around it: N from corner 1 to 2 by M from corner 2 to 3; may be given more than once |
@@ -494,7 +494,7 @@ Usage: `volar pressures [OPTIONS] <FILE>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N>` | `1` | The run case, from 1 |
+| `--case` | `<N\|all>` | `1` | The run case, from 1; or all, or a list of cases and ranges such as 1,3 or 2-4, each written as NAME_caseK.EXT (K the case) into the folder --output names (cases whose trim fails are named on stderr) |
 | `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
 | `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--alpha` | `<DEG>` |  | Set alpha directly to this angle (degrees) |

@@ -122,19 +122,20 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     if !listings.json && listings.elements.is_some_and(|e| e.needs_json()) {
         return fail("--elements=gamma,force adds to the JSON: give --json too".to_string());
     }
-    // `volar loads` for several cases (T942): `--output` is a folder.
-    let loads_dir = listings.loads.is_some() && !matches!(case, CaseArg::One(_));
-    if loads_dir && listings.output.is_none() {
-        // T1213: the files are JSON with `--json` (T1211).
-        let ext = if listings.loads_json { "json" } else { "csv" };
+    // `volar loads`, `survey` and `pressures` for several cases (T942,
+    // T3033): `--output` is a folder.
+    let case_file = listings
+        .case_file()
+        .filter(|_| !matches!(case, CaseArg::One(_)));
+    if let (Some((what, ext)), None) = (case_file, &listings.output) {
         return fail(format!(
-            "several run cases need --output DIR: each case's loads go into DIR/NAME_case<k>.{ext}"
+            "several run cases need --output DIR: each case's {what} into DIR/NAME_case<k>.{ext}"
         ));
     }
     // `--output FILE` (T904): refuse an existing file before any work
     // unless `--force`.
     if let Some(out) = &listings.output
-        && !loads_dir
+        && case_file.is_none()
         && !listings.force
         && std::fs::symlink_metadata(out).is_ok()
     {
@@ -303,8 +304,8 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
     {
         warn_symmetry_plane(model.command(), side, &p.span, &file);
     }
-    if loads_dir {
-        return model.loads_files(case, &run, &fail);
+    if let Some((_, ext)) = case_file {
+        return model.case_files(case, &run, ext, &fail);
     }
     // T2972: a file of `--mrf DIR` that exists refuses the whole run.
     if let Some(folder) = &model.listings.mrf {
@@ -987,6 +988,35 @@ pub struct Grid {
     pub states: Option<PathBuf>,
     /// `--parquet FILE` (T1580): the table also as a Parquet file.
     pub parquet: Option<PathBuf>,
+}
+
+impl Listings {
+    /// For the commands that write each of several run cases into its own
+    /// file, what goes into the files and their extension: `volar loads`
+    /// (JSON with `--json`, T1211), `survey` and `pressures` (T3033).
+    fn case_file(&self) -> Option<(&'static str, &'static str)> {
+        use volar_cli::cli::PressureFormat;
+        use volar_cli::survey::SurveyFormat;
+        if self.loads.is_some() {
+            return Some(("loads go", if self.loads_json { "json" } else { "csv" }));
+        }
+        if let Some((_, format)) = &self.survey {
+            let ext = match format {
+                SurveyFormat::Listing => "txt",
+                SurveyFormat::Csv => "csv",
+                SurveyFormat::Json => "json",
+                SurveyFormat::Vtk(_) => "vtk",
+            };
+            return Some(("survey goes", ext));
+        }
+        let ext = match self.pressures? {
+            None => "json",
+            Some(PressureFormat::Csv) => "csv",
+            Some(PressureFormat::Avl) => "dat",
+            Some(PressureFormat::Vtk) => "vtk",
+        };
+        Some(("pressures go", ext))
+    }
 }
 
 /// ST's columns of the controls or design variables.
@@ -2569,18 +2599,20 @@ impl Model<'_> {
         format!("{v}\n")
     }
 
-    /// `volar loads --case all|LIST --output DIR` (T942): each run case's
-    /// loads CSV as `DIR/NAME_case<k>.csv` (an existing file refused
-    /// unless `--force`), each path listed on stdout; a case whose trim
-    /// fails is named on stderr and skipped, exit code 1 at the end.
-    fn loads_files(
+    /// `volar loads`, `survey` or `pressures` with `--case all|LIST
+    /// --output DIR` (T942, T3033): each run case's file as
+    /// `DIR/NAME_case<k>.EXT` (an existing file refused unless `--force`),
+    /// each path listed on stdout; a case whose trim fails is named on
+    /// stderr and skipped, exit code 1 at the end.
+    fn case_files(
         &self,
         case: CaseArg,
         run: &RunFile,
+        ext: &str,
         fail: &dyn Fn(String) -> ExitCode,
     ) -> ExitCode {
         let dir = self.listings.output.as_deref().expect("checked by run");
-        let q = self.listings.loads.expect("volar loads");
+        let command = self.command();
         let cases: Vec<usize> = match case {
             CaseArg::List(ks) => ks,
             _ => {
@@ -2597,36 +2629,27 @@ impl Model<'_> {
         let stem = self
             .path
             .file_stem()
-            .map_or_else(|| "loads".into(), |s| s.to_string_lossy().into_owned());
+            .map_or_else(|| "volar".into(), |s| s.to_string_lossy().into_owned());
         let mut skipped = 0;
         for &k in &cases {
-            let s = match self.solved(k) {
-                Ok(s) => s,
+            let text = match self.listing(k) {
+                Ok(t) => t,
                 Err(Stop::TrimFailed(why)) => {
-                    eprintln!("volar loads: skipped {why}");
+                    eprintln!("{command}: skipped {why}");
                     skipped += 1;
                     continue;
                 }
                 Err(Stop::Error(msg)) => return fail(msg),
             };
-            let csv = match self.loads_csv(k, (&s.point, &s.solution), q, &s.clamps) {
-                Ok(c) => c,
-                Err(Stop::TrimFailed(msg) | Stop::Error(msg)) => return fail(msg),
-            };
-            let ext = if self.listings.loads_json {
-                "json"
-            } else {
-                "csv"
-            };
             let file = dir.join(format!("{stem}_case{k}.{ext}"));
             let written = if self.listings.force {
-                std::fs::write(&file, csv.as_bytes())
+                std::fs::write(&file, text.as_bytes())
             } else {
                 std::fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .open(&file)
-                    .and_then(|mut f| f.write_all(csv.as_bytes()))
+                    .and_then(|mut f| f.write_all(text.as_bytes()))
             };
             if let Err(e) = written {
                 let why = if e.kind() == std::io::ErrorKind::AlreadyExists {

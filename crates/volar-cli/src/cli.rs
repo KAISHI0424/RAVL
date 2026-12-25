@@ -1159,9 +1159,12 @@ pub enum Command {
     Survey {
         /// The .avl file (with the .run file beside it)
         file: PathBuf,
-        /// The run case, from 1
-        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
-        case: usize,
+        /// The run case, from 1; or all, or a list of cases and ranges such
+        /// as 1,3 or 2-4, each written as NAME_caseK.EXT (K the case) into
+        /// the folder --output names (cases whose trim fails are named on
+        /// stderr)
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
         /// Read the points from this file: x y z on each line, apart by
         /// blanks or commas (`!` and `#` start a comment); may be given
         /// more than once
@@ -1257,9 +1260,12 @@ pub enum Command {
     Pressures {
         /// The .avl file (with the .run file beside it)
         file: PathBuf,
-        /// The run case, from 1
-        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
-        case: usize,
+        /// The run case, from 1; or all, or a list of cases and ranges such
+        /// as 1,3 or 2-4, each written as NAME_caseK.EXT (K the case) into
+        /// the folder --output names (cases whose trim fails are named on
+        /// stderr)
+        #[arg(long, value_name = "N|all", default_value = "1", value_parser = case_arg)]
+        case: CaseArg,
         /// Read the run cases from this .run file instead of the one
         /// beside the .avl file
         #[arg(long, value_name = "FILE")]

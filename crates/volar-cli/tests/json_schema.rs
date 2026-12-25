@@ -1939,7 +1939,7 @@ fn solve_decambered() {
     let past = solve("all.polars", "22");
     for v in [&calm, &past] {
         assert_eq!(check_against(v, &s), None);
-        for key in ["CL", "stalled", "warning", "strips"] {
+        for key in ["CL", "CDvis", "stalled", "warning", "strips"] {
             let mut bad = v.clone();
             let d = bad.pointer_mut("/cases/0/decambered").unwrap();
             d.as_object_mut().unwrap().remove(key).unwrap();
@@ -1963,10 +1963,12 @@ fn solve_decambered() {
     assert!(past["cases"][0]["decambered"]["warning"].is_string());
     for (at, wrong) in [
         ("CL", json!(null)),
+        ("CDvis", json!(null)),
         ("stalled", json!([0])),
         ("warning", json!("")),
         ("strips/0/strip", json!(0)),
         ("strips/0/cl", json!(null)),
+        ("strips/0/cd", json!("0.01")),
         ("strips/0/margin", json!("small")),
         ("strips/0/alpha_eff", json!([1.0])),
     ] {
@@ -1978,6 +1980,7 @@ fn solve_decambered() {
     for key in [
         "strip",
         "cl",
+        "cd",
         "decambering",
         "alpha_eff",
         "alpha_stall",

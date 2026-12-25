@@ -10,7 +10,7 @@ use volar_aero::decamber::{
     DecamberOptions, Decambered, FlapTable, StallPoint, StripCamber, StripSection,
     flapped_sections, stall_alpha, stall_listing, stall_margins, stall_sweep_while,
 };
-use volar_aero::polar::{SpanPolars, strip_weights};
+use volar_aero::polar::{SpanPolars, StripWeight, strip_weights};
 use volar_aero::side_flaps::SideFlap;
 use volar_aero::strip_sections::{StripSections, strip_sections};
 use volar_aero::{OperatingPoint, Prepared};
@@ -29,9 +29,49 @@ pub struct DecamberedState {
     pub solution: Decambered,
     /// The wing's lift coefficient from the strips' (area-weighted).
     pub cl: f64,
+    /// Every strip's profile drag coefficient ([`strip_drag`], T2997).
+    pub cd: Vec<Option<f64>>,
+    /// The wing's from them ([`wing_drag`]).
+    pub cdvis: f64,
     /// Past a section's CLmax: which branch the solution follows
     /// (`volar_aero::decamber::branch_warning`).
     pub warning: Option<String>,
+}
+
+/// Every strip's profile drag coefficient at a decambered state (T2736): its
+/// section polar's at the angle its section sees, so a stalled strip has the
+/// drag of the far side of its lift peak, or its `CDCL`'s at its lift where
+/// it has no polar; `None` for a strip with neither.
+///
+/// # Panics
+/// If a strip's effective angle is outside its polar (a solved state's is
+/// inside) or the slices don't hold one entry per strip.
+#[must_use]
+pub fn strip_drag(
+    sections: &[Option<StripSection>],
+    weights: &[StripWeight],
+    solution: &Decambered,
+) -> Vec<Option<f64>> {
+    let strip = |(i, s): (usize, &Option<StripSection>)| match s {
+        Some(s) => {
+            let sees = s.curve.effective_alpha(solution.cl[i], solution.delta[i]);
+            let at = s.polar.at_alpha(sees.to_degrees());
+            Some(at.expect("a solved strip is inside its polar").cd)
+        }
+        None => weights[i].cdcl_drag(solution.cl[i]).map(|(cd, _)| cd),
+    };
+    sections.iter().enumerate().map(strip).collect()
+}
+
+/// The wing's profile drag coefficient from its strips' `cd`, area-weighted
+/// over all the strips as a decambered state's lift is; a strip without a
+/// drag adds none.
+#[must_use]
+pub fn wing_drag(mesh: &Mesh, cd: &[Option<f64>]) -> f64 {
+    let area = |s: &volar_geom::mesh::Strip| s.chord * s.width;
+    let total: f64 = mesh.strips.iter().map(area).sum();
+    let sum = cd.iter().zip(&mesh.strips);
+    sum.map(|(c, s)| c.unwrap_or(0.0) * area(s)).sum::<f64>() / total
 }
 
 /// The angles of attack (radians) on the way to `alpha`: 0, then every whole
@@ -134,9 +174,14 @@ pub fn decambered_state(
     if let Err(e) = &last.solution {
         return Err(format!("at alpha {:.3} deg: {e}", last.alpha.to_degrees()));
     }
+    let solution = last.solution.expect("solved above");
+    let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
+    let cd = strip_drag(&sections, &weights, &solution);
     Ok(DecamberedState {
         sections,
-        solution: last.solution.expect("solved above"),
+        solution,
+        cdvis: wing_drag(mesh, &cd),
+        cd,
         cl: last.cl.expect("a solved state has a lift"),
         warning: last.warning,
     })
@@ -144,15 +189,19 @@ pub fn decambered_state(
 
 impl DecamberedState {
     /// The listing's block for the state at angle of attack `alpha`
-    /// (radians): `volar_aero::decamber::stall_listing`.
+    /// (radians): `volar_aero::decamber::stall_listing`, then a line with
+    /// the wing's lift and profile drag (T2997), referred to the area of all
+    /// the strips, not to the file's `Sref`.
     #[must_use]
     pub fn listing(&self, mesh: &Mesh, alpha: f64) -> String {
-        stall_listing(mesh, &self.sections, &self.solution, alpha)
+        let block = stall_listing(mesh, &self.sections, &self.solution, alpha);
+        let (cl, cd) = (self.cl, self.cdvis);
+        format!("{block} VOLAR: CL {cl:.5}, CDvis {cd:.5} over the area of all strips\n")
     }
 
     /// The state as a case's `decambered` object (T2714): the wing's lift
-    /// `CL`, the `stalled` strips (from 1), the `warning` past stall, and
-    /// each strip's `cl`, its `decambering`, and by its section polar the
+    /// `CL` and profile drag `CDvis`, the `stalled` strips (from 1), the
+    /// `warning` past stall, and each strip's `cl`, `cd`, its `decambering`, and by its section polar the
     /// effective angle `alpha_eff`, the stall angle `alpha_stall` and the
     /// `margin` left, all in degrees; null for a strip without a polar.
     #[must_use]
@@ -164,16 +213,17 @@ impl DecamberedState {
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let angle = |v: Option<f64>| v.map_or(Value::Null, number);
+                let given = |v: Option<f64>| v.map_or(Value::Null, number);
                 json!({
                     "strip": i + 1,
                     "cl": number(cl[i]),
-                    "decambering": angle(s.as_ref().map(|_| delta[i].to_degrees())),
-                    "alpha_eff": angle(s.as_ref().map(|s| {
+                    "cd": given(self.cd[i]),
+                    "decambering": given(s.as_ref().map(|_| delta[i].to_degrees())),
+                    "alpha_eff": given(s.as_ref().map(|s| {
                         s.curve.effective_alpha(cl[i], delta[i]).to_degrees()
                     })),
-                    "alpha_stall": angle(s.as_ref().map(|s| stall_alpha(&s.polar))),
-                    "margin": angle(margins[i]),
+                    "alpha_stall": given(s.as_ref().map(|s| stall_alpha(&s.polar))),
+                    "margin": given(margins[i]),
                 })
             })
             .collect();
@@ -183,6 +233,7 @@ impl DecamberedState {
             .collect();
         json!({
             "CL": number(self.cl),
+            "CDvis": number(self.cdvis),
             "stalled": stalled,
             "warning": self.warning,
             "strips": strips,

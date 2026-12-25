@@ -18,7 +18,7 @@ use volar_aero::{OperatingPoint, Prepared};
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 
-use crate::decambered::strips;
+use crate::decambered::{strip_drag, strips, wing_drag};
 use crate::modes_json::number;
 use crate::strip_polars::strip_runs;
 
@@ -110,23 +110,12 @@ pub fn stall_table(
             let Ok(d) = &p.solution else {
                 return Vec::new();
             };
-            let strip = |(i, s): (usize, &Option<StripSection>)| match s {
-                Some(s) => {
-                    let sees = s.curve.effective_alpha(d.cl[i], d.delta[i]);
-                    let at = s.polar.at_alpha(sees.to_degrees());
-                    Some(at.expect("a solved strip is inside its polar").cd)
-                }
-                None => weights[i].cdcl_drag(d.cl[i]).map(|(cd, _)| cd),
-            };
-            sections.iter().enumerate().map(strip).collect()
+            strip_drag(&sections, &weights, d)
         })
         .collect();
     let cdvis = strip_cd
         .iter()
-        .map(|cd| {
-            let sum = cd.iter().zip(&area).map(|(c, a)| c.unwrap_or(0.0) * a);
-            (!cd.is_empty()).then(|| sum.sum::<f64>() / total)
-        })
+        .map(|cd| (!cd.is_empty()).then(|| wing_drag(mesh, cd)))
         .collect();
     Ok(StallTable {
         sections,

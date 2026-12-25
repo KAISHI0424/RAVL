@@ -10,7 +10,7 @@ The side file is `volar solve --polars`' own ([polars.md](polars.md)): one `surf
 
 ## Reading the block
 
-With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) on every strip of AVL's b737 sample, that command prints (strips 13 to 15 of 137):
+With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) and `cd = 0.008 + 0.1 a^2` on every strip of AVL's b737 sample, that command prints (strips 13 to 15 of 137):
 
 ```
  VOLAR decambering: stall margins at alpha 8.0000 deg
@@ -19,6 +19,7 @@ With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) 
     14   32.6231   1.15481      14.2645      14.0000   -0.2645  stalled
     15   35.7433   1.15471      13.9670      14.0000    0.0330
  VOLAR: 2 of 137 strips stalled
+ VOLAR: CL 0.32681, CDvis 0.00887 over the area of all strips
 ```
 
 - `cl` is the strip's lift coefficient after decambering. It lies on its section's polar at `alpha_eff`.
@@ -26,6 +27,7 @@ With a polar of `cl = 0.2 + 5.7 a - 30 a^3` (`a` in radians, largest at 14 deg) 
 - `alpha_stall` is the angle of the polar's largest lift.
 - `margin` is `alpha_stall` less `alpha_eff`. Below zero the strip has `stalled`.
 - A strip without a section polar shows `no polar` and keeps the lattice's lift.
+- The last line has the wing's lift and profile drag from the strips. They are referred to the area of all the strips, tails and fins included, not to the file's `Sref`. `CDvis` is explained below, and `--json` has each strip's `cd`.
 
 ## The lift curve past stall
 
@@ -90,7 +92,7 @@ The flap adds lift, and stall starts earlier, just inside it. A deflection betwe
 
 - In `volar solve --decamber`, AVL's listings above the block take a flapped strip's profile drag from its sections' polars, not from the flap table.
 - The strips are solved, the listings are not: CLtot, the moments and the derivatives above the block stay the lattice's.
-- Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall. `volar stall`'s `CDvis` holds past it.
+- Drag and moments past stall are the polars' at the strip's lift in `volar solve --polars`, which knows no stalled side; read them only before stall. The `CDvis` of the block and of `volar stall` holds past it.
 - An effective angle outside a polar's rows is an error that names the strip. Give the polar more rows.
 - Far past stall no solution may be found, or only after many seconds on a model with many strips; the error names the angle where it stopped. AVL's plane with a polar that peaks at 22.5 deg solves to 31 deg, b737 with it to 20 deg.
 - With `--json` each case has the same numbers, unrounded, and the wing's lift in `decambered` ([cli-json.md](cli-json.md)).

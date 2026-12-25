@@ -386,10 +386,13 @@ Each case holds:
   `CDvis` over the same solve without `--wave-drag`;
 - `decambered` (T2714), only with `--decamber`: the state with its strips
   decambered onto their section polars ([decambering.md](decambering.md)):
-  `CL`, the wing's lift coefficient from the strips'; `stalled`, the strips
+  `CL`, the wing's lift coefficient from the strips', and `CDvis`, its
+  profile drag coefficient (T2997), as `volar stall` gives them; `stalled`,
+  the strips
   (from 1) past their polar's largest lift; `warning`, which branch the
   solution follows past stall, as stderr says it (null before stall); and
-  `strips`, one object per strip: `strip` (from 1), `cl`, and in degrees
+  `strips`, one object per strip: `strip` (from 1), `cl`, `cd` (its polar's
+  at `alpha_eff`, or its `CDCL` line's, null with neither), and in degrees
   `decambering` (its camber change), `alpha_eff`, `alpha_stall` and
   `margin`, the block's columns, null for a strip without a polar;
 - `convergence` (T1601), only with `--convergence`: for `CL` and `CDind`

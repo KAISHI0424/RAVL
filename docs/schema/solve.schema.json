@@ -699,6 +699,10 @@
               "description": "The wing's lift coefficient from the decambered strips'",
               "$ref": "#/$defs/float"
             },
+            "CDvis": {
+              "description": "The wing's profile drag coefficient from the strips' cd (T2997)",
+              "$ref": "#/$defs/float"
+            },
             "stalled": {
               "description": "The strips past their polar's largest lift, from 1",
               "type": "array",
@@ -734,6 +738,17 @@
                   "cl": {
                     "description": "The strip's lift coefficient after decambering, on its section's polar at alpha_eff",
                     "$ref": "#/$defs/float"
+                  },
+                  "cd": {
+                    "description": "The strip's profile drag coefficient (T2997): its polar's at alpha_eff, or its CDCL line's where the side file has no polar for it; null with neither",
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/float"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "decambering": {
                     "description": "The strip's camber change, degrees",
@@ -783,6 +798,7 @@
                 "required": [
                   "strip",
                   "cl",
+                  "cd",
                   "decambering",
                   "alpha_eff",
                   "alpha_stall",
@@ -794,6 +810,7 @@
           },
           "required": [
             "CL",
+            "CDvis",
             "stalled",
             "warning",
             "strips"

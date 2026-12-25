@@ -195,7 +195,8 @@ suite("Stall curve panel", () => {
 
     // T3059: its button starts the file, once.
     assert.strictEqual(start, "New polars file");
-    const side = path.join(dir, "test.polars");
+    // As VS Code writes the path: on Windows with a small drive letter.
+    const side = vscode.Uri.file(path.join(dir, "test.polars")).fsPath;
     const opened = next(
       vscode.window.onDidChangeActiveTextEditor,
       "the editor",

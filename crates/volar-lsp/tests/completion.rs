@@ -233,6 +233,65 @@ fn afile_line_completes_dat_files() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// T2945: a file picked under AFILE replaces the whole name AVL reads there,
+/// dots, folders and spaces included, and keeps the blanks, quotes and
+/// comment around it; none past the `!` or beside the quotes.
+#[test]
+fn a_picked_airfoil_file_replaces_the_whole_name() {
+    let dir = std::env::temp_dir().join(format!("volar-afile-edit-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("foils")).unwrap();
+    for f in ["a1.dat", "foils/a 2.dat"] {
+        std::fs::write(dir.join(f), "X\n").unwrap();
+    }
+    let avl = dir.join("m.avl");
+    let head = "Plane\n0.0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nWing\n8 1.0\nSECTION\n0 0 0 1 0\nAFILE\n";
+    // `|` is the cursor and `<`, `>` the ends of what an item replaces.
+    for line in [
+        "<|>",
+        "  <|>",
+        "<a1.|>",
+        "<foils/a |>",
+        "  <foils/a 2.|dat>  ! é𝒙 mine",
+        "<|a1.dat>",
+        "é𝒙 \"<foils/a|>\" 0.0 1.0",
+        "\"<a1.d|",
+        "\"<|>\"",
+        " <|  a1.dat>",
+        "<a1.dat |> ! note",
+    ] {
+        let clean = line.replace(['<', '|', '>'], "");
+        let column = |mark: char| {
+            let before = &line[..line.find(mark).unwrap_or(line.len())];
+            before.replace(['<', '|'], "").encode_utf16().count() as u32
+        };
+        for end in ["\n", "\r\n"] {
+            let text = format!("{head}{clean}\nSECTION\n").replace('\n', end);
+            let items = volar_lsp::completion::avl_completion_at(
+                &text,
+                Some(&avl),
+                lsp_types::Position::new(11, column('|')),
+            );
+            let range = lsp_types::Range::new(
+                lsp_types::Position::new(11, column('<')),
+                lsp_types::Position::new(11, column('>')),
+            );
+            let edits: Vec<_> = items.into_iter().map(|i| i.text_edit.unwrap()).collect();
+            let want = ["a1.dat", "foils/a 2.dat"].map(|n| {
+                lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit::new(range, n.to_string()))
+            });
+            assert_eq!(edits, want, "{line}");
+        }
+    }
+    for line in ["a1.dat ! a|", "\"a1.dat\" 0|", "|x \"a1.dat\""] {
+        let text = format!("{head}{}\n", line.replace('|', ""));
+        let at = lsp_types::Position::new(11, line.find('|').unwrap() as u32);
+        let got = volar_lsp::completion::avl_completion_at(&text, Some(&avl), at);
+        assert!(got.is_empty(), "{line}: {got:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// T2579: the line under NACA offers the common 4-digit sections, each
 /// with its hover's text (T2578); no other line does.
 #[test]

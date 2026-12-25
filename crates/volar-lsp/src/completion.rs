@@ -133,7 +133,8 @@ pub fn avl_completion(text: &str, pos: Position) -> Vec<CompletionItem> {
 
 /// [`avl_completion`] of the `.avl` file at `path` (T2397): on the line
 /// after an `AFILE` or `BFILE` keyword (its file name line), the `.dat`
-/// files beside the file and one folder down, sorted, instead. On the line
+/// files beside the file and one folder down, sorted, instead, each in the
+/// place of the whole name there (T2945; nothing off the name). On the line
 /// where a `NACA` keyword's number goes: [`NACA_SECTIONS`] (T2579).
 pub fn avl_completion_at(
     text: &str,
@@ -143,9 +144,16 @@ pub fn avl_completion_at(
     if let Some(dir) = path.map(|p| p.parent().unwrap_or(std::path::Path::new("")))
         && file_name_line(text, pos.line as usize)
     {
+        let line = lsp_lines(text).get(pos.line as usize).copied();
+        let Some(range) = file_name_range(line.unwrap_or(""), pos) else {
+            return Vec::new();
+        };
         return crate::sweep::files_of_kind(dir, "dat")
             .into_iter()
             .map(|name| CompletionItem {
+                text_edit: Some(lsp_types::CompletionTextEdit::Edit(
+                    lsp_types::TextEdit::new(range, name.clone()),
+                )),
                 label: name,
                 kind: Some(lsp_types::CompletionItemKind::FILE),
                 detail: Some("airfoil or body file".to_string()),
@@ -204,6 +212,45 @@ fn naca_number_line(text: &str, pos: Position) -> bool {
     roles(&lines.join("\n"))
         .iter()
         .any(|r| r.line.number == at + 1 && r.role == Role::Data(Data::Naca))
+}
+
+/// T2945: what a file name picked at `pos` on its line `line` replaces: the
+/// name as AVL reads it ([`volar_io::avl::file_name`]), so all between the
+/// double quotes `pos` is in, else the line without its outer blanks and its
+/// `!` comment; None past the comment's mark, or beside the quotes.
+fn file_name_range(line: &str, pos: Position) -> Option<lsp_types::Range> {
+    let units: Vec<u16> = line.encode_utf16().collect();
+    let at = (pos.character as usize).min(units.len());
+    let find = |c: u8| units.iter().position(|&u| u == u16::from(c));
+    let end = find(b'!').unwrap_or(units.len());
+    if at > end {
+        return None;
+    }
+    let (from, to) = match find(b'"').filter(|&q| q < end) {
+        Some(q) => {
+            let inside = &units[q + 1..end];
+            let close = inside.iter().position(|&u| u == u16::from(b'"'));
+            (q + 1, close.map_or(end, |n| q + 1 + n))
+        }
+        None => (0, end),
+    };
+    if at < from || at > to {
+        return None;
+    }
+    let blank = |u: &u16| b" \t".iter().any(|&c| *u == u16::from(c));
+    let name = &units[from..to];
+    let start = from + name.iter().take_while(|u| blank(u)).count();
+    let stop = to - name.iter().rev().take_while(|u| blank(u)).count();
+    // A name still to be written, or `pos` in the blanks around it.
+    let (start, stop) = if start >= stop {
+        (at, at)
+    } else {
+        (start.min(at), stop.max(at))
+    };
+    Some(lsp_types::Range::new(
+        Position::new(pos.line, start as u32),
+        Position::new(pos.line, stop as u32),
+    ))
 }
 
 /// T2397: whether line `at` (from 0) is where an `AFILE` or `BFILE`

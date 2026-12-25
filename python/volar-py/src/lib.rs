@@ -792,9 +792,11 @@ impl Prepared {
             let get = |key: &str| -> PyResult<Option<Bound<'py, PyAny>>> { s.get_item(key) };
             for key in s.keys() {
                 let key: String = key.extract()?;
-                if !["alpha", "beta", "wrot", "delcon"].contains(&key.as_str()) {
+                let known = ["alpha", "beta", "wrot", "delcon"];
+                if !known.contains(&key.as_str()) {
+                    let hint = volar_io::sweep::name_hint(&key, &known);
                     return Err(PyValueError::new_err(format!(
-                        "state {k}: unknown key {key:?}"
+                        "state {k}: unknown key {key:?}{hint}"
                     )));
                 }
             }

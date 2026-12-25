@@ -3385,6 +3385,37 @@ def test_overrides_of_the_other_functions(sample, control):
             getattr(volar, name)(avl, mach=math.nan)
 
 
+def test_misspelt_names_say_the_one_meant():
+    """T2979: a control's name in another case, or a letter or two off, is
+    refused with the one meant, in the command line's words."""
+    avl = RUNS / "bd.avl"
+    listed = f"{avl} has no control named {{}} (its controls: elevator, rudder){{}}"
+    for name, hint in [
+        ("elevatr", "; did you mean `elevator`?"),
+        ("Rudder", "; did you mean `rudder`?"),
+        ("flop", ""),
+    ]:
+        want = listed.format(f'"{name}"', hint)
+        for function in ["solve", "derivatives", "hinge_moments", "shear", "loads", "solve_table"]:
+            with pytest.raises(ValueError) as e:
+                getattr(volar, function)(avl, controls={name: 1})
+            assert str(e.value) == want, function
+        printed = derivs_json(avl, f"--control={name}=1", code=1, command="solve")
+        assert printed == f"volar solve: --control {name}=1: {want}\n"
+        for argument in ["cm_zero", "roll_zero", "yaw_zero"]:
+            with pytest.raises(ValueError) as e:
+                volar.modes(avl, 1, **{argument: name})
+            option = "--" + argument.replace("_", "-")
+            printed = derivs_json(avl, "--case=1", f"{option}={name}", code=1, command="modes")
+            assert str(e.value).endswith(want)
+            assert printed.endswith(want + "\n")
+    setup = volar.load(avl).prepare(case=1)
+    for key, hint in [("alpa", "; did you mean `alpha`?"), ("Beta", "; did you mean `beta`?"), ("mach", "")]:
+        with pytest.raises(ValueError) as e:
+            setup.evaluate_batch([{"alpha": 0.1}, {key: 0.1}])
+        assert str(e.value) == f'state 1: unknown key "{key}"{hint}'
+
+
 # The stub's dicts hold the schema's keys, case object and strips alike.
 def test_solve_stub_matches_the_schema():
     dicts = _stub_dicts()

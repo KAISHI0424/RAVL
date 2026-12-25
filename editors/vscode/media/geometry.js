@@ -574,7 +574,7 @@ function draw(geometry, keepView) {
       ? "No geometry."
       : scene.status === "error"
         ? `Not drawn: ${scene.error}`
-        : `${s.sources} surfaces (${s.surfaces} with images), ${s.panels} panels, ${s.bodies} bodies` +
+        : `${s.sources} ${s.sources === 1 ? "surface" : "surfaces"} (${s.surfaces} with images), ${s.panels} panels, ${s.bodies} ${s.bodies === 1 ? "body" : "bodies"}` +
           (renderer === null ? ` (3D view unavailable: ${rendererError})` : "");
   render();
   vscode.postMessage({ type: "drawn", summary: s, renderer: renderer === null ? "none" : "webgl", error: rendererError });

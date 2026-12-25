@@ -806,4 +806,5 @@ npm run update:grammar  # rewrite the colour snapshots after an intended change
 npm test        # runs the tests inside a real VS Code (build the server first:
                 # cargo build -p volar-lsp)
 npm run package # builds volar.vsix
+node scripts/geometry-page.mjs DIR  # the 3D panel as a page for a browser, with a sample model
 ```

@@ -12,6 +12,8 @@ import numpy.typing as npt
 
 _Path = Union[str, PathLike[str]]
 _Floats = npt.NDArray[np.float64]
+# A dict per state, or a dict of arrays over the states.
+_States = Union[Sequence[Mapping[str, object]], Mapping[str, object]]
 # Called with the points done and their total (T1583).
 _Progress = Callable[[int, int], object]
 
@@ -876,12 +878,12 @@ class Prepared:
     ) -> _BodyDerivatives: ...
     @overload
     def evaluate_batch(
-        self, states: Sequence[dict[str, object]], *, fast: bool = False, polars: None = None
+        self, states: _States, *, fast: bool = False, polars: None = None
     ) -> list[dict[str, float]]: ...
     @overload
     def evaluate_batch(
         self,
-        states: Sequence[dict[str, object]],
+        states: _States,
         *,
         polars: _Path,
         karman_tsien: bool = False,
@@ -891,7 +893,7 @@ class Prepared:
     @overload
     def evaluate_batch(
         self,
-        states: Sequence[dict[str, object]],
+        states: _States,
         *,
         fast: bool = False,
         polars: Optional[_Path] = None,
@@ -903,7 +905,7 @@ class Prepared:
     @overload
     def derivatives_batch(
         self,
-        states: Sequence[dict[str, object]],
+        states: _States,
         *,
         axes: Literal["stability", "mixed"] = "stability",
         fast: bool = False,
@@ -915,7 +917,7 @@ class Prepared:
     @overload
     def derivatives_batch(
         self,
-        states: Sequence[dict[str, object]],
+        states: _States,
         *,
         axes: Literal["body"],
         fast: bool = False,
@@ -927,7 +929,7 @@ class Prepared:
     @overload
     def derivatives_batch(
         self,
-        states: Sequence[dict[str, object]],
+        states: _States,
         *,
         axes: Literal["stability", "mixed", "body"] = "stability",
         fast: bool = False,

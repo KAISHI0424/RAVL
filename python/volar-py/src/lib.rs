@@ -853,7 +853,9 @@ impl Prepared {
     /// Solve many states at once, in parallel over the states, each as
     /// `evaluate` solves it (bit for bit; with `fast`, as
     /// `Prepared::solve_batch`): `states` is a list of dicts with any of
-    /// `evaluate`'s state keywords. Returns one dict per state, in order;
+    /// `evaluate`'s state keywords, or one dict of arrays over the states
+    /// (`{"alpha": alphas, "delcon": rows}`; a number, or one row, is the
+    /// same for all). Returns one dict per state, in order;
     /// a state that fails raises ValueError naming its index. With `polars`
     /// (and `karman_tsien` and `kappa`) each is solved with the side file's
     /// section polars as `evaluate` does, its warnings naming its index.
@@ -864,7 +866,7 @@ impl Prepared {
     fn evaluate_batch<'py>(
         &self,
         py: Python<'py>,
-        states: Vec<Bound<'py, PyDict>>,
+        states: StateList<'py>,
         fast: bool,
         polars: Option<std::path::PathBuf>,
         karman_tsien: bool,
@@ -887,7 +889,7 @@ impl Prepared {
 
     // T2708.
     /// `derivatives` at many states, solved in parallel as `evaluate_batch`
-    /// solves them: `states` is its list of dicts, and each state's dict,
+    /// solves them: `states` is its list of dicts or dict of arrays, and each state's dict,
     /// in order, is what `derivatives` gives there (bit for bit; with
     /// `fast`, as `Prepared::solve_batch`), for a stability table over
     /// many angles. A state that fails raises ValueError naming its index.
@@ -902,7 +904,7 @@ impl Prepared {
     fn derivatives_batch<'py>(
         &self,
         py: Python<'py>,
-        states: Vec<Bound<'py, PyDict>>,
+        states: StateList<'py>,
         axes: &str,
         fast: bool,
         polars: Option<std::path::PathBuf>,
@@ -927,6 +929,29 @@ impl Prepared {
         };
         self.batch(py, &points, side.as_ref(), fast, columns.as_deref(), answer)
     }
+}
+
+/// The states of `evaluate_batch`: a dict of arrays, or a list of dicts.
+#[derive(FromPyObject)]
+enum StateList<'py> {
+    #[pyo3(transparent)]
+    Arrays(Bound<'py, PyDict>),
+    #[pyo3(transparent)]
+    Dicts(Vec<Bound<'py, PyDict>>),
+}
+
+/// Refuses a key that no state has, the message after `head`.
+fn state_keys(state: &Bound<'_, PyDict>, head: &str) -> PyResult<()> {
+    let known = ["alpha", "beta", "wrot", "delcon"];
+    for key in state.keys() {
+        let key: String = key.extract()?;
+        if !known.contains(&key.as_str()) {
+            let hint = volar_io::sweep::name_hint(&key, &known);
+            let message = format!("{head}unknown key {key:?}{hint}");
+            return Err(PyValueError::new_err(message));
+        }
+    }
+    Ok(())
 }
 
 /// The numbers of a state's dict by the names `columns=` takes: its own
@@ -1026,25 +1051,18 @@ impl Prepared {
         Ok(d.into_any())
     }
 
-    /// The states of `evaluate_batch`'s dicts.
-    fn states(
-        &self,
-        py: Python<'_>,
-        states: &[Bound<'_, PyDict>],
-    ) -> PyResult<Vec<OperatingPoint>> {
+    /// The states `evaluate_batch` is given, a message naming the first that
+    /// is wrong.
+    fn states(&self, py: Python<'_>, states: &StateList<'_>) -> PyResult<Vec<OperatingPoint>> {
+        let states = match states {
+            StateList::Dicts(states) => states,
+            StateList::Arrays(table) => return self.state_arrays(py, table),
+        };
         let mut points = Vec::with_capacity(states.len());
         for (k, s) in states.iter().enumerate() {
+            let head = format!("state {k}: ");
+            state_keys(s, &head)?;
             let get = |key: &str| -> PyResult<Option<Bound<'_, PyAny>>> { s.get_item(key) };
-            for key in s.keys() {
-                let key: String = key.extract()?;
-                let known = ["alpha", "beta", "wrot", "delcon"];
-                if !known.contains(&key.as_str()) {
-                    let hint = volar_io::sweep::name_hint(&key, &known);
-                    return Err(PyValueError::new_err(format!(
-                        "state {k}: unknown key {key:?}{hint}"
-                    )));
-                }
-            }
             let alpha = get("alpha")?
                 .map(|v| v.extract())
                 .transpose()?
@@ -1060,10 +1078,84 @@ impl Prepared {
             let delcon = get("delcon")?.map(|v| v.extract()).transpose()?;
             points.push(
                 self.point(alpha, beta, wrot, delcon)
-                    .map_err(|e| PyValueError::new_err(format!("state {k}: {}", e.value(py))))?,
+                    .map_err(|e| PyValueError::new_err(format!("{head}{}", e.value(py))))?,
             );
         }
         Ok(points)
+    }
+
+    // T3034.
+    /// The states of a dict of arrays: `alpha` and `beta` a number each or
+    /// one per state, `wrot` and `delcon` a row of numbers or one per state.
+    fn state_arrays(
+        &self,
+        py: Python<'_>,
+        table: &Bound<'_, PyDict>,
+    ) -> PyResult<Vec<OperatingPoint>> {
+        state_keys(table, "states: ")?;
+        let refuse = |why: String| Err(PyValueError::new_err(format!("states: {why}")));
+        let asarray = py.import("numpy")?.getattr("asarray")?;
+        // Each key's rows, and whether it is one row for every state.
+        let mut columns = Vec::<(&str, bool, Vec<Vec<f64>>)>::new();
+        for (key, width) in [
+            ("alpha", None),
+            ("beta", None),
+            ("wrot", Some(3)),
+            ("delcon", Some(self.model.mesh.n_controls)),
+        ] {
+            let Some(value) = table.get_item(key)? else {
+                continue;
+            };
+            let value = asarray.call1((value, "float64"))?;
+            let mut shape: Vec<usize> = value.getattr("shape")?.extract()?;
+            if let Some(width) = width {
+                match shape.pop() {
+                    None => return refuse(format!("{key} is a number, not rows of {width}")),
+                    Some(n) if n != width => {
+                        return refuse(format!("{key} has rows of {n} numbers, not {width}"));
+                    }
+                    Some(_) => {}
+                }
+            }
+            let rows = match shape[..] {
+                [] => vec![value.call_method0("ravel")?.extract()?],
+                [_] if width.is_some() => value.call_method0("tolist")?.extract()?,
+                [_] => {
+                    let numbers: Vec<f64> = value.extract()?;
+                    numbers.into_iter().map(|x| vec![x]).collect()
+                }
+                _ => {
+                    let n = shape.len();
+                    return refuse(format!("{key} has {n} dimensions for the states, not one"));
+                }
+            };
+            columns.push((key, shape.is_empty(), rows));
+        }
+        let mut lengths = columns.iter().filter(|c| !c.1).map(|c| (c.0, c.2.len()));
+        let count = lengths.next();
+        if let (Some((first, n)), Some((key, m))) =
+            (count, lengths.find(|l| Some(l.1) != count.map(|c| c.1)))
+        {
+            return refuse(format!(
+                "the lengths of {first} ({n}) and {key} ({m}) differ"
+            ));
+        }
+        let row = |key: &str, k: usize| {
+            let (_, constant, rows) = columns.iter().find(|c| c.0 == key)?;
+            Some(&rows[if *constant { 0 } else { k }])
+        };
+        (0..count.map_or(1, |c| c.1))
+            .map(|k| {
+                let number = |key| row(key, k).map_or(0.0, |r| r[0]);
+                let wrot = row("wrot", k).map_or([0.0; 3], |r| [r[0], r[1], r[2]]);
+                self.point(
+                    number("alpha"),
+                    number("beta"),
+                    wrot,
+                    row("delcon", k).cloned(),
+                )
+            })
+            .collect()
     }
 
     /// Every state of `points` solved in parallel, with `side`'s section

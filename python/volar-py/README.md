@@ -179,7 +179,9 @@ without a trim; `polars=FILE` solves it with section polars.
 returns their dicts, solved in parallel: a stability table over many angles.
 With `columns=["CLa", "Cma", "CL_d(elevator)"]` it returns numpy arrays
 instead, one per name with a number per state, and so does
-`evaluate_batch(states, columns=["CL", "CD"])`.
+`evaluate_batch(states, columns=["CL", "CD"])`. Both also take the states as
+one dict of arrays, such as `{"alpha": alphas, "delcon": rows}` with a row of
+`delcon` or `wrot` per state; a number, or one row, holds for every state.
 `volar.solve("plane.avl", 1)` solves run case 1 as `volar solve
 --json` does and returns the same dict: `["totals"]["CL"]`,
 `["state"]["alpha"]` (degrees), each control's `deflection`, and the

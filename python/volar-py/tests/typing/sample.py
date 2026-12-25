@@ -31,6 +31,7 @@ def main(folder: pathlib.Path) -> None:
     table = prepared.derivatives_batch([{"alpha": 0.1}], axes="body", columns=["CXu", "CZ_d(flap)"])
     print(table["CXu"].mean(), prepared.evaluate_batch([{}], fast=True, columns=["CL"])["CL"].shape)
     slopes = prepared.derivatives_batch([{"alpha": 0.1}, {}], fast=True)
+    print(prepared.derivatives_batch({"alpha": table["CXu"], "beta": 0.1}), prepared.evaluate_batch({"alpha": [0.1]}, columns=["CL"])["CL"])
     print(slopes[0]["neutral_point"], prepared.derivatives_batch([{}], axes="body", polars="a.polars")[0]["derivatives"])
     trimmed = prepared.trim(case=2, cl=0.5)
     solved: dict[str, float] = prepared.evaluate(**trimmed["state"])

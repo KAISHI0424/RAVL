@@ -719,6 +719,60 @@ def test_prepared_derivatives_with_section_polars_equal_the_program(tmp_path):
             assert str(e.value) == text
 
 
+def test_batch_states_as_a_dict_of_arrays():
+    """T3034: `evaluate_batch` and `derivatives_batch` give a dict of arrays
+    what they give the list of its states' dicts, bit for bit."""
+    import numpy as np
+
+    setup = volar.load(RUNS / "supra.avl").prepare()
+    alpha, flap = (x.ravel() for x in np.meshgrid(np.radians([-2.0, 0.0, 6.0]), [0.0, 5.0], indexing="ij"))
+    delcon = np.zeros((6, 4))
+    delcon[:, 0] = flap
+    wrot = np.outer(np.arange(6.0), [1e-3, -2e-3, 5e-4])
+    one = [1.0, 0.0, -2.0, 0.5]
+    for table, dicts in [
+        ({"alpha": alpha, "beta": 0.02, "wrot": wrot, "delcon": delcon},
+         [{"alpha": a, "beta": 0.02, "wrot": w, "delcon": d} for a, w, d in zip(alpha.tolist(), wrot.tolist(), delcon.tolist())]),
+        # A row that holds for every state; lists and whole numbers.
+        ({"beta": [0, 1, -1], "wrot": [0, 0.01, 0], "delcon": one}, [{"beta": b, "wrot": [0.0, 0.01, 0.0], "delcon": one} for b in (0.0, 1.0, -1.0)]),
+        ({"delcon": delcon[::-1].T.copy().T, "alpha": np.float32(0.25)}, [{"delcon": d, "alpha": 0.25} for d in delcon[::-1].tolist()]),
+        # No array is one state, an empty array none.
+        ({}, [{}]),
+        ({"alpha": 0.1}, [{"alpha": 0.1}]),
+        ({"alpha": [0.1], "beta": np.array(0.1)}, [{"alpha": 0.1, "beta": 0.1}]),
+        ({"alpha": []}, []),
+        ({"alpha": 0.1, "delcon": np.zeros((0, 4))}, []),
+    ]:
+        for fast in [False, True]:
+            assert setup.evaluate_batch(table, fast=fast) == setup.evaluate_batch(dicts, fast=fast)
+            assert setup.derivatives_batch(table, fast=fast) == setup.derivatives_batch(dicts, fast=fast)
+        for method, names in [(setup.evaluate_batch, ["CL", "Cn"]), (setup.derivatives_batch, ["CLa", "Cm_d(flap)"])]:
+            got, want = method(table, columns=names), method(dicts, columns=names)
+            assert list(got) == names
+            for name in names:
+                assert got[name].shape == (len(dicts),) and got[name].tolist() == want[name].tolist()
+    for table, text in [
+        ({"alpha": [0.1, 0.2], "beta": [0.1]}, "the lengths of alpha (2) and beta (1) differ"),
+        ({"beta": [0.1] * 3, "delcon": delcon}, "the lengths of beta (3) and delcon (6) differ"),
+        ({"alpha": 0.1, "wrot": wrot, "delcon": delcon[:2]}, "the lengths of wrot (6) and delcon (2) differ"),
+        ({"wrot": 0.1}, "wrot is a number, not rows of 3"),
+        ({"wrot": np.zeros((2, 4))}, "wrot has rows of 4 numbers, not 3"),
+        ({"delcon": [0.0, 1.0]}, "delcon has rows of 2 numbers, not 4"),
+        ({"alpha": np.zeros((2, 3))}, "alpha has 2 dimensions for the states, not one"),
+        ({"delcon": np.zeros((2, 3, 4))}, "delcon has 2 dimensions for the states, not one"),
+        ({"alhpa": [0.1]}, 'unknown key "alhpa"; did you mean `alpha`?'),
+    ]:
+        for method in (setup.evaluate_batch, setup.derivatives_batch):
+            with pytest.raises(ValueError) as e:
+                method(table)
+            assert str(e.value) == f"states: {text}"
+    with pytest.raises(ValueError, match="could not convert string"):
+        setup.evaluate_batch({"alpha": "ten"})
+    for wrong in (1.0, [1.0], "alpha"):
+        with pytest.raises(TypeError):
+            setup.evaluate_batch(wrong)
+
+
 def test_batch_columns_are_the_dicts_numbers(tmp_path):
     """T2993: `columns=` of `evaluate_batch` and `derivatives_batch` gives the
     dicts' numbers, an array over the states each, bit for bit."""

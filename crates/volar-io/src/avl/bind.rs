@@ -380,7 +380,9 @@ fn nearest<'a>(
 
 /// The one name [`nearest`] its word, after that word, or none when two are
 /// as near.
-fn name_meant<'a>(names: impl Iterator<Item = (&'a str, &'a str)>) -> Option<(&'a str, String)> {
+pub(crate) fn name_meant<'a>(
+    names: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Option<(&'a str, String)> {
     match nearest(names)?.1.as_slice() {
         [(word, name)] => Some((word, (*name).to_string())),
         _ => None,

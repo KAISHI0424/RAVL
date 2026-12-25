@@ -374,7 +374,10 @@ stability axes and with the signs AVL prints, while the output columns
 `Cn` of 0.001 at a small angle of attack gives a `Cn` column of about
 -0.001. The output columns `Cl_std`, `Cl_stab`, `Cn_std` and `Cn_stab` (T2595)
 hold the moments as AVL's total forces listing prints them (`Cltot`,
-`Cl'tot`, `Cntot` and `Cn'tot`); the `_stab` ones equal the targets. A target is refused with its line when the base case
+`Cl'tot`, `Cntot` and `Cn'tot`); the `_stab` ones equal the targets. A
+column that is none of them is refused with the one meant, by AVL's own
+label (`CLtot`: did you mean `CL`?) or by a name a letter or two off
+(T2930). A target is refused with its line when the base case
 trims no variable to it, or when the sweep also sets that variable
 directly (`alpha` beside `CL`). A control or design variable of the model
 with such a name comes first.
@@ -661,7 +664,9 @@ the longest first), `+ - * /`, unary minus and parentheses, with the
 usual precedence (`volar_io::sweep::Expr`). The path must be a model
 path: a run-case, control or design name is refused, so is a path the
 file has no value for, a path that is also a parameter or is derived
-twice, and an expression that does not parse (with its column). A point
+twice, and an expression that does not parse (with its column, and
+the parameter meant by a name in another case or a letter or two off,
+T2930). A point
 whose expression divides by zero stops the sweep with the
 `[[derived]]` line, before the model is built (T1936,
 `SweepFile::derived_error`; `--dry-run` refuses it too). Each derived value is set with `set_model_value`

@@ -475,6 +475,8 @@ fn an_unknown_column_gets_volar_sweeps_message() {
     // T1943: every unknown column gets its own diagnostic.
     let d = sweep_diagnostics(text);
     assert_eq!(d.len(), 2, "{d:?}");
+    // T2930: with the column meant.
+    assert!(d[0].message.ends_with("; did you mean `CL`?"));
     for (k, name) in ["CLtot", "nope"].into_iter().enumerate() {
         assert_eq!(d[k].range.start.line, 9);
         let want = volar_aero::sweep::SweepFileError::Column {
@@ -2807,6 +2809,60 @@ fn unknown_key_fixes() {
     assert_eq!(titles[0], "Change to `mass`");
     assert!(titles.len() > 1, "{titles:?}");
     assert!(fixes.iter().all(|f| f.is_preferred.is_none()));
+}
+
+/// T2930: AVL's own label for a column is changed to VOLAR's, first and
+/// preferred, though it is no letter or two off.
+#[test]
+fn avls_column_label_is_changed_to_volars() {
+    let uri: lsp_types::Uri = "file:///s.sweep.toml".parse().unwrap();
+    let text = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+                [output]\ncolumns = [\"Cl'tot\"]\n";
+    let fixes = volar_lsp::sweep::column_fixes(text, &uri, 0, 20);
+    assert_eq!(fixes[0].title, "Change to `Cl_stab`");
+    assert_eq!(fixes[0].is_preferred, Some(true));
+    assert_eq!(fixes[0].diagnostics, Some(sweep_diagnostics(text)));
+    let edit = &fixes[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+    assert_eq!(edit.new_text, "Cl_stab");
+    assert!(sweep_diagnostics(&text.replace("Cl'tot", "Cl_stab")).is_empty());
+}
+
+/// T2930: a parameter a letter off in a derived value's expression gets one
+/// fix, preferred, at its place in the line; none for a line not asked for,
+/// or where nothing is meant.
+#[test]
+fn a_derived_expressions_parameter_is_put_right() {
+    let uri: lsp_types::Uri = "file:///s.sweep.toml".parse().unwrap();
+    for quote in ['"', '\''] {
+        let head = "[sweep]\nmodel = \"m.avl\"\n\n[[parameter]]\npath = \"Flügel.section2.chord\"\n\
+                    values = [1]\n\n[[derived]]\npath = \"Sref\"\n";
+        let expr = |e: &str| format!("{head}expr = {quote}{e}{quote}  # ü\n");
+        let text = expr("2 * Flügel.section2.chrod + 1");
+        let d = sweep_diagnostics(&text);
+        assert_eq!(d.len(), 1);
+        assert_eq!(
+            d[0].message,
+            "`expr`: `F` at column 5 starts no number, parameter path or `(`; did you mean \
+             `Flügel.section2.chord`?"
+        );
+        let fixes = volar_lsp::sweep::column_fixes(&text, &uri, 0, 20);
+        assert_eq!(fixes.len(), 1);
+        assert_eq!(fixes[0].title, "Change to `Flügel.section2.chord`");
+        assert_eq!(fixes[0].is_preferred, Some(true));
+        assert_eq!(fixes[0].diagnostics, Some(d));
+        let edit = &fixes[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+        let (from, to) = (edit.range.start, edit.range.end);
+        assert_eq!((from.line, to.line), (9, 9));
+        // `expr = "2 * ` is twelve characters, the path twenty-one.
+        assert_eq!((from.character, to.character), (12, 33));
+        assert_eq!(edit.new_text, "Flügel.section2.chord");
+        assert!(sweep_diagnostics(&expr("2 * Flügel.section2.chord + 1")).is_empty());
+        assert!(volar_lsp::sweep::column_fixes(&text, &uri, 0, 8).is_empty());
+        for other in ["2 * Bref", "2 *", "2 ^ 3"] {
+            assert_eq!(sweep_diagnostics(&expr(other)).len(), 1);
+            assert!(volar_lsp::sweep::column_fixes(&expr(other), &uri, 0, 20).is_empty());
+        }
+    }
 }
 
 /// T2295: an unknown table header gets the nearest table name.

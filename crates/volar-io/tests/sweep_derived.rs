@@ -3,7 +3,7 @@
 //! writer's round trip.
 
 use proptest::prelude::*;
-use volar_io::sweep::{Expr, parse_sweep, write_sweep};
+use volar_io::sweep::{Expr, expr_meant, parse_sweep, write_sweep};
 
 const HEAD: &str = "[sweep]\nmodel = 'a.avl'\n\n\
                     [[parameter]]\npath = 'WING.section1.chord'\nvalues = [1, 2]\n\n\
@@ -198,4 +198,94 @@ fn derived_error_names_the_first_division_by_zero() {
     assert_eq!(clean.derived_error(), None);
     let none = parse_sweep(HEAD).unwrap();
     assert_eq!(none.derived_error(), None);
+}
+
+/// T2930: a name in an expression in another case or a letter or two off
+/// names the parameter meant, wherever it stands; not for a name the sweep
+/// could set but doesn't, another section's path, a function or a word as
+/// near to two.
+#[test]
+fn an_expression_names_the_parameter_meant() {
+    for (expr, start, column, wrong, meant) in [
+        ("Srfe * 2", "S", 1, "Srfe", "Sref"),
+        ("sref * 2", "s", 1, "sref", "Sref"),
+        ("2*(Swref+1)", "S", 4, "Swref", "Sref"),
+        (
+            "0.5 * WING.section1.chrod",
+            "W",
+            7,
+            "WING.section1.chrod",
+            "WING.section1.chord",
+        ),
+        (
+            "1 + -wing.section1.chord/Sref",
+            "w",
+            6,
+            "wing.section1.chord",
+            "WING.section1.chord",
+        ),
+        // Known names, other numbers, and nothing near.
+        ("Bref * 2", "B", 1, "", ""),
+        ("CDo + 1", "C", 1, "", ""),
+        ("WING.section2.chord", "W", 1, "", ""),
+        ("sqrt(Sref)", "s", 1, "", ""),
+        ("Zref", "Z", 1, "", ""),
+    ] {
+        let hint = if meant.is_empty() {
+            String::new()
+        } else {
+            format!("; did you mean `{meant}`?")
+        };
+        assert_eq!(
+            parse_sweep(&derived("Cref", expr)).unwrap_err().to_string(),
+            format!(
+                "line 14: `expr`: `{start}` at column {column} starts no number, parameter path \
+                 or `(`{hint}"
+            ),
+            "{expr}"
+        );
+        let got = expr_meant(expr, &["WING.section1.chord", "Sref"]);
+        assert_eq!(
+            got.map(|(r, path)| (expr[r].to_string(), path)),
+            (!meant.is_empty()).then(|| (wrong.to_string(), meant.to_string())),
+            "{expr}"
+        );
+    }
+    // Two parameters as near, a name with a blank, letters of two bytes.
+    assert_eq!(expr_meant("Aref", &["Bref", "Sref"]), None);
+    assert_eq!(
+        expr_meant("2 * Fuse pdo.scale_x", &["Fuse pod.scale_x"]),
+        Some((4..20, "Fuse pod.scale_x".to_string()))
+    );
+    assert_eq!(
+        expr_meant("1 + Flügle.angle", &["Flügel.angle"]),
+        Some((4..16, "Flügel.angle".to_string()))
+    );
+    // Nothing for one that parses or fails for another reason.
+    assert_eq!(expr_meant("Sref", &["Sref"]), None);
+    assert_eq!(expr_meant("(Sref", &["Sref"]), None);
+    assert_eq!(expr_meant("", &["Sref"]), None);
+}
+
+proptest! {
+    /// T2930: the fix is a path of the sweep in the place of the wrong name,
+    /// and the expression then gets past it.
+    #[test]
+    fn a_meant_parameter_puts_the_expression_right(at in 0usize..19, to in "[a-z#]", k in 1u32..9) {
+        let params = ["WING.section1.chord", "Sref"];
+        let mut path: Vec<char> = params[0].chars().collect();
+        path[at] = to.chars().next().unwrap();
+        let slip: String = path.into_iter().collect();
+        let text = format!("{k} * {slip} + Sref");
+        if let Some((range, meant)) = expr_meant(&text, &params) {
+            prop_assert_eq!(&meant, params[0]);
+            let mut fixed: Vec<char> = text.chars().collect();
+            fixed.splice(range, meant.chars());
+            let fixed: String = fixed.into_iter().collect();
+            prop_assert_eq!(fixed, format!("{k} * {} + Sref", params[0]));
+        } else {
+            // The only slip not seen: none at all, or one in the number.
+            prop_assert!(slip == params[0] || at == 12, "{}", slip);
+        }
+    }
 }

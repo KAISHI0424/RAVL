@@ -75,21 +75,27 @@ pub fn sweep_fixes(
 ) -> Vec<lsp_types::CodeAction> {
     let s = match parse_sweep(text) {
         Ok(s) => s,
-        // T2294: an unknown key: the nearest accepted keys of its table.
-        Err(e) => return key_fixes(text, uri, &e, first, last),
+        // T2294: an unknown key: the nearest accepted keys of its table;
+        // T2930: a derived value's expression with a parameter a letter off.
+        Err(e) => {
+            let mut fixes = key_fixes(text, uri, &e, first, last);
+            fixes.extend(expr_fix(text, uri, &e, first, last));
+            return fixes;
+        }
     };
     let lines: Vec<&str> = text.lines().collect();
     let in_range = |row: usize| row >= first as usize && row <= last as usize;
     let published = sweep_diagnostics_at(text, path);
     let mut out = Vec::new();
     let names = column_names();
+    let all: Vec<&str> = names.iter().map(String::as_str).collect();
     for (name, &line) in s.columns.iter().zip(&s.column_lines) {
         if !names.contains(name) && in_range(line - 1) {
             out.extend(fixes_at(
                 &lines,
                 (line - 1, line - 1),
                 name,
-                (&names, None),
+                (&names, volar_io::sweep::column_meant(name, &all)),
                 uri,
                 &published,
             ));
@@ -2573,6 +2579,65 @@ fn key_fixes(
         .collect()
 }
 
+/// T2930: for the parser's refusal of a `[[derived]]` `expr` on a line in
+/// `first..=last`, the parameter path it says was meant in the place of the
+/// wrong one. It fixes the published diagnostic and is preferred.
+fn expr_fix(
+    text: &str,
+    uri: &lsp_types::Uri,
+    e: &volar_io::sweep::SweepError,
+    first: u32,
+    last: u32,
+) -> Option<lsp_types::CodeAction> {
+    e.message.strip_prefix("`expr`: ")?;
+    let row = e.line.checked_sub(1)?;
+    if row < first as usize || row > last as usize {
+        return None;
+    }
+    let doc: toml_edit::DocumentMut = text.parse().ok()?;
+    let paths: Vec<&str> = (doc.get("parameter")?.as_array_of_tables()?.iter())
+        .filter_map(|t| t.get("path")?.as_str())
+        .collect();
+    let line = text.lines().nth(row)?;
+    // The expression between its quotes, as written: one with escapes is left.
+    let exprs = doc.get("derived")?.as_array_of_tables()?;
+    let (at, expr) = exprs
+        .iter()
+        .filter_map(|t| t.get("expr")?.as_str())
+        .find_map(|x| {
+            ['"', '\'']
+                .iter()
+                .find_map(|q| line.find(&format!("{q}{x}{q}")))
+                .map(|at| (at + 1, x))
+        })?;
+    let (range, path) = volar_io::sweep::expr_meant(expr, &paths)?;
+    let utf16 = |s: &str| s.encode_utf16().count() as u32;
+    let to = |n: usize| {
+        let before: String = expr.chars().take(n).collect();
+        lsp_types::Position::new(row as u32, utf16(&line[..at]) + utf16(&before))
+    };
+    let edit = lsp_types::TextEdit::new(
+        lsp_types::Range::new(to(range.start), to(range.end)),
+        path.clone(),
+    );
+    Some(lsp_types::CodeAction {
+        title: format!("Change to `{path}`"),
+        kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+        edit: Some(lsp_types::WorkspaceEdit {
+            changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+            ..lsp_types::WorkspaceEdit::default()
+        }),
+        diagnostics: Some(vec![diagnostics::line_diagnostic(
+            text,
+            e.line,
+            DiagnosticSeverity::ERROR,
+            &e.message,
+        )]),
+        is_preferred: Some(true),
+        ..lsp_types::CodeAction::default()
+    })
+}
+
 /// The Levenshtein distance between `a` and `b`, by characters.
 pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
@@ -3503,6 +3568,7 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             // `column_names`, and a test checks the text against
             // `volar_aero::sweep::SweepFileError::Column`.)
             let names = column_names();
+            let all: Vec<&str> = names.iter().map(String::as_str).collect();
             // T1943: every such column, each on its line.
             for k in (0..s.columns.len()).filter(|&k| !names.contains(&s.columns[k])) {
                 d.push(diagnostics::line_diagnostic(
@@ -3510,10 +3576,11 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
                     s.column_lines[k],
                     DiagnosticSeverity::ERROR,
                     &format!(
-                        "[output] column `{}` is none of {} and the mode columns {}",
+                        "[output] column `{}` is none of {} and the mode columns {}{}",
                         s.columns[k],
                         names[..OTHER_COLUMNS].join(", "),
-                        names[OTHER_COLUMNS..].join(", ")
+                        names[OTHER_COLUMNS..].join(", "),
+                        volar_io::sweep::column_hint(&s.columns[k], &all)
                     ),
                 ));
             }

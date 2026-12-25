@@ -269,6 +269,25 @@ export function legendTitle(quantity) {
   return titles[quantity] ?? QUANTITIES[quantity] ?? quantity;
 }
 
+/** Korn's technology factor that `volar solve --critical-mach` takes by itself, a conventional section's. */
+const USUAL_FACTOR = 0.87;
+
+/**
+ * T2948: the line under the colour scale of `m_mcr` that names the technology
+ * factor (`kappa`) of a run's `result`, when it isn't the usual one or, for
+ * the change from the run `before`, not that run's. In a list; empty for none.
+ */
+export function factorNotes(quantity, result, before = undefined) {
+  const [now, was] = [result?.kappa, before?.kappa];
+  if (quantity !== "m_mcr" || typeof now !== "number") {
+    return [];
+  }
+  if (typeof was === "number" && was !== now) {
+    return [`Technology factor ${now} (was ${was})`];
+  }
+  return now === USUAL_FACTOR ? [] : [`Technology factor ${now}`];
+}
+
 /** T2905: the colour scale's title for the change of `quantity` from the compared run. */
 export function changeTitle(quantity) {
   const name = QUANTITIES[quantity] ?? quantity;

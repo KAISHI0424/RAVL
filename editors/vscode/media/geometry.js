@@ -74,6 +74,7 @@ import {
   KEYS_HELP,
   clampedDistance,
   clampedTarget,
+  factorNotes,
   legendTitle,
   restoredView,
   stripCentre,
@@ -619,7 +620,14 @@ function colourSurfaces(report) {
   if (rangeError === null) {
     rangeBox.value = rangeText(picked);
   }
-  const notes = values === null ? [] : [...run.notes, ...(changed ? [`Change from ${other.label}`] : [])];
+  const notes =
+    values === null
+      ? []
+      : [
+          ...run.notes,
+          ...factorNotes(quantity, run.result, changed ? other.result : undefined),
+          ...(changed ? [`Change from ${other.label}`] : []),
+        ];
   const title = changed ? changeTitle(quantity) : legendTitle(quantity);
   scaleShown = values === null ? null : { title, min: values.min, max: values.max, map, notes };
   drawScale();

@@ -9,6 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { test } from "node:test";
 import { pathToFileURL } from "url";
+import { USUAL_FACTOR } from "../commands/report";
 
 type Vec = number[];
 interface Scene {
@@ -25,6 +26,7 @@ interface Scene {
   panelLabel(g: unknown, r: unknown, q: string, index: number, panel: number, other?: unknown): string | null;
   changeTitle(q: string): string;
   legendTitle(q: string): string;
+  factorNotes(q: string, result: unknown, before?: unknown): string[];
   aboutZero(q: string): boolean;
   autoRange(q: string, max: number): { mode: string; min?: number; max?: number };
   QUANTITIES: Record<string, string>;
@@ -512,6 +514,25 @@ test("the distance to see a strip from", async () => {
   // Never nearer than its size (a view so wide that a tenth of it would be).
   assert.strictEqual(s.zoomedDistance(5, 1000, 179), 5);
   assert.strictEqual(s.zoomedDistance(0, 7), 7);
+});
+
+// T2948: a technology factor that isn't the usual 0.87 stands under the scale of M - Mcr.
+test("the colour scale of M - Mcr names an unusual technology factor", async () => {
+  const s = await scene();
+  const at = (kappa: unknown) => ({ kappa, cases: [] });
+  assert.deepStrictEqual(s.factorNotes("m_mcr", at(0.95)), ["Technology factor 0.95"]);
+  for (const usual of [at(0.87), at("0.95"), {}, null, undefined]) {
+    assert.deepStrictEqual(s.factorNotes("m_mcr", usual), []);
+  }
+  for (const q of ["cl", "dcp"]) {
+    assert.deepStrictEqual(s.factorNotes(q, at(0.95), at(0.87)), []);
+  }
+  // The change from another run, whose factor may be another.
+  assert.deepStrictEqual(s.factorNotes("m_mcr", at(0.95), at(0.87)), ["Technology factor 0.95 (was 0.87)"]);
+  assert.deepStrictEqual(s.factorNotes("m_mcr", at(0.87), at(0.95)), ["Technology factor 0.87 (was 0.95)"]);
+  assert.deepStrictEqual(s.factorNotes("m_mcr", at(0.95), at(0.95)), ["Technology factor 0.95"]);
+  assert.deepStrictEqual(s.factorNotes("m_mcr", at(0.95), {}), ["Technology factor 0.95"]);
+  assert.strictEqual(s.factorNotes("m_mcr", at(USUAL_FACTOR)).length, 0);
 });
 
 // T1697: the colour scale's titles, and the README names every quantity.

@@ -328,7 +328,16 @@ class _ModeBase(TypedDict):
     time_to_half: Optional[float]
     time_to_double: Optional[float]
 
+class _ModeBefore(TypedDict):
+    re: float
+    im: float
+    natural_frequency: float
+    damping_ratio: float
+
 class _Mode(_ModeBase, total=False):
+    # Only with rate_terms=True: the same mode without those terms, None when
+    # the system without them has none of this name.
+    without_rate_terms: Optional[_ModeBefore]
     # Only on a short period of two real roots: the two as one motion.
     pair_frequency: float
     pair_damping_ratio: float

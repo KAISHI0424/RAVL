@@ -1766,7 +1766,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 44  # read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 47  # response, frequency_response, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -3332,9 +3332,10 @@ def test_modes_stubs_follow_the_schema():
         ("_ModeParameters", "parameters"),
         ("_ModeMotion", "motion"),
         ("_Complex", "eigenvalue"),
-        ("_MassSensitivities", None),
+        ("_MassSensitivities", defs["mode"]["properties"]["mass_sensitivities"]),
+        ("_ModeBefore", defs["mode"]["properties"]["without_rate_terms"]["oneOf"][1]),
     ]:
-        d = defs["mode"]["properties"]["mass_sensitivities"] if name is None else defs[name]
+        d = defs[name] if isinstance(name, str) else name
         req, opt, lits = dicts[stub]
         assert req == set(d["required"]), stub
         assert req | opt == set(d["properties"]), stub

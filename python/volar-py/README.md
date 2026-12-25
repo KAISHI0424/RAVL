@@ -163,7 +163,9 @@ list) trims that control to zero moment too, and `designs={"twist": 1.5}`
 sets design variables, as AVL's MODE keeps those OPER sets. `rate_terms=True` adds
 the alpha-dot and beta-dot terms of the lagged wake (`lag="along"` or
 `lag_pairs=[("WING", "STAB")]` choose the lags) and `approximate=True` takes
-Etkin's approximate equations, as `volar modes`' options do.
+Etkin's approximate equations, as `volar modes`' options do. With `rate_terms`
+each mode's `without_rate_terms` has its root, frequency and damping before
+the terms.
 `matrices=True` adds the case's state-space system, as `volar modes
 --system FILE --json` does: `m = case["matrices"]`, then
 `numpy.array(m["a"])` and `numpy.array(m["b"])`, their rows and columns named

@@ -317,6 +317,17 @@ function factorCaption(kappas: readonly unknown[]): { caption?: string } {
     : { caption: `Critical Mach numbers for technology factor ${all.join(" and ")} (volar.technologyFactor)` };
 }
 
+/** T3003: the strip tables' column that says where each strip's profile drag comes from, for a run with section polars. */
+export const DRAG_FROM = "drag from";
+
+/**
+ * T3003: the word for a strip's `drag_source` (`volar solve --polars --json`): a section "polar", its "CDCL"
+ * line where no polar covers it, or "none"; "" from a program that doesn't say.
+ */
+function dragFrom(source: unknown): string {
+  return source === "polar" ? "polar" : source === "cdcl" ? "CDCL" : source === null ? "none" : "";
+}
+
 /** T1632: the title of the table with a row per surface, above the folded strip tables. */
 export const STRIPS_TABLE = "Strips";
 
@@ -1061,6 +1072,9 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
   // 3 for the centre of pressure).
   const surfaces = Array.isArray(c.surfaces) ? (c.surfaces as Json[]) : [];
   const critical = criticalStrips(c);
+  // T3003: when the strips' profile drag comes from more than one place.
+  const allStrips = surfaces.flatMap((f) => (Array.isArray(f.strips) ? (f.strips as Json[]) : []));
+  const mixed = new Set(allStrips.map((t) => t.drag_source)).size > 1;
   if (surfaces.length > 0) {
     // T1632: one row per surface (its CL as FS prints it, on Sref and on
     // the surface's own area), then each surface's strips, folded.
@@ -1089,10 +1103,16 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const strips = Array.isArray(f.strips) ? (f.strips as Json[]) : [];
     tables.push({
       title: stripTableTitle(String(f.name)),
-      columns: ["j", ...STRIP_COLUMNS.map(([l]) => l), ...(critical === null ? [] : CRITICAL_COLUMNS)],
+      columns: [
+        "j",
+        ...STRIP_COLUMNS.map(([l]) => l),
+        ...(mixed ? [DRAG_FROM] : []),
+        ...(critical === null ? [] : CRITICAL_COLUMNS),
+      ],
       rows: strips.map((t, k) => [
         String(t.number ?? k + 1),
         ...STRIP_COLUMNS.map(([, key]) => num(t[key], key === "xcp" ? 3 : 4)),
+        ...(mixed ? [dragFrom(t.drag_source)] : []),
         ...(critical === null
           ? []
           : [num(t.mcr, 4), critical.past.has(t.number) ? "past" : critical.near.has(t.number) ? "near" : ""]),

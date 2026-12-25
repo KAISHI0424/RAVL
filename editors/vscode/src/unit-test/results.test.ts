@@ -11,6 +11,7 @@ import { pathToFileURL } from "url";
 import type { RunAnswer } from "../commands/report";
 import { comparedCases, withPinned } from "../panels/history";
 import {
+  DRAG_FROM,
   ALL_CASES_TABLE,
   allCasesTables,
   errorsText,
@@ -2112,6 +2113,53 @@ test("strip tables name the strips past their critical Mach number", () => {
       assert.ok(!t.columns.some((l) => added.includes(l) || l === "past Mcr"), t.title);
       assert.ok(t.rows.every((r) => r.length === t.columns.length));
     }
+  }
+});
+
+// T3003: a run with section polars says where each strip's profile drag comes
+// from when that isn't the same for every strip, in the copies too.
+test("strip tables say where the strips' profile drag comes from", () => {
+  type Strip = { number: number; drag_source?: string | null };
+  const sourced = (source?: (n: number) => string | null): RunAnswer => {
+    const a = load("b737-critical");
+    const c = (a as unknown as { result: { cases: { surfaces: { strips: Strip[] }[] }[] } }).result.cases[0];
+    for (const s of c.surfaces.flatMap((f) => f.strips)) {
+      if (source !== undefined) {
+        s.drag_source = source(s.number);
+      }
+    }
+    return a;
+  };
+  const strips = (a: RunAnswer) => resultTables(a, 1).tables.filter((t) => t.title.startsWith("Strips: "));
+  const plain = strips(sourced());
+  const words = ["polar", "cdcl", null];
+  const mixed = strips(sourced((n) => words[n % 3]));
+  assert.strictEqual(mixed.length, plain.length);
+  mixed.forEach((t, k) => {
+    // Before the critical Mach columns; the other columns are as they were.
+    const at = t.columns.indexOf(DRAG_FROM);
+    assert.strictEqual(at, t.columns.length - 3, t.title);
+    assert.deepStrictEqual(
+      t.columns.filter((_, j) => j !== at),
+      plain[k].columns,
+    );
+    assert.deepStrictEqual(
+      t.rows.map((r) => r.filter((_, j) => j !== at)),
+      plain[k].rows,
+    );
+    assert.deepStrictEqual(
+      t.rows.map((r) => r[at]),
+      t.rows.map((r) => ["polar", "CDCL", "none"][Number(r[0]) % 3]),
+      t.title,
+    );
+    assert.strictEqual(tableText(t).split("\n")[1].split("\t")[at], "drag from");
+    assert.match(tableMarkdown(t), /\| drag from \|/);
+  });
+  // One strip apart is enough, on whichever surface; none apart: no column.
+  const last = plain.flatMap((t) => t.rows).length;
+  assert.ok(strips(sourced((n) => (n === last ? null : "polar"))).every((t) => t.columns.includes(DRAG_FROM)));
+  for (const same of words) {
+    assert.deepStrictEqual(strips(sourced(() => same)), plain, String(same));
   }
 });
 

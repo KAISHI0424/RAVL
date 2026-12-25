@@ -313,6 +313,8 @@ computed lift, drag and moment, as `volar solve --polars` reads them) runs
 with them: its cases, trims, stability derivatives, modes and vortex forces.
 The results' heading then names the file, and a line above the tables lists
 the strips whose lift or Reynolds number is outside their airfoil's table.
+When not every strip's drag comes from a polar, the strip tables have a column
+`drag from`: `polar`, `CDCL` (the strip's own line in the file) or `none`.
 
 **CG margin:** the line under the Modes table says how far aft the CG can move
 before another mode turns unstable, as `volar modes --cg-margin` finds it.

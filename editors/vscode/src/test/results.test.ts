@@ -1414,6 +1414,11 @@ suite("results panel", () => {
         // The airfoils' drag is in CD.
         const more = got.totals.CDvis - plain.totals.CDvis;
         assert.ok(more > 0.005, `CDvis ${got.totals.CDvis}, ${plain.totals.CDvis}`);
+        // T3003: the fin has no polar, and no CDCL line either.
+        const from = resultTables(got.answer as RunAnswer, 1)
+          .tables.filter((t) => t.title.startsWith("Strips: "))
+          .flatMap((t) => t.rows.map((r) => r[t.columns.indexOf("drag from")]));
+        assert.deepStrictEqual(from, [...Array<string>(36).fill("polar"), ...Array<string>(5).fill("none")]);
       }
     } finally {
       await config().update("sectionPolars", undefined, vscode.ConfigurationTarget.Global);

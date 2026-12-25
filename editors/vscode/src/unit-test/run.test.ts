@@ -89,10 +89,13 @@ test("volar/run parameters for a run's vortex forces", () => {
     sectionPolars: true,
   });
   assert.deepStrictEqual(forcesParams({ uri, case: 2, answer: ran({ cases: [] }) }), same);
-  assert.deepStrictEqual(
-    [null, ran(null), ran({}), ran({ polars: 1 }), ran({ polars: "a.polars" })].map(ranPolars),
-    [undefined, undefined, undefined, undefined, "a.polars"],
-  );
+  assert.deepStrictEqual([null, ran(null), ran({}), ran({ polars: 1 }), ran({ polars: "a.polars" })].map(ranPolars), [
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    "a.polars",
+  ]);
 });
 
 // T1629, T1630: the volar/run parameters a run sends, exact.

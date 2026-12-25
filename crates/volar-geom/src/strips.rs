@@ -3,6 +3,7 @@
 //! ([`crate::placement`]), before the chordwise vortices.
 
 use volar_io::avl::{SPAN_VORTEX_LIMIT, Section, Surface};
+use volar_math::Portable;
 
 use crate::Vec3;
 use crate::placement::{PlacedInterval, Placement, SectionInput, place_interval};
@@ -112,7 +113,7 @@ pub fn interval_strips(iv: &PlacedInterval, nodes: &SpanNodes, isec: usize) -> V
     let ainc = |f: f64| {
         let chsin = l.chsin + f * (r.chsin - l.chsin);
         let chcos = l.chcos + f * (r.chcos - l.chcos);
-        chsin.atan2(chcos)
+        chsin.patan2(chcos)
     };
     let span = ypt[iptr] - ypt[iptl];
     let tan_le = (r.le.x - l.le.x) / iv.width;

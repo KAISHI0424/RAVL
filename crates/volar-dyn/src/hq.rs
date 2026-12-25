@@ -11,6 +11,7 @@
 //! not the 1980 print's.
 
 use crate::names::{ModeInfo, ModeName};
+use volar_math::Portable;
 
 /// Flight-phase category: A (non-terminal, rapid manoeuvring or precise
 /// tracking), B (non-terminal, gradual manoeuvres) or C (terminal: take-off
@@ -348,9 +349,9 @@ pub fn mode_level(info: &ModeInfo, cat: Category, class: AircraftClass) -> Level
 #[must_use]
 pub fn lift_and_slope(inp: &crate::sysmat::SysInputs) -> (f64, f64) {
     let v = inp.vinf;
-    let alpha = v[2].atan2(v[0]);
+    let alpha = v[2].patan2(v[0]);
     let cos_b = (v[0] * v[0] + v[2] * v[2]).sqrt();
-    let (sa, ca) = alpha.sin_cos();
+    let (sa, ca) = alpha.psin_cos();
     let dv = [-sa * cos_b, 0.0, ca * cos_b];
     let cf_a: [f64; 3] =
         std::array::from_fn(|i| (0..3).map(|k| inp.cftot_u[k][i] * dv[k]).sum::<f64>());

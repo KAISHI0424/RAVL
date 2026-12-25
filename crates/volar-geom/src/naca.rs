@@ -7,6 +7,7 @@
 //! export later.
 
 use crate::interp::nrmliz;
+use volar_math::Portable;
 
 /// Number of stations AVL uses for a NACA section (`MIN(50, IBX)`).
 pub const NACA_STATIONS: usize = 50;
@@ -85,7 +86,7 @@ pub fn naca4_published(designation: i32, x_range: [f64; 2]) -> NacaSection {
     for i in 0..NACA_STATIONS {
         let xf = station_x(x_range, i);
         let zf = crate::naca_shape::mean_line(c, p, xf).0;
-        let half = 0.5 * s.thickness[i] * s.slope[i].atan().cos();
+        let half = 0.5 * s.thickness[i] * s.slope[i].patan().pcos();
         s.z_lower[i] = zf - half;
         s.z_upper[i] = zf + half;
     }
@@ -127,14 +128,14 @@ fn section(c: f64, p: f64, t: f64, x_range: [f64; 2]) -> NacaSection {
     for i in 0..n {
         let xf = station_x(x_range, i);
         let (slp, thk, zf) = station(c, p, t, xf);
-        let th = slp.atan();
+        let th = slp.patan();
         s.x.push(xf);
         s.slope.push(slp);
         s.thickness.push(thk);
-        s.x_lower.push(xf + 0.5 * thk * th.sin());
-        s.x_upper.push(xf - 0.5 * thk * th.sin());
-        s.z_lower.push(zf - 0.5 * thk * th.cos());
-        s.z_upper.push(zf + 0.5 * thk * th.cos());
+        s.x_lower.push(xf + 0.5 * thk * th.psin());
+        s.x_upper.push(xf - 0.5 * thk * th.psin());
+        s.z_lower.push(zf - 0.5 * thk * th.pcos());
+        s.z_upper.push(zf + 0.5 * thk * th.pcos());
     }
     nrmliz(&mut s.x);
     s

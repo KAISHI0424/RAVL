@@ -2,6 +2,7 @@
 //! aoutput.f), as the text AVL prints.
 
 use volar_io::fortran_fmt::{fortran_f, fortran_g, fortran_i};
+use volar_math::Portable;
 
 use crate::exec::{AxisOptions, OperatingPoint, Solution};
 use crate::sfforc::References;
@@ -87,7 +88,7 @@ pub fn total_force_values(
     axes: AxisOptions,
 ) -> TotalForceValues {
     let dir = axes.dir();
-    let (ca, sa) = (point.alpha.cos(), point.alpha.sin());
+    let (ca, sa) = (point.alpha.pcos(), point.alpha.psin());
     let w = point.wrot;
     let rx_s = (w.x * ca + w.z * sa) * refs.bref / 2.0;
     let rz_s = (w.z * ca - w.x * sa) * refs.bref / 2.0;

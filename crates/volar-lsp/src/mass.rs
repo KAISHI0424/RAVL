@@ -12,6 +12,7 @@ use lsp_types::{
     Hover, HoverContents, InlayHint, InlayHintKind, InlayHintLabel, InlayHintTooltip,
     MarkupContent, MarkupKind, Position, Range,
 };
+use volar_math::Portable;
 
 use crate::hover::utf16_column;
 use crate::layout::{Column, lsp_lines};
@@ -1346,7 +1347,7 @@ pub fn short_number(x: f64) -> String {
         let mant = mant.trim_end_matches('0').trim_end_matches('.');
         return format!("{mant}e{exp}");
     }
-    let digits = (5 - a.log10().floor() as i32).max(0) as usize;
+    let digits = (5 - a.plog10().floor() as i32).max(0) as usize;
     let s = format!("{x:.digits$}");
     let s = if s.contains('.') {
         s.trim_end_matches('0').trim_end_matches('.').to_string()

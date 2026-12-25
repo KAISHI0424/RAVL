@@ -16,6 +16,7 @@ use volar_geom::mesh::Mesh;
 use volar_io::avl::{AvlFile, Header};
 use volar_io::case::RunFile;
 use volar_io::run::tables::{Constraint, ICTOT, IPTOT, IVTOT, Parameter, Variable};
+use volar_math::Portable;
 
 use crate::aic::{core_size, image_planes, normalwash_aic};
 use crate::bdforc::{BodyForce, body_force};
@@ -136,7 +137,7 @@ impl std::error::Error for DirectError {}
 // Ported from AVL 3.52 aoper.f: EXEC (ICROTX, ICROTZ residuals)
 fn body_rates(px: f64, rz: f64, alpha: f64, axes: AxisOptions) -> (f64, f64) {
     let (ca, sa) = if axes.stability_axis_rates {
-        (alpha.cos(), alpha.sin())
+        (alpha.pcos(), alpha.psin())
     } else {
         (1.0, 0.0)
     };
@@ -381,7 +382,7 @@ pub fn constraint_residuals(
         });
     }
     let (ca, sa) = if axes.stability_axis_rates {
-        (p.alpha.cos(), p.alpha.sin())
+        (p.alpha.pcos(), p.alpha.psin())
     } else {
         (1.0, 0.0)
     };
@@ -460,7 +461,7 @@ pub fn newton_system_with(
     let vres = constraint_residuals(icon, conval, p, &totals.loads, refs, axes)?;
     let nv = icon.len();
     let (ca, sa, ca_a, sa_a) = if axes.stability_axis_rates {
-        let (ca, sa) = (p.alpha.cos(), p.alpha.sin());
+        let (ca, sa) = (p.alpha.pcos(), p.alpha.psin());
         (ca, sa, -sa, ca)
     } else {
         (1.0, 0.0, 0.0, 0.0)
@@ -3329,7 +3330,7 @@ mod tests {
     /// EXEC's residuals for the roll and yaw rate constraints.
     fn residuals(w1: f64, w3: f64, px: f64, rz: f64, alpha: f64, a: AxisOptions) -> (f64, f64) {
         let (ca, sa) = if a.stability_axis_rates {
-            (alpha.cos(), alpha.sin())
+            (alpha.pcos(), alpha.psin())
         } else {
             (1.0, 0.0)
         };
@@ -3485,7 +3486,7 @@ mod tests {
             let (r1, r3) = residuals(w1, w3, px, rz, alpha, a);
             prop_assert!(r1.abs() <= 1e-15 && r3.abs() <= 1e-15, "{r1:e} {r3:e}");
             // The turn keeps the size of the rate.
-            let (n0, n1) = (px.hypot(rz), w1.hypot(w3));
+            let (n0, n1) = (px.phypot(rz), w1.phypot(w3));
             prop_assert!((n0 - n1).abs() <= 1e-15 * (1.0 + n0));
         }
     }

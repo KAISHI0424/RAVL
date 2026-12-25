@@ -10,6 +10,7 @@
 
 use crate::Vec3;
 use crate::mesh::Mesh;
+use volar_math::Portable;
 
 /// Apparent mass and inertia sums for unit air density (`AMASS`, `AINER`),
 /// already scaled by `UNITL**3` and `UNITL**5`. Indices are body axes
@@ -62,7 +63,7 @@ pub fn apparent_mass(mesh: &Mesh, unitl: f64) -> ApparentMass {
 /// assert!((far.inertia[1][1] - near.inertia[1][1] - arm).abs() < 1e-12 * arm);
 /// ```
 pub fn apparent_mass_about(mesh: &Mesh, unitl: f64, about: Vec3) -> ApparentMass {
-    let pi = 4.0 * 1.0f64.atan();
+    let pi = 4.0 * 1.0f64.patan();
     let (l3, l5) = (pow3(unitl), pow5(unitl));
     let mut mass = [[0.0; 3]; 3];
     let mut inertia = [[0.0; 3]; 3];

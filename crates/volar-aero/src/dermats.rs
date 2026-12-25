@@ -3,6 +3,7 @@
 //! turned into derivatives by alpha, beta and the stability-axis rates.
 
 use volar_geom::Vec3;
+use volar_math::Portable;
 
 use crate::freestream::Freestream;
 use crate::sfforc::{LoadsDeriv, References};
@@ -39,8 +40,8 @@ pub struct StabilityRates {
 // Ported from AVL 3.52 aoutput.f: DERMATS (stability-axis rates)
 #[must_use]
 pub fn stability_rates(wrot: Vec3, alpha: f64, dir: f64) -> StabilityRates {
-    let ca = alpha.cos();
-    let sa = alpha.sin();
+    let ca = alpha.pcos();
+    let sa = alpha.psin();
     let rx = (wrot.x * ca + wrot.z * sa) * dir;
     let ry = wrot.y;
     let rz = (wrot.z * ca - wrot.x * sa) * dir;
@@ -199,8 +200,8 @@ pub fn moment_derivatives(
     dir: f64,
     refs: References,
 ) -> MomentDerivatives {
-    let ca = alpha.cos();
-    let sa = alpha.sin();
+    let ca = alpha.pcos();
+    let sa = alpha.psin();
     let cm = t.loads.cm;
     let crsax_a = -cm.x * sa + cm.z * ca;
     let cnsax_a = -cm.z * sa - cm.x * ca;
@@ -256,8 +257,8 @@ pub fn stability_summary(
     xref: f64,
     refs: References,
 ) -> StabilitySummary {
-    let ca = alpha.cos();
-    let sa = alpha.sin();
+    let ca = alpha.pcos();
+    let sa = alpha.psin();
     let u = &t.derivs.u;
     let cl_u: [f64; UNITS] = std::array::from_fn(|k| u[k].cl);
     let crsax_u: [f64; UNITS] = std::array::from_fn(|k| u[k].cm.x * ca + u[k].cm.z * sa);
@@ -320,8 +321,8 @@ pub fn variable_derivatives(
     alpha: f64,
     dir: f64,
 ) -> (Vec<VariableDerivative>, Vec<VariableDerivative>) {
-    let ca = alpha.cos();
-    let sa = alpha.sin();
+    let ca = alpha.pcos();
+    let sa = alpha.psin();
     let one = |x: &LoadsDeriv| VariableDerivative {
         cl: x.cl,
         cy: x.cy,

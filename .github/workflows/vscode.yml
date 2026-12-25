@@ -17,6 +17,7 @@ on:
       - "crates/volar-cli/**"
       - "crates/volar-io/**"
       - "crates/volar-geom/**"
+      - "crates/volar-math/**"
       - "reference/avl-3.52/runs/**"
       - "docs/schema/**"
       - "Cargo.toml"
@@ -30,6 +31,7 @@ on:
       - "crates/volar-cli/**"
       - "crates/volar-io/**"
       - "crates/volar-geom/**"
+      - "crates/volar-math/**"
       - "reference/avl-3.52/runs/**"
       - "docs/schema/**"
       - "Cargo.toml"
@@ -45,16 +47,20 @@ concurrency:
 jobs:
   extension:
     name: extension (${{ matrix.vsce }})
-    runs-on: ${{ matrix.os }}
+    # T2904 (Kaishi, 2026-12-25): a pull request's Mac job runs on an Intel
+    # Mac, since GitHub drops many Apple chip ones; main's run on Apple's
+    # (docs/ci-mac-jobs.md).
+    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'pull_request' && 'macos-15-intel' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        # `arch` is the processor each package is for: both Mac ones are built
+        # on one kind of machine, and only the machine's own is tested.
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, vsce: linux-x64, exe: "", test: true }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, vsce: win32-x64, exe: .exe, test: true }
-          - { os: macos-latest, target: aarch64-apple-darwin, vsce: darwin-arm64, exe: "", test: true }
-          # Built on the Apple-silicon runner for Intel Macs; not run there.
-          - { os: macos-latest, target: x86_64-apple-darwin, vsce: darwin-x64, exe: "", test: false }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, vsce: linux-x64, exe: "", arch: X64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, vsce: win32-x64, exe: .exe, arch: X64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, vsce: darwin-arm64, exe: "", arch: ARM64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, vsce: darwin-x64, exe: "", arch: X64 }
     defaults:
       run:
         working-directory: editors/vscode
@@ -79,12 +85,12 @@ jobs:
       - run: npm run compile
       - run: npm run test:unit
       - name: Test (Linux, virtual display)
-        if: matrix.test && runner.os == 'Linux'
+        if: matrix.arch == runner.arch && runner.os == 'Linux'
         run: xvfb-run -a npm test
         env:
           VOLAR_EXPECT_BUNDLED: "1"
       - name: Test
-        if: matrix.test && runner.os != 'Linux'
+        if: matrix.arch == runner.arch && runner.os != 'Linux'
         run: npm test
         env:
           VOLAR_EXPECT_BUNDLED: "1"

@@ -10,6 +10,7 @@
 
 use crate::eigen::Eigenvalue;
 use crate::sysmat::{NSYS, je};
+use volar_math::Portable;
 
 /// The approximate eigenvalues of the five modes. A pair holds the root
 /// with the larger real part, or the positive imaginary part, first.
@@ -147,7 +148,7 @@ pub fn approximation_of(
 ) -> Eigenvalue {
     use crate::names::ModeName;
     let near = |c: &[Eigenvalue; 2]| {
-        let d = |e: &Eigenvalue| (e.re - full.re).hypot(e.im - full.im);
+        let d = |e: &Eigenvalue| (e.re - full.re).phypot(e.im - full.im);
         if d(&c[1]) < d(&c[0]) { c[1] } else { c[0] }
     };
     match name {
@@ -184,7 +185,7 @@ pub fn approximation_summary(
     for (m, i) in modes.iter().zip(infos) {
         let full = m.value;
         let a = approximation_of(ap, i.name, full);
-        let d = (a.re - full.re).hypot(a.im - full.im) / full.re.hypot(full.im);
+        let d = (a.re - full.re).phypot(a.im - full.im) / full.re.phypot(full.im);
         out.push_str(&format!(
             "   {:<13}{:>12.4e}{:>12.4e}{:>12.4e}{:>12.4e}{:>12.4e}\n",
             i.name.label(),

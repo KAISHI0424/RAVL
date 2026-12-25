@@ -24,7 +24,10 @@ jobs:
 
   check:
     name: clippy + test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    # T2904 (Kaishi, 2026-12-25): a pull request's Mac job runs on an Intel
+    # Mac, since GitHub drops many Apple chip ones; main's run on Apple's
+    # (docs/ci-mac-jobs.md). The name stays, as main's rules ask for it.
+    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'pull_request' && 'macos-15-intel' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -37,7 +40,8 @@ jobs:
       # T2240: the library without the Parquet writer, as the Python
       # module builds it (T2201).
       - run: cargo clippy -p volar-cli --lib --no-default-features -- -D warnings
-      - run: cargo test --workspace
+      # Every failure in one run (T2904): the slow machines need an hour each time.
+      - run: cargo test --workspace --no-fail-fast
 
   musl:
     # musl's libm rounds like the Windows and macOS ones, not like glibc,
@@ -56,7 +60,7 @@ jobs:
           CC_x86_64_unknown_linux_musl: gcc
         run: >-
           cargo test --release --target x86_64-unknown-linux-musl
-          -p volar-io -p volar-geom -p volar-aero -p volar-lsp --no-fail-fast
+          -p volar-math -p volar-io -p volar-geom -p volar-aero -p volar-lsp --no-fail-fast
 
   docs:
     name: rustdoc (-D warnings)

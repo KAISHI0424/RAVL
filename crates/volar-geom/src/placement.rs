@@ -3,6 +3,7 @@
 //! `MAKESURF` does for each section interval before it builds the strips.
 
 use volar_io::avl::Surface;
+use volar_math::Portable;
 
 use crate::Vec3;
 
@@ -103,8 +104,8 @@ fn place(p: &Placement, s: &SectionInput) -> PlacedSection {
         le,
         chord,
         ainc,
-        chsin: chord * ainc.sin(),
-        chcos: chord * ainc.cos(),
+        chsin: chord * ainc.psin(),
+        chcos: chord * ainc.pcos(),
     }
 }
 

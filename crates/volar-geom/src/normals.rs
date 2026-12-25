@@ -3,6 +3,7 @@
 
 use crate::Vec3;
 use crate::strips::Vortex;
+use volar_math::Portable;
 
 /// AVL's default chordwise fraction of the strip axis (`SAXFR`, set to 0.25
 /// by AVL's main program; `OPER`'s option can move it within 0..1).
@@ -112,11 +113,11 @@ pub fn vortex_normals(
             let emag = (d.x * d.x + d.y * d.y + d.z * d.z).sqrt();
             let eb = Vec3::new(d.x / emag, d.y / emag, d.z / emag);
             let normal = |slope: f64| {
-                let mut ang = ainc - slope.atan();
+                let mut ang = ainc - slope.patan();
                 for t in design_terms {
                     ang += t;
                 }
-                let (sinc, cosc) = (ang.sin(), ang.cos());
+                let (sinc, cosc) = (ang.psin(), ang.pcos());
                 let ec = Vec3::new(cosc, -sinc * es.y, -sinc * es.z);
                 let c = ec.cross(eb);
                 let m = (c.x * c.x + c.y * c.y + c.z * c.z).sqrt();
@@ -228,11 +229,11 @@ pub fn design_derivatives(
             let eb = Vec3::new(d.x / emag, d.y / emag, d.z / emag);
             // Per normal: SINC, COSC and the length of EC x EB.
             let tilt = |slope: f64| {
-                let mut ang = ainc - slope.atan();
+                let mut ang = ainc - slope.patan();
                 for t in design_terms {
                     ang += t;
                 }
-                let (sinc, cosc) = (ang.sin(), ang.cos());
+                let (sinc, cosc) = (ang.psin(), ang.pcos());
                 let ec = Vec3::new(cosc, -sinc * es.y, -sinc * es.z);
                 let c = ec.cross(eb);
                 (sinc, cosc, (c.x * c.x + c.y * c.y + c.z * c.z).sqrt())
@@ -303,8 +304,8 @@ mod tests {
         let v = [vortex(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0))];
         let n = vortex_normals(0.0, &[], &flat, &v, &[[0.0, 0.0]]);
         assert_eq!(n[0].enc, Vec3::new(0.0, 0.0, 1.0));
-        let up = vortex_normals(0.1, &[], &flat, &v, &[[0.0, 0.1f64.tan()]]);
-        assert!((up[0].enc.x - 0.1f64.sin()).abs() < 1e-15 && up[0].env.x.abs() < 1e-15);
+        let up = vortex_normals(0.1, &[], &flat, &v, &[[0.0, 0.1f64.ptan()]]);
+        assert!((up[0].enc.x - 0.1f64.psin()).abs() < 1e-15 && up[0].env.x.abs() < 1e-15);
         // Where a normal falls back, its design sensitivity is zero.
         let v = [vortex(Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0))];
         let g = design_derivatives(0.0, &[0.0], &[1.0], &axes, &v, &[[0.0, 0.0]]);
@@ -312,7 +313,7 @@ mod tests {
         let v = [vortex(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0))];
         // A flat strip: d(ENC)/d(angle) is (cos, 0, -sin) at angle 0.1.
         let g = design_derivatives(0.1, &[0.0], &[2.0], &flat, &v, &[[0.0, 0.0]]);
-        let want = Vec3::new(2.0 * 0.1f64.cos(), 0.0, -2.0 * 0.1f64.sin());
+        let want = Vec3::new(2.0 * 0.1f64.pcos(), 0.0, -2.0 * 0.1f64.psin());
         assert!((g[0][0][0] - want).length() < 1e-15 && (g[0][0][1] - want).length() < 1e-15);
         // A design term adds to the angle like the incidence.
         let d = vortex_normals(0.0, &[0.05, 0.05], &flat, &v, &[[0.0, 0.0]]);

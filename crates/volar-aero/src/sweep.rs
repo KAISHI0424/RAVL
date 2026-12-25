@@ -4,6 +4,7 @@
 
 use crate::exec::{AxisOptions, OperatingPoint, Solution, SolveError};
 use crate::sfforc::References;
+use volar_math::Portable;
 
 /// The output columns after the inputs, in order: the totals' CL, CD, CY
 /// (stability axes), Cl, Cm, Cn (body axes, `CMTOT`) and the Trefftz
@@ -1044,7 +1045,7 @@ pub fn sweep_file_csv_models_with(
                                 // state, as `total_force_values` makes them.
                                 Pick::Moment(k) => {
                                     let (x, z) = (d[3], d[5]);
-                                    let (ca, sa) = (points[j].alpha.cos(), points[j].alpha.sin());
+                                    let (ca, sa) = (points[j].alpha.pcos(), points[j].alpha.psin());
                                     let dir = axes.dir();
                                     [
                                         dir * x,
@@ -1786,7 +1787,7 @@ pub(crate) fn run_file_value(
     let rtd = 180.0 / std::f64::consts::PI;
     let dir = axes.dir();
     let (ca, sa) = if axes.stability_axis_rates {
-        (p.alpha.cos(), p.alpha.sin())
+        (p.alpha.pcos(), p.alpha.psin())
     } else {
         (1.0, 0.0)
     };

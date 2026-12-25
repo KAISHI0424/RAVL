@@ -19,6 +19,7 @@
 //! writes AVL's `cpoml.dat`.
 
 use std::fmt;
+use volar_math::Portable;
 
 use volar_geom::Vec3;
 use volar_geom::mesh::{AftNode, Mesh, Strip, Surface, VortexElement};
@@ -42,10 +43,10 @@ pub fn source_panel(p: [f64; 2], p1: [f64; 2], p2: [f64; 2]) -> [f64; 2] {
     let zp = -sn * (x - x1) + cs * (z - z1);
     let r1sq = xp * xp + zp * zp;
     let r2sq = (xp - den) * (xp - den) + zp * zp;
-    let th1 = zp.atan2(xp);
-    let th2 = zp.atan2(xp - den);
+    let th1 = zp.patan2(xp);
+    let th2 = zp.patan2(xp - den);
     let pi = std::f64::consts::PI;
-    let up = (r1sq / r2sq).ln() / (4.0 * pi);
+    let up = (r1sq / r2sq).pln() / (4.0 * pi);
     let wp = (th2 - th1) / (2.0 * pi);
     [cs * up - sn * wp, sn * up + cs * wp]
 }
@@ -251,7 +252,7 @@ fn dihedral(n: &[AftNode; 2]) -> (f64, f64) {
 /// first element's centre (`first`) keeps the heights from before the first
 /// turn in the second one, as AVL has it.
 fn turned(p: Raw, le: Vec3, incidence: f64, (csd, snd): (f64, f64), first: bool) -> [f64; 6] {
-    let (csa, sna) = (incidence.cos(), incidence.sin());
+    let (csa, sna) = (incidence.pcos(), incidence.psin());
     let side = |z0: f64| {
         let y = le.y + (p.y - le.y) * csd - (z0 - le.z) * snd;
         let zd = le.z - (p.y - le.y) * snd + (z0 - le.z) * csd;

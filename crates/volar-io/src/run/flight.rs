@@ -10,6 +10,7 @@
 use super::mass::MassValues;
 use super::read::RunTables;
 use super::tables::{Constraint, IPTOT, Parameter, Variable};
+use volar_math::Portable;
 
 /// The reference area, chord and span (in `Lunit`), from the `.avl` file.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -201,9 +202,9 @@ pub fn level_flight_recompute(
     let rho = p[ip(Parameter::Density)];
     let gee = p[ip(Parameter::Gravity)];
     let rmass = p[ip(Parameter::Mass)];
-    let dtr = 4.0 * 1.0f64.atan() / 180.0;
-    let sinp = (phi * dtr).sin();
-    let cosp = (phi * dtr).cos();
+    let dtr = 4.0 * 1.0f64.patan() / 180.0;
+    let sinp = (phi * dtr).psin();
+    let cosp = (phi * dtr).pcos();
     if vee <= 0.0 && cl > 0.0 {
         vee = (2.0 * rmass * gee / (rho * srefd * cl * cosp)).sqrt();
         p[ip(Parameter::Velocity)] = vee;

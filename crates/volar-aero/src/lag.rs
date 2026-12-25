@@ -6,6 +6,7 @@
 
 use crate::aic::Aic;
 use volar_geom::mesh::Mesh;
+use volar_math::Portable;
 
 /// The normalwash `aic` and the circulation `gam` give at every control
 /// point: row `i` of `AICN` times `gam`, summed in vortex order.
@@ -193,7 +194,7 @@ pub fn lag_distances_named(mesh: &Mesh, names: &[(&str, &str)]) -> Result<Vec<La
 /// default.
 #[must_use]
 pub fn lag_distances_along(mesh: &Mesh, alpha: f64) -> Vec<LagPair> {
-    let (sa, ca) = (alpha.sin(), alpha.cos());
+    let (sa, ca) = (alpha.psin(), alpha.pcos());
     let mut out = Vec::new();
     for (i, si) in mesh.surfaces.iter().enumerate() {
         for (j, sj) in mesh.surfaces.iter().enumerate() {

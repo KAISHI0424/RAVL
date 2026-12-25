@@ -4,6 +4,7 @@
 
 use volar_geom::mesh::Mesh;
 use volar_io::fortran_fmt::{fortran_f, fortran_i};
+use volar_math::Portable;
 
 use crate::exec::{AxisOptions, Solution};
 use crate::outsurf::{SurfaceForceRow, surface_force_rows};
@@ -96,7 +97,7 @@ pub fn element_blocks<'a>(
             incidence: s.incidence / DTR,
             width: s.width,
             area: s.width * s.chord,
-            dihedral: -s.trefftz_normal_y.atan2(s.trefftz_normal_z) / DTR,
+            dihedral: -s.trefftz_normal_y.patan2(s.trefftz_normal_z) / DTR,
             cl: l.cl,
             cd: l.cd,
             cdv: solution.strip_cdv[j],

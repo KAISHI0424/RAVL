@@ -2,6 +2,7 @@
 //! EISPACK `RG` call with `faer`'s general eigensolver).
 
 use crate::sysmat::NSYS;
+use volar_math::Portable;
 
 /// AVL's tolerance on eigenvalue size (`ETOL` in the MODE menu): an
 /// eigenvalue smaller than `ETOL * V / Bref` (in dimensional units) is a
@@ -123,9 +124,9 @@ pub fn eigenmodes(
             let big = vector
                 .iter()
                 .copied()
-                .max_by(|x, y| x.re.hypot(x.im).total_cmp(&y.re.hypot(y.im)))
+                .max_by(|x, y| x.re.phypot(x.im).total_cmp(&y.re.phypot(y.im)))
                 .unwrap_or(Complex { re: 1.0, im: 0.0 });
-            let r = big.re.hypot(big.im);
+            let r = big.re.phypot(big.im);
             let (pr, pi) = (big.re / r, -big.im / r);
             for c in &mut vector {
                 *c = Complex {
@@ -311,7 +312,7 @@ pub fn pair_with_data(computed: &[Eigenvalue], data: &[Eigenvalue]) -> Pairing {
         let mut best: Option<(usize, usize, f64)> = None;
         for (i, c) in computed.iter().enumerate().filter(|(i, _)| free_c[*i]) {
             for (j, d) in data.iter().enumerate().filter(|(j, _)| free_d[*j]) {
-                let dist = (c.re - d.re).hypot(c.im - d.im);
+                let dist = (c.re - d.re).phypot(c.im - d.im);
                 if best.is_none_or(|b| dist < b.2) {
                     best = Some((i, j, dist));
                 }
@@ -430,7 +431,7 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
             let l = mode.value;
             let j = (0..NSYS)
                 .min_by(|&p, &q| {
-                    let d = |k: usize| (s[k].re - l.re).hypot(s[k].im - l.im);
+                    let d = |k: usize| (s[k].re - l.re).phypot(s[k].im - l.im);
                     d(p).total_cmp(&d(q))
                 })
                 .unwrap_or(0);
@@ -535,7 +536,7 @@ pub fn control_participation(left: &[LeftMode], b: &[Vec<f64>]) -> Vec<Vec<f64>>
                         re += w.re * row[j];
                         im -= w.im * row[j];
                     }
-                    re.hypot(im)
+                    re.phypot(im)
                 })
                 .collect()
         })
@@ -584,7 +585,7 @@ pub fn damping_change(value: Eigenvalue, change: Eigenvalue) -> Result<DampingCh
     if value.im == 0.0 {
         return Err(RealMode(value));
     }
-    let omega = value.re.hypot(value.im);
+    let omega = value.re.phypot(value.im);
     let d_omega = (value.re * change.re + value.im * change.im) / omega;
     let d_zeta = (-change.re + value.re * d_omega / omega) / omega;
     Ok(DampingChange {
@@ -824,7 +825,7 @@ pub fn top_sensitivities(
 ) -> Vec<(Derivative, Eigenvalue)> {
     let mut all: Vec<_> = table.iter().map(|(d, r)| (*d, r[mode])).collect();
     // A stable sort keeps the table's order among equal sizes.
-    all.sort_by(|a, b| b.1.re.hypot(b.1.im).total_cmp(&a.1.re.hypot(a.1.im)));
+    all.sort_by(|a, b| b.1.re.phypot(b.1.im).total_cmp(&a.1.re.phypot(a.1.im)));
     all.truncate(n);
     all
 }
@@ -1057,7 +1058,7 @@ pub fn track_modes(states: &[Vec<Mode>]) -> Result<Vec<Vec<usize>>, ModeCountCha
                     re += a.re * b.re + a.im * b.im;
                     im += a.re * b.im - a.im * b.re;
                 }
-                pairs.push((re.hypot(im), k, j));
+                pairs.push((re.phypot(im), k, j));
             }
         }
         // Largest first; ties keep track and mode order (stable sort).
@@ -1188,7 +1189,7 @@ pub fn refine_crossing(
             .iter()
             .map(|m| m.value)
             .min_by(|a, b| {
-                let d = |e: &Eigenvalue| (e.re - last.re).hypot(e.im - last.im);
+                let d = |e: &Eigenvalue| (e.re - last.re).phypot(e.im - last.im);
                 d(a).total_cmp(&d(b))
             })
             .unwrap_or(Eigenvalue {

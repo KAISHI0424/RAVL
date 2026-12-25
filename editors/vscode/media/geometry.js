@@ -95,6 +95,7 @@ import {
   keptSelection,
   SHOW_NOTHING,
 } from "./geometry-scene.js";
+import { framePacer, glFence, nextFrame } from "./frame-pacer.js";
 import {
   defaultSurvey,
   hidingTriangles,
@@ -135,6 +136,11 @@ try {
   rendererError = String(e && e.message ? e.message : e);
   renderer = null;
 }
+/** T2966: the frames, drawn as fast as the graphics card finishes them. */
+const frames =
+  renderer === null ? null : framePacer(() => renderer.render(scene3, camera), glFence(renderer.getContext()));
+/** The drawing's size, as "width height". */
+let drawnSize = "";
 
 const scene3 = new THREE.Scene();
 // T1640: the airplane with the lines on it, which a mode's animation moves,
@@ -277,7 +283,8 @@ let scaleRoom = null;
 /** What the colour scale shows, or null without colours. */
 let scaleShown = null;
 
-function render() {
+/** Shows the state as it is now; `atOnce` draws the picture before this returns. */
+function render(atOnce = false) {
   // T2859: a run's controls can make the toolbar a line higher, which leaves the drawing less room.
   if (head.offsetHeight !== headHeight) {
     headHeight = head.offsetHeight;
@@ -304,12 +311,24 @@ function render() {
   }
   const { w, h } = area();
   document.body.style.setProperty("--head", `${head.offsetHeight}px`);
-  renderer.setSize(w, h);
+  // Setting the size empties the drawing, so only a new one, drawn at once.
+  const resized = drawnSize !== `${w} ${h}`;
+  if (resized) {
+    drawnSize = `${w} ${h}`;
+    renderer.setSize(w, h);
+  }
   layNotes(w, h);
   drawTriad();
   placeCamera();
   dashSteady(h);
-  renderer.render(scene3, camera);
+  // What is where, for the labels and the mouse before the frame is drawn.
+  scene3.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  if (atOnce || resized || player.saving) {
+    frames.now();
+  } else {
+    frames.soon();
+  }
   placeLabels(w, h);
 }
 
@@ -986,7 +1005,7 @@ async function saveFrames() {
     error = `frame ${count + 1}: ${e instanceof Error ? e.message : String(e)}`;
   } finally {
     renderer?.setPixelRatio(window.devicePixelRatio);
-    render();
+    render(true);
   }
   vscode.postMessage({ type: "frames", count, complete, error });
 }
@@ -1020,13 +1039,13 @@ async function pictureNow() {
   // T2942: a frame being saved was drawn at this size this very turn.
   if (!player.saving) {
     renderer.setPixelRatio(PICTURE_SCALE);
-    render();
+    render(true);
   }
   // At once: the page's canvas is empty again after this turn.
   context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
   if (!player.saving) {
     renderer.setPixelRatio(window.devicePixelRatio);
-    render();
+    render(true);
   }
   const image = await decoded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   context.drawImage(image, 0, 0, picture.width, picture.height);
@@ -1299,7 +1318,7 @@ function showStrip(surface, strip) {
       target: [...view.target],
       distance: view.distance,
     });
-  clearTimeout(turning);
+  endTurn();
   if (centre === null) {
     report(false);
     return;
@@ -1330,7 +1349,7 @@ function showSelection() {
       target: [...view.target],
       distance: view.distance,
     });
-  clearTimeout(turning);
+  endTurn();
   if (box === null) {
     report(false);
     return;
@@ -1347,9 +1366,8 @@ function showSelection() {
 
 /** Eases the camera to `centre` and the distance `near`; `report(true)` follows once it is there. */
 function turnTo(centre, near, report) {
-  // T1659: ease the turn over a few frames (timers, not animation frames,
-  // which a hidden panel doesn't get); the report follows the last, and a
-  // later pick or a double-click ends the turn without one.
+  // T1659: ease the turn over a few frames; the report follows the last, and
+  // a later pick or a double-click ends the turn without one.
   const steps = easedTargets([...view.target, Math.log(view.distance)], [...centre, Math.log(near)]);
   const next = () => {
     const at = steps.shift();
@@ -1357,14 +1375,15 @@ function turnTo(centre, near, report) {
     view.distance = steps.length > 0 ? Math.exp(at[3]) : near;
     render();
     if (steps.length > 0) {
-      turning = setTimeout(next, 16);
+      endTurn = nextFrame(next);
     } else {
       report(true);
     }
   };
-  turning = setTimeout(next, 16);
+  endTurn = nextFrame(next);
 }
-let turning = 0;
+/** Ends the camera's turn, if it is turning. */
+let endTurn = () => {};
 
 // T1644: hovering a panel shows its surface, strip and coloured value.
 const tip = document.getElementById("tip");
@@ -1532,7 +1551,7 @@ function lookFrom({ azimuth, elevation }) {
 }
 target.addEventListener("dblclick", () => {
   // T1659: a double-click ends a turn to a strip and frames the whole model.
-  clearTimeout(turning);
+  endTurn();
   frameAll();
 });
 /** T2834: a panel made narrower or wider keeps the model as large against it as it was. */
@@ -1588,7 +1607,7 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape" && selection !== null && !typing) {
     e.preventDefault();
-    clearTimeout(turning);
+    endTurn();
     select(null);
     return;
   }
@@ -1596,7 +1615,7 @@ window.addEventListener("keydown", (e) => {
   const step = typing || e.altKey || e.ctrlKey || e.metaKey ? null : keyStep(e.key, e.shiftKey);
   if (step !== null) {
     e.preventDefault();
-    clearTimeout(turning);
+    endTurn();
     Object.assign(view, steppedView(view, step));
     render();
     vscode.postMessage({
@@ -1614,7 +1633,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   e.preventDefault();
-  clearTimeout(turning);
+  endTurn();
   if (what === "frame") {
     frameAll();
   } else {

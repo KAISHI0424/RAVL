@@ -100,6 +100,7 @@ mod tests {
     use crate::sfforc::{Derivs, Loads};
     use proptest::prelude::*;
     use volar_geom::Vec3;
+    use volar_math::Portable;
 
     const REFS: References = References {
         sref: 9.0,
@@ -221,7 +222,7 @@ mod tests {
             let rates = stability_rates(wrot, alpha, dir);
             let m = body_moment_derivatives(&t, &fs, &rates, dir, 0.25, REFS);
             // DERMATM's own set-up of the rates.
-            let (ca, sa) = (alpha.cos(), alpha.sin());
+            let (ca, sa) = (alpha.pcos(), alpha.psin());
             let rx = (wrot.x * ca + wrot.z * sa) * dir;
             let rz = (wrot.z * ca - wrot.x * sa) * dir;
             let wrot_rx = [ca * dir, 0.0, sa * dir];
@@ -360,7 +361,7 @@ mod tests {
             let st = moment_derivatives(&t, &fs, &rates, alpha, dir, REFS);
             prop_assert_eq!(m.forces, crate::dermats::force_derivatives(&t, &fs, &rates, REFS));
             prop_assert_eq!(m.moments.cm, st.cm);
-            let (ca, sa) = (alpha.cos(), alpha.sin());
+            let (ca, sa) = (alpha.pcos(), alpha.psin());
             let rows = state_rows(&m);
             let st_rows = [st.cl, st.cn].map(|x| [x.alpha, x.beta, x.p, x.q, x.r]);
             let size = rows[3].iter().chain(&rows[5]).fold(1.0f64, |a, x| a.max(x.abs()));

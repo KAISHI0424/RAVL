@@ -29,6 +29,7 @@
 
 use crate::solids::NamedSolid;
 use volar_io::stl::Triangle;
+use volar_math::Portable;
 
 type P = [f64; 3];
 
@@ -287,7 +288,7 @@ fn winding_part(p: P, t: &[P; 3]) -> f64 {
     let den = la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb;
     // Seen from inside, an outward triangle's corners run clockwise
     // (`num > 0`): it counts positive then.
-    2.0 * num.atan2(den) / (4.0 * std::f64::consts::PI)
+    2.0 * num.patan2(den) / (4.0 * std::f64::consts::PI)
 }
 
 /// Whether `p` lies on triangle `t` (in its plane, inside or on its

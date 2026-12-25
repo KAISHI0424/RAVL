@@ -12,12 +12,18 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // for its value, so a flag it knows comes after them.
 const softwareWebgl = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
 
+// On a CI machine nobody brings the test window to the front. Chromium then
+// puts its pages in the background, and on GitHub's Intel Macs a page's timers
+// and animation frames stop until a message arrives (#740). Chromium knows
+// this flag, VS Code doesn't.
+const awake = ["--disable-renderer-backgrounding"];
+
 export default defineConfig([
   {
     label: "main",
     files: "out/test/**/*.test.js",
     workspaceFolder: "../../reference/avl-3.52/runs",
-    launchArgs: [...softwareWebgl, "--disable-extensions"],
+    launchArgs: [...softwareWebgl, ...awake, "--disable-extensions"],
     mocha: { ui: "tdd", timeout: 60000 },
     // T510: CI sets this when the server is bundled in server/.
     env: { VOLAR_EXPECT_BUNDLED: process.env.VOLAR_EXPECT_BUNDLED ?? "" },
@@ -28,7 +34,7 @@ export default defineConfig([
     label: "stand-in",
     files: "out/test-standin/**/*.test.js",
     workspaceFolder: "../../reference/avl-3.52/runs",
-    launchArgs: [...softwareWebgl, "--disable-extensions"],
+    launchArgs: [...softwareWebgl, ...awake, "--disable-extensions"],
     mocha: { ui: "tdd", timeout: 60000 },
     env: {
       VOLAR_CLI: path.join(here, "test", "stand-in", process.platform === "win32" ? "volar.cmd" : "volar.js"),
@@ -40,7 +46,7 @@ export default defineConfig([
     label: "no-program",
     files: ["commands", "results", "tree"].map((f) => `out/test/${f}.test.js`),
     workspaceFolder: "../../reference/avl-3.52/runs",
-    launchArgs: [...softwareWebgl, "--disable-extensions"],
+    launchArgs: [...softwareWebgl, ...awake, "--disable-extensions"],
     mocha: { ui: "tdd", timeout: 60000 },
     env: { VOLAR_CLI: path.join(here, "no-such-volar"), VOLAR_EXPECT_BUNDLED: "" },
   },

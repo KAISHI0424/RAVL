@@ -107,9 +107,9 @@ pub fn run(
         Input::Gust { .. } => None,
     };
     if let LagModel::Named(names) = lag
-        && let Err(e) = volar_cli::dynamics::named_pairs(&loaded.mesh, names)
+        && let Err(e) = volar_cli::names::lag_pairs(&name, &loaded.mesh, names)
     {
-        return fail(format!("--lag-pairs: {e} in {}", path.display()));
+        return fail(format!("--lag-pairs: {e}"));
     }
     // T1117: with --polars the case is trimmed with the section polars
     // from a fresh session, as `volar modes --polars` does.

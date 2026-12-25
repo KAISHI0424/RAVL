@@ -676,17 +676,20 @@ fn lag_pairs_key() {
          SECTION\n0 1 0 1 0\nSURFACE\nFin\n4 1 4 1\nSECTION\n2 0 0 1 0\nSECTION\n2 0 1 1 0\n",
     )
     .unwrap();
-    for (a, b, missing) in [
-        ("Main wing", "Fin", None),
-        ("Main wing (YDUP)", "Fin", None),
-        ("Main wing", "Fin (YDUP)", Some("Fin (YDUP)")),
-        ("main wing", "Tail", Some("main wing")),
-        ("Fin", "Tail", Some("Tail")),
+    // T2981: with the one meant by a name in another case or a letter off.
+    let meant = "; did you mean `Main wing`?";
+    for (a, b, missing, hint) in [
+        ("Main wing", "Fin", None, ""),
+        ("Main wing (YDUP)", "Fin", None, ""),
+        ("Main wing", "Fin (YDUP)", Some("Fin (YDUP)"), ""),
+        ("main wing", "Tail", Some("main wing"), meant),
+        ("Main wng", "Fin", Some("Main wng"), meant),
+        ("Fin", "Tail", Some("Tail"), ""),
     ] {
         assert_eq!(
             lag_pair_error(&avl, &pair(a, b)),
             missing.map(|m| format!(
-                "lag pair `{a}:{b}`: no surface is named `{m}` (the model has Main wing, Fin)"
+                "lag pair `{a}:{b}`: no surface is named `{m}` (the model has Main wing, Fin){hint}"
             )),
             "{a}:{b}"
         );

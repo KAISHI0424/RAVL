@@ -641,7 +641,7 @@ pub fn file_cases_json_with(
     o: &CaseOptions,
     setup: &CaseSetup,
 ) -> Result<Vec<Result<(Value, Vec<String>), String>>, String> {
-    use crate::dynamics::{LagModel, named_pairs, session_systems_model};
+    use crate::dynamics::{LagModel, session_systems_model};
     use crate::strip_polars::{add_state_json, clamp_note, read_polars};
     if setup.polars.is_none() && setup.karman_tsien.is_some() {
         return Err("the Karman-Tsien rule needs section polars".to_string());
@@ -708,8 +708,8 @@ pub fn file_cases_json_with(
         Some(p) => crate::dynamics::polar_systems(&loaded, wanted, (&p.span, p.scales))?,
         None => {
             if let Some(LagModel::Named(names)) = &setup.rate_terms {
-                named_pairs(&loaded.mesh, names)
-                    .map_err(|e| format!("lag_pairs: {e} in {}", path.display()))?;
+                crate::names::lag_pairs(&path.display().to_string(), &loaded.mesh, names)
+                    .map_err(|e| format!("lag_pairs: {e}"))?;
             }
             let lag = setup.rate_terms.clone().unwrap_or_default();
             let rate_terms = setup.rate_terms.is_some();

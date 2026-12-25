@@ -2810,6 +2810,7 @@ def test_modes_matrices_equal_the_cli(sample, tmp_path):
 
 def test_modes_rate_term_refusals():
     path = RUNS / "plane.avl"
+    surfaces = "(its surfaces: WING, STAB, FIN)"
     on = {"rate_terms": True}
     for kwargs, said in [
         ({"lag": "along"}, "lag needs rate_terms=True"),
@@ -2819,7 +2820,8 @@ def test_modes_rate_term_refusals():
         ({**on, "lag_pairs": []}, "lag_pairs is empty"),
         ({**on, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
         ({"approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
-        ({**on, "lag_pairs": [("WING", "Tail")]}, f'lag_pairs: no surface named "Tail" in {path}'),
+        ({**on, "lag_pairs": [("WING", "Tail")]}, f'lag_pairs: {path} has no surface named "Tail" {surfaces}'),
+        ({**on, "lag_pairs": [("Wing", "FIN")]}, f'lag_pairs: {path} has no surface named "Wing" {surfaces}; did you mean `WING`?'),
     ]:
         with pytest.raises(ValueError) as e:
             volar.modes(path, 1, **kwargs)

@@ -1121,8 +1121,8 @@ impl Model<'_> {
         let prep = volar_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
             .map_err(fail)?;
         let (a, b) = if !self.listings.lag_pairs.is_empty() {
-            let pairs = volar_aero::operx::named_pairs(mesh, &self.listings.lag_pairs)
-                .map_err(|e| Stop::Error(format!("--lag-pairs: {e} in {}", self.name)))?;
+            let pairs = volar_cli::names::lag_pairs(self.name, mesh, &self.listings.lag_pairs)
+                .map_err(|e| Stop::Error(format!("--lag-pairs: {e}")))?;
             (
                 volar_aero::lag::alpha_dot_derivatives_with(
                     &prep,

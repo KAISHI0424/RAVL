@@ -66,7 +66,10 @@ fn exact_errors() {
         e("# c\nTail, 1, root.csv\n"),
         "line 2: no surface is named Tail"
     );
-    assert_eq!(e("wing, 1, root.csv\n"), "line 1: no surface is named wing");
+    assert_eq!(
+        e("wing, 1, root.csv\n"),
+        "line 1: no surface is named wing; did you mean `Wing`?"
+    );
     assert_eq!(
         e("Wing, 0, root.csv\n"),
         "line 1: section 0 is not a number from 1 to 3"

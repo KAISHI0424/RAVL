@@ -365,7 +365,22 @@ fn lag_pairs_refusals() {
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(
         text(&out.stderr),
-        "volar derivs: --lag-pairs: no surface named \"Tail\" in b737.avl\n"
+        "volar derivs: --lag-pairs: b737.avl has no surface named \"Tail\" \
+         (its surfaces: Wing, Stab, Fin, Fuselage H, Fuselage V Bottom, Fuselage V Top, Nacelle)\n"
+    );
+    // T2981: with the one meant.
+    let args = [
+        "derivs",
+        "b737.avl",
+        "--alpha-dot",
+        "--lag-pairs",
+        "Wing:stab",
+    ];
+    let out = volar(&dir, &args);
+    assert_eq!(
+        text(&out.stderr),
+        "volar derivs: --lag-pairs: b737.avl has no surface named \"stab\" \
+         (its surfaces: Wing, Stab, Fin, Fuselage H, Fuselage V Bottom, Fuselage V Top, Nacelle); did you mean `Stab`?\n"
     );
     for bad in [
         vec!["--alpha-dot", "--lag-pairs", "Wing"],

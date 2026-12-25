@@ -266,9 +266,9 @@ pub fn run(
         Err(msg) => return fail(msg),
     }
     if let LagModel::Named(names) = lag
-        && let Err(e) = volar_cli::dynamics::named_pairs(&loaded.mesh, names)
+        && let Err(e) = volar_cli::names::lag_pairs(&name, &loaded.mesh, names)
     {
-        return fail(format!("--lag-pairs: {e} in {name}"));
+        return fail(format!("--lag-pairs: {e}"));
     }
     // T1116: each case trimmed with the section polars from a fresh
     // session, as `volar trim --polars` trims it.

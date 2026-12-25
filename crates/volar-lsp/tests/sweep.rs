@@ -4563,7 +4563,9 @@ fn lag_pair_names_are_checked_against_the_model() {
             ),
             (
                 12,
-                format!("lag pair `wing:Fin`: no surface is named `wing` {has}")
+                format!(
+                    "lag pair `wing:Fin`: no surface is named `wing` {has}; did you mean `Wing`?"
+                )
             ),
         ]
     );

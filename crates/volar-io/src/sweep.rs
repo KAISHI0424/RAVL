@@ -174,10 +174,11 @@ pub fn lag_pair_error(file: &crate::avl::AvlFile, pair: &(String, String)) -> Op
     let missing = [&pair.0, &pair.1].into_iter().find(|n| !has(n))?;
     let names: Vec<&str> = file.surfaces.iter().map(|s| s.name.trim()).collect();
     Some(format!(
-        "lag pair `{}:{}`: no surface is named `{missing}` (the model has {})",
+        "lag pair `{}:{}`: no surface is named `{missing}` (the model has {}){}",
         pair.0,
         pair.1,
-        names.join(", ")
+        names.join(", "),
+        name_hint(missing, &names)
     ))
 }
 

@@ -74,7 +74,16 @@ pub fn vary_states(
         } else {
             format!("its controls: {}", control_names.join(", "))
         };
-        format!("{e}; vary alpha, beta, wx, wy, wz, mach, xref or a control of {name} ({list})")
+        // T2931: the variable or control the name is a letter or two off.
+        let hint = match &e {
+            volar_aero::sweep::GridError::UnknownControl(wrong) => {
+                let own = ["alpha", "beta", "wx", "wy", "wz", "mach", "xref"];
+                volar_io::sweep::name_hint(wrong, &[&own[..], &control_names].concat())
+            }
+        };
+        format!(
+            "{e}; vary alpha, beta, wx, wy, wz, mach, xref or a control of {name} ({list}){hint}"
+        )
     })
 }
 

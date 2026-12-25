@@ -2800,6 +2800,12 @@ pub struct BestRows {
     pub rows: Vec<usize>,
 }
 
+/// [`volar_io::sweep::column_hint`] of `name` among a table's columns.
+fn column_hint(name: &str, columns: &[String]) -> String {
+    let names: Vec<&str> = columns.iter().map(String::as_str).collect();
+    volar_io::sweep::column_hint(name, &names)
+}
+
 /// The output column `column` and the parameter column `per` names, for
 /// [`best_rows`] and [`first_rows`].
 fn picked_columns(
@@ -2814,7 +2820,8 @@ fn picked_columns(
             } else {
                 names.join(", ")
             };
-            format!("`{name}` is not {kind} ({known})")
+            let hint = column_hint(name, names);
+            format!("`{name}` is not {kind} ({known}){hint}")
         })
     };
     let k = find(&table.outputs, column, "an output column")?;
@@ -3834,8 +3841,8 @@ pub fn pick_sensitivity_columns(
             Some(k) if at.contains(&k) => return refuse(format!("column `{w}` is given twice")),
             Some(k) => at.push(k),
             None => {
-                let known = columns.join(", ");
-                return refuse(format!("`{w}` is not a column ({known})"));
+                let (known, hint) = (columns.join(", "), column_hint(w, columns));
+                return refuse(format!("`{w}` is not a column ({known}){hint}"));
             }
         }
     }
@@ -3869,9 +3876,9 @@ pub fn sort_sensitivities(
     top: Option<usize>,
 ) -> Result<Vec<crate::geomsens::TrimmedSensitivity>, RunSweepError> {
     let Some(k) = columns.iter().position(|c| c == column) else {
-        let known = columns.join(", ");
+        let (known, hint) = (columns.join(", "), column_hint(column, columns));
         return Err(RunSweepError::Sensitivity(format!(
-            "`{column}` is not a column ({known})"
+            "`{column}` is not a column ({known}){hint}"
         )));
     };
     // Below every size: not a number, then failed.

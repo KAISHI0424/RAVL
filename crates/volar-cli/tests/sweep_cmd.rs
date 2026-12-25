@@ -936,6 +936,16 @@ fn best_prints_the_best_lines() {
             "volar sweep: b.csv: `CL` is not an output column (CD)\n",
         ),
         (
+            &["--summary", "b.csv", "--best", "CDtot"],
+            1,
+            "volar sweep: b.csv: `CDtot` is not an output column (CD); did you mean `CD`?\n",
+        ),
+        (
+            &["--summary", "b.csv", "--first", "cd=0.1"],
+            1,
+            "volar sweep: b.csv: `cd` is not an output column (CD); did you mean `CD`?\n",
+        ),
+        (
             &["--summary", "b.csv", "--best=CD", "--per=CD"],
             1,
             "volar sweep: b.csv: `CD` is not a parameter column (flap, target(CL))\n",

@@ -377,7 +377,8 @@ hold the moments as AVL's total forces listing prints them (`Cltot`,
 `Cl'tot`, `Cntot` and `Cn'tot`); the `_stab` ones equal the targets. A
 column that is none of them is refused with the one meant, by AVL's own
 label (`CLtot`: did you mean `CL`?) or by a name a letter or two off
-(T2930). A target is refused with its line when the base case
+(T2930), and so are a column given to `--best`, `--first`, `--per`, `--sort`
+or `--columns` and a variable given to `volar grid --vary` (T2931). A target is refused with its line when the base case
 trims no variable to it, or when the sweep also sets that variable
 directly (`alpha` beside `CL`). A control or design variable of the model
 with such a name comes first.

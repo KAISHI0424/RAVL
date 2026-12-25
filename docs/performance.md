@@ -54,7 +54,12 @@ What the table shows:
   Newton solve) takes 0.77 ms on b737, 0.027 of an exact state, under
   the plan's 5 ms (T1042; budgeted as `decamber_vs_exact` in
   `tools/bench/budget.txt`, run by `cargo run --release -p volar-aero
-  --example budget`).
+  --example budget`). A state Newton's steps don't reach is searched for
+  along the polars' rows (`DecamberOptions::follow`); a piece of such a
+  path took 80 to 140 microseconds on b737's 137 strips and takes 25 to 45
+  since T2721 (2026-12-25: the strips' inverse kept by column, so its
+  products run for all strips at once), and the whole state at 14, 17 and
+  18 deg 0.21 to 0.31 s instead of 0.36 to 0.57 s.
 - **A moved surface** (T1604, T1605): `update_aic` recomputes only the
   moved vortices' AIC rows and columns, bit for bit the full matrix;
   after b737's fin moves (77 of 1505 vortices) that takes 3.9 ms instead

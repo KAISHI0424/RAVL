@@ -268,7 +268,8 @@ struct System<'a> {
     strips: Vec<Strip<'a>>,
     /// The camber sensitivities between the strips, by row.
     camber: Vec<f64>,
-    /// `J`'s inverse, by row; `None` when `J` is singular.
+    /// `J`'s inverse, by column (T2721: its products with a vector are then
+    /// added up for all strips at once); `None` when `J` is singular.
     inverse: Option<Vec<f64>>,
     /// Interval changes since the inverse was made anew.
     changes: usize,
@@ -278,6 +279,17 @@ struct System<'a> {
 /// round-off (a fin without sideslip stays on its zero-lift row).
 fn still(share: f64) -> f64 {
     if share.abs() < 1e-12 { 0.0 } else { share }
+}
+
+/// The square matrix `columns` (by column) times `x`.
+fn times(columns: &[f64], x: &[f64]) -> Vec<f64> {
+    let mut out = vec![0.0; x.len()];
+    for (column, x) in columns.chunks(x.len().max(1)).zip(x) {
+        for (o, c) in out.iter_mut().zip(column) {
+            *o += c * x;
+        }
+    }
+    out
 }
 
 /// Interval changes after which [`System`] makes its inverse anew, so
@@ -302,13 +314,10 @@ impl System<'_> {
         self.inverse = Lu::from_rows(m, &jac).ok().and_then(|lu| {
             let mut inverse = vec![0.0; m * m];
             for b in 0..m {
-                let mut unit = vec![0.0; m];
-                unit[b] = 1.0;
-                lu.solve_in_place(&mut unit).ok()?;
-                for a in 0..m {
-                    inverse[a * m + b] = unit[a];
-                }
+                inverse[b * m + b] = 1.0;
             }
+            let columns = faer::MatMut::from_column_major_slice_mut(&mut inverse, m, m);
+            lu.solve_block_in_place(columns).ok()?;
             Some(inverse)
         });
     }
@@ -330,18 +339,16 @@ impl System<'_> {
                     change * (own - self.camber[a * m + k] / curve)
                 })
                 .collect();
-            let w: Vec<f64> = (0..m)
-                .map(|a| (0..m).map(|b| inverse[a * m + b] * u[b]).sum())
-                .collect();
+            let w = times(inverse, &u);
             let size = 1.0 + w[k];
             if size.abs() < 1e-6 {
                 return false;
             }
-            let row: Vec<f64> = inverse[k * m..(k + 1) * m].to_vec();
-            for a in 0..m {
-                let f = w[a] / size;
-                for b in 0..m {
-                    inverse[a * m + b] -= f * row[b];
+            let f: Vec<f64> = w.iter().map(|w| w / size).collect();
+            for column in inverse.chunks_mut(m) {
+                let own = column[k];
+                for (x, f) in column.iter_mut().zip(&f) {
+                    *x -= f * own;
                 }
             }
             true
@@ -354,11 +361,10 @@ impl System<'_> {
     /// The path's tangent with `t` growing, scaled so its largest part is
     /// 1; `None` when `J` is singular.
     fn tangent(&self, away: &[f64]) -> Option<(Vec<f64>, f64)> {
-        let m = self.strips.len();
-        let inverse = self.inverse.as_ref()?;
-        let v: Vec<f64> = (0..m)
-            .map(|a| -(0..m).map(|b| inverse[a * m + b] * away[b]).sum::<f64>())
-            .collect();
+        let mut v = times(self.inverse.as_ref()?, away);
+        for x in &mut v {
+            *x = -*x;
+        }
         let big = v.iter().fold(1.0_f64, |m, x| m.max(x.abs()));
         big.is_finite()
             .then(|| (v.iter().map(|x| still(x / big)).collect(), 1.0 / big))
@@ -403,5 +409,88 @@ impl System<'_> {
             self.shift(k, sign < 0.0);
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use volar_io::polar::PolarSet;
+
+    /// Lift curves of different peaks, bent at every row.
+    fn section(k: usize) -> StripSection {
+        let alpha: Vec<f64> = (-10..=20).map(f64::from).collect();
+        let peak = 1.1 + 0.05 * k as f64;
+        let cl = |a: &f64| peak * a / 10.0 * (1.5 - a.abs() / 25.0);
+        StripSection::new(PolarSet {
+            reynolds: 1e6,
+            mach: 0.0,
+            cl: alpha.iter().map(cl).collect(),
+            cd: vec![0.01; alpha.len()],
+            cm: vec![0.0; alpha.len()],
+            alpha,
+        })
+        .unwrap()
+    }
+
+    /// T2721: the inverse carried along as strips change interval, through
+    /// making it anew, times `J`'s columns is the unit matrix, and the
+    /// tangent solves `J v = -away`. `J` is not symmetric here, so an inverse
+    /// by row in place of by column fails.
+    #[test]
+    fn the_inverse_follows_the_strips_intervals() {
+        let m = 9;
+        let sections: Vec<StripSection> = (0..m).map(section).collect();
+        let strips: Vec<Strip> = sections
+            .iter()
+            .enumerate()
+            .map(|(index, section)| Strip {
+                section,
+                index,
+                angle: 0.0,
+                piece: 10 + index,
+            })
+            .collect();
+        let camber: Vec<f64> = (0..m * m)
+            .map(|k| {
+                let (a, b) = ((k / m) as f64, (k % m) as f64);
+                (3.0 + 0.2 * a) / (1.0 + (a - b) * (a - b) + 0.3 * b)
+            })
+            .collect();
+        let away: Vec<f64> = (0..m).map(|a| 0.3 - 0.1 * a as f64).collect();
+        let mut system = System {
+            strips,
+            camber,
+            inverse: None,
+            changes: 0,
+        };
+        system.refresh();
+        let mut anew = 0;
+        for n in 0..2 * REFRESH {
+            let k = (n * 5) % m;
+            system.shift(k, (n / m) % 2 == 0);
+            anew += usize::from(system.changes == 0);
+            // J from its definition, by column.
+            let j = |a: usize, b: usize| {
+                let strip = &system.strips[b];
+                let p = strip.slope();
+                let own = if a == b { p } else { 0.0 };
+                own - system.camber[a * m + b] * (p / strip.section.curve.slope - 1.0)
+            };
+            let inverse = system.inverse.as_ref().unwrap();
+            for b in 0..m {
+                let column: Vec<f64> = (0..m).map(|a| j(a, b)).collect();
+                for (a, x) in times(inverse, &column).into_iter().enumerate() {
+                    let unit = if a == b { 1.0 } else { 0.0 };
+                    assert!((x - unit).abs() < 1e-11, "change {n}: ({a}, {b}) {x}");
+                }
+            }
+            let (v, dt) = system.tangent(&away).unwrap();
+            for (a, away) in away.iter().enumerate() {
+                let sum: f64 = (0..m).map(|b| j(a, b) * v[b]).sum();
+                assert!((sum + dt * away).abs() < 1e-11, "change {n}: row {a}");
+            }
+        }
+        assert_eq!(anew, 2, "made anew every {REFRESH} changes");
     }
 }

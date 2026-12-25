@@ -643,16 +643,19 @@ fn newton(
         "one row per strip"
     );
     let active: Vec<usize> = (0..n).filter(|&i| sections[i].is_some()).collect();
+    // `S` by column, so every strip's sum goes on at once (T2721).
+    let columns: Vec<Vec<f64>> = active
+        .iter()
+        .map(|&j| s.iter().map(|row| row[j]).collect())
+        .collect();
     let lift = |delta: &[f64]| -> Vec<f64> {
-        (0..n)
-            .map(|i| {
-                let mut c = cl0[i];
-                for &j in &active {
-                    c += s[i][j] * delta[j];
-                }
-                c
-            })
-            .collect()
+        let mut cl = cl0.to_vec();
+        for (column, &j) in columns.iter().zip(&active) {
+            for (c, s) in cl.iter_mut().zip(column) {
+                *c += s * delta[j];
+            }
+        }
+        cl
     };
     let largest = |r: &[f64]| r.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
     let squares = |r: &[f64]| r.iter().map(|x| x * x).sum::<f64>();
@@ -728,11 +731,13 @@ fn newton(
         if accepted.is_none() {
             let mut jtj = vec![0.0; m * m];
             let mut jtr = vec![0.0; m];
-            for a in 0..m {
-                for b in 0..m {
-                    jtj[a * m + b] = (0..m).map(|k| jac[k * m + a] * jac[k * m + b]).sum();
+            for (row, r) in jac.chunks(m).zip(&rr) {
+                for (a, x) in row.iter().enumerate() {
+                    for (sum, y) in jtj[a * m..(a + 1) * m].iter_mut().zip(row) {
+                        *sum += x * y;
+                    }
+                    jtr[a] += x * r;
                 }
-                jtr[a] = (0..m).map(|k| jac[k * m + a] * rr[k]).sum();
             }
             let mut mu = 1e-4;
             for _ in 0..=40 {

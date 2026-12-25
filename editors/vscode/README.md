@@ -242,7 +242,7 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   only; it is off while a named file is missing or the sweep has more points
   than max_points); beside it the form says how many points the sweep runs,
   and **Preview points** lists the first 20 of them (**Copy** puts them on
-  the clipboard for a spreadsheet).
+  the clipboard for a spreadsheet, **MD** as a Markdown table).
 
 **Run cases and results:**
 
@@ -647,7 +647,8 @@ its buttons:
 - **Run sweep** runs `volar sweep` in a terminal (trusted folders only;
   disabled while a named file is missing).
 - **Preview points** lists the first points under the form; its **Copy**
-  copies them as tab-separated text.
+  copies them as tab-separated text, its **MD** as a Markdown table (as the
+  results and the summary do).
 - **Show results** shows the written CSV as a line plot of one output against
   one parameter (a line for each set of the other parameters' values; pick
   both above the plot) and a table that sorts by any column (click its

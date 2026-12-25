@@ -363,6 +363,41 @@ suite("sweep editor", () => {
     assert.ok(copied.type === "picture-copied" && copied.uri === uri);
     assertCopied(copied, fs.readFileSync(picture.fsPath));
 
+    // T2744: each table's MD button copies it as Markdown, the results with every digit of the CSV.
+    const markdown = async (table: "preview" | "summary" | "results") => {
+      const copied = next(editor.onDidReport, (r) => r.type === "copied" && r.uri === uri, 30_000, `${table} copied`);
+      editor.copyMarkdown(doc, table);
+      const r = await copied;
+      assert.ok(r.type === "copied");
+      return r.text;
+    };
+    const [head, ...lines] = fs
+      .readFileSync(path.join(dir, "out.csv"), "utf8")
+      .trimEnd()
+      .split(/\r?\n/)
+      .map((l) => l.split(","));
+    const row = (cells: string[]) => `| ${cells.join(" | ")} |\n`;
+    const rule = (n: number) => `| --- |${" ---: |".repeat(n - 1)}\n`;
+    assert.strictEqual(
+      await markdown("results"),
+      `### out.csv\n\n${row(head)}${rule(head.length)}${lines.map(row).join("")}`,
+    );
+    const previewed = next(editor.onDidReport, (r) => r.type === "previewed" && r.uri === uri, 30_000, "the points");
+    assert.strictEqual(await editor.showPoints(doc), true);
+    await previewed;
+    const points = (await markdown("preview")).split("\n");
+    assert.deepStrictEqual(points.slice(0, 4), ["### Points", "", "| # | alpha | Mach |", "| --- | ---: | ---: |"]);
+    assert.strictEqual(points.length, 4 + 6 + 1);
+    const summarised = next(editor.onDidReport, (r) => r.type === "summarised" && r.uri === uri, 30_000, "the summary");
+    assert.strictEqual(await editor.showSummary(doc), true);
+    await summarised;
+    const summary = (await markdown("summary")).split("\n");
+    assert.strictEqual(summary[0], "### Summary of out.csv");
+    assert.ok(
+      summary.some((l) => l.startsWith("| CL | ")),
+      summary.join("\n"),
+    );
+
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {
       const changed = next(editor.onDidReport, (r) => r.type === "notes" && r.uri === uri, 30_000, what);

@@ -503,6 +503,22 @@ export function previewText(preview) {
 }
 
 /**
+ * T2744: the same table (`{header, rows}`) as Markdown under the heading
+ * `title`, as the results panel's MD buttons write theirs: the first column
+ * to the left, the others to the right, `|` and `\\` escaped and a cell's
+ * line ends as spaces; "" without rows.
+ */
+export function previewMarkdown(title, preview) {
+  if (preview.rows.length === 0) {
+    return "";
+  }
+  const cell = (c) => String(c).replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\s*[\r\n]+\s*/g, " ");
+  const line = (cells) => `| ${cells.map(cell).join(" | ")} |\n`;
+  const rule = `|${preview.header.map((_, k) => (k === 0 ? " --- " : " ---: ")).join("|")}|\n`;
+  return [`### ${title}\n\n`, line(preview.header), rule, ...preview.rows.map(line)].join("");
+}
+
+/**
  * T1749: the key of the sweep an answer describes (its parsed `sweep`),
  * so a preview is kept across a redraw only while the sweep is the same;
  * null for an answer without a sweep.

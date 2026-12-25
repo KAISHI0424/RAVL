@@ -658,6 +658,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     return true;
   }
 
+  /** T2744, for tests: press the MD button of one of the tables in the open sweep editor of `document`. */
+  copyMarkdown(document: vscode.TextDocument, table: "preview" | "summary" | "results"): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "press-markdown", table });
+  }
+
   /** T2884, for tests: press "Copy picture" in the open sweep editor of `document`. */
   copyPicture(document: vscode.TextDocument): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-copy-picture" });

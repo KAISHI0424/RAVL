@@ -225,6 +225,43 @@ fn refuse_empty(mesh: &volar_geom::mesh::Mesh) -> Result<(), String> {
 /// What a model without vortex elements is called (T2777).
 pub const NO_VORTICES: &str = volar_geom::input::NO_VORTICES;
 
+/// `volar locus --polars FILE --trim-each` (T1297): run case `case` trimmed
+/// again with the polars ([`polar_systems`]) at each of `rows`' speeds and
+/// densities (the inputs a speed sweep gives), since the strips' Reynolds
+/// numbers change with them: what `volar modes --polars` gives for a run
+/// file with that row's velocity and density.
+///
+/// # Errors
+/// The first row whose trim fails, by its speed and why, and
+/// [`polar_systems`]' own.
+pub fn polar_row_systems(
+    l: &Loaded,
+    case: usize,
+    rows: &[(f64, SysInputs)],
+    polars: (
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    ),
+) -> Result<Vec<(f64, Box<CaseSystem>)>, String> {
+    let mut run = l.run.clone();
+    rows.iter()
+        .map(|(value, row)| {
+            if let RunFile::Read { tables, .. } = &mut run {
+                for k in [ip::VEE, ip::RHO] {
+                    tables.parval[case - 1][k] = row.parval[k];
+                }
+            }
+            match polar_systems_of(l, &run, &[case], polars)?.pop() {
+                Some((_, Outcome::System(cs))) => Ok((*value, cs)),
+                Some((_, Outcome::Skipped(lines))) => {
+                    Err(format!("at velocity {value}: {}", lines.join("; ")))
+                }
+                None => Err(format!("run case {case} got no system")),
+            }
+        })
+        .collect()
+}
+
 /// `volar modes --polars` (T1116): the systems of the run cases in
 /// `wanted` (from 1), each trimmed with the section polars `polars` from a
 /// fresh session, as `volar trim --polars` trims it (the side file's
@@ -238,13 +275,26 @@ pub const NO_VORTICES: &str = volar_geom::input::NO_VORTICES;
 pub fn polar_systems(
     l: &Loaded,
     wanted: &[usize],
+    polars: (
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    ),
+) -> Result<Vec<(usize, Outcome)>, String> {
+    polar_systems_of(l, &l.run, wanted, polars)
+}
+
+/// [`polar_systems`] of the run cases `run` instead of `l`'s own.
+fn polar_systems_of(
+    l: &Loaded,
+    run: &RunFile,
+    wanted: &[usize],
     (span, scales): (
         &volar_aero::polar::SpanPolars,
         volar_aero::polar::UnitScales,
     ),
 ) -> Result<Vec<(usize, Outcome)>, String> {
     use volar_aero::polar::{polar_drag, polar_moment, strip_conditions_in_units, strip_weights};
-    let (file, mesh, run, run_name) = (&l.file, &l.mesh, &l.run, &l.run_name);
+    let (file, mesh, run_name) = (&l.file, &l.mesh, &l.run_name);
     let RunFile::Read { tables, .. } = run else {
         return Err(format!("{run_name}: can't be read"));
     };

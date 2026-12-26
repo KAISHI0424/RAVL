@@ -4118,7 +4118,18 @@ fn locus_outputs() {
         // T1400: the level-flight speed sweep.
         (&["--speed", "20:30:3", "--level"][..], "velocity"),
     ] {
-        for extra in [&[][..], &["--polars", "test.polars"][..]] {
+        // T1297: a trim a row, whose Reynolds numbers need a real density.
+        let each = [
+            "--polars",
+            "test.polars",
+            "--trim-each",
+            "--wave-drag",
+            "0.8",
+        ];
+        let again = parameter == "velocity" && sweep.len() == 2;
+        let mut extras = vec![&[][..], &["--polars", "test.polars"][..]];
+        extras.extend(again.then_some(&each[..]));
+        for extra in extras {
             let args = [&["locus", "test.avl", "-q"][..], sweep, extra].concat();
             let table = run(&args);
             let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
@@ -4166,6 +4177,20 @@ fn locus_outputs() {
                 let clamped = &trim["cases"][0]["clamped"];
                 assert!(!clamped.as_array().unwrap().is_empty());
                 assert_eq!(&v["clamped"], clamped);
+                if extra.len() > 2 {
+                    let trims = v["trims"].as_array().unwrap();
+                    assert_eq!(trims.len(), rows.len());
+                    assert!(trims.iter().all(|t| t["cdw"].is_number()), "{trims:?}");
+                    // Each row's keys are needed, and no other is known.
+                    for key in ["clamped", "re_range", "re_range_at", "other"] {
+                        let mut bad = v.clone();
+                        let row = bad["trims"][1].as_object_mut().unwrap();
+                        if row.remove(key).is_none() {
+                            row.insert(key.into(), json!(1));
+                        }
+                        assert!(check_against(&bad, &s).is_some(), "{key}");
+                    }
+                }
             }
         }
     }

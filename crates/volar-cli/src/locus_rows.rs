@@ -4,11 +4,12 @@
 
 use volar_dyn::lagterms::with_rate_terms;
 use volar_dyn::locus::{
-    LocusError, LocusRow, inputs_locus_with, level_speed_inputs, mass_inputs, sweep_inputs,
+    LocusError, LocusRow, inputs_locus, inputs_locus_with, level_speed_inputs, mass_inputs,
+    sweep_inputs,
 };
 use volar_dyn::sysmat::{SysInputs, appmat, ip, sysmat};
 
-use crate::dynamics::CaseSystem;
+use crate::dynamics::{CaseSystem, Loaded, polar_row_systems};
 
 /// What the locus sweeps, and its values.
 #[derive(Debug, Clone)]
@@ -32,6 +33,42 @@ impl Swept {
     }
 }
 
+/// The inputs of each row of a locus of the case `cs` over `swept`: its own
+/// with the row's speed (and density) or mass.
+fn row_inputs(cs: &CaseSystem, swept: &Swept) -> Result<Vec<(f64, SysInputs)>, LocusError> {
+    match swept {
+        Swept::Speed(s) => Ok(sweep_inputs(&cs.inputs, ip::VEE, s)),
+        Swept::LevelSpeed(s) => level_speed_inputs(&cs.inputs, s),
+        Swept::Mass(s) => Ok(mass_inputs(&cs.inputs, s)),
+    }
+}
+
+/// The locus of the case `cs` of `l`, trimmed with `polars`, over the speeds
+/// of `swept`, each row trimmed again with them at its own speed and density
+/// (T1297, [`polar_row_systems`]), and those rows' cases.
+///
+/// # Errors
+/// [`polar_row_systems`]' message, or as [`locus_rows`].
+pub fn trimmed_locus_rows(
+    l: &Loaded,
+    cs: &CaseSystem,
+    swept: &Swept,
+    polars: (
+        &volar_aero::polar::SpanPolars,
+        volar_aero::polar::UnitScales,
+    ),
+) -> Result<(Vec<LocusRow>, Vec<CaseSystem>), String> {
+    let head = |e: LocusError| format!("run case {} of {}: {e}", cs.case, l.run_name);
+    let rows = row_inputs(cs, swept).map_err(head)?;
+    let trimmed = polar_row_systems(l, cs.case, &rows, polars)?;
+    let inputs: Vec<(f64, SysInputs)> = trimmed
+        .iter()
+        .map(|(v, t)| (*v, t.inputs.clone()))
+        .collect();
+    let rows = inputs_locus(&inputs).map_err(head)?;
+    Ok((rows, trimmed.into_iter().map(|(_, t)| *t).collect()))
+}
+
 /// The locus of the case `cs` (built by SYSMAT, with its rate terms if it has
 /// any) of the run file `run_name` over `swept`. With `approximate` (T949)
 /// each row's system is APPMAT's, Etkin's approximate expressions, with the
@@ -46,12 +83,8 @@ pub fn locus_rows(
     swept: &Swept,
     approximate: bool,
 ) -> Result<Vec<LocusRow>, String> {
-    let (inputs, r) = (&cs.inputs, cs.system.r);
-    let rows = match swept {
-        Swept::Speed(s) => Ok(sweep_inputs(inputs, ip::VEE, s)),
-        Swept::LevelSpeed(s) => level_speed_inputs(inputs, s),
-        Swept::Mass(s) => Ok(mass_inputs(inputs, s)),
-    };
+    let r = cs.system.r;
+    let rows = row_inputs(cs, swept);
     let singular = std::cell::Cell::new(None);
     let rows = rows.and_then(|rows| {
         let build = |p: &SysInputs| {

@@ -751,7 +751,10 @@ clamped at the trimmed state, `re_range` their Reynolds number range
 only with those options; with `--karman-tsien`, `critical_mach_strips` and
 `near_critical_strips` name the trimmed state's strips as `volar solve
 --json` does (T1393); with `--wave-drag`, `cdw` is the wave drag's share of
-CD at the trimmed state, as `volar modes --json` gives it (T1419).
+CD at the trimmed state, as `volar modes --json` gives it (T1419). With
+`--trim-each` (T1297) those keys are still the run case's own, and `trims`
+has one object per row with that row's `clamped`, `re_range`, `re_range_at`
+and, with `--wave-drag`, `cdw`.
 
 ## `volar grid --json <file.avl> --vary ...` (T952)
 

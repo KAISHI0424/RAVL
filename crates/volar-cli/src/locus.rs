@@ -8,8 +8,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use volar_cli::cli::CaseArg;
-use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model};
-use volar_cli::locus_rows::{Swept, locus_rows};
+use volar_cli::dynamics::{CaseSystem, LagModel, NO_APPARENT_MASS, Outcome, session_systems_model};
+use volar_cli::locus_rows::{Swept, locus_rows, trimmed_locus_rows};
 use volar_dyn::eigen::{Eigenvalue, NRMAX, eig_file};
 use volar_dyn::locus::{LocusRow, locus_table};
 use volar_io::case::RunFile;
@@ -25,13 +25,16 @@ use crate::modes::{load_with_run, wanted_cases};
 /// gives at the case kept) instead of SYSMAT's. With `rate_terms` (task
 /// T1109) each row's system also has the alpha-dot and beta-dot terms of
 /// the case's trimmed state (`volar_dyn::lagterms::with_rate_terms` with
-/// that row's inputs).
+/// that row's inputs). With `trim_each` (T1297) each row is trimmed again
+/// with the polars, at its own speed and density.
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     (path, run): (&Path, Option<&Path>),
     case: usize,
     swept: &Swept,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
+    trim_each: bool,
     designs: &[(String, f64)],
     (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
     eig: Option<(&Path, bool)>,
@@ -72,6 +75,7 @@ pub fn run(
     // T1117: with --polars the case is trimmed with the section polars
     // from a fresh session, as `volar modes --polars` does; the rows are
     // SYSMAT's at that state with each row's speed or mass.
+    let mut row_polars = None;
     let outcomes = match polars {
         Some(side) => match crate::solve::read_polars_kt(side, &loaded.file, path, karman_tsien)
             .and_then(|p| {
@@ -95,6 +99,7 @@ pub fn run(
                 {
                     return fail(msg);
                 }
+                row_polars = trim_each.then_some(p);
                 o
             }
             Err(msg) => return fail(msg),
@@ -139,7 +144,13 @@ pub fn run(
         eprintln!("volar locus: {}: {NO_APPARENT_MASS}", path.display());
     }
     let label = swept.label();
-    let rows = match locus_rows(&cs, &loaded.run_name, swept, approximate) {
+    let rows = match &row_polars {
+        Some(p) => trimmed_locus_rows(&loaded, &cs, swept, (&p.span, p.scales)),
+        None => {
+            locus_rows(&cs, &loaded.run_name, swept, approximate).map(|rows| (rows, Vec::new()))
+        }
+    };
+    let (rows, trims) = match rows {
         Ok(rows) => rows,
         Err(msg) => return fail(msg),
     };
@@ -175,6 +186,20 @@ pub fn run(
                 // T1485: with the trimmed case's Reynolds number range.
                 volar_cli::strip_polars::add_state_json(&mut v, c, &cs.re_range);
             }
+        }
+        // T1297: what each row's own trim read.
+        if trim_each {
+            let of = |cs: &CaseSystem| {
+                let mut row = serde_json::json!({});
+                if let Some(c) = &cs.clamped {
+                    volar_cli::strip_polars::add_state_json(&mut row, c, &cs.re_range);
+                }
+                if let Some(cdw) = cs.cdw {
+                    row["cdw"] = crate::solve::number(cdw);
+                }
+                row
+            };
+            v["trims"] = trims.iter().map(of).collect();
         }
         if karman_tsien {
             v["karman_tsien"] = serde_json::Value::Bool(true);

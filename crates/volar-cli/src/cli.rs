@@ -1781,6 +1781,12 @@ pub enum Command {
         /// system is built, as volar modes --polars does
         #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
         polars: Option<PathBuf>,
+        /// With --polars and --speed: trim each row again with the polars at
+        /// its own speed and density, whose Reynolds numbers they read,
+        /// instead of keeping the run case's trimmed state (slower: a trim
+        /// a row)
+        #[arg(long = "trim-each", requires = "polars", conflicts_with = "mass")]
+        trim_each: bool,
         #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
         karman_tsien: bool,
         #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]

@@ -312,7 +312,11 @@ Every `volar` command that solves takes the side file with `--polars FILE`
 - `volar response`, `volar bode`, `volar locus`: the system of `volar modes
   --polars` (the case trimmed with the polars, then SYSMAT), its time
   response to a control step or gust, its gains and phases to a sine of
-  either, and its root locus over speed or mass.
+  either, and its root locus over speed or mass. The locus keeps the state
+  trimmed at the run case's own speed; `volar locus --trim-each` (T1297)
+  trims every speed again, since the strips' Reynolds numbers change with it
+  (with `--level` also with the density): each row is then what `volar modes
+  --polars` gives for a run file with that speed and density.
 - `volar grid`: each state of the sweep with the polars, one setup per
   Mach number and reference point.
 - `volar polars`: every strip's polar over an alpha sweep about a run
@@ -347,6 +351,7 @@ $ volar modes test.avl --polars test.polars
 $ volar response test.avl --polars test.polars --control elevator --step 1 --time 2
 $ volar bode test.avl --polars test.polars --control elevator --frequency 0.1:100:7
 $ volar locus test.avl --polars test.polars --speed 20:40:3
+$ volar locus test.avl --polars test.polars --speed 20:40:3 --trim-each
 $ volar grid test.avl --polars test.polars --vary alpha=0:8:3
 $ volar polars test.avl --alpha 0,4,8 --json
 $ volar stall test.avl --polars stall.polars --alpha 0:16:5

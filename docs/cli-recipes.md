@@ -1204,7 +1204,11 @@ $ volar modes test-polars.avl --polars wing-stab.polars
 $ volar response test-polars.avl --polars wing-stab.polars --control elevator --step 1 --time 2
 $ volar bode test-polars.avl --polars wing-stab.polars --control elevator --frequency 1,10
 $ volar locus test-polars.avl --polars wing-stab.polars --speed 20:40:3
+$ volar locus test-polars.avl --polars wing-stab.polars --speed 20:40:3 --trim-each
 ```
+
+The last one trims every speed again, as the strips' Reynolds numbers change
+with it; the one before keeps the state trimmed at the run case's speed.
 
 For a plot script, `--json` gives the time history and the root locus as
 one object each: `columns` in the CSV's or the table's order and `series`,

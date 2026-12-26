@@ -54,6 +54,9 @@
 //!   `replay.schema.json`, the JSON matching standard error's verdict;
 //! - T1908: `volar modes --json --conditions --levels A,IIL
 //!   --mass-sensitivities` of plane and supra against `modes.schema.json`;
+//! - T3121: every command's `--json` on models no sample has (surfaces without
+//!   vortex elements, a body alone, one strip, a Latin-1 name) against its
+//!   schema;
 //! - outputs with a required key removed, an unknown key added, or a value
 //!   of the wrong type fail, with the path of the problem.
 
@@ -61,7 +64,7 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 use serde_json::{Value, json};
-use volar_testdata::{runs_dir, workspace_root};
+use volar_testdata::{runs_dir, test_id, workspace_root};
 
 /// Why `v` does not satisfy `schema`, with the JSON path, or `None`.
 fn invalid(v: &Value, schema: &Value, root: &Value, path: &str) -> Option<String> {
@@ -5636,4 +5639,87 @@ fn pressures_outputs() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
+}
+
+/// T3121: models no sample has: surfaces without vortex elements (a tail
+/// beside a wing, and alone), a body alone, a surface of one strip with one
+/// vortex element, and a name in Latin-1. What every command answers with
+/// `--json` fits its schema.
+#[test]
+fn odd_models_fit() {
+    let data = workspace_root().join("tests/data");
+    let dir = std::env::temp_dir().join(format!("volar-odd-schemas-{}", test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let copy = |from: &str, to: &str| {
+        std::fs::copy(data.join(from), dir.join(to)).unwrap();
+    };
+    copy("empty-strips/tail-last.avl", "tail.avl");
+    copy("empty-strips/all-empty.avl", "empty.avl");
+    copy("avl-quirks/image-names/n08_latin1.avl", "latin.avl");
+    copy("avl-quirks/empty-bodies/pod.dat", "pod.dat");
+    let head = "T\n0.0\n0 0 0.0\n10.0 1.0 10.0\n0.25 0.0 0.0\n";
+    let pod = "BODY\nPod\n10 1.0\nBFILE\npod.dat\n";
+    let one = "SURFACE\nPlate\n1 0.0 1 0.0\nSECTION\n0 0 0 1 0\nSECTION\n0 5 0 1 0\n";
+    std::fs::write(dir.join("body.avl"), format!("{head}{pod}")).unwrap();
+    std::fs::write(dir.join("one.avl"), format!("{head}{one}")).unwrap();
+    let mass = "Lunit = 1.0 m\nMunit = 1.0 kg\nTunit = 1.0 s\ng = 9.81\nrho = 1.225\n\
+                10 0.25 0 0 1 2 3\n";
+    let run = " Run case  1:  a\n\n alpha  -> alpha = 4.0\n beta -> beta = 1.0\n pb/2V -> pb/2V = 0.0\n \
+               qc/2V -> qc/2V = 0.0\n rb/2V -> rb/2V = 0.0\n elevator -> elevator = 1.0\n\n \
+               velocity = 10.0 m/s\n density = 1.225 kg/m^3\n grav.acc. = 9.81 m/s^2\n \
+               X_cg = 0.25\n mass = 10.0\n Ixx = 1.0\n Iyy = 2.0\n Izz = 3.0\n";
+    let (mut bad, mut none) = (Vec::new(), Vec::new());
+    for name in ["tail", "empty", "body", "one", "latin"] {
+        std::fs::write(dir.join(format!("{name}.mass")), mass).unwrap();
+        std::fs::write(dir.join(format!("{name}.run")), run).unwrap();
+        let file = format!("{name}.avl");
+        for (schema_name, args) in [
+            ("solve", vec!["solve", "--elements", "--critical-mach"]),
+            ("solve", vec!["trim", "--velocity", "10"]),
+            ("derivs", vec!["derivs"]),
+            ("derivs", vec!["derivs", "--body"]),
+            ("derivs", vec!["derivs", "--mixed"]),
+            ("hinge", vec!["hinge"]),
+            ("shear", vec!["shear", "--torsion"]),
+            ("loads", vec!["loads", "--resultant"]),
+            ("loads", vec!["loads", "--per-strip"]),
+            (
+                "grid",
+                vec!["grid", "--vary", "alpha=0:2:2", "--derivatives"],
+            ),
+            ("survey", vec!["survey", "--line=2,0,0.5:6,0,0.5:2"]),
+            ("pressures", vec!["pressures"]),
+            ("modes", vec!["modes", "--case", "1", "--conditions"]),
+            ("locus", vec!["locus", "--speed", "8:12:3"]),
+            ("response", vec!["response", "--gust", "w", "--step", "1"]),
+        ] {
+            let out = Command::cargo_bin("volar")
+                .unwrap()
+                .current_dir(&dir)
+                .args(&args)
+                .args([&file, "--json", "-q"])
+                .output()
+                .unwrap();
+            if out.stdout.is_empty() {
+                none.push(format!("{name} {}", args[0]));
+                continue;
+            }
+            let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+            if let Some(e) = check_against(&v, &schema(&format!("{schema_name}.schema.json"))) {
+                bad.push(format!("{name} {args:?}: {e}"));
+            }
+        }
+        let bytes = std::fs::read(dir.join(&file)).unwrap();
+        let latin1 = volar_io::text::decode(&bytes).latin1;
+        let avl = volar_geom::input::load_avl_bytes(&bytes, &dir).unwrap();
+        let mesh = volar_geom::mesh::Mesh::from_avl(&avl, &dir, latin1).unwrap();
+        let v = serde_json::from_str(&volar_geom::json::to_json(&mesh)).unwrap();
+        if let Some(e) = check_against(&v, &schema("geometry.schema.json")) {
+            bad.push(format!("{name}: {e}"));
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(bad, Vec::<String>::new());
+    // A model that has no modes says so instead.
+    assert_eq!(none, ["empty modes", "empty locus", "empty response"]);
 }

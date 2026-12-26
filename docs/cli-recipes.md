@@ -1192,6 +1192,18 @@ python3 tools/plot/plot_json.py l.json
 python3 tools/plot/plot_json.py l.json --save locus.png
 ```
 
+`tools/plot/plot_modes_locus.py` puts the eigenvalue files of several
+systems into one complex plane, one colour per run case and one marker per
+system, so that what the approximate system or the rate terms change can be
+seen (`--points` prints the points as JSON and needs no matplotlib):
+
+```text
+volar modes supra.avl --locus full.csv
+volar modes supra.avl --approximate --locus approximate.csv
+python3 tools/plot/plot_modes_locus.py full.csv approximate.csv
+python3 tools/plot/plot_modes_locus.py full.csv approximate.csv --save locus.png
+```
+
 `volar polars` writes every strip's polar over an alpha sweep, about the
 run case's state (trimmed when the case needs it, with the file's own drag;
 `--trim-with-polars` trims with the polars, so that a strip's numbers at the

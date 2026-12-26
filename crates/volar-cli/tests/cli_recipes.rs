@@ -615,11 +615,18 @@ fn recipe_tools_paths_exist() {
     assert!(page.contains("--json -q > r.json") && page.contains("--json -q > l.json"));
 }
 
-/// T1414: tools/plot/plot_json.py's usage text shows the same command
-/// lines, in the same order, as docs/cli-recipes.md's plot block (the
+/// T1414, T2762: each plot script's usage text shows the same command
+/// lines, in the same order, as docs/cli-recipes.md's plot block of it (the
 /// ```text block that runs the script), `--save` among them.
 #[test]
 fn plot_script_usage_matches_the_recipe() {
+    for script in ["plot_json.py", "plot_modes_locus.py"] {
+        usage_matches_the_recipe(script);
+    }
+}
+
+fn usage_matches_the_recipe(script: &str) {
+    let script = format!("tools/plot/{script}");
     let read = |rel: &str| {
         std::fs::read_to_string(workspace_root().join(rel))
             .unwrap()
@@ -630,11 +637,11 @@ fn plot_script_usage_matches_the_recipe() {
         .split("```text\n")
         .skip(1)
         .map(|b| &b[..b.find("```").unwrap()])
-        .find(|b| b.contains("tools/plot/plot_json.py"))
+        .find(|b| b.contains(&script))
         .expect("the plot block")
         .lines()
         .collect();
-    let script = read("tools/plot/plot_json.py");
+    let script = read(&script);
     let doc = &script[..script[3..].find("\"\"\"\n").unwrap()];
     let usage: Vec<&str> = doc
         .lines()

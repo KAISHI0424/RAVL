@@ -11,6 +11,16 @@ use volar_io::polar_side::{FlapLines, refused_lines};
 /// The note `volar check` prints for a file it read as Latin-1.
 pub const LATIN1_NOTE: &str = "read as Latin-1: the file is not UTF-8";
 
+/// The formatted text of `file` as bytes: Latin-1 bytes for a file read as
+/// Latin-1 (names keep the file's bytes), UTF-8 otherwise.
+///
+/// # Errors
+/// A model that no `.avl` file can hold.
+pub fn formatted(file: &volar_io::avl::AvlFile, latin1: bool) -> Result<Vec<u8>, String> {
+    let text = volar_io::avl::write_avl(file).map_err(|e| e.to_string())?;
+    Ok(file_text(&text, latin1))
+}
+
 /// Text that came from the file, in the bytes `volar check` prints: for a
 /// file read as Latin-1, each character as its Latin-1 byte, as AVL prints
 /// the bytes it read (T236); otherwise UTF-8. A message with a character

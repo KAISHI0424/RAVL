@@ -45,6 +45,7 @@ pub mod stall_table;
 pub mod strip_polars;
 pub mod survey;
 pub mod sweep_best;
+pub mod sweep_models;
 #[cfg(feature = "parquet")]
 pub mod sweep_parquet;
 pub mod sweep_trims;

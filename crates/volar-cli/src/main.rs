@@ -20,7 +20,6 @@ mod startup;
 mod state_from;
 mod stl;
 mod sweep;
-mod sweep_models;
 
 use std::process::ExitCode;
 
@@ -1035,7 +1034,7 @@ fn run(cli: Cli) -> ExitCode {
             models: Some(dir),
             force,
             ..
-        } => sweep_models::run(&file, &dir, force),
+        } => volar_cli::sweep_models::run(&file, &dir, force),
         Command::Sweep {
             file: Some(file),
             failed_parameters: Some(csv),

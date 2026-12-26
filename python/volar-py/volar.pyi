@@ -473,6 +473,12 @@ class _SweepPoints(_SweepPointsBase, total=False):
     # Only when rate_terms finds no wake lag in the model.
     no_wake_lag: _NoWakeLag
 
+# models: each point's .avl file, by its name in the folder.
+class _SweepModels(TypedDict):
+    columns: list[str]
+    points: _Floats
+    models: list[str]
+
 # lag_pairs: [upstream, downstream] surface names for the sweep file's key.
 class _NoWakeLag(TypedDict):
     component: int
@@ -1061,6 +1067,7 @@ def sweep(
     path: _Path, *, fast: Optional[bool] = None, summary: Literal[True], progress: Optional[_Progress] = None
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
+def sweep_models(path: _Path, folder: _Path, *, force: bool = False) -> _SweepModels: ...
 def check(path: _Path, *, polars: Optional[_Path] = None) -> _Check: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...
 @overload

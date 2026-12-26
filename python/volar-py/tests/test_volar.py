@@ -1387,6 +1387,46 @@ def test_sweep_points_equal_the_dry_run(tmp_path):
     assert [[float(x) for x in r] for r in rows[1:]] == got["points"].tolist()
 
 
+def test_sweep_models_equal_the_command_lines(tmp_path):
+    """The files of `volar sweep --models` byte for byte, and its index."""
+    import shutil
+
+    import numpy as np
+
+    for name in ["b737.avl", "b737.mass", "b737.run", "a1.dat"]:
+        shutil.copy(RUNS / name, tmp_path / name)
+    shutil.copy(ROOT / "tests" / "data" / "sweepmodels" / "b737.toml", tmp_path / "b737.toml")
+    path, ours, theirs = tmp_path / "b737.toml", tmp_path / "ours", tmp_path / "theirs"
+    with pytest.raises(NotADirectoryError, match="ours is not a folder$"):
+        volar.sweep_models(path, ours)
+    ours.mkdir()
+    theirs.mkdir()
+    got = volar.sweep_models(path, ours)
+    subprocess.run([VOLAR, "sweep", str(path), "--models", str(theirs)], check=True, capture_output=True)
+    files = sorted(p.name for p in theirs.iterdir())
+    assert len(files) == 8 and files == sorted(p.name for p in ours.iterdir())
+    for name in files:
+        assert (ours / name).read_bytes() == (theirs / name).read_bytes(), name
+    assert list(got) == ["columns", "points", "models"]
+    rows = list(csv.reader(io.StringIO((theirs / "models.csv").read_text())))
+    assert rows[0] == ["model", *got["columns"]]
+    assert [r[0] for r in rows[1:]] == got["models"] == ["model-1.avl"] * 2 + ["model-2.avl"] * 2
+    assert got["points"].dtype == np.float64
+    assert [[float(x) for x in r[1:]] for r in rows[1:]] == got["points"].tolist()
+    # The same again; not over another's file, unless told to.
+    volar.sweep_models(path, ours)
+    index = ours / "models.csv"
+    index.write_text("mine")
+    (ours / "model-2.avl").unlink()
+    with pytest.raises(FileExistsError, match="models.csv exists; give force=True to replace it$"):
+        volar.sweep_models(path, ours)
+    assert index.read_text() == "mine" and not (ours / "model-2.avl").exists()
+    volar.sweep_models(path, ours, force=True)
+    assert index.read_bytes() == (theirs / "models.csv").read_bytes()
+    with pytest.raises(ValueError, match="no-such.toml"):
+        volar.sweep_models(tmp_path / "no-such.toml", ours)
+
+
 def test_sweep_points_groups_equal_the_dry_run(tmp_path):
     """T1891: `geometries` and `design_sets` as `volar sweep --dry-run --json` gives them."""
     import shutil
@@ -1794,7 +1834,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 48  # response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 49  # sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2327,7 +2367,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
     others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
     assert others - {n for row in rows for n in row} == {
-        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
+        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_models", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
     }
 
 

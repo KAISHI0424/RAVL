@@ -19,6 +19,7 @@ export const COMMANDS = {
   runSweep: "volar.runSweep",
   // T2226: `volar check FILE.toml` in a terminal.
   checkSweep: "volar.checkSweep",
+  writeModels: "volar.writeModels",
   exportStl: "volar.exportStl",
   openSettings: "volar.openSettings",
 } as const;
@@ -268,6 +269,33 @@ export function checkSweepDone(file: string, code: number): { text: string; fail
   return code === 1
     ? { text: `VOLAR: ${name} can't run as it is (exit code 1); its terminal says why.`, failed: true }
     : { text: `VOLAR: Check Sweep File failed (exit code ${code}); its terminal says why.`, failed: true };
+}
+
+/** T2809: the terminal line that writes the models of the sweep file `file` into `folder`, over others with `replace`. */
+export function modelsCommand(file: string, folder: string, shell: Shell, replace = false): string {
+  return `volar sweep ${quoted(file, shell)} --models ${quoted(folder, shell)}${replace ? " --force" : ""}`;
+}
+
+/** T2809: the list of the points `volar sweep --models` writes beside the models. */
+export const MODELS_INDEX = "models.csv";
+
+/** T2809: Write Sweep Models' question for a folder that holds models already. */
+export const replaceModelsQuestion = (folder: string): string =>
+  `VOLAR: ${folder} has a sweep's models already. Replace those of the same names?`;
+
+/** T2809: whether a folder with the files `names` holds a sweep's models. */
+export const holdsModels = (names: readonly string[]): boolean =>
+  names.some((n) => n === MODELS_INDEX || /^model-\d+\.(avl|mass|run)$/.test(n));
+
+/** T2809: what Write Sweep Models says once `volar sweep --models` ended with the exit code `code`. */
+export function modelsDone(file: string, folder: string, code: number): { text: string; failed: boolean } {
+  const name = file.replace(/^.*[\\/]/, "");
+  return code === 0
+    ? {
+        text: `VOLAR: the models of ${name} are in ${folder}, and ${MODELS_INDEX} says which point has which.`,
+        failed: false,
+      }
+    : { text: `VOLAR: Write Sweep Models failed (exit code ${code}); its terminal says why.`, failed: true };
 }
 
 /**

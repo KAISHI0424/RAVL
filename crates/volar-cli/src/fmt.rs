@@ -14,14 +14,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::check::{error_text, file_text, warning_lines};
-
-/// The formatted text of `file` as bytes: Latin-1 bytes for a file read as
-/// Latin-1 (names keep the file's bytes), UTF-8 otherwise.
-pub fn formatted(file: &volar_io::avl::AvlFile, latin1: bool) -> Result<Vec<u8>, String> {
-    let text = volar_io::avl::write_avl(file).map_err(|e| e.to_string())?;
-    Ok(file_text(&text, latin1))
-}
+use crate::check::{error_text, formatted, warning_lines};
 
 /// What `volar fmt` does with the formatted text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -327,6 +327,11 @@
         "icon": "$(checklist)"
       },
       {
+        "command": "volar.writeModels",
+        "title": "VOLAR: Write Sweep Models...",
+        "icon": "$(file-directory)"
+      },
+      {
         "command": "volar.copyFailedParameters",
         "title": "VOLAR: Copy Failed Points as Parameters",
         "icon": "$(clippy)"
@@ -622,6 +627,11 @@
           "command": "volar.checkSweep",
           "when": "resourceLangId == volar-sweep",
           "group": "1_volar"
+        },
+        {
+          "command": "volar.writeModels",
+          "when": "resourceLangId == volar-sweep",
+          "group": "1_volar"
         }
       ],
       "commandPalette": [
@@ -715,6 +725,10 @@
         },
         {
           "command": "volar.checkSweep",
+          "when": "editorLangId == volar-sweep"
+        },
+        {
+          "command": "volar.writeModels",
           "when": "editorLangId == volar-sweep"
         },
         {
@@ -830,6 +844,11 @@
           "command": "volar.checkSweep",
           "when": "view == volar.model && viewItem =~ /^sweepFile/",
           "group": "1_run@4"
+        },
+        {
+          "command": "volar.writeModels",
+          "when": "view == volar.model && viewItem =~ /^sweepFile/",
+          "group": "1_run@5"
         },
         {
           "command": "volar.exportStl",

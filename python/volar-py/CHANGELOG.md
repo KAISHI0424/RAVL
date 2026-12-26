@@ -33,6 +33,8 @@ New functions:
   column per mode.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
+- `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file
+  that AVL opens, with the files it needs.
 - `volar.write_csv` and `volar.read_csv`: the columns of `volar.sweep` or
   `volar.grid` as the CSV the programs write, and back.
 - `volar.sweep_best` and `volar.sweep_first`: the best row of a sweep's

@@ -118,7 +118,10 @@ file as `volar sweep --dry-run` does and returns its `parameters`, its
 points make and the `levels` dict when `[output]` has
 `hq_category` and `hq_class`, solving nothing; with `[[derived]]` tables
 also `derived`, their `paths` and their values as `points`, one
-row per point; `volar.RUN_CASE_NAMES` lists the
+row per point; `volar.sweep_models("sweep.toml", "folder")` writes the
+model of each geometry as an `.avl` file that AVL opens, with the files it
+needs, and returns which point has which (`columns`, `points` and
+`models`); `volar.RUN_CASE_NAMES` lists the
 run-case names a parameter may set besides the model's own names, and
 `volar.MODE_COLUMNS` the `[output]` mode columns.
 `volar.sweep_summary("out.csv")`

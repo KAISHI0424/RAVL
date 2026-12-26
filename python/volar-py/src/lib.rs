@@ -2999,6 +2999,50 @@ fn rerun_failed(
     })
 }
 
+// T2809.
+/// Writes the model of each geometry of a sweep file's points into the folder
+/// `folder`, as `volar sweep --models` does, so that AVL opens them:
+/// `model-1.avl`, ... with copies of the sweep's mass and run files under the
+/// same names, the airfoil and body files they name, and `models.csv`, which
+/// lists the points. Solves nothing. Returns a dict with `columns` (the
+/// parameters and derived values), `points` (a float64 numpy array, one row
+/// per point) and `models` (each point's model, a file name in `folder`).
+/// Raises ValueError with `volar sweep`'s message for a sweep it refuses,
+/// NotADirectoryError without the folder, FileExistsError for a file that is
+/// there with other contents (`force=True` replaces it; before that nothing is
+/// written), and OSError when a file can't be written.
+#[pyfunction]
+#[pyo3(signature = (path, folder, *, force = false))]
+fn sweep_models<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    folder: std::path::PathBuf,
+    force: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::PyArrayMethods;
+    use pyo3::exceptions::{PyFileExistsError, PyNotADirectoryError, PyOSError};
+    use volar_cli::sweep_models::WriteError;
+    let w = volar_cli::sweep_models::write(&path, &folder, force).map_err(|e| match &e {
+        WriteError::Sweep(m) => PyValueError::new_err(m.clone()),
+        WriteError::NoFolder(_) => PyNotADirectoryError::new_err(e.to_string()),
+        WriteError::Exists(p) => PyFileExistsError::new_err(format!(
+            "{} exists; give force=True to replace it",
+            p.display()
+        )),
+        WriteError::System(..) => PyOSError::new_err(e.to_string()),
+    })?;
+    let d = PyDict::new(py);
+    let shape = [w.points.len(), w.columns.len()];
+    d.set_item("columns", w.columns)?;
+    let flat: Vec<f64> = w.points.into_iter().flatten().collect();
+    let array = numpy::PyArray1::from_vec(py, flat)
+        .reshape(shape)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    d.set_item("points", array)?;
+    d.set_item("models", w.files)?;
+    Ok(d)
+}
+
 // T1802.
 /// The failed points of the CSV the sweep file at `path` wrote (`csv`, a
 /// path; the sweep file's `csv` key when not given) as `[[parameter]]`
@@ -5129,6 +5173,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_csv, m)?)?;
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep_models, m)?)?;
     m.add_function(wrap_pyfunction!(check, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;

@@ -502,11 +502,14 @@ either way as the strip furthest past it, at least 0.05.
 
 - The Commands table below says where each command is (the editor's title
   bar has the play button; the rest are under `...`).
-- Run Sweep, Check Sweep File and Export STL start the `volar` program in a terminal
+- Run Sweep, Check Sweep File, Write Sweep Models... and Export STL start the `volar` program in a terminal
   (trusted folders only).
 - The terminal uses the `volar` program Run Case uses, found through
   `volar.cliPath`, `VOLAR_CLI` or beside the server (its file must be called
   `volar`), else the one on `PATH`.
+- Write Sweep Models... writes each geometry of a sweep's points as an `.avl`
+  file into a folder you pick, with the files it needs, so that AVL opens it.
+  It then opens `models.csv`, which says which point has which model.
 - File names are quoted for the terminal's own shell (sh, bash, zsh, fish,
   PowerShell or cmd), so a folder with spaces, `$`, `&` or accents in its
   name works.
@@ -648,6 +651,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: All Cases Columns...** | yes |  |  |  |
 | **VOLAR: Run Sweep** | yes | yes |  | yes |
 | **VOLAR: Check Sweep File** | yes | yes |  | yes |
+| **VOLAR: Write Sweep Models...** | yes | yes |  | yes |
 | **VOLAR: Copy Failed Points as Parameters** | yes |  |  | yes |
 | **VOLAR: Rerun Failed Sweep Points** | yes |  |  | yes |
 | **VOLAR: Export STL** | yes | yes |  | yes |

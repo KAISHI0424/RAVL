@@ -386,7 +386,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
                 .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
                 .collect::<Vec<_>>(),
             // T3084: the files and options the text names.
-            "uses": volar_cli::sweep_trims::uses_json(&sweep, (&model, &mass, &run)),
+            "uses": volar_cli::sweep_trims::uses_json(path, &sweep, (&model, &mass, &run)),
         });
         // T2437: the level columns' category and class, as the dry run's.
         if let Some((a, b)) = &sweep.hq {
@@ -536,6 +536,8 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
             "run": exists(&run).then(|| file(&run)),
             "geometries": groups.as_ref().map(|g| g.geometries),
             "design_sets": groups.as_ref().map(|g| g.design_sets),
+            // T3089: with the run case, the polars and the mode system.
+            "uses": volar_cli::sweep_trims::uses_json(path, &sweep, (&model, &mass, &run)),
         });
         // T1921: the level columns' category and class, when given.
         let mut v = v;

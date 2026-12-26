@@ -697,6 +697,17 @@ fn dry_run_as_json() {
             "mach_warnings": [],
             // T2354: always there.
             "dropped_trims": [],
+            // T3089: as `volar check --json` gives it.
+            "uses": {
+                "model": Path::new("sub.avl").display().to_string(),
+                "mass": null,
+                "run": Path::new("sub.run").display().to_string(),
+                "case": 1,
+                "polars": null,
+                "mode_system": {
+                    "approximate": false, "rate_terms": false, "lag": null, "lag_pairs": [],
+                },
+            },
         })
     );
     // --json goes with --summary or --dry-run only.

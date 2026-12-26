@@ -462,6 +462,7 @@ class _SweepPointsBase(TypedDict):
     design_sets: Optional[int]
     mach_warnings: list[_MachWarning]
     dropped_trims: list[_DroppedTrim]
+    uses: _SweepUses
 
 class _SweepPoints(_SweepPointsBase, total=False):
     # Only when [output] has hq_category and hq_class.
@@ -553,6 +554,7 @@ class _CheckSweepBase(TypedDict):
 
 class _SweepPolars(TypedDict):
     file: str
+    path: str
     karman_tsien: bool
     wave_drag: Optional[float]
 

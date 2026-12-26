@@ -206,7 +206,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), in the same form; empty when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
-| `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file`, `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
+| `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file` as the sweep names it, `path` as `model` is given (T3094), `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 
@@ -999,7 +999,7 @@ prints them as one JSON object (the schema is
 For the `tests/data/sweepfile` sweep, run in its folder:
 
 ```json
-{"design_sets":1,"dropped_trims":[],"geometries":1,"mach_warnings":[],"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
+{"design_sets":1,"dropped_trims":[],"geometries":1,"mach_warnings":[],"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run","uses":{"case":1,"mass":null,"mode_system":{"approximate":false,"lag":null,"lag_pairs":[],"rate_terms":false},"model":"sub.avl","polars":null,"run":"sub.run"}}
 ```
 
 `mass` and `run` are `null` when the sweep names no such file and the
@@ -1007,7 +1007,9 @@ model's companion does not exist. `geometries` (T1556) is how many
 geometries the points build (their distinct model-path and derived values,
 1 without either) and `design_sets` how many distinct design-variable
 settings they hold (1 without design parameters); both are `null` when
-the model does not parse. `levels` (T1921) is there only when `[output]`
+the model does not parse. `uses` (T3089) is what `volar check --json` gives
+for a sweep that passes: the files again, the base run `case`, the section
+`polars` and the `mode_system`, always there. `levels` (T1921) is there only when `[output]`
 has `hq_category` and `hq_class`: `{"category", "class"}`, as written.
 `derived` (T2593) is there only when the sweep has `[[derived]]` tables:
 `paths` in file order and `points`, one row per point with each one's

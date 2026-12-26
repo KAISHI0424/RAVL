@@ -2728,6 +2728,20 @@ fn levels_item(
     Ok(())
 }
 
+/// The `uses` item (T3084, T3089): what the sweep file at `path` uses, as the
+/// program's JSON has it.
+fn uses_item(
+    py: Python<'_>,
+    d: &Bound<'_, PyDict>,
+    path: &std::path::Path,
+    sweep: &volar_io::sweep::SweepFile,
+    files: (&std::path::Path, &std::path::Path, &std::path::Path),
+) -> PyResult<()> {
+    let uses = volar_cli::sweep_trims::uses_json(path, sweep, files);
+    let loads = py.import("json")?.getattr("loads")?;
+    d.set_item("uses", loads.call1((uses.to_string(),))?)
+}
+
 /// The sweep's `no_wake_lag` item (T2766), when its rate terms find no wake
 /// lag in the model, as the program's JSON has it.
 fn no_wake_lag_item(
@@ -2844,9 +2858,7 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
             }
             d.set_item("dropped_trims", dropped)?;
             // T3084: what the sweep uses.
-            let uses = volar_cli::sweep_trims::uses_json(&s, (&model, &mass, &run));
-            let loads = py.import("json")?.getattr("loads")?;
-            d.set_item("uses", loads.call1((uses.to_string(),))?)?;
+            uses_item(py, &d, &path, &s, (&model, &mass, &run))?;
             levels_item(py, &d, &s)?;
             no_wake_lag_item(py, &d, &s, &model)?;
         }
@@ -3113,7 +3125,8 @@ fn sweep<'py>(
 /// (a dict with `point` and `message` for each point whose Mach value
 /// lies outside 0 <= Mach < 1, as the dry run's JSON lists them) and
 /// `dropped_trims` (a dict with `path` and `message` for each swept path
-/// whose trim in the base run case the sweep drops), and `levels` (a dict
+/// whose trim in the base run case the sweep drops), `uses` (what
+/// `volar.check_sweep` gives under that key), and `levels` (a dict
 /// with `category` and `class`) only when `[output]` has `hq_category`
 /// and `hq_class`, and `derived` (a dict with `paths` and `points`, a
 /// float64 array with one row per point and one column per path) only when
@@ -3193,6 +3206,8 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
         dropped.append(w)?;
     }
     d.set_item("dropped_trims", dropped)?;
+    // T3089: what the sweep uses, as `check_sweep` gives it.
+    uses_item(py, &d, &path, &sweep, (&model, &mass, &run))?;
     // T2435: the level columns' category and class, when given, as the
     // dry run's JSON has them (T1921).
     levels_item(py, &d, &sweep)?;

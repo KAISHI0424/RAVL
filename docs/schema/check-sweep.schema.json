@@ -137,6 +137,11 @@
                   "type": "string",
                   "description": "The side file, as the sweep file names it."
                 },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The side file from the caller's folder, as model is given."
+                },
                 "karman_tsien": {
                   "type": "boolean"
                 },
@@ -154,6 +159,7 @@
               },
               "required": [
                 "file",
+                "path",
                 "karman_tsien",
                 "wave_drag"
               ],

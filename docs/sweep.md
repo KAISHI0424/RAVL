@@ -177,7 +177,7 @@ VS Code editor marks the same problems on their lines while you type
 from the top, every other `[[parameter]]` and `[[derived]]` table that is
 refused, unequal counts and the first fault of `[output]` (T3078,
 `volar_io::sweep::sweep_refusals`), one line each, and the editor marks them
-all. An expression is not told for the name of a parameter that is itself
+all, each with its own quick fix (T3082). An expression is not told for the name of a parameter that is itself
 refused. Tests: `crates/volar-io/tests/sweep_refusals.rs` and
 `crates/volar-cli/tests/check_sweep.rs`.
 

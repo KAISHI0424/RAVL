@@ -708,6 +708,14 @@ pub fn sweep_refusals(text: &str, dir: Option<&std::path::Path>) -> Vec<SweepErr
     told
 }
 
+/// The sweep file `text` without its refused `[[parameter]]` and
+/// `[[derived]]` tables and what is past a fault in `[output]`, for an editor
+/// that goes on with the rest (T3082); none when it isn't a sweep file at all.
+#[must_use]
+pub fn readable_tables(text: &str) -> Option<SweepFile> {
+    parse(text, Some(&mut Faults::default())).ok()
+}
+
 /// The refusals that [`parse`] goes on after.
 #[derive(Default)]
 struct Faults {

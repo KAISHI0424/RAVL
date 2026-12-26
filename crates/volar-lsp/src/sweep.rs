@@ -80,16 +80,7 @@ pub fn sweep_fixes(
         // T2294: an unknown key: the nearest accepted keys of its table;
         // T2930: a derived value's expression with a parameter a letter off;
         // T2699: a wake lag without its rate terms.
-        Err(e) => {
-            let mut fixes = key_fixes(text, uri, &e, first, last);
-            fixes.extend(expr_fix(text, uri, &e, first, last));
-            fixes.extend(output_key_fixes(text, uri, &e, first, last).unwrap_or_default());
-            // T2947: a wrong parameter that an expression names rightly.
-            if let Some(w) = path.and_then(|p| wrong_parameter(text, p.parent()?)) {
-                return wrong_parameter_fix(text, uri, &w, (first, last));
-            }
-            return fixes;
-        }
+        Err(_) => return refused_fixes(text, uri, path, (first, last)),
     };
     let lines: Vec<&str> = text.lines().collect();
     let in_range = |row: usize| row >= first as usize && row <= last as usize;
@@ -109,39 +100,9 @@ pub fn sweep_fixes(
             ));
         }
     }
-    let paths = parameter_paths(&s, path);
     let model = read_model(&s, path);
-    for p in &s.parameters {
-        if paths.contains(&p.path) {
-            continue;
-        }
-        // T2922: the name its refusal offers.
-        let meant = model.as_ref().and_then(|avl| {
-            if volar_io::avl::is_model_path(&p.path) {
-                volar_io::avl::path_meant(avl, &p.path)
-            } else {
-                let (controls, designs) = (avl.control_names(), avl.design_names());
-                volar_io::sweep::parameter_meant(&p.path, &controls, &designs)
-            }
-        });
-        // The `path = "..."` line of this `[[parameter]]` table.
-        let quoted = format!("\"{}\"", p.path);
-        let row = (p.line..lines.len()).find(|&r| {
-            let l = lines[r].trim_start();
-            l.starts_with("path") && l.contains(&quoted)
-        });
-        // T2612: from the header too, which the diagnostic marks.
-        if let Some(row) = row.filter(|&r| in_range(r) || in_range(p.line - 1)) {
-            out.extend(fixes_at(
-                &lines,
-                (row, p.line - 1),
-                &p.path,
-                (&paths, meant),
-                uri,
-                &published,
-            ));
-        }
-    }
+    let place = (&*lines, uri, &*published);
+    out.extend(parameter_fixes(&s, path, model.as_ref(), place, &in_range));
     // T2341: a run case the run file lacks: change it to the last one.
     out.extend(case_fixes(&s, text, path, uri, &published, &in_range));
     // T2313: a model, mass or run name whose file does not read.
@@ -174,25 +135,126 @@ pub fn sweep_fixes(
                 ));
             }
         }
-        for d in &s.derived {
-            if !unknown(&d.path) {
-                continue;
+        out.extend(derived_fixes(&s, avl, place, &in_range));
+    }
+    out
+}
+
+/// [`sweep_fixes`] of a file that `volar sweep` refuses to read: those of each
+/// refused table that the editor marks (T3082). T2294: an unknown key: the
+/// nearest accepted keys of its table; T2930: a derived value's expression
+/// with a parameter a letter off; T2699: a wake lag without its rate terms;
+/// T2947: a wrong parameter that an expression names rightly; and the other
+/// parameter and derived paths that the model doesn't know.
+fn refused_fixes(
+    text: &str,
+    uri: &lsp_types::Uri,
+    path: Option<&std::path::Path>,
+    (first, last): (u32, u32),
+) -> Vec<lsp_types::CodeAction> {
+    let dir = path.and_then(std::path::Path::parent);
+    let mut fixes = Vec::new();
+    for e in &volar_io::sweep::sweep_refusals(text, dir) {
+        fixes.extend(key_fixes(text, uri, e, first, last));
+        fixes.extend(expr_fix(text, uri, e, first, last));
+        fixes.extend(output_key_fixes(text, uri, e, first, last).unwrap_or_default());
+    }
+    let wrong = dir.and_then(|d| wrong_parameter(text, d));
+    if let Some(w) = &wrong {
+        fixes.extend(wrong_parameter_fix(text, uri, w, (first, last)));
+    }
+    let Some(mut s) = volar_io::sweep::readable_tables(text) else {
+        return fixes;
+    };
+    let named = |p: &volar_io::sweep::Parameter| wrong.as_ref().is_none_or(|w| w.path != p.path);
+    s.parameters.retain(named);
+    let lines: Vec<&str> = text.lines().collect();
+    let in_range = |row: usize| row >= first as usize && row <= last as usize;
+    let published = sweep_diagnostics_at(text, path);
+    let place = (&*lines, uri, &*published);
+    if let Some(avl) = &read_model(&s, path) {
+        let of = parameter_fixes(&s, path, Some(avl), place, &in_range);
+        fixes.extend(of.into_iter().filter(|f| f.diagnostics.is_some()));
+        fixes.extend(derived_fixes(&s, avl, place, &in_range));
+    }
+    fixes
+}
+
+/// The lines of a sweep file, its address and its marks.
+type Place<'a> = (&'a [&'a str], &'a lsp_types::Uri, &'a [Diagnostic]);
+
+/// T1947: the quick fixes of the parameters of `s` that are none of
+/// `volar/sweep`'s `paths`, on their `path` line or their table's header.
+fn parameter_fixes(
+    s: &SweepFile,
+    path: Option<&std::path::Path>,
+    model: Option<&volar_io::avl::AvlFile>,
+    (lines, uri, published): Place<'_>,
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let paths = parameter_paths(s, path);
+    let mut out = Vec::new();
+    for p in &s.parameters {
+        if paths.contains(&p.path) {
+            continue;
+        }
+        // T2922: the name its refusal offers.
+        let meant = model.and_then(|avl| {
+            if volar_io::avl::is_model_path(&p.path) {
+                volar_io::avl::path_meant(avl, &p.path)
+            } else {
+                let (controls, designs) = (avl.control_names(), avl.design_names());
+                volar_io::sweep::parameter_meant(&p.path, &controls, &designs)
             }
-            let quoted = format!("\"{}\"", d.path);
-            let row = (d.line..lines.len()).find(|&r| {
-                let l = lines[r].trim_start();
-                l.starts_with("path") && l.contains(&quoted)
-            });
-            if let Some(row) = row.filter(|&r| in_range(r) || in_range(d.line - 1)) {
-                out.extend(fixes_at(
-                    &lines,
-                    (row, d.line - 1),
-                    &d.path,
-                    (&model_paths, volar_io::avl::path_meant(avl, &d.path)),
-                    uri,
-                    &published,
-                ));
-            }
+        });
+        // The `path = "..."` line of this `[[parameter]]` table.
+        let quoted = format!("\"{}\"", p.path);
+        let row = (p.line..lines.len()).find(|&r| {
+            let l = lines[r].trim_start();
+            l.starts_with("path") && l.contains(&quoted)
+        });
+        // T2612: from the header too, which the diagnostic marks.
+        if let Some(row) = row.filter(|&r| in_range(r) || in_range(p.line - 1)) {
+            out.extend(fixes_at(
+                lines,
+                (row, p.line - 1),
+                &p.path,
+                (&paths, meant),
+                uri,
+                published,
+            ));
+        }
+    }
+    out
+}
+
+/// T1948: and of its derived paths that name no value of the model `avl`.
+fn derived_fixes(
+    s: &SweepFile,
+    avl: &volar_io::avl::AvlFile,
+    (lines, uri, published): Place<'_>,
+    in_range: &dyn Fn(usize) -> bool,
+) -> Vec<lsp_types::CodeAction> {
+    let model_paths = volar_io::avl::model_paths(avl);
+    let mut out = Vec::new();
+    for d in &s.derived {
+        if volar_io::avl::model_value(avl, &d.path).is_ok() {
+            continue;
+        }
+        let quoted = format!("\"{}\"", d.path);
+        let row = (d.line..lines.len()).find(|&r| {
+            let l = lines[r].trim_start();
+            l.starts_with("path") && l.contains(&quoted)
+        });
+        if let Some(row) = row.filter(|&r| in_range(r) || in_range(d.line - 1)) {
+            out.extend(fixes_at(
+                lines,
+                (row, d.line - 1),
+                &d.path,
+                (&model_paths, volar_io::avl::path_meant(avl, &d.path)),
+                uri,
+                published,
+            ));
         }
     }
     out

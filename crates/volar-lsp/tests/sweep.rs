@@ -5404,3 +5404,66 @@ fn every_refused_table_is_marked() {
         assert_eq!(got.iter().map(|(n, _)| *n).collect::<Vec<_>>(), lines);
     }
 }
+
+/// T3082: each refused table of a file has its own quick fix, at its own
+/// lines, and taking one leaves the marks of the others.
+#[test]
+fn every_refused_table_has_its_fix() {
+    let path = volar_testdata::runs_dir().join("s.sweep.toml");
+    let uri = volar_lsp::diagnostics::path_to_uri(&path).unwrap();
+    let text = "[sweep]\nmodel = \"supra.avl\"\n\
+                [[parameter]]\npath = \"alpha\"\nvaluse = [1]\n\
+                [[parameter]]\npath = \"elevatr\"\nvalues = [1]\n\
+                [[parameter]]\npath = \"Inner Wing.section1.chord\"\nvalues = [1]\n\
+                [[derived]]\npath = \"Outer Wnig.angle\"\nexpr = \"2 * alpha\"\n\
+                [[derived]]\npath = \"Cref\"\nexpr = \"2 * alhpa\"\n\
+                [[derived]]\npath = \"Bref\"\nexpr = \"2 * Innr Wing.section1.chord\"\n";
+    let marks = |text: &str| -> Vec<(u32, String)> {
+        let d = volar_lsp::sweep::sweep_diagnostics_at(text, Some(&path));
+        let mut d: Vec<_> = (d.into_iter())
+            .map(|d| (d.range.start.line, d.message))
+            .collect();
+        d.sort();
+        d
+    };
+    let fixes =
+        |text: &str, from, to| volar_lsp::sweep::sweep_fixes(text, &uri, Some(&path), from, to);
+    let before = marks(text);
+    let rows: Vec<u32> = before.iter().map(|(n, _)| *n).collect();
+    assert_eq!(rows, [4, 5, 11, 16, 19]);
+    let mut every = 0;
+    for ((row, _), title) in before.iter().zip([
+        "values",
+        "elevator",
+        "Outer Wing.angle",
+        "alpha",
+        "Inner Wing.section1.chord",
+    ]) {
+        let own: Vec<_> = (fixes(text, *row, *row).into_iter())
+            .filter(|f| f.is_preferred == Some(true))
+            .collect();
+        assert_eq!(own.len(), 1, "{title}: {own:?}");
+        assert_eq!(own[0].title, format!("Change to `{title}`"));
+        // It says which mark it is for.
+        let of = own[0].diagnostics.as_ref().unwrap();
+        assert_eq!((of.len(), of[0].range.start.line), (1, *row));
+        let edit = &own[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+        let (from, to) = (edit.range.start, edit.range.end);
+        assert_eq!(from.line, to.line);
+        let mut lines: Vec<String> = text.lines().map(String::from).collect();
+        let line = &mut lines[from.line as usize];
+        line.replace_range(
+            from.character as usize..to.character as usize,
+            &edit.new_text,
+        );
+        let left = marks(&(lines.join("\n") + "\n"));
+        let mut want = before.clone();
+        want.retain(|(n, _)| n != row);
+        assert_eq!(left, want, "{title}");
+        every += fixes(text, *row, *row).len();
+    }
+    assert_eq!(fixes(text, 0, 99).len(), every);
+    // The parameter's own `path` line has it too.
+    assert_eq!(fixes(text, 6, 6)[0].title, "Change to `elevator`");
+    assert!(fixes(text, 0, 3).is_empty());
+}

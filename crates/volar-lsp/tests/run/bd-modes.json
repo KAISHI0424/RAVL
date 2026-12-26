@@ -15,20 +15,20 @@
             "time_to_half": 0.03129235082093896
           },
           {
-            "damping_ratio": 0.9336037054555453,
+            "damping_ratio": 0.9336037054555452,
             "im": 4.189777895194343,
             "name": "short_period",
-            "natural_frequency": 11.69325296022586,
+            "natural_frequency": 11.693252960225863,
             "period": 1.499646392804347,
             "re": -10.916864292495887,
             "time_to_double": null,
             "time_to_half": 0.06349324879273308
           },
           {
-            "damping_ratio": 0.9336037054555453,
+            "damping_ratio": 0.9336037054555452,
             "im": -4.189777895194343,
             "name": "short_period",
-            "natural_frequency": 11.69325296022586,
+            "natural_frequency": 11.693252960225863,
             "period": 1.499646392804347,
             "re": -10.916864292495887,
             "time_to_double": null,

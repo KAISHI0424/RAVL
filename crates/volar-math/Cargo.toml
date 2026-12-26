@@ -7,12 +7,12 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
-# T2969: musl's functions written in Rust, for every system but Linux with glibc.
-[target.'cfg(not(all(target_os = "linux", target_env = "gnu")))'.dependencies]
+# T2969: musl's functions written in Rust, for every system but Linux with
+# glibc, and `hypot` there too.
+[dependencies]
 libm = "0.2.16"
 
 [dev-dependencies]
-libm = "0.2.16"
 proptest = { workspace = true }
 
 [lints]

@@ -731,6 +731,72 @@ impl BodeSummary {
 /// samples is 3e-3 of it.
 pub const STILL: f64 = 1e-8;
 
+/// `freqs` in order with the frequencies of `a`'s own modes between its ends,
+/// each once.
+fn with_own_frequencies(a: &[[f64; NSYS]; NSYS], freqs: &[f64]) -> Vec<f64> {
+    let mut at = freqs.to_vec();
+    at.sort_by(f64::total_cmp);
+    let (first, last) = (at[0], at[at.len() - 1]);
+    if let Ok(own) = crate::eigen::eigenvalues(a, 0.0, 1.0, 1.0) {
+        let own = own.iter().map(|e| e.im.abs());
+        at.extend(own.filter(|w| first < *w && *w < last));
+        at.sort_by(f64::total_cmp);
+    }
+    at.dedup();
+    at
+}
+
+/// Each state's gain to a sine of control `control` at `w`, and half its
+/// square's slope over the frequency: `dG/dw = -i (i w I - A)^-1 G`.
+fn gains_and_slopes(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    control: usize,
+    w: f64,
+) -> [(f64, f64); NSYS] {
+    let g = frequency_response(a, b, w);
+    let parts = g.iter().map(|g| vec![g[control].re, g[control].im]);
+    let parts: Vec<Vec<f64>> = parts.collect();
+    let x = frequency_response(a, &parts, w);
+    std::array::from_fn(|s| {
+        let (re, im) = (x[s][0].re - x[s][1].im, x[s][0].im + x[s][1].re);
+        let g = g[s][control];
+        (g.re.phypot(g.im), g.re * im - g.im * re)
+    })
+}
+
+/// The end of `lo..hi` past which `past` holds, `past` of `hi` being so and of
+/// `lo` not, halved down to neighbouring numbers.
+fn halve(mut lo: f64, mut hi: f64, past: &dyn Fn(f64) -> bool) -> f64 {
+    loop {
+        let mid = lo + 0.5 * (hi - lo);
+        if mid <= lo || mid >= hi {
+            return hi;
+        }
+        if past(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+}
+
+/// The frequencies between which a gain only rises or only falls, each with
+/// the gain: those of `at`, where `own` holds the gain and its slope, and the
+/// turns between them, found with `look`.
+fn gain_turns(at: &[f64], own: &[(f64, f64)], look: &dyn Fn(f64) -> (f64, f64)) -> Vec<(f64, f64)> {
+    let mut turns = vec![(at[0], own[0].0)];
+    for k in 1..at.len() {
+        let (before, after) = (own[k - 1].1, own[k].1);
+        if before * after < 0.0 {
+            let w = halve(at[k - 1], at[k], &|w| look(w).1 * after > 0.0);
+            turns.push((w, look(w).0));
+        }
+        turns.push((at[k], own[k].0));
+    }
+    turns
+}
+
 /// Each state's largest gain to a sine of control `control` between the
 /// slowest and the fastest of `freqs` (rad/s, in any order), and its
 /// bandwidth (T3075). Both are found between the frequencies, not only on
@@ -750,41 +816,8 @@ pub fn bode_summary(
     control: usize,
     freqs: &[f64],
 ) -> [BodeSummary; NSYS] {
-    let mut at = freqs.to_vec();
-    at.sort_by(f64::total_cmp);
-    let (first, last) = (at[0], at[at.len() - 1]);
-    if let Ok(own) = crate::eigen::eigenvalues(a, 0.0, 1.0, 1.0) {
-        let own = own.iter().map(|e| e.im.abs());
-        at.extend(own.filter(|w| first < *w && *w < last));
-        at.sort_by(f64::total_cmp);
-    }
-    at.dedup();
-    // The gains at `w`, and their squares' slopes over the frequency (halved):
-    // `dG/dw = -i (i w I - A)^-1 G`.
-    let look = |w: f64| -> [(f64, f64); NSYS] {
-        let g = frequency_response(a, b, w);
-        let parts = g.iter().map(|g| vec![g[control].re, g[control].im]);
-        let parts: Vec<Vec<f64>> = parts.collect();
-        let x = frequency_response(a, &parts, w);
-        std::array::from_fn(|s| {
-            let (re, im) = (x[s][0].re - x[s][1].im, x[s][0].im + x[s][1].re);
-            let g = g[s][control];
-            (g.re.phypot(g.im), g.re * im - g.im * re)
-        })
-    };
-    // The end of `lo..hi` past which `past` holds, `past` of `hi` being so and
-    // of `lo` not.
-    let halve = |mut lo: f64, mut hi: f64, past: &dyn Fn(f64) -> bool| loop {
-        let mid = lo + 0.5 * (hi - lo);
-        if mid <= lo || mid >= hi {
-            return hi;
-        }
-        if past(mid) {
-            hi = mid;
-        } else {
-            lo = mid;
-        }
-    };
+    let at = with_own_frequencies(a, freqs);
+    let look = |w: f64| gains_and_slopes(a, b, control, w);
     let looks: Vec<[(f64, f64); NSYS]> = at.iter().map(|&w| look(w)).collect();
     // The largest gain of each state to a gust, at the same frequencies.
     let gusts = gust_inputs(a);
@@ -795,16 +828,8 @@ pub fn bode_summary(
         }
     }
     std::array::from_fn(|s| {
-        // The frequencies between which the gain only rises or only falls.
-        let mut turns = vec![(at[0], looks[0][s].0)];
-        for k in 1..at.len() {
-            let (before, after) = (looks[k - 1][s].1, looks[k][s].1);
-            if before * after < 0.0 {
-                let w = halve(at[k - 1], at[k], &|w| look(w)[s].1 * after > 0.0);
-                turns.push((w, look(w)[s].0));
-            }
-            turns.push((at[k], looks[k][s].0));
-        }
+        let own: Vec<(f64, f64)> = looks.iter().map(|l| l[s]).collect();
+        let turns = gain_turns(&at, &own, &|w| look(w)[s]);
         let slowest = turns[0].1;
         let peak = turns
             .iter()
@@ -822,6 +847,123 @@ pub fn bode_summary(
             bandwidth,
         }
     })
+}
+
+/// Where a loop's phase passes -180 degrees ([`loop_margins`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct GainMargin {
+    /// The frequency, rad/s: that of the oscillation the closed loop then
+    /// keeps up.
+    pub w: f64,
+    /// What the gain has to be multiplied by for it: above one a gain that
+    /// may still grow so far, below one a gain that may fall so far.
+    pub factor: f64,
+}
+
+/// Where a loop's gain passes one ([`loop_margins`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PhaseMargin {
+    /// The frequency, rad/s.
+    pub w: f64,
+    /// The loop's phase there above -180 degrees, in (-180, 180]: a positive
+    /// one is the lag that the loop can still take at `w`.
+    pub degrees: f64,
+}
+
+/// The margins of a loop, each kind from the slowest frequency on
+/// ([`loop_margins`], T3081).
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct LoopMargins {
+    /// Every frequency where the phase passes -180 degrees.
+    pub gain: Vec<GainMargin>,
+    /// Every frequency where the gain passes one.
+    pub phase: Vec<PhaseMargin>,
+}
+
+/// The gain and phase margins of the loop that feeds state `state` back to
+/// control `control` with the gain `k` (a pitch or yaw damper, T3081): the
+/// control moves by `-k` times the state, so that the loop's own transfer is
+/// `L(i w) = k G(i w)` with `G` of [`frequency_response`], and the closed
+/// loop's system is `A - k b e^T`. Where `L` is `-1` the closed loop has a
+/// mode of no damping at that frequency.
+///
+/// They are found between the slowest and the fastest of `freqs` (rad/s, in
+/// any order) as [`bode_summary`] finds its peaks: between the frequencies,
+/// not only on them, and at those of `a`'s own modes. The margin at rest,
+/// where a real mode passes zero (a spiral that starts to diverge), is not
+/// one of them. A stable airplane stays stable in the closed loop up to the
+/// smallest factor above one (and down to any gain, unless a factor below one
+/// is listed); of an unstable one the factors say where a pair of modes
+/// crosses, not which side is stable. A state that the control does not move,
+/// or that only rounding moves ([`STILL`]), has no margins.
+///
+/// # Panics
+/// As [`frequency_response`], or when `state` or `control` is out of range or
+/// `freqs` is empty.
+#[must_use]
+pub fn loop_margins(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    (state, control): (usize, usize),
+    k: f64,
+    freqs: &[f64],
+) -> LoopMargins {
+    // A state that only rounding moves is in no loop.
+    if bode_summary(a, b, control, freqs)[state]
+        .peak_frequency
+        .is_none()
+    {
+        return LoopMargins::default();
+    }
+    let at = with_own_frequencies(a, freqs);
+    let open = |w: f64| {
+        let g = frequency_response(a, b, w)[state][control];
+        (k * g.re, k * g.im)
+    };
+    let mut out = LoopMargins::default();
+    let loops: Vec<(f64, f64)> = at.iter().map(|&w| open(w)).collect();
+    // `L` is real where its imaginary part changes sign.
+    for n in 0..at.len() {
+        let after = loops[n].1;
+        let w = if after == 0.0 {
+            at[n]
+        } else if n > 0 && loops[n - 1].1 * after < 0.0 {
+            halve(at[n - 1], at[n], &|w| open(w).1 * after > 0.0)
+        } else {
+            continue;
+        };
+        let re = open(w).0;
+        if re < 0.0 {
+            out.gain.push(GainMargin {
+                w,
+                factor: -1.0 / re,
+            });
+        }
+    }
+    let look = |w: f64| {
+        let (gain, slope) = gains_and_slopes(a, b, control, w)[state];
+        (k.abs() * gain, slope)
+    };
+    let own: Vec<(f64, f64)> = at.iter().map(|&w| look(w)).collect();
+    let turns = gain_turns(&at, &own, &look);
+    for n in 0..turns.len() {
+        let over = turns[n].1 > 1.0;
+        let w = if turns[n].1 == 1.0 {
+            turns[n].0
+        } else if n > 0 && turns[n - 1].1 != 1.0 && (turns[n - 1].1 > 1.0) != over {
+            halve(turns[n - 1].0, turns[n].0, &|w| (look(w).0 > 1.0) == over)
+        } else {
+            continue;
+        };
+        let (re, im) = open(w);
+        // The angle of `-L`, which is the phase of `L` above -180 degrees.
+        let degrees = (-im).patan2(-re).to_degrees();
+        out.phase.push(PhaseMargin { w, degrees });
+    }
+    out
 }
 
 /// `n` frequencies spaced evenly in log from `w0` to `w1` (both included;

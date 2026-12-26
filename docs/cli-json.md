@@ -1203,6 +1203,23 @@ Each number is an object: `first` and `second` (null in a file that doesn't
 have it) and `change`, the first minus the second (null unless both are finite
 numbers).
 
+## `volar compare --json <first.csv> <second.csv>` (T3032)
+
+The same for two tables of `volar grid` or `volar sweep` with the same rows
+(the schema is `docs/schema/compare-tables.schema.json`):
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `first`, `second` | string | The two files as given |
+| `rows` | number | The rows of each table, counted from 1 below |
+| `inputs` | array | The names of the columns that both tables have the same numbers in: the states' or the sweep's parameters |
+| `outputs` | array | Each output of both tables: its `name`, how many `rows` have a number in both, and `largest`: the `row` with the largest change, the inputs there that the table varies (`at`: `name` and `value`), the `first` and `second` number and the `change`, the first minus the second (null when no row has a number in both) |
+| `failed_in_first`, `failed_in_second`, `failed_in_both` | array | The rows that could not be solved in the first table only, the second only and both |
+| `only_first`, `only_second` | array | The outputs that only one of the tables has |
+
+Two inputs are the same within 1e-9 of their column's largest. Rows at other
+inputs, or another number of them, are refused with the first that differs.
+
 ## `volar stl --json --info <file.avl>` (T2698)
 
 `volar stl` writes its file as always; with `--info --json` it then prints

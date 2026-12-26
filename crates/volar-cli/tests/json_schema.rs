@@ -24,7 +24,8 @@
 //! - `volar shear --json` of vanilla (`--case all`), bd and testdes
 //!   against `shear.schema.json` (T737);
 //! - `volar compare --json` of two versions of vanilla, with and without
-//!   `--strips`, against `compare.schema.json` (T2964);
+//!   `--strips`, against `compare.schema.json` (T2964), and of two tables
+//!   against `compare-tables.schema.json` (T3032);
 //! - `volar stl --info --json` of b737, bd and suprabad against
 //!   `stl.schema.json` (T2698);
 //! - `volar survey --json` of vanilla, supra and a geometry with a design
@@ -1357,6 +1358,46 @@ fn stl_outputs() {
     ] {
         let mut v = v.clone();
         *v.pointer_mut(ptr).unwrap_or_else(|| panic!("{ptr}")) = wrong;
+        assert!(check_against(&v, &s).is_some(), "{ptr}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3032: two tables, with failed rows, an output without a number in both
+/// and a derived input that is none.
+#[test]
+fn compare_table_outputs() {
+    let s = schema("compare-tables.schema.json");
+    let dir = std::env::temp_dir().join(format!("volar-tables-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let head = "alpha,chord,CL,CD,CYb,error\n";
+    let rows = "0,1,0.1,0.01,NaN,\n2,NaN,0.2,0.02,NaN,\n4,1,,,,no\n6,1,,,,no\n";
+    std::fs::write(dir.join("a.csv"), format!("{head}{rows}")).unwrap();
+    let other = "0,1,0.1,0.01,\n2,NaN,0.3,0.02,\n4,1,0.4,0.04,\n6,1,,,no\n";
+    let head = "alpha,chord,CL,Cm,error\n";
+    std::fs::write(dir.join("b.csv"), format!("{head}{other}")).unwrap();
+    let rows = rows.replacen("0.1,", "0.4,", 1);
+    let head = "alpha,chord,CL,CD,CYb,error\n";
+    std::fs::write(dir.join("c.csv"), format!("{head}{rows}")).unwrap();
+    for (first, second) in [("a.csv", "b.csv"), ("b.csv", "a.csv"), ("a.csv", "c.csv")] {
+        let v = volar(&dir, &["compare", first, second, "--json"]);
+        assert_eq!(check_against(&v, &s), None, "{first} {second}: {v}");
+        assert_mutations_fail(&v, &s, "compare tables");
+    }
+    let v = volar(&dir, &["compare", "a.csv", "b.csv", "--json"]);
+    for (ptr, wrong) in [
+        ("/rows", json!(-1)),
+        ("/inputs/0", json!(1)),
+        ("/outputs/0/largest", json!(0.1)),
+        ("/outputs/0/largest/row", json!(0)),
+        ("/outputs/0/largest/change", json!("NaN")),
+        ("/outputs/0/largest/at/1/value", json!("nan")),
+        ("/failed_in_second", json!([0])),
+        ("/failed_in_both/0", json!("4")),
+        ("/only_first/0", json!(null)),
+    ] {
+        let mut v = v.clone();
+        *v.pointer_mut(ptr).unwrap_or_else(|| panic!("no {ptr}")) = wrong;
         assert!(check_against(&v, &s).is_some(), "{ptr}");
     }
     std::fs::remove_dir_all(&dir).unwrap();

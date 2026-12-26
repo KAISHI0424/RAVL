@@ -218,11 +218,13 @@ fn dynamics_commands_read_the_file() {
         assert_eq!(err.lines().count(), 1, "{err}");
         let out = given(cmd, &copy, &["--case", "99"]);
         assert_eq!(out.status.code(), Some(1), "{cmd:?}");
-        let err = text(&out.stderr);
-        assert!(
-            err.contains("other-name.run: run case 99 does not exist"),
-            "{err}"
+        // As `volar modes` says it.
+        let want = format!(
+            "volar {}: {} has 7 run cases, not 99\n",
+            cmd[0],
+            copy.display()
         );
+        assert_eq!(text(&out.stderr), want, "{cmd:?}");
     }
     std::fs::remove_dir_all(&other).unwrap();
 }

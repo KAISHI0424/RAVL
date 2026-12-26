@@ -94,6 +94,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar compare vanilla.avl cases.json` | A file that isn't a `volar solve --json` file | 1 |
 | `volar compare cases.json cases.json --case 99` | No such run case | 1 |
 | `volar compare cases.json` | Only one file given | 2 |
+| `volar compare table.csv table.csv --changed` | Two tables of `volar grid`: says that no number differs | 0 |
+| `volar compare table.csv cases.json` | A table and a solve's file | 1 |
+| `volar compare table.csv other.csv` | Tables at other angles | 1 |
+| `volar compare table.csv table.csv --strips` | An option for solves only | 1 |
 | `volar solve testdes.avl` | Prints the total forces of run case 1 | 0 |
 | `volar solve vanilla.avl` | Trims run case 1 and prints its total forces | 0 |
 | `volar solve plane.avl --convergence` | Prints how far CL and CDind are from a fine mesh's too | 0 |

@@ -58,6 +58,10 @@
         "url": "./out/schemas/compare.schema.json"
       },
       {
+        "fileMatch": "*.volar-compare-tables.json",
+        "url": "./out/schemas/compare-tables.schema.json"
+      },
+      {
         "fileMatch": "*.volar-derivs.json",
         "url": "./out/schemas/derivs.schema.json"
       },

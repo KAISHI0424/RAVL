@@ -17,7 +17,12 @@
 //! - T2967: `--changed` prints the same without the lines whose two numbers
 //!   have the same digits, and without the tables that this leaves empty;
 //! - T2964: `--json` holds each number of the two files bit for bit, their
-//!   subtraction, and nothing the files don't have.
+//!   subtraction, and nothing the files don't have;
+//! - T3032: two tables of `volar grid` or `volar sweep`: each output's
+//!   largest change is the two columns' largest difference, in its row;
+//!   failed rows, outputs of one table only and rows without a number; the
+//!   whole text of two small tables; tables at other inputs are refused with
+//!   the first input that differs.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -693,4 +698,253 @@ fn changed_is_the_text_without_equal_lines() {
         &["compare", "v2.json", "v2.json", "--changed", "--json"],
     );
     assert_eq!(out.status.code(), Some(2));
+}
+
+/// The columns of a table's CSV: names, and each row's cells.
+fn cells(csv: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
+    let mut lines = csv.lines().map(|l| l.split(',').collect::<Vec<_>>());
+    (lines.next().unwrap(), lines.collect())
+}
+
+/// Two tables made by a command: each output's largest change, found again
+/// from the two files' columns, in the JSON bit for bit and in the text.
+fn check_tables(dir: &Path, first: &str, second: &str, inputs: usize) -> Value {
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    let (a, b) = (read(first), read(second));
+    let ((names, a), (_, b)) = (cells(&a), cells(&b));
+    let v: Value = serde_json::from_str(&compared(dir, &[first, second, "--json"])).unwrap();
+    assert_eq!(v["first"], json!(first));
+    assert_eq!(v["second"], json!(second));
+    assert_eq!(v["rows"], json!(a.len()));
+    assert_eq!(v["inputs"], json!(names[..inputs]));
+    let text = compared(dir, &[first, second]);
+    let outputs = v["outputs"].as_array().unwrap();
+    assert_eq!(outputs.len(), names.len() - 1 - inputs);
+    for (j, o) in outputs.iter().enumerate() {
+        let j = j + inputs;
+        assert_eq!(o["name"], json!(names[j]));
+        let number = |s: &str| s.parse::<f64>().unwrap();
+        let mut most = (0, 0.0, 0.0);
+        for (row, (r, s)) in a.iter().zip(&b).enumerate() {
+            let (x, y) = (number(r[j]), number(s[j]));
+            if row == 0 || (x - y).abs() > f64::abs(most.1 - most.2) {
+                most = (row, x, y);
+            }
+        }
+        let largest = &o["largest"];
+        assert_eq!(o["rows"], json!(a.len()));
+        assert_eq!(largest["row"], json!(most.0 + 1), "{}", names[j]);
+        assert_eq!(largest["first"].as_f64(), Some(most.1));
+        assert_eq!(largest["second"].as_f64(), Some(most.2));
+        assert_eq!(largest["change"].as_f64(), Some(most.1 - most.2));
+        for at in largest["at"].as_array().unwrap() {
+            let j = names.iter().position(|n| at["name"] == json!(n)).unwrap();
+            assert_eq!(at["value"].as_f64(), Some(number(a[most.0][j])));
+        }
+        let start = format!("  {} ", names[j]);
+        let line = text.lines().find(|l| l.starts_with(&start)).unwrap();
+        let w: Vec<&str> = line.split_whitespace().collect();
+        let change = Some(w[3]).filter(|c| c.starts_with(['+', '-']));
+        check(line, [w[1], w[2]], change, most.1, most.2);
+        assert_eq!(
+            w[3 + usize::from(change.is_some())],
+            (most.0 + 1).to_string()
+        );
+    }
+    v
+}
+
+/// b737's grid before and after a change of the run case's `CDo` and
+/// testdes's before and after a section's twist, and a geometry sweep's.
+#[test]
+fn two_tables_give_each_outputs_largest_change() {
+    let dir = std::env::temp_dir().join(format!("volar-tables-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in std::fs::read_dir(runs_dir()).unwrap() {
+        let f = f.unwrap().path();
+        if f.is_file() {
+            std::fs::copy(&f, dir.join(f.file_name().unwrap())).unwrap();
+        }
+    }
+    let write = |args: &[&str]| {
+        let out = volar(&dir, args);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    let run = std::fs::read_to_string(dir.join("b737.run")).unwrap();
+    let at = run.find(" CDo ").unwrap();
+    let end = at + run[at..].find(['\r', '\n']).unwrap();
+    let run = format!("{} CDo       =  0.200000E-01{}", &run[..at], &run[end..]);
+    std::fs::write(dir.join("more.run"), run).unwrap();
+    let grid = [
+        "grid",
+        "b737.avl",
+        "--vary",
+        "alpha=0:4:3",
+        "--vary",
+        "elevator=0:2:2",
+    ];
+    write(&[&grid[..], &["-o", "a.csv"]].concat());
+    write(&[&grid[..], &["--run", "more.run", "-o", "b.csv"]].concat());
+    let v = check_tables(&dir, "b.csv", "a.csv", 10);
+    // Only the drag has the change: 0.02 of the baseline's at every state.
+    for o in v["outputs"].as_array().unwrap() {
+        let change = o["largest"]["change"].as_f64().unwrap();
+        let want = if o["name"] == json!("CD") { 0.02 } else { 0.0 };
+        assert!((change - want).abs() < 1e-15, "{o}");
+        let at = o["largest"]["at"].as_array().unwrap();
+        let varied: Vec<_> = at.iter().map(|p| p["name"].clone()).collect();
+        assert_eq!(varied, ["alpha", "d4"]);
+    }
+    let changed = compared(&dir, &["b.csv", "a.csv", "--changed"]);
+    assert_eq!(changed.lines().count(), 6, "{changed}");
+    assert!(changed.contains("\n  CD  "), "{changed}");
+    assert_eq!(
+        compared(&dir, &["a.csv", "a.csv", "--changed"]),
+        "first:  a.csv\nsecond: a.csv\n6 rows at the same inputs\n\nNo number differs.\n"
+    );
+
+    let grid = [
+        "grid",
+        "testdes.avl",
+        "--vary",
+        "alpha=0:8:5",
+        "--derivatives",
+    ];
+    write(&[&grid[..], &["-o", "c.csv"]].concat());
+    write(&[&grid[..], &["--design", "Des2=3", "-o", "d.csv"]].concat());
+    let v = check_tables(&dir, "d.csv", "c.csv", 5);
+    assert!(v["outputs"][0]["largest"]["change"].as_f64().unwrap() > 0.01);
+
+    // `volar sweep`, whose parameters are paths of the file.
+    for (name, model) in [("e", "vanilla"), ("f", "moved")] {
+        let toml = format!(
+            "[sweep]\nmodel = \"{model}.avl\"\n\n\
+             [[parameter]]\npath = \"alpha\"\nvalues = [0, 2, 4]\n\n\
+             [[parameter]]\npath = \"beta\"\nvalues = [0, 1]\n"
+        );
+        std::fs::write(dir.join(format!("{name}.toml")), toml).unwrap();
+    }
+    version(&dir, "moved", &[(TIP, &TIP.replacen("1.0", "1.4", 1))]);
+    write(&["sweep", "e.toml", "-o", "e.csv"]);
+    write(&["sweep", "f.toml", "-o", "f.csv"]);
+    let v = check_tables(&dir, "f.csv", "e.csv", 2);
+    assert_eq!(v["inputs"], json!(["alpha", "beta"]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The whole text of two small tables made by hand: columns in another
+/// order, failed rows, an output of one table only and one without numbers.
+#[test]
+fn two_small_tables_as_text() {
+    let dir = folder("small-tables");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "a.csv",
+        "alpha,flap,CL,CD,CYb,error\n0.0349065850398866,0,0.5,0.01,NaN,\n2,0,0.7,0.02,NaN,\n4,0,,,,stalled, it says\n6,0,,,,no\n",
+    );
+    write(
+        "b.csv",
+        "flap,alpha,CD,CL,CYb,Cm,error\n0,0.03490658503988661,0.01,0.5,1,0.1,\n0,2,0.0125,0.80001,1,0.1,\n0,4,0.03,0.9,1,0.1,\n0,6,,,,,no\n",
+    );
+    assert_eq!(
+        compared(&dir, &["a.csv", "b.csv"]),
+        "first:  a.csv
+second: b.csv
+4 rows at the same inputs
+
+Largest change           first      second      change    row
+  CL                   0.70000     0.80001    -0.10001      2  alpha 2
+  CD                   0.02000     0.01250    +0.00750      2  alpha 2
+  CYb               no row with a number in both
+
+Failed in the first only: row 3
+
+Failed in both: row 4
+
+Only in the second: Cm
+"
+    );
+    // The other way round, and with more failed rows than are listed.
+    let text = compared(&dir, &["b.csv", "a.csv"]);
+    assert!(
+        text.contains("\nFailed in the second only: row 3\n"),
+        "{text}"
+    );
+    assert!(text.contains("\nOnly in the first: Cm\n"), "{text}");
+    let failed: String = (0..12).map(|k| format!("{k},,no\n")).collect();
+    write("c.csv", &format!("alpha,CL,error\n{failed}"));
+    let text = compared(&dir, &["c.csv", "c.csv"]);
+    assert!(
+        text.ends_with("\nFailed in both: rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more\n"),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn tables_at_other_inputs_are_refused() {
+    let dir = folder("other-tables");
+    solved(&dir, "vanilla", "1");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write("a.csv", "alpha,beta,CL,error\n0,0,0.5,\n2,0,0.7,\n");
+    for (other, message) in [
+        (
+            "alpha,beta,CL,error\n0,0,0.5,\n2,0.5,0.7,\n",
+            "the rows are not at the same inputs: in row 2 beta is 0 in the first file and 0.5 in the second",
+        ),
+        (
+            "alpha,beta,CL,error\n0,0,0.5,\n2.00000001,0,0.7,\n",
+            "the rows are not at the same inputs: in row 2 alpha is 2 in the first file and 2.00000001 in the second",
+        ),
+        (
+            "alpha,beta,CL,error\nNaN,0,0.5,\n2,0,0.7,\n",
+            "the rows are not at the same inputs: in row 1 alpha is 0 in the first file and NaN in the second",
+        ),
+        (
+            "alpha,beta,CL,error\n0,0,0.5,\n",
+            "the first file has 2 rows and the second 1",
+        ),
+        (
+            "alpha,CL,error\n0,0.5,\n2,0.7,\n",
+            "the second file has no input column beta",
+        ),
+        (
+            "alpha,beta,flap,CL,error\n0,0,0,0.5,\n2,0,0,0.7,\n",
+            "the first file has no input column flap",
+        ),
+        (
+            "alpha,beta,CL,error\n0,0,0.5,\n2,0,x,\n",
+            "b.csv: line 3: not a number: 'x'",
+        ),
+        (
+            "alpha,beta,CL\n0,0,0.5\n2,0,0.7\n",
+            "b.csv: line 1: the header's last column is not 'error'",
+        ),
+    ] {
+        write("b.csv", other);
+        refused(&dir, &["a.csv", "b.csv"], message);
+    }
+    // Rounding in the last digits is no other input.
+    write(
+        "b.csv",
+        "alpha,beta,CL,error\n0,1e-13,0.5,\n2.000000001,0,0.7,\n",
+    );
+    compared(&dir, &["a.csv", "b.csv"]);
+    let kinds =
+        "a.csv is a table and vanilla.json a `volar solve --json` file: compare two of one kind";
+    refused(&dir, &["a.csv", "vanilla.json"], kinds);
+    refused(&dir, &["vanilla.json", "a.csv"], kinds);
+    for (args, option) in [
+        (&["--case", "1"][..], "--case"),
+        (&["--strips"], "--strips"),
+    ] {
+        let message = format!("{option} is for `volar solve --json` files, and these are tables");
+        refused(&dir, &[&["a.csv", "a.csv"], args].concat(), &message);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

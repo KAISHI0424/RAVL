@@ -299,18 +299,21 @@ pub enum Command {
         tol: f64,
     },
     /// Compare the results of two `volar solve --json` files, such as two
-    /// versions of an airplane's: each number of both and its change
+    /// versions of an airplane's: each number of both and its change; or two
+    /// tables of `volar grid` or `volar sweep` at the same inputs: each
+    /// output's largest change and its row
     Compare {
         /// The file whose changes are shown
         first: PathBuf,
         /// The file it is compared with
         second: PathBuf,
         /// Compare this run case only (without it, every case that both files
-        /// have; two files of one case each are compared whatever its number)
+        /// have; two files of one case each are compared whatever its
+        /// number); not for tables
         #[arg(long, value_name = "N", value_parser = at_least::<1>)]
         case: Option<usize>,
         /// Print each strip's coefficients too, strips matched by their place
-        /// on the surface
+        /// on the surface; not for tables
         #[arg(long)]
         strips: bool,
         /// Leave out every line whose two numbers are the same as printed

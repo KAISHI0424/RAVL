@@ -153,6 +153,17 @@ $ volar compare after.json before.json --strips
 $ volar compare after.json before.json --changed
 ```
 
+It compares two tables of `volar grid` or `volar sweep` too, when their rows
+are at the same angles, deflections or parameters: for each output the largest
+change and where it is. Here three degrees of twist at a section of the wing:
+
+```console
+$ volar grid testdes.avl --vary alpha=0:8:5 --output untwisted.csv
+$ volar grid testdes.avl --vary alpha=0:8:5 --design Des2=3 --output twisted.csv
+$ volar compare twisted.csv untwisted.csv
+$ volar compare twisted.csv untwisted.csv --json
+```
+
 ## Hinge moments, loads and eigenvalues
 
 ```console

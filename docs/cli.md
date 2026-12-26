@@ -15,7 +15,7 @@ Usage: `volar <COMMAND>`
 | [`volar runcases`](#volar-runcases) | List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S) |
 | [`volar stl`](#volar-stl) | Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each |
 | [`volar diff-mrf`](#volar-diff-mrf) | Compare two MRF files (AVL's machine-readable output) as VOLAR's tests do: equal text and layout, numbers within a tolerance |
-| [`volar compare`](#volar-compare) | Compare the results of two `volar solve --json` files, such as two versions of an airplane's: each number of both and its change |
+| [`volar compare`](#volar-compare) | Compare the results of two `volar solve --json` files, such as two versions of an airplane's: each number of both and its change; or two tables of `volar grid` or `volar sweep` at the same inputs: each output's largest change and its row |
 | [`volar solve`](#volar-solve) | Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing) |
 | [`volar derivs`](#volar-derivs) | Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body |
 | [`volar hinge`](#volar-hinge) | Run one run case of a configuration and print AVL's control hinge moment table (the HM listing) |
@@ -154,7 +154,7 @@ Usage: `volar diff-mrf [OPTIONS] <A> <B>`
 
 ## `volar compare`
 
-Compare the results of two `volar solve --json` files, such as two versions of an airplane's: each number of both and its change
+Compare the results of two `volar solve --json` files, such as two versions of an airplane's: each number of both and its change; or two tables of `volar grid` or `volar sweep` at the same inputs: each output's largest change and its row
 
 Usage: `volar compare [OPTIONS] <FIRST> <SECOND>`
 
@@ -165,8 +165,8 @@ Usage: `volar compare [OPTIONS] <FIRST> <SECOND>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N>` |  | Compare this run case only (without it, every case that both files have; two files of one case each are compared whatever its number) |
-| `--strips` |  |  | Print each strip's coefficients too, strips matched by their place on the surface |
+| `--case` | `<N>` |  | Compare this run case only (without it, every case that both files have; two files of one case each are compared whatever its number); not for tables |
+| `--strips` |  |  | Print each strip's coefficients too, strips matched by their place on the surface; not for tables |
 | `--changed` |  |  | Leave out every line whose two numbers are the same as printed |
 | `--json` |  |  | Print the comparison as JSON, at full precision |
 

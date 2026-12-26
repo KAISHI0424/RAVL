@@ -8,6 +8,7 @@
 //!   counts over AVL's arrays among them (T2787); the ones it says it has
 //!   not (writes past those arrays, a body built from an earlier file's
 //!   points, a line cut inside a character) are counted, and the three VOLAR refuses are named.
+//!   `docs/avl-limits.md` names each of the 21 under its kind (T3106).
 //! - Every sample's own log (`reference/outputs`) holds its text.
 
 use std::collections::BTreeMap;
@@ -48,6 +49,7 @@ fn every_scenario_file_prints_avls_text() {
     let all = std::fs::read(data.join("startup/load-text.txt")).unwrap();
     let (mut equal, mut refused) = (0, Vec::new());
     let mut more: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut partial = BTreeMap::new();
     let records = records(&all);
     for (path, avl) in &records {
         let path_on_disk = data.join(path);
@@ -82,10 +84,10 @@ fn every_scenario_file_prints_avls_text() {
                 .unwrap_or_else(|| panic!("{path}: {}", w.message));
                 *more.entry(kind).or_default() += 1;
                 // Not a guess: AVL's text is another one, unless AVL only
-                // wrote past its arrays.
-                if !["can't be trusted", "past its arrays"].contains(&kind) {
-                    assert!(*avl != text.bytes, "{path}: {}", w.message);
-                }
+                // wrote past its arrays, which these loads don't show.
+                let same = *avl == text.bytes;
+                assert_eq!(same, kind == "can't be trusted", "{path}: {}", w.message);
+                partial.insert(path.clone(), w.message);
             }
         }
     }
@@ -111,6 +113,34 @@ fn every_scenario_file_prints_avls_text() {
             ]
         )
     );
+    assert_eq!(
+        page_files(&partial),
+        partial.into_keys().collect::<Vec<_>>()
+    );
+}
+
+/// T3106: the files `docs/avl-limits.md` lists, sorted, each under the kind
+/// whose quoted words are in its message of `partial`, with their count.
+fn page_files(partial: &BTreeMap<String, String>) -> Vec<String> {
+    let page = volar_testdata::doc_text("docs/avl-limits.md");
+    let (_, section) = page.split_once("## Files whose load text").unwrap();
+    let mut listed = Vec::new();
+    let kinds: Vec<&str> = section.split("\n- \"").skip(1).collect();
+    assert_eq!(kinds.len(), 4);
+    for kind in kinds {
+        let (words, rest) = kind.split_once("\" (").unwrap();
+        let count: usize = rest.split(' ').next().unwrap().parse().unwrap();
+        let names = rest.split('`').skip(1).step_by(2);
+        let files: Vec<&str> = names.filter(|f| f.ends_with(".avl")).collect();
+        assert_eq!(files.len(), count, "{words}");
+        for f in files {
+            let message = partial.get(f).unwrap_or_else(|| panic!("{f}"));
+            assert!(message.contains(words), "{f}: {message}");
+            listed.push(f.to_string());
+        }
+    }
+    listed.sort();
+    listed
 }
 
 #[test]

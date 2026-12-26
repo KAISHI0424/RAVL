@@ -38,6 +38,7 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
             file.warnings
                 .iter()
                 .map(|w| diagnostic(text, w.line, 1, DiagnosticSeverity::WARNING, &w.message))
+                .chain(both_planes(text, &file))
                 .chain(mesh.and_then(|m| wake_lag_hint(text, m)))
                 .chain(empty_surfaces(text, &file))
                 // T3014: the wakes whose vortex cores reach a tail.
@@ -55,6 +56,32 @@ pub fn avl_diagnostics(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
             &e.message,
         )],
     }
+}
+
+/// T3129: `volar check`'s note on both symmetry planes
+/// ([`volar_geom::input::BothPlanes`]), on the file's `iYsym` and `iZsym`.
+fn both_planes(text: &str, file: &volar_io::avl::AvlFile) -> Option<Diagnostic> {
+    use crate::layout::{Data, Role, roles};
+    let note = volar_geom::input::BothPlanes::of(file)?.to_string();
+    let rows = roles(text);
+    let row = rows.iter().find(|r| r.role == Role::Data(Data::Symmetry))?;
+    let info = DiagnosticSeverity::INFORMATION;
+    // A tab stays at the line's start; AVL's READ skips it.
+    let line = row.line.text;
+    let flags = line.trim_start_matches(char::is_whitespace);
+    let column = row.line.column + line.chars().count() - flags.chars().count();
+    let mut d = diagnostic(text, row.line.number, column, info, &note);
+    d.range.end.character = d.range.start.character + flags_width(flags);
+    Some(d)
+}
+
+/// The width of the first two numbers of `line`, which starts with the first.
+fn flags_width(line: &str) -> u32 {
+    let separator = |c: char| c.is_whitespace() || c == ',';
+    let first = line.find(separator).unwrap_or(line.len());
+    let rest = line[first..].trim_start_matches(separator);
+    let second = rest.find(separator).unwrap_or(rest.len());
+    (line.len() - rest.len() + second) as u32
 }
 
 /// T2763: `volar check`'s note on a model whose surfaces all share one

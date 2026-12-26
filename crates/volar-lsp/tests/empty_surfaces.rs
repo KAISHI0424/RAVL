@@ -20,7 +20,10 @@ const ALL: &str = "no surface has vortex elements (Nchordwise is 0): the surface
 
 fn notes(text: &str, path: Option<&Path>) -> Vec<Diagnostic> {
     let mut all = avl_diagnostics(text, path);
-    all.retain(|d| d.severity == Some(DiagnosticSeverity::INFORMATION));
+    let planes = "iYsym and iZsym are both on"; // T3129, greff has one
+    all.retain(|d| {
+        d.severity == Some(DiagnosticSeverity::INFORMATION) && !d.message.starts_with(planes)
+    });
     all
 }
 

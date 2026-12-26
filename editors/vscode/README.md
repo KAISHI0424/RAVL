@@ -66,6 +66,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   changes the one the file has; finer strips on the wing are the other way.
 - A surface with `Nchordwise` 0 gets a note on that number: AVL takes it
   without a word, and the surface carries no load.
+- A file with both symmetry planes on (`iYsym` and `iZsym`) and controls or
+  design variables gets a note on the two flags: AVL lists wrong slopes of
+  `CDff` and `e` then, and VOLAR prints AVL's numbers.
 
 **Mass files:**
 

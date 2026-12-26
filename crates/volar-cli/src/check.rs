@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_geom::input::EmptySurfaces;
+use volar_geom::input::{BothPlanes, EmptySurfaces};
 use volar_geom::mesh::NoWakeLag;
 use volar_io::avl::AvlFile;
 use volar_io::polar_side::{FlapLines, refused_lines};
@@ -429,6 +429,9 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 let names = empty.iter().map(|&k| file.surfaces[k].name.as_str());
                 v["empty_surfaces"] = names.collect();
             }
+            if let Some(n) = BothPlanes::of(file) {
+                v["slopes_off"] = n.slopes().into();
+            }
             if let Some(n) = &wakes.lag {
                 v["no_wake_lag"] = json!({
                     "component": n.component,
@@ -672,11 +675,13 @@ pub fn run(
             print!("{refs_text}");
             // T2777, T3085: surfaces without a vortex; T2761: surfaces
             // the rate terms can't lag; T2675: wakes whose cores reach a tail.
+            // T3129: slopes AVL gets wrong with both symmetry planes.
             let empty = EmptySurfaces::of(&file).notes(&file);
+            let planes = BothPlanes::of(&file).map(|n| n.to_string());
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());
             let cores = wakes.cores.iter().map(ToString::to_string);
-            for note in empty.into_iter().chain(lag).chain(cores) {
+            for note in empty.into_iter().chain(planes).chain(lag).chain(cores) {
                 use std::io::Write;
                 let text = file_text(&format!("{name}: note: {note}\n"), latin1);
                 let mut out = std::io::stdout().lock();

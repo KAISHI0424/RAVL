@@ -403,6 +403,8 @@ pub enum WingMeshError {
         section: usize,
         /// The section's line in the `.avl` file.
         line: usize,
+        /// Why, in the words of the `.avl` loader (T2811).
+        message: String,
     },
     /// A section's shape has no closed outline (flat, crossed, pinched or
     /// folded).
@@ -438,11 +440,8 @@ pub enum WingMeshError {
 impl std::fmt::Display for WingMeshError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            WingMeshError::Shape { line, .. } => {
-                write!(
-                    f,
-                    "section at line {line}: airfoil shape could not be built"
-                )
+            WingMeshError::Shape { line, message, .. } => {
+                write!(f, "section at line {line}: {message}")
             }
             WingMeshError::Outline { line, error, .. } => {
                 write!(f, "section at line {line}: {error}")
@@ -732,9 +731,12 @@ fn wing_mesh_options(
     };
     let mut rings = Vec::with_capacity(surface.sections.len());
     for (k, sec) in surface.sections.iter().enumerate() {
-        let shape = crate::section::solid_shape(sec, dir).map_err(|_| WingMeshError::Shape {
-            section: k,
-            line: sec.line,
+        let shape = crate::section::solid_shape_or_words(sec, dir).map_err(|message| {
+            WingMeshError::Shape {
+                section: k,
+                line: sec.line,
+                message,
+            }
         })?;
         let thickened = flat_thickness
             .filter(|_| shape.has_no_thickness())
@@ -816,7 +818,7 @@ pub fn thinnest_section(
     let placed = (intervals.iter().map(|i| i.left)).chain(intervals.last().map(|i| i.right));
     let mut thinnest: Option<(usize, f64)> = None;
     for (k, (section, at)) in surface.sections.iter().zip(placed).enumerate() {
-        let shape = crate::section::solid_shape(section, dir).ok()?;
+        let shape = crate::section::solid_shape_or_words(section, dir).ok()?;
         let share = match shape.largest_thickness() {
             Some([_, t]) => t,
             None => flat_thickness.unwrap_or(0.0),

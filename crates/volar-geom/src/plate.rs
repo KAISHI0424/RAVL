@@ -42,6 +42,8 @@ pub enum PlateError {
         section: usize,
         /// The section's line in the `.avl` file.
         line: usize,
+        /// Why, in the words of the `.avl` loader (T2811).
+        message: String,
     },
     /// The surface has no span direction at this section: every leading
     /// edge lies on the section's chord line (or all coincide), so there is
@@ -66,10 +68,9 @@ impl std::fmt::Display for PlateError {
             PlateError::ChordPoints(n) => {
                 write!(f, "{n} chordwise points: a plate needs at least 2")
             }
-            PlateError::Shape { line, .. } => write!(
-                f,
-                "section at line {line}: airfoil shape could not be built"
-            ),
+            PlateError::Shape { line, message, .. } => {
+                write!(f, "section at line {line}: {message}")
+            }
             PlateError::NoSpan { line, .. } => write!(
                 f,
                 "section at line {line}: the leading edges have no span direction off the chord"
@@ -156,9 +157,12 @@ pub fn plate_mesh(
     let normals = section_normals(&placed);
     let mut rings = Vec::with_capacity(placed.len());
     for (k, sec) in surface.sections.iter().enumerate() {
-        let shape = crate::section::solid_shape(sec, dir).map_err(|_| PlateError::Shape {
-            section: k,
-            line: sec.line,
+        let shape = crate::section::solid_shape_or_words(sec, dir).map_err(|message| {
+            PlateError::Shape {
+                section: k,
+                line: sec.line,
+                message,
+            }
         })?;
         let at = placed[k];
         let Some(n) = normals[k] else {

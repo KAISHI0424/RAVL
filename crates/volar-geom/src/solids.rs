@@ -17,7 +17,7 @@ use volar_io::avl::AvlFile;
 use volar_io::stl::Triangle;
 
 use crate::body_mesh::body_mesh;
-use crate::input::body_layout;
+use crate::input::body_layout_or_words;
 use crate::loft::{mirror_triangles_y, wing_mesh};
 use crate::strips::image_surface_name;
 
@@ -630,7 +630,7 @@ pub fn case_solids_with(
         }
     }
     let shapes = volar_io::avl::read_body_shapes(file, dir);
-    let layout = body_layout(file, &shapes).map_err(|e| LayoutFailed(e.to_string()))?;
+    let layout = body_layout_or_words(file, &shapes).map_err(LayoutFailed)?;
     // AVL's order: each body, then its image.
     let mut at = 0;
     for (index, b) in file.bodies.iter().enumerate() {

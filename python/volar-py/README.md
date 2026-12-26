@@ -371,7 +371,7 @@ if "no_wake_lag" in check:
 ```
 
 With pandas installed, `summary=True` also turns an `sp_level`,
-`dutch_roll_level`, `phugoid_level`, `roll_level` or `spiral_level` column into an ordered categorical of the levels 1 to 4, and
+`dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level` or `roll_spiral_level` column into an ordered categorical of the levels 1 to 4, and
 `volar.LEVELS` names them (`volar.REQUIREMENTS` names the
 MIL-F-8785C paragraph and table each mode's level is judged by):
 

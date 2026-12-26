@@ -1555,7 +1555,7 @@ def test_mode_columns(tmp_path):
     assert run.returncode == 1
     listed = run.stderr.split("and the mode columns ", 1)[1].strip().split(", ")
     assert volar.MODE_COLUMNS == listed
-    assert len(volar.MODE_COLUMNS) == 34  # T1283 added n_alpha and cap, T1905 sp_level, T2733 and T2741 the Dutch roll's three, T2750 three more levels
+    assert len(volar.MODE_COLUMNS) == 40  # T1283 added n_alpha and cap, T1905 sp_level, T2733 and T2741 the Dutch roll's three, T2750 three more levels, T3162 the joined roll and spiral's six
     assert "short_period.cond" in volar.MODE_COLUMNS
 
 
@@ -2032,7 +2032,7 @@ def test_sp_level_is_an_ordered_categorical(tmp_path):
     f.write_text(
         f'[sweep]\nmodel = "{(RUNS / "plane.avl").as_posix()}"\n'
         '[[parameter]]\npath = "alpha"\nvalues = [0, 2, 4, 6]\n'
-        '[output]\ncolumns = ["CL", "sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
+        '[output]\ncolumns = ["CL", "sp_level", "dutch_roll_level", "phugoid_level", "roll_level", "spiral_level", "roll_spiral_level"]\nhq_category = "A"\nhq_class = "IIL"\n'
     )
     columns, summary = volar.sweep(f, summary=True)
     plain = volar.sweep(f)
@@ -2042,7 +2042,9 @@ def test_sp_level_is_an_ordered_categorical(tmp_path):
         assert col.ordered and list(col.categories) == [1.0, 2.0, 3.0, 4.0]
         counts = pd.DataFrame(columns)[name].value_counts(sort=False)
         level = [c for c in summary["columns"] if c["name"] == name][0]
-        assert list(counts) == level["level_counts"] and sum(counts) == 4
+        # T3162: plane's roll mode and spiral never join.
+        joined = name == "roll_spiral_level"
+        assert list(counts) == level.get("level_counts", [0] * 4) and sum(counts) == (0 if joined else 4)
         # Without summary=True the column stays a float array.
         assert not isinstance(plain[name], pd.Categorical)
 

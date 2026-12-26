@@ -313,13 +313,19 @@ impl ModeShape {
 }
 
 /// The scale [`ModeShape`] puts on state `j` of a mode of size `size`
-/// (`|lambda|`) at speed `vee`.
+/// (`|lambda|`) at speed `vee`. A mode at zero stands still: its rates are
+/// scaled by 0, not by 1/0 (T3093); the sign their ratio would go to
+/// depends on whether the mode decays or grows.
 #[must_use]
 pub fn shape_scale(j: usize, size: f64, vee: f64) -> f64 {
     use crate::sysmat::je;
     match j {
         je::U | je::V | je::W => 1.0 / vee,
-        je::P | je::Q | je::R => 1.0 / size,
+        // Below about 1e-309 the reciprocal is infinite too.
+        je::P | je::Q | je::R => match 1.0 / size {
+            f if f.is_finite() => f,
+            _ => 0.0,
+        },
         je::X | je::Y | je::Z => size / vee,
         _ => 1.0,
     }

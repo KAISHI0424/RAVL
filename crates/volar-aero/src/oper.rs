@@ -414,7 +414,9 @@ fn run<'i>(
                 let res = reference_menu(r, cx.tables, *cx.irun, lines, &mut text);
                 if let Some(s) = cx.solver.as_deref_mut() {
                     set_references(s, r);
-                    s.survey.xyz_ref = case_reference(&cx.tables.parval[*cx.irun - 1]);
+                    let parval = &cx.tables.parval[*cx.irun - 1];
+                    s.survey.xyz_ref = case_reference(parval);
+                    s.cdref = parval[volar_io::run::tables::Parameter::Cd0 as usize];
                 }
                 // X, Y, Z set LSRD false: the solver's bodies' setup is
                 // built again about the new point at the next X (without a

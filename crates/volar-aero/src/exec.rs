@@ -2049,6 +2049,17 @@ impl Prepared {
         self
     }
 
+    /// This setup with the moment reference point renamed to `xyz_ref`:
+    /// the circulations and the bodies' velocities stay those about the old
+    /// one, only the forces and moments made of them are about the new one,
+    /// as AVL's `AERO` sums them when `XYZREF` moved without a new `EXEC`
+    /// (T2785). [`Prepared::moved_to`] is the setup of a real move.
+    // Ported from AVL 3.52 aoper.f: OPTGET (S: ENCALC, AERO)
+    pub(crate) fn summed_about(mut self, xyz_ref: [f64; 3]) -> Self {
+        self.xyz_ref = xyz_ref;
+        self
+    }
+
     /// The force options of [`Prepared::with_force_options`].
     #[must_use]
     pub fn force_options(&self) -> crate::sfforc::ForceOptions {

@@ -1,0 +1,24 @@
+oper
+a a 5
+b b 3
+r r 0.05
+x
+f
+plane.run
+st
+
+ft
+
+fs
+
+fb
+
+vm
+
+mrf
+ft
+
+st
+
+
+quit

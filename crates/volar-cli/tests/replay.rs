@@ -1560,6 +1560,10 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             copy(runs_dir().join("plane.run"), files.join("plane.run"));
             runs_dir().join("plane.avl")
         }
+        "changelistings/plane-fetch" => {
+            copy(runs_dir().join("plane.run"), files.join("plane.run"));
+            runs_dir().join("plane.avl")
+        }
         "masscmd/plane-mass" => {
             copy(runs_dir().join("supra.mass"), files.join("supra.mass"));
             runs_dir().join("plane.avl")
@@ -1681,7 +1685,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (138, 106));
+        assert_eq!((sessions.len(), without_avl), (151, 119));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.

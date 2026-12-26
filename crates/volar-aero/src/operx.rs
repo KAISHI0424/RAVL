@@ -48,6 +48,9 @@ pub struct OperSolver {
     pub deldes: Vec<f64>,
     /// The points and velocities of OPER's `OB` (T2791).
     pub survey: Survey,
+    /// `CDREF` as the last `EXEC` or OPER's `RE` left it, which the `O`
+    /// menu's `S` sums the forces with (T2785).
+    pub cdref: f64,
     /// `DCP` as the last `EXEC` left it (also a failed one, OPER's or
     /// MODE's), which `CPOM` writes whether or not that solution is still
     /// valid: each vortex element's load, all zero before the first.
@@ -87,6 +90,7 @@ impl OperSolver {
             rsys: [0.0; volar_dyn::sysmat::NSYS],
             deldes,
             survey: Survey::default(),
+            cdref: 0.0,
             dcp,
             axes: AxisOptions::default(),
             rate_terms: false,
@@ -249,6 +253,7 @@ pub fn exec_with_text(
     let r = s
         .session
         .exec(&s.case.avl, &s.mesh, run, &s.deldes, iterations, axes);
+    s.cdref = run.cdref;
     s.survey.executed(
         run.mach,
         run.xyz_ref,
@@ -338,9 +343,18 @@ pub(crate) fn leave_options(s: &mut OperSolver, o: &mut OperOptions) {
         && let Some(setup) = &s.last_setup
         && setup.serves(&t.point)
     {
-        let setup = (**setup).clone().with_force_options(forces);
-        if let Ok(solution) = setup.solve(&s.case.avl, &s.mesh, &t.point, &s.deldes) {
+        // AERO takes XYZREF and CDREF as a later `RE` left them (T2785).
+        let mut point = t.point.clone();
+        point.xyz_ref = s.survey.xyz_ref;
+        point.cdref = s.cdref;
+        let setup = (**setup)
+            .clone()
+            .with_force_options(forces)
+            .summed_about(point.xyz_ref);
+        if let Ok(solution) = setup.solve(&s.case.avl, &s.mesh, &point, &s.deldes) {
             t.solution = solution;
+            t.point = point;
+            s.last_setup = Some(Arc::new(setup));
         }
     }
 }
@@ -651,11 +665,6 @@ pub fn last_listing_as(
     let (t, axes) = s.last.clone()?;
     follow(s, tables, refs);
     let state = solved_state(s, &t, irun, axes);
-    Some(if mrf && which.has_mrf() {
-        state
-            .mrf_with_designs(which, &s.deldes)
-            .expect("has an MRF file")
-    } else {
-        state.text_with_designs(which, &s.deldes)
-    })
+    // `XYZREF` as the last `EXEC` or `RE` left it (T2785).
+    Some(state.build(which, mrf && which.has_mrf(), &s.deldes, s.survey.xyz_ref))
 }

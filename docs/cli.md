@@ -28,6 +28,7 @@ Usage: `volar <COMMAND>`
 | [`volar pressures`](#volar-pressures) | Print the pressure coefficients on the wing's real upper and lower surfaces for a run case's solved (or trimmed) state, as AVL's CPOM finds them: each vortex element's load, half on either side, and the pressure from the airfoil's thickness |
 | [`volar grid`](#volar-grid) | Solve a full-factorial grid of states about a run case's state (a VOLAR addition): every combination of the --vary values, as a CSV table of the inputs (angles in radians), forces, moments and Trefftz-plane values |
 | [`volar response`](#volar-response) | Print the time history of a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) after a control step or doublet, or a step gust, from rest, as CSV: the time, then the twelve states |
+| [`volar bode`](#volar-bode) | Print how a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition) |
 | [`volar locus`](#volar-locus) | Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode |
 | [`volar polars`](#volar-polars) | Write each strip's polar over an alpha sweep (a VOLAR addition): the run case's state solved with the section polars beside the .avl file (NAME.polars) at each alpha, every strip's Reynolds and Mach number, alpha, cl, cd and cm with its table's cd and cm at that cl, as CSV |
 | [`volar stall`](#volar-stall) | The lift curve past stall (a VOLAR addition, docs/decambering.md): every strip's lift held to its section polar by decambering, at each angle of attack in turn, as CSV: alpha, CL, the lattice's own CL and the count of stalled strips |
@@ -38,7 +39,7 @@ Usage: `volar <COMMAND>`
 
 ## Warnings and `-q`
 
-These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar survey`, `volar pressures`, `volar grid`, `volar response`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
+These commands print the warnings of the files they read (the `.avl` file and, where they read one, the `.run` file) on stderr, and where they solve with `--polars` (all but `volar polars`, `volar fmt` and `volar stl`) the side file's warnings about polars that would roll and yaw a symmetric airplane: `volar fmt`, `volar stl`, `volar solve`, `volar derivs`, `volar hinge`, `volar modes`, `volar trim`, `volar shear`, `volar run`, `volar loads`, `volar survey`, `volar pressures`, `volar grid`, `volar response`, `volar bode`, `volar locus`, `volar polars`, `volar stall`, `volar sweep`. Their `-q, --quiet` leaves out only those warnings. Errors, the solve's own warnings (such as polar lookups past a table's edges) and notes still print, and standard output, text or `--json`, is the same byte for byte with or without `-q`.
 
 ## `volar check`
 
@@ -564,6 +565,40 @@ Usage: `volar response [OPTIONS] --step <SIZE> <FILE>`
 | `--time` | `<END>` | `10` | The last time, seconds |
 | `--dt` | `<DT>` | `0.1` | The time step, seconds |
 | `--degrees` |  |  | Write the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
+| `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
+| `--rate-terms` |  |  | Add VOLAR's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu's N and C build it with the O menu's RT switch on |
+| `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |
+| `--lag-pairs` | `<UP:DOWN,...>` |  | With --rate-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma-separated, as for volar derivs), whatever their COMPONENTs (lags in x; VOLAR's own) |
+| `--polars` | `<FILE>` |  | Trim the run case with section polar tables (as volar trim --polars reads them and trims, from a fresh session) before its system is built, as volar modes --polars does |
+| `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
+| `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
+| `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
+| `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale), as volar modes --design does; may be given once per design variable (they are zero otherwise, as in AVL) |
+| `--json` |  |  | Print one JSON object instead of the CSV: the file, run file and case, the CSV's column names in order (columns) and each column's values (series), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
+| `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
+| `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
+| `--force` |  |  | Replace an existing --output file |
+
+## `volar bode`
+
+Print how a run case's linear dynamics (the state-space system `volar modes` uses, about the case trimmed as AVL's session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition)
+
+A gain is the state's change per unit of the input (per degree for AVL's controls, or per unit of the air's velocity); a phase runs on past 180 degrees rather than jumping back. With --json the series are the CSV's numbers bit for bit
+
+Usage: `volar bode [OPTIONS] <FILE>`
+
+| Argument | Meaning |
+|----------|---------|
+| `<FILE>` | The .avl file (with the .run file, and the .mass file for the length unit and the mass, beside it) |
+
+| Option | Value | Default | Meaning |
+|--------|-------|---------|---------|
+| `--case` | `<N>` | `1` | The run case, from 1; every case before it is still trimmed in order, as the session does |
+| `--control` | `<NAME>` |  | Move this control in a sine (its name in the .avl file) |
+| `--gust` | `u, v, w` |  | Instead, a sine of the air's velocity along this body axis |
+| `--frequency` | `<LIST>` | `0.01:100:41` | The frequencies, rad/s: numbers above zero and ranges FROM:TO:COUNT, evenly spaced in log, comma-separated |
+| `--db` |  |  | Write the gains in decibels, 20 log10 of each (-inf for a state that does not move) |
+| `--degrees` |  |  | Take the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add VOLAR's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu's N and C build it with the O menu's RT switch on |
 | `--lag` | `x, along` | `x` | How --rate-terms measures the wake lag: x (Etkin's tail lag, the default) or along the freestream at the case's alpha and beta |

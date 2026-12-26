@@ -527,6 +527,7 @@ fn dynamics_print_the_critical_lines() {
                 "1",
                 "-q",
             ],
+            vec!["bode", "test.avl", "--control", "elevator", "-q"],
             vec!["locus", "test.avl", "--speed", "20:30:2", "-q"],
         ] {
             assert_eq!(

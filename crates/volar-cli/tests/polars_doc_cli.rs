@@ -82,7 +82,7 @@ fn every_command_line_runs() {
         .lines()
         .filter_map(|l| l.strip_prefix("$ volar "))
         .collect();
-    assert_eq!(lines.len(), 14);
+    assert_eq!(lines.len(), 15);
     let dir = scratch();
     for line in lines {
         let out = Command::cargo_bin("volar")
@@ -142,7 +142,7 @@ fn the_failing_trim_block_is_every_commands_stderr() {
             .output()
             .unwrap()
     };
-    let commands: [&[&str]; 13] = [
+    let commands: [&[&str]; 14] = [
         &["solve", "untrim.avl"],
         &["trim", "untrim.avl"],
         &["run", "untrim.run"],
@@ -159,6 +159,7 @@ fn the_failing_trim_block_is_every_commands_stderr() {
             "--step",
             "1",
         ],
+        &["bode", "untrim.avl", "--control", "elevator"],
         &["locus", "untrim.avl", "--speed", "20:40:3"],
         &["grid", "untrim.avl", "--vary", "alpha=0:8:3"],
         &["polars", "untrim.avl", "--alpha", "0,4,8"],
@@ -345,7 +346,7 @@ fn cdw_column_matches_the_schemas() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 13);
+    assert_eq!(seen, 14);
 }
 
 /// T1439: docs/polars.md's `volar check --polars` example for a swept side

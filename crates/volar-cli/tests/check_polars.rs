@@ -610,6 +610,8 @@ fn derivs_run_response_and_locus_name_the_symmetry_plane_warnings() {
     symmetry_plane_warnings_of("run", "b737.run", &[], Some(&[]));
     let step = ["--control", "elevator", "--step", "1"];
     symmetry_plane_warnings_of("response", "b737.avl", &step, None);
+    let elevator = ["--control", "elevator"];
+    symmetry_plane_warnings_of("bode", "b737.avl", &elevator, None);
     symmetry_plane_warnings_of("locus", "b737.avl", &["--speed", "200:240:2"], None);
 }
 

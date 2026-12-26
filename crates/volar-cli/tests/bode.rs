@@ -1,0 +1,340 @@
+//! T3054: `volar bode FILE.avl` writes, number for number, the Bode tables
+//! of `volar_dyn::response::bode` (a control or a gust; gains or decibels;
+//! radians or degrees) for the system `volar modes` prints the eigenvalues
+//! of, and refuses bad input with exact messages.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use volar_cli::dynamics::{Loaded, Outcome, session_systems};
+use volar_dyn::StateSpace;
+use volar_dyn::response::{CSV_HEADER, CSV_HEADER_DEG, bode, gust_inputs, log_frequencies};
+use volar_geom::mesh::Mesh;
+use volar_io::case::{RunFile, companion_path};
+use volar_io::run::names::RunNames;
+use volar_io::run::read::{RunTables, read_run_bytes};
+use volar_testdata::runs_dir;
+
+fn sample(name: &str) -> PathBuf {
+    runs_dir().join(name)
+}
+
+/// The configuration as `volar bode` reads it, built here from the
+/// library's own readers.
+fn loaded(path: &Path) -> Loaded {
+    let bytes = std::fs::read(path).unwrap();
+    let dir = path.parent().unwrap();
+    let latin1 = volar_io::text::decode(&bytes).latin1;
+    let file = volar_geom::input::load_avl_bytes(&bytes, dir).unwrap();
+    let run_path = companion_path(path, "run");
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(
+        &std::fs::read(&run_path).unwrap(),
+        &RunNames::new(&controls),
+        &mut tables,
+    );
+    assert!(report.error.is_none());
+    let mesh = Mesh::from_avl(&file, dir, latin1).unwrap();
+    Loaded {
+        file,
+        mesh,
+        run: RunFile::Read { tables, report },
+        run_name: run_path.display().to_string(),
+        unitl: Loaded::unitl_for(path),
+        designs: Vec::new(),
+    }
+}
+
+fn system(path: &Path, case: usize) -> StateSpace {
+    let l = loaded(path);
+    let mut out = session_systems(&l, &[case]).unwrap();
+    assert_eq!(out.len(), 1);
+    match out.remove(0) {
+        (c, Outcome::System(cs)) => {
+            assert_eq!(c, case);
+            cs.system
+        }
+        (_, Outcome::Skipped(lines)) => panic!("{lines:?}"),
+    }
+}
+
+fn volar(args: &[&str]) -> std::process::Output {
+    Command::cargo_bin("volar")
+        .unwrap()
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn stdout_of(args: &[&str]) -> String {
+    let out = volar(args);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn control_index(path: &Path, name: &str) -> usize {
+    loaded(path)
+        .file
+        .control_names()
+        .iter()
+        .position(|c| *c == name)
+        .unwrap()
+}
+
+const STATES: usize = 12;
+/// The angles and rates among the states: q, theta, p, r, phi, psi.
+const ANGLES: [usize; 6] = [2, 3, 5, 6, 7, 11];
+
+/// The CSV's header and its rows.
+fn table(csv: &str) -> (Vec<String>, Vec<Vec<f64>>) {
+    let mut lines = csv.lines();
+    let names = lines.next().unwrap().split(',').map(str::to_owned);
+    let names: Vec<String> = names.collect();
+    let rows: Vec<Vec<f64>> = lines
+        .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
+        .collect();
+    assert!(rows.iter().all(|r| r.len() == names.len()));
+    (names, rows)
+}
+
+/// Every number of `got` is the library's, bit for bit: the same system,
+/// built by the same code in this process and in the program's.
+fn same(got: &str, sys: (&StateSpace, &[Vec<f64>], usize), w: &[f64], what: &str) {
+    let (a, b, column) = (&sys.0.a, sys.1, sys.2);
+    let (names, rows) = table(got);
+    assert_eq!(names.len(), 1 + 2 * STATES, "{what}");
+    assert_eq!(rows.len(), w.len(), "{what}");
+    for (row, w) in rows.iter().zip(w) {
+        assert_eq!(row[0].to_bits(), w.to_bits(), "{what}");
+    }
+    for state in 0..STATES {
+        assert_eq!(
+            names[1 + 2 * state],
+            format!("{}_gain", CSV_HEADER[1 + state])
+        );
+        assert_eq!(
+            names[2 + 2 * state],
+            format!("{}_phase", CSV_HEADER[1 + state])
+        );
+        for (row, p) in rows.iter().zip(bode(a, b, state, column, w)) {
+            let at = format!("{what}: state {state} at {}", row[0]);
+            assert_eq!(row[1 + 2 * state].to_bits(), p.gain.to_bits(), "{at}");
+            assert_eq!(row[2 + 2 * state].to_bits(), p.phase_deg.to_bits(), "{at}");
+        }
+    }
+}
+
+#[test]
+fn rows_are_the_librarys_table() {
+    // The default: 41 frequencies from 0.01 to 100 rad/s.
+    let w = log_frequencies(0.01, 100.0, 41);
+    assert_eq!((w.len(), w[0], w[40]), (41, 0.01, 100.0));
+    for (file, control) in [
+        ("plane.avl", "elevator"),
+        ("plane.avl", "aileron"),
+        ("plane.avl", "rudder"),
+        ("b737.avl", "elevator"),
+        ("supra.avl", "rudder"),
+    ] {
+        let path = sample(file);
+        let sys = system(&path, 1);
+        let column = control_index(&path, control);
+        let got = stdout_of(&["bode", path.to_str().unwrap(), "--control", control, "-q"]);
+        same(
+            &got,
+            (&sys, &sys.b, column),
+            &w,
+            &format!("{file} {control}"),
+        );
+    }
+}
+
+#[test]
+fn gusts_cases_and_lists_of_frequencies() {
+    let path = sample("bd.avl");
+    let p = path.to_str().unwrap();
+    // Numbers and ranges, in the order given.
+    let mut w = vec![20.0];
+    w.extend(log_frequencies(0.1, 10.0, 3));
+    w.push(0.5);
+    for case in [1, 2] {
+        let sys = system(&path, case);
+        let air = gust_inputs(&sys.a);
+        for (axis, name) in ["u", "v", "w"].into_iter().enumerate() {
+            let got = stdout_of(&[
+                "bode",
+                p,
+                "--gust",
+                name,
+                "--case",
+                &case.to_string(),
+                "--frequency",
+                "20,0.1:10:3,0.5",
+                "-q",
+            ]);
+            same(
+                &got,
+                (&sys, &air, axis),
+                &w,
+                &format!("case {case}, {name}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn decibels_and_degrees() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    let base = [
+        "bode",
+        p,
+        "--control=elevator",
+        "--frequency=0.1:50:9",
+        "-q",
+    ];
+    let (_, plain) = table(&stdout_of(&base));
+    for (extra, degrees, db) in [
+        (&["--degrees"][..], true, false),
+        (&["--db"][..], false, true),
+        (&["--db", "--degrees"][..], true, true),
+    ] {
+        let (names, rows) = table(&stdout_of(&[&base[..], extra].concat()));
+        let header = if degrees {
+            &CSV_HEADER_DEG
+        } else {
+            &CSV_HEADER
+        };
+        let mut moving = 0;
+        for state in 0..STATES {
+            let (g, f) = (1 + 2 * state, 2 + 2 * state);
+            let kind = if db { "db" } else { "gain" };
+            assert_eq!(names[g], format!("{}_{kind}", header[1 + state]));
+            assert_eq!(names[f], format!("{}_phase", header[1 + state]));
+            for (row, before) in rows.iter().zip(&plain) {
+                assert_eq!(row[f].to_bits(), before[f].to_bits(), "a phase stays");
+                let scale = match degrees && ANGLES.contains(&state) {
+                    true => 180.0 / std::f64::consts::PI,
+                    false => 1.0,
+                };
+                let want = before[g] * scale;
+                // Back from decibels: a relative error of an ulp of the
+                // decibels' size.
+                let got = if db {
+                    10f64.powf(row[g] / 20.0)
+                } else {
+                    row[g]
+                };
+                assert!(
+                    (got - want).abs() <= 1e-13 * want,
+                    "{}: {got} {want}",
+                    names[g]
+                );
+                moving += usize::from(want > 1e-6);
+            }
+        }
+        assert!(moving > 40, "{moving}");
+    }
+}
+
+/// `--approximate`, `--rate-terms` and `--design` change the system as
+/// they do for `volar response`; and for a sine this fast the gain of a
+/// rate is the input's own row over the frequency, `B / w`.
+#[test]
+fn a_fast_sine_meets_only_the_inputs_row() {
+    let path = sample("supra.avl");
+    let p = path.to_str().unwrap();
+    let sys = system(&path, 1);
+    let column = control_index(&path, "elevator");
+    let w = 1e6;
+    let q = |extra: &[&str]| {
+        let base = ["bode", p, "--control=elevator", "--frequency=1e6", "-q"];
+        table(&stdout_of(&[&base[..], extra].concat())).1[0][5]
+    };
+    let want = sys.b[2][column].abs() / w;
+    let plain = q(&[]);
+    assert!((plain - want).abs() <= 1e-6 * want, "{plain} {want}");
+    let others = [
+        q(&["--approximate"]),
+        q(&["--rate-terms"]),
+        q(&["--design", "twist=5"]),
+    ];
+    for (k, x) in others.iter().enumerate() {
+        assert!((x / plain - 1.0).abs() > 1e-6, "{k}: {x} {plain}");
+        assert!((x / plain - 1.0).abs() < 0.5, "{k}: {x} {plain}");
+    }
+}
+
+#[test]
+fn refusals() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    for (args, code, said) in [
+        (
+            &["--control", "Elevator"][..],
+            1,
+            format!(
+                "volar bode: {p} has no control named \"Elevator\" (its controls: aileron, \
+                 elevator, rudder); did you mean `elevator`?\n"
+            ),
+        ),
+        (
+            &["--gust", "w", "--case", "3"],
+            1,
+            format!(
+                "volar bode: {} has 1 run case, not 3\n",
+                companion_path(&path, "run").display()
+            ),
+        ),
+    ] {
+        let out = volar(&[&["bode", p, "-q"][..], args].concat());
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), said);
+    }
+    for (args, said) in [
+        (
+            &["--gust=w", "--frequency=0,1"][..],
+            "0: a frequency must be above zero",
+        ),
+        (
+            &["--gust=w", "--frequency=-1:2:3"],
+            "-1:2:3: a frequency must be above zero",
+        ),
+        (
+            &["--gust=w", "--frequency=1:0:3"],
+            "1:0:3: a frequency must be above zero",
+        ),
+        (
+            &["--gust=w", "--frequency=1,"],
+            "\"\" is neither a finite number nor a range FROM:TO:COUNT",
+        ),
+        (
+            &["--gust=w", "--frequency=nan"],
+            "\"nan\" is neither a finite number nor a range FROM:TO:COUNT",
+        ),
+        (
+            &["--gust=w", "--frequency=1:2"],
+            "must be FROM:TO:COUNT, such as 10:30:21",
+        ),
+        (&["--gust=w", "--control=elevator"], "cannot be used with"),
+        (&["--gust=q"], "possible values: u, v, w"),
+        (&[], "--control <NAME>"),
+        (
+            &["--gust=w", "--polars=x", "--approximate"],
+            "cannot be used with",
+        ),
+    ] {
+        let out = volar(&[&["bode", p][..], args].concat());
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.contains(said), "{args:?}: {err}");
+    }
+}

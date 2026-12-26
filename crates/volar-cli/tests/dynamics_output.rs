@@ -40,7 +40,7 @@ fn output_files_hold_the_stdout() {
             std::fs::copy(runs_dir().join(f), d.join(f)).unwrap();
         }
     }
-    let runs: [&[&str]; 7] = [
+    let runs: [&[&str]; 9] = [
         &["modes", "plane.avl"],
         &["modes", "plane.avl", "--json"],
         &["modes", "plane.avl", "--table"],
@@ -61,6 +61,8 @@ fn output_files_hold_the_stdout() {
             "1",
             "--json",
         ],
+        &["bode", "vanilla.avl", "--control", "elevator"],
+        &["bode", "vanilla.avl", "--gust", "w", "--json"],
         &["locus", "vanilla.avl", "--speed", "10:20:5"],
         &["locus", "vanilla.avl", "--speed", "10:20:5", "--json"],
     ];

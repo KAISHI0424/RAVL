@@ -668,6 +668,22 @@ and `near_critical_strips` name the trimmed state's strips as `volar solve
 --json` does (T1391); with `--wave-drag`, `cdw` is the wave drag's share of
 CD at the trimmed state, as `volar modes --json` gives it (T1419).
 
+## `volar bode --json <file.avl>` (T3054)
+
+Schema: [`schema/bode.schema.json`](schema/bode.schema.json).
+The gains and phases `volar bode` writes as CSV, as one object:
+
+```text
+{"case":1,"columns":["frequency","u_gain","u_phase",...,"psi_gain","psi_phase"],"file":"plane.avl","run":"plane.run","series":{"frequency":[0.01,...],"p_gain":[0,...],...}}
+```
+
+The keys are those of `volar response --json`. `columns` holds the
+frequency (rad/s) and then, for each of the twelve states, the output's
+amplitude over the input's (`NAME_gain`, or `NAME_db`, 20 log10 of it, with
+`--db`) and its phase in degrees (`NAME_phase`); with `--degrees` the angles
+and rates are `NAME_deg_gain` and `NAME_deg_phase`. A state that does not
+move at all has no decibels: its `NAME_db` is `"-Infinity"`.
+
 ## `volar locus --json <file.avl>` (T1392)
 
 Schema: [`schema/locus.schema.json`](schema/locus.schema.json).
@@ -1168,4 +1184,4 @@ either way.
 | Command | Standard output | Standard error |
 |---------|-----------------|----------------|
 | `volar solve`, `trim`, `run`, `derivs`, `hinge`, `shear`, `modes` | the object, with the case in `skipped` | empty |
-| `volar loads`, `survey`, `pressures`, `response`, `locus`, `grid`, `polars`, `stall` | empty | the message |
+| `volar loads`, `survey`, `pressures`, `response`, `bode`, `locus`, `grid`, `polars`, `stall` | empty | the message |

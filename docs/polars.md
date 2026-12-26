@@ -125,7 +125,7 @@ listings stay AVL's (T1461). `volar modes --table` prints the same line first, a
 `volar locus` as a `#` comment before its table; the eigenvalue text of
 `volar modes` and its `--eig` file hold it in their second line, which AVL
 leaves blank, so AVL's MODE menu still reads them (T1483, T2631);
-`volar response` stays a bare CSV (T1481). On b737 with one table on every section
+`volar response` and `volar bode` stay a bare CSV (T1481, T3054). On b737 with one table on every section
 (cd 0.0062 at cl 0.25 for Re 1e6, 0.004 for Re 1e8; the volar-cli test
 polars_swept_cli.rs writes it), `volar solve b737.avl --polars swept.polars`
 trims run case 1 to CDvis 0.01523, against 0.02144 with the same file
@@ -303,9 +303,10 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   `--couples` a `couple` line per strip holds its section moment (T1118).
 - `volar modes`: each case trimmed with the polars from a fresh session
   (as `volar trim --polars`), then its eigenvalues.
-- `volar response`, `volar locus`: the system of `volar modes --polars` (the
-  case trimmed with the polars, then SYSMAT), its time response to a
-  control step or gust, and its root locus over speed or mass.
+- `volar response`, `volar bode`, `volar locus`: the system of `volar modes
+  --polars` (the case trimmed with the polars, then SYSMAT), its time
+  response to a control step or gust, its gains and phases to a sine of
+  either, and its root locus over speed or mass.
 - `volar grid`: each state of the sweep with the polars, one setup per
   Mach number and reference point.
 - `volar polars`: every strip's polar over an alpha sweep about a run
@@ -338,6 +339,7 @@ $ volar loads test.avl --polars test.polars -o test-loads.csv
 $ volar run test.run --polars test.polars
 $ volar modes test.avl --polars test.polars
 $ volar response test.avl --polars test.polars --control elevator --step 1 --time 2
+$ volar bode test.avl --polars test.polars --control elevator --frequency 0.1:100:7
 $ volar locus test.avl --polars test.polars --speed 20:40:3
 $ volar grid test.avl --polars test.polars --vary alpha=0:8:3
 $ volar polars test.avl --alpha 0,4,8 --json
@@ -363,6 +365,7 @@ volar shear: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519
 volar loads: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
 volar modes: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
 volar response: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
+volar bode: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
 volar locus: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
 volar grid: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.91667664437216
 volar polars: run case 1 of untrim.run: Cannot trim.  Alpha too large.  a =   519.15604223096796
@@ -448,7 +451,7 @@ that range, over the strips that have a section polar, in four places
 - `re_range` (`[lo, hi]`, null when no strip has a polar) in every
   `--polars --json` output: `volar polars`, each case of `volar solve`,
   `derivs`, `hinge`, `shear`, `trim` and `run`, `volar modes` per case,
-  `volar response` and `volar locus`, and once in `volar grid` (no `--vary`
+  `volar response`, `volar bode` and `volar locus`, and once in `volar grid` (no `--vary`
   quantity moves it); `volar polars --json` also names the strip, surface
   and sections at each end (`re_range_at`, T1574), so you know which
   section's table to extend;
@@ -659,6 +662,7 @@ Every command that names strips near or past their Korn critical Mach number tak
 | `volar grid` | one line for all states and one band line (T1374) | each row's two lists (T1370, T1375) | each row's (T1371) |
 | `volar modes` | two lines per trimmed case (T1384) | each case's two lists (T1385) | each case's (T1418) |
 | `volar response` | two lines for its trimmed case (T1384) | `--json` (T1296): the two lists at the top (T1391) | at the top (T1419) |
+| `volar bode` | two lines for its trimmed case (T3054) | `--json` (T3054): the two lists at the top | at the top (T3054) |
 | `volar locus` | two lines per trimmed case (T1384) | `--json` (T1392): the two lists at the top (T1393) | at the top (T1419) |
 | `volar stall` | two lines at the largest CL (T2734) | the two lists at the top, at the largest CL (T2734) | none |
 | `volar polars` | none | with `--critical-mach`, each row's `mcr` (and `cdw` with `--wave-drag`) and the top-level `kappa` (T1360, T1377); `--kappa` needs `--critical-mach` | with `--critical-mach`, each row's, per strip (T1360); each alpha's share (T1428) |

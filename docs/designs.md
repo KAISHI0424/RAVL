@@ -22,6 +22,7 @@ These subcommands take `--design`:
 - `volar loads`
 - `volar modes`
 - `volar response`
+- `volar bode`
 - `volar locus`
 - `volar survey`
 - `volar pressures`

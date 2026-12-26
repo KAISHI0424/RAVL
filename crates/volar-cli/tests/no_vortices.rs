@@ -83,11 +83,12 @@ fn check_notes_it() {
 #[test]
 fn modes_are_refused() {
     let dir = set_up("modes");
-    let commands: [(&str, &[&str]); 5] = [
+    let commands: [(&str, &[&str]); 6] = [
         ("modes", &[]),
         ("modes", &["--json"]),
         ("modes", &["--approximate"]),
         ("locus", &["--speed", "10:20:2"]),
+        ("bode", &["--control", "elevator"]),
         ("response", &["--step", "1", "--control", "elevator"]),
     ];
     for (command, args) in commands {

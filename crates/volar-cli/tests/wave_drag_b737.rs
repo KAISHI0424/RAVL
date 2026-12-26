@@ -823,11 +823,12 @@ fn listings_hold_the_wave_drag_share() {
     let top = |command: &str, extra: &[&str]| {
         let args: &[&str] = match command {
             "response" => &["--control", "elevator", "--step", "1", "--time", "0.5"],
+            "bode" => &["--control", "elevator", "--frequency", "1"],
             _ => &["--speed", "200:260:3"],
         };
         json(&dir, &[&[command][..], &base, args, extra].concat())
     };
-    for command in ["response", "locus"] {
+    for command in ["response", "bode", "locus"] {
         let got = top(command, &w)["cdw"].as_f64().unwrap();
         assert_eq!(got.to_bits(), want.to_bits(), "{command}");
         assert!(top(command, &[]).get("cdw").is_none(), "{command}");

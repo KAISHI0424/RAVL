@@ -78,6 +78,7 @@ fn commands() -> Vec<Vec<&'static str>> {
             &p,
         ]
         .concat(),
+        [&["bode", "test.avl", "--control", "elevator"][..], &p].concat(),
         [&["locus", "test.avl", "--speed", "10:20:2"][..], &p].concat(),
     ]
 }

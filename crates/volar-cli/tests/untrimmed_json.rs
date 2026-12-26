@@ -66,7 +66,7 @@ fn table() -> [Vec<String>; 2] {
 #[test]
 fn every_command_does_as_the_table_says() {
     let dir = scratch();
-    let options: [(&str, &[&str]); 15] = [
+    let options: [(&str, &[&str]); 16] = [
         ("solve", &[]),
         ("trim", &[]),
         ("run", &[]),
@@ -78,6 +78,7 @@ fn every_command_does_as_the_table_says() {
         ("survey", &["--line=0,0,1:1,0,1:2"]),
         ("pressures", &[]),
         ("response", &["--control=elevator", "--step=1"]),
+        ("bode", &["--control=elevator"]),
         ("locus", &["--speed=20:40:3"]),
         ("grid", &["--vary=alpha=0:8:3"]),
         ("polars", &["--alpha=0"]),

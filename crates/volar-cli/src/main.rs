@@ -732,26 +732,55 @@ fn run(cli: Cli) -> ExitCode {
             output,
             force,
         } => {
-            let input = match (control, gust) {
-                (Some(name), _) => response::Input::Control {
-                    name,
-                    step,
-                    doublet,
-                },
-                (None, Some(axis)) => response::Input::Gust {
-                    axis: ["u", "v", "w"]
-                        .iter()
-                        .position(|a| *a == axis)
-                        .expect("clap checked the axis"),
-                    step,
-                },
-                (None, None) => unreachable!("clap requires --control or --gust"),
+            let input = disturbance(control, gust);
+            let asked = response::Asked::Time {
+                step,
+                doublet,
+                range: (time, dt),
             };
             response::run(
                 &file,
                 case,
                 &input,
-                (time, dt),
+                &asked,
+                (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
+                (polars.as_deref(), karman_tsien, wave_drag, kappa),
+                &designs,
+                (quiet, json, output.as_deref().map(|p| (p, force))),
+            )
+        }
+        Command::Bode {
+            file,
+            case,
+            control,
+            gust,
+            frequency,
+            db,
+            degrees,
+            approximate,
+            rate_terms,
+            lag,
+            lag_pairs,
+            polars,
+            karman_tsien,
+            wave_drag,
+            kappa,
+            designs,
+            json,
+            quiet,
+            output,
+            force,
+        } => {
+            let input = disturbance(control, gust);
+            let asked = response::Asked::Frequency {
+                list: frequency.0,
+                db,
+            };
+            response::run(
+                &file,
+                case,
+                &input,
+                &asked,
                 (degrees, approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
                 &designs,
@@ -1170,4 +1199,18 @@ fn zero_moments(
         out.extend(names.iter().map(|n| (c, n.clone(), flag)));
     }
     out
+}
+
+/// `--control` or `--gust` of `volar response` and `volar bode`.
+fn disturbance(control: Option<String>, gust: Option<String>) -> response::Input {
+    match (control, gust) {
+        (Some(name), _) => response::Input::Control(name),
+        (None, Some(axis)) => response::Input::Gust(
+            ["u", "v", "w"]
+                .iter()
+                .position(|a| *a == axis)
+                .expect("clap checked the axis"),
+        ),
+        (None, None) => unreachable!("clap requires --control or --gust"),
+    }
 }

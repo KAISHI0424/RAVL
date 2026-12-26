@@ -2953,6 +2953,38 @@ def test_frequency_response_is_the_solution_with_the_matrices(sample):
     assert one["w"].shape == (1,) and one["w"][0] == many["w"][1] != many["w"][0]
 
 
+@pytest.mark.parametrize(
+    "sample, kwargs, args",
+    [
+        ("plane", {"control": "elevator"}, ["--control=elevator"]),
+        ("plane", {"gust": "v"}, ["--gust=v"]),
+        ("supra", {"control": "rudder", "designs": {"twist": 1.0}}, ["--control=rudder", "--design=twist=1"]),
+        ("supra", {"gust": "w", "rate_terms": True}, ["--gust=w", "--rate-terms"]),
+    ],
+)
+def test_frequency_response_is_the_programs_bode_table(sample, kwargs, args):
+    """T3054: the size and the angle of each complex number are `volar bode`'s
+    gain and phase. The program solves for every input at once and rounds
+    otherwise, so a state that only rounding moves is held to the largest
+    state of its frequency."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    out = subprocess.run([VOLAR, "bode", str(path), "-q", "--json", *args], check=True, capture_output=True, text=True)
+    series = {k: np.array(v) for k, v in json.loads(out.stdout)["series"].items()}
+    got = volar.frequency_response(path, series["frequency"], **kwargs)
+    assert len(series["frequency"]) == 41
+    assert sorted(series) == sorted(["frequency", *(f"{n}_{k}" for n in got if n != "frequency" for k in ("gain", "phase"))])
+    names = [n for n in got if n != "frequency"]
+    want = np.array([series[f"{n}_gain"] * np.exp(1j * np.radians(series[f"{n}_phase"])) for n in names])
+    off = np.abs(np.array([got[n] for n in names]) - want)
+    most = np.abs(want).max(axis=0)
+    assert (off <= 1e-12 * most).all()
+    strong = np.abs(want) > 1e-6 * most
+    assert strong.sum() > 200
+    assert (off[strong] <= 1e-11 * np.abs(want)[strong]).all()
+
+
 def test_frequency_response_refusals():
     path = RUNS / "plane.avl"
     on = {"control": "elevator"}

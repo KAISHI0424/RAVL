@@ -631,11 +631,26 @@ pub fn read_response_csv(text: &str) -> Result<(Vec<f64>, Vec<[f64; NSYS]>), Csv
 pub struct BodePoint {
     /// Angular frequency, rad/s.
     pub w: f64,
+    /// Gain `|G|`, the state's units per unit of the input.
+    pub gain: f64,
     /// Magnitude `20 log10 |G|`, dB.
     pub magnitude_db: f64,
     /// Phase of `G`, degrees, unwrapped along the table (the first point
     /// in (-180, 180]).
     pub phase_deg: f64,
+}
+
+impl BodePoint {
+    /// The point of an angle or a rate in radians, in degrees.
+    #[must_use]
+    pub fn to_degrees(self) -> Self {
+        let gain = self.gain.to_degrees();
+        Self {
+            gain,
+            magnitude_db: 20.0 * gain.plog10(),
+            ..self
+        }
+    }
 }
 
 /// The Bode table of state `state`'s response to control `control` at
@@ -661,9 +676,11 @@ pub fn bode(
         if let Some(prev) = out.last() {
             phase += 360.0 * ((prev.phase_deg - phase) / 360.0).round();
         }
+        let gain = g.re.phypot(g.im);
         out.push(BodePoint {
             w,
-            magnitude_db: 20.0 * g.re.phypot(g.im).plog10(),
+            gain,
+            magnitude_db: 20.0 * gain.plog10(),
             phase_deg: phase,
         });
     }

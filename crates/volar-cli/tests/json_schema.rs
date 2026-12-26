@@ -1160,6 +1160,7 @@ fn modes_option_outputs() {
             // T3030: and `volar response` and `volar locus`.
             for (command, more) in [
                 ("response", &["--gust", "w", "--step", "1"][..]),
+                ("bode", &["--gust", "w"]),
                 ("locus", &["--speed", "20:30:2"]),
             ] {
                 let args = [command, "--json", &file, "--design", "twist=1", "-q"];
@@ -3309,6 +3310,14 @@ fn karman_tsien_key() {
         ),
         ("modes", [&["modes", "--json", "test.avl"][..], &p].concat()),
         (
+            "bode",
+            [
+                &["bode", "--json", "test.avl", "--control", "elevator"][..],
+                &p,
+            ]
+            .concat(),
+        ),
+        (
             "locus",
             [
                 &["locus", "--json", "test.avl", "--speed", "20:30:2"][..],
@@ -3364,7 +3373,7 @@ fn karman_tsien_key() {
         // T1387, T1391, T1393: loads, response and locus name them at the
         // top.
         for key in ["critical_mach_strips", "near_critical_strips"] {
-            if ["loads", "response", "locus"].contains(name) {
+            if ["loads", "response", "bode", "locus"].contains(name) {
                 let list = rest.as_object_mut().unwrap().remove(key);
                 assert_eq!(list, Some(json!([])), "{args:?} {key}");
             }
@@ -3432,6 +3441,14 @@ fn wave_drag_key() {
         ),
         ("modes", [&["modes", "--json", "test.avl"][..], &p].concat()),
         (
+            "bode",
+            [
+                &["bode", "--json", "test.avl", "--control", "elevator"][..],
+                &p,
+            ]
+            .concat(),
+        ),
+        (
             "locus",
             [
                 &["locus", "--json", "test.avl", "--speed", "20:30:2"][..],
@@ -3496,7 +3513,7 @@ fn wave_drag_key() {
             _ => "",
         };
         // T1417, T1419: loads, response and locus hold it at the top.
-        if ["loads", "response", "locus"].contains(name) {
+        if ["loads", "response", "bode", "locus"].contains(name) {
             let cdw = rest.as_object_mut().unwrap().remove("cdw");
             assert_eq!(cdw, Some(json!(0.0)), "{args:?}");
         }
@@ -4025,7 +4042,83 @@ fn response_options_reach_the_json() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// T1403: with `--json`, `volar response` and `volar locus` fail as they do
+/// T3054: `volar bode --json` matches bode.schema.json with gains and with
+/// decibels, in radians and in degrees; its series are the CSV's numbers
+/// bit for bit, a state that does not move being `-inf` dB there and
+/// `"-Infinity"` here.
+#[test]
+fn bode_outputs() {
+    let run = |args: &[&str]| -> String {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(runs_dir())
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let s = schema("bode.schema.json");
+    // Etkin's approximate equations are decoupled: a vertical gust moves
+    // no lateral state at all.
+    let base = [
+        "bode",
+        "plane.avl",
+        "--gust",
+        "w",
+        "--approximate",
+        "--frequency",
+        "0.1:10:4,3",
+        "-q",
+    ];
+    for (extra, still) in [
+        (&[][..], false),
+        (&["--degrees"][..], false),
+        (&["--db"][..], true),
+        (&["--db", "--degrees"][..], true),
+    ] {
+        let args = [&base[..], extra].concat();
+        let csv = run(&args);
+        let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{extra:?}");
+        assert_eq!(v["file"], json!("plane.avl"));
+        assert_eq!(v["case"], json!(1));
+        let mut lines = csv.lines();
+        let names: Vec<&str> = lines.next().unwrap().split(',').collect();
+        assert_eq!(v["columns"], json!(names), "{extra:?}");
+        let rows: Vec<Vec<f64>> = lines
+            .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
+            .collect();
+        assert_eq!(rows.len(), 5);
+        let mut infinite = 0;
+        for (j, name) in names.iter().enumerate() {
+            let col = v["series"][*name].as_array().unwrap();
+            assert_eq!(col.len(), rows.len(), "{name}");
+            for (x, row) in col.iter().zip(&rows) {
+                if row[j] == f64::NEG_INFINITY {
+                    assert_eq!(x, "-Infinity", "{name}");
+                    assert!(name.ends_with("_db"), "{name}");
+                    infinite += 1;
+                } else {
+                    assert_eq!(x.as_f64().unwrap().to_bits(), row[j].to_bits(), "{name}");
+                }
+            }
+        }
+        // Six lateral states at five frequencies.
+        assert_eq!(infinite, if still { 30 } else { 0 }, "{extra:?}");
+        if extra.is_empty() {
+            assert_mutations_fail(&v, &s, "bode");
+            let mut bad = v.clone();
+            bad["series"]["w_gain"][0] = json!("Infinity");
+            assert!(check_against(&bad, &s).is_some());
+            let mut bad = v.clone();
+            bad["columns"].as_array_mut().unwrap().pop();
+            assert!(check_against(&bad, &s).is_some());
+        }
+    }
+}
+
+/// T1403: with `--json`, `volar response`, `volar bode` and `volar locus` fail as they do
 /// without it: a missing run case, an unknown control and an unreadable
 /// side file give exit code 1, empty stdout and the same stderr.
 #[test]
@@ -4064,6 +4157,8 @@ fn response_and_locus_json_errors() {
             &step,
         ]
         .concat(),
+        vec!["bode", "test.avl", "--gust", "w", "--case", "9", "-q"],
+        vec!["bode", "test.avl", "--control", "nope", "-q"],
         vec![
             "locus", "test.avl", "--speed", "20:30:2", "--case", "9", "-q",
         ],

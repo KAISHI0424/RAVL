@@ -1527,6 +1527,107 @@ pub enum Command {
         #[arg(long, requires = "output")]
         force: bool,
     },
+    /// Print how a run case's linear dynamics (the state-space system
+    /// `volar modes` uses, about the case trimmed as AVL's session does)
+    /// answer a sine of a control or of the air, as CSV: the frequency
+    /// (rad/s), then the gain and the phase (degrees) of each of the twelve
+    /// states (a VOLAR addition)
+    ///
+    /// A gain is the state's change per unit of the input (per degree for
+    /// AVL's controls, or per unit of the air's velocity); a phase runs on
+    /// past 180 degrees rather than jumping back. With --json the series
+    /// are the CSV's numbers bit for bit
+    Bode {
+        /// The .avl file (with the .run file, and the .mass file for the
+        /// length unit and the mass, beside it)
+        file: PathBuf,
+        /// The run case, from 1; every case before it is still trimmed
+        /// in order, as the session does
+        #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
+        case: usize,
+        /// Move this control in a sine (its name in the .avl file)
+        #[arg(
+            long,
+            value_name = "NAME",
+            required_unless_present = "gust",
+            conflicts_with = "gust"
+        )]
+        control: Option<String>,
+        /// Instead, a sine of the air's velocity along this body axis
+        #[arg(long, value_name = "AXIS", value_parser = ["u", "v", "w"])]
+        gust: Option<String>,
+        /// The frequencies, rad/s: numbers above zero and ranges
+        /// FROM:TO:COUNT, evenly spaced in log, comma-separated
+        #[arg(long, value_name = "LIST", default_value = "0.01:100:41", value_parser = frequencies_arg)]
+        frequency: FrequencyList,
+        /// Write the gains in decibels, 20 log10 of each (-inf for a state
+        /// that does not move)
+        #[arg(long)]
+        db: bool,
+        /// Take the angles (theta, phi, psi) and rates (p, q, r) in degrees
+        /// and degrees per second instead of radians
+        #[arg(long)]
+        degrees: bool,
+        /// Use the dynamics by Etkin's approximate expressions (decoupled
+        /// longitudinal and lateral equations, principal inertias, no
+        /// apparent mass), as the MODE menu's C command builds them
+        #[arg(long)]
+        approximate: bool,
+        /// Add VOLAR's alpha-dot and beta-dot terms (from the lagged wake;
+        /// not in AVL) to the system, as the MODE menu's N and C build it
+        /// with the O menu's RT switch on
+        #[arg(long = "rate-terms")]
+        rate_terms: bool,
+        /// How --rate-terms measures the wake lag: x (Etkin's tail lag, the
+        /// default) or along the freestream at the case's alpha and beta
+        #[arg(long, value_name = "AXIS", value_enum, default_value_t = LagAxis::X, requires = "rate_terms")]
+        lag: LagAxis,
+        /// With --rate-terms: lag these surfaces behind those, by name
+        /// (UPSTREAM:DOWNSTREAM, comma-separated, as for volar derivs),
+        /// whatever their COMPONENTs (lags in x; VOLAR's own)
+        #[arg(
+            long = "lag-pairs",
+            value_name = "UP:DOWN,...",
+            value_delimiter = ',',
+            value_parser = lag_pair,
+            requires = "rate_terms",
+            conflicts_with = "lag"
+        )]
+        lag_pairs: Vec<(String, String)>,
+        /// Trim the run case with section polar tables (as volar trim
+        /// --polars reads them and trims, from a fresh session) before its
+        /// system is built, as volar modes --polars does
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["approximate", "rate_terms"])]
+        polars: Option<PathBuf>,
+        #[arg(long = "karman-tsien", requires = "polars", help = KARMAN_TSIEN_HELP)]
+        karman_tsien: bool,
+        #[arg(long = "wave-drag", value_name = "KAPPA", requires = "polars", value_parser = positive, help = WAVE_DRAG_HELP)]
+        wave_drag: Option<f64>,
+        #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
+        kappa: Option<f64>,
+        /// Set a design variable (AVL's DELDES, which the geometry's
+        /// DESIGN lines scale), as volar modes --design does; may be given
+        /// once per design variable (they are zero otherwise, as in AVL)
+        #[arg(long = "design", value_name = "NAME=VAL", value_parser = design_arg)]
+        designs: Vec<(String, f64)>,
+        /// Print one JSON object instead of the CSV: the file, run file and
+        /// case, the CSV's column names in order (columns) and each
+        /// column's values (series), and with --polars the side file and
+        /// the strips clamped at the trimmed state (clamped)
+        #[arg(long)]
+        json: bool,
+        /// Leave out the .avl and .run files' warnings on stderr (errors
+        /// are still printed)
+        #[arg(short, long)]
+        quiet: bool,
+        /// Write the output (text or JSON) into this file instead of
+        /// standard output; an existing file is refused unless --force
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Replace an existing --output file
+        #[arg(long, requires = "output")]
+        force: bool,
+    },
     /// Print the root locus of a run case (a VOLAR addition): the
     /// eigenvalues of its dynamics (as `volar modes` builds them) over a
     /// sweep of the flight speed or the mass, each mode followed from row
@@ -2164,6 +2265,33 @@ fn angles_arg(s: &str) -> Result<AngleList, String> {
     Ok(AngleList(out))
 }
 
+/// `volar bode --frequency`'s frequencies (rad/s), in the order given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrequencyList(pub Vec<f64>);
+
+/// Numbers above zero and ranges `FROM:TO:COUNT` of them, evenly spaced in
+/// log, comma-separated, for `volar bode --frequency` (T3054).
+fn frequencies_arg(s: &str) -> Result<FrequencyList, String> {
+    let above = |w: f64, item: &str| match w > 0.0 {
+        true => Ok(w),
+        false => Err(format!("{item}: a frequency must be above zero")),
+    };
+    let mut out = Vec::new();
+    for item in s.split(',') {
+        if item.contains(':') {
+            let range = sweep_arg(item)?;
+            let (from, to) = (above(range.from, item)?, above(range.to, item)?);
+            out.extend(volar_dyn::response::log_frequencies(from, to, range.count));
+        } else {
+            let w = finite(item).map_err(|_| {
+                format!("{item:?} is neither a finite number nor a range FROM:TO:COUNT")
+            })?;
+            out.push(above(w, item)?);
+        }
+    }
+    Ok(FrequencyList(out))
+}
+
 /// `NAME=DEG`, or `NAME=` and a list as `--alpha`'s, for `volar stall
 /// --control` (T3049).
 fn control_list_arg(s: &str) -> Result<(String, AngleList), String> {
@@ -2542,6 +2670,7 @@ impl Command {
             | Command::Shear { .. }
             | Command::Completions { .. }
             | Command::Response { .. }
+            | Command::Bode { .. }
             | Command::Run { .. }
             | Command::Loads { .. }
             | Command::Survey { .. }
@@ -2638,6 +2767,7 @@ mod tests {
                 "pressures",
                 "grid",
                 "response",
+                "bode",
                 "locus",
                 "polars",
                 "stall",
@@ -2839,8 +2969,8 @@ mod tests {
                 assert_eq!(
                     with,
                     [
-                        "derivs", "grid", "hinge", "loads", "locus", "modes", "response", "run",
-                        "shear", "solve", "trim"
+                        "bode", "derivs", "grid", "hinge", "loads", "locus", "modes", "response",
+                        "run", "shear", "solve", "trim"
                     ]
                 );
                 let polars = cli.find_subcommand("polars").expect("volar polars");

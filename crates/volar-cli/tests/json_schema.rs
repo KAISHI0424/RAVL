@@ -630,6 +630,372 @@ fn solve_fields_are_described() {
     assert_eq!(out, ["/$defs/case/properties/totals/CX"]);
 }
 
+/// T2879: every field of `derivs.schema.json` and `modes.schema.json` has a
+/// description too.
+#[test]
+fn derivs_and_modes_fields_are_described() {
+    for (file, gone) in [
+        ("derivs.schema.json", ["st_derivatives", "Cnr"]),
+        ("modes.schema.json", ["mode", "damping_ratio"]),
+    ] {
+        let mut s = schema(file);
+        let mut out = Vec::new();
+        undescribed(&s, "", &mut out);
+        assert_eq!(out, Vec::<String>::new(), "{file}");
+        let [def, key] = gone;
+        s["$defs"][def]["properties"][key]
+            .as_object_mut()
+            .unwrap()
+            .remove("description");
+        undescribed(&s, "", &mut out);
+        assert_eq!(out, [format!("/$defs/{def}/{key}")], "{file}");
+    }
+}
+
+/// A folder of its own with `files` of the samples in it.
+fn samples(tag: &str, files: &[&str]) -> std::path::PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("volar-schema-{tag}-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in files {
+        std::fs::copy(runs_dir().join(f), dir.join(f)).unwrap();
+    }
+    dir
+}
+
+/// T2879: what the descriptions of `derivs.schema.json` say each derivative
+/// is of, about which axes and per which unit, against the differences of
+/// solved states beside vanilla's at 5 degrees of angle of attack and 3 of
+/// sideslip, with every control set directly.
+#[test]
+fn derivs_descriptions_hold() {
+    let s = schema("derivs.schema.json");
+    let text = |def: &str, key: &str| {
+        let d = &s["$defs"][def]["properties"][key]["description"];
+        d.as_str().unwrap().to_string()
+    };
+    let dir = samples("derivs", &["vanilla.avl"]);
+    let run = std::fs::read_to_string(runs_dir().join("vanilla.run"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    // The first run case, `direct` its constraints: alpha, beta, the rates
+    // about the stability axes (as OPER takes them) and the controls.
+    let write = |file: &str, state: [f64; 5], flap: f64, aileron: f64| {
+        let mut set = 0;
+        let values = ["alpha", "beta", "pb/2V", "qc/2V", "rb/2V"]
+            .iter()
+            .zip(state);
+        let lines: Vec<String> = run
+            .lines()
+            .scan(0, |cases, l| {
+                *cases += usize::from(l.contains("Run case"));
+                (*cases < 2).then(|| {
+                    let Some((name, _)) = l.split_once("->") else {
+                        return l.to_string();
+                    };
+                    let name = name.trim();
+                    let value = values.clone().find(|(n, _)| **n == name);
+                    set += 1;
+                    let value = value.map_or(0.5, |(_, v)| v)
+                        + match name {
+                            "flap" => flap,
+                            "aileron" => aileron,
+                            _ => 0.0,
+                        };
+                    format!(" {name:<12} ->  {name:<11} = {value:?}")
+                })
+            })
+            .collect();
+        assert!(set >= 8, "{set}");
+        std::fs::write(dir.join(file), lines.join("\n") + "\n").unwrap();
+    };
+    let (alpha, beta) = (5.0_f64, 3.0_f64);
+    let totals = |state: [f64; 5], flap: f64, aileron: f64| {
+        write("beside.run", state, flap, aileron);
+        let v = volar(
+            &dir,
+            &[
+                "solve",
+                "vanilla.avl",
+                "--json",
+                "--run",
+                "beside.run",
+                "-q",
+            ],
+        );
+        let c = &v["cases"][0];
+        let f = |k: &str| c["state"][k].as_f64().unwrap();
+        for (k, want) in ["alpha", "beta", "p'b/2V", "qc/2V", "r'b/2V"]
+            .iter()
+            .zip(state)
+        {
+            assert!((f(k) - want).abs() < 1e-9, "{k}: {} {want}", f(k));
+        }
+        c["totals"].clone()
+    };
+    write("at.run", [alpha, beta, 0.0, 0.0, 0.0], 0.0, 0.0);
+    let derivs = |more: &[&str]| {
+        let args = ["derivs", "vanilla.avl", "--json", "--run", "at.run", "-q"];
+        let v = volar(&dir, &[&args[..], more].concat());
+        assert_eq!(check_against(&v, &s), None);
+        v["cases"][0].clone()
+    };
+    let near = |a: &Value, b: f64, what: &str| {
+        let a = a.as_f64().unwrap();
+        assert!((a - b).abs() < 1e-7 * (1.0 + a.abs()), "{what}: {a} {b}");
+    };
+    let h = 1e-4;
+    // The central difference of a total, by its key, between the states `at`
+    // the steps `h` and `-h`.
+    let slope = |at: &dyn Fn(f64) -> Value| {
+        let (up, down) = (at(h), at(-h));
+        move |key: &str| {
+            let f = |t: &Value| t[key].as_f64().unwrap_or_else(|| panic!("{key}"));
+            (f(&up) - f(&down)) / (2.0 * h)
+        }
+    };
+    let (sa, ca) = alpha.to_radians().sin_cos();
+    let rates = |p: f64, q: f64, r: f64| totals([alpha, beta, p, q, r], 0.0, 0.0);
+
+    let (st, sm) = (derivs(&[]), derivs(&["--mixed"]));
+    for (letter, unit, at) in [
+        (
+            "a",
+            "per radian of angle of attack",
+            &(|e: f64| totals([alpha + e.to_degrees(), beta, 0.0, 0.0, 0.0], 0.0, 0.0))
+                as &dyn Fn(f64) -> Value,
+        ),
+        ("b", "per radian of sideslip", &|e| {
+            totals([alpha, beta + e.to_degrees(), 0.0, 0.0, 0.0], 0.0, 0.0)
+        }),
+        ("p", "per unit of p'b/2V", &|e| rates(e, 0.0, 0.0)),
+        ("q", "per unit of qc/2V", &|e| rates(0.0, e, 0.0)),
+        ("r", "per unit of r'b/2V", &|e| rates(0.0, 0.0, e)),
+    ] {
+        let d = slope(at);
+        for c in ["CL", "CY", "CD", "Cl", "Cm", "Cn"] {
+            let key = format!("{c}{letter}");
+            let words = text("st_derivatives", &key);
+            assert!(words.contains(unit), "{key}: {words}");
+            let turned = c == "Cl" || c == "Cn";
+            assert_eq!(words.contains("SM: the body"), turned, "{key}");
+            let of = if turned { format!("{c}'") } else { c.into() };
+            near(&st["derivatives"][&key], d(&of), &format!("ST {key}"));
+            near(&sm["derivatives"][&key], d(c), &format!("SM {key}"));
+        }
+    }
+
+    // Velocities along the body axes with the dynamic pressure held: the
+    // coefficients of the new direction times the new speed squared.
+    let sb = derivs(&["--body"]);
+    let wind = [
+        ca * beta.to_radians().cos(),
+        beta.to_radians().sin(),
+        sa * beta.to_radians().cos(),
+    ];
+    let moving = |i: usize, e: f64| {
+        let mut v = wind;
+        v[i] += e;
+        let square = v.iter().map(|x| x * x).sum::<f64>();
+        let a = v[2].atan2(v[0]).to_degrees();
+        let b = (v[1] / square.sqrt()).asin().to_degrees();
+        let mut t = totals([a, b, 0.0, 0.0, 0.0], 0.0, 0.0);
+        for (_, x) in t.as_object_mut().unwrap() {
+            *x = json!(x.as_f64().unwrap() * square);
+        }
+        t
+    };
+    for (letter, unit, at) in [
+        (
+            "u",
+            "the airplane's velocity forward, the dynamic pressure of the coefficient held",
+            &(|e: f64| moving(0, e)) as &dyn Fn(f64) -> Value,
+        ),
+        ("v", "the airplane's velocity to the right", &|e| {
+            moving(1, e)
+        }),
+        ("w", "the airplane's velocity down", &|e| moving(2, e)),
+        ("p", "the roll rate about the body x axis", &|e| {
+            rates(e * ca, 0.0, -e * sa)
+        }),
+        ("q", "the pitch rate", &|e| rates(0.0, e, 0.0)),
+        ("r", "the yaw rate about the body z axis", &|e| {
+            rates(e * sa, 0.0, e * ca)
+        }),
+    ] {
+        let d = slope(at);
+        for c in ["CX", "CY", "CZ", "Cl", "Cm", "Cn"] {
+            let key = format!("{c}{letter}");
+            let words = text("sb_derivatives", &key);
+            assert!(words.contains(unit), "{key}: {words}");
+            near(&sb["derivatives"][&key], d(c), &format!("SB {key}"));
+        }
+    }
+
+    // The controls, per degree.
+    let still = [alpha, beta, 0.0, 0.0, 0.0];
+    for (name, at) in [
+        (
+            "flap",
+            &(|e: f64| totals(still, e, 0.0)) as &dyn Fn(f64) -> Value,
+        ),
+        ("aileron", &|e| totals(still, 0.0, e)),
+    ] {
+        let d = slope(at);
+        for (case, def, keys) in [
+            (&st, "st_variable", "CL CY CD Cl' Cm Cn' CDff e"),
+            (&sm, "st_variable", "CL CY CD Cl Cm Cn CDff e"),
+            (&sb, "sb_variable", "CX CY CZ Cl Cm Cn"),
+        ] {
+            let list = case["controls"].as_array().unwrap();
+            let x = list.iter().find(|x| x["name"] == name).unwrap();
+            for of in keys.split_whitespace() {
+                let key = of.trim_end_matches('\'');
+                let words = text(def, key);
+                assert!(words.contains("per degree of a control"), "{key}: {words}");
+                near(&x[key], d(of), &format!("{name} {def} {of}"));
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T2879: what the descriptions of `modes.schema.json` say of the states'
+/// directions and units holds for plane's matrices and modes. Without its
+/// mass file, so that the side force's row has no apparent mass.
+#[test]
+fn modes_descriptions_hold() {
+    let s = schema("modes.schema.json");
+    let text = |def: &str, key: &str| {
+        let d = &s["$defs"][def]["properties"][key]["description"];
+        d.as_str().unwrap().to_string()
+    };
+    let dir = samples("modes", &["plane.avl", "plane.run"]);
+    for f in std::fs::read_dir(runs_dir()).unwrap() {
+        let path = f.unwrap().path();
+        if path.extension().is_some_and(|e| e == "dat") {
+            std::fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    let v = volar(
+        &dir,
+        &[
+            "modes",
+            "plane.avl",
+            "--json",
+            "-q",
+            "--system",
+            "plane.sys",
+        ],
+    );
+    assert_eq!(check_against(&v, &s), None);
+    let c = &v["cases"][0];
+    let m = &c["matrices"];
+    let at = |list: &Value, name: &str| {
+        let list = list.as_array().unwrap();
+        list.iter().position(|x| x == name).unwrap()
+    };
+    let a = |row: &str, column: &str| {
+        m["a"][at(&m["states"], row)][at(&m["states"], column)]
+            .as_f64()
+            .unwrap()
+    };
+    let near = |a: f64, b: f64, what: &str| {
+        assert!((a - b).abs() < 1e-9 * (1.0 + a.abs()), "{what}: {a} {b}");
+    };
+    let words = text("component", "state");
+    for part in [
+        "u (aft)",
+        "v (right)",
+        "w (up)",
+        "p (about the aft axis: right wing up)",
+        "q (nose up)",
+        "r (about the axis up: nose left)",
+        "phi (right wing down)",
+        "the (nose up)",
+        "psi (nose right)",
+        "x (aft)",
+        "y (right)",
+        "z (up)",
+    ] {
+        assert!(words.contains(part), "{part}: {words}");
+    }
+    // Level flight: the positions move with the velocities, right wing up
+    // takes bank off, nose up climbs and nose right goes right at V.
+    let speed = c["state"]["velocity"].as_f64().unwrap();
+    for (row, column, want) in [
+        ("x", "u", 1.0),
+        ("y", "v", 1.0),
+        ("z", "w", 1.0),
+        ("the", "q", 1.0),
+        ("phi", "p", -1.0),
+        ("psi", "r", -1.0),
+    ] {
+        near(a(row, column), want, &format!("{row} by {column}"));
+    }
+    let forward = speed * c["state"]["alpha"].as_f64().unwrap().to_radians().cos();
+    near(a("z", "the"), forward, "z by the");
+    near(a("y", "psi"), forward, "y by psi");
+    // Nose up slows it (aft), right wing down slides it right.
+    assert!(a("u", "the") > 1.0 && a("v", "phi") > 1.0);
+    // B's side force row: the force per degree over the mass.
+    let sb = volar(
+        &dir,
+        &[
+            "derivs",
+            "plane.avl",
+            "--body",
+            "--json",
+            "--case",
+            "1",
+            "-q",
+        ],
+    );
+    let f = |v: &Value| v.as_f64().unwrap();
+    let sref =
+        f(&volar(&dir, &["solve", "plane.avl", "--json", "-q"])["cases"][0]["reference"]["Sref"]);
+    let force = 0.5 * f(&c["parameters"]["density"]) * speed * speed * sref;
+    let mut moved = 0;
+    for x in sb["cases"][0]["controls"].as_array().unwrap() {
+        let name = x["name"].as_str().unwrap();
+        let b = f(&m["b"][at(&m["states"], "v")][at(&m["controls"], name)]);
+        let want = f(&x["CY"]) * force / f(&c["state"]["mass"]);
+        near(b, want, name);
+        moved += usize::from(want.abs() > 0.01);
+    }
+    assert_eq!(moved, 2, "the aileron and the rudder");
+    assert!(text("motion", "attitude").contains("degrees"));
+    // The modes' numbers from their eigenvalues, and the shape's rule.
+    for mode in c["modes"].as_array().unwrap() {
+        let (re, im) = (f(&mode["re"]), f(&mode["im"]));
+        let size = re.hypot(im);
+        near(f(&mode["natural_frequency"]), size, "natural_frequency");
+        near(f(&mode["damping_ratio"]), -re / size, "damping_ratio");
+        let two = std::f64::consts::LN_2;
+        for (key, want) in [
+            (
+                "period",
+                (im != 0.0).then(|| std::f64::consts::TAU / im.abs()),
+            ),
+            ("time_to_half", (re < 0.0).then(|| two / -re)),
+            ("time_to_double", (re > 0.0).then(|| two / re)),
+        ] {
+            assert_eq!(mode[key].is_null(), want.is_none(), "{key}");
+            if let Some(want) = want {
+                near(f(&mode[key]) / want, 1.0, key);
+            }
+        }
+        let vector = mode["vector"].as_array().unwrap();
+        let norm: f64 = vector
+            .iter()
+            .map(|x| f(&x["re"]).powi(2) + f(&x["im"]).powi(2))
+            .sum();
+        near(norm, 1.0, "unit 2-norm");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T2878: what the descriptions say of signs, axes and sums holds for
 /// AVL's samples.
 #[test]

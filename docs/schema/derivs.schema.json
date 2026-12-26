@@ -6,9 +6,11 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string"
     },
     "run": {
+      "description": "The .run file read, or null without one (AVL's one default case)",
       "type": [
         "string",
         "null"
@@ -77,6 +79,7 @@
       "description": "volar derivs --alpha-dot --lag-pairs: each [upstream, downstream] surface name pair as given (T1336)."
     },
     "cases": {
+      "description": "The run cases solved, in order",
       "type": "array",
       "items": {
         "oneOf": [
@@ -90,6 +93,7 @@
       }
     },
     "skipped": {
+      "description": "The run cases asked for that have no numbers",
       "type": "array",
       "items": {
         "$ref": "#/$defs/skipped"
@@ -122,31 +126,37 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "listing": {
+          "description": "ST: AVL's stability-axis derivatives. SM (--mixed): the same but for the rolling and yawing moments, which are about the body axes",
           "enum": [
             "ST",
             "SM"
           ]
         },
         "derivatives": {
+          "description": "The derivatives with respect to the angles and rates",
           "$ref": "#/$defs/st_derivatives"
         },
         "controls": {
+          "description": "The derivatives with respect to each control, in the .avl file's order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/st_variable"
           }
         },
         "designs": {
+          "description": "The derivatives with respect to each design variable, in the .avl file's order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/st_variable"
           }
         },
         "neutral_point": {
+          "description": "The x of the neutral point, Xref - Cref Cma/CLa (Xnp), the geometry's length unit; null where AVL prints none",
           "oneOf": [
             {
               "$ref": "#/$defs/float"
@@ -157,6 +167,7 @@
           ]
         },
         "spiral": {
+          "description": "Clb Cnr / (Clr Cnb): above 1 the airplane is spirally stable; null where AVL prints none",
           "oneOf": [
             {
               "$ref": "#/$defs/float"
@@ -171,39 +182,51 @@
           "type": "object",
           "properties": {
             "CLad": {
+              "description": "The lift coefficient per unit of alpha-dot Cref/2V",
               "$ref": "#/$defs/float"
             },
             "CYad": {
+              "description": "The side force coefficient, positive right, per unit of alpha-dot Cref/2V",
               "$ref": "#/$defs/float"
             },
             "CDad": {
+              "description": "The drag coefficient per unit of alpha-dot Cref/2V",
               "$ref": "#/$defs/float"
             },
             "Clad": {
+              "description": "The rolling moment coefficient, positive right wing down, per unit of alpha-dot Cref/2V",
               "$ref": "#/$defs/float"
             },
             "Cmad": {
+              "description": "The pitching moment coefficient, positive nose up, per unit of alpha-dot Cref/2V",
               "$ref": "#/$defs/float"
             },
             "Cnad": {
+              "description": "The yawing moment coefficient, positive nose right, per unit of alpha-dot Cref/2V",
               "$ref": "#/$defs/float"
             },
             "CLbd": {
+              "description": "The lift coefficient per unit of beta-dot Bref/2V",
               "$ref": "#/$defs/float"
             },
             "CYbd": {
+              "description": "The side force coefficient, positive right, per unit of beta-dot Bref/2V",
               "$ref": "#/$defs/float"
             },
             "CDbd": {
+              "description": "The drag coefficient per unit of beta-dot Bref/2V",
               "$ref": "#/$defs/float"
             },
             "Clbd": {
+              "description": "The rolling moment coefficient, positive right wing down, per unit of beta-dot Bref/2V",
               "$ref": "#/$defs/float"
             },
             "Cmbd": {
+              "description": "The pitching moment coefficient, positive nose up, per unit of beta-dot Bref/2V",
               "$ref": "#/$defs/float"
             },
             "Cnbd": {
+              "description": "The yawing moment coefficient, positive nose right, per unit of beta-dot Bref/2V",
               "$ref": "#/$defs/float"
             }
           },
@@ -230,16 +253,20 @@
             "type": "object",
             "properties": {
               "strip": {
+                "description": "The strip's number, from 1",
                 "type": "integer",
                 "minimum": 1
               },
               "cl": {
+                "description": "Whether its lift coefficient was outside its tables",
                 "type": "boolean"
               },
               "reynolds": {
+                "description": "Whether its Reynolds number was outside its tables",
                 "type": "boolean"
               },
               "mach": {
+                "description": "Whether the Mach number was outside its tables",
                 "type": "boolean"
               }
             },
@@ -275,9 +302,11 @@
               "type": "object",
               "properties": {
                 "low": {
+                  "description": "Where the smallest Reynolds number is read",
                   "$ref": "#/$defs/range_end"
                 },
                 "high": {
+                  "description": "Where the largest Reynolds number is read",
                   "$ref": "#/$defs/range_end"
                 }
               },
@@ -328,22 +357,27 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "listing": {
+          "description": "SB (--body): AVL's body-axis derivatives (its geometry-axis listing); x forward, y right, z down",
           "const": "SB"
         },
         "derivatives": {
+          "description": "The derivatives with respect to the velocities and rates along and about the body axes",
           "$ref": "#/$defs/sb_derivatives"
         },
         "controls": {
+          "description": "The derivatives with respect to each control, in the .avl file's order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/sb_variable"
           }
         },
         "designs": {
+          "description": "The derivatives with respect to each design variable, in the .avl file's order",
           "type": "array",
           "items": {
             "$ref": "#/$defs/sb_variable"
@@ -356,16 +390,20 @@
             "type": "object",
             "properties": {
               "strip": {
+                "description": "The strip's number, from 1",
                 "type": "integer",
                 "minimum": 1
               },
               "cl": {
+                "description": "Whether its lift coefficient was outside its tables",
                 "type": "boolean"
               },
               "reynolds": {
+                "description": "Whether its Reynolds number was outside its tables",
                 "type": "boolean"
               },
               "mach": {
+                "description": "Whether the Mach number was outside its tables",
                 "type": "boolean"
               }
             },
@@ -401,9 +439,11 @@
               "type": "object",
               "properties": {
                 "low": {
+                  "description": "Where the smallest Reynolds number is read",
                   "$ref": "#/$defs/range_end"
                 },
                 "high": {
+                  "description": "Where the largest Reynolds number is read",
                   "$ref": "#/$defs/range_end"
                 }
               },
@@ -452,93 +492,123 @@
       "type": "object",
       "properties": {
         "CLa": {
+          "description": "The lift coefficient per radian of angle of attack",
           "$ref": "#/$defs/float"
         },
         "CLb": {
+          "description": "The lift coefficient per radian of sideslip (positive with the wind from the right)",
           "$ref": "#/$defs/float"
         },
         "CLp": {
+          "description": "The lift coefficient per unit of p'b/2V, the roll rate about the stability x axis",
           "$ref": "#/$defs/float"
         },
         "CLq": {
+          "description": "The lift coefficient per unit of qc/2V, the pitch rate",
           "$ref": "#/$defs/float"
         },
         "CLr": {
+          "description": "The lift coefficient per unit of r'b/2V, the yaw rate about the stability z axis",
           "$ref": "#/$defs/float"
         },
         "CYa": {
+          "description": "The side force coefficient, positive right, per radian of angle of attack",
           "$ref": "#/$defs/float"
         },
         "CYb": {
+          "description": "The side force coefficient, positive right, per radian of sideslip (positive with the wind from the right)",
           "$ref": "#/$defs/float"
         },
         "CYp": {
+          "description": "The side force coefficient, positive right, per unit of p'b/2V, the roll rate about the stability x axis",
           "$ref": "#/$defs/float"
         },
         "CYq": {
+          "description": "The side force coefficient, positive right, per unit of qc/2V, the pitch rate",
           "$ref": "#/$defs/float"
         },
         "CYr": {
+          "description": "The side force coefficient, positive right, per unit of r'b/2V, the yaw rate about the stability z axis",
           "$ref": "#/$defs/float"
         },
         "CDa": {
+          "description": "The drag coefficient per radian of angle of attack",
           "$ref": "#/$defs/float"
         },
         "CDb": {
+          "description": "The drag coefficient per radian of sideslip (positive with the wind from the right)",
           "$ref": "#/$defs/float"
         },
         "CDp": {
+          "description": "The drag coefficient per unit of p'b/2V, the roll rate about the stability x axis",
           "$ref": "#/$defs/float"
         },
         "CDq": {
+          "description": "The drag coefficient per unit of qc/2V, the pitch rate",
           "$ref": "#/$defs/float"
         },
         "CDr": {
+          "description": "The drag coefficient per unit of r'b/2V, the yaw rate about the stability z axis",
           "$ref": "#/$defs/float"
         },
         "Cla": {
+          "description": "The rolling moment coefficient, positive right wing down, per radian of angle of attack (ST: about the stability x axis; SM: the body x axis)",
           "$ref": "#/$defs/float"
         },
         "Clb": {
+          "description": "The rolling moment coefficient, positive right wing down, per radian of sideslip (positive with the wind from the right) (ST: about the stability x axis; SM: the body x axis)",
           "$ref": "#/$defs/float"
         },
         "Clp": {
+          "description": "The rolling moment coefficient, positive right wing down, per unit of p'b/2V, the roll rate about the stability x axis (ST: about the stability x axis; SM: the body x axis)",
           "$ref": "#/$defs/float"
         },
         "Clq": {
+          "description": "The rolling moment coefficient, positive right wing down, per unit of qc/2V, the pitch rate (ST: about the stability x axis; SM: the body x axis)",
           "$ref": "#/$defs/float"
         },
         "Clr": {
+          "description": "The rolling moment coefficient, positive right wing down, per unit of r'b/2V, the yaw rate about the stability z axis (ST: about the stability x axis; SM: the body x axis)",
           "$ref": "#/$defs/float"
         },
         "Cma": {
+          "description": "The pitching moment coefficient, positive nose up, per radian of angle of attack",
           "$ref": "#/$defs/float"
         },
         "Cmb": {
+          "description": "The pitching moment coefficient, positive nose up, per radian of sideslip (positive with the wind from the right)",
           "$ref": "#/$defs/float"
         },
         "Cmp": {
+          "description": "The pitching moment coefficient, positive nose up, per unit of p'b/2V, the roll rate about the stability x axis",
           "$ref": "#/$defs/float"
         },
         "Cmq": {
+          "description": "The pitching moment coefficient, positive nose up, per unit of qc/2V, the pitch rate",
           "$ref": "#/$defs/float"
         },
         "Cmr": {
+          "description": "The pitching moment coefficient, positive nose up, per unit of r'b/2V, the yaw rate about the stability z axis",
           "$ref": "#/$defs/float"
         },
         "Cna": {
+          "description": "The yawing moment coefficient, positive nose right, per radian of angle of attack (ST: about the stability z axis; SM: the body z axis)",
           "$ref": "#/$defs/float"
         },
         "Cnb": {
+          "description": "The yawing moment coefficient, positive nose right, per radian of sideslip (positive with the wind from the right) (ST: about the stability z axis; SM: the body z axis)",
           "$ref": "#/$defs/float"
         },
         "Cnp": {
+          "description": "The yawing moment coefficient, positive nose right, per unit of p'b/2V, the roll rate about the stability x axis (ST: about the stability z axis; SM: the body z axis)",
           "$ref": "#/$defs/float"
         },
         "Cnq": {
+          "description": "The yawing moment coefficient, positive nose right, per unit of qc/2V, the pitch rate (ST: about the stability z axis; SM: the body z axis)",
           "$ref": "#/$defs/float"
         },
         "Cnr": {
+          "description": "The yawing moment coefficient, positive nose right, per unit of r'b/2V, the yaw rate about the stability z axis (ST: about the stability z axis; SM: the body z axis)",
           "$ref": "#/$defs/float"
         }
       },
@@ -580,111 +650,147 @@
       "type": "object",
       "properties": {
         "CXu": {
+          "description": "The force coefficient along the body x axis, positive forward, per unit of u/V, the airplane's velocity forward, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "CXv": {
+          "description": "The force coefficient along the body x axis, positive forward, per unit of v/V, the airplane's velocity to the right, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "CXw": {
+          "description": "The force coefficient along the body x axis, positive forward, per unit of w/V, the airplane's velocity down, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "CXp": {
+          "description": "The force coefficient along the body x axis, positive forward, per unit of pb/2V, the roll rate about the body x axis",
           "$ref": "#/$defs/float"
         },
         "CXq": {
+          "description": "The force coefficient along the body x axis, positive forward, per unit of qc/2V, the pitch rate",
           "$ref": "#/$defs/float"
         },
         "CXr": {
+          "description": "The force coefficient along the body x axis, positive forward, per unit of rb/2V, the yaw rate about the body z axis",
           "$ref": "#/$defs/float"
         },
         "CYu": {
+          "description": "The side force coefficient, positive right, per unit of u/V, the airplane's velocity forward, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "CYv": {
+          "description": "The side force coefficient, positive right, per unit of v/V, the airplane's velocity to the right, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "CYw": {
+          "description": "The side force coefficient, positive right, per unit of w/V, the airplane's velocity down, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "CYp": {
+          "description": "The side force coefficient, positive right, per unit of pb/2V, the roll rate about the body x axis",
           "$ref": "#/$defs/float"
         },
         "CYq": {
+          "description": "The side force coefficient, positive right, per unit of qc/2V, the pitch rate",
           "$ref": "#/$defs/float"
         },
         "CYr": {
+          "description": "The side force coefficient, positive right, per unit of rb/2V, the yaw rate about the body z axis",
           "$ref": "#/$defs/float"
         },
         "CZu": {
+          "description": "The force coefficient along the body z axis, positive down, per unit of u/V, the airplane's velocity forward, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "CZv": {
+          "description": "The force coefficient along the body z axis, positive down, per unit of v/V, the airplane's velocity to the right, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "CZw": {
+          "description": "The force coefficient along the body z axis, positive down, per unit of w/V, the airplane's velocity down, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "CZp": {
+          "description": "The force coefficient along the body z axis, positive down, per unit of pb/2V, the roll rate about the body x axis",
           "$ref": "#/$defs/float"
         },
         "CZq": {
+          "description": "The force coefficient along the body z axis, positive down, per unit of qc/2V, the pitch rate",
           "$ref": "#/$defs/float"
         },
         "CZr": {
+          "description": "The force coefficient along the body z axis, positive down, per unit of rb/2V, the yaw rate about the body z axis",
           "$ref": "#/$defs/float"
         },
         "Clu": {
+          "description": "The rolling moment coefficient about the body x axis, positive right wing down, per unit of u/V, the airplane's velocity forward, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "Clv": {
+          "description": "The rolling moment coefficient about the body x axis, positive right wing down, per unit of v/V, the airplane's velocity to the right, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "Clw": {
+          "description": "The rolling moment coefficient about the body x axis, positive right wing down, per unit of w/V, the airplane's velocity down, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "Clp": {
+          "description": "The rolling moment coefficient about the body x axis, positive right wing down, per unit of pb/2V, the roll rate about the body x axis",
           "$ref": "#/$defs/float"
         },
         "Clq": {
+          "description": "The rolling moment coefficient about the body x axis, positive right wing down, per unit of qc/2V, the pitch rate",
           "$ref": "#/$defs/float"
         },
         "Clr": {
+          "description": "The rolling moment coefficient about the body x axis, positive right wing down, per unit of rb/2V, the yaw rate about the body z axis",
           "$ref": "#/$defs/float"
         },
         "Cmu": {
+          "description": "The pitching moment coefficient, positive nose up, per unit of u/V, the airplane's velocity forward, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "Cmv": {
+          "description": "The pitching moment coefficient, positive nose up, per unit of v/V, the airplane's velocity to the right, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "Cmw": {
+          "description": "The pitching moment coefficient, positive nose up, per unit of w/V, the airplane's velocity down, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "Cmp": {
+          "description": "The pitching moment coefficient, positive nose up, per unit of pb/2V, the roll rate about the body x axis",
           "$ref": "#/$defs/float"
         },
         "Cmq": {
+          "description": "The pitching moment coefficient, positive nose up, per unit of qc/2V, the pitch rate",
           "$ref": "#/$defs/float"
         },
         "Cmr": {
+          "description": "The pitching moment coefficient, positive nose up, per unit of rb/2V, the yaw rate about the body z axis",
           "$ref": "#/$defs/float"
         },
         "Cnu": {
+          "description": "The yawing moment coefficient about the body z axis, positive nose right, per unit of u/V, the airplane's velocity forward, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "Cnv": {
+          "description": "The yawing moment coefficient about the body z axis, positive nose right, per unit of v/V, the airplane's velocity to the right, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "Cnw": {
+          "description": "The yawing moment coefficient about the body z axis, positive nose right, per unit of w/V, the airplane's velocity down, the dynamic pressure of the coefficient held",
           "$ref": "#/$defs/float"
         },
         "Cnp": {
+          "description": "The yawing moment coefficient about the body z axis, positive nose right, per unit of pb/2V, the roll rate about the body x axis",
           "$ref": "#/$defs/float"
         },
         "Cnq": {
+          "description": "The yawing moment coefficient about the body z axis, positive nose right, per unit of qc/2V, the pitch rate",
           "$ref": "#/$defs/float"
         },
         "Cnr": {
+          "description": "The yawing moment coefficient about the body z axis, positive nose right, per unit of rb/2V, the yaw rate about the body z axis",
           "$ref": "#/$defs/float"
         }
       },
@@ -732,30 +838,39 @@
       "type": "object",
       "properties": {
         "name": {
+          "description": "The control's or design variable's name",
           "type": "string"
         },
         "CL": {
+          "description": "The lift coefficient per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         },
         "CY": {
+          "description": "The side force coefficient, positive right, per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         },
         "CD": {
+          "description": "The drag coefficient per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         },
         "Cl": {
+          "description": "The rolling moment coefficient, positive right wing down, per degree of a control, or per unit of a design variable (ST: about the stability x axis; SM: the body x axis)",
           "$ref": "#/$defs/float"
         },
         "Cm": {
+          "description": "The pitching moment coefficient, positive nose up, per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         },
         "Cn": {
+          "description": "The yawing moment coefficient, positive nose right, per degree of a control, or per unit of a design variable (ST: about the stability z axis; SM: the body z axis)",
           "$ref": "#/$defs/float"
         },
         "CDff": {
+          "description": "The induced drag coefficient from the far wake (the Trefftz plane) per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         },
         "e": {
+          "description": "The span efficiency from the far wake per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         }
       },
@@ -776,24 +891,31 @@
       "type": "object",
       "properties": {
         "name": {
+          "description": "The control's or design variable's name",
           "type": "string"
         },
         "CX": {
+          "description": "The force coefficient along the body x axis, positive forward, per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         },
         "CY": {
+          "description": "The side force coefficient, positive right, per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         },
         "CZ": {
+          "description": "The force coefficient along the body z axis, positive down, per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         },
         "Cl": {
+          "description": "The rolling moment coefficient about the body x axis, positive right wing down, per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         },
         "Cm": {
+          "description": "The pitching moment coefficient, positive nose up, per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         },
         "Cn": {
+          "description": "The yawing moment coefficient about the body z axis, positive nose right, per degree of a control, or per unit of a design variable",
           "$ref": "#/$defs/float"
         }
       },
@@ -812,10 +934,12 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "message": {
+          "description": "Why its trim failed, as the text output says it",
           "type": "string"
         }
       },
@@ -830,13 +954,16 @@
       "type": "object",
       "properties": {
         "strip": {
+          "description": "The strip's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "surface": {
+          "description": "Its surface's name in the .avl file",
           "type": "string"
         },
         "sections": {
+          "description": "The sections beside it that have a table, from 1",
           "type": "array",
           "items": {
             "type": "integer",

@@ -493,13 +493,15 @@ export function previewFiles(answer) {
 
 /**
  * T1750: a points preview (`previewOf`) as tab-separated text, header
- * first, one line per point, LF line ends; "" without rows.
+ * first, one line per point, LF line ends; "" without rows. T2991: a tab
+ * or a line end inside a cell (a failed point's error) is a space.
  */
 export function previewText(preview) {
   if (preview.rows.length === 0) {
     return "";
   }
-  return [preview.header, ...preview.rows].map((r) => r.join("\t")).join("\n") + "\n";
+  const cell = (c) => String(c ?? "").replace(/\s*[\t\r\n]+\s*/g, " ");
+  return [preview.header, ...preview.rows].map((r) => r.map(cell).join("\t")).join("\n") + "\n";
 }
 
 /**

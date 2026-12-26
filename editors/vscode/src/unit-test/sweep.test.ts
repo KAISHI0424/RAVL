@@ -660,6 +660,16 @@ test("T1750: the preview copies as tab-separated text", async () => {
   });
   assert.strictEqual(f.previewText(p), "#\talpha\tWING.section2.chord\n1\t0\t0.5\n2\t2.5\t-1e-7\n");
   assert.strictEqual(f.previewText(f.previewOf(null)), "");
+  // T2991: a tab or a line end inside a cell doesn't part it.
+  const parted = {
+    caption: "",
+    header: ["#", "a\tb", "error"],
+    rows: [
+      ["1", "0.5", "one\r\n  two\t three\n"],
+      ["2", "", "x  y"],
+    ],
+  };
+  assert.strictEqual(f.previewText(parted), "#\ta b\terror\n1\t0.5\tone two three \n2\t\tx  y\n");
   assert.strictEqual(
     f.previewMarkdown("Points", p),
     "### Points\n\n| # | alpha | WING.section2.chord |\n| --- | ---: | ---: |\n| 1 | 0 | 0.5 |\n| 2 | 2.5 | -1e-7 |\n",

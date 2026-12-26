@@ -936,6 +936,9 @@ test("bd FT and ST tables as Markdown, exact; pipes escaped", () => {
   };
   const mended = "### T\n\n| a | b c |\n| --- | ---: |\n| one two  | 1 |\n|  x  y | 2 3 |\n";
   assert.strictEqual(tableMarkdown(broken), mended);
+  // T2991: nor the tab-separated copy's, which a tab would part as well.
+  const tabs = { ...broken, title: "T\tU", rows: [...broken.rows, ["\ta\t\tb", "4"]] };
+  assert.strictEqual(tableText(tabs), "T U\na\tb c\none two \t1\n x  y\t2 3\n a b\t4\n");
   assert.ok(resultsMarkdown({ heading: "H", tables: [broken], error: null, stale: false }).endsWith(mended));
 });
 

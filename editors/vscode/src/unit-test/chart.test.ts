@@ -242,6 +242,8 @@ test("the charted strips as tab-separated columns", async () => {
   }
   assert.strictEqual(lines[9], "");
   assert.strictEqual(c.chartText([]), "\n");
+  // T2991: a surface's name may hold a tab.
+  assert.strictEqual(c.chartText([{ label: "a\t b", points: [[0.5, 1]] }]), "x/c\ta b\n0.5\t1\n");
   assert.strictEqual(c.chartText([{ label: "a", points: [[0.5, NaN]] }]), "x/c\ta\n");
 });
 

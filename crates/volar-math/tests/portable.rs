@@ -7,7 +7,7 @@
 //!   itself is checked, so Windows, both kinds of Mac and musl agree with one
 //!   another; with glibc the crate is, so that a new version of it that
 //!   rounds another way is seen on Linux too, and `Portable` is `f64`'s own
-//!   bit for bit.
+//!   bit for bit, `hypot` aside, which is the crate's everywhere.
 //! - `psin_cos` is `psin` and `pcos` bit for bit.
 //!
 //! `VOLAR_UPDATE_SNAPSHOTS=1` writes `bits.txt` again.
@@ -201,7 +201,15 @@ fn the_same_bits_on_every_system() {
     };
     assert_eq!(differs(&library), None, "the libm crate");
     if GLIBC {
-        assert!(ours == bits(|k| ONE[k].2, |k| TWO[k].2), "not f64's own");
+        // `hypot` is the crate's there too: glibc's own versions differ.
+        let own = |k: usize| {
+            if TWO[k].0 == "hypot" {
+                TWO[k].3
+            } else {
+                TWO[k].2
+            }
+        };
+        assert!(ours == bits(|k| ONE[k].2, own), "not f64's own");
     } else {
         assert_eq!(differs(&ours), None);
     }

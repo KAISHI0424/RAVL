@@ -234,8 +234,13 @@ impl Shares {
     fn of(mode: &Mode, vee: f64) -> Self {
         let size = mode.value.re.phypot(mode.value.im);
         let c = |j: usize| mode.vector[j].re.phypot(mode.vector[j].im);
-        let (u, w, th, q) = (c(je::U) / vee, c(je::W) / vee, c(je::TH), c(je::Q) / size);
-        let (v, ph, p, r) = (c(je::V) / vee, c(je::PH), c(je::P) / size, c(je::R) / size);
+        // T3088: a mode at zero stands still, so it has no rates (0/0).
+        let rate = |j: usize| match c(j) {
+            0.0 => 0.0,
+            x => x / size,
+        };
+        let (u, w, th, q) = (c(je::U) / vee, c(je::W) / vee, c(je::TH), rate(je::Q));
+        let (v, ph, p, r) = (c(je::V) / vee, c(je::PH), rate(je::P), rate(je::R));
         Self {
             u,
             w,

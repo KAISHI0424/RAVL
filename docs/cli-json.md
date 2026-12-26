@@ -594,7 +594,9 @@ T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
 has none), as `volar modes --table` prints them; T3026: a short period of
 two real roots `a` and `b` has `pair_frequency` and `pair_damping_ratio` on
 both, those of the two as one motion, `sqrt(a b)` and
-`-(a + b) / (2 sqrt(a b))`, `"NaN"` when one of them grows; with `--rate-terms`
+`-(a + b) / (2 sqrt(a b))`, `"NaN"` when one of them grows (T3088: with a
+root at zero the frequency is 0 and the damping ratio `"Infinity"`, or
+`"NaN"` when both are zero); with `--rate-terms`
 (T2753) also `without_rate_terms`, the `re`, `im`, `natural_frequency` and
 `damping_ratio` of the same mode without those terms, `null` when the system
 without them has no such mode; with `--conditions`

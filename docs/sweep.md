@@ -517,7 +517,9 @@ per radian), and `cap`, the control anticipation parameter
 `short_period.wn^2 / n_alpha` (rad/s^2 per g; `NaN` without a short
 period; T2754: with an overdamped one, two real roots `a` and `b`, the
 frequency is `sqrt(a b)` and the damping ratio `-(a + b) / (2 sqrt(a b))`,
-one motion's, and `cap` is `NaN` and the level 4 when one of the two grows) behind MIL-F-8785C's short-period frequency limits. A third,
+one motion's, and `cap` is `NaN` and the level 4 when one of the two
+grows, and 0 and 4 when one is zero) behind MIL-F-8785C's short-period
+frequency limits. A third,
 `sp_level` (T1905), is the short period's MIL-F-8785C level for the
 flight phase category and aircraft class `[output]` names as
 `hq_category` (`"A"`, `"B"` or `"C"`) and `hq_class` (`"I"`, `"IIL"`,

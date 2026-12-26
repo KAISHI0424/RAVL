@@ -4,7 +4,7 @@
 .SH NAME
 volar\-check \- Load a configuration (.avl) as AVL does and report its problems
 .SH SYNOPSIS
-\fBvolar check\fR [\fB\-\-json\fR] [\fB\-\-controls\fR] [\fB\-\-designs\fR] [\fB\-\-airfoils\fR] [\fB\-\-limits\fR] [\fB\-\-names\fR] [\fB\-\-solve\fR] [\fB\-\-polars\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar check\fR [\fB\-\-json\fR] [\fB\-\-controls\fR] [\fB\-\-designs\fR] [\fB\-\-airfoils\fR] [\fB\-\-limits\fR] [\fB\-\-names\fR] [\fB\-\-solve\fR] [\fB\-\-polars\fR] [\fB\-\-avl\-text\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Load a configuration (.avl) as AVL does and report its problems
 .SH OPTIONS
@@ -32,6 +32,9 @@ Then also solve every run case as `volar solve \-\-case all` does (trimmed from 
 .TP
 \fB\-\-polars\fR \fI<FILE>\fR
 Also check a section\-polar side file against the .avl file (its lines and polar CSVs, as volar solve \-\-polars reads them): every line that is refused as a diagnostic line (exit code 1), else how many sections have a polar and each section\*(Aqs table; with \-\-solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with \-\-json, a polars object [default: NAME.polars beside the .avl file, if any]
+.TP
+\fB\-\-avl\-text\fR
+Print the text AVL 3.52 prints while it loads the file, byte for byte, instead of the report, to compare with AVL\*(Aqs screen (exit code 2 for a file whose text VOLAR does not have in full)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

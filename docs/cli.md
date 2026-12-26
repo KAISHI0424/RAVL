@@ -61,6 +61,7 @@ Usage: `volar check [OPTIONS] <FILE>`
 | `--names` |  |  | Before the report, list the surfaces and bodies (and their YDUPLICATE images) as AVL's LOAD prints them ("Building surface: ..."); text output only |
 | `--solve` |  |  | Then also solve every run case as `volar solve --case all` does (trimmed from a fresh session) and report a failed trim (exit code 1) or a solver warning as a diagnostic line, with a summary line (text output only) |
 | `--polars` | `<FILE>` |  | Also check a section-polar side file against the .avl file (its lines and polar CSVs, as volar solve --polars reads them): every line that is refused as a diagnostic line (exit code 1), else how many sections have a polar and each section's table; with --solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with --json, a polars object [default: NAME.polars beside the .avl file, if any] |
+| `--avl-text` |  |  | Print the text AVL 3.52 prints while it loads the file, byte for byte, instead of the report, to compare with AVL's screen (exit code 2 for a file whose text VOLAR does not have in full) |
 
 ## `volar mass`
 

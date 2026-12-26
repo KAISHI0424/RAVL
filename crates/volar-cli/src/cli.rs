@@ -159,6 +159,15 @@ pub enum Command {
         /// object [default: NAME.polars beside the .avl file, if any]
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Print the text AVL 3.52 prints while it loads the file, byte for
+        /// byte, instead of the report, to compare with AVL's screen (exit
+        /// code 2 for a file whose text VOLAR does not have in full)
+        #[arg(
+            long,
+            conflicts_with_all = ["json", "controls", "designs", "airfoils", "limits", "names",
+                                  "solve", "polars"]
+        )]
+        avl_text: bool,
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {

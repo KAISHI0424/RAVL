@@ -53,10 +53,11 @@ fn run(cli: Cli) -> ExitCode {
             names,
             solve,
             polars,
+            avl_text,
         } => {
             // T2223: a sweep file gets the sweep's own checks.
             if file.extension().is_some_and(|e| e == "toml") {
-                if [controls, designs, airfoils, limits, names, solve].contains(&true)
+                if [controls, designs, airfoils, limits, names, solve, avl_text].contains(&true)
                     || polars.is_some()
                 {
                     eprintln!(
@@ -66,6 +67,9 @@ fn run(cli: Cli) -> ExitCode {
                     return ExitCode::FAILURE;
                 }
                 return sweep::check(&file, json);
+            }
+            if avl_text {
+                return check::avl_text(&file);
             }
             let code = check::run(
                 &file,

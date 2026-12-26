@@ -67,7 +67,9 @@ AVL refuses the file, or VOLAR can't read it (exit code 1):
 | `error.message` | string | Why (the text output's `file:line:column: error: message`, or `can't read file: reason`) |
 
 `--names` (T609: AVL's "Building surface: ..." lines before the text
-report) has no JSON form: with `--json` it changes nothing.
+report) has no JSON form: with `--json` it changes nothing. Nor has
+`--avl-text` (T2789: the whole text AVL prints while it loads the file),
+which `--json` refuses.
 
 ## `volar check --json --designs <file.avl>` (T1269)
 

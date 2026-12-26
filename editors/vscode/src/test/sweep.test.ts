@@ -161,6 +161,27 @@ suite("sweep editor", () => {
     assert.strictEqual(await editor.pickFile(doc, "case", model), "no file to pick for case");
     assert.strictEqual(doc.getText(), before);
   });
+  test("T2771: the button under Rate terms names the lag pairs", async () => {
+    const editor = (await api()).sweepEditor;
+    assert.ok(editor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-lag-"));
+    const folder = vscode.workspace.workspaceFolders?.[0].uri.fsPath ?? "";
+    fs.copyFileSync(path.join(folder, "b737.avl"), path.join(dir, "b737.avl"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    const text = `${TEXT.replace("vanilla", "b737")}\n[output]\ncolumns = ["roll.re"]\nrate_terms = true\n`;
+    fs.writeFileSync(file.fsPath, text);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const drawn = () => next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === file.toString());
+    const first = drawn();
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await first;
+    const again = drawn();
+    editor.fillLagPairs(doc);
+    await again;
+    assert.strictEqual(doc.getText(), `${text}lag_pairs = ["Wing:Stab", "Wing:Fin"]\n`);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
   test("T1742: a CSV save target sets [output] csv to its relative name", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");

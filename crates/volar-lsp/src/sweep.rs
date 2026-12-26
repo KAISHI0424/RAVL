@@ -4117,7 +4117,10 @@ pub fn sweep_form(text: &str) -> Value {
 /// as `{path, message}` (empty without one, or without a path);
 /// `companion_notes` (T2434) has a `mass` and `run` key each: the
 /// information note the text editor gives a named file that is not the
-/// model's own while that one exists (T2320), else `null`.
+/// model's own while that one exists (T2320), else `null`; `no_wake_lag`
+/// (T2771) is `{message, lag_pairs}` when the rate terms find no wake lag in
+/// the model (T2765), its pairs as `UPSTREAM:DOWNSTREAM` or `null` when a
+/// name can't stand in the list, else `null`.
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
     match parse_at(text, path) {
         Ok(s) => {
@@ -4159,6 +4162,12 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                     .collect::<Vec<_>>(),
                 // T2434: the T2320 notes, for the mass and run fields.
                 "companion_notes": companion,
+                "no_wake_lag": path
+                    .and_then(|p| volar_geom::mesh::sweep_no_wake_lag(&s, &beside(p, &s.model)))
+                    .map(|n| json!({
+                        "message": n.sweep_note(s.mode_system.lag.is_some()),
+                        "lag_pairs": n.options(),
+                    })),
             })
         }
         Err(e) => json!({

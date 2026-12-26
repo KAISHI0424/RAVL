@@ -626,6 +626,25 @@ export function outsideFolder(name) {
 }
 
 /**
+ * T2771: why the rate terms do nothing in a model whose surfaces share one
+ * COMPONENT (the server's `no_wake_lag`), as `info`, with the change that
+ * names the lag pairs, in place of a lag axis; nothing from an older server.
+ */
+function wakeLagFill(answer) {
+  const none = answer.no_wake_lag;
+  if (none === null || typeof none !== "object") {
+    return {};
+  }
+  const pairs = none.lag_pairs;
+  return {
+    info: none.message,
+    ...(Array.isArray(pairs)
+      ? { fill: { label: "Fill Lag pairs", change: { op: "setModeSystem", ...modeSystemOf(answer), lag: null, lag_pairs: pairs } } }
+      : {}),
+  };
+}
+
+/**
  * The form's fields of a `volar/sweep` answer: `{error, fields}`. `error`
  * is `{line, message}` when the file does not parse (the form then shows
  * only that). Each field is `{id, label, kind, value, line}` (T1972: and
@@ -761,7 +780,10 @@ export function fieldsOf(answer) {
   if (s.columns.some((c) => isModeColumn(c.name)) || [m.approximate, m.rate_terms, m.lag].some((v) => v !== null)) {
     const flag = (v) => (v === null ? "" : String(v));
     add("output.approximate", "Approximate modes", "bool", flag(m.approximate), 0, { hint: FIELD_HINTS.approximate });
-    add("output.rate_terms", "Rate terms", "bool", flag(m.rate_terms), 0, { hint: FIELD_HINTS.rate_terms });
+    add("output.rate_terms", "Rate terms", "bool", flag(m.rate_terms), 0, {
+      hint: FIELD_HINTS.rate_terms,
+      ...wakeLagFill(answer),
+    });
     if (m.rate_terms === true) {
       add("output.lag", "Wake lag", "choice", m.lag ?? "", 0, { choices: ["", "x", "along"], hint: FIELD_HINTS.lag });
       // T2764: the parser takes one of the two.

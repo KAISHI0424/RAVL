@@ -212,7 +212,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   sets or holds, and a misspelt key or table name gets a quick fix to the
   nearest one the file accepts. Every refused parameter and `[[derived]]`
   table is marked at once, each with its own fix. A `rate_terms = true` that finds no wake lag
-  in the model gets a note, and a quick fix that adds the `lag_pairs` naming
+  in the model gets a note (in the sweep editor under "Rate terms", with a
+  "Fill Lag pairs" button), and a quick fix that adds the `lag_pairs` naming
   the surfaces that lag; a `lag` without `rate_terms = true` gets quick
   fixes that write it or remove the lag, a `lag` beside `lag_pairs` ones that
   remove either, and an `hq_category` or `hq_class` alone one that writes the

@@ -463,7 +463,8 @@ pub struct NoWakeLag {
 impl NoWakeLag {
     /// The pairs as `UPSTREAM:DOWNSTREAM`, or `None` when a name holds a
     /// character that would split or end the option's text.
-    fn options(&self) -> Option<Vec<String>> {
+    #[must_use]
+    pub fn options(&self) -> Option<Vec<String>> {
         let plain = |s: &str| !s.is_empty() && !s.contains([':', ',', '"', '\\']);
         let given = |(a, b): &(String, String)| (plain(a) && plain(b)).then(|| format!("{a}:{b}"));
         self.pairs.iter().map(given).collect()

@@ -165,6 +165,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         // T2363: always there.
         "dropped_trims": [],
         "companion_notes": {"mass": null, "run": null},
+        // T2771: the model does not read.
+        "no_wake_lag": null,
     });
     assert_eq!(request(&mut s), want);
 }
@@ -4656,6 +4658,81 @@ fn applied(text: &str, action: &lsp_types::CodeAction) -> String {
     };
     let (a, b) = (at(edits[0].range.start), at(edits[0].range.end));
     format!("{}{}{}", &text[..a], edits[0].new_text, &text[b..])
+}
+
+/// T2771: the form's answer carries the mark's words and the names its button
+/// fills in, the same ones the quick fix writes; `null` without the mark,
+/// and no names when one can't stand in the list.
+#[test]
+fn the_form_names_the_missing_wake_lag() {
+    let dir = std::env::temp_dir().join(format!("volar-form-lag-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs = volar_testdata::runs_dir();
+    for name in ["b737.avl", "plane.avl"] {
+        std::fs::copy(runs.join(name), dir.join(name)).unwrap();
+    }
+    // The same airplane with a comma in the wing's name.
+    let model = std::fs::read(runs.join("b737.avl")).unwrap();
+    let model = volar_io::text::decode(&model).text.replace("\r\n", "\n");
+    assert_eq!(model.matches("\nWing \n").count(), 1);
+    let comma = model.replace("\nWing \n", "\nWing, main\n");
+    std::fs::write(dir.join("comma.avl"), comma).unwrap();
+    let here = dir.join("lag.sweep.toml");
+    let of = |model: &str, options: &str| {
+        let text = format!(
+            "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+             [output]\ncolumns = [\"roll.re\"]\n{options}"
+        );
+        let form = volar_lsp::sweep::sweep_form_at(&text, Some(&here));
+        assert_eq!(form["error"], Value::Null, "{form}");
+        let marks = volar_lsp::sweep::sweep_diagnostics_at(&text, Some(&here));
+        let mark = marks.iter().find(|d| d.message.contains("no wake lag"));
+        assert_eq!(
+            form["no_wake_lag"]["message"].as_str(),
+            mark.map(|d| d.message.as_str())
+        );
+        form["no_wake_lag"].clone()
+    };
+    let pairs = json!(["Wing:Stab", "Wing:Fin"]);
+    assert_eq!(of("b737.avl", "rate_terms = true\n")["lag_pairs"], pairs);
+    let lagged = of("b737.avl", "rate_terms = true\nlag = \"x\"\n");
+    assert_eq!(lagged["lag_pairs"], pairs);
+    assert!(
+        lagged["message"]
+            .as_str()
+            .unwrap()
+            .ends_with(" in place of lag")
+    );
+    let nameless = of("comma.avl", "rate_terms = true\n");
+    assert_eq!(nameless["lag_pairs"], Value::Null);
+    assert!(
+        nameless["message"]
+            .as_str()
+            .unwrap()
+            .contains("COMPONENT of their own")
+    );
+    for (model, options) in [
+        ("b737.avl", ""),
+        ("b737.avl", "rate_terms = false\n"),
+        (
+            "b737.avl",
+            "rate_terms = true\nlag_pairs = [\"Wing:Stab\"]\n",
+        ),
+        ("plane.avl", "rate_terms = true\n"),
+        ("gone.avl", "rate_terms = true\n"),
+    ] {
+        assert_eq!(of(model, options), Value::Null, "{model} {options}");
+    }
+    // An unsaved document knows no model.
+    let text = "[sweep]\nmodel = \"b737.avl\"\n[output]\ncolumns = [\"roll.re\"]\nrate_terms = true\n\
+                [[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let form = volar_lsp::sweep::sweep_form_at(text, None);
+    assert_eq!(
+        (&form["error"], &form["no_wake_lag"]),
+        (&Value::Null, &Value::Null)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// T2770: the mark's quick fix adds the `lag_pairs` line it names (in place

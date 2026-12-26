@@ -205,6 +205,11 @@ function row(f) {
   // T2834: what the sweep does with the field, which is nothing to fix.
   if (typeof f.info === "string") {
     r.append(el("div", { class: "info", role: "status" }, f.info));
+    // T2771: with the change that does what it says.
+    if (f.fill !== undefined) {
+      const press = () => vscode.postMessage({ type: "change", change: f.fill.change });
+      r.lastChild.append(" ", el("button", { class: "fill", onclick: press }, f.fill.label));
+    }
   }
   // T1740: why volar sweep would stop at this file.
   if (typeof f.note === "string") {
@@ -807,6 +812,9 @@ window.addEventListener("message", (e) => {
     document.querySelector("#summary .reaches button").click();
   } else if (m.type === "results") {
     showResults(m.reply);
+  } else if (m.type === "press-fill") {
+    // For the tests.
+    document.querySelector("button.fill")?.click();
   } else if (m.type === "press-save-plot") {
     // For the tests.
     document.querySelector("#results button.save-plot")?.click();

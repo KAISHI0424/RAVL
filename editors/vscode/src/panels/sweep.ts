@@ -769,6 +769,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-range", column, sort });
   }
 
+  /** T2771, for tests: press "Fill Lag pairs" in the open sweep editor of `document`. */
+  fillLagPairs(document: vscode.TextDocument): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "press-fill" });
+  }
+
   /** T2884, for tests: press "Copy picture" in the open sweep editor of `document`. */
   copyPicture(document: vscode.TextDocument): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-copy-picture" });

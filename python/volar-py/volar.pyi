@@ -174,6 +174,7 @@ class _SolvedStrip(_StripElements):
 class _SolvedSurface(TypedDict):
     name: str
     chordwise: int
+    image_of: Optional[int]
     area: float
     mean_chord: float
     CL: float
@@ -652,6 +653,7 @@ class _Stations(TypedDict):
 
 class _ShearSurface(TypedDict):
     name: str
+    image_of: Optional[int]
     y_min: float
     y_max: float
     stations: _Stations
@@ -673,6 +675,7 @@ class _TorsionStations(_Stations):
 
 class _TorsionSurface(TypedDict):
     name: str
+    image_of: Optional[int]
     y_min: float
     y_max: float
     stations: _TorsionStations

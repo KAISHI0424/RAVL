@@ -377,6 +377,8 @@ test("modes table with levels", () => {
     note(roots(-8, 0.5)),
     "; one of its two real roots grows (past the maneuver point), so it has no CAP",
   );
+  // T3086: a root at exactly zero.
+  assert.strictEqual(note(roots(-8, 0)), "; one of its two real roots is zero, so it has no CAP");
   // T3026: without the levels, in the words of `volar modes --table`.
   const line = (...re: [number, number]) =>
     overdampedLine(
@@ -388,6 +390,13 @@ test("modes table with levels", () => {
     "short period: two real roots, as one motion: frequency 4.0000 rad/s, damping ratio 1.2500",
   );
   assert.equal(line(-8, 2), "short period: two real roots, one of which grows (past the maneuver point): no frequency");
+  for (const [a, b] of [
+    [0, -1],
+    [-1, 0],
+    [0, 0],
+  ]) {
+    assert.equal(line(a, b), "short period: two real roots, one of which is zero: no frequency");
+  }
   assert.equal(overdampedLine([{ name: "short_period", re: -1, im: 2 }], String), null);
   assert.strictEqual(note(roots(-2, -8).slice(0, 2)), "");
   assert.strictEqual(

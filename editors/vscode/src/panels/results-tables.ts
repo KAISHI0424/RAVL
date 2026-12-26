@@ -462,6 +462,9 @@ export function overdampedNote(modes: Json[], text: (x: number) => string): stri
   if (pair === null) {
     return "";
   }
+  if (pair === "zero") {
+    return "; one of its two real roots is zero, so it has no CAP";
+  }
   return pair === "grows"
     ? "; one of its two real roots grows (past the maneuver point), so it has no CAP"
     : `; its two real roots are judged as one motion: ${pair}`;
@@ -473,12 +476,15 @@ export function overdampedLine(modes: Json[], text: (x: number) => string): stri
   if (pair === null) {
     return null;
   }
+  if (pair === "zero") {
+    return "short period: two real roots, one of which is zero: no frequency";
+  }
   return pair === "grows"
     ? "short period: two real roots, one of which grows (past the maneuver point): no frequency"
     : `short period: two real roots, as one motion: ${pair}`;
 }
 
-/** The two real roots of a short period as one motion, "grows" where one of them does, null for an oscillation. */
+/** The two real roots of a short period as one motion, "grows" where one does, "zero" where one is; null for an oscillation. */
 function oneMotion(modes: Json[], text: (x: number) => string): string | null {
   const real = modes.filter((k) => k.name === "short_period" && k.im === 0).map((k) => k.re);
   const [a, b] = real;
@@ -489,7 +495,7 @@ function oneMotion(modes: Json[], text: (x: number) => string): string | null {
     return "grows";
   }
   if (a * b === 0) {
-    return "a root at zero, so no frequency";
+    return "zero";
   }
   const w = Math.sqrt(a * b);
   return `frequency ${text(w)} rad/s, damping ratio ${text(-(a + b) / (2 * w))}`;

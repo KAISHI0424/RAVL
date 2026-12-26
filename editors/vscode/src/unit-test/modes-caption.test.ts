@@ -116,7 +116,7 @@ test("T2757: any modes JSON has its table, and no line under it shows a missing 
     seen.pair += Number(text.includes("pair level"));
     seen.overdamped += Number(text.includes("one motion: frequency"));
     seen.grows += Number(text.includes("grows (past"));
-    seen.zero += Number(text.includes("a root at zero"));
+    seen.zero += Number(/real roots(, one of which)? is zero/.test(text));
     seen.dutch += Number(text.includes("Dutch roll: |phi/beta|"));
     seen.raised += Number(text.includes("it raises"));
     seen.margin += Number(text.includes("CG margin"));

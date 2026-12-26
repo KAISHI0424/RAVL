@@ -1243,6 +1243,13 @@ impl std::error::Error for ModeCountChanged {}
 /// state's by eigenvector overlap `|v_prev^H v|` (unit vectors), the
 /// largest pair first, each mode used once. A VOLAR addition.
 ///
+/// A conjugate pair stays together (T2819): its two tracks go on to one
+/// pair, each with the sign of its imaginary part, or, where the pair
+/// splits, to two real modes, the larger of them on the track that had the
+/// positive imaginary part. Two real tracks that meet become a pair the
+/// same way round. (The overlap can't tell a pair's halves apart there:
+/// both have the same with a real vector.)
+///
 /// # Errors
 /// [`ModeCountChanged`] when a state has another number of modes.
 pub fn track_modes(states: &[Vec<Mode>]) -> Result<Vec<Vec<usize>>, ModeCountChanged> {
@@ -1277,17 +1284,87 @@ pub fn track_modes(states: &[Vec<Mode>]) -> Result<Vec<Vec<usize>>, ModeCountCha
         }
         // Largest first; ties keep track and mode order (stable sort).
         pairs.sort_by(|x, y| y.0.total_cmp(&x.0));
-        let mut next = vec![usize::MAX; n];
-        let mut used = vec![false; n];
-        for (_, k, j) in pairs {
-            if next[k] == usize::MAX && !used[j] {
-                next[k] = j;
-                used[j] = true;
-            }
-        }
-        order.push(next);
+        let from: Vec<Eigenvalue> = prev.iter().map(|&p| prev_modes[p].value).collect();
+        let to: Vec<Eigenvalue> = modes.iter().map(|m| m.value).collect();
+        order.push(matched(&pairs, &from, &to));
     }
     Ok(order)
+}
+
+/// Each complex value's conjugate among `values`; `None` for a real one
+/// (or one without).
+fn conjugates(values: &[Eigenvalue]) -> Vec<Option<usize>> {
+    let mut of = vec![None; values.len()];
+    for (i, a) in values.iter().enumerate() {
+        if a.im <= 0.0 {
+            continue;
+        }
+        let gap = |j: usize| (values[j].re - a.re).phypot(values[j].im + a.im);
+        let free = (0..values.len()).filter(|&j| values[j].im < 0.0 && of[j].is_none());
+        if let Some(j) = free.min_by(|&x, &y| gap(x).total_cmp(&gap(y))) {
+            of[i] = Some(j);
+            of[j] = Some(i);
+        }
+    }
+    of
+}
+
+/// [`track_modes`]' step: the mode of values `to` each track of values
+/// `from` goes on to, `pairs` being the overlaps of (track, mode), largest
+/// first.
+fn matched(pairs: &[(f64, usize, usize)], from: &[Eigenvalue], to: &[Eigenvalue]) -> Vec<usize> {
+    const FREE: usize = usize::MAX;
+    let (tracks, targets) = (conjugates(from), conjugates(to));
+    let mut next = vec![FREE; from.len()];
+    let mut used = vec![false; to.len()];
+    for &(_, k, j) in pairs {
+        if next[k] != FREE || used[j] {
+            continue;
+        }
+        // The track and the mode that go along: a conjugate, or for a real
+        // one beside a pair the free real one with the next largest overlap.
+        let (k2, j2) = match (tracks[k], targets[j]) {
+            (None, None) => {
+                next[k] = j;
+                used[j] = true;
+                continue;
+            }
+            (Some(k2), Some(j2)) => (k2, j2),
+            (Some(k2), None) => {
+                let other = |&&(_, a, b): &&(f64, usize, usize)| {
+                    a == k && b != j && !used[b] && targets[b].is_none()
+                };
+                match pairs.iter().find(other) {
+                    Some(&(_, _, j2)) => (k2, j2),
+                    // The last real mode is a real track's.
+                    None => continue,
+                }
+            }
+            (None, Some(j2)) => {
+                let other = |&&(_, a, b): &&(f64, usize, usize)| {
+                    b == j && a != k && next[a] == FREE && tracks[a].is_none()
+                };
+                match pairs.iter().find(other) {
+                    Some(&(_, k2, _)) => (k2, j2),
+                    None => continue,
+                }
+            }
+        };
+        // The upper half, or the larger real value, first.
+        let upper = |v: &[Eigenvalue], a: usize, b: usize| {
+            let (x, y) = (v[a], v[b]);
+            if (x.im, x.re) >= (y.im, y.re) {
+                [a, b]
+            } else {
+                [b, a]
+            }
+        };
+        for (k, j) in upper(from, k, k2).into_iter().zip(upper(to, j, j2)) {
+            next[k] = j;
+            used[j] = true;
+        }
+    }
+    next
 }
 
 /// A sign change of a tracked mode's real part between two neighbouring

@@ -146,6 +146,7 @@ def main(args):
             os.remove(os.path.join(ROOT, path))
     print(f"{changed} snapshots changed")
     if ran.returncode:
+        sys.stdout.flush()
         sys.stdout.buffer.write(ran.stdout[-4000:])
         sys.exit("a test failed even so")
     if args and changed:

@@ -75,6 +75,26 @@ fn what_a_root_at_zero_gives() {
     }
 }
 
+/// T3090: a mode that slows down to a stand keeps its name in the JSON.
+#[test]
+fn a_mode_keeps_its_name_down_to_zero() {
+    for (angle, rate, ratio, name) in [
+        (je::PS, je::R, 0.1, "spiral"),
+        (je::PH, je::P, 1.0, "roll"),
+        (je::TH, je::Q, 0.0, "short_period"),
+    ] {
+        for re in [-1.0, -1e-30, -1e-300, 0.0, 1e-300, 1.0] {
+            let mut m = short(re);
+            m.vector[je::W].re = 1e-3;
+            m.vector[je::PH].re = ratio;
+            m.vector[angle].re = 1.0;
+            m.vector[rate].re = re;
+            let v = modes_json(&[m], 50.0);
+            assert_eq!(v[0]["name"], name, "at {re}: {v}");
+        }
+    }
+}
+
 #[test]
 fn the_pages_say_it() {
     let words = |page: &str| {

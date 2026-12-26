@@ -1867,16 +1867,9 @@ struct SystemArgs {
 }
 
 impl SystemArgs {
-    /// Run case `case` (from 1) of the configuration at `path`, trimmed as
-    /// `volar modes` trims it, with its system; the warnings about its polars
-    /// are UserWarnings.
-    fn of_case(
-        self,
-        py: Python<'_>,
-        path: &std::path::Path,
-        case: usize,
-    ) -> PyResult<volar_cli::modes_json::FileCase> {
-        use volar_cli::modes_json::{CaseSetup, file_case_system};
+    /// The keywords checked, as the program's own setup of a case.
+    fn setup(self) -> PyResult<volar_cli::modes_json::CaseSetup> {
+        use volar_cli::modes_json::CaseSetup;
         if self.side.file.is_some() && (self.lag.is_some() || self.approximate) {
             return Err(PyValueError::new_err(
                 "polars can't go with rate_terms or approximate",
@@ -1887,7 +1880,7 @@ impl SystemArgs {
         if let Some(side) = &self.side.file {
             side_opens(side)?;
         }
-        let setup = CaseSetup {
+        Ok(CaseSetup {
             karman_tsien: self.side.karman_tsien.then_some(self.side.kappa),
             wave_drag: self.side.wave_drag,
             polars: self.side.file,
@@ -1895,15 +1888,38 @@ impl SystemArgs {
             approximate: self.approximate,
             rate_terms: self.lag,
             ..CaseSetup::default()
-        };
+        })
+    }
+
+    /// Run case `case` (from 1) of the configuration at `path`, trimmed as
+    /// `volar modes` trims it, with its system; the warnings about its polars
+    /// are UserWarnings.
+    fn of_case(
+        self,
+        py: Python<'_>,
+        path: &std::path::Path,
+        case: usize,
+    ) -> PyResult<volar_cli::modes_json::FileCase> {
+        let setup = self.setup()?;
         let built = py
-            .detach(|| file_case_system(path, case, &setup))
+            .detach(|| volar_cli::modes_json::file_case_system(path, case, &setup))
             .map_err(PyValueError::new_err)?;
-        for note in &built.notes {
-            warn(py, format!("run case {case} of {}: {note}", path.display()))?;
-        }
+        warn_notes(py, path, case, &built)?;
         Ok(built)
     }
+}
+
+/// The warnings about the polars of run case `case` as UserWarnings.
+fn warn_notes(
+    py: Python<'_>,
+    path: &std::path::Path,
+    case: usize,
+    built: &volar_cli::modes_json::FileCase,
+) -> PyResult<()> {
+    for note in &built.notes {
+        warn(py, format!("run case {case} of {}: {note}", path.display()))?;
+    }
+    Ok(())
 }
 
 /// The column of the system's `b` of the control `name`.
@@ -1928,12 +1944,15 @@ fn control_column(
 /// `level=True` in level flight: each row's density makes the lift equal the
 /// weight at the case's trimmed CL), or `mass`, the masses, the inertias
 /// scaled with them; numbers in the units of the .mass file. The other
-/// keywords are those of `volar.response`. Raises ValueError with the
+/// keywords are those of `volar.response`. With polars, every row keeps the
+/// case's trim; `trim_each=True` trims each speed again with them, as their
+/// Reynolds numbers change, and adds `trims`, a dict per row with the
+/// `clamped` strips and the `re_range` of that trim. Raises ValueError with the
 /// program's message when the file or the case is refused, or a row gets no
 /// eigenvalues.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+#[pyo3(signature = (path, case = 1, *, speed = None, mass = None, level = false, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None, trim_each = false))]
 fn locus<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1950,15 +1969,17 @@ fn locus<'py>(
     karman_tsien: bool,
     kappa: Option<f64>,
     wave_drag: Option<f64>,
+    trim_each: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1, PyArray2};
-    use volar_cli::locus_rows::{Swept, locus_rows};
+    use volar_cli::locus_rows::{Swept, locus_rows, trims_json};
     let refuse = |text: String| Err(PyValueError::new_err(text));
     let (name, values) = match (speed, mass) {
         (Some(_), Some(_)) => return refuse("give either speed or mass".into()),
         (None, None) => return refuse("give speed or mass".into()),
         (Some(v), None) => ("speed", v),
         (None, Some(_)) if level => return refuse("level needs speed".into()),
+        (None, Some(_)) if trim_each => return refuse("trim_each needs speed".into()),
         (None, Some(m)) => ("mass", m),
     };
     if values.is_empty() {
@@ -1974,6 +1995,9 @@ fn locus<'py>(
     if side.file.is_some() && approximate {
         return refuse("polars can't go with rate_terms or approximate".into());
     }
+    if side.file.is_none() && trim_each {
+        return refuse("trim_each needs polars".into());
+    }
     let args = SystemArgs {
         designs,
         // The case itself is built by SYSMAT, as the program does.
@@ -1981,10 +2005,20 @@ fn locus<'py>(
         lag: lag_model(rate_terms, lag, lag_pairs)?,
         side,
     };
-    let built = args.of_case(py, &path, case)?;
-    let rows = py
-        .detach(|| locus_rows(&built.case, &built.run_name, &swept, approximate))
-        .map_err(PyValueError::new_err)?;
+    let (rows, trims) = if trim_each {
+        let setup = args.setup()?;
+        let (built, rows, trims) = py
+            .detach(|| volar_cli::modes_json::file_trimmed_locus(&path, case, &setup, &swept))
+            .map_err(PyValueError::new_err)?;
+        warn_notes(py, &path, case, &built)?;
+        (rows, Some(trims_json(&trims)))
+    } else {
+        let built = args.of_case(py, &path, case)?;
+        let rows = py
+            .detach(|| locus_rows(&built.case, &built.run_name, &swept, approximate))
+            .map_err(PyValueError::new_err)?;
+        (rows, None)
+    };
     let missing = Complex64::new(f64::NAN, f64::NAN);
     let table: Vec<Vec<Complex64>> = rows
         .iter()
@@ -2000,6 +2034,9 @@ fn locus<'py>(
         "eigenvalues",
         PyArray2::from_vec2(py, &table).map_err(|e| PyValueError::new_err(e.to_string()))?,
     )?;
+    if let Some(trims) = trims {
+        d.set_item("trims", json_loads(py, &trims)?)?;
+    }
     Ok(d)
 }
 

@@ -69,6 +69,24 @@ pub fn trimmed_locus_rows(
     Ok((rows, trimmed.into_iter().map(|(_, t)| *t).collect()))
 }
 
+/// What each row's own trim of [`trimmed_locus_rows`] read of the polars:
+/// `volar locus --trim-each --json`'s `trims`, an object per row with
+/// `clamped` and `re_range`, and `cdw` with wave drag.
+#[must_use]
+pub fn trims_json(trims: &[CaseSystem]) -> serde_json::Value {
+    let of = |cs: &CaseSystem| {
+        let mut row = serde_json::json!({});
+        if let Some(c) = &cs.clamped {
+            crate::strip_polars::add_state_json(&mut row, c, &cs.re_range);
+        }
+        if let Some(cdw) = cs.cdw {
+            row["cdw"] = crate::modes_json::number(cdw);
+        }
+        row
+    };
+    trims.iter().map(of).collect()
+}
+
 /// The locus of the case `cs` (built by SYSMAT, with its rate terms if it has
 /// any) of the run file `run_name` over `swept`. With `approximate` (T949)
 /// each row's system is APPMAT's, Etkin's approximate expressions, with the

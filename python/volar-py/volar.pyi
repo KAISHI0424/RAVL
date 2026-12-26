@@ -1773,7 +1773,8 @@ def frequency_summary(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
 ) -> dict[str, _FrequencySummary]: ...
-# `velocity` or `mass` is float64, `eigenvalues` complex128, a row per value.
+# `velocity` or `mass` is float64, `eigenvalues` complex128, a row per value;
+# with `trim_each` also `trims`, a dict per value.
 def locus(
     path: _Path,
     case: int = 1,
@@ -1790,7 +1791,8 @@ def locus(
     karman_tsien: bool = False,
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
-) -> dict[str, npt.NDArray[Any]]: ...
+    trim_each: bool = False,
+) -> dict[str, Any]: ...
 def write_csv(columns: _Columns, path: _Path, *, force: bool = False) -> None: ...
 def compare_tables(first: Union[_Path, _Columns], second: Union[_Path, _Columns]) -> _ComparedTables: ...
 @overload

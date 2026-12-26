@@ -847,20 +847,51 @@ pub fn file_case_system(
     case: usize,
     setup: &CaseSetup,
 ) -> Result<FileCase, String> {
+    file_case(path, case, setup).map(|(_, built)| built)
+}
+
+/// The locus of [`file_case_system`]'s case over the speeds of `swept`, each
+/// row trimmed again with `setup`'s section polars (`volar locus
+/// --trim-each`, T3165): the case, the rows and each row's own case.
+///
+/// # Errors
+/// As [`file_case_system`] and [`crate::locus_rows::trimmed_locus_rows`], and
+/// when `setup` has no polars.
+#[allow(clippy::type_complexity)]
+pub fn file_trimmed_locus(
+    path: &std::path::Path,
+    case: usize,
+    setup: &CaseSetup,
+    swept: &crate::locus_rows::Swept,
+) -> Result<(FileCase, Vec<volar_dyn::locus::LocusRow>, Vec<CaseSystem>), String> {
+    let (files, built) = file_case(path, case, setup)?;
+    let Some(p) = &files.polars else {
+        return Err("trimming each row again needs section polars".into());
+    };
+    let polars = (&p.span, p.scales);
+    let (rows, trims) =
+        crate::locus_rows::trimmed_locus_rows(&files.loaded, &built.case, swept, polars)?;
+    Ok((built, rows, trims))
+}
+
+/// [`file_case_system`]'s case with the configuration it is of.
+fn file_case(
+    path: &std::path::Path,
+    case: usize,
+    setup: &CaseSetup,
+) -> Result<(CaseFiles, FileCase), String> {
     let (files, outcomes) = file_outcomes(path, &[case], false, setup)?;
-    let loaded = &files.loaded;
     match outcomes.into_iter().next() {
-        Some((_, crate::dynamics::Outcome::System(cs))) => Ok(FileCase {
-            notes: files.add_polars_json(path, &cs, setup, &mut serde_json::json!({}))?,
-            case: cs,
-            controls: loaded
-                .file
-                .control_names()
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-            run_name: loaded.run_name.clone(),
-        }),
+        Some((_, crate::dynamics::Outcome::System(cs))) => {
+            let names = files.loaded.file.control_names();
+            let built = FileCase {
+                notes: files.add_polars_json(path, &cs, setup, &mut serde_json::json!({}))?,
+                case: cs,
+                controls: names.iter().map(ToString::to_string).collect(),
+                run_name: files.loaded.run_name.clone(),
+            };
+            Ok((files, built))
+        }
         Some((_, crate::dynamics::Outcome::Skipped(lines))) => Err(lines.join("\n")),
         None => Err(format!("run case {case} got no system")),
     }

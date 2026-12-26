@@ -3145,8 +3145,9 @@ def same_locus(got, path, *args):
 
     out = subprocess.run([VOLAR, "locus", str(path), "--json", "-q", *args], check=True, capture_output=True, text=True).stdout
     want = json.loads(out)
-    label, roots = got
+    label, roots = list(got)[:2]
     assert label == want["parameter"]
+    assert list(got)[2:] == ["trims"] * ("trims" in want) and got.get("trims") == want.get("trims")
     assert got[label].tolist() == want["series"][label]
     e = got[roots]
     assert roots == "eigenvalues" and e.dtype == complex
@@ -3209,6 +3210,28 @@ def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
             warnings.simplefilter("ignore")
             got = volar.locus(path, speed=[10, 15, 20], **kwargs)
         same_locus(got, path, "--speed=10:20:3", *args)
+        # Each speed trimmed again: other roots. Level flight changes the
+        # density too: at these speeds it is one of the ISA's.
+        for speeds, more, said in [
+            ([10, 15, 20], {}, ["--speed=10:20:3"]),
+            ([0.5, 0.75, 1.0], {"level": True}, ["--speed=0.5:1:3", "--level"]),
+        ]:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                kept = volar.locus(path, speed=speeds, **more, **kwargs)
+                each = volar.locus(path, speed=speeds, trim_each=True, **more, **kwargs)
+            same_locus(each, path, "--trim-each", *said, *args)
+            assert "trims" not in kept and len(each["trims"]) == 3
+            assert each["eigenvalues"].tolist() != kept["eigenvalues"].tolist()
+            ranges = [t["re_range"] for t in each["trims"]]
+            assert ranges[0] != ranges[1] != ranges[2]
+            assert all(("cdw" in t) == ("wave_drag" in kwargs) for t in each["trims"])
+    # Level at 10 m/s the air is thinner than the ISA's: the program's words.
+    args = ["--speed=10:20:3", "--level", "--trim-each", f"--polars={side}"]
+    out = subprocess.run([VOLAR, "locus", str(path), "-q", *args], capture_output=True, text=True)
+    with pytest.raises(ValueError, match="outside the ISA") as e:
+        volar.locus(path, speed=[10, 15, 20], level=True, trim_each=True, polars=side)
+    assert out.returncode == 1 and out.stderr.endswith(f"volar locus: {e.value}\n")
     path = RUNS / "supra.avl"
     name = volar.load(path).designs[0]
     got = volar.locus(path, speed=[10, 15, 20], designs={name: 1.5})
@@ -3222,6 +3245,8 @@ def test_locus_refusals():
         ({}, "give speed or mass"),
         ({"speed": [1], "mass": [1]}, "give either speed or mass"),
         ({"mass": [1], "level": True}, "level needs speed"),
+        ({"speed": [1], "trim_each": True}, "trim_each needs polars"),
+        ({"mass": [1], "trim_each": True, "polars": "a.polars"}, "trim_each needs speed"),
         ({"speed": []}, "speed is empty"),
         ({"mass": [1, math.nan]}, "mass must be finite"),
         ({"speed": [10], "lag": "x"}, "lag needs rate_terms=True"),

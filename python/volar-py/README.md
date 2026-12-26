@@ -203,7 +203,9 @@ drawing it, as `volar bode --summary` does.
 eigenvalues over the flight speed as `volar locus` does (`level=True` in level
 flight), or with `mass=` over the mass: `velocity` or `mass`, and `eigenvalues`,
 a complex array of a row per value and a column per mode, NaN where a mode has
-none. `plot(e.real, e.imag)` draws the root locus, a line per mode.
+none. `plot(e.real, e.imag)` draws the root locus, a line per mode. With
+`polars=FILE` and `trim_each=True` each speed is trimmed again, as the polars'
+Reynolds numbers change with it, and `trims` says what each trim read of them.
 `volar.derivatives("plane.avl", 1)` returns run case 1's stability
 and control derivatives as `volar derivs --json` gives them:
 `["derivatives"]["CLa"]`, `["neutral_point"]`, `["spiral"]` and a dict per

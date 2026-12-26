@@ -32,7 +32,7 @@ New functions:
 - `volar.frequency_summary`: each state's largest gain, where it is, and the
   bandwidth.
 - `volar.locus`: the root locus over the flight speed or the mass, a complex
-  column per mode.
+  column per mode; `trim_each=True` trims every speed again with section polars.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
 - `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file

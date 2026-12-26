@@ -8,8 +8,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use volar_cli::cli::CaseArg;
-use volar_cli::dynamics::{CaseSystem, LagModel, NO_APPARENT_MASS, Outcome, session_systems_model};
-use volar_cli::locus_rows::{Swept, locus_rows, trimmed_locus_rows};
+use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model};
+use volar_cli::locus_rows::{Swept, locus_rows, trimmed_locus_rows, trims_json};
 use volar_dyn::eigen::{Eigenvalue, NRMAX, eig_file};
 use volar_dyn::locus::{LocusRow, locus_table};
 use volar_io::case::RunFile;
@@ -189,17 +189,7 @@ pub fn run(
         }
         // T1297: what each row's own trim read.
         if trim_each {
-            let of = |cs: &CaseSystem| {
-                let mut row = serde_json::json!({});
-                if let Some(c) = &cs.clamped {
-                    volar_cli::strip_polars::add_state_json(&mut row, c, &cs.re_range);
-                }
-                if let Some(cdw) = cs.cdw {
-                    row["cdw"] = crate::solve::number(cdw);
-                }
-                row
-            };
-            v["trims"] = trims.iter().map(of).collect();
+            v["trims"] = trims_json(&trims);
         }
         if karman_tsien {
             v["karman_tsien"] = serde_json::Value::Bool(true);

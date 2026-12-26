@@ -278,6 +278,47 @@
           ],
           "additionalProperties": false
         },
+        "margins": {
+          "description": "Only with --margins (T3126): how far each force and moment derivative can be scaled before a mode crosses neutral stability (volar_dyn::listing::margin_rows), on the way from the first scale to the second",
+          "type": "array",
+          "minItems": 36,
+          "maxItems": 36,
+          "items": {
+            "type": "object",
+            "properties": {
+              "derivative": {
+                "description": "Its name: the coefficient and the body-axis velocity or rate, such as Cm_w",
+                "type": "string"
+              },
+              "value": {
+                "description": "Its value in the case",
+                "type": "number"
+              },
+              "scale": {
+                "description": "The scale where a mode first crosses, null when none does",
+                "type": ["number", "null"]
+              },
+              "at_value": {
+                "description": "The derivative there",
+                "type": ["number", "null"]
+              },
+              "frequency": {
+                "description": "The imaginary part of the mode there, rad/s: 0 for a real root",
+                "type": ["number", "null"]
+              },
+              "turns": {
+                "description": "What the mode becomes past it",
+                "enum": ["unstable", "stable", null]
+              },
+              "stop_scale": {
+                "description": "The scale where the search ended early, since the number of modes changes there; null when it went to the end",
+                "type": ["number", "null"]
+              }
+            },
+            "required": ["derivative", "value", "scale", "at_value", "frequency", "turns", "stop_scale"],
+            "additionalProperties": false
+          }
+        },
         "matrices": {
           "description": "Only with --system (T2767): the case's state-space matrices of x' = A x + B d, rows and columns in the order of states, in the axes of the modes' vector (the --system text changes the sign of u, w, p, r, x and z as AVL prints them)",
           "type": "object",

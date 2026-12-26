@@ -159,7 +159,9 @@ and `--cl` do, so a loop over speeds needs no run files
 (`volar.track_modes(answers)` then says which mode of each answer goes on
 from which, for a root-locus plot);
 `cg_margin=True` adds how far aft the CG can move before another mode
-turns unstable, as `volar modes --cg-margin` finds it;
+turns unstable, as `volar modes --cg-margin` finds it, and
+`margins=(1, 0)` how far each derivative can shrink before one does, as
+`volar modes --margins 1,0`;
 `apparent_about_cg=True` takes the air's apparent inertia about the
 CG instead of the `.avl` file's origin, as `volar modes --apparent-about-cg`
 does;

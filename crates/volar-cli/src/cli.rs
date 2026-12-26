@@ -735,6 +735,13 @@ pub enum Command {
         /// changes, looked for up to one Cref (a VOLAR addition)
         #[arg(long = "cg-margin", requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
         cg_margin: bool,
+        /// With --table or --json: how far each of the 36 force and moment
+        /// derivatives of a case can be scaled before a mode crosses neutral
+        /// stability, the first crossing on the way from one scale to the
+        /// other in 40 steps (1,3 as the derivatives grow, 1,0 as they
+        /// shrink; a VOLAR addition)
+        #[arg(long, value_name = "FROM,TO", value_parser = scale_range, allow_hyphen_values = true, requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
+        margins: Option<(f64, f64)>,
         /// Take the air's apparent inertia about each case's CG, as its own
         /// inertia is, instead of about the .avl file's origin as AVL does
         /// (a VOLAR addition; on the b737 sample it moves the short period
@@ -2432,6 +2439,21 @@ fn design_arg(s: &str) -> Result<(String, f64), String> {
 /// A flight-phase category and aircraft class (`volar modes --levels`,
 /// T1613).
 pub type Levels = (volar_dyn::hq::Category, volar_dyn::hq::AircraftClass);
+
+/// Parses `--margins FROM,TO` (T3126): two finite scales that differ.
+///
+/// # Errors
+/// The message clap prints for anything else.
+pub fn scale_range(s: &str) -> Result<(f64, f64), String> {
+    let number = |t: &str| t.trim().parse::<f64>().ok().filter(|x| x.is_finite());
+    let ends = s.split_once(',').map(|(a, b)| (number(a), number(b)));
+    match ends {
+        Some((Some(from), Some(to))) if from != to => Ok((from, to)),
+        _ => Err(format!(
+            "expected FROM,TO, two different scales such as 1,3, not `{s}`"
+        )),
+    }
+}
 
 /// Parses `--levels CAT,CLASS` (T1613): `A`, `B` or `C`, a comma, then
 /// `I`, `IIL`, `IIC`, `III` or `IV` (`II-L` and `II-C` too, as the JSON

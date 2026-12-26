@@ -1541,10 +1541,13 @@ fn modes_option_outputs() {
                 "A,IIL",
                 "--mass-sensitivities",
                 "--cg-margin",
+                "--margins",
+                "1,0",
                 "-q",
             ],
         );
         assert!(v["cases"][0]["cg_margin"]["destabilizing"].is_boolean());
+        assert_eq!(v["cases"][0]["margins"].as_array().unwrap().len(), 36);
         let about = volar(
             &dir,
             &["modes", "--json", &file, "--apparent-about-cg", "-q"],

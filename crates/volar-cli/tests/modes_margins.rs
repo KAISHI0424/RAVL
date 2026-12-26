@@ -1,0 +1,251 @@
+//! T3126: `volar modes --margins FROM,TO`: how far each force and moment
+//! derivative of a case can be scaled before a mode crosses neutral
+//! stability.
+//!
+//! - Below each case's table, `volar_dyn::listing::margin_table`'s text for
+//!   the case; in the JSON `margin_rows`' numbers bit for bit; all else
+//!   unchanged. On plane, b737 and bd's seven cases, over three ranges.
+//! - Each margin found is one: the eigenvalues of the system with the
+//!   derivative scaled a little less and a little more have a different
+//!   number of unstable modes.
+//! - The recipe's numbers; the refusals.
+
+use assert_cmd::Command;
+use serde_json::Value;
+use volar_cli::dynamics::{Loaded, Outcome, session_systems};
+use volar_cli::modes_json::margin_scales;
+use volar_dyn::eigen::{Derivative, eigenvalues};
+use volar_dyn::listing::{MarginRow, margin_rows, margin_table};
+use volar_dyn::sysmat::{SysInputs, ip, sysmat};
+use volar_geom::mesh::Mesh;
+use volar_io::case::{RunFile, companion_path};
+use volar_io::run::names::RunNames;
+use volar_io::run::read::{RunTables, read_run_bytes};
+use volar_testdata::runs_dir;
+
+fn loaded(name: &str) -> Loaded {
+    let path = &runs_dir().join(format!("{name}.avl"));
+    let bytes = std::fs::read(path).unwrap();
+    let latin1 = volar_io::text::decode(&bytes).latin1;
+    let file = volar_geom::input::load_avl_bytes(&bytes, &runs_dir()).unwrap();
+    let run_path = companion_path(path, "run");
+    let controls = file.control_name_bytes();
+    let mut tables = RunTables::zeroed(controls.len());
+    let report = read_run_bytes(
+        &std::fs::read(&run_path).unwrap_or_default(),
+        &RunNames::new(&controls),
+        &mut tables,
+    );
+    Loaded {
+        mesh: Mesh::from_avl(&file, &runs_dir(), latin1).unwrap(),
+        file,
+        run: RunFile::Read { tables, report },
+        run_name: String::new(),
+        unitl: Loaded::unitl_for(path),
+        designs: Vec::new(),
+    }
+}
+
+fn volar(args: &[&str]) -> std::process::Output {
+    Command::cargo_bin("volar")
+        .unwrap()
+        .current_dir(runs_dir())
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn stdout(args: &[&str]) -> String {
+    let out = volar(args);
+    assert_eq!(out.status.code(), Some(0), "{args:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn inputs(name: &str, count: usize) -> Vec<SysInputs> {
+    let l: Loaded = loaded(name);
+    let cases: Vec<usize> = (1..=count).collect();
+    let systems = session_systems(&l, &cases).unwrap();
+    let of = |o| match o {
+        Outcome::System(cs) => cs.inputs,
+        Outcome::Skipped(why) => panic!("{why:?}"),
+    };
+    systems.into_iter().map(|(_, o)| of(o)).collect()
+}
+
+/// `(--margins=TEXT, its two scales)`.
+const RANGES: [(&str, (f64, f64)); 3] = [
+    ("--margins=1,0", (1.0, 0.0)),
+    ("--margins=1,3", (1.0, 3.0)),
+    ("--margins=-1, 2.5", (-1.0, 2.5)),
+];
+
+const SAMPLES: [(&str, usize); 3] = [("plane", 1), ("b737", 1), ("bd", 7)];
+
+#[test]
+fn the_scales_are_41_with_exact_ends() {
+    for (_, (from, to)) in RANGES {
+        let s = margin_scales((from, to));
+        assert_eq!((s.len(), s[0], s[40]), (41, from, to));
+        let step = (to - from) / 40.0;
+        for w in s.windows(2) {
+            assert!((w[1] - w[0] - step).abs() < 1e-15 * 4.0, "{w:?}");
+        }
+    }
+    assert_eq!(margin_scales((1.0, 0.0))[10], 0.75);
+}
+
+#[test]
+fn the_librarys_margins_in_both_outputs() {
+    let mut found = 0;
+    for (name, count) in SAMPLES {
+        let file = format!("{name}.avl");
+        let inputs = inputs(name, count);
+        let plain_table = stdout(&["modes", &file, "--table", "-q"]);
+        let plain_json: Value =
+            serde_json::from_str(&stdout(&["modes", &file, "--json", "-q"])).unwrap();
+        for (option, range) in RANGES {
+            let scales = margin_scales(range);
+            let text = stdout(&["modes", &file, "--table", "-q", option]);
+            let mut rest = text.as_str();
+            let mut without = String::new();
+            for inp in &inputs {
+                let table = margin_table(inp, &scales).unwrap();
+                let at = rest
+                    .find(&table)
+                    .unwrap_or_else(|| panic!("{text}\n{table}"));
+                without += &rest[..at];
+                rest = &rest[at + table.len()..];
+            }
+            assert_eq!(without + rest, plain_table, "{name} {option}");
+
+            let mut v: Value =
+                serde_json::from_str(&stdout(&["modes", &file, "--json", "-q", option])).unwrap();
+            let cases = v["cases"].as_array_mut().unwrap();
+            assert_eq!(cases.len(), count);
+            for (c, inp) in cases.iter_mut().zip(&inputs) {
+                let got = c.as_object_mut().unwrap().remove("margins").unwrap();
+                let rows = margin_rows(inp, &scales).unwrap();
+                assert_eq!(got.as_array().unwrap().len(), 36);
+                for (g, r) in got.as_array().unwrap().iter().zip(&rows) {
+                    same(g, r);
+                    found += usize::from(r.margin.is_some());
+                }
+            }
+            assert_eq!(v, plain_json, "{name} {option}");
+        }
+    }
+    assert!(found > 100, "{found}");
+}
+
+fn same(got: &Value, r: &MarginRow) {
+    let bits = |k: &str| got[k].as_f64().map(f64::to_bits);
+    let want = |x: Option<f64>| x.map(f64::to_bits);
+    assert_eq!(got["derivative"], r.derivative);
+    assert_eq!(bits("value"), Some(r.value.to_bits()));
+    let m = r.margin.as_ref();
+    assert_eq!(bits("scale"), want(m.map(|m| m.scale)));
+    assert_eq!(bits("at_value"), want(m.map(|m| m.value)));
+    assert_eq!(bits("frequency"), want(m.map(|m| m.frequency)));
+    assert_eq!(bits("stop_scale"), want(r.stop));
+    let turns = m.map(|m| {
+        if m.destabilizing {
+            "unstable"
+        } else {
+            "stable"
+        }
+    });
+    assert_eq!(got["turns"].as_str(), turns);
+    assert_eq!(got.as_object().unwrap().len(), 7);
+}
+
+/// The unstable modes with derivative `d` times `s`, all eigenvalues taken.
+fn unstable(inp: &SysInputs, d: Derivative, s: f64) -> usize {
+    let mut p = inp.clone();
+    let t = if d.moment {
+        &mut p.cmtot_u
+    } else {
+        &mut p.cftot_u
+    };
+    t[d.component][d.axis] *= s;
+    let a = sysmat(&p).unwrap().a;
+    let values = eigenvalues(&a, p.parval[ip::VEE], p.bref, p.unitl).unwrap();
+    values.iter().filter(|e| e.re > 0.0).count()
+}
+
+#[test]
+fn a_mode_crosses_at_each_margin() {
+    let mut checked = 0;
+    for (name, count) in SAMPLES {
+        for inp in inputs(name, count) {
+            for (_, range) in RANGES {
+                let way = (range.1 - range.0).signum();
+                let rows = margin_rows(&inp, &margin_scales(range)).unwrap();
+                for (d, r) in Derivative::all().into_iter().zip(&rows) {
+                    let Some(m) = &r.margin else { continue };
+                    // Far enough that AVL's tolerance drops no slow mode.
+                    let [before, after] =
+                        [-0.01, 0.01].map(|h| unstable(&inp, d, m.scale + h * way));
+                    let more = after > before;
+                    assert_ne!(before, after, "{name} {range:?} {}", r.derivative);
+                    assert_eq!(more, m.destabilizing, "{name} {range:?} {}", r.derivative);
+                    assert_eq!(m.value.to_bits(), (r.value * m.scale).to_bits());
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked > 100, "{checked}");
+}
+
+#[test]
+fn the_recipes_numbers() {
+    let doc = volar_testdata::doc_text("docs/cli-recipes.md");
+    let text = "On this airplane the phugoid turns unstable once `Cm_q`, the pitch damping, is\n\
+                down to 0.698 of its value, and the spiral, unstable as it is, turns stable\n\
+                with `Cl_r` or `Cn_v` at 0.714 of theirs.";
+    assert!(doc.contains(text));
+    let rows = margin_rows(&inputs("plane", 1)[0], &margin_scales((1.0, 0.0))).unwrap();
+    for (name, scale, destabilizing) in [
+        ("Cm_q", 0.698, true),
+        ("Cl_r", 0.714, false),
+        ("Cn_v", 0.714, false),
+    ] {
+        let row = rows.iter().find(|r| r.derivative == name).unwrap();
+        let m = row.margin.as_ref().unwrap();
+        assert!((m.scale - scale).abs() < 5e-4, "{name}: {}", m.scale);
+        assert_eq!(m.destabilizing, destabilizing, "{name}");
+        // The phugoid's 0.52 rad/s, and the spiral's real root.
+        assert_eq!(m.frequency > 0.5, destabilizing, "{name}");
+    }
+}
+
+#[test]
+fn refusals() {
+    for (more, why) in [
+        (&["--margins=1,3"][..], "required arguments"),
+        (
+            &["--margins=1,3", "--table", "--approximate"],
+            "'--approximate'",
+        ),
+        (
+            &["--margins=1,3", "--json", "--rate-terms"],
+            "'--rate-terms'",
+        ),
+        (
+            &["--table", "--margins=1"],
+            "expected FROM,TO, two different scales such as 1,3, not `1`",
+        ),
+        (&["--table", "--margins=2,2"], "not `2,2`"),
+        (&["--table", "--margins=1,x"], "not `1,x`"),
+        (&["--table", "--margins=1,inf"], "not `1,inf`"),
+        (&["--table", "--margins=NaN,1"], "not `NaN,1`"),
+        (&["--table", "--margins=1,2,3"], "not `1,2,3`"),
+        (&["--table", "--margins="], "expected FROM,TO"),
+    ] {
+        let out = volar(&[&["modes", "plane.avl"], more].concat());
+        assert_eq!(out.status.code(), Some(2), "{more:?}");
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.contains(why), "{more:?}: {err}");
+    }
+}

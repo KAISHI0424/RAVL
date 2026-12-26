@@ -71,7 +71,8 @@ New options:
   `yaw_zero=`), the wake's lag (`rate_terms=`, with each mode before its terms
   in `without_rate_terms`; `lag=`, `lag_pairs=`), the
   system's matrices (`matrices=`), Etkin's approximate equations of motion
-  (`approximate=`), how far aft the CG can go (`cg_margin=`) and the air's
+  (`approximate=`), how far aft the CG can go (`cg_margin=`), how far
+  each derivative can change before a mode turns (`margins=`) and the air's
   apparent inertia about the CG (`apparent_about_cg=`).
 - Sweep files take section polars: `polars`, `karman_tsien` and `wave_drag`
   in `[sweep]` trim every point with a side file's drag and moments and

@@ -406,11 +406,22 @@ class _CgMargin(TypedDict):
     frequency: float
     destabilizing: bool
 
+class _DerivativeMargin(TypedDict):
+    derivative: str
+    value: float
+    scale: Optional[float]
+    at_value: Optional[float]
+    frequency: Optional[float]
+    turns: Optional[Literal["unstable", "stable"]]
+    stop_scale: Optional[float]
+
 class _MatricesKey(TypedDict, total=False):
     # Only with matrices=True.
     matrices: _SystemMatrices
     # Only with cg_margin=True.
     cg_margin: Optional[_CgMargin]
+    # Only with margins=.
+    margins: list[_DerivativeMargin]
     # Only with designs=.
     designs: dict[str, float]
 
@@ -1600,6 +1611,7 @@ def modes(
     approximate: bool = False,
     matrices: bool = False,
     cg_margin: bool = False,
+    margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
 ) -> _ModesCase: ...
 @overload
@@ -1623,6 +1635,7 @@ def modes(
     designs: Optional[Mapping[str, float]] = None,
     matrices: bool = False,
     cg_margin: bool = False,
+    margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
 ) -> _PolarModesCase: ...
 @overload
@@ -1647,6 +1660,7 @@ def modes(
     approximate: bool = False,
     matrices: bool = False,
     cg_margin: bool = False,
+    margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
     skip: bool = False,
 ) -> list[_ModesCase]: ...
@@ -1671,6 +1685,7 @@ def modes(
     designs: Optional[Mapping[str, float]] = None,
     matrices: bool = False,
     cg_margin: bool = False,
+    margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
     skip: bool = False,
 ) -> list[_PolarModesCase]: ...

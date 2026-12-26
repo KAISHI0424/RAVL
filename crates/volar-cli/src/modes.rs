@@ -202,16 +202,19 @@ pub struct Targets {
     pub designs: Vec<(String, f64)>,
 }
 
+/// `--levels`, `--mass-sensitivities`, `--cg-margin` and `--margins`.
+type Asked = (Option<Levels>, bool, bool, Option<(f64, f64)>);
+
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     path: &Path,
     (case, run_path): (CaseArg, Option<&Path>),
-    (json, table, eispack, conditions, (levels, mass_sens, cg_margin)): (
+    (json, table, eispack, conditions, (levels, mass_sens, cg_margin, sweep)): (
         bool,
         bool,
         bool,
         bool,
-        (Option<Levels>, bool, bool),
+        Asked,
     ),
     [eig, locus, system]: [Written<'_>; 3],
     quiet: bool,
@@ -325,8 +328,8 @@ pub fn run(
     let mut critical: Vec<Option<(Vec<usize>, Vec<usize>)>> = Vec::new();
     // With --wave-drag (T1418), each case's wave drag share of CD.
     let mut cdws: Vec<Option<f64>> = Vec::new();
-    // T2817: with --cg-margin, each case's.
-    let mut margins: Vec<Option<serde_json::Value>> = Vec::new();
+    // T2817, T3126: with --cg-margin and --margins, each case's keys.
+    let mut margins: Vec<Vec<(&str, serde_json::Value)>> = Vec::new();
     // T2767: with --system, each case's matrices.
     let mut systems: Vec<volar_dyn::sysmat::StateSpace> = Vec::new();
     let kappa_used = wave_drag.unwrap_or(kappa.unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL));
@@ -368,11 +371,21 @@ pub fn run(
                 } else {
                     None
                 };
-                // T2817: `--cg-margin`.
-                let margin = match cg_margin
-                    .then(|| volar_cli::modes_json::cg_margin(&cs))
-                    .transpose()
-                {
+                // T2817: `--cg-margin`; T3126: `--margins`.
+                let found = || -> Result<_, String> {
+                    use volar_cli::modes_json as of;
+                    let margin = cg_margin.then(|| of::cg_margin(&cs)).transpose()?;
+                    let mut text = margin.map_or(String::new(), |m| of::cg_margin_text(&cs, m));
+                    let mut keys = Vec::new();
+                    keys.extend(margin.map(|m| ("cg_margin", of::cg_margin_json(&cs, m))));
+                    match sweep {
+                        Some(range) if table => text += &of::margins_text(&cs, range)?,
+                        Some(range) => keys.push(("margins", of::margins_json(&cs, range)?)),
+                        None => {}
+                    }
+                    Ok((text, keys))
+                };
+                let (margin_text, margin_keys) = match found() {
                     Ok(m) => m,
                     Err(e) => {
                         skipped.push((k, vec![format!("run case {k} of {run_name}: {e}")]));
@@ -458,9 +471,7 @@ pub fn run(
                                         "   the air's apparent inertia is about the CG (AVL's is about the file's origin)\n",
                                     );
                                 }
-                                if let Some(m) = margin {
-                                    t.push_str(&volar_cli::modes_json::cg_margin_text(&cs, m));
-                                }
+                                t.push_str(&margin_text);
                                 // T1299: with --polars, a footer naming the side
                                 // file and the strips clamped at the trimmed state
                                 // (and, T1506, those past the critical Mach).
@@ -476,6 +487,7 @@ pub fn run(
                                     levels,
                                     mass_sensitivities: mass_sens,
                                     cg_margin,
+                                    margins: sweep,
                                 };
                                 let v = match volar_cli::modes_json::modes_value(
                                     &cs,
@@ -502,7 +514,7 @@ pub fn run(
                     }
                 }
                 runs.push((k, values));
-                margins.push(margin.map(|m| volar_cli::modes_json::cg_margin_json(&cs, m)));
+                margins.push(margin_keys);
                 // T1485: with the trimmed case's Reynolds number range.
                 clamps.push(cs.clamped.clone().map(|c| (c, cs.re_range.clone())));
                 cdws.push(cs.cdw);
@@ -554,7 +566,7 @@ pub fn run(
             .zip(&systems)
             .map(
                 |(
-                    (((((((k, values), [state, parameters, motion]), modes), clamped), critical), cdw), margin),
+                    (((((((k, values), [state, parameters, motion]), modes), clamped), critical), cdw), margin_keys),
                     matrices,
                 )| {
                     let eig: Vec<serde_json::Value> = values
@@ -577,9 +589,9 @@ pub fn run(
                     if let Some(cdw) = cdw {
                         c["cdw"] = number(cdw);
                     }
-                    // T2817: with --cg-margin.
-                    if let Some(margin) = margin {
-                        c["cg_margin"] = margin;
+                    // T2817, T3126: with --cg-margin and --margins.
+                    for (key, value) in margin_keys {
+                        c[key] = value;
                     }
                     // T2986: with --design, every design variable's value.
                     if !targets.designs.is_empty() {

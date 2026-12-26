@@ -659,7 +659,14 @@ CG can move, the trim held by a couple, before the number of unstable modes
 changes, or `null` when it doesn't within one Cref: `offset` (the `.avl`
 file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`
 (rad/s; 0 for a real root, the static limit next to the neutral point) and
-`destabilizing`. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
+`destabilizing`. With `--margins FROM,TO` (T3126) each case holds `margins`:
+for each of the 36 force and moment derivatives (`derivative`, its `value`)
+the first place between the scales `FROM` and `TO` where a mode crosses
+neutral stability: `scale`, the derivative `at_value` there, the mode's
+`frequency` (rad/s; 0 for a real root) and `turns`, `unstable` or `stable`
+on the way from `FROM` to `TO`; all four `null` when none does.
+`stop_scale` is the scale where the search ended early, as AVL's tolerance
+drops a mode there or another one comes up, else `null`. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)

@@ -457,6 +457,24 @@ $ volar modes plane.avl --table --approximate
 $ volar response plane.avl --control elevator --step 1 --approximate
 ```
 
+## How far a derivative may be off
+
+A vortex-lattice derivative is a few percent off the real one, a damping
+derivative often more. `--margins FROM,TO` scales each of the 36 force and
+moment derivatives of a case alone, from the first factor to the second, and
+lists where a mode first crosses neutral stability: `1,0` as they shrink to
+nothing, `1,3` as they grow.
+
+```console
+$ volar modes plane.avl --table --margins 1,0
+```
+
+On this airplane the phugoid turns unstable once `Cm_q`, the pitch damping, is
+down to 0.698 of its value, and the spiral, unstable as it is, turns stable
+with `Cl_r` or `Cn_v` at 0.714 of theirs. A row that says `untracked` ends at
+a scale where a slow mode falls below the size that AVL's MODE lists. With
+`--json` the same numbers are the case's `margins`.
+
 ## Replay an AVL session without AVL
 
 `volar replay` feeds a file of AVL keystrokes (what one types after

@@ -1672,7 +1672,11 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// `b` of `x' = A x + B d` (deflections in degrees). `cg_margin=True` adds
 /// the case's `cg_margin`, how far aft its CG can move before the number of
 /// its unstable modes changes, or None, as `volar modes --cg-margin` finds
-/// it (not with `rate_terms` or `approximate`). `apparent_about_cg=True`
+/// it (not with `rate_terms` or `approximate`). `margins=(1, 3)` adds the
+/// case's `margins`, how far each force and moment derivative can be scaled
+/// on the way from the first scale to the second before a mode crosses
+/// neutral stability, as `volar modes --margins 1,3` finds it (with neither
+/// of those either). `apparent_about_cg=True`
 /// takes the air's apparent inertia about the case's CG instead of the
 /// `.avl` file's origin (where AVL takes it), as `volar modes
 /// --apparent-about-cg` does (not with `approximate` or `cg_margin`).
@@ -1685,7 +1689,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, apparent_about_cg = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, skip = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1710,6 +1714,7 @@ fn modes<'py>(
     approximate: bool,
     matrices: bool,
     cg_margin: bool,
+    margins: Option<(f64, f64)>,
     apparent_about_cg: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -1720,6 +1725,12 @@ fn modes<'py>(
     }
     if cg_margin && (rate_terms || approximate) {
         return refuse("cg_margin can't go with rate_terms or approximate");
+    }
+    if margins.is_some() && (rate_terms || approximate) {
+        return refuse("margins can't go with rate_terms or approximate");
+    }
+    if margins.is_some_and(|(a, b)| !(a.is_finite() && b.is_finite() && a != b)) {
+        return refuse("margins needs two different finite scales, such as (1, 3)");
     }
     if apparent_about_cg && (approximate || cg_margin) {
         return refuse("apparent_about_cg can't go with approximate or cg_margin");
@@ -1762,6 +1773,7 @@ fn modes<'py>(
         levels,
         mass_sensitivities,
         cg_margin,
+        margins,
     };
     // Without a case, every case of the run file, as a list.
     let (wanted, one) = match case {

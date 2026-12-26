@@ -166,8 +166,9 @@ the system's own message, which differs between systems.
 7. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
 8. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
 
-After these the run and the check (T2780, which solves nothing; the dry run
-stops here) load the model and refuse, with their lines, an
+After these all three (the check since T2780, the dry run since T2781,
+neither of which solves anything) load the model and refuse, with their
+lines, an
 output column it does not know, a mode column without a mass file, a
 sensitivity path, parameter path or derived path the model does not
 have, and a name that is no run-case, control or design variable. The

@@ -153,8 +153,8 @@ fn a_sweep_file_takes_only_json() {
 }
 
 /// T2780: whatever `volar sweep` refuses before its first point, the check
-/// refuses with the same words (in text and as JSON), also what the dry run,
-/// which doesn't load the model, lets through.
+/// refuses with the same words (in text and as JSON), and so does the dry run
+/// (T2781), whose JSON names the refusal beside the points.
 #[test]
 fn refusals_are_the_sweeps() {
     let dir = folder("sweeps");
@@ -208,7 +208,24 @@ fn refusals_are_the_sweeps() {
         let line = error["line"].as_u64();
         let whole = line.map_or(message.to_string(), |n| format!("line {n}: {message}"));
         assert_eq!(whole, want.trim_end_matches('\n'), "{tag}");
+        assert_eq!(
+            volar(&dir, &["sweep", "s.toml", "--dry-run"]),
+            (Some(1), String::new(), format!("volar sweep: {want}")),
+            "{tag}"
+        );
+        let (code, out, err) = volar(&dir, &["sweep", "s.toml", "--dry-run", "--json"]);
+        assert_eq!((code, err.as_str()), (Some(0), ""), "{tag}");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(&v["refusal"], error, "{tag}");
+        assert_eq!(
+            v["points"],
+            serde_json::json!([[-2.0], [0.0], [4.0]]),
+            "{tag}"
+        );
     }
+    std::fs::write(dir.join("s.toml"), BASE).unwrap();
+    let (_, out, _) = volar(&dir, &["sweep", "s.toml", "--dry-run", "--json"]);
+    assert!(!out.contains("refusal"), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

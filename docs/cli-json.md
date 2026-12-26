@@ -1016,6 +1016,12 @@ value there, the CSV's columns after the parameters.
 divides by zero at a point: `{"line", "message"}` of the first such
 expression, the refusal the run gives before its first solve (the text
 `--dry-run` refuses such a file with that message, T1933).
+`refusal` (T2781) is there only when `volar sweep` would refuse the file
+before its first point, such as for a path, column or run case the model
+does not have or a model that does not parse: `{"line", "message"}`, the
+line `null` when the message names none, as `volar check --json`'s `error`;
+the points are given all the same (the text `--dry-run` refuses such a file
+with that message, exit code 1).
 `mach_warnings` (T2207) holds one `{"point", "message"}` per point (from
 1) whose `Mach` parameter value is outside 0 <= Mach < 1, the failure the
 run will give it (the text `--dry-run` warns of them on stderr, T2206);

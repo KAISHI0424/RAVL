@@ -3109,7 +3109,7 @@ fn sweep<'py>(
 /// parameter), `model`, `mass` and `run` (the paths `volar sweep` reads;
 /// None for a companion file that does not exist), and `geometries` and
 /// `design_sets` (how many geometries and design-variable settings the
-/// points make; None when the model does not parse) and `mach_warnings`
+/// points make) and `mach_warnings`
 /// (a dict with `point` and `message` for each point whose Mach value
 /// lies outside 0 <= Mach < 1, as the dry run's JSON lists them) and
 /// `dropped_trims` (a dict with `path` and `message` for each swept path
@@ -3121,7 +3121,7 @@ fn sweep<'py>(
 /// `volar.check_sweep` gives it.
 /// Raises ValueError with
 /// `volar sweep`'s message for a sweep it would refuse before solving
-/// (also a `[[derived]]` expression that divides by zero at a point,
+/// (a path, column or run case the model does not have, and also a `[[derived]]` expression that divides by zero at a point,
 /// `line N: ...`). Each point whose `Mach` value lies outside
 /// 0 <= Mach < 1 gives a UserWarning `point N: ...` with the message the
 /// dry run prints.
@@ -3131,14 +3131,10 @@ fn sweep_points<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Boun
     let (sweep, model, mass, run) = volar_aero::sweep::checked_sweep_file(&path)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let rows = sweep.points();
-    // T1934: a derived expression that divides by zero, as `--dry-run`
-    // refuses it (T1933).
-    if let Some(e) = sweep.derived_error() {
-        return Err(PyValueError::new_err(format!(
-            "line {}: {}",
-            e.line, e.message
-        )));
-    }
+    // T1934, T2781: whatever the run refuses before its first point, as
+    // `--dry-run` refuses it.
+    volar_aero::sweep::sweep_file_refusal(&path)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     // T2211: each point whose Mach value the solve refuses is a warning,
     // as `volar sweep --dry-run` prints it (T2206).
     warn_mach(py, &sweep, &rows)?;

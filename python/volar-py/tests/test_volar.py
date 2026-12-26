@@ -1585,6 +1585,31 @@ def test_sweep_points_refusal(tmp_path):
         volar.sweep_points(path)
 
 
+def test_sweep_points_refuse_what_only_the_model_shows(tmp_path):
+    """A path, column or run case that the model does not have raises the
+    message of the text `--dry-run` and of the run; the dry run's JSON names
+    it as `refusal`."""
+    path = sweep_folder(tmp_path)
+    base = path.read_text()
+    for text, part in [
+        (base.replace('"alpha"', '"Sreff"'), "did you mean `Sref`?"),
+        (base.replace('"alpha"', '"Nope.chord"'), "names no header value"),
+        (base.replace("case = 1", "case = 99"), "99"),
+    ]:
+        assert text != base
+        path.write_text(text, newline="\n")
+        with pytest.raises(ValueError) as e:
+            volar.sweep_points(path)
+        assert part in str(e.value)
+        for args in (["--dry-run"], []):
+            cli = subprocess.run([VOLAR, "sweep", str(path), *args], capture_output=True, text=True)
+            assert (cli.returncode, cli.stdout, cli.stderr) == (1, "", f"volar sweep: {e.value}\n"), args
+        cli = subprocess.run([VOLAR, "sweep", str(path), "--dry-run", "--json"], capture_output=True, text=True)
+        refusal = json.loads(cli.stdout)["refusal"]
+        line = "" if refusal["line"] is None else f"line {refusal['line']}: "
+        assert line + refusal["message"] == str(e.value)
+
+
 def test_sweep_points_refuse_a_division_by_zero(tmp_path):
     """T1934: a derived expression dividing by zero raises the message the text `--dry-run` gives."""
     path = sweep_folder(tmp_path)
@@ -3468,7 +3493,7 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     """`volar.check_sweep`'s and `volar.sweep_points`' TypedDicts, nested
     ones too, have the keys and enum values of check-sweep.schema.json and
     sweep-dry-run.schema.json (`sweep_points` leaves out only the dry
-    run's optional `levels` and `derived_error`), and the dicts returned
+    run's optional `derived_error` and `refusal`), and the dicts returned
     fit them."""
     folder = ROOT / "docs" / "schema"
     dicts = _stub_dicts()
@@ -3492,8 +3517,8 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
     assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag"}
-    # derived_error is a ValueError in Python (T1934), never a key.
-    assert set(dry["properties"]) - req - opt == {"derived_error"}
+    # Both are a ValueError in Python (T1934, T2781), never a key.
+    assert set(dry["properties"]) - req - opt == {"derived_error", "refusal"}
     for schema, key, stub in [
         (check, "error", "_CheckError"),
         (check, "errors", "_CheckError"),

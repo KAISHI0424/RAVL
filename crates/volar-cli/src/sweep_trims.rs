@@ -46,6 +46,19 @@ pub fn case_trims(avl: &Path, run: &Path, case: usize) -> Vec<String> {
         .collect()
 }
 
+/// A sweep file's refusal as the JSON has it: `{line, message}`, the line
+/// from the message's `line N: `, or null, and the rest.
+#[must_use]
+pub fn at_line(message: &str) -> serde_json::Value {
+    let split = message
+        .strip_prefix("line ")
+        .and_then(|r| r.split_once(": "));
+    match split.map(|(n, rest)| (n.parse::<usize>(), rest)) {
+        Some((Ok(n), rest)) => serde_json::json!({"line": n, "message": rest}),
+        _ => serde_json::json!({"line": null, "message": message}),
+    }
+}
+
 /// The `uses` of `volar check FILE.toml --json` (T3084), what the text's
 /// indented lines name (T2758): the `model`, `mass` and `run` files (null for
 /// a companion that does not exist), the base run case, the section `polars`

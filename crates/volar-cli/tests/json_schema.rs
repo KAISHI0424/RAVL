@@ -4726,6 +4726,27 @@ fn sweep_dry_run_output() {
     assert!(check_against(&bad, &s).is_some(), "an unknown key refused");
     assert_eq!(v["derived"]["points"].as_array().unwrap().len(), 6);
     assert_eq!(v["geometries"], 2);
+    // T2781: `refusal`, what the run would say before its first point.
+    let base = std::fs::read_to_string(data.join("sweep.toml")).unwrap();
+    for (from, to, line) in [
+        ("\"alpha\"", "\"Sreff\"", serde_json::json!(7)),
+        ("sub.avl", "broken.avl", Value::Null),
+    ] {
+        std::fs::write(dir.join("broken.avl"), "T\n0.0\n0 0 0\n1 1\n").unwrap();
+        let text = base.replacen(from, to, 1);
+        assert_ne!(text, base);
+        std::fs::write(dir.join("sweep.toml"), text).unwrap();
+        let v = volar(&dir, &["sweep", "sweep.toml", "--dry-run", "--json"]);
+        assert_eq!(check_against(&v, &s), None, "{v}");
+        assert_eq!(v["refusal"]["line"], line, "{v}");
+        for (key, wrong) in [("line", serde_json::json!(0)), ("message", Value::Null)] {
+            let mut bad = v.clone();
+            bad["refusal"][key] = wrong;
+            assert!(check_against(&bad, &s).is_some(), "{key}");
+            bad["refusal"].as_object_mut().unwrap().remove(key);
+            assert!(check_against(&bad, &s).is_some(), "no {key}");
+        }
+    }
     let text = std::fs::read_to_string(data.join("sweep.toml"))
         .unwrap()
         .replace(

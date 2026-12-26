@@ -32,7 +32,8 @@ fn folder(tag: &str) -> PathBuf {
 
 fn sample(name: &str) -> String {
     let bytes = std::fs::read(runs_dir().join(name)).unwrap();
-    volar_io::text::decode(&bytes).text.into_owned()
+    // Windows checks AVL's samples out with CR LF.
+    volar_io::text::decode(&bytes).text.replace("\r\n", "\n")
 }
 
 /// The byte of `line` that `units` UTF-16 units come before.

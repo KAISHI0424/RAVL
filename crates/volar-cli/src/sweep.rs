@@ -348,15 +348,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         // T3078: with every other refused table.
         let all = volar_cli::sweep_trims::every_refusal(path, first);
         if json {
-            let at_line = |message: &String| {
-                let split = message
-                    .strip_prefix("line ")
-                    .and_then(|r| r.split_once(": "));
-                match split.map(|(n, rest)| (n.parse::<usize>(), rest)) {
-                    Some((Ok(n), rest)) => serde_json::json!({"line": n, "message": rest}),
-                    _ => serde_json::json!({"line": null, "message": message}),
-                }
-            };
+            let at_line = |m: &String| volar_cli::sweep_trims::at_line(m);
             let errors: Vec<serde_json::Value> = all.iter().map(at_line).collect();
             let v = serde_json::json!({
                 "file": name, "status": "error", "points": null,
@@ -515,7 +507,10 @@ fn print_mach_warnings(who: &str, sweep: &volar_io::sweep::SweepFile, points: &[
 /// the run itself reports it. T1932: the JSON's `derived_error`
 /// (`{line, message}`, only when one does) names the first `[[derived]]`
 /// expression that divides by zero at a point; without `json` (T1933)
-/// such a file is refused with that message and exit code 1. T2206: the
+/// such a file is refused with that message and exit code 1. T2781: so is
+/// whatever else the run refuses before its first point
+/// ([`volar_aero::sweep::sweep_file_refusal`]), which the JSON names as
+/// `refusal` (`{line, message}`, only then) beside its points. T2206: the
 /// text output warns on stderr of each point whose `Mach` parameter value
 /// is outside 0 <= Mach < 1 (`volar sweep: warning: point N: Mach ...`).
 /// T2354: each swept path whose trim in the base case the sweep drops:
@@ -563,6 +558,11 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         if let Some(e) = sweep.derived_error() {
             v["derived_error"] = serde_json::json!({"line": e.line, "message": e.message});
         }
+        // T2781: what the run refuses before its first point, this or
+        // something that only the loaded model shows.
+        if let Err(e) = volar_aero::sweep::sweep_file_refusal(path) {
+            v["refusal"] = volar_cli::sweep_trims::at_line(&e.to_string());
+        }
         // T2207: the points whose Mach the solve refuses; T2231: always
         // there, empty when none is.
         v["mach_warnings"] = mach_warnings(&sweep, &sweep.points())
@@ -581,10 +581,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         println!("{v}");
         return ExitCode::SUCCESS;
     }
-    // T1933: without --json a dividing derived expression is refused as the
-    // run refuses it (the JSON names it instead, T1932).
-    if let Some(e) = sweep.derived_error() {
-        eprintln!("volar sweep: line {}: {}", e.line, e.message);
+    // T1933, T2781: without --json whatever the run refuses before its first
+    // point is refused as the run refuses it (the JSON names it instead).
+    if let Err(e) = volar_aero::sweep::sweep_file_refusal(path) {
+        eprintln!("volar sweep: {e}");
         return ExitCode::FAILURE;
     }
     let mut out = String::new();

@@ -967,7 +967,7 @@ fn mesh_check_recipe() {
         Some((out.status.code(), text(&out.stdout), text(&out.stderr)))
     };
     let mut answers = Vec::new();
-    for k in 0..4 {
+    for k in 0..5 {
         let line = block(k, "```sh\n").trim_end();
         let (volar, script) = line.split_once(" | ").unwrap();
         let out = run(&dir, volar);
@@ -1011,6 +1011,20 @@ fn mesh_check_recipe() {
         assert_eq!(
             at(2.45),
             stops("Inner_Wing: section 2 is only 9.8 cells thick\n")
+        );
+        // T3109: a wing's edge has the other option, 10 cells still pass.
+        let edge = |e: f64| {
+            let mut v: serde_json::Value = serde_json::from_slice(&answers[0]).unwrap();
+            for s in v["solids"].as_array_mut().unwrap() {
+                s["thinnest"]["thickness"] = 9.0.into();
+            }
+            v["solids"][0]["edges"][0] = e.into();
+            check(v.to_string().as_bytes(), "3.4 0.25")
+        };
+        assert_eq!(edge(2.5), passes());
+        assert_eq!(
+            edge(2.55),
+            stops("Inner_Wing: its shortest edge is 10.2 cells long, give --chord-points more\n")
         );
     }
     std::fs::remove_dir_all(&dir).unwrap();

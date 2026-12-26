@@ -312,7 +312,9 @@ would trip over: a surface that was left out, two solids that overlap and
 triangles that collapse in the file's single precision. It also stops when
 the span is not the one you expect, which is how a forgotten scale shows,
 and, given the size of the mesh's cells at the wing, when a wing's thinnest
-section is less than 10 of them thick. Save it as `check_mesh.py`:
+section is less than 10 of them thick or a solid has no edge shorter than 10
+of them, so that its nose reaches the mesh as flat facets. Save it as
+`check_mesh.py`:
 
 ```python
 """volar stl MODEL.avl --info --json | python3 check_mesh.py SPAN [CELL]"""
@@ -339,6 +341,11 @@ if len(sys.argv) > 2:
         for name, t in thin
         if t["thickness"] < 10 * cell
     ]
+    for s in mesh["solids"]:
+        if s["edges"][0] > 10 * cell:
+            finer = "--chord-points" if s["thinnest"] else "--body-points"
+            size = f"{s['edges'][0] / cell:.1f} cells long"
+            wrong.append(f"{s['name']}: its shortest edge is {size}, give {finer} more")
 if wrong:
     sys.exit("\n".join(wrong))
 print(f"{mesh['output']}: {len(mesh['solids'])} solids, span {span:.4g}")
@@ -388,6 +395,21 @@ volar stl supra.avl --scale m --flat-thickness 0.09 --info --json | python3 chec
 ```text
 Stab: section 6 is only 7.6 cells thick
 ```
+
+The pod's rings have 24 points unless `--body-points` says otherwise, 8
+cells apart at its nose. With 12 of them the file is coarser than the mesh:
+
+```sh
+volar stl supra.avl --scale m --flat-thickness 0.09 --body-points 12 --info --json | python3 check_mesh.py 3.4 0.0002
+```
+
+```text
+Fuse_pod: its shortest edge is 15.2 cells long, give --body-points more
+```
+
+A wing with a blunt trailing edge always passes this last check, since its
+shortest edge is there and not at its nose: look at its airfoil file, or close
+the edge with `--sharp-te`.
 
 Ten cells are a rule of thumb for this check, not a promise of an accurate
 drag: change the number to what your mesh needs.

@@ -335,7 +335,8 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// parameter and derived table; the text has a line for each),
 /// `mach_warnings` (`{point, message}` each) and
 /// `dropped_trims` (T2364: `{path, message}` each, as the dry run's), with
-/// `levels` (T2437: `{category, class}`) when a sweep that passes has
+/// `uses` (T3084, [`volar_cli::sweep_trims::uses_json`]) for a sweep that
+/// passes, `levels` (T2437: `{category, class}`) when a sweep that passes has
 /// `hq_category` and `hq_class` and `no_wake_lag` (T2766) when its rate
 /// terms find no wake lag, and stderr nothing. Without `json` each dropped trim is a
 /// `volar check: note: ...` line on stderr after the warnings.
@@ -392,6 +393,8 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
                 .iter()
                 .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
                 .collect::<Vec<_>>(),
+            // T3084: the files and options the text names.
+            "uses": volar_cli::sweep_trims::uses_json(&sweep, (&model, &mass, &run)),
         });
         // T2437: the level columns' category and class, as the dry run's.
         if let Some((a, b)) = &sweep.hq {

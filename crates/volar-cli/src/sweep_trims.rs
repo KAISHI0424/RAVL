@@ -46,6 +46,38 @@ pub fn case_trims(avl: &Path, run: &Path, case: usize) -> Vec<String> {
         .collect()
 }
 
+/// The `uses` of `volar check FILE.toml --json` (T3084), what the text's
+/// indented lines name (T2758): the `model`, `mass` and `run` files (null for
+/// a companion that does not exist), the base run case, the section `polars`
+/// (null without) and how the mode columns' system is built.
+pub fn uses_json(
+    sweep: &SweepFile,
+    (model, mass, run): (&Path, &Path, &Path),
+) -> serde_json::Value {
+    let found = |p: &Path| std::fs::read(p).ok().map(|_| p.display().to_string());
+    let polars = sweep.polars.as_ref().map(|p| {
+        serde_json::json!({
+            "file": p.file,
+            "karman_tsien": p.karman_tsien,
+            "wave_drag": p.wave_drag,
+        })
+    });
+    let system = &sweep.mode_system;
+    serde_json::json!({
+        "model": model.display().to_string(),
+        "mass": found(mass),
+        "run": found(run),
+        "case": sweep.case.unwrap_or(1),
+        "polars": polars,
+        "mode_system": {
+            "approximate": system.approximate == Some(true),
+            "rate_terms": system.rate_terms == Some(true),
+            "lag": system.lag,
+            "lag_pairs": system.lag_pairs,
+        },
+    })
+}
+
 /// The `no_wake_lag` of a sweep's JSON (T2766), when its rate terms find no
 /// wake lag in the model (`volar_geom::mesh::sweep_no_wake_lag`): the
 /// surfaces' `component`, how many `surfaces` share it, the `lag_pairs` to

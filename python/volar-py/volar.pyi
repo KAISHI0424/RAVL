@@ -551,7 +551,28 @@ class _CheckSweepBase(TypedDict):
     mach_warnings: list[_MachWarning]
     dropped_trims: list[_DroppedTrim]
 
+class _SweepPolars(TypedDict):
+    file: str
+    karman_tsien: bool
+    wave_drag: Optional[float]
+
+class _SweepModeSystem(TypedDict):
+    approximate: bool
+    rate_terms: bool
+    lag: Optional[str]
+    lag_pairs: list[list[str]]
+
+class _SweepUses(TypedDict):
+    model: str
+    mass: Optional[str]
+    run: Optional[str]
+    case: int
+    polars: Optional[_SweepPolars]
+    mode_system: _SweepModeSystem
+
 class _CheckSweep(_CheckSweepBase, total=False):
+    # Only for a sweep that passes.
+    uses: _SweepUses
     # Only when a sweep that passes has hq_category and hq_class.
     levels: _SweepLevels
     # Only when a passing sweep's rate_terms finds no wake lag in the model.

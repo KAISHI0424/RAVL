@@ -194,7 +194,7 @@ A sweep file (`.toml`) gets the checks `volar sweep` makes before solving
 takes. For the `tests/data/sweepfile` sweep:
 
 ```json
-{"dropped_trims":[],"error":null,"errors":[],"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok"}
+{"dropped_trims":[],"error":null,"errors":[],"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok","uses":{"case":1,"mass":null,"mode_system":{"approximate":false,"lag":null,"lag_pairs":[],"rate_terms":false},"model":"sub.avl","polars":null,"run":"sub.run"}}
 ```
 
 | Key | Type | Meaning |
@@ -206,6 +206,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), in the same form; empty when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
+| `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file`, `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 

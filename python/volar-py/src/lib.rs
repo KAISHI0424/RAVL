@@ -2776,7 +2776,12 @@ fn check<'py>(
 /// checks pass), `mach_warnings` (a dict with `point` and
 /// `message` for each point whose Mach value lies outside 0 <= Mach < 1)
 /// and `dropped_trims` (a dict with `path` and `message` for each swept
-/// variable whose trim in the base run case the sweep drops), and
+/// variable whose trim in the base run case the sweep drops), and for a
+/// sweep that passes `uses`, a dict with what it reads: the `model`, `mass`
+/// and `run` files (None for a companion that does not exist), the base run
+/// `case`, `polars` (None, or a dict with `file`, `karman_tsien` and
+/// `wave_drag`) and `mode_system` (a dict with `approximate`, `rate_terms`,
+/// `lag` and `lag_pairs`), and
 /// `levels` (a dict with `category` and `class`) only when a sweep that
 /// passes has `hq_category` and `hq_class`, and `no_wake_lag` (a dict with
 /// `component`, `surfaces`, the `lag_pairs` to give and the `message`) only
@@ -2805,13 +2810,13 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
     };
     let checked = volar_aero::sweep::checked_sweep_file(&path)
         .map_err(|e| e.to_string())
-        .and_then(|(s, model, _, run)| {
+        .and_then(|(s, model, mass, run)| {
             // T2780: whatever else the run refuses before its first point.
             volar_aero::sweep::sweep_file_refusal(&path).map_err(|e| e.to_string())?;
-            Ok((s, model, run))
+            Ok((s, model, mass, run))
         });
     match checked {
-        Ok((s, model, run)) => {
+        Ok((s, model, mass, run)) => {
             let rows = s.points();
             d.set_item("status", "ok")?;
             d.set_item("points", rows.len())?;
@@ -2838,6 +2843,10 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
                 dropped.append(w)?;
             }
             d.set_item("dropped_trims", dropped)?;
+            // T3084: what the sweep uses.
+            let uses = volar_cli::sweep_trims::uses_json(&s, (&model, &mass, &run));
+            let loads = py.import("json")?.getattr("loads")?;
+            d.set_item("uses", loads.call1((uses.to_string(),))?)?;
             levels_item(py, &d, &s)?;
             no_wake_lag_item(py, &d, &s, &model)?;
         }

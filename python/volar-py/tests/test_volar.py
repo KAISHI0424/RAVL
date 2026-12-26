@@ -2396,6 +2396,13 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
         assert (cli.returncode == 0) == (got["status"] == "ok"), name
         seen.add(got["status"])
     assert seen == {"ok", "error"}
+    # What the sweep reads: in a sweep that passes only.
+    uses = volar.check_sweep("ok.toml")["uses"]
+    system = {"approximate": False, "rate_terms": False, "lag": None, "lag_pairs": []}
+    assert uses == {
+        "model": "sub.avl", "mass": None, "run": "sub.run", "case": 1, "polars": None, "mode_system": system,
+    }
+    assert "uses" not in volar.check_sweep("gone.toml")
     assert volar.check_sweep("hq.toml")["levels"] == {"category": "A", "class": "IIL"}
     assert "levels" not in volar.check_sweep("ok.toml") and "levels" not in volar.check_sweep("hqgone.toml")
     refused = volar.check_sweep("path.toml")["error"]
@@ -2518,7 +2525,10 @@ def test_check_sweep_stub_keys(tmp_path):
     mach = path.parent / "m.toml"
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
-    assert set(ok) == keys("_CheckSweepBase") and keys("_CheckSweep") == {"levels", "no_wake_lag"}
+    assert set(ok) == keys("_CheckSweepBase") | {"uses"}
+    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag"}
+    assert set(ok["uses"]) == keys("_SweepUses")
+    assert set(ok["uses"]["mode_system"]) == keys("_SweepModeSystem")
     assert ok["status"] == "ok"
     assert set(ok["mach_warnings"][0]) == keys("_MachWarning")
     bad = path.parent / "b.toml"
@@ -3476,7 +3486,7 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"levels", "no_wake_lag"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
@@ -3494,6 +3504,9 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
         (dry, "derived", "_SweepDerived"),
         (check, "no_wake_lag", "_NoWakeLag"),
         (dry, "no_wake_lag", "_NoWakeLag"),
+        (check, "uses", "_SweepUses"),
+        (check["properties"]["uses"], "polars", "_SweepPolars"),
+        (check["properties"]["uses"], "mode_system", "_SweepModeSystem"),
     ]:
         item = one_object(schema["properties"][key])
         req, opt, _ = dicts[stub]

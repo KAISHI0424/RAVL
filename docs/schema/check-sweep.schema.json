@@ -91,6 +91,135 @@
         "additionalProperties": false
       }
     },
+    "uses": {
+      "type": "object",
+      "description": "T3084: only when the sweep passes: what it uses, as the text's indented lines name it.",
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The .avl file."
+        },
+        "mass": {
+          "description": "The .mass file, or null when there is none.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run": {
+          "description": "The .run file, or null when there is none.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "case": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The base run case."
+        },
+        "polars": {
+          "description": "The section polars' side file and its options, or null without.",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "description": "The side file, as the sweep file names it."
+                },
+                "karman_tsien": {
+                  "type": "boolean"
+                },
+                "wave_drag": {
+                  "description": "Korn's technology factor of the added wave drag, or null.",
+                  "oneOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "file",
+                "karman_tsien",
+                "wave_drag"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mode_system": {
+          "type": "object",
+          "description": "How the mode columns' system is built (volar modes' options of these names).",
+          "properties": {
+            "approximate": {
+              "type": "boolean"
+            },
+            "rate_terms": {
+              "type": "boolean"
+            },
+            "lag": {
+              "description": "x or along, or null when the file gives none.",
+              "oneOf": [
+                {
+                  "enum": [
+                    "x",
+                    "along"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "lag_pairs": {
+              "type": "array",
+              "description": "[upstream, downstream] surface names.",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          },
+          "required": [
+            "approximate",
+            "rate_terms",
+            "lag",
+            "lag_pairs"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "model",
+        "mass",
+        "run",
+        "case",
+        "polars",
+        "mode_system"
+      ],
+      "additionalProperties": false
+    },
     "levels": {
       "type": "object",
       "description": "T2437: only when a sweep that passes has hq_category and hq_class: the level columns' MIL-F-8785C category and class, as volar sweep --dry-run --json gives them.",

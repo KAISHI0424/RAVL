@@ -277,6 +277,51 @@ fn every_refused_table_has_a_line() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The text's lines about what a sweep uses, from the JSON (T3084).
+fn lines_of(v: &serde_json::Value) -> Vec<String> {
+    let u = &v["uses"];
+    let file = |k: &str| u[k].as_str().unwrap_or("none").to_string();
+    let (model, mass, run) = (file("model"), file("mass"), file("run"));
+    let mut lines = vec![format!(
+        "model {model}, mass {mass}, run {run}, run case {}",
+        u["case"]
+    )];
+    if let Some(p) = u["polars"].as_object() {
+        let mut line = format!("polars {}", p["file"].as_str().unwrap());
+        if p["karman_tsien"] == true {
+            line += ", Karman-Tsien";
+        }
+        if let Some(k) = p["wave_drag"].as_f64() {
+            line += &format!(", wave drag {k}");
+        }
+        lines.push(line);
+    }
+    if let Some(l) = v.get("levels") {
+        let [a, b] = ["category", "class"].map(|k| l[k].as_str().unwrap());
+        lines.push(format!("levels: category {a}, class {b}"));
+    }
+    let m = &u["mode_system"];
+    let mut built = Vec::new();
+    for (key, words) in [("approximate", "approximate"), ("rate_terms", "rate terms")] {
+        if m[key].as_bool().unwrap() {
+            built.push(words.to_string());
+        }
+    }
+    if let Some(lag) = m["lag"].as_str() {
+        built.push(format!("lag {lag}"));
+    }
+    let pairs = m["lag_pairs"].as_array().unwrap().iter();
+    let pairs = pairs.map(|p| [0, 1].map(|k| p[k].as_str().unwrap()).join(":"));
+    let pairs: Vec<String> = pairs.collect();
+    if !pairs.is_empty() {
+        built.push(format!("lag pairs {}", pairs.join(" ")));
+    }
+    if !built.is_empty() {
+        lines.push(format!("mode system: {}", built.join(", ")));
+    }
+    lines
+}
+
 /// T2758: under its OK line the check names what the sweep uses: the files
 /// and the run case, the section polars, the levels and how the mode columns'
 /// system is built, each only when the file has it.
@@ -364,6 +409,11 @@ fn what_a_sweep_uses() {
         std::fs::write(dir.join("s.toml"), &text).unwrap();
         let (code, out, err) = volar(&dir, &["check", "s.toml"]);
         assert_eq!(code, Some(0), "{text}{err}");
+        // T3084: the JSON's `uses` says the same.
+        let (code, json, _) = volar(&dir, &["check", "s.toml", "--json"]);
+        assert_eq!(code, Some(0), "{text}");
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(lines_of(&v), uses, "{v}");
         let uses: String = uses.iter().map(|u| format!("  {u}\n")).collect();
         assert_eq!(out, format!("s.toml: sweep file OK, 2 points\n{uses}"));
     }

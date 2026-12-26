@@ -345,7 +345,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
         m.remove(k);
         let e = check_against(&Value::Object(m), s);
         // Optional keys may go.
-        if !["controls", "limits", "wake_cores"].contains(&k.as_str()) {
+        if !["controls", "limits", "wake_cores", "uses"].contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
         }
     }
@@ -4922,7 +4922,10 @@ fn check_sweep_output() {
     assert_eq!(code, Some(0));
     assert_eq!(
         ok,
-        serde_json::json!({"file": "sweep.toml", "status": "ok", "points": 6, "error": null, "errors": [], "mach_warnings": [], "dropped_trims": []})
+        serde_json::json!({"file": "sweep.toml", "status": "ok", "points": 6, "error": null, "errors": [], "mach_warnings": [], "dropped_trims": [], "uses": {
+            "model": "sub.avl", "mass": null, "run": "sub.run", "case": 1, "polars": null,
+            "mode_system": {"approximate": false, "rate_terms": false, "lag": null, "lag_pairs": []},
+        }})
     );
     assert_mutations_fail(&ok, &s, "check sweep");
     let (code, mach) = run(
@@ -4947,6 +4950,7 @@ fn check_sweep_output() {
     assert_eq!(code, Some(1));
     assert_eq!(gone["status"], "error");
     assert_eq!(gone["points"], Value::Null);
+    assert!(gone.get("uses").is_none());
     assert_eq!(gone["error"]["line"], 3); // sweep.toml's model line
     assert!(
         gone["error"]["message"]

@@ -445,7 +445,7 @@ Usage: `volar loads [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
-| `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force [default: 1, the forces per unit dynamic pressure]; in pascals with the geometry in metres the forces are in newtons |
+| `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force: 1 gives the forces per unit dynamic pressure; in pascals with the geometry in metres the forces are in newtons |
 | `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as volar solve --polars reads them): the viscous loads then hold each strip's polar drag |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |

@@ -19,6 +19,9 @@ use std::path::PathBuf;
 use clap::Arg;
 use std::process::Command;
 
+/// The options of every subcommand together.
+const OPTIONS: usize = 417;
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -104,7 +107,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 417);
+    assert_eq!(options, OPTIONS);
 }
 
 #[test]
@@ -342,6 +345,99 @@ fn option_tables_match_the_command_line_snapshot() {
     assert_eq!(
         option_differences(&page, "nosuch --x\n"),
         ["volar nosuch: no section on the page"]
+    );
+}
+
+/// T2622: an option has the same names, value, default and meaning on
+/// `docs/cli.md` and on its man page, and a difference is named.
+#[test]
+fn the_man_pages_say_each_option_in_the_pages_words() {
+    use volar_xtask::{man_option_words, man_pages_of, page_option_words, word_differences};
+    let page = page();
+    let differences = |man: &dyn Fn(&str) -> Option<String>, page: &str| -> Vec<String> {
+        let mut out = Vec::new();
+        for sub in volar_xtask::command().get_subcommands() {
+            let name = sub.get_name();
+            let (Some(man), Some(on_page)) = (man(name), page_option_words(page, name)) else {
+                continue;
+            };
+            let on_man = man_option_words(&man);
+            assert_eq!(on_man.len(), on_page.len(), "{name}");
+            out.extend(word_differences(name, &on_page, &on_man));
+        }
+        out
+    };
+    let dir = root().join("crates/volar-xtask/tests/data/man");
+    let committed = |name: &str| {
+        let text = std::fs::read_to_string(dir.join(format!("volar-{name}.1"))).ok()?;
+        Some(text.replace("\r\n", "\n"))
+    };
+    assert_eq!(differences(&committed, &page), Vec::<String>::new());
+
+    // What is read, for a flag, a value with a default, a set of values and
+    // a name with a bar.
+    let words = |sub: &str, names: &str| {
+        let man = man_option_words(&committed(sub).unwrap());
+        let on_page = page_option_words(&page, sub).unwrap();
+        let get =
+            |of: &[volar_xtask::OptionWords]| of.iter().find(|o| o.names == names).unwrap().clone();
+        assert_eq!(get(&man), get(&on_page), "{sub} {names}");
+        (get(&man).value, get(&man).default)
+    };
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(words("locus", "--json"), pair("", ""));
+    assert_eq!(words("locus", "--case"), pair("<N>", "1"));
+    assert_eq!(words("locus", "--lag"), pair("x, along", "x"));
+    assert_eq!(words("solve", "--case"), pair("<N|all>", "1"));
+    assert_eq!(words("locus", "-o, --output"), pair("<FILE>", ""));
+    let count: usize = volar_xtask::command()
+        .get_subcommands()
+        .filter_map(|s| Some(man_option_words(&committed(s.get_name())?).len()))
+        .sum();
+    assert_eq!(count, OPTIONS);
+
+    // A hand edit of the page: another value name, default, value of a set
+    // and word of the meaning.
+    let edited = page.replacen(
+        "| `--case` | `<N>` | `1` | The run case, from 1; every",
+        "| `--case` | `<K>` | `2` | The run cases, from 1; every",
+        1,
+    );
+    let locus: Vec<String> = differences(&committed, &edited);
+    let sub = locus[0].split_whitespace().nth(1).unwrap();
+    assert_eq!(locus.len(), 3, "{locus:?}");
+    assert_eq!(
+        locus[..2],
+        [
+            format!("volar {sub} --case: value \"<K>\" on the page, \"<N>\" on the man page"),
+            format!("volar {sub} --case: default \"2\" on the page, \"1\" on the man page"),
+        ]
+    );
+    assert!(
+        locus[2].starts_with(&format!(
+            "volar {sub} --case: meaning \"The run cases, from 1;"
+        )),
+        "{locus:?}"
+    );
+
+    // And man pages of a command with other words.
+    let other = volar_xtask::command()
+        .mut_subcommand("locus", |s| s.mut_arg("eig", |a| a.value_name("PATH")))
+        .mut_subcommand("modes", |s| {
+            s.mut_arg("order", |a| a.default_value("eispack"))
+        });
+    let other = man_pages_of(other).unwrap();
+    let other = |name: &str| {
+        let file = format!("volar-{name}.1");
+        let (_, bytes) = other.iter().find(|(f, _)| *f == file)?;
+        Some(String::from_utf8_lossy(bytes).replace("\r\n", "\n"))
+    };
+    assert_eq!(
+        differences(&other, &page),
+        [
+            "volar modes --order: default \"real\" on the page, \"eispack\" on the man page",
+            "volar locus --eig: value \"<FILE>\" on the page, \"<PATH>\" on the man page",
+        ]
     );
 }
 

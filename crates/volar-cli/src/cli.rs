@@ -1136,14 +1136,13 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
-        /// The dynamic pressure that multiplies each force [default: 1,
-        /// the forces per unit dynamic pressure]; in pascals with the
-        /// geometry in metres the forces are in newtons
+        /// The dynamic pressure that multiplies each force: 1 gives the
+        /// forces per unit dynamic pressure; in pascals with the geometry
+        /// in metres the forces are in newtons
         #[arg(
             long,
             value_name = "PA",
             default_value_t = 1.0,
-            hide_default_value = true,
             value_parser = dynamic_pressure,
             allow_negative_numbers = true
         )]

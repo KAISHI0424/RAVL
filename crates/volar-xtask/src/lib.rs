@@ -143,6 +143,135 @@ pub fn option_differences(page: &str, command_line: &str) -> Vec<String> {
     out
 }
 
+/// One option as a page prints it: what [`word_differences`] compares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionWords {
+    /// The option's names as the page lists them, such as `-o, --output`.
+    pub names: String,
+    /// Its value's name with its brackets, or the values it takes
+    /// (`x, along`); empty for a flag.
+    pub value: String,
+    /// The default value, empty without one.
+    pub default: String,
+    /// What the option does.
+    pub meaning: String,
+}
+
+/// The words of each option in `docs/cli.md`'s section of the subcommand
+/// `name` (task T2622), in the page's order; `None` without such a section.
+pub fn page_option_words(page: &str, name: &str) -> Option<Vec<OptionWords>> {
+    let head = format!("\n## `volar {name}`\n");
+    let rest = &page[page.find(&head)? + head.len()..];
+    let section = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
+    let rows = section
+        .lines()
+        .skip_while(|l| !l.starts_with("| Option |"))
+        .skip(2)
+        .take_while(|l| l.starts_with('|'));
+    let read = |row: &str| {
+        // A bar inside a cell is written `\|`.
+        let row = row.replace("\\|", "\0");
+        let mut cells = row
+            .trim_matches('|')
+            .splitn(4, '|')
+            .map(|c| c.trim().replace('\0', "|"));
+        let mut next = || cells.next().unwrap_or_default();
+        let (names, value, default) = (next(), next(), next());
+        OptionWords {
+            names: names.replace('`', ""),
+            value: value.trim_matches('`').into(),
+            default: default.trim_matches('`').into(),
+            meaning: next(),
+        }
+    };
+    Some(rows.map(read).collect())
+}
+
+/// The words of each option on a subcommand's man page (`volar-<sub>.1`, as
+/// [`man_pages`] writes it; task T2622), in its order, `--help` and
+/// `--version` left out. A listed set of values stands for the value's name,
+/// as on `docs/cli.md`.
+pub fn man_option_words(man: &str) -> Vec<OptionWords> {
+    let plain = |s: &str| {
+        s.replace("\\-", "-")
+            .replace("\\*(Aq", "'")
+            .replace("\\\\", "\\")
+    };
+    let mut out = Vec::new();
+    let options = man.split_once("\n.SH OPTIONS\n").map_or("", |(_, o)| o);
+    let options = options.split("\n.SH ").next().unwrap_or_default();
+    // Each entry starts with `.TP`; the options are those that start in bold.
+    for entry in format!("\n{options}").split("\n.TP\n").skip(1) {
+        let (head, body) = entry.split_once('\n').unwrap_or((entry, ""));
+        if !head.starts_with("\\fB") {
+            continue;
+        }
+        let (names, rest) = match head.split_once(" \\fI") {
+            Some((names, rest)) => (names, rest),
+            None => (head, ""),
+        };
+        let names = plain(names).replace("\\fB", "").replace("\\fR", "");
+        if COMMON.iter().any(|c| names.split(", ").any(|n| n == *c)) {
+            continue;
+        }
+        let (value, default) = rest.split_once("\\fR").unwrap_or((rest, ""));
+        let default = default
+            .trim()
+            .strip_prefix("[default: ")
+            .and_then(|d| d.strip_suffix(']'))
+            .unwrap_or_default();
+        let (meaning, values) = match body.split_once("\n.br\n\n.br\n\\fIPossible values:\\fR\n") {
+            Some((meaning, values)) => (meaning, values),
+            None => (body, ""),
+        };
+        let values: Vec<String> = values
+            .split(".IP \\(bu 2\n")
+            .skip(1)
+            .filter_map(|v| v.lines().next())
+            .map(plain)
+            .collect();
+        out.push(OptionWords {
+            names,
+            value: if values.is_empty() {
+                plain(value)
+            } else {
+                values.join(", ")
+            },
+            default: plain(default),
+            meaning: plain(meaning.trim_end()).replace('\n', " "),
+        });
+    }
+    out
+}
+
+/// Where two pages say an option of `volar <sub>` in other words (task
+/// T2622): one line per word that differs, `volar <sub> <names>: <value,
+/// default or meaning> "<a>" on the page, "<b>" on the man page`. Options
+/// that only one of them has are [`option_differences`]' to name.
+pub fn word_differences(sub: &str, page: &[OptionWords], man: &[OptionWords]) -> Vec<String> {
+    let mut out = Vec::new();
+    let long = |o: &OptionWords| o.names.rsplit(", ").next().map(str::to_string);
+    for a in page {
+        let Some(b) = man.iter().find(|b| long(b) == long(a)) else {
+            continue;
+        };
+        for (what, a_word, b_word) in [
+            ("names", &a.names, &b.names),
+            ("value", &a.value, &b.value),
+            ("default", &a.default, &b.default),
+            ("meaning", &a.meaning, &b.meaning),
+        ] {
+            if a_word != b_word {
+                out.push(format!(
+                    "volar {sub} {}: {what} \"{a_word}\" on the page, \"{b_word}\" on the man page",
+                    a.names
+                ));
+            }
+        }
+    }
+    out
+}
+
 /// The options a subcommand's man page (`volar-<sub>.1`, as
 /// [`man_pages`] writes it) defines, in its order (task T1569; the short
 /// ones too, T1571): the names at the start of the lines that start an

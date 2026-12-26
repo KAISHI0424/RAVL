@@ -49,13 +49,18 @@ fn loaded(name: &str) -> Loaded {
 /// `APPGET` about the point `c` (geometry units): of the airplane moved so
 /// that `c` is the origin.
 fn apparent_about(l: &Loaded, c: [f64; 3]) -> ApparentMass {
-    let mut mesh = l.mesh.clone();
+    moved_apparent(&l.mesh, l.unitl, c)
+}
+
+/// [`apparent_about`] of any lattice's strips.
+fn moved_apparent(mesh: &Mesh, unitl: f64, c: [f64; 3]) -> ApparentMass {
+    let mut mesh = mesh.clone();
     for s in &mut mesh.strips {
         s.le.x -= c[0];
         s.le.y -= c[1];
         s.le.z -= c[2];
     }
-    apparent_mass(&mesh, l.unitl)
+    apparent_mass(&mesh, unitl)
 }
 
 /// Run case 1's inputs of SYSMAT.
@@ -176,6 +181,57 @@ fn the_modes_with_the_inertia_about_the_cg() {
     let table = rows.join("\n");
     assert!(
         doc.contains(&format!("|---|---|---|---|---|\n{table}\n")),
+        "{table}"
+    );
+}
+
+/// T2824, docs/dynamics.md's second table: what each surface of the b737
+/// (its image with it) adds to the inertia about the origin beyond the one
+/// about the CG, over the airplane's own about the same axis. The surfaces'
+/// shares add up to the whole.
+#[test]
+fn the_shift_of_each_surface() {
+    let l = loaded("b737");
+    let inp = inputs(&l);
+    let c = cg(&inp);
+    let shift = |mesh: &Mesh| -> [f64; 3] {
+        let about = [[0.0; 3], c].map(|p| moved_apparent(mesh, l.unitl, p).inertia);
+        std::array::from_fn(|k| about[0][k][k] - about[1][k][k])
+    };
+    let own: [f64; 3] = std::array::from_fn(|k| inp.parval[ip::IXX + k]);
+    let percent = |s: [f64; 3]| -> [f64; 3] {
+        std::array::from_fn(|k| 100.0 * s[k] * inp.parval[ip::RHO] / own[k])
+    };
+    let whole = percent(shift(&l.mesh));
+    let (mut rows, mut sum) = (Vec::new(), [0.0; 3]);
+    let row = |name: &str, p: [f64; 3]| {
+        // The CG is only a little above the origin: nothing to list in roll.
+        assert!(p[0].abs() < 0.05, "{name}: {}", p[0]);
+        format!("| {name} | {:.1} % | {:.1} % |", p[1], p[2])
+    };
+    let mut at = 0;
+    for s in &l.file.surfaces {
+        let mut mesh = l.mesh.clone();
+        let n = 1 + usize::from(s.y_duplicate.is_some());
+        let strips = l.mesh.surface_strips(at).start..l.mesh.surface_strips(at + n - 1).end;
+        at += n;
+        mesh.strips = l.mesh.strips[strips].to_vec();
+        let part = percent(shift(&mesh));
+        sum = std::array::from_fn(|k| sum[k] + part[k]);
+        rows.push(row(&s.name, part));
+    }
+    assert_eq!(at, l.mesh.surfaces.len());
+    for k in 0..3 {
+        let peak = whole.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+        assert!(
+            (sum[k] - whole[k]).abs() <= 1e-12 * peak,
+            "{sum:?} {whole:?}"
+        );
+    }
+    rows.push(row("all", whole));
+    let table = rows.join("\n");
+    assert!(
+        doc_text("docs/dynamics.md").contains(&format!("|---|---|---|\n{table}\n")),
         "{table}"
     );
 }

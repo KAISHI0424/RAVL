@@ -113,6 +113,23 @@ change by this much (the inertia is the air's in pitch over the airplane's
 
 The b737's origin is 65 ft ahead of its CG, so AVL makes it 13 %
 heavier to pitch than it is. The other modes change by at most 0.7 %.
+Most of that is the fuselage's: a strip's apparent mass goes with the square
+of its chord, and the strips that stand for the fuselage are as long as the
+airplane. The share of each surface (T2824; its image counted with it), the
+inertia about the origin less the one about the CG over the airplane's own:
+
+| Surface | Pitch | Yaw |
+|---|---|---|
+| Wing | 1.5 % | 0.0 % |
+| Stab | 1.2 % | 0.0 % |
+| Fin | 0.0 % | 0.8 % |
+| Fuselage H | 10.2 % | 0.0 % |
+| Fuselage V Bottom | 0.0 % | 2.9 % |
+| Fuselage V Top | 0.0 % | 6.2 % |
+| Nacelle | 0.3 % | 0.2 % |
+| all | 13.2 % | 10.1 % |
+
+In roll it is below 0.05 %, since the CG is hardly above the origin.
 VOLAR's modes are AVL's, about the origin; `volar modes
 --apparent-about-cg` takes the inertia about each case's CG
 (`crates/volar-cli/tests/apparent_about_cg.rs`, T2822).

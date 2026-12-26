@@ -25,7 +25,7 @@ python3 "$here/train.py" "$here/fixtures/prs.tsv" 12,20 > "$tmp/train" || fail "
 printf '10\tmain\ta1\n11\ta1\ta2\n12\ta2\ta3\n20\tmain\tb1\n' | diff -u - "$tmp/train" || fail "train.py output"
 expect2() {
   set +e
-  python3 "$here/train.py" "$1" "$2" > "$tmp/out2" 2> "$tmp/err2"
+  python3 "$here/train.py" "$1" "$2" ${4:+--order "$4"} > "$tmp/out2" 2> "$tmp/err2"
   code=$?
   set -e
   [ "$code" = 2 ] || fail "train.py $2: exit $code, not 2"
@@ -35,6 +35,27 @@ expect2() {
 expect2 "$here/fixtures/prs.tsv" 12,99 "train.py: 99 is not the top of a stack"
 { cat "$here/fixtures/prs.tsv"; printf '50\tfeature\td1\n'; } > "$tmp/prs2.tsv"
 expect2 "$tmp/prs2.tsv" 12,50 "train.py: top 50: its stack is based on feature, not main or an earlier top"
+# --order (T1576): both pull requests on c1, in either order; without it the
+# first one listed alone. One with others on top of it brings them along.
+prs=$here/fixtures/prs.tsv
+expect2 "$prs" 32 "train.py: 32 is not the top of a stack"
+ordered() {
+  got=$(python3 "$here/train.py" "$1" "$2" --order "$3" | cut -f1 | tr '\n' ' ') || fail "train.py --order $3"
+  [ "$got" = "$4" ] || fail "train.py $2 --order $3: $got"
+}
+ordered "$prs" 32 31,32 "30 31 32 "
+ordered "$prs" 31 32,31 "30 32 31 "
+ordered "$prs" 12,32,20 31,32 "10 11 12 30 31 32 20 "
+python3 "$here/train.py" "$prs" 32 --order 31,32 > "$tmp/train" || fail "train.py --order"
+printf '30\tmain\tc1\n31\tc1\tc2\n32\tc1\tc3\n' | diff -u - "$tmp/train" || fail "train.py --order output"
+{ cat "$prs"; printf '33\tc2\tc4\n34\tc1\tc5\n'; } > "$tmp/prs3.tsv"
+ordered "$tmp/prs3.tsv" 32 34,31,32 "30 34 31 33 32 "
+ordered "$tmp/prs3.tsv" 33 32,34,31 "30 32 34 31 33 "
+expect2 "$tmp/prs3.tsv" 32 "train.py: --order leaves out 34, which is based on c1 too" 31,32
+expect2 "$prs" 31 "train.py: 31 is not the top of a stack" 31,32
+expect2 "$prs" 32 "train.py: --order leaves out 32, which is based on c1 too" 31
+expect2 "$prs" 32 "train.py: --order: 11 has no pull request beside it" 31,32,11
+expect2 "$prs" 32 "train.py: --order: 99 has no pull request beside it" 31,32,99
 
 # Scratch repository: main has T1, T2 todo; x1 marks T1 done and adds
 # T3; y1 marks T2 done and adds T4 at the same place (a conflict).

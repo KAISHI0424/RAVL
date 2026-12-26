@@ -181,6 +181,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   the model's controls and paths, and notes a name the model does not have),
   derived values and outputs (the columns and sensitivities fields suggest
   names as you type, and the run case field the run file's cases).
+- A form that is on show opens again under the new name when its file or
+  folder is renamed in VS Code.
 - Each change is written to the file as the edit you would make by hand, so
   comments stay and Undo works; a value the sweep parser refuses shows its
   message above the form (and, for a parameter or derived value, under its

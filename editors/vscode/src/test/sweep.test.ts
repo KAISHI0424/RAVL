@@ -84,7 +84,7 @@ suite("sweep editor", () => {
     assert.ok(refused !== undefined && /^line 7: /.test(refused), refused);
     assert.strictEqual(doc.getText(), before);
   });
-  test("T2956: the form's tab has a name of its own, which follows the file's", async () => {
+  test("T2956, T2968: the form's tab has a name of its own, and opens again when its file is renamed", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
     const editor = a.sweepEditor;
@@ -111,19 +111,64 @@ suite("sweep editor", () => {
       ["VOLAR Sweep: t.sweep.toml", true],
       ["t.sweep.toml", false],
     ]);
+    const both = (name: string) => [
+      [`VOLAR Sweep: ${name}`, true],
+      [name, false],
+    ];
+    const rename = async (from: vscode.Uri, to: vscode.Uri) => {
+      const edit = new vscode.WorkspaceEdit();
+      edit.renameFile(from, to);
+      assert.ok(await vscode.workspace.applyEdit(edit));
+    };
+    const until = async (want: unknown) => {
+      const end = Date.now() + 10_000;
+      while (JSON.stringify(tabs().sort()) !== JSON.stringify(want) && Date.now() < end) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.deepStrictEqual(tabs().sort(), want);
+      // The form is the one on show.
+      const shown = vscode.window.tabGroups.activeTabGroup.activeTab;
+      assert.ok(shown?.input instanceof vscode.TabInputCustom, shown?.label);
+    };
+    // With the text open too, both follow the name.
     const renamed = vscode.Uri.file(path.join(dir, "u.sweep.toml"));
-    const edit = new vscode.WorkspaceEdit();
-    edit.renameFile(file, renamed);
     drawn = drawnOf(renamed);
-    assert.ok(await vscode.workspace.applyEdit(edit));
-    // VS Code opens a renamed file as text.
-    drawn = drawnOf(renamed);
-    await vscode.commands.executeCommand("volar.openSweepEditor", renamed);
+    await rename(file, renamed);
     await drawn;
-    assert.deepStrictEqual(tabs().sort(), [
-      ["VOLAR Sweep: u.sweep.toml", true],
-      ["u.sweep.toml", false],
-    ]);
+    await until(both("u.sweep.toml"));
+    // The form alone stays alone (VS Code opens a renamed file as text).
+    const texts = vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .filter((t) => t.input instanceof vscode.TabInputText && t.input.uri.path.includes(path.basename(dir)));
+    assert.ok(await vscode.window.tabGroups.close(texts));
+    // Longer than the two tabs of one file take to close in a rename.
+    await new Promise((r) => setTimeout(r, 1200));
+    drawn = drawnOf(file);
+    await rename(renamed, file);
+    await drawn;
+    await until([["VOLAR Sweep: t.sweep.toml", true]]);
+    // Undone, from the text in a second column (VS Code gives the first the focus then).
+    await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.Two });
+    drawn = drawnOf(renamed);
+    await vscode.commands.executeCommand("undo");
+    await drawn;
+    await until(both("u.sweep.toml"));
+    assert.deepStrictEqual(
+      vscode.window.tabGroups.all.map((g) => g.tabs.map((t) => t.label)),
+      [["VOLAR Sweep: u.sweep.toml"], ["u.sweep.toml"]],
+    );
+    assert.deepStrictEqual(fs.readdirSync(dir), ["u.sweep.toml"]);
+    await vscode.window.tabGroups.close(vscode.window.tabGroups.all[1]);
+    // Its folder renamed.
+    const moved = vscode.Uri.file(`${dir}-moved`);
+    drawn = drawnOf(vscode.Uri.joinPath(moved, "u.sweep.toml"));
+    await rename(vscode.Uri.file(dir), moved);
+    await drawn;
+    await until([["VOLAR Sweep: u.sweep.toml", true]]);
+    // A name that is no sweep file's is VS Code's to show.
+    await rename(vscode.Uri.joinPath(moved, "u.sweep.toml"), vscode.Uri.joinPath(moved, "u.toml"));
+    await new Promise((r) => setTimeout(r, 500));
+    assert.deepStrictEqual(tabs(), [["u.toml", false]]);
   });
 
   test("T1741: a picked file sets its key, named relative to the sweep file", async () => {

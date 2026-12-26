@@ -90,7 +90,7 @@ large.  a = ...` or `Trim convergence failed`) comes back like this:
 
 | Functions | What you get |
 |-----------|--------------|
-| `solve`, `solve_table`, `derivatives`, `modes`, `response`, `frequency_response`, `locus`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
+| `solve`, `solve_table`, `derivatives`, `modes`, `response`, `frequency_response`, `frequency_summary`, `locus`, `hinge_moments`, `shear`, `loads`, `survey`, `pressures`, `strip_polars`, `stall_polar`, `grid` | `ValueError` with the program's message, `run case 2 of wing.run: Cannot trim. ...` |
 | `Prepared.trim` | `ValueError` with the message, `run case 2: Cannot trim. ...` |
 | `sweep`, `sweep_csv`, `rerun_failed` | the point's row without outputs, the reason in `error` |
 | `sensitivities` | the path's `derivatives` None, the reason in its `error` |
@@ -188,7 +188,10 @@ same states answer a sine of the control at the frequencies `w` (rad/s, one or
 a list), or of the air with `gust=`: `frequency` and a complex array per state,
 the change per degree (or per unit of the air's velocity), so
 `20 * numpy.log10(abs(r["q"]))` and `numpy.angle(r["q"], deg=True)` are the
-Bode plot of the pitch rate.
+Bode plot of the pitch rate. `volar.frequency_summary("plane.avl",
+control="elevator")["q"]` gives that plot's `slowest_gain`, `peak_gain`,
+`peak_frequency` and `bandwidth` (rad/s, 3 dB below the slowest gain) without
+drawing it, as `volar bode --summary` does.
 `volar.locus("plane.avl", speed=numpy.linspace(10, 30, 21))` follows the modes'
 eigenvalues over the flight speed as `volar locus` does (`level=True` in level
 flight), or with `mass=` over the mass: `velocity` or `mass`, and `eigenvalues`,

@@ -27,6 +27,8 @@ New functions:
   gust, as numpy columns.
 - `volar.frequency_response`: each state's gain and phase to a control or a
   gust over a list of frequencies.
+- `volar.frequency_summary`: each state's largest gain, where it is, and the
+  bandwidth.
 - `volar.locus`: the root locus over the flight speed or the mass, a complex
   column per mode.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its

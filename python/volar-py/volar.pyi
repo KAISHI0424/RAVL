@@ -26,6 +26,12 @@ REQUIREMENTS: dict[str, str]
 
 # `volar.modes`'s dicts (T2242): `volar modes --json`'s case objects, as
 # docs/schema/modes.schema.json describes them.
+class _FrequencySummary(TypedDict):
+    slowest_gain: float
+    peak_gain: float
+    peak_frequency: Optional[float]
+    bandwidth: Optional[float]
+
 class _Complex(TypedDict):
     re: float
     im: float
@@ -1669,6 +1675,23 @@ def frequency_response(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
 ) -> dict[str, npt.NDArray[Any]]: ...
+def frequency_summary(
+    path: _Path,
+    frequencies: Union[float, Sequence[float], _Floats, None] = None,
+    case: int = 1,
+    *,
+    control: Optional[str] = None,
+    gust: Optional[Literal["u", "v", "w"]] = None,
+    designs: Optional[Mapping[str, float]] = None,
+    approximate: bool = False,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
+) -> dict[str, _FrequencySummary]: ...
 # `velocity` or `mass` is float64, `eigenvalues` complex128, a row per value.
 def locus(
     path: _Path,

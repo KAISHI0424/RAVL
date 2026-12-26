@@ -2013,6 +2013,105 @@ enum Frequencies {
     Many(Vec<f64>),
 }
 
+impl Frequencies {
+    /// The frequencies as a list, refused when there is none or one is not
+    /// above zero.
+    fn checked(self) -> PyResult<Vec<f64>> {
+        let list = match self {
+            Self::One(w) => vec![w],
+            Self::Many(ws) => ws,
+        };
+        if list.is_empty() {
+            return Err(PyValueError::new_err("the list of frequencies is empty"));
+        }
+        if !list.iter().all(|w| w.is_finite() && *w > 0.0) {
+            return Err(PyValueError::new_err(
+                "each frequency must be a finite number above zero",
+            ));
+        }
+        Ok(list)
+    }
+}
+
+/// The input columns of a sine and the one asked for: the controls', or the
+/// air's along the body axes.
+fn sine_inputs(
+    built: &volar_cli::modes_json::FileCase,
+    path: &std::path::Path,
+    (control, axis): (Option<&str>, Option<usize>),
+) -> PyResult<(Vec<Vec<f64>>, usize)> {
+    let system = &built.case.system;
+    Ok(match (control, axis) {
+        (Some(name), _) => (system.b.clone(), control_column(built, path, name)?),
+        (None, axis) => (
+            volar_dyn::response::gust_inputs(&system.a),
+            axis.expect("a control or a gust"),
+        ),
+    })
+}
+
+/// Each state's largest gain to a sine of a control or of the air, and its
+/// bandwidth, as `volar bode --summary` writes them: a dict by the state's
+/// name (`u`, `w`, `q`, ... as `volar.frequency_response` has them) of
+/// `slowest_gain`, the gain at the slowest of `frequencies` (rad/s; by
+/// default 0.01 to 100), `peak_gain`, the largest gain, `peak_frequency`,
+/// where it is (None for a state that does not move), and `bandwidth`, the
+/// lowest frequency where the gain is 3 dB below the slowest one's (None
+/// where it never falls that far). They are found between the frequencies,
+/// not only on them. A gain is the state's change (radians) per degree of
+/// `control`'s deflection, or per unit of the air's velocity along the body
+/// axis `gust` ("u", "v" or "w"). The other keywords are those of
+/// `volar.response`. Raises ValueError with the program's message when the
+/// file, the case or the control is refused.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (path, frequencies = None, case = 1, *, control = None, gust = None, designs = None, approximate = false, rate_terms = false, lag = None, lag_pairs = None, polars = None, karman_tsien = false, kappa = None, wave_drag = None))]
+fn frequency_summary<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    frequencies: Option<Frequencies>,
+    case: usize,
+    control: Option<&str>,
+    gust: Option<&str>,
+    designs: Option<Designs>,
+    approximate: bool,
+    rate_terms: bool,
+    lag: Option<&str>,
+    lag_pairs: Option<Vec<(String, String)>>,
+    polars: Option<std::path::PathBuf>,
+    karman_tsien: bool,
+    kappa: Option<f64>,
+    wave_drag: Option<f64>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use volar_dyn::response::{CSV_HEADER, bode_summary, log_frequencies};
+    let axis = gust_axis(control, gust)?;
+    let frequencies = match frequencies {
+        Some(list) => list.checked()?,
+        // The program's own.
+        None => log_frequencies(0.01, 100.0, 41),
+    };
+    let args = SystemArgs {
+        designs,
+        approximate,
+        lag: lag_model(rate_terms, lag, lag_pairs)?,
+        side: SideArgs::new(polars, karman_tsien, (kappa, wave_drag), None)?,
+    };
+    let built = args.of_case(py, &path, case)?;
+    let (inputs, column) = sine_inputs(&built, &path, (control, axis))?;
+    let a = &built.case.system.a;
+    let states = py.detach(|| bode_summary(a, &inputs, column, &frequencies));
+    let d = PyDict::new(py);
+    for (name, s) in CSV_HEADER[1..].iter().zip(&states) {
+        let row = PyDict::new(py);
+        row.set_item("slowest_gain", s.slowest_gain)?;
+        row.set_item("peak_gain", s.peak_gain)?;
+        row.set_item("peak_frequency", s.peak_frequency)?;
+        row.set_item("bandwidth", s.bandwidth)?;
+        d.set_item(*name, row)?;
+    }
+    Ok(d)
+}
+
 /// How the states of run case `case` answer a sine of a control or of the
 /// air: a dict of `frequency` (rad/s, as given) and a complex128 array per
 /// state (`u`, `w`, `q`, `theta`, `v`, `p`, `r`, `phi`, `x`, `y`, `z`,
@@ -2045,20 +2144,9 @@ fn frequency_response<'py>(
     wave_drag: Option<f64>,
 ) -> PyResult<Bound<'py, PyDict>> {
     use numpy::{Complex64, PyArray1};
-    use volar_dyn::response::{CSV_HEADER, frequency_response, gust_inputs};
+    use volar_dyn::response::{CSV_HEADER, frequency_response};
     let axis = gust_axis(control, gust)?;
-    let frequencies = match frequencies {
-        Frequencies::One(w) => vec![w],
-        Frequencies::Many(ws) => ws,
-    };
-    if frequencies.is_empty() {
-        return Err(PyValueError::new_err("the list of frequencies is empty"));
-    }
-    if !frequencies.iter().all(|w| w.is_finite() && *w > 0.0) {
-        return Err(PyValueError::new_err(
-            "each frequency must be a finite number above zero",
-        ));
-    }
+    let frequencies = frequencies.checked()?;
     let args = SystemArgs {
         designs,
         approximate,
@@ -2067,10 +2155,7 @@ fn frequency_response<'py>(
     };
     let built = args.of_case(py, &path, case)?;
     let system = &built.case.system;
-    let (inputs, column) = match (control, axis) {
-        (Some(name), _) => (system.b.clone(), control_column(&built, &path, name)?),
-        (None, axis) => (gust_inputs(&system.a), axis.expect("a control or a gust")),
-    };
+    let (inputs, column) = sine_inputs(&built, &path, (control, axis))?;
     // The one input asked for.
     let input: Vec<Vec<f64>> = inputs.iter().map(|row| vec![row[column]]).collect();
     let answers = py.detach(|| {
@@ -5021,6 +5106,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(modes, m)?)?;
     m.add_function(wrap_pyfunction!(response, m)?)?;
     m.add_function(wrap_pyfunction!(frequency_response, m)?)?;
+    m.add_function(wrap_pyfunction!(frequency_summary, m)?)?;
     m.add_function(wrap_pyfunction!(locus, m)?)?;
     m.add_function(wrap_pyfunction!(derivatives, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;

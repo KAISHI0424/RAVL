@@ -1766,7 +1766,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 47  # response, frequency_response, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 48  # response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2217,6 +2217,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
         "modes": (lambda **k: volar.modes("two.avl", **k), lambda: skipped("modes")),
         "response": (lambda **k: volar.response("two.avl", control="elevator", step=1, **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
         "frequency_response": (lambda **k: volar.frequency_response("two.avl", 1.0, control="elevator", **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
+        "frequency_summary": (lambda **k: volar.frequency_summary("two.avl", control="elevator", **k), lambda: says("bode", "two.avl", "--case=2", "--control=elevator")),
         "locus": (lambda **k: volar.locus("two.avl", speed=[10.0], **k), lambda: says("locus", "two.avl", "--case=2", "--speed=10:20:2")),
         "hinge_moments": (lambda **k: volar.hinge_moments("two.avl", **k), lambda: skipped("hinge")),
         "shear": (lambda **k: volar.shear("two.avl", **k), lambda: skipped("shear")),
@@ -2985,6 +2986,35 @@ def test_frequency_response_is_the_programs_bode_table(sample, kwargs, args):
     assert (off[strong] <= 1e-11 * np.abs(want)[strong]).all()
 
 
+@pytest.mark.parametrize(
+    "sample, kwargs, args",
+    [
+        ("plane", {"control": "elevator"}, ["--control=elevator"]),
+        ("plane", {"gust": "w", "approximate": True}, ["--gust=w", "--approximate"]),
+        ("supra", {"control": "rudder", "designs": {"twist": 1.0}}, ["--control=rudder", "--design=twist=1"]),
+        ("supra", {"gust": "v", "rate_terms": True, "frequencies": [5, 0.5]}, ["--gust=v", "--rate-terms", "--frequency=5,0.5"]),
+    ],
+)
+def test_frequency_summary_is_the_programs(sample, kwargs, args):
+    """T3079: `volar bode --summary`'s rows, number for number."""
+    path = RUNS / f"{sample}.avl"
+    out = subprocess.run([VOLAR, "bode", str(path), "-q", "--json", "--summary", *args], check=True, capture_output=True, text=True)
+    want = {row.pop("state"): row for row in json.loads(out.stdout)["summary"]}
+    got = volar.frequency_summary(path, **kwargs)
+    assert got == want
+    assert list(got) == ["u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi"]
+    # The gain at the peak is the peak.
+    for name, row in got.items():
+        if row["peak_frequency"] is None:
+            assert (row["slowest_gain"], row["peak_gain"], row["bandwidth"]) == (0.0, 0.0, None)
+            continue
+        if row["peak_gain"] < 1e-9 * max(r["peak_gain"] for r in got.values()):
+            continue  # only rounding moves it
+        build = {k: v for k, v in kwargs.items() if k != "frequencies"}
+        at = volar.frequency_response(path, row["peak_frequency"], **build)[name]
+        assert abs(abs(at[0]) / row["peak_gain"] - 1) <= 1e-9, name
+
+
 def test_frequency_response_refusals():
     path = RUNS / "plane.avl"
     on = {"control": "elevator"}
@@ -3002,6 +3032,9 @@ def test_frequency_response_refusals():
     ]:
         with pytest.raises(ValueError) as e:
             volar.frequency_response(path, w, **kwargs)
+        assert str(e.value) == said
+        with pytest.raises(ValueError) as e:
+            volar.frequency_summary(path, w, **kwargs)
         assert str(e.value) == said
 
 

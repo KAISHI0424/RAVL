@@ -1139,8 +1139,8 @@ $ volar loads test-polars.avl --polars wing-stab.polars --couples --q 551.25 --p
 ```
 
 The trim, the shear and bending moments, a whole run file, the side
-file's check, the eigenvalues, the time response and the root locus take
-the same flag (the last three build the system at the state trimmed with
+file's check, the eigenvalues, the time response, the gains and phases and
+the root locus take the same flag (the last four build the system at the state trimmed with
 the polars):
 
 ```console
@@ -1150,6 +1150,7 @@ $ volar run test-polars.run --polars wing-stab.polars
 $ volar check test-polars.avl --polars wing-stab.polars
 $ volar modes test-polars.avl --polars wing-stab.polars
 $ volar response test-polars.avl --polars wing-stab.polars --control elevator --step 1 --time 2
+$ volar bode test-polars.avl --polars wing-stab.polars --control elevator --frequency 1,10
 $ volar locus test-polars.avl --polars wing-stab.polars --speed 20:40:3
 ```
 
@@ -1161,6 +1162,16 @@ each column's values by name at full precision (see
 ```console
 $ volar response test-polars.avl --control elevator --step 1 --time 1 --json -q
 $ volar locus test-polars.avl --speed 20:40:3 --json -q
+```
+
+`volar bode` gives how strongly, and how late, each state follows a slow or
+a fast sine of a control or of the air: here the pitch rate keeps up with
+the elevator to about 30 rad/s, and at 100 rad/s it is 4 dB down and 50
+degrees late.
+
+```console
+$ volar bode test-polars.avl --control elevator --frequency 0.1:100:4 --db --degrees -q
+$ volar bode test-polars.avl --gust w --frequency 1,10 --json -q
 ```
 
 In Python, `v = json.load(...)` then `plot(v["series"]["t"],

@@ -7,7 +7,9 @@
 use std::path::{Path, PathBuf};
 
 use volar_io::avl::{AvlFile, parse_avl};
-use volar_io::polar_side::{FlapLines, SideFileError, SideLine, SideReader};
+use volar_io::polar_side::{
+    FlapLines, SideFileError, SideLine, SideReader, polar_file_spans, refused_lines,
+};
 
 const A: &str = "re,mach,alpha,cl,cd,cm\n5e5,0,-4,-0.3,0.011,-0.02\n5e5,0,8,0.9,0.016,-0.05\n";
 const OTHER_ROWS: &str =
@@ -98,13 +100,14 @@ flap aileron, 0 = a.csv; ten = a.csv
         table: 0,
     };
     // The one file that several sections name is one table.
-    assert_eq!((got.len(), tables), (3, 1), "{got:?}");
-    assert_eq!(got[..2], [&section(0, 0), &section(1, 0)]);
+    assert_eq!((got.len(), tables), (4, 1), "{got:?}");
+    // T3069: line 10 is read though line 9 named its section before.
+    assert_eq!(got[..3], [&section(0, 0), &section(0, 2), &section(1, 0)]);
     let SideLine::Flap {
         control,
         deflections,
         polars,
-    } = got[2]
+    } = got[3]
     else {
         panic!("{got:?}")
     };
@@ -120,8 +123,6 @@ flap aileron, 0 = a.csv; ten = a.csv
             "line 7: this section already has a polar (line 3)",
             &format!("line 8: DIR/none.csv: {missing}"),
             "line 9: DIR/b.csv: a second polar at Re 500000 and Mach 0 for this section",
-            // The refused line 9 named the section already.
-            "line 10: this section already has a polar (line 9)",
             "line 12: DIR/two.csv: a second polar at Re 500000 and Mach 0 for this section",
             "line 14: this control already has a flap table (line 13)",
             "line 15: no control is named flpa; did you mean `flap`?",
@@ -167,5 +168,106 @@ fn flap_lines() {
         let got = refusals(line, &dir, FlapLines::Read);
         assert_eq!(got, [format!("line 1: {why}")]);
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3067: where a line names its polar files, which are the ones the reader
+/// opens.
+#[test]
+fn the_files_that_a_line_names() {
+    let model = model();
+    let names = |line: &'static str, with: Option<&AvlFile>| -> Vec<&'static str> {
+        let spans = polar_file_spans(line, with);
+        spans.into_iter().map(|s| &line[s]).collect()
+    };
+    for (line, want) in [
+        ("Wing, 1, a.csv", vec!["a.csv"]),
+        (
+            "  Wing ,2,  sub/a b.csv ;two.csv  ",
+            vec!["sub/a b.csv", "two.csv"],
+        ),
+        (
+            "Fl\u{fc}gel, 1, \u{e9}t\u{e9}.csv",
+            vec!["\u{e9}t\u{e9}.csv"],
+        ),
+        (
+            "flap flap, -10 = up.csv; 0=0 deg.csv",
+            vec!["up.csv", "0 deg.csv"],
+        ),
+        ("flap, 1, a.csv", vec![]),
+        ("# Wing, 1, a.csv", vec![]),
+        ("swept", vec![]),
+        ("", vec![]),
+        ("Wing, 1", vec![]),
+        ("Wing, 1,", vec![]),
+        ("Wing, 1, a.csv, b.csv", vec![]),
+        ("Wing, 1, a.csv;; b.csv", vec!["a.csv", "b.csv"]),
+        ("flap flap", vec![]),
+        ("flap flap, 10; 20 = b.csv", vec!["b.csv"]),
+    ] {
+        assert_eq!(names(line, Some(&model)), want, "{line:?}");
+        assert_eq!(names(line, None), want, "{line:?} without the model");
+    }
+    // A surface of the keyword's name has sections.
+    let mut named = model.clone();
+    named.surfaces[1].name = "flap".to_string();
+    assert_eq!(names("flap, 1, a.csv", Some(&named)), ["a.csv"]);
+    // The reader opens the same ones: each good alone, the next one missing.
+    let dir = folder("side-names");
+    for line in [
+        "Wing, 1, a.csv ; two.csv; gone.csv",
+        "flap flap, 0 = a.csv; 5 = a.csv; 10 = gone.csv",
+    ] {
+        let mut reader = SideReader::new(line, &model, &dir, FlapLines::Read);
+        let error = match reader.read(1, line).unwrap_err() {
+            // The first one's polar again.
+            SideFileError::Csv { path, message, .. } if message.starts_with("a second") => {
+                assert_eq!(path, dir.join(names(line, Some(&model))[1]));
+                continue;
+            }
+            e => e.to_string(),
+        };
+        let last = dir.join(names(line, Some(&model))[2]);
+        assert!(
+            error.starts_with(&format!("line 1: {}: ", last.display())),
+            "{error}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3069: a refused line leaves its section or control to the lines after
+/// it, and the solving commands' reader stops at the first one as before.
+#[test]
+fn a_refused_line_claims_nothing() {
+    let (model, dir) = (model(), folder("side-claims"));
+    let missing = std::fs::read(dir.join("none.csv")).unwrap_err();
+    let refused = |text: &str| -> Vec<String> {
+        let refused = refused_lines(text, &model, &dir, FlapLines::Read);
+        let place = dir.join("").display().to_string();
+        let words = refused.iter().map(|e| e.to_string().replace(&place, ""));
+        words.collect()
+    };
+    let no_file = |line: usize| format!("line {line}: none.csv: {missing}");
+    // The good line between is the one that a third repeats.
+    let text = "Wing, 1, none.csv\nWing, 1, a.csv\nWing, 1, none.csv\nWing, 1, a.csv\n";
+    let again = |line: usize| format!("line {line}: this section already has a polar (line 2)");
+    assert_eq!(refused(text), [no_file(1), again(3), again(4)]);
+    let text = "flap flap, 0 = none.csv\nflap flap, ten = a.csv\nflap flap, 5 = a.csv; 0 = a.csv\n\
+                flap flap, 0 = a.csv\nflap flap, 0 = a.csv\n";
+    assert_eq!(
+        refused(text),
+        [
+            no_file(1),
+            "line 2: \"ten\" is not a deflection in degrees".to_string(),
+            "line 3: flap table: deflections must increase: 0 after 5".to_string(),
+            "line 5: this control already has a flap table (line 4)".to_string(),
+        ]
+    );
+    // Two missing files of one section: each says its own.
+    assert_eq!(
+        refused("Fin, 2, none.csv\nFin, 2, none.csv\n"),
+        [no_file(1), no_file(2)]
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -166,6 +166,12 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar response plane.avl --control flap --step 1` | plane.avl has no control named flap | 1 |
 | `volar response design.avl --control elevator --step 1 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar response plane.avl --gust w` | --step is missing | 2 |
+| `volar bode plane.avl --control elevator` | Prints the gain and phase of run case 1's states to a sine of the elevator, as CSV | 0 |
+| `volar bode plane.avl --control elevator --summary` | Prints each state's largest gain and bandwidth instead | 0 |
+| `volar bode plane.avl --control flap` | plane.avl has no control named flap | 1 |
+| `volar bode design.avl --gust w --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
+| `volar bode plane.avl` | Neither --control nor --gust is given | 2 |
+| `volar bode plane.avl --gust w --frequency 0,1` | A frequency must be above zero | 2 |
 | `volar locus plane.avl --speed 10:30:5` | Prints run case 1's eigenvalues at five speeds | 0 |
 | `volar locus design.avl --speed 10:20:5 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar locus plane.avl --mass 0:1:2` | SYSMAT refuses a zero mass | 1 |
@@ -223,6 +229,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar response polar.avl --polars missing.polars --control elevator --step 1` | The side file can't be read | 1 |
 | `volar response untrim.avl --polars untrim.polars --control elevator --step 1` | Run case 1's trim with the polars fails | 1 |
 | `volar response polar.avl --polars polar.polars --control elevator --step 1 --approximate` | `--polars` builds the full system only | 2 |
+| `volar bode polar.avl --polars polar.polars --control elevator` | Trims each run case with the polars, then prints its gains and phases | 0 |
+| `volar bode polar.avl --polars missing.polars --control elevator` | The side file can't be read | 1 |
+| `volar bode untrim.avl --polars untrim.polars --control elevator` | Run case 1's trim with the polars fails | 1 |
+| `volar bode polar.avl --polars polar.polars --control elevator --approximate` | `--polars` builds the full system only | 2 |
 | `volar locus polar.avl --polars polar.polars --speed 10:20:5` | Trims each speed's state with the polars, then prints the root locus | 0 |
 | `volar locus polar.avl --polars missing.polars --speed 10:20:5` | The side file can't be read | 1 |
 | `volar locus untrim.avl --polars untrim.polars --speed 10:20:5` | Run case 1's trim with the polars fails | 1 |
@@ -249,6 +259,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar pressures vanilla.avl -q` | Prints the pressures without the files' warnings | 0 |
 | `volar grid vanilla.avl --vary alpha=0:2:2 -q` | Solves the grid without the files' warnings | 0 |
 | `volar response vanilla.avl --control elevator --step 1 -q` | Prints the time response without the files' warnings | 0 |
+| `volar bode vanilla.avl --control elevator -q` | Prints the gains and phases without the files' warnings | 0 |
 | `volar locus vanilla.avl --speed 10:20:5 -q` | Prints the root locus without the files' warnings | 0 |
 | `volar polars polar.avl --alpha 0 -q` | Writes the strips' polars without the files' warnings | 0 |
 | `volar stall polar.avl --polars stall.polars --alpha 0 -q` | Writes the lift curve without the files' warnings | 0 |
@@ -289,6 +300,7 @@ folder as above.
 | `volar grid vanilla.avl --vary alpha=0:2:2 -o grid.csv` | `grid.csv` | refused |
 | `volar grid vanilla.avl --vary alpha=0:2:2 --parquet grid.parquet` | `grid.parquet` | refused |
 | `volar response vanilla.avl --control elevator --step 1 -o step.txt` | `step.txt` | refused |
+| `volar bode vanilla.avl --control elevator -o bode.txt` | `bode.txt` | refused |
 | `volar locus vanilla.avl --speed 10:20:5 -o speeds.txt` | `speeds.txt` | refused |
 | `volar polars polar.avl --alpha 0 -o strips.csv` | `strips.csv` | refused |
 | `volar polars polar.avl --alpha 0 --case all -o strips` | `strips/polar_case1.csv` | refused |

@@ -286,6 +286,7 @@ fn usage_errors_and_an_unreadable_side_file() {
     }
     for (cmd, rest) in [
         ("response", &["--control", "elevator", "--step", "1"][..]),
+        ("bode", &["--control", "elevator"][..]),
         ("locus", &["--speed", "10:20:2"][..]),
     ] {
         let mut args = vec![cmd, "test.avl", "--polars", "missing.polars", "-q"];

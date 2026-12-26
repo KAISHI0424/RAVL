@@ -133,6 +133,32 @@
       ],
       "additionalProperties": false
     },
+    "refusal": {
+      "type": "object",
+      "description": "T2781: only when volar sweep would refuse the file before its first point (volar check names the same): its message and the line it names, or null. The points and files are still those of the sweep file.",
+      "properties": {
+        "line": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "line",
+        "message"
+      ],
+      "additionalProperties": false
+    },
     "dropped_trims": {
       "type": "array",
       "description": "T2354: each swept path whose trim in the base run case the sweep drops (it sets the variable directly at each point), with the note the VS Code editor gives it; always there, empty when none is.",

@@ -292,6 +292,7 @@ fn json_outputs_say_whether_the_polars_were_swept() {
             "--time",
             "1",
         ],
+        &["bode", "b737.avl", "--json", "--control", "elevator"],
         &["locus", "b737.avl", "--json", "--speed", "200:240:2"],
         &["polars", "b737.avl", "--json", "--alpha", "0"],
     ] {

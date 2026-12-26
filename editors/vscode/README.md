@@ -41,6 +41,13 @@ and when the model's airfoil or body files (`.dat`) change on disk.
 - An open `NAME.polars` is checked as you type, with the model beside it:
   every line that `volar check` would stop at is marked with its reason (no
   such surface or section, a polar file that is missing or can't be read).
+  The polar files it names open with Ctrl+click, and hovering a name lists
+  that file's polars with their Reynolds numbers, Mach numbers and ranges.
+  Completion (Ctrl+Space) offers the surfaces and sections that have no line
+  yet, the controls, and the folder's polar files. A quick fix puts a nearly
+  right name right, or a flap table's deflections in order. The Outline lists
+  the surfaces with their sections' polars and the flap tables, and Go to
+  Definition on a surface, section or control opens its place in the `.avl`.
 
 **Surfaces:**
 
@@ -56,6 +63,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   cores gets a hint on its name, since the downwash there depends on the
   mesh. The quick fix (`Ctrl+.`) adds the `CORE` line the hint names, or
   changes the one the file has; finer strips on the wing are the other way.
+- A surface with `Nchordwise` 0 gets a note on that number: AVL takes it
+  without a word, and the surface carries no load.
 
 **Mass files:**
 
@@ -201,8 +210,10 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   `sampling = "`, `hq_category = "` and `hq_class = "` the names they take,
   each with its meaning. Hovering a key or a table header says what it
   sets or holds, and a misspelt key or table name gets a quick fix to the
-  nearest one the file accepts. A `rate_terms = true` that finds no wake lag
-  in the model gets a note, and a quick fix that adds the `lag_pairs` naming
+  nearest one the file accepts. Every refused parameter and `[[derived]]`
+  table is marked at once, each with its own fix. A `rate_terms = true` that finds no wake lag
+  in the model gets a note (in the sweep editor under "Rate terms", with a
+  "Fill Lag pairs" button), and a quick fix that adds the `lag_pairs` naming
   the surfaces that lag; a `lag` without `rate_terms = true` gets quick
   fixes that write it or remove the lag, a `lag` beside `lag_pairs` ones that
   remove either, and an `hq_category` or `hq_class` alone one that writes the
@@ -691,7 +702,9 @@ its buttons:
 - **Show results** shows the written CSV as a line plot of one output against
   one parameter (a line for each set of the other parameters' values; pick
   both above the plot) and a table that sorts by any column (click its
-  name: up, down, the file's order). A dot or a row number opens that row of
+  name: up, down, the file's order). The **range** row under it gives each
+  column's lowest and highest number, and a click there marks their rows (▼ and
+  ▲) and their dots in the plot. A dot or a row number opens that row of
   the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
   or PNG file, **Copy picture** puts it on the clipboard, and **Note** puts a note on it (as on the plots above). **Run sweep** shows them too, and both redraw when a run writes the
   CSV.

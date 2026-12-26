@@ -493,13 +493,15 @@ export function previewFiles(answer) {
 
 /**
  * T1750: a points preview (`previewOf`) as tab-separated text, header
- * first, one line per point, LF line ends; "" without rows.
+ * first, one line per point, LF line ends; "" without rows. T2991: a tab
+ * or a line end inside a cell (a failed point's error) is a space.
  */
 export function previewText(preview) {
   if (preview.rows.length === 0) {
     return "";
   }
-  return [preview.header, ...preview.rows].map((r) => r.join("\t")).join("\n") + "\n";
+  const cell = (c) => String(c ?? "").replace(/\s*[\t\r\n]+\s*/g, " ");
+  return [preview.header, ...preview.rows].map((r) => r.map(cell).join("\t")).join("\n") + "\n";
 }
 
 /**
@@ -621,6 +623,25 @@ export function outsideFolder(name) {
     return true;
   }
   return name.split(/[\\/]/).includes("..");
+}
+
+/**
+ * T2771: why the rate terms do nothing in a model whose surfaces share one
+ * COMPONENT (the server's `no_wake_lag`), as `info`, with the change that
+ * names the lag pairs, in place of a lag axis; nothing from an older server.
+ */
+function wakeLagFill(answer) {
+  const none = answer.no_wake_lag;
+  if (none === null || typeof none !== "object") {
+    return {};
+  }
+  const pairs = none.lag_pairs;
+  return {
+    info: none.message,
+    ...(Array.isArray(pairs)
+      ? { fill: { label: "Fill Lag pairs", change: { op: "setModeSystem", ...modeSystemOf(answer), lag: null, lag_pairs: pairs } } }
+      : {}),
+  };
 }
 
 /**
@@ -759,7 +780,10 @@ export function fieldsOf(answer) {
   if (s.columns.some((c) => isModeColumn(c.name)) || [m.approximate, m.rate_terms, m.lag].some((v) => v !== null)) {
     const flag = (v) => (v === null ? "" : String(v));
     add("output.approximate", "Approximate modes", "bool", flag(m.approximate), 0, { hint: FIELD_HINTS.approximate });
-    add("output.rate_terms", "Rate terms", "bool", flag(m.rate_terms), 0, { hint: FIELD_HINTS.rate_terms });
+    add("output.rate_terms", "Rate terms", "bool", flag(m.rate_terms), 0, {
+      hint: FIELD_HINTS.rate_terms,
+      ...wakeLagFill(answer),
+    });
     if (m.rate_terms === true) {
       add("output.lag", "Wake lag", "choice", m.lag ?? "", 0, { choices: ["", "x", "along"], hint: FIELD_HINTS.lag });
       // T2764: the parser takes one of the two.

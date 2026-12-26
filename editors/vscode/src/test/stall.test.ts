@@ -182,6 +182,108 @@ suite("Stall curve panel", () => {
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
   });
 
+  test("T3063: completion fills in a section polars file's line", async () => {
+    await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    const side = await vscode.workspace.openTextDocument(path.join(dir, "test.polars"));
+    const editor = await vscode.window.showTextDocument(side);
+    const offered = async (at: vscode.Position) => {
+      const end = Date.now() + 20000;
+      for (;;) {
+        const got = await vscode.commands.executeCommand<vscode.CompletionList>(
+          "vscode.executeCompletionItemProvider",
+          side.uri,
+          at,
+        );
+        // VS Code's own word completion answers too, without a detail.
+        const items = got.items.filter((i) => i.detail !== undefined);
+        if (items.length > 0 || Date.now() > end) {
+          return items.map((i) => (typeof i.label === "string" ? i.label : i.label.label));
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    };
+    const type = (text: string) => editor.edit((e) => e.insert(new vscode.Position(5, 0), text));
+    assert.strictEqual(side.lineCount, 6);
+    // The wing's and the stabilizer's sections have their lines.
+    assert.deepStrictEqual(await offered(new vscode.Position(5, 0)), ["V-stab", "flap", "swept"]);
+    await type("V-stab, ");
+    assert.deepStrictEqual(await offered(new vscode.Position(5, 8)), ["1", "2"]);
+    await editor.edit((e) => e.insert(new vscode.Position(5, 8), "1, st"));
+    assert.deepStrictEqual(await offered(new vscode.Position(5, 13)), ["stall.csv"]);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  });
+
+  test("T3070, T3071: a section polars file's quick fixes, outline and definitions", async () => {
+    await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    const side = await vscode.workspace.openTextDocument(path.join(dir, "test.polars"));
+    const editor = await vscode.window.showTextDocument(side);
+    // Until `ask` has an answer that `ok` takes.
+    const until = async <T>(ask: () => Thenable<T>, ok: (got: T) => boolean): Promise<T> => {
+      const end = Date.now() + 20000;
+      for (;;) {
+        const got = await ask();
+        if (ok(got) || Date.now() > end) {
+          return got;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    };
+    assert.strictEqual(side.lineCount, 6);
+    const wrong = "V-stb, 1, stall.csv\nflap elevator, 10 = stall.csv; 0 = stall.csv\n";
+    await editor.edit((e) => e.insert(new vscode.Position(5, 0), wrong));
+    for (const [line, title, fixed] of [
+      [5, "Change to `V-stab`", "V-stab, 1, stall.csv"],
+      [6, "Put the deflections in order", "flap elevator, 0 = stall.csv; 10 = stall.csv"],
+    ] as const) {
+      const actions = await until(
+        () =>
+          vscode.commands.executeCommand<vscode.CodeAction[]>(
+            "vscode.executeCodeActionProvider",
+            side.uri,
+            side.lineAt(line).range,
+          ),
+        (got) => got.some((a) => a.title === title),
+      );
+      const fix = actions.find((a) => a.title === title);
+      assert.ok(fix?.edit, `${title}: ${actions.map((a) => a.title).join(", ")}`);
+      assert.ok(await vscode.workspace.applyEdit(fix.edit));
+      assert.strictEqual(side.lineAt(line).text, fixed);
+    }
+    const none = await until(
+      () => Promise.resolve(vscode.languages.getDiagnostics(side.uri)),
+      (got) => got.length === 0,
+    );
+    assert.deepStrictEqual(none, []);
+    const outline = await until(
+      () =>
+        vscode.commands.executeCommand<vscode.DocumentSymbol[] | undefined>(
+          "vscode.executeDocumentSymbolProvider",
+          side.uri,
+        ),
+      (got) => got?.length === 4,
+    );
+    assert.deepStrictEqual(
+      outline?.map((s) => [s.name, s.detail, s.children.map((c) => `${c.name}: ${c.detail}`)]),
+      [
+        ["Wing", "", ["Section 1: stall.csv", "Section 2: stall.csv"]],
+        ["H-stab", "", ["Section 1: stall.csv", "Section 2: stall.csv"]],
+        ["V-stab", "", ["Section 1: stall.csv"]],
+        ["elevator", "flap table at 0, 10 deg", []],
+      ],
+    );
+    const model = fs.readFileSync(path.join(dir, "test.avl"), "utf8").split(/\r?\n/);
+    const places = await vscode.commands.executeCommand<vscode.Location[]>(
+      "vscode.executeDefinitionProvider",
+      side.uri,
+      new vscode.Position(5, 2),
+    );
+    assert.deepStrictEqual(
+      places.map((p) => [p.uri.fsPath, p.range.start.line]),
+      [[vscode.Uri.file(path.join(dir, "test.avl")).fsPath, model.findIndex((l) => l.trim() === "V-stab")]],
+    );
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  });
+
   test("T3009: a model without polars says how to add them", async () => {
     const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
     assert.ok(api?.stall);

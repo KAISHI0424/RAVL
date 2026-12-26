@@ -1,16 +1,22 @@
 //! `volar response FILE.avl` (task T881): the time history of a run case's
 //! linear dynamics (SYSMAT's system about the case trimmed as AVL's
 //! session does, as `volar modes` builds it) after a control step or
-//! doublet, or a step gust, from rest, as CSV (`volar_dyn::response`).
+//! doublet, or a step gust, from rest, as CSV (`volar_dyn::response`); and
+//! `volar bode FILE.avl` (T3054): the gain and phase of each state to a sine
+//! of a control or of the air, of the same system.
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
 use volar_cli::dynamics::{LagModel, Outcome, session_systems_model, times};
 use volar_cli::names::no_control;
 use volar_dyn::response::{
-    doublet_response, gust_response, response_csv, response_csv_degrees, step_response,
+    ANGLE_STATES, BodePoint, BodeSummary, CSV_HEADER, CSV_HEADER_DEG, bode, bode_summary, decibels,
+    doublet_response, gust_inputs, gust_response, response_csv, response_csv_degrees,
+    step_response,
 };
+use volar_dyn::sysmat::NSYS;
 use volar_io::case::RunFile;
 
 use crate::modes::{load, wanted_cases};
@@ -18,28 +24,51 @@ use crate::modes::{load, wanted_cases};
 /// What disturbs the aircraft.
 #[derive(Debug, Clone)]
 pub enum Input {
-    /// A control deflected by `step` at `t = 0` and held, or as a doublet
-    /// (`step` for `half` seconds, then `-step` for `half`, then zero).
-    Control {
-        /// The control's name in the `.avl` file.
-        name: String,
-        /// The deflection, in the control's units (degrees for AVL's
-        /// controls).
+    /// A control, by its name in the `.avl` file, in its own units (degrees
+    /// for AVL's controls).
+    Control(String),
+    /// The air's velocity along a body axis (0 = u, 1 = v, 2 = w).
+    Gust(usize),
+}
+
+/// What is asked of the system.
+#[derive(Debug, Clone)]
+pub enum Asked {
+    /// `volar response`: the time history after the input goes to `step` at
+    /// `t = 0` and holds, or a control's doublet (`step` for `half` seconds,
+    /// then `-step` for `half`, then zero).
+    Time {
+        /// The input's size.
         step: f64,
         /// A doublet's half period, seconds.
         doublet: Option<f64>,
+        /// The last time and the time step, seconds.
+        range: (f64, f64),
     },
-    /// A step gust along a body axis (0 = u, 1 = v, 2 = w) of `step`
-    /// velocity units.
-    Gust {
-        /// The axis.
-        axis: usize,
-        /// The air's velocity.
-        step: f64,
+    /// `volar bode` (T3054): the gain and phase of a sine of each frequency
+    /// (rad/s), the gain in decibels with `db`.
+    Frequency {
+        /// The frequencies.
+        list: Vec<f64>,
+        /// Decibels.
+        db: bool,
+        /// Each state's largest gain and bandwidth instead of the table
+        /// (T3075).
+        summary: bool,
     },
 }
 
-/// Runs `volar response`: the CSV on stdout, warnings and errors on
+impl Asked {
+    /// The command's name.
+    fn command(&self) -> &'static str {
+        match self {
+            Self::Time { .. } => "response",
+            Self::Frequency { .. } => "bode",
+        }
+    }
+}
+
+/// Runs `volar response` or `volar bode`: the CSV on stdout, warnings and errors on
 /// stderr. Exit code 1 when the files can't be read, the run case doesn't
 /// exist or gets no system (its trim fails, it is ill-posed, or its mass,
 /// speed or inertia is zero), or the control doesn't exist.
@@ -54,22 +83,23 @@ pub fn run(
     path: &Path,
     case: usize,
     input: &Input,
-    (end, dt): (f64, f64),
+    asked: &Asked,
     (degrees, approximate, rate_terms, lag): (bool, bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
     designs: &[(String, f64)],
     (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
 ) -> ExitCode {
     let name = path.display().to_string();
+    let command = format!("volar {}", asked.command());
     let fail = |msg: String| {
-        eprintln!("volar response: {msg}");
+        eprintln!("{command}: {msg}");
         ExitCode::FAILURE
     };
     // T1523: an existing --output file is refused before any work.
     if let Some(msg) = crate::solve::refuse_existing(output) {
         return fail(msg);
     }
-    let mut loaded = match load(path, quiet, "response") {
+    let mut loaded = match load(path, quiet, asked.command()) {
         Ok(l) => l,
         Err(code) => return code,
     };
@@ -87,13 +117,13 @@ pub fn run(
     }
     let controls = loaded.file.control_names();
     let control = match input {
-        Input::Control { name: wanted, .. } => match controls.iter().position(|c| c == wanted) {
+        Input::Control(wanted) => match controls.iter().position(|c| c == wanted) {
             Some(i) => Some(i),
             None => {
                 return fail(no_control(&name.to_string(), wanted, &controls));
             }
         },
-        Input::Gust { .. } => None,
+        Input::Gust(_) => None,
     };
     if let LagModel::Named(names) = lag
         && let Err(e) = volar_cli::names::lag_pairs(&name, &loaded.mesh, names)
@@ -110,18 +140,13 @@ pub fn run(
             Ok(p) => {
                 // T1511: the polars that roll and yaw a symmetric airplane.
                 if !quiet {
-                    crate::solve::warn_symmetry_plane(
-                        "volar response",
-                        side,
-                        &p.span,
-                        &loaded.file,
-                    );
+                    crate::solve::warn_symmetry_plane(&command, side, &p.span, &loaded.file);
                 }
                 let o = volar_cli::dynamics::polar_systems(&loaded, &[case], (&p.span, p.scales));
                 // T1384: the trimmed cases' critical Mach lines.
                 if let Ok(o) = &o
                     && let Err(msg) = crate::solve::warn_dynamics_critical(
-                        "volar response",
+                        &command,
                         (&loaded.file, &loaded.mesh, path),
                         o,
                         &p,
@@ -162,36 +187,66 @@ pub fn run(
         }
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
-                eprintln!("volar response: {l}");
+                eprintln!("{command}: {l}");
             }
             return ExitCode::FAILURE;
         }
         None => return fail(format!("run case {case} got no system")),
     };
-    let t = times(end, dt);
-    let states = match (input, control) {
-        (Input::Control { step, doublet, .. }, Some(i)) => {
-            let mut u = vec![0.0; system.b[0].len()];
-            u[i] = *step;
-            match doublet {
-                Some(half) => doublet_response(&system.a, &system.b, &u, *half, &t),
-                None => step_response(&system.a, &system.b, &u, &t),
+    // `volar bode --summary`'s own part of its JSON.
+    let mut summed = None;
+    let csv = match asked {
+        Asked::Time {
+            step,
+            doublet,
+            range: (end, dt),
+        } => {
+            let t = times(*end, *dt);
+            let states = match (input, control) {
+                (Input::Gust(axis), _) => {
+                    let mut g = [0.0; 3];
+                    g[*axis] = *step;
+                    gust_response(&system.a, g, &t)
+                }
+                (_, control) => {
+                    let mut u = vec![0.0; system.b[0].len()];
+                    u[control.expect("the control was found above")] = *step;
+                    match doublet {
+                        Some(half) => doublet_response(&system.a, &system.b, &u, *half, &t),
+                        None => step_response(&system.a, &system.b, &u, &t),
+                    }
+                }
+            };
+            if degrees {
+                response_csv_degrees(&t, &states)
+            } else {
+                response_csv(&t, &states)
             }
         }
-        (Input::Gust { axis, step }, _) => {
-            let mut g = [0.0; 3];
-            g[*axis] = *step;
-            gust_response(&system.a, g, &t)
+        Asked::Frequency { list, db, summary } => {
+            let (b, column) = match (input, control) {
+                (Input::Gust(axis), _) => (gust_inputs(&system.a), *axis),
+                (_, control) => (
+                    system.b.clone(),
+                    control.expect("the control was found above"),
+                ),
+            };
+            if *summary {
+                let rows = bode_summary(&system.a, &b, column, list);
+                let (csv, rows) = summary_table(&rows, (degrees, *db));
+                let ends = |f: fn(f64, f64) -> f64| list.iter().copied().reduce(f);
+                summed = Some(serde_json::json!({
+                    "frequencies": [ends(f64::min), ends(f64::max)],
+                    "summary": rows,
+                }));
+                csv
+            } else {
+                bode_csv(&system.a, &b, column, list, (degrees, *db))
+            }
         }
-        (Input::Control { .. }, None) => unreachable!("the control was found above"),
-    };
-    let csv = if degrees {
-        response_csv_degrees(&t, &states)
-    } else {
-        response_csv(&t, &states)
     };
     let out = if json {
-        let mut v = response_json(&csv);
+        let mut v = summed.unwrap_or_else(|| response_json(&csv));
         v["file"] = serde_json::Value::String(name);
         v["run"] = serde_json::Value::String(loaded.run_name.clone());
         v["case"] = serde_json::json!(case);
@@ -229,6 +284,84 @@ pub fn run(
         Err(msg) if msg.is_empty() => ExitCode::FAILURE,
         Err(msg) => fail(msg),
     }
+}
+
+/// `volar bode`'s CSV: a row per frequency of `list` (rad/s) with the gain
+/// (`NAME_gain`, or `NAME_db` with `db`) and the phase (`NAME_phase`,
+/// degrees) of each state to the input `column` of `b`; with `degrees` the
+/// angles and rates are in degrees and carry `_deg` in their names.
+fn bode_csv(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    column: usize,
+    list: &[f64],
+    (degrees, db): (bool, bool),
+) -> String {
+    let names = if degrees {
+        &CSV_HEADER_DEG[1..]
+    } else {
+        &CSV_HEADER[1..]
+    };
+    let gain = if db { "db" } else { "gain" };
+    let mut out = String::from("frequency");
+    for name in names {
+        let _ = write!(out, ",{name}_{gain},{name}_phase");
+    }
+    out.push('\n');
+    let tables: Vec<Vec<BodePoint>> = (0..NSYS)
+        .map(|state| bode(a, b, state, column, list))
+        .collect();
+    for (k, w) in list.iter().enumerate() {
+        let _ = write!(out, "{w}");
+        for (state, table) in tables.iter().enumerate() {
+            let p = match degrees && ANGLE_STATES.contains(&state) {
+                true => table[k].to_degrees(),
+                false => table[k],
+            };
+            let gain = if db { p.magnitude_db } else { p.gain };
+            let _ = write!(out, ",{gain},{}", p.phase_deg);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// `volar bode --summary`'s CSV and its JSON rows (T3075): a row per state
+/// with its gain at the slowest frequency and its largest (in decibels with
+/// `db`), the largest one's frequency and the bandwidth (rad/s; empty and
+/// null where there is none). The names are the table's.
+fn summary_table(
+    states: &[BodeSummary; NSYS],
+    (degrees, db): (bool, bool),
+) -> (String, Vec<serde_json::Value>) {
+    let names = if degrees {
+        &CSV_HEADER_DEG[1..]
+    } else {
+        &CSV_HEADER[1..]
+    };
+    let unit = if db { "db" } else { "gain" };
+    let mut out = format!("state,slowest_{unit},peak_{unit},peak_frequency,bandwidth\n");
+    let mut rows = Vec::with_capacity(NSYS);
+    for (state, (s, name)) in states.iter().zip(names).enumerate() {
+        let s = match degrees && ANGLE_STATES.contains(&state) {
+            true => s.to_degrees(),
+            false => *s,
+        };
+        let gain = |g: f64| if db { decibels(g) } else { g };
+        let (slowest, peak) = (gain(s.slowest_gain), gain(s.peak_gain));
+        let cell = |w: Option<f64>| w.map_or(String::new(), |w| w.to_string());
+        let (at, bandwidth) = (cell(s.peak_frequency), cell(s.bandwidth));
+        let _ = writeln!(out, "{name},{slowest},{peak},{at},{bandwidth}");
+        let mut row = serde_json::json!({
+            "state": name,
+            "peak_frequency": s.peak_frequency,
+            "bandwidth": s.bandwidth,
+        });
+        row[format!("slowest_{unit}")] = crate::solve::number(slowest);
+        row[format!("peak_{unit}")] = crate::solve::number(peak);
+        rows.push(row);
+    }
+    (out, rows)
 }
 
 /// `volar response --json` (T1296): the CSV `csv` (as `response_csv` or

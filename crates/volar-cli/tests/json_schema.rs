@@ -345,7 +345,7 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
         m.remove(k);
         let e = check_against(&Value::Object(m), s);
         // Optional keys may go.
-        if !["controls", "limits", "wake_cores"].contains(&k.as_str()) {
+        if !["controls", "limits", "wake_cores", "uses"].contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
         }
     }
@@ -1160,6 +1160,7 @@ fn modes_option_outputs() {
             // T3030: and `volar response` and `volar locus`.
             for (command, more) in [
                 ("response", &["--gust", "w", "--step", "1"][..]),
+                ("bode", &["--gust", "w"]),
                 ("locus", &["--speed", "20:30:2"]),
             ] {
                 let args = [command, "--json", &file, "--design", "twist=1", "-q"];
@@ -1487,6 +1488,45 @@ fn check_flap_tables_output() {
         m["polars"]["flaps"] = wrong.clone();
         assert!(check_against(&m, &s).is_some(), "flaps {wrong}");
     }
+}
+
+/// T3068: a side file with refused lines has them all in `errors`.
+#[test]
+fn check_refused_lines_output() {
+    let s = schema("check.schema.json");
+    let dir =
+        std::env::temp_dir().join(format!("volar-json-refused-{}", volar_testdata::test_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let side = dir.join("side.polars");
+    std::fs::write(&side, "Fin, 1, a.csv\nWing\n").unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_volar"))
+        .args([
+            "check",
+            "--json",
+            "test.avl",
+            "--polars",
+            side.to_str().unwrap(),
+        ])
+        .current_dir(volar_testdata::runs_dir())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(check_against(&v, &s), None);
+    assert_eq!(v["polars"]["errors"].as_array().unwrap().len(), 2);
+    for wrong in [
+        json!([]),
+        json!(null),
+        json!([{"line": 1}]),
+        json!([{"line": null, "message": "a"}]),
+        json!([{"line": 0, "message": "a"}]),
+        json!([{"line": 1, "message": ""}]),
+    ] {
+        let mut m = v.clone();
+        m["polars"]["errors"] = wrong.clone();
+        assert!(check_against(&m, &s).is_some(), "errors {wrong}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// T1111: `volar derivs`, `hinge` and `shear` with `--json --polars`
@@ -3270,6 +3310,14 @@ fn karman_tsien_key() {
         ),
         ("modes", [&["modes", "--json", "test.avl"][..], &p].concat()),
         (
+            "bode",
+            [
+                &["bode", "--json", "test.avl", "--control", "elevator"][..],
+                &p,
+            ]
+            .concat(),
+        ),
+        (
             "locus",
             [
                 &["locus", "--json", "test.avl", "--speed", "20:30:2"][..],
@@ -3325,7 +3373,7 @@ fn karman_tsien_key() {
         // T1387, T1391, T1393: loads, response and locus name them at the
         // top.
         for key in ["critical_mach_strips", "near_critical_strips"] {
-            if ["loads", "response", "locus"].contains(name) {
+            if ["loads", "response", "bode", "locus"].contains(name) {
                 let list = rest.as_object_mut().unwrap().remove(key);
                 assert_eq!(list, Some(json!([])), "{args:?} {key}");
             }
@@ -3393,6 +3441,14 @@ fn wave_drag_key() {
         ),
         ("modes", [&["modes", "--json", "test.avl"][..], &p].concat()),
         (
+            "bode",
+            [
+                &["bode", "--json", "test.avl", "--control", "elevator"][..],
+                &p,
+            ]
+            .concat(),
+        ),
+        (
             "locus",
             [
                 &["locus", "--json", "test.avl", "--speed", "20:30:2"][..],
@@ -3457,7 +3513,7 @@ fn wave_drag_key() {
             _ => "",
         };
         // T1417, T1419: loads, response and locus hold it at the top.
-        if ["loads", "response", "locus"].contains(name) {
+        if ["loads", "response", "bode", "locus"].contains(name) {
             let cdw = rest.as_object_mut().unwrap().remove("cdw");
             assert_eq!(cdw, Some(json!(0.0)), "{args:?}");
         }
@@ -3986,7 +4042,128 @@ fn response_options_reach_the_json() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// T1403: with `--json`, `volar response` and `volar locus` fail as they do
+/// T3054: `volar bode --json` matches bode.schema.json with gains and with
+/// decibels, in radians and in degrees; its series are the CSV's numbers
+/// bit for bit, a state that does not move being `-inf` dB there and
+/// `"-Infinity"` here.
+#[test]
+fn bode_outputs() {
+    let run = |args: &[&str]| -> String {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(runs_dir())
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let s = schema("bode.schema.json");
+    // Etkin's approximate equations are decoupled: a vertical gust moves
+    // no lateral state at all.
+    let base = [
+        "bode",
+        "plane.avl",
+        "--gust",
+        "w",
+        "--approximate",
+        "--frequency",
+        "0.1:10:4,3",
+        "-q",
+    ];
+    for (extra, still) in [
+        (&[][..], false),
+        (&["--degrees"][..], false),
+        (&["--db"][..], true),
+        (&["--db", "--degrees"][..], true),
+    ] {
+        let args = [&base[..], extra].concat();
+        let csv = run(&args);
+        let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{extra:?}");
+        assert_eq!(v["file"], json!("plane.avl"));
+        assert_eq!(v["case"], json!(1));
+        let mut lines = csv.lines();
+        let names: Vec<&str> = lines.next().unwrap().split(',').collect();
+        assert_eq!(v["columns"], json!(names), "{extra:?}");
+        let rows: Vec<Vec<f64>> = lines
+            .map(|l| l.split(',').map(|x| x.parse().unwrap()).collect())
+            .collect();
+        assert_eq!(rows.len(), 5);
+        let mut infinite = 0;
+        for (j, name) in names.iter().enumerate() {
+            let col = v["series"][*name].as_array().unwrap();
+            assert_eq!(col.len(), rows.len(), "{name}");
+            for (x, row) in col.iter().zip(&rows) {
+                if row[j] == f64::NEG_INFINITY {
+                    assert_eq!(x, "-Infinity", "{name}");
+                    assert!(name.ends_with("_db"), "{name}");
+                    infinite += 1;
+                } else {
+                    assert_eq!(x.as_f64().unwrap().to_bits(), row[j].to_bits(), "{name}");
+                }
+            }
+        }
+        // Six lateral states at five frequencies.
+        assert_eq!(infinite, if still { 30 } else { 0 }, "{extra:?}");
+        if extra.is_empty() {
+            assert_mutations_fail(&v, &s, "bode");
+            let mut bad = v.clone();
+            bad["series"]["w_gain"][0] = json!("Infinity");
+            assert!(check_against(&bad, &s).is_some());
+            let mut bad = v.clone();
+            bad["columns"].as_array_mut().unwrap().pop();
+            assert!(check_against(&bad, &s).is_some());
+        }
+    }
+    // T3075: a row per state, the CSV's numbers bit for bit.
+    for (extra, unit) in [
+        (&["--summary"][..], "gain"),
+        (&["--summary", "--degrees"][..], "gain"),
+        (&["--summary", "--db"][..], "db"),
+    ] {
+        let args = [&base[..], extra].concat();
+        let csv = run(&args);
+        let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{extra:?}");
+        assert_eq!(v["frequencies"], json!([0.1, 10.0]));
+        let mut lines = csv.lines();
+        let names: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let (slowest, peak) = (format!("slowest_{unit}"), format!("peak_{unit}"));
+        assert_eq!(
+            names,
+            ["state", &slowest, &peak, "peak_frequency", "bandwidth"]
+        );
+        let rows = v["summary"].as_array().unwrap();
+        assert_eq!(rows.len(), 12);
+        let mut empty = 0;
+        for (row, line) in rows.iter().zip(lines) {
+            for (name, cell) in names.iter().zip(line.split(',')) {
+                match (&row[*name], cell) {
+                    (Value::Null, "") => empty += 1,
+                    (Value::String(s), "-inf") => assert_eq!(s, "-Infinity"),
+                    (Value::String(s), _) => assert_eq!(s, cell),
+                    (x, _) => assert_eq!(
+                        x.as_f64().unwrap().to_bits(),
+                        cell.parse::<f64>().unwrap().to_bits(),
+                        "{name}"
+                    ),
+                }
+            }
+        }
+        // The six lateral states have neither a peak nor a bandwidth.
+        assert!(empty >= 12, "{empty}");
+        if extra.len() == 1 {
+            assert_mutations_fail(&v, &s, "bode --summary");
+            let mut both = v.clone();
+            both["columns"] = json!([]);
+            both["series"] = json!({});
+            assert!(check_against(&both, &s).is_some());
+        }
+    }
+}
+
+/// T1403: with `--json`, `volar response`, `volar bode` and `volar locus` fail as they do
 /// without it: a missing run case, an unknown control and an unreadable
 /// side file give exit code 1, empty stdout and the same stderr.
 #[test]
@@ -4025,6 +4202,8 @@ fn response_and_locus_json_errors() {
             &step,
         ]
         .concat(),
+        vec!["bode", "test.avl", "--gust", "w", "--case", "9", "-q"],
+        vec!["bode", "test.avl", "--control", "nope", "-q"],
         vec![
             "locus", "test.avl", "--speed", "20:30:2", "--case", "9", "-q",
         ],
@@ -4547,6 +4726,27 @@ fn sweep_dry_run_output() {
     assert!(check_against(&bad, &s).is_some(), "an unknown key refused");
     assert_eq!(v["derived"]["points"].as_array().unwrap().len(), 6);
     assert_eq!(v["geometries"], 2);
+    // T2781: `refusal`, what the run would say before its first point.
+    let base = std::fs::read_to_string(data.join("sweep.toml")).unwrap();
+    for (from, to, line) in [
+        ("\"alpha\"", "\"Sreff\"", serde_json::json!(7)),
+        ("sub.avl", "broken.avl", Value::Null),
+    ] {
+        std::fs::write(dir.join("broken.avl"), "T\n0.0\n0 0 0\n1 1\n").unwrap();
+        let text = base.replacen(from, to, 1);
+        assert_ne!(text, base);
+        std::fs::write(dir.join("sweep.toml"), text).unwrap();
+        let v = volar(&dir, &["sweep", "sweep.toml", "--dry-run", "--json"]);
+        assert_eq!(check_against(&v, &s), None, "{v}");
+        assert_eq!(v["refusal"]["line"], line, "{v}");
+        for (key, wrong) in [("line", serde_json::json!(0)), ("message", Value::Null)] {
+            let mut bad = v.clone();
+            bad["refusal"][key] = wrong;
+            assert!(check_against(&bad, &s).is_some(), "{key}");
+            bad["refusal"].as_object_mut().unwrap().remove(key);
+            assert!(check_against(&bad, &s).is_some(), "no {key}");
+        }
+    }
     let text = std::fs::read_to_string(data.join("sweep.toml"))
         .unwrap()
         .replace(
@@ -4743,7 +4943,10 @@ fn check_sweep_output() {
     assert_eq!(code, Some(0));
     assert_eq!(
         ok,
-        serde_json::json!({"file": "sweep.toml", "status": "ok", "points": 6, "error": null, "mach_warnings": [], "dropped_trims": []})
+        serde_json::json!({"file": "sweep.toml", "status": "ok", "points": 6, "error": null, "errors": [], "mach_warnings": [], "dropped_trims": [], "uses": {
+            "model": "sub.avl", "mass": null, "run": "sub.run", "case": 1, "polars": null,
+            "mode_system": {"approximate": false, "rate_terms": false, "lag": null, "lag_pairs": []},
+        }})
     );
     assert_mutations_fail(&ok, &s, "check sweep");
     let (code, mach) = run(
@@ -4768,6 +4971,7 @@ fn check_sweep_output() {
     assert_eq!(code, Some(1));
     assert_eq!(gone["status"], "error");
     assert_eq!(gone["points"], Value::Null);
+    assert!(gone.get("uses").is_none());
     assert_eq!(gone["error"]["line"], 3); // sweep.toml's model line
     assert!(
         gone["error"]["message"]

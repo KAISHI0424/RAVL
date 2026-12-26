@@ -201,7 +201,7 @@ fn refuse_empty(mesh: &volar_geom::mesh::Mesh) -> Result<(), String> {
 }
 
 /// What a model without vortex elements is called (T2777).
-pub const NO_VORTICES: &str = "no surface has vortex elements (Nchordwise is 0)";
+pub const NO_VORTICES: &str = volar_geom::input::NO_VORTICES;
 
 /// `volar modes --polars` (T1116): the systems of the run cases in
 /// `wanted` (from 1), each trimmed with the section polars `polars` from a

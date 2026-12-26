@@ -202,6 +202,7 @@ fn design_completes_on_every_subcommand_that_takes_it() {
         "stall",
         "modes",
         "response",
+        "bode",
         "locus",
     ];
     let cmd = Cli::command();

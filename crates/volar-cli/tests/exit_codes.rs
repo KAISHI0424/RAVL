@@ -165,7 +165,7 @@ fn every_row_gives_its_code() {
         let sub = words.get(1).copied().unwrap_or("");
         // T1507: a failing polar trim of a dynamics command is one stderr
         // line naming the run case, and nothing on stdout.
-        if ["response", "locus"].contains(&sub) && words.get(2) == Some(&"untrim.avl") {
+        if ["response", "bode", "locus"].contains(&sub) && words.get(2) == Some(&"untrim.avl") {
             let err = String::from_utf8_lossy(&out.stderr);
             assert_eq!(err.lines().count(), 1, "{command}: {err}");
             assert!(
@@ -177,20 +177,20 @@ fn every_row_gives_its_code() {
         }
         if [
             "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge",
-            "modes", "trim", "shear", "run", "loads", "grid", "response", "locus", "polars",
-            "stall", "replay", "airfoil", "compare",
+            "modes", "trim", "shear", "run", "loads", "grid", "response", "bode", "locus",
+            "polars", "stall", "replay", "airfoil", "compare",
         ]
         .contains(&sub)
         {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 222);
-    assert_eq!(untrim_rows, 2);
+    assert_eq!(rows.len(), 233);
+    assert_eq!(untrim_rows, 3);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",
-        "trim", "shear", "run", "loads", "grid", "response", "locus", "polars", "stall", "replay",
-        "airfoil", "compare",
+        "trim", "shear", "run", "loads", "grid", "response", "bode", "locus", "polars", "stall",
+        "replay", "airfoil", "compare",
     ] {
         assert_eq!(
             seen[sub],
@@ -259,5 +259,5 @@ fn every_quiet_command_has_a_row() {
             "volar {sub} has -q but no row runs it"
         );
     }
-    assert_eq!(quiet, 18);
+    assert_eq!(quiet, 19);
 }

@@ -162,7 +162,8 @@ pub fn short_period_pair_level(
 /// and `zeta = -(a + b) / (2 omega)`, over 1. (Either root's own `|a|`
 /// would make the frequency jump where the pair meets the real axis.)
 /// When one of the two grows, `a b < 0` has no such frequency: both are
-/// `NaN`, which is below Level 3.
+/// `NaN`, which is below Level 3. A root at zero makes the frequency 0 and
+/// the damping ratio infinite, or `NaN` for two of them (T3086).
 #[must_use]
 pub fn short_period_pair(infos: &[ModeInfo]) -> Option<(f64, f64)> {
     let named = || infos.iter().filter(|i| i.name == ModeName::ShortPeriod);
@@ -175,10 +176,14 @@ pub fn short_period_pair(infos: &[ModeInfo]) -> Option<(f64, f64)> {
     let Some(second) = real.next() else {
         return Some(own(first));
     };
-    // A real mode's damping ratio is 1 or -1: the root's sign.
-    let root = |i: &ModeInfo| -i.damping_ratio * i.natural_frequency;
+    // A real mode's damping ratio is 1 or -1: the root's sign (0/0 at zero).
+    let root = |i: &ModeInfo| match i.natural_frequency {
+        0.0 => 0.0,
+        size => -i.damping_ratio * size,
+    };
     let (a, b) = (root(first), root(second));
-    let omega = (a * b).sqrt();
+    // Without the sign of 0 times a negative root.
+    let omega = (a * b).sqrt().abs();
     Some((omega, -(a + b) / (2.0 * omega)))
 }
 

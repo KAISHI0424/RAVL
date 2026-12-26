@@ -1673,3 +1673,70 @@ fn rerun_notes_dropped_trims_once() {
     assert!(!String::from_utf8(quiet.stderr).unwrap().contains("note:"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T2947: a parameter that the model doesn't have, though an expression names
+/// the one that was meant, is refused at its own line; without the model the
+/// expression is.
+#[test]
+fn a_wrong_parameter_is_told_before_the_expression_that_names_the_right_one() {
+    let text = |path: &str, expr: &str| {
+        format!(
+            "[sweep]\nmodel = \"supra.avl\"\n[[parameter]]\npath = \"{path}\"\nvalues = [1]\n\
+             [[derived]]\npath = \"Sref\"\nexpr = \"{expr}\"\n"
+        )
+    };
+    let dir = folder("");
+    let told = |sweep: &str, want: &str| {
+        std::fs::write(dir.join("s.sweep.toml"), sweep).unwrap();
+        for args in [
+            &["sweep", "s.sweep.toml"][..],
+            &["sweep", "s.sweep.toml", "--dry-run"],
+            &["check", "s.sweep.toml"],
+        ] {
+            let out = Command::cargo_bin("volar")
+                .unwrap()
+                .current_dir(&dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(1), "{args:?}");
+            assert!(out.stdout.is_empty(), "{args:?}");
+            assert_eq!(
+                String::from_utf8(out.stderr).unwrap(),
+                format!("volar {}: {want}\n", args[0])
+            );
+        }
+    };
+    let at_expr = |start: char, column: usize, meant: &str| {
+        format!(
+            "line 8: `expr`: `{start}` at column {column} starts no number, parameter path or \
+             `(`; did you mean `{meant}`?"
+        )
+    };
+    let wrong = text("Outer Wnig.section1.chord", "3 * Outer Wing.section1.chord");
+    let expression = at_expr('O', 5, "Outer Wnig.section1.chord");
+    told(&wrong, &expression);
+    let model = runs_dir().join("supra.avl");
+    std::fs::copy(model, dir.join("supra.avl")).unwrap();
+    let names = "names no header value (Mach, Sref, Cref, Bref, Xref, Yref, Zref, Zsym, CDp), \
+                 SURFACE or BODY";
+    told(
+        &wrong,
+        &format!("line 3: `Outer Wnig.section1.chord` {names}; did you mean `Outer Wing`?"),
+    );
+    // A header value.
+    told(
+        &text("Creff", "2 * Cref"),
+        "line 3: `Creff` is not a run-case variable, control or design variable; did you mean \
+         `Cref`?",
+    );
+    // The model has the parameter: the expression is wrong.
+    told(
+        &text("Outer Wing.section1.chord", "3 * Outer Wnig.section1.chord"),
+        &at_expr('O', 5, "Outer Wing.section1.chord"),
+    );
+    // A model that can't be read says nothing about the parameter.
+    std::fs::write(dir.join("supra.avl"), "title\nnot a number\n").unwrap();
+    told(&wrong, &expression);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

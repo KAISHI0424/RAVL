@@ -462,6 +462,9 @@ export function overdampedNote(modes: Json[], text: (x: number) => string): stri
   if (pair === null) {
     return "";
   }
+  if (pair === "zero") {
+    return "; one of its two real roots is zero, so it has no CAP";
+  }
   return pair === "grows"
     ? "; one of its two real roots grows (past the maneuver point), so it has no CAP"
     : `; its two real roots are judged as one motion: ${pair}`;
@@ -473,12 +476,15 @@ export function overdampedLine(modes: Json[], text: (x: number) => string): stri
   if (pair === null) {
     return null;
   }
+  if (pair === "zero") {
+    return "short period: two real roots, one of which is zero: no frequency";
+  }
   return pair === "grows"
     ? "short period: two real roots, one of which grows (past the maneuver point): no frequency"
     : `short period: two real roots, as one motion: ${pair}`;
 }
 
-/** The two real roots of a short period as one motion, "grows" where one of them does, null for an oscillation. */
+/** The two real roots of a short period as one motion, "grows" where one does, "zero" where one is; null for an oscillation. */
 function oneMotion(modes: Json[], text: (x: number) => string): string | null {
   const real = modes.filter((k) => k.name === "short_period" && k.im === 0).map((k) => k.re);
   const [a, b] = real;
@@ -487,6 +493,9 @@ function oneMotion(modes: Json[], text: (x: number) => string): string | null {
   }
   if (a * b < 0) {
     return "grows";
+  }
+  if (a * b === 0) {
+    return "zero";
   }
   const w = Math.sqrt(a * b);
   return `frequency ${text(w)} rad/s, damping ratio ${text(-(a + b) / (2 * w))}`;
@@ -1010,19 +1019,21 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     // T1914: the category and class the levels are for, as `volar modes --table` heads its levels block.
     const lv = obj(obj((a as unknown as Json).modes).levels);
     const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
+    // T2757: a caption says "-" for a number the run could not give.
+    const said = (x: unknown, d: number) => (x === "NaN" || Number.isNaN(x) ? "-" : v(x, d));
     const notes = [
       missingModesNote(m.modes as Json[]),
-      cgMarginNote(m.cg_margin, (x) => v(x, 4)),
+      cgMarginNote(m.cg_margin, (x) => said(x, 4)),
       typeof lv.category === "string" && typeof lv.class === "string"
         ? `MIL-F-8785C levels, category ${lv.category}, class ${named(lv.class)}`
         : null,
       sp === undefined
-        ? overdampedLine(m.modes as Json[], (x) => v(x, 4))
-        : `short period: n/alpha ${v(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)${overdampedNote(m.modes as Json[], (x) => v(x, 4))}`,
+        ? overdampedLine(m.modes as Json[], (x) => said(x, 4))
+        : `short period: n/alpha ${said(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)${overdampedNote(m.modes as Json[], (x) => said(x, 4))}`,
       // T2732: the Dutch roll's |phi/beta|, and the limits it raised.
       dr === undefined
         ? null
-        : `Dutch roll: |phi/beta| ${v(dr.roll_sideslip, 4)}${raisedLimits(dr.omega2_phi_beta, dr.damping_frequency_rise, (x) => v(x, 4))}`,
+        : `Dutch roll: |phi/beta| ${said(dr.roll_sideslip, 4)}${raisedLimits(dr.omega2_phi_beta, dr.damping_frequency_rise, (x) => said(x, 4))}`,
     ].filter((n): n is string => n !== null);
     const caption = notes.length === 0 ? null : notes.join("\n");
     tables.push({
@@ -1209,11 +1220,15 @@ function captionLines(t: Table): string[] {
     : caption;
 }
 
-/** Table `t` as tab-separated text: its title, headings and rows, then (T1911) its caption's lines. */
+/**
+ * Table `t` as tab-separated text: its title, headings and rows, then
+ * (T1911) its caption's lines. T2991: a tab or a line end inside a cell (a
+ * run case's title, a failed case's error) is a space.
+ */
 export function tableText(t: Table): string {
-  return [t.title, t.columns.join("\t"), ...t.rows.map((r) => r.join("\t")), ...captionLines(t)]
-    .map((l) => `${l}\n`)
-    .join("");
+  const cell = (s: string) => s.replace(/\s*[\t\r\n]+\s*/g, " ");
+  const line = (cells: readonly string[]) => cells.map(cell).join("\t");
+  return [cell(t.title), line(t.columns), ...t.rows.map(line), ...captionLines(t)].map((l) => `${l}\n`).join("");
 }
 
 /**

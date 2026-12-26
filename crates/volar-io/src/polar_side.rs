@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::avl::AvlFile;
+use crate::avl::{AvlFile, Surface};
 use crate::polar::PolarSet;
 
 /// The side-file line that switches on simple sweep theory
@@ -88,6 +88,15 @@ impl SideFileError {
             | Self::Csv { line, .. }
             | Self::Flap { line, .. } => *line,
         }
+    }
+
+    /// What is wrong, without the `line N: ` that the error's text starts
+    /// with.
+    #[must_use]
+    pub fn message(&self) -> String {
+        let text = self.to_string();
+        let place = format!("line {}: ", self.line());
+        text.strip_prefix(&place).unwrap_or(&text).to_string()
     }
 }
 
@@ -296,15 +305,95 @@ pub fn read_table_text(text: &str) -> Result<Vec<PolarSet>, String> {
     Ok(vec![set])
 }
 
+/// The byte ranges in the side-file line `text` of the polar files it names,
+/// in order: of a line `surface, section, file; file; ...`, or of a flap
+/// line's `degrees = file` parts. Without the model `file` a line that starts
+/// with the word `flap` is a flap line. Nothing for a line that names none.
+#[must_use]
+pub fn polar_file_spans(text: &str, file: Option<&AvlFile>) -> Vec<std::ops::Range<usize>> {
+    let t = text.trim();
+    if t.is_empty() || t.starts_with('#') || t == SWEPT_KEYWORD {
+        return Vec::new();
+    }
+    let surfaces = file.map_or(&[][..], |f| &f.surfaces);
+    let flap = flap_line(t, surfaces).is_some();
+    let names = if flap { 1 } else { 2 };
+    let mut commas = text.match_indices(',').map(|(k, _)| k);
+    // The files are after the last comma; another one is a refused line.
+    let (Some(last), None) = (commas.nth(names - 1), commas.next()) else {
+        return Vec::new();
+    };
+    let mut at = last + 1;
+    let mut out = Vec::new();
+    for part in text[at..].split(';') {
+        let skipped = match (flap, part.find('=')) {
+            (true, Some(k)) => k + 1,
+            (true, None) => part.len(),
+            (false, _) => 0,
+        };
+        let name = &part[skipped..];
+        let start = at + skipped + (name.len() - name.trim_start().len());
+        if !name.trim().is_empty() {
+            out.push(start..start + name.trim().len());
+        }
+        at += part.len() + 1;
+    }
+    out
+}
+
+/// What a side-file line names, as byte ranges in it ([`side_words`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SideWords {
+    /// Whether it is a flap line: `name` is a control's, else a surface's.
+    pub flap: bool,
+    /// The surface's or the control's name, which may be empty.
+    pub name: std::ops::Range<usize>,
+    /// The section's number, of a surface's line that has a second word.
+    pub section: Option<std::ops::Range<usize>>,
+}
+
+/// The names in the side-file line `text`; none for a comment, an empty line
+/// and the word `swept`. Without the model `file` a line that starts with the
+/// word `flap` is a flap line.
+#[must_use]
+pub fn side_words(text: &str, file: Option<&AvlFile>) -> Option<SideWords> {
+    let t = text.trim();
+    if t.is_empty() || t.starts_with('#') || t == SWEPT_KEYWORD {
+        return None;
+    }
+    let flap = flap_line(t, file.map_or(&[][..], |f| &f.surfaces)).is_some();
+    // `from..to` without the blanks around it.
+    let word = |from: usize, to: usize| {
+        let part = &text[from..to];
+        let start = from + (part.len() - part.trim_start().len());
+        start..start + part.trim().len()
+    };
+    let from = match flap {
+        true => text.find(FLAP_KEYWORD)? + FLAP_KEYWORD.len(),
+        false => 0,
+    };
+    let comma = text[from..].find(',').map(|k| from + k);
+    let name = word(from, comma.unwrap_or(text.len()));
+    let section = comma.filter(|_| !flap).map(|k| {
+        let rest = &text[k + 1..];
+        word(k + 1, k + 1 + rest.find(',').unwrap_or(rest.len()))
+    });
+    Some(SideWords {
+        flap,
+        name,
+        section,
+    })
+}
+
 /// The part after `flap` when the side-file line `text` is a flap line: it
 /// starts with that word, and no surface has the name before its first
 /// comma.
-fn flap_line<'a>(text: &'a str, file: &AvlFile) -> Option<&'a str> {
+fn flap_line<'a>(text: &'a str, surfaces: &[Surface]) -> Option<&'a str> {
     let text = text.trim();
     let name = text.split(',').next().unwrap_or_default().trim();
     let rest = text.strip_prefix(FLAP_KEYWORD)?;
     let word = rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || c == ',');
-    (word && file.surfaces.iter().all(|s| s.name != name)).then_some(rest)
+    (word && surfaces.iter().all(|s| s.name != name)).then_some(rest)
 }
 
 /// What a [`SideReader`] does with flap lines.
@@ -400,7 +489,7 @@ impl<'a> SideReader<'a> {
         if t.is_empty() || t.starts_with('#') || t == SWEPT_KEYWORD {
             return Ok(None);
         }
-        if let Some(rest) = flap_line(t, self.file) {
+        if let Some(rest) = flap_line(t, &self.file.surfaces) {
             let problem = match self.flaps {
                 FlapLines::Refused => FlapLineProblem::NotUsed,
                 FlapLines::Read if self.swept => FlapLineProblem::Swept,
@@ -451,7 +540,6 @@ impl<'a> SideReader<'a> {
                 first: self.section_lines[s][k],
             });
         }
-        self.section_lines[s][k] = line;
         let files: Vec<PathBuf> = csv
             .split(';')
             .map(str::trim)
@@ -489,6 +577,8 @@ impl<'a> SideReader<'a> {
                 self.tables.len() - 1
             }
         };
+        // T3069: only a line that is read claims its section.
+        self.section_lines[s][k] = line;
         Ok(SideLine::Section {
             surface: s,
             section: k,
@@ -516,7 +606,6 @@ impl<'a> SideReader<'a> {
         if self.flap_lines[control] != 0 {
             return Err(refuse(FlapLineProblem::Repeated(self.flap_lines[control])));
         }
-        self.flap_lines[control] = line;
         let (mut deflections, mut polars) = (Vec::new(), Vec::new());
         for entry in entries.split(';') {
             let (degrees, polar) = entry.split_once('=').ok_or_else(syntax)?;
@@ -544,10 +633,29 @@ impl<'a> SideReader<'a> {
         }
         FlapTableProblem::check(&deflections, &polars)
             .map_err(|p| refuse(FlapLineProblem::Table(p)))?;
+        self.flap_lines[control] = line;
         Ok(SideLine::Flap {
             control,
             deflections,
             polars,
         })
     }
+}
+
+/// Every line of the side file `text` for the model `file` that is refused,
+/// in the file's order; none when [`SideReader`] reads them all. A refused
+/// line does not claim its section or control, so a good one after it is read
+/// (T3069).
+#[must_use]
+pub fn refused_lines(
+    text: &str,
+    file: &AvlFile,
+    dir: &Path,
+    flaps: FlapLines,
+) -> Vec<SideFileError> {
+    let mut reader = SideReader::new(text, file, dir, flaps);
+    let lines = text.lines().enumerate();
+    lines
+        .filter_map(|(k, line)| reader.read(k + 1, line).err())
+        .collect()
 }

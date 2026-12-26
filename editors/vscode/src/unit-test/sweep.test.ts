@@ -41,6 +41,7 @@ interface Field {
   choices?: string[];
   note?: string;
   info?: string;
+  fill?: { label: string; change: Record<string, unknown> };
   hint?: string;
   placeholder?: string;
 }
@@ -660,6 +661,16 @@ test("T1750: the preview copies as tab-separated text", async () => {
   });
   assert.strictEqual(f.previewText(p), "#\talpha\tWING.section2.chord\n1\t0\t0.5\n2\t2.5\t-1e-7\n");
   assert.strictEqual(f.previewText(f.previewOf(null)), "");
+  // T2991: a tab or a line end inside a cell doesn't part it.
+  const parted = {
+    caption: "",
+    header: ["#", "a\tb", "error"],
+    rows: [
+      ["1", "0.5", "one\r\n  two\t three\n"],
+      ["2", "", "x  y"],
+    ],
+  };
+  assert.strictEqual(f.previewText(parted), "#\ta b\terror\n1\t0.5\tone two three \n2\t\tx  y\n");
   assert.strictEqual(
     f.previewMarkdown("Points", p),
     "### Points\n\n| # | alpha | WING.section2.chord |\n| --- | ---: | ---: |\n| 1 | 0 | 0.5 |\n| 2 | 2.5 | -1e-7 |\n",
@@ -2143,6 +2154,34 @@ test("T2597: the mode columns' options go with a mode column", async () => {
   for (const id of ["output.approximate", "output.rate_terms", "output.lag", "output.lag_pairs"]) {
     assert.strictEqual(f.refusedNote(id, msg), msg);
     assert.strictEqual(f.refusedNote(`${id}s`, msg), null);
+  }
+});
+
+test("T2771: rate terms without a wake lag say so, with a button that names the lag pairs", async () => {
+  const f = await form();
+  const full = answer("full") as Answer & { sweep: Record<string, unknown> };
+  const message =
+    "all 11 surfaces of the model share COMPONENT 1, so rate_terms finds no wake lag between them; add ...";
+  const pairs = ["Wing:Stab", "Wing:Fin"];
+  const rates = { approximate: true, rate_terms: true, lag: null, lag_pairs: [] as string[] };
+  const field = (no_wake_lag: unknown, mode_system: Record<string, unknown> = rates) => {
+    const of = { ...full, no_wake_lag, sweep: { ...full.sweep, mode_system } };
+    return f.fieldsOf(of).fields.find((x) => x.id === "output.rate_terms");
+  };
+  const change = { op: "setModeSystem", ...rates, lag_pairs: pairs };
+  const fill = { label: "Fill Lag pairs", change };
+  assert.strictEqual(field({ message, lag_pairs: pairs })?.info, message);
+  assert.deepStrictEqual(field({ message, lag_pairs: pairs })?.fill, fill);
+  // In place of a lag axis, which can't stand beside the pairs.
+  assert.deepStrictEqual(field({ message, lag_pairs: pairs }, { ...rates, lag: "along" })?.fill, fill);
+  // Names that can't stand in the list: the words alone.
+  assert.strictEqual(field({ message, lag_pairs: null })?.info, message);
+  assert.strictEqual(field({ message, lag_pairs: null })?.fill, undefined);
+  // Nothing to say, and an older server.
+  for (const none of [null, undefined]) {
+    assert.strictEqual(field(none)?.info, undefined);
+    assert.strictEqual(field(none)?.fill, undefined);
+    assert.strictEqual(field(none)?.hint, f.FIELD_HINTS.rate_terms);
   }
 });
 

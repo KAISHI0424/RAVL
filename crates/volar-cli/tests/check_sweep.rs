@@ -9,6 +9,9 @@ const BASE: &str = "[sweep]\nmodel = \"sub.avl\"\nrun = \"sub.run\"\ncase = 1\n\
                     [[parameter]]\npath = \"alpha\"\nvalues = [-2, 0, 4]\n\n\
                     [output]\ncolumns = [\"CL\"]\n";
 
+/// What it uses (T2758).
+const FILES: &str = "  model sub.avl, mass none, run sub.run, run case 1\n";
+
 fn folder(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "volar-check-sweep-{}-{tag}",
@@ -55,7 +58,7 @@ fn a_clean_sweep_file_passes() {
         volar(&dir, &["check", "s.toml"]),
         (
             Some(0),
-            "s.toml: sweep file OK, 3 points\n".into(),
+            format!("s.toml: sweep file OK, 3 points\n{FILES}"),
             String::new()
         )
     );
@@ -63,7 +66,7 @@ fn a_clean_sweep_file_passes() {
     std::fs::write(dir.join("s.toml"), one).unwrap();
     assert_eq!(
         volar(&dir, &["check", "s.toml"]).1,
-        "s.toml: sweep file OK, 1 point\n"
+        format!("s.toml: sweep file OK, 1 point\n{FILES}")
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -107,7 +110,7 @@ fn mach_values_warn_but_pass() {
     std::fs::write(dir.join("s.toml"), text).unwrap();
     let (code, out, err) = volar(&dir, &["check", "s.toml"]);
     assert_eq!(code, Some(0));
-    assert_eq!(out, "s.toml: sweep file OK, 6 points\n");
+    assert_eq!(out, format!("s.toml: sweep file OK, 6 points\n{FILES}"));
     let tail =
         "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs";
     let want: String = [2, 4, 6]
@@ -150,8 +153,8 @@ fn a_sweep_file_takes_only_json() {
 }
 
 /// T2780: whatever `volar sweep` refuses before its first point, the check
-/// refuses with the same words (in text and as JSON), also what the dry run,
-/// which doesn't load the model, lets through.
+/// refuses with the same words (in text and as JSON), and so does the dry run
+/// (T2781), whose JSON names the refusal beside the points.
 #[test]
 fn refusals_are_the_sweeps() {
     let dir = folder("sweeps");
@@ -205,7 +208,24 @@ fn refusals_are_the_sweeps() {
         let line = error["line"].as_u64();
         let whole = line.map_or(message.to_string(), |n| format!("line {n}: {message}"));
         assert_eq!(whole, want.trim_end_matches('\n'), "{tag}");
+        assert_eq!(
+            volar(&dir, &["sweep", "s.toml", "--dry-run"]),
+            (Some(1), String::new(), format!("volar sweep: {want}")),
+            "{tag}"
+        );
+        let (code, out, err) = volar(&dir, &["sweep", "s.toml", "--dry-run", "--json"]);
+        assert_eq!((code, err.as_str()), (Some(0), ""), "{tag}");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(&v["refusal"], error, "{tag}");
+        assert_eq!(
+            v["points"],
+            serde_json::json!([[-2.0], [0.0], [4.0]]),
+            "{tag}"
+        );
     }
+    std::fs::write(dir.join("s.toml"), BASE).unwrap();
+    let (_, out, _) = volar(&dir, &["sweep", "s.toml", "--dry-run", "--json"]);
+    assert!(!out.contains("refusal"), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -221,9 +241,198 @@ fn a_failing_point_passes_the_check() {
     assert_eq!(out.lines().count(), 3, "{out}");
     let (code, out, err) = volar(&dir, &["check", "s.toml"]);
     assert_eq!(
-        (code, out.as_str()),
-        (Some(0), "s.toml: sweep file OK, 2 points\n"),
+        (code, out),
+        (Some(0), format!("s.toml: sweep file OK, 2 points\n{FILES}")),
         "{err}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3078: the check tells every refused table, `volar sweep`'s refusal first,
+/// a line each; the JSON has them all in `errors`.
+#[test]
+fn every_refused_table_has_a_line() {
+    let dir = folder("every");
+    let text = BASE.replace(
+        "[output]",
+        "[[parameter]]\npath = \"beta\"\nvalues = [1,]\nstep = 2\n\n\
+         [[parameter]]\npath = \"ruder\"\nvalues = [1]\n\n\
+         [[derived]]\npath = \"Cref\"\nexpr = \"alpha +\"\n\n[output]",
+    );
+    std::fs::write(dir.join("s.toml"), &text).unwrap();
+    let want = [
+        (13, "give `values` or `start`/`stop`, not both"),
+        (
+            15,
+            "`ruder` is not a run-case variable, control or design variable; did you mean `rudder`?",
+        ),
+        (21, "`expr`: expression ends early at column 8"),
+    ];
+    let line = |(n, m): &(i32, &str)| format!("volar check: line {n}: {m}\n");
+    let lines: String = want.iter().map(line).collect();
+    assert_eq!(
+        volar(&dir, &["check", "s.toml"]),
+        (Some(1), String::new(), lines)
+    );
+    assert_eq!(dry_run_refusal(&dir), format!("line 13: {}\n", want[0].1));
+    let (code, out, err) = volar(&dir, &["check", "s.toml", "--json"]);
+    assert_eq!((code, err), (Some(1), String::new()));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let errors = want.map(|(n, m)| serde_json::json!({"line": n, "message": m}));
+    assert_eq!(v["errors"], serde_json::json!(errors));
+    assert_eq!(v["error"], errors[0]);
+    // A refusal that only the run finds comes first, and the others follow.
+    let text = BASE
+        .replace("[\"CL\"]", "[\"CLL\"]")
+        .replace("alpha", "alhpa");
+    std::fs::write(dir.join("s.toml"), &text).unwrap();
+    let (_, _, err) = volar(&dir, &["check", "s.toml"]);
+    let numbers: Vec<&str> = (err.lines())
+        .map(|l| l.split(": ").nth(1).unwrap())
+        .collect();
+    assert_eq!(numbers, ["line 11", "line 6"], "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The text's lines about what a sweep uses, from the JSON (T3084).
+fn lines_of(v: &serde_json::Value) -> Vec<String> {
+    let u = &v["uses"];
+    let file = |k: &str| u[k].as_str().unwrap_or("none").to_string();
+    let (model, mass, run) = (file("model"), file("mass"), file("run"));
+    let mut lines = vec![format!(
+        "model {model}, mass {mass}, run {run}, run case {}",
+        u["case"]
+    )];
+    if let Some(p) = u["polars"].as_object() {
+        let mut line = format!("polars {}", p["file"].as_str().unwrap());
+        if p["karman_tsien"] == true {
+            line += ", Karman-Tsien";
+        }
+        if let Some(k) = p["wave_drag"].as_f64() {
+            line += &format!(", wave drag {k}");
+        }
+        lines.push(line);
+    }
+    if let Some(l) = v.get("levels") {
+        let [a, b] = ["category", "class"].map(|k| l[k].as_str().unwrap());
+        lines.push(format!("levels: category {a}, class {b}"));
+    }
+    let m = &u["mode_system"];
+    let mut built = Vec::new();
+    for (key, words) in [("approximate", "approximate"), ("rate_terms", "rate terms")] {
+        if m[key].as_bool().unwrap() {
+            built.push(words.to_string());
+        }
+    }
+    if let Some(lag) = m["lag"].as_str() {
+        built.push(format!("lag {lag}"));
+    }
+    let pairs = m["lag_pairs"].as_array().unwrap().iter();
+    let pairs = pairs.map(|p| [0, 1].map(|k| p[k].as_str().unwrap()).join(":"));
+    let pairs: Vec<String> = pairs.collect();
+    if !pairs.is_empty() {
+        built.push(format!("lag pairs {}", pairs.join(" ")));
+    }
+    if !built.is_empty() {
+        lines.push(format!("mode system: {}", built.join(", ")));
+    }
+    lines
+}
+
+/// T2758: under its OK line the check names what the sweep uses: the files
+/// and the run case, the section polars, the levels and how the mode columns'
+/// system is built, each only when the file has it.
+#[test]
+fn what_a_sweep_uses() {
+    let dir = folder("uses");
+    let runs = volar_testdata::runs_dir();
+    let polars = workspace_root().join("tests/data/polars");
+    for (from, name) in [
+        (&runs, "b737.avl"),
+        (&runs, "b737.mass"),
+        (&runs, "b737.run"),
+        (&runs, "bd.avl"),
+        (&runs, "bd.mass"),
+        (&runs, "bd.run"),
+        (&polars, "test.run"),
+        (&polars, "test.polars"),
+        (&polars, "root.csv"),
+        (&polars, "tip.csv"),
+        (&runs, "test.avl"),
+    ] {
+        std::fs::copy(from.join(name), dir.join(name)).unwrap();
+    }
+    for entry in std::fs::read_dir(&runs).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().is_some_and(|e| e == "dat") {
+            std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    let sweep = |head: &str, output: &str| {
+        format!(
+            "[sweep]\n{head}\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n\n[output]\n{output}\n"
+        )
+    };
+    let b737 = "model = \"b737.avl\"\ncase = 1";
+    let files = "model b737.avl, mass b737.mass, run b737.run";
+    for (text, uses) in [
+        (
+            sweep("model = \"b737.avl\"", "columns = [\"CL\"]"),
+            vec![format!("{files}, run case 1")],
+        ),
+        (
+            sweep(
+                b737,
+                "hq_category = \"B\"\nhq_class = \"III\"\nrate_terms = true\nlag = \"along\"\n\
+                 columns = [\"sp_level\"]",
+            ),
+            vec![
+                format!("{files}, run case 1"),
+                "levels: category B, class III".to_string(),
+                "mode system: rate terms, lag along".to_string(),
+            ],
+        ),
+        (
+            sweep(
+                b737,
+                "rate_terms = true\nlag_pairs = [\"Wing:Stab\", \"Wing:Fin\"]\ncolumns = [\"CL\"]",
+            ),
+            vec![
+                format!("{files}, run case 1"),
+                "mode system: rate terms, lag pairs Wing:Stab Wing:Fin".to_string(),
+            ],
+        ),
+        (
+            sweep(
+                "model = \"bd.avl\"\ncase = 3",
+                "approximate = true\nrate_terms = false",
+            ),
+            vec![
+                "model bd.avl, mass bd.mass, run bd.run, run case 3".to_string(),
+                "mode system: approximate".to_string(),
+            ],
+        ),
+        (
+            sweep(
+                "model = \"test.avl\"\npolars = \"test.polars\"\nkarman_tsien = true\nwave_drag = 0.87",
+                "columns = [\"CL\"]",
+            ),
+            vec![
+                "model test.avl, mass none, run test.run, run case 1".to_string(),
+                "polars test.polars, Karman-Tsien, wave drag 0.87".to_string(),
+            ],
+        ),
+    ] {
+        std::fs::write(dir.join("s.toml"), &text).unwrap();
+        let (code, out, err) = volar(&dir, &["check", "s.toml"]);
+        assert_eq!(code, Some(0), "{text}{err}");
+        // T3084: the JSON's `uses` says the same.
+        let (code, json, _) = volar(&dir, &["check", "s.toml", "--json"]);
+        assert_eq!(code, Some(0), "{text}");
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(lines_of(&v), uses, "{v}");
+        let uses: String = uses.iter().map(|u| format!("  {u}\n")).collect();
+        assert_eq!(out, format!("s.toml: sweep file OK, 2 points\n{uses}"));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

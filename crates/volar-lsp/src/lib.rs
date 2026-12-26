@@ -244,8 +244,15 @@ impl Server {
     /// T3066: the marks on the side file `side`, with its model as the
     /// editor has it, or else as it is on disk.
     fn side_diagnostics(&self, text: &str, side: &std::path::Path) -> Vec<lsp_types::Diagnostic> {
-        let model = side_file::model_of(side);
-        let model = model.and_then(|m| {
+        let model = self.side_model(side);
+        let model = model.as_ref().map(|(m, t)| (m.as_path(), t.as_str()));
+        side_file::side_diagnostics(text, side, model)
+    }
+
+    /// The model of the side file `side`: its path, and its text as the
+    /// editor has it or else as it is on disk.
+    fn side_model(&self, side: &std::path::Path) -> Option<(std::path::PathBuf, String)> {
+        side_file::model_of(side).and_then(|m| {
             let open = self.open_text(&m, AVL_LANGUAGE).map(str::to_string);
             let saved = || {
                 Some(
@@ -256,9 +263,22 @@ impl Server {
             };
             let text = open.or_else(saved)?;
             Some((m, text))
-        });
-        let model = model.as_ref().map(|(m, t)| (m.as_path(), t.as_str()));
-        side_file::side_diagnostics(text, side, model)
+        })
+    }
+
+    /// T3067: `read` with the side file's folder and its model, when that
+    /// can be read.
+    fn with_side_model<T>(
+        &self,
+        side: &std::path::Path,
+        read: impl FnOnce(&std::path::Path, Option<&volar_io::avl::AvlFile>) -> T,
+    ) -> T {
+        let model = self.side_model(side);
+        let model = model.and_then(|(_, text)| volar_io::avl::parse_avl(&text).ok());
+        read(
+            side.parent().unwrap_or(std::path::Path::new("")),
+            model.as_ref(),
+        )
     }
 
     /// T3066: the open documents of `languages` again.
@@ -406,6 +426,15 @@ impl Server {
                 }
                 // T2429: a .run file's run cases and their lines.
                 Some((doc, language)) if language == RUN_LANGUAGE => run::run_symbols(doc.text()),
+                // T3071: a side file's surfaces, sections and flap tables.
+                Some((doc, language)) if language == SIDE_LANGUAGE => {
+                    let symbols = diagnostics::uri_to_path(&p.text_document.uri).map(|side| {
+                        self.with_side_model(&side, |_, model| {
+                            side_file::side_symbols(doc.text(), model)
+                        })
+                    });
+                    symbols.unwrap_or_else(|| side_file::side_symbols(doc.text(), None))
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, lsp_types::DocumentSymbolResponse::Nested(symbols));
@@ -443,6 +472,15 @@ impl Server {
                         .or_else(|| {
                             run::run_parameter_hover(doc.text(), path.as_deref(), tp.position)
                         })
+                }
+                // T3067: a polar file's name.
+                Some((doc, language)) if language == SIDE_LANGUAGE => {
+                    let side = diagnostics::uri_to_path(&tp.text_document.uri);
+                    side.and_then(|side| {
+                        self.with_side_model(&side, |dir, model| {
+                            side_file::side_hover(doc.text(), dir, model, tp.position)
+                        })
+                    })
                 }
                 _ => None,
             };
@@ -517,6 +555,11 @@ impl Server {
                     let dir = path.parent().unwrap_or(std::path::Path::new(""));
                     sweep::sweep_links(doc.text(), dir)
                 }
+                // T3067: the polar files that a side file names.
+                (Some((doc, language)), Some(side)) if language == SIDE_LANGUAGE => self
+                    .with_side_model(&side, |dir, model| {
+                        side_file::side_links(doc.text(), dir, model)
+                    }),
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, links);
@@ -634,6 +677,20 @@ impl Server {
                     .map(lsp_types::CodeActionOrCommand::CodeAction)
                     .collect()
                 }
+                // T3070: a side file's nearly right names, and deflections.
+                Some((doc, language)) if language == SIDE_LANGUAGE => {
+                    let side = diagnostics::uri_to_path(uri);
+                    let fixes = side.map(|side| {
+                        self.with_side_model(&side, |dir, model| {
+                            let lines = (p.range.start.line, p.range.end.line);
+                            side_file::side_fixes(doc.text(), uri, dir, model, lines)
+                        })
+                    });
+                    let fixes = fixes.unwrap_or_default().into_iter();
+                    fixes
+                        .map(lsp_types::CodeActionOrCommand::CodeAction)
+                        .collect()
+                }
                 // T2399: a missing AFILE/BFILE name to the nearest .dat file.
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     match diagnostics::uri_to_path(uri) {
@@ -698,6 +755,16 @@ impl Server {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);
                     run::run_constraint_completion(doc.text(), path.as_deref(), tp.position)
                 }
+                // T3063: a side file's surfaces, sections and polar files.
+                Some((doc, language)) if language == SIDE_LANGUAGE => {
+                    let side = diagnostics::uri_to_path(&tp.text_document.uri);
+                    let items = side.map(|side| {
+                        self.with_side_model(&side, |dir, model| {
+                            side_file::side_completion(doc.text(), dir, model, tp.position)
+                        })
+                    });
+                    items.unwrap_or_default()
+                }
                 // T2280: the names a sweep parameter's path may take.
                 Some((doc, language)) if language == SWEEP_LANGUAGE => {
                     let path = diagnostics::uri_to_path(&tp.text_document.uri);
@@ -755,6 +822,16 @@ impl Server {
                 // T2462: a .mass row to the `*` and `+` lines applied to it.
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     mass::mass_definition(doc.text(), &tp.text_document.uri, tp.position)
+                }
+                // T3071: a side file's name to its place in the .avl.
+                Some((doc, language)) if language == SIDE_LANGUAGE => {
+                    let side = diagnostics::uri_to_path(&tp.text_document.uri);
+                    side.and_then(|side| self.side_model(&side))
+                        .map(|(path, text)| {
+                            side_file::side_definition(doc.text(), (&path, &text), tp.position)
+                        })
+                        .filter(|found| !found.is_empty())
+                        .map(lsp_types::GotoDefinitionResponse::Array)
                 }
                 _ => None,
             };

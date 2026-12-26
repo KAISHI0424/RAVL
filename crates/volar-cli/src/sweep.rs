@@ -325,15 +325,18 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// `volar check FILE.toml` (T2223): the checks `volar sweep` makes before
 /// solving ([`volar_aero::sweep::checked_sweep_file`], then the derived
 /// expressions), each refusal as `volar check: MESSAGE` with exit code 1;
-/// a sweep that passes prints `FILE: sweep file OK, N point(s)` on stdout,
+/// a sweep that passes prints `FILE: sweep file OK, N point(s)` and what it uses (T2758) on stdout,
 /// then the Mach warnings on stderr (`volar check: warning: point N: ...`),
 /// which leave the exit code 0. With `json` (T2225) stdout holds one
 /// object instead (`docs/schema/check-sweep.schema.json`): `file`,
 /// `status` (`ok` or `error`), `points` (null when refused), `error`
 /// (`{line, message}`, `line` from the message's `line N: ` or null; null
-/// when it passes), `mach_warnings` (`{point, message}` each) and
+/// when it passes), `errors` (T3078: `error` and then every other refused
+/// parameter and derived table; the text has a line for each),
+/// `mach_warnings` (`{point, message}` each) and
 /// `dropped_trims` (T2364: `{path, message}` each, as the dry run's), with
-/// `levels` (T2437: `{category, class}`) when a sweep that passes has
+/// `uses` (T3084, [`volar_cli::sweep_trims::uses_json`]) for a sweep that
+/// passes, `levels` (T2437: `{category, class}`) when a sweep that passes has
 /// `hq_category` and `hq_class` and `no_wake_lag` (T2766) when its rate
 /// terms find no wake lag, and stderr nothing. Without `json` each dropped trim is a
 /// `volar check: note: ...` line on stderr after the warnings.
@@ -341,30 +344,26 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// ([`volar_aero::sweep::sweep_file_refusal`]); nothing is solved.
 pub fn check(path: &Path, json: bool) -> ExitCode {
     let name = path.display().to_string();
-    let refuse = |message: String| {
+    let refuse = |first: String| {
+        // T3078: with every other refused table.
+        let all = volar_cli::sweep_trims::every_refusal(path, first);
         if json {
-            let (line, message) = match message
-                .strip_prefix("line ")
-                .and_then(|r| r.split_once(": "))
-            {
-                Some((n, rest)) if n.parse::<usize>().is_ok() => (
-                    serde_json::json!(n.parse::<usize>().unwrap()),
-                    rest.to_string(),
-                ),
-                _ => (serde_json::Value::Null, message),
-            };
+            let at_line = |m: &String| volar_cli::sweep_trims::at_line(m);
+            let errors: Vec<serde_json::Value> = all.iter().map(at_line).collect();
             let v = serde_json::json!({
                 "file": name, "status": "error", "points": null,
-                "error": {"line": line, "message": message}, "mach_warnings": [],
+                "error": errors[0], "errors": errors, "mach_warnings": [],
                 "dropped_trims": [],
             });
             println!("{v}");
         } else {
-            eprintln!("volar check: {message}");
+            for message in &all {
+                eprintln!("volar check: {message}");
+            }
         }
         ExitCode::FAILURE
     };
-    let (sweep, model, _, run) = match volar_aero::sweep::checked_sweep_file(path) {
+    let (sweep, model, mass, run) = match volar_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
         Err(e) => return refuse(e.to_string()),
     };
@@ -377,7 +376,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     let dropped = volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run);
     if json {
         let mut v = serde_json::json!({
-            "file": name, "status": "ok", "points": points.len(), "error": null,
+            "file": name, "status": "ok", "points": points.len(), "error": null, "errors": [],
             "mach_warnings": mach_warnings(&sweep, &points)
                 .iter()
                 .map(|(n, m)| serde_json::json!({"point": n, "message": m}))
@@ -386,6 +385,8 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
                 .iter()
                 .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
                 .collect::<Vec<_>>(),
+            // T3084: the files and options the text names.
+            "uses": volar_cli::sweep_trims::uses_json(&sweep, (&model, &mass, &run)),
         });
         // T2437: the level columns' category and class, as the dry run's.
         if let Some((a, b)) = &sweep.hq {
@@ -404,6 +405,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         path.display(),
         if n == 1 { "" } else { "s" }
     );
+    print!("{}", used_lines(&sweep, (&model, &mass, &run)));
     print_mach_warnings("volar check", &sweep, &points);
     for (_, note) in &dropped {
         eprintln!("volar check: note: {note}");
@@ -412,6 +414,53 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         eprintln!("volar check: note: {note}");
     }
     ExitCode::SUCCESS
+}
+
+/// The files a sweep reads, in the words of the dry run and the check:
+/// `model M, mass X, run R`, `none` for a companion that does not exist.
+fn files_line((model, mass, run): (&Path, &Path, &Path)) -> String {
+    let shown = |p: &Path| match std::fs::read(p) {
+        Ok(_) => p.display().to_string(),
+        Err(_) => "none".to_string(),
+    };
+    let (mass, run) = (shown(mass), shown(run));
+    format!("model {}, mass {mass}, run {run}", model.display())
+}
+
+/// T2758: what a sweep that passes `volar check` uses, an indented line each:
+/// [`files_line`] with the base run case, and where the file has them the
+/// section polars, the levels' category and class and how the mode columns'
+/// system is built.
+fn used_lines(sweep: &volar_io::sweep::SweepFile, files: (&Path, &Path, &Path)) -> String {
+    let case = sweep.case.unwrap_or(1);
+    let mut lines = vec![format!("{}, run case {case}", files_line(files))];
+    if let Some(p) = &sweep.polars {
+        let kt = if p.karman_tsien { ", Karman-Tsien" } else { "" };
+        let drag = (p.wave_drag).map_or(String::new(), |k| format!(", wave drag {k}"));
+        lines.push(format!("polars {}{kt}{drag}", p.file));
+    }
+    if let Some((category, class)) = &sweep.hq {
+        lines.push(format!("levels: category {category}, class {class}"));
+    }
+    let system = &sweep.mode_system;
+    let mut built = Vec::new();
+    if system.approximate == Some(true) {
+        built.push("approximate".to_string());
+    }
+    if system.rate_terms == Some(true) {
+        built.push("rate terms".to_string());
+    }
+    if let Some(lag) = &system.lag {
+        built.push(format!("lag {lag}"));
+    }
+    if !system.lag_pairs.is_empty() {
+        let pairs = system.lag_pairs.iter().map(|(a, b)| format!("{a}:{b}"));
+        built.push(format!("lag pairs {}", pairs.collect::<Vec<_>>().join(" ")));
+    }
+    if !built.is_empty() {
+        lines.push(format!("mode system: {}", built.join(", ")));
+    }
+    lines.iter().map(|l| format!("  {l}\n")).collect()
 }
 
 /// How many Mach warning lines the text outputs print (T2218).
@@ -458,7 +507,10 @@ fn print_mach_warnings(who: &str, sweep: &volar_io::sweep::SweepFile, points: &[
 /// the run itself reports it. T1932: the JSON's `derived_error`
 /// (`{line, message}`, only when one does) names the first `[[derived]]`
 /// expression that divides by zero at a point; without `json` (T1933)
-/// such a file is refused with that message and exit code 1. T2206: the
+/// such a file is refused with that message and exit code 1. T2781: so is
+/// whatever else the run refuses before its first point
+/// ([`volar_aero::sweep::sweep_file_refusal`]), which the JSON names as
+/// `refusal` (`{line, message}`, only then) beside its points. T2206: the
 /// text output warns on stderr of each point whose `Mach` parameter value
 /// is outside 0 <= Mach < 1 (`volar sweep: warning: point N: Mach ...`).
 /// T2354: each swept path whose trim in the base case the sweep drops:
@@ -506,6 +558,11 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         if let Some(e) = sweep.derived_error() {
             v["derived_error"] = serde_json::json!({"line": e.line, "message": e.message});
         }
+        // T2781: what the run refuses before its first point, this or
+        // something that only the loaded model shows.
+        if let Err(e) = volar_aero::sweep::sweep_file_refusal(path) {
+            v["refusal"] = volar_cli::sweep_trims::at_line(&e.to_string());
+        }
         // T2207: the points whose Mach the solve refuses; T2231: always
         // there, empty when none is.
         v["mach_warnings"] = mach_warnings(&sweep, &sweep.points())
@@ -524,10 +581,10 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         println!("{v}");
         return ExitCode::SUCCESS;
     }
-    // T1933: without --json a dividing derived expression is refused as the
-    // run refuses it (the JSON names it instead, T1932).
-    if let Some(e) = sweep.derived_error() {
-        eprintln!("volar sweep: line {}: {}", e.line, e.message);
+    // T1933, T2781: without --json whatever the run refuses before its first
+    // point is refused as the run refuses it (the JSON names it instead).
+    if let Err(e) = volar_aero::sweep::sweep_file_refusal(path) {
+        eprintln!("volar sweep: {e}");
         return ExitCode::FAILURE;
     }
     let mut out = String::new();
@@ -548,20 +605,11 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         eprintln!("volar sweep: can't write the output: {e}");
         return ExitCode::FAILURE;
     }
-    let shown = |p: &Path| {
-        if exists(p) {
-            p.display().to_string()
-        } else {
-            "none".to_string()
-        }
-    };
     let n = points.len();
     eprintln!(
-        "volar sweep: {n} point{}; model {}, mass {}, run {}",
+        "volar sweep: {n} point{}; {}",
         if n == 1 { "" } else { "s" },
-        model.display(),
-        shown(&mass),
-        shown(&run)
+        files_line((&model, &mass, &run))
     );
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).

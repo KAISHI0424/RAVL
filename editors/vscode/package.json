@@ -42,6 +42,10 @@
   "contributes": {
     "jsonValidation": [
       {
+        "fileMatch": "*.volar-bode.json",
+        "url": "./out/schemas/bode.schema.json"
+      },
+      {
         "fileMatch": "*.volar-check.json",
         "url": "./out/schemas/check.schema.json"
       },

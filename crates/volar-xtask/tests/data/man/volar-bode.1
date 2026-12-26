@@ -1,0 +1,109 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH volar-bode 1  "volar-bode 0.0.1" 
+.SH NAME
+volar\-bode \- Print how a run case\*(Aqs linear dynamics (the state\-space system `volar modes` uses, about the case trimmed as AVL\*(Aqs session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition)
+.SH SYNOPSIS
+\fBvolar bode\fR [\fB\-\-case\fR] [\fB\-\-control\fR] [\fB\-\-gust\fR] [\fB\-\-frequency\fR] [\fB\-\-db\fR] [\fB\-\-summary\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+.SH DESCRIPTION
+Print how a run case\*(Aqs linear dynamics (the state\-space system `volar modes` uses, about the case trimmed as AVL\*(Aqs session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition)
+.PP
+A gain is the state\*(Aqs change per unit of the input (per degree for AVL\*(Aqs controls, or per unit of the air\*(Aqs velocity); a phase runs on past 180 degrees rather than jumping back. With \-\-json the series are the CSV\*(Aqs numbers bit for bit
+.SH OPTIONS
+.TP
+\fB\-\-case\fR \fI<N>\fR [default: 1]
+The run case, from 1; every case before it is still trimmed in order, as the session does
+.TP
+\fB\-\-control\fR \fI<NAME>\fR
+Move this control in a sine (its name in the .avl file)
+.TP
+\fB\-\-gust\fR \fI<AXIS>\fR
+Instead, a sine of the air\*(Aqs velocity along this body axis
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+u
+.IP \(bu 2
+v
+.IP \(bu 2
+w
+.RE
+.TP
+\fB\-\-frequency\fR \fI<LIST>\fR [default: 0.01:100:41]
+The frequencies, rad/s: numbers above zero and ranges FROM:TO:COUNT, evenly spaced in log, comma\-separated
+.TP
+\fB\-\-db\fR
+Write the gains in decibels, 20 log10 of each (\-inf for a state that does not move)
+.TP
+\fB\-\-summary\fR
+Write a row per state instead of one per frequency: its gain at the slowest frequency, its largest gain and where that is, and the bandwidth, the lowest frequency where the gain is 3 dB below the slowest one\*(Aqs (empty where it does not fall that far). They are found between the frequencies, not only on them, and are left empty for a state that only rounding moves (a gain below 1e\-8 of what a gust gives it)
+.TP
+\fB\-\-degrees\fR
+Take the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians
+.TP
+\fB\-\-approximate\fR
+Use the dynamics by Etkin\*(Aqs approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu\*(Aqs C command builds them
+.TP
+\fB\-\-rate\-terms\fR
+Add VOLAR\*(Aqs alpha\-dot and beta\-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu\*(Aqs N and C build it with the O menu\*(Aqs RT switch on
+.TP
+\fB\-\-lag\fR \fI<AXIS>\fR [default: x]
+How \-\-rate\-terms measures the wake lag: x (Etkin\*(Aqs tail lag, the default) or along the freestream at the case\*(Aqs alpha and beta
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+x
+.IP \(bu 2
+along
+.RE
+.TP
+\fB\-\-lag\-pairs\fR \fI<UP:DOWN,...>\fR
+With \-\-rate\-terms: lag these surfaces behind those, by name (UPSTREAM:DOWNSTREAM, comma\-separated, as for volar derivs), whatever their COMPONENTs (lags in x; VOLAR\*(Aqs own)
+.TP
+\fB\-\-polars\fR \fI<FILE>\fR
+Trim the run case with section polar tables (as volar trim \-\-polars reads them and trims, from a fresh session) before its system is built, as volar modes \-\-polars does
+.TP
+\fB\-\-karman\-tsien\fR
+With \-\-polars: the polar tables were measured at Mach 0; read them with the Karman\-Tsien rule at the case\*(Aqs Mach number (each strip\*(Aqs cl taken back to Mach 0, cm corrected; VOLAR\*(Aqs own)
+.TP
+\fB\-\-wave\-drag\fR \fI<KAPPA>\fR
+Add Lock\*(Aqs wave drag, 20 (M \- M_cr)^4 above each strip\*(Aqs Korn critical Mach number, to its profile drag (with \-\-polars); KAPPA is Korn\*(Aqs technology factor, 0.87 conventional, 0.95 supercritical (VOLAR\*(Aqs own); with \-\-json, cdw is its share of CD
+.TP
+\fB\-\-kappa\fR \fI<KAPPA>\fR
+With \-\-karman\-tsien: the technology factor of the critical Mach checks (the warnings and the JSON\*(Aqs strip lists) without \-\-wave\-drag (default 0.87, a conventional section; VOLAR\*(Aqs own)
+.TP
+\fB\-\-design\fR \fI<NAME=VAL>\fR
+Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale), as volar modes \-\-design does; may be given once per design variable (they are zero otherwise, as in AVL)
+.TP
+\fB\-\-json\fR
+Print one JSON object instead of the CSV: the file, run file and case, the CSV\*(Aqs column names in order (columns) and each column\*(Aqs values (series; with \-\-summary the range of the frequencies and a row per state instead), and with \-\-polars the side file and the strips clamped at the trimmed state (clamped)
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
+Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless \-\-force
+.TP
+\fB\-\-force\fR
+Replace an existing \-\-output file
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.TP
+<\fIFILE\fR>
+The .avl file (with the .run file, and the .mass file for the length unit and the mass, beside it)
+.SH VERSION
+v0.0.1
+Rust port of AVL 3.52 (Mark Drela and Harold Youngren, MIT)
+License GPL\-3.0\-or\-later: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.

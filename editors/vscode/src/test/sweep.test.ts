@@ -161,6 +161,27 @@ suite("sweep editor", () => {
     assert.strictEqual(await editor.pickFile(doc, "case", model), "no file to pick for case");
     assert.strictEqual(doc.getText(), before);
   });
+  test("T2771: the button under Rate terms names the lag pairs", async () => {
+    const editor = (await api()).sweepEditor;
+    assert.ok(editor, "the server is running");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-sweep-lag-"));
+    const folder = vscode.workspace.workspaceFolders?.[0].uri.fsPath ?? "";
+    fs.copyFileSync(path.join(folder, "b737.avl"), path.join(dir, "b737.avl"));
+    const file = vscode.Uri.file(path.join(dir, "t.sweep.toml"));
+    const text = `${TEXT.replace("vanilla", "b737")}\n[output]\ncolumns = ["roll.re"]\nrate_terms = true\n`;
+    fs.writeFileSync(file.fsPath, text);
+    const doc = await vscode.workspace.openTextDocument(file);
+    const drawn = () => next(editor.onDidReport, (r) => r.type === "drawn" && r.uri === file.toString());
+    const first = drawn();
+    await vscode.commands.executeCommand("volar.openSweepEditor", file);
+    await first;
+    const again = drawn();
+    editor.fillLagPairs(doc);
+    await again;
+    assert.strictEqual(doc.getText(), `${text}lag_pairs = ["Wing:Stab", "Wing:Fin"]\n`);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
   test("T1742: a CSV save target sets [output] csv to its relative name", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
@@ -377,6 +398,33 @@ suite("sweep editor", () => {
     assert.ok(copied.type === "picture-copied" && copied.uri === uri);
     assertCopied(copied, fs.readFileSync(picture.fsPath));
 
+    // T2987: a click in the range row marks CL's lowest and highest rows and their dots, also after a sort,
+    // and the next click there takes the marks away.
+    const lift = fs
+      .readFileSync(path.join(dir, "out.csv"), "utf8")
+      .trimEnd()
+      .split(/\r?\n/)
+      .slice(1)
+      .map((l) => Number(l.split(",")[2]));
+    const at = (v: number) => [lift.indexOf(v) + 1];
+    const [low, high] = [at(Math.min(...lift)), at(Math.max(...lift))];
+    const marked = async (sort?: number) => {
+      const done = next(editor.onDidReport, (r) => r.type === "range-marked" && r.uri === uri, 30_000, "the marks");
+      editor.clickRange(doc, 3, sort);
+      return done;
+    };
+    const dots = [...low, ...high].sort((a, b) => a - b);
+    const none = { type: "range-marked", uri, column: null, low: [], high: [], dots: [] };
+    const all = { type: "range-marked", uri, column: "CL", low, high, dots };
+    assert.notDeepStrictEqual(low, high);
+    assert.deepStrictEqual(await marked(), all);
+    assert.deepStrictEqual(await marked(), none);
+    assert.deepStrictEqual(await marked(3), all);
+    // Sorted the other way, the marks are still there for the click to take away.
+    assert.deepStrictEqual(await marked(3), none);
+    // And back in the file's order.
+    assert.deepStrictEqual(await marked(3), all);
+    assert.deepStrictEqual(await marked(), none);
     // T2744: each table's MD button copies it as Markdown, the results with every digit of the CSV.
     const markdown = async (table: "preview" | "summary" | "results") => {
       const copied = next(editor.onDidReport, (r) => r.type === "copied" && r.uri === uri, 30_000, `${table} copied`);

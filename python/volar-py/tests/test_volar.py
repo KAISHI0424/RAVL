@@ -1585,6 +1585,31 @@ def test_sweep_points_refusal(tmp_path):
         volar.sweep_points(path)
 
 
+def test_sweep_points_refuse_what_only_the_model_shows(tmp_path):
+    """A path, column or run case that the model does not have raises the
+    message of the text `--dry-run` and of the run; the dry run's JSON names
+    it as `refusal`."""
+    path = sweep_folder(tmp_path)
+    base = path.read_text()
+    for text, part in [
+        (base.replace('"alpha"', '"Sreff"'), "did you mean `Sref`?"),
+        (base.replace('"alpha"', '"Nope.chord"'), "names no header value"),
+        (base.replace("case = 1", "case = 99"), "99"),
+    ]:
+        assert text != base
+        path.write_text(text, newline="\n")
+        with pytest.raises(ValueError) as e:
+            volar.sweep_points(path)
+        assert part in str(e.value)
+        for args in (["--dry-run"], []):
+            cli = subprocess.run([VOLAR, "sweep", str(path), *args], capture_output=True, text=True)
+            assert (cli.returncode, cli.stdout, cli.stderr) == (1, "", f"volar sweep: {e.value}\n"), args
+        cli = subprocess.run([VOLAR, "sweep", str(path), "--dry-run", "--json"], capture_output=True, text=True)
+        refusal = json.loads(cli.stdout)["refusal"]
+        line = "" if refusal["line"] is None else f"line {refusal['line']}: "
+        assert line + refusal["message"] == str(e.value)
+
+
 def test_sweep_points_refuse_a_division_by_zero(tmp_path):
     """T1934: a derived expression dividing by zero raises the message the text `--dry-run` gives."""
     path = sweep_folder(tmp_path)
@@ -1766,7 +1791,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 47  # response, frequency_response, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 48  # response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2217,6 +2242,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
         "modes": (lambda **k: volar.modes("two.avl", **k), lambda: skipped("modes")),
         "response": (lambda **k: volar.response("two.avl", control="elevator", step=1, **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
         "frequency_response": (lambda **k: volar.frequency_response("two.avl", 1.0, control="elevator", **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
+        "frequency_summary": (lambda **k: volar.frequency_summary("two.avl", control="elevator", **k), lambda: says("bode", "two.avl", "--case=2", "--control=elevator")),
         "locus": (lambda **k: volar.locus("two.avl", speed=[10.0], **k), lambda: says("locus", "two.avl", "--case=2", "--speed=10:20:2")),
         "hinge_moments": (lambda **k: volar.hinge_moments("two.avl", **k), lambda: skipped("hinge")),
         "shear": (lambda **k: volar.shear("two.avl", **k), lambda: skipped("shear")),
@@ -2380,6 +2406,8 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
         # T2780: what the run refuses once the model is loaded.
         "path.toml": base + '\n[[parameter]]\npath = "Sreff"\nvalues = [1]\n',
         "case.toml": base.replace("case = 1", "case = 99"),
+        # T3078: two faults, the second of which the model finds.
+        "two.toml": base + '\n[[parameter]]\npath = "Sreff"\nvalues = [1]\n\n[[parameter]]\npath = "Cref"\nvalues = []\n',
     }
     seen = set()
     for name, text in cases.items():
@@ -2393,12 +2421,22 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
         assert (cli.returncode == 0) == (got["status"] == "ok"), name
         seen.add(got["status"])
     assert seen == {"ok", "error"}
+    # What the sweep reads: in a sweep that passes only.
+    uses = volar.check_sweep("ok.toml")["uses"]
+    system = {"approximate": False, "rate_terms": False, "lag": None, "lag_pairs": []}
+    assert uses == {
+        "model": "sub.avl", "mass": None, "run": "sub.run", "case": 1, "polars": None, "mode_system": system,
+    }
+    assert "uses" not in volar.check_sweep("gone.toml")
     assert volar.check_sweep("hq.toml")["levels"] == {"category": "A", "class": "IIL"}
     assert "levels" not in volar.check_sweep("ok.toml") and "levels" not in volar.check_sweep("hqgone.toml")
     refused = volar.check_sweep("path.toml")["error"]
     assert refused["message"] == "`Sreff` is not a run-case variable, control or design variable; did you mean `Sref`?"
     assert (path.parent / "path.toml").read_text().splitlines()[refused["line"] - 1] == "[[parameter]]"
     assert "99" in volar.check_sweep("case.toml")["error"]["message"]
+    two = volar.check_sweep("two.toml")
+    assert [e["message"] for e in two["errors"]] == ["`values` is empty", refused["message"]]
+    assert two["error"] == two["errors"][0] and volar.check_sweep("ok.toml")["errors"] == []
     mach = volar.check_sweep(path.parent / "mach.toml")
     assert [w["point"] for w in mach["mach_warnings"]] == [2]
     # T2364: base case 2 trims alpha: listed as the CLI lists it.
@@ -2512,7 +2550,10 @@ def test_check_sweep_stub_keys(tmp_path):
     mach = path.parent / "m.toml"
     mach.write_text('[sweep]\nmodel = "sub.avl"\ncase = 1\n[[parameter]]\npath = "Mach"\nvalues = [1.2]\n')
     ok = volar.check_sweep(mach)
-    assert set(ok) == keys("_CheckSweepBase") and keys("_CheckSweep") == {"levels", "no_wake_lag"}
+    assert set(ok) == keys("_CheckSweepBase") | {"uses"}
+    assert keys("_CheckSweep") == {"uses", "levels", "no_wake_lag"}
+    assert set(ok["uses"]) == keys("_SweepUses")
+    assert set(ok["uses"]["mode_system"]) == keys("_SweepModeSystem")
     assert ok["status"] == "ok"
     assert set(ok["mach_warnings"][0]) == keys("_MachWarning")
     bad = path.parent / "b.toml"
@@ -2953,6 +2994,69 @@ def test_frequency_response_is_the_solution_with_the_matrices(sample):
     assert one["w"].shape == (1,) and one["w"][0] == many["w"][1] != many["w"][0]
 
 
+@pytest.mark.parametrize(
+    "sample, kwargs, args",
+    [
+        ("plane", {"control": "elevator"}, ["--control=elevator"]),
+        ("plane", {"gust": "v"}, ["--gust=v"]),
+        ("supra", {"control": "rudder", "designs": {"twist": 1.0}}, ["--control=rudder", "--design=twist=1"]),
+        ("supra", {"gust": "w", "rate_terms": True}, ["--gust=w", "--rate-terms"]),
+    ],
+)
+def test_frequency_response_is_the_programs_bode_table(sample, kwargs, args):
+    """T3054: the size and the angle of each complex number are `volar bode`'s
+    gain and phase. The program solves for every input at once and rounds
+    otherwise, so a state that only rounding moves is held to the largest
+    state of its frequency."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    out = subprocess.run([VOLAR, "bode", str(path), "-q", "--json", *args], check=True, capture_output=True, text=True)
+    series = {k: np.array(v) for k, v in json.loads(out.stdout)["series"].items()}
+    got = volar.frequency_response(path, series["frequency"], **kwargs)
+    assert len(series["frequency"]) == 41
+    assert sorted(series) == sorted(["frequency", *(f"{n}_{k}" for n in got if n != "frequency" for k in ("gain", "phase"))])
+    names = [n for n in got if n != "frequency"]
+    want = np.array([series[f"{n}_gain"] * np.exp(1j * np.radians(series[f"{n}_phase"])) for n in names])
+    off = np.abs(np.array([got[n] for n in names]) - want)
+    most = np.abs(want).max(axis=0)
+    assert (off <= 1e-12 * most).all()
+    strong = np.abs(want) > 1e-6 * most
+    assert strong.sum() > 200
+    assert (off[strong] <= 1e-11 * np.abs(want)[strong]).all()
+
+
+@pytest.mark.parametrize(
+    "sample, kwargs, args",
+    [
+        ("plane", {"control": "elevator"}, ["--control=elevator"]),
+        ("plane", {"gust": "w", "approximate": True}, ["--gust=w", "--approximate"]),
+        ("supra", {"control": "rudder", "designs": {"twist": 1.0}}, ["--control=rudder", "--design=twist=1"]),
+        ("supra", {"gust": "v", "rate_terms": True, "frequencies": [5, 0.5]}, ["--gust=v", "--rate-terms", "--frequency=5,0.5"]),
+    ],
+)
+def test_frequency_summary_is_the_programs(sample, kwargs, args):
+    """T3079: `volar bode --summary`'s rows, number for number."""
+    path = RUNS / f"{sample}.avl"
+    out = subprocess.run([VOLAR, "bode", str(path), "-q", "--json", "--summary", *args], check=True, capture_output=True, text=True)
+    want = {row.pop("state"): row for row in json.loads(out.stdout)["summary"]}
+    got = volar.frequency_summary(path, **kwargs)
+    assert got == want
+    assert list(got) == ["u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi"]
+    lateral = "control" in kwargs and kwargs["control"] == "rudder" or kwargs.get("gust") == "v"
+    moved = {"v", "p", "r", "phi", "y", "psi"} if lateral else {"u", "w", "q", "theta", "x", "z"}
+    assert {name for name, row in got.items() if row["peak_frequency"] is not None} == moved
+    # The gain at the peak is the peak.
+    for name, row in got.items():
+        if row["peak_frequency"] is None:
+            # Still, or moved by rounding alone.
+            assert row["peak_gain"] <= 1e-8 and row["bandwidth"] is None
+            continue
+        build = {k: v for k, v in kwargs.items() if k != "frequencies"}
+        at = volar.frequency_response(path, row["peak_frequency"], **build)[name]
+        assert abs(abs(at[0]) / row["peak_gain"] - 1) <= 1e-9, name
+
+
 def test_frequency_response_refusals():
     path = RUNS / "plane.avl"
     on = {"control": "elevator"}
@@ -2970,6 +3074,9 @@ def test_frequency_response_refusals():
     ]:
         with pytest.raises(ValueError) as e:
             volar.frequency_response(path, w, **kwargs)
+        assert str(e.value) == said
+        with pytest.raises(ValueError) as e:
+            volar.frequency_summary(path, w, **kwargs)
         assert str(e.value) == said
 
 
@@ -3386,7 +3493,7 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     """`volar.check_sweep`'s and `volar.sweep_points`' TypedDicts, nested
     ones too, have the keys and enum values of check-sweep.schema.json and
     sweep-dry-run.schema.json (`sweep_points` leaves out only the dry
-    run's optional `levels` and `derived_error`), and the dicts returned
+    run's optional `derived_error` and `refusal`), and the dicts returned
     fit them."""
     folder = ROOT / "docs" / "schema"
     dicts = _stub_dicts()
@@ -3394,22 +3501,27 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     def one_object(prop):
         # An object property, or the object branch of a nullable oneOf.
         if "oneOf" in prop:
-            return next(b for b in prop["oneOf"] if b.get("type") == "object")
-        return prop["items"] if prop.get("type") == "array" else prop
+            return next(b for b in map(named, prop["oneOf"]) if b.get("type") == "object")
+        return named(prop["items"]) if prop.get("type") == "array" else prop
+
+    def named(prop):
+        # What a reference of check-sweep.schema.json names.
+        return check["$defs"][prop["$ref"].rsplit("/", 1)[1]] if "$ref" in prop else prop
 
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
     req, opt, lits = dicts["_CheckSweep"]
-    assert req == set(check["required"]) and opt == {"levels", "no_wake_lag"} == set(check["properties"]) - req
+    assert req == set(check["required"]) and opt == {"uses", "levels", "no_wake_lag"} == set(check["properties"]) - req
     assert check["properties"]["levels"]["properties"] == dry_levels["properties"]
     assert lits["status"] == check["properties"]["status"]["enum"]
     dry = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))
     req, opt, _ = dicts["_SweepPoints"]
     assert req == set(dry["required"]) and opt == {"levels", "derived", "no_wake_lag"}
-    # derived_error is a ValueError in Python (T1934), never a key.
-    assert set(dry["properties"]) - req - opt == {"derived_error"}
+    # Both are a ValueError in Python (T1934, T2781), never a key.
+    assert set(dry["properties"]) - req - opt == {"derived_error", "refusal"}
     for schema, key, stub in [
         (check, "error", "_CheckError"),
+        (check, "errors", "_CheckError"),
         (check, "mach_warnings", "_MachWarning"),
         (check, "dropped_trims", "_DroppedTrim"),
         (dry, "mach_warnings", "_MachWarning"),
@@ -3417,6 +3529,9 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
         (dry, "derived", "_SweepDerived"),
         (check, "no_wake_lag", "_NoWakeLag"),
         (dry, "no_wake_lag", "_NoWakeLag"),
+        (check, "uses", "_SweepUses"),
+        (check["properties"]["uses"], "polars", "_SweepPolars"),
+        (check["properties"]["uses"], "mode_system", "_SweepModeSystem"),
     ]:
         item = one_object(schema["properties"][key])
         req, opt, _ = dicts[stub]
@@ -5410,6 +5525,79 @@ def test_stall_polar_equals_volar_stall(tmp_path, monkeypatch):
         one = volar.stall_polar(tmp_path / "test.avl", 6)
     rows, _, _ = stall_csv("test.avl", "--alpha=6")
     assert one["CL"].tolist() == [float(rows[0]["CL"])] and one["message"] == [None]
+
+
+@pytest.mark.parametrize("sample", ["wing.avl", "test.avl"])
+def test_stall_at_several_deflections(tmp_path, monkeypatch, sample):
+    """T3052: `volar.stall_polar` with several deflections of one control:
+    every cell and warning of `volar stall --control NAME=LIST`, on a flap
+    table (with a deflection outside it) and on a flap without one (with an
+    angle that has no solution)."""
+    import numpy as np
+
+    if sample == "wing.avl":
+        for f in (ROOT / "tests" / "data" / "flap-tables").iterdir():
+            (tmp_path / f.name).write_bytes(f.read_bytes())
+        flaps, degrees, options, kw = [0.0, 5.0, 20.0, 30.0], [0.0, 8.0, 12.0], ["--polars=wing.polars"], {}
+    else:
+        stall_folder(tmp_path)
+        flaps, degrees = [10.0, -5.0], [0.0, 12.0, 60.0]
+        options = ["--polars=stall.polars", "--mach=0.3", "--beta=2", "--karman-tsien", "--control=elevator=-1"]
+        kw = {"polars": "stall.polars", "mach": 0.3, "beta": 2.0, "karman_tsien": True}
+    monkeypatch.chdir(tmp_path)
+    more = {} if sample == "wing.avl" else {"elevator": -1}
+    words = ",".join(map(str, flaps))
+    angles = "--alpha=" + ",".join(map(str, degrees))
+    rows, notes, _ = stall_csv(sample, angles, f"--control=flap={words}", *options, code=1)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        got = volar.stall_polar(sample, degrees, controls={"flap": np.array(flaps), **more}, **kw)
+    assert [str(w.message) for w in caught] == [f"run case 1 of {sample}: {n}" for n in notes]
+    assert list(got) == list(rows[0]) == [
+        "flap", "CLmax", "alpha_CLmax", "alpha_stall", "strip", "failed", "message"
+    ]
+    assert len(rows) == len(flaps)
+    for name, column in got.items():
+        for k, row in enumerate(rows):
+            if name == "message":
+                assert (column[k] or "") == row[name]
+            elif row[name] == "":
+                assert math.isnan(column[k]), (name, k)
+            else:
+                assert column[k] == float(row[name]), (name, k)
+    if sample == "wing.avl":
+        assert got["message"][:3] == [None] * 3 and "30" in got["message"][3]
+        assert np.isnan(got["failed"]).tolist() == [False] * 3 + [True]
+        assert np.all(np.diff(got["CLmax"][:3]) > 0)
+    else:
+        assert got["failed"].tolist() == [1.0, 1.0] and all("alpha 60" in m for m in got["message"])
+        # A row is what the curve of that deflection has.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            one = volar.stall_polar(sample, degrees, controls={"flap": [flaps[0]], **more}, **kw)
+        assert "CL" in one and np.nanmax(one["CL"]) == got["CLmax"][0]
+
+
+def test_several_deflections_that_are_refused(tmp_path, monkeypatch):
+    """T3052: the refusals, with the program's words after its option."""
+    stall_folder(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    def message(controls, **kw):
+        with pytest.raises(ValueError) as e:
+            volar.stall_polar("test.avl", 0, polars="stall.polars", controls=controls, **kw)
+        return str(e.value)
+
+    two = {"aileron": [0, 1], "flap": [0, 10]}
+    args = ["--polars=stall.polars", "--control=aileron=0,1", "--control=flap=0,10"]
+    printed = stall_csv("test.avl", "--alpha=0", *args, code=1)[2]
+    assert printed == f"volar stall: --control flap=0,10: {message(two).removeprefix('flap: ')}\n"
+    printed = stall_csv("test.avl", "--alpha=0", args[0], args[2], "--damping", code=1)[2]
+    assert printed == f"volar stall: --{message({'flap': [0, 10]}, damping=True)}\n"
+    printed = stall_csv("test.avl", "--alpha=0", args[0], "--control=flp=0,10", code=1)[2]
+    assert printed == f"volar stall: --control flp=0,10: {message({'flp': [0, 10]})}\n"
+    assert message({"flap": []}) == "the list of deflections of flap is empty"
+    assert message({"flap": [0, math.nan]}) == "flap must be finite"
 
 
 def test_roll_damping_past_stall(tmp_path, monkeypatch):

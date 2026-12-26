@@ -34,6 +34,7 @@ The file loads (exit code 0):
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
+| `empty_surfaces` | array | Only when a surface has no vortex elements (`Nchordwise` below 1, T3085): the names of all that have none, which carry no load (the text output's `note: surface ... has no vortex elements` lines) |
 | `no_wake_lag` | object | Only when every surface shares one `COMPONENT` though one lies behind another (T2761), so that `volar modes --rate-terms` finds no wake lag: `component`, `surfaces` (how many share it, images included) and `lag_pairs`, the `[upstream, downstream]` names `--lag-pairs` can lag instead (the text output's `note: all 11 surfaces share COMPONENT 1` line) |
 | `wake_cores` | array | Only when a surface's wake passes a surface of another component inside its vortex cores (T2675): per pair `upstream`, `downstream`, `height` (the surface's least height over the wake), `radius` (the largest core there), `strip_width` (the strips of `upstream` that would clear it, or null) and `core`, a `CORE` line's three numbers that do (the text output's `note: the wake of ...` line) |
 
@@ -158,7 +159,8 @@ and its `deflections` in degrees (read by `volar stall` and
 of symmetry whose cm is not zero at cl 0 (`surface`, `table` from 1,
 `cm`, and the text's warning as `message`); or, when the side file stops, `error`
 with its `line` and `message` (`line` is `null` when the file can't be
-read), and exit code 1. Without `--polars`, a side file `<name>.polars`
+read) and (T3068) `errors`, every refused line in the same form, `error`'s
+first (not for a file that can't be read), and exit code 1. Without `--polars`, a side file `<name>.polars`
 beside the `.avl` file is reported the same way:
 
 ```text
@@ -192,7 +194,7 @@ A sweep file (`.toml`) gets the checks `volar sweep` makes before solving
 takes. For the `tests/data/sweepfile` sweep:
 
 ```json
-{"dropped_trims":[],"error":null,"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok"}
+{"dropped_trims":[],"error":null,"errors":[],"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok","uses":{"case":1,"mass":null,"mode_system":{"approximate":false,"lag":null,"lag_pairs":[],"rate_terms":false},"model":"sub.avl","polars":null,"run":"sub.run"}}
 ```
 
 | Key | Type | Meaning |
@@ -201,8 +203,10 @@ takes. For the `tests/data/sweepfile` sweep:
 | `status` | string | `ok` (exit code 0) or `error` (exit code 1) |
 | `points` | number or null | The point count; null when refused |
 | `error` | object or null | The first refusal: `line` (from the message's `line N: `, or null) and `message` (the rest); null when it passes |
+| `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), in the same form; empty when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
+| `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file`, `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 
@@ -590,7 +594,9 @@ T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
 has none), as `volar modes --table` prints them; T3026: a short period of
 two real roots `a` and `b` has `pair_frequency` and `pair_damping_ratio` on
 both, those of the two as one motion, `sqrt(a b)` and
-`-(a + b) / (2 sqrt(a b))`, `"NaN"` when one of them grows; with `--rate-terms`
+`-(a + b) / (2 sqrt(a b))`, `"NaN"` when one of them grows (T3088: with a
+root at zero the frequency is 0 and the damping ratio `"Infinity"`, or
+`"NaN"` when both are zero); with `--rate-terms`
 (T2753) also `without_rate_terms`, the `re`, `im`, `natural_frequency` and
 `damping_ratio` of the same mode without those terms, `null` when the system
 without them has no such mode; with `--conditions`
@@ -666,6 +672,37 @@ there only with those options; with `--karman-tsien`, `critical_mach_strips`
 and `near_critical_strips` name the trimmed state's strips as `volar solve
 --json` does (T1391); with `--wave-drag`, `cdw` is the wave drag's share of
 CD at the trimmed state, as `volar modes --json` gives it (T1419).
+
+## `volar bode --json <file.avl>` (T3054)
+
+Schema: [`schema/bode.schema.json`](schema/bode.schema.json).
+The gains and phases `volar bode` writes as CSV, as one object:
+
+```text
+{"case":1,"columns":["frequency","u_gain","u_phase",...,"psi_gain","psi_phase"],"file":"plane.avl","run":"plane.run","series":{"frequency":[0.01,...],"p_gain":[0,...],...}}
+```
+
+The keys are those of `volar response --json`. `columns` holds the
+frequency (rad/s) and then, for each of the twelve states, the output's
+amplitude over the input's (`NAME_gain`, or `NAME_db`, 20 log10 of it, with
+`--db`) and its phase in degrees (`NAME_phase`); with `--degrees` the angles
+and rates are `NAME_deg_gain` and `NAME_deg_phase`. A state that does not
+move at all has no decibels: its `NAME_db` is `"-Infinity"`.
+
+With `--summary` (T3075) `frequencies` (the slowest and the fastest) and
+`summary`, a row per state, take the place of `columns` and `series`:
+
+```text
+{"case":1,"file":"plane.avl","frequencies":[0.01,100.0],"run":"plane.run","summary":[{"bandwidth":0.8091803719847529,"peak_frequency":0.5205988485894616,"peak_gain":423.72957246196086,"slowest_gain":10.545180367891312,"state":"u"},...]}
+```
+
+`slowest_gain` is the gain at the slowest frequency, `peak_gain` the largest
+one and `peak_frequency` where it is, `bandwidth` the lowest frequency where
+the gain is 3 dB below `slowest_gain` (null where it does not fall that far).
+Both are null for a state that does not move, or that only rounding moves: a
+gain below 1e-8 of the largest one that a gust gives the state (T3080), as
+the lateral states' of a symmetric airplane under its elevator. With `--db`
+the gains are `slowest_db` and `peak_db`.
 
 ## `volar locus --json <file.avl>` (T1392)
 
@@ -979,6 +1016,12 @@ value there, the CSV's columns after the parameters.
 divides by zero at a point: `{"line", "message"}` of the first such
 expression, the refusal the run gives before its first solve (the text
 `--dry-run` refuses such a file with that message, T1933).
+`refusal` (T2781) is there only when `volar sweep` would refuse the file
+before its first point, such as for a path, column or run case the model
+does not have or a model that does not parse: `{"line", "message"}`, the
+line `null` when the message names none, as `volar check --json`'s `error`;
+the points are given all the same (the text `--dry-run` refuses such a file
+with that message, exit code 1).
 `mach_warnings` (T2207) holds one `{"point", "message"}` per point (from
 1) whose `Mach` parameter value is outside 0 <= Mach < 1, the failure the
 run will give it (the text `--dry-run` warns of them on stderr, T2206);
@@ -1167,4 +1210,4 @@ either way.
 | Command | Standard output | Standard error |
 |---------|-----------------|----------------|
 | `volar solve`, `trim`, `run`, `derivs`, `hinge`, `shear`, `modes` | the object, with the case in `skipped` | empty |
-| `volar loads`, `survey`, `pressures`, `response`, `locus`, `grid`, `polars`, `stall` | empty | the message |
+| `volar loads`, `survey`, `pressures`, `response`, `bode`, `locus`, `grid`, `polars`, `stall` | empty | the message |

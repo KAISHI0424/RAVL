@@ -234,7 +234,7 @@ export function linesSvg(lines, title, size = CHART, flip = false) {
  * pair of columns per strip ("x/c" and its label; T2671: with what it is
  * when it isn't Delta Cp), a row per vortex (blank where a strip has
  * fewer), full precision, lines ending in "\n". T2906: the compared run's
- * pair follows each strip's.
+ * pair follows each strip's. T2991: a tab in a surface's name is a space.
  */
 export function chartText(charted) {
   const lines = charted.flatMap((l) =>
@@ -246,6 +246,7 @@ export function chartText(charted) {
   const n = Math.max(0, ...points.map((p) => p.length));
   const head = lines
     .flatMap((l) => [chartAxes([l]).x, l.axes === undefined ? String(l.label) : `${l.label}: ${l.axes.y}`])
+    .map((name) => name.replace(/\s*[\t\r\n]+\s*/g, " "))
     .join("\t");
   const rows = Array.from({ length: n }, (_, i) =>
     points.flatMap((p) => (i < p.length ? [String(p[i][0]), String(p[i][1])] : ["", ""])).join("\t"),

@@ -104,7 +104,7 @@ fn every_option_is_on_the_page() {
             }
         }
     }
-    assert_eq!(options, 379);
+    assert_eq!(options, 399);
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn xtask_writes_the_page() {
 
 /// T1514: the subcommands with `-q, --quiet` (they read a configuration
 /// and print its files' warnings on stderr).
-const QUIET: [&str; 18] = [
+const QUIET: [&str; 19] = [
     "fmt",
     "stl",
     "solve",
@@ -176,6 +176,7 @@ const QUIET: [&str; 18] = [
     "pressures",
     "grid",
     "response",
+    "bode",
     "locus",
     "polars",
     "stall",

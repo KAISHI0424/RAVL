@@ -33,6 +33,7 @@ interface Results {
   cellText(cell: string): string;
   nextSort(sort: Sort, column: number): Sort;
   sortedRows(rows: Row[], sort: Sort): Row[];
+  resultRanges(table: Table): ({ text: string; low: number[]; high: number[]; note: string | null } | null)[];
   inputColumns(header: string[], answer: unknown): Columns;
   plotColumns(table: Table, columns: Columns): { across: number[]; up: number[] };
   plotLines(table: Table, columns: Columns, x: number, y: number): Line[];
@@ -359,4 +360,40 @@ test("T2832: the name offered for a saved plot", () => {
   assert.strictEqual(plotFileName("a.b.CSV", "FT.CLtot"), "a.b-FT.CLtot.svg");
   assert.strictEqual(plotFileName("out", "target(CL)/x"), "out-target-CL-x.svg");
   assert.strictEqual(plotFileName("out.csv", "()"), "out-plot.svg");
+});
+
+test("T2987: each column's range over the rows with a number, and the rows of its ends", async () => {
+  const r = await results();
+  const table = r.readResults(
+    [
+      "alpha,Mach,CL,CD,Cm,error",
+      "0,0.3,0.5,1e-3,,",
+      "2,0.3,,,,no, trim",
+      // Reads as row 1's CL does, to 6 digits.
+      "4,0.3,0.50000001,-2.5,NaN,",
+      "-6,0.3,-0.25,1e-3,7,",
+      "8,0.3,0.1,0,,",
+      "",
+    ].join("\n"),
+  );
+  const want = [
+    { text: "-6 to 8", low: [4], high: [5], note: "low: row 4, high: row 5" },
+    { text: "0.3", low: [], high: [], note: null },
+    { text: "-0.25 to 0.5", low: [4], high: [1, 3], note: "low: row 4, high: rows 1 and 3" },
+    { text: "-2.5 to 0.001", low: [3], high: [1, 4], note: "low: row 3, high: rows 1 and 4" },
+    // One number is no range; the errors are texts.
+    null,
+    null,
+  ];
+  assert.deepStrictEqual(r.resultRanges(table), want);
+  // The table's order changes nothing but the rows' order.
+  const down = { ...table, rows: r.sortedRows(table.rows, { column: 0, down: true }) };
+  assert.deepStrictEqual(r.resultRanges(down)[2]?.high.sort(), [1, 3]);
+  // Three rows, and more than are worth naming.
+  const many = (n: number) => r.readResults(`a,CL,error\n${"1,2,\n".repeat(n)}1,3,\n`);
+  assert.strictEqual(r.resultRanges(many(3))[1]?.note, "low: rows 1, 2 and 3, high: row 4");
+  assert.strictEqual(r.resultRanges(many(11))[1]?.note, "low: 11 rows, high: row 12");
+  // Every row counts, also those past the ones shown.
+  assert.deepStrictEqual(r.resultRanges(many(r.MAX_ROWS))[1]?.high, [r.MAX_ROWS + 1]);
+  assert.deepStrictEqual(r.resultRanges(r.readResults("alpha,CL,error\n")), [null, null, null]);
 });

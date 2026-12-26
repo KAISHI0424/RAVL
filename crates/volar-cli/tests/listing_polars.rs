@@ -213,6 +213,7 @@ fn dynamics_json_holds_the_reynolds_range() {
             "--step",
             "1",
         ],
+        &["bode", "test.avl", "--json", "--control", "elevator"],
         &["locus", "test.avl", "--json", "--speed", "20:30:2"],
     ] {
         let at = |v: &serde_json::Value| {

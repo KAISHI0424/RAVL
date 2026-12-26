@@ -213,6 +213,42 @@ fn each_error_is_one_exact_diagnostic() {
     }
 }
 
+/// T3068: every refused line of a side file has its diagnostic, in the text
+/// and in the JSON; `error` is the first of `errors`. The solving commands
+/// still stop at the first.
+#[test]
+fn every_refused_line_is_told() {
+    let d = scratch("all-lines");
+    let (_, plain) = check(&d, &["check", "testcdcl-section.avl"]);
+    let side = "TAIL, 1, root.csv\nWING, 1, root.csv\n# WING, 9, x\nWING, 9, tip.csv\n\nWING, 1, tip.csv\nWING\n";
+    std::fs::write(d.join("side.polars"), side).unwrap();
+    let args = ["check", "testcdcl-section.avl", "--polars", "side.polars"];
+    let (code, out) = check(&d, &args);
+    assert_eq!(code, Some(1));
+    let want = [
+        (1, "no surface is named TAIL"),
+        (4, "section 9 is not a number from 1 to 2"),
+        (6, "this section already has a polar (line 2)"),
+        (7, "expected `surface, section, polar file`"),
+    ];
+    let lines = want.map(|(line, why)| format!("side.polars:{line}: error: {why}\n"));
+    assert_eq!(out, plain + &lines.concat());
+    let (code, out) = check(&d, &[&args[..], &["--json"]].concat());
+    assert_eq!(code, Some(1));
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let errors = want.map(|(line, why)| serde_json::json!({"line": line, "message": why}));
+    assert_eq!(
+        json["polars"],
+        serde_json::json!({"file": "side.polars", "error": errors[0], "errors": errors})
+    );
+    let solve = ["solve", "testcdcl-section.avl", "--polars", "side.polars"];
+    let solved = volar(&d, &solve);
+    assert_eq!(solved.status.code(), Some(1));
+    let said = text(&solved.stderr);
+    assert!(said.contains("no surface is named TAIL"), "{said}");
+    assert!(!said.contains("section 9"), "{said}");
+}
+
 #[test]
 fn unreadable_side_file_and_refusals() {
     let d = scratch("unreadable");
@@ -314,7 +350,12 @@ fn json_holds_the_side_file() {
     assert_eq!(code, Some(1));
     assert_eq!(
         v["polars"],
-        serde_json::json!({"file": "bad.polars", "error": {"line": 2, "message": "no surface is named TAIL"}})
+        serde_json::json!({
+            "file": "bad.polars",
+            "error": {"line": 2, "message": "no surface is named TAIL"},
+            // T3068: every refused line.
+            "errors": [{"line": 2, "message": "no surface is named TAIL"}],
+        })
     );
     let (code, v) = json(&[
         "check",
@@ -569,6 +610,8 @@ fn derivs_run_response_and_locus_name_the_symmetry_plane_warnings() {
     symmetry_plane_warnings_of("run", "b737.run", &[], Some(&[]));
     let step = ["--control", "elevator", "--step", "1"];
     symmetry_plane_warnings_of("response", "b737.avl", &step, None);
+    let elevator = ["--control", "elevator"];
+    symmetry_plane_warnings_of("bode", "b737.avl", &elevator, None);
     symmetry_plane_warnings_of("locus", "b737.avl", &["--speed", "200:240:2"], None);
 }
 

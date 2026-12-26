@@ -120,6 +120,16 @@ fn expected_report_read(name: &str, f: &AvlFile, latin1: bool) -> Vec<u8> {
         tail += &format!(
             "{name}: note: no surface has strips: the surfaces carry no load, as in AVL\n"
         );
+    } else {
+        // T3085: each surface without vortex elements (no scenario file is
+        // without any: `no_vortices.rs`).
+        for s in f.surfaces.iter().filter(|s| s.n_chord <= 0) {
+            tail += &format!(
+                "{name}: note: surface `{}` has no vortex elements (Nchordwise is below 1): it \
+                 carries no load, as in AVL\n",
+                s.name
+            );
+        }
     }
     out.extend(tail.bytes());
     out

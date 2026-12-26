@@ -125,6 +125,17 @@ fn wake_hints(path: &Path, text: &str, f: &volar_io::avl::AvlFile, latin1: bool)
     cores.iter().map(hint).collect()
 }
 
+/// T2778: `volar check`'s note on each surface without vortex elements, on
+/// the line of its `Nchordwise` (`empty_surfaces.rs` has a model with no
+/// vortex at all, which none of the scenario files is).
+fn empty_notes(f: &volar_io::avl::AvlFile) -> Vec<Key> {
+    let info = DiagnosticSeverity::INFORMATION;
+    let empty = volar_geom::input::EmptySurfaces::of(f);
+    let lines = empty.surfaces.iter().map(|&k| f.surfaces[k].line as u32);
+    let notes = lines.zip(empty.notes(f));
+    notes.map(|(l, text)| (l - 1, 0, info, text)).collect()
+}
+
 fn expected(path: &Path) -> Vec<Key> {
     let bytes = std::fs::read(path).unwrap();
     let text = volar_io::text::decode(&bytes).text.into_owned();
@@ -153,6 +164,7 @@ fn expected(path: &Path) -> Vec<Key> {
                 &f,
                 volar_io::text::decode(&bytes).latin1,
             ))
+            .chain(empty_notes(&f))
             .chain(wake_hints(
                 path,
                 &text,

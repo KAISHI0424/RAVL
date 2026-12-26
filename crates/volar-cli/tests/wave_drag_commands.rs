@@ -86,6 +86,7 @@ fn commands() -> Vec<Vec<&'static str>> {
             &p,
         ]
         .concat(),
+        [&["bode", "test.avl", "--control", "elevator", "-q"][..], &p].concat(),
         [&["locus", "test.avl", "--speed", "20:30:2", "-q"][..], &p].concat(),
         vec!["polars", "test.avl", "--alpha", "0,4", "-q"],
     ]
@@ -119,7 +120,7 @@ fn wave_drag_needs_polars() {
 
 /// T1432: in docs/cli.md (the commands' help), every command's
 /// `--wave-drag` row says that the JSON's `cdw` is the wave drag's share
-/// of CD; the twelve commands that take it are the ones expected.
+/// of CD; the thirteen commands that take it are the ones expected.
 #[test]
 fn wave_drag_help_names_cdw() {
     let cli = volar_testdata::doc_text("docs/cli.md");
@@ -137,8 +138,8 @@ fn wave_drag_help_names_cdw() {
     assert_eq!(
         with,
         [
-            "derivs", "grid", "hinge", "loads", "locus", "modes", "polars", "response", "run",
-            "shear", "solve", "trim"
+            "bode", "derivs", "grid", "hinge", "loads", "locus", "modes", "polars", "response",
+            "run", "shear", "solve", "trim"
         ]
     );
 }

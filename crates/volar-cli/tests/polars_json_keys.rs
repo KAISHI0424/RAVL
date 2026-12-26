@@ -15,7 +15,7 @@ const STATE: [&str; 3] = ["clamped", "re_range", "re_range_at"];
 
 /// The commands, and whether the state's keys are in `cases` rather than
 /// at the top.
-const COMMANDS: [(&[&str], bool); 11] = [
+const COMMANDS: [(&[&str], bool); 12] = [
     (&["solve", "test.avl"], true),
     (&["derivs", "test.avl"], true),
     (&["hinge", "test.avl"], true),
@@ -36,6 +36,7 @@ const COMMANDS: [(&[&str], bool); 11] = [
         ],
         false,
     ),
+    (&["bode", "test.avl", "--control", "elevator"], false),
     (&["locus", "test.avl", "--speed", "20:40:3"], false),
 ];
 

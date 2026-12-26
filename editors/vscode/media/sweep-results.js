@@ -54,6 +54,35 @@ export function cellText(cell) {
 }
 
 /**
+ * T2987: for each column of `table` the spread of its numbers over the rows
+ * that have one: `text` ("low to high", or the one number when they all read
+ * the same), the CSV rows of the lowest and of the highest number (`low` and
+ * `high`, a row counting when its number reads as the lowest or highest does)
+ * and `note`, naming those rows, or null for no spread; null for a column
+ * with fewer than two numbers and for the errors.
+ */
+export function resultRanges(table) {
+  return table.header.map((_, k) => {
+    const numbers = k === table.header.length - 1 ? [] : table.rows.filter((r) => Number.isFinite(valueOf(r.cells[k])));
+    if (numbers.length < 2) {
+      return null;
+    }
+    const values = numbers.map((r) => valueOf(r.cells[k]));
+    const [least, most] = values.reduce(([a, b], v) => [Math.min(a, v), Math.max(b, v)], [Infinity, -Infinity]);
+    const [low, high] = [cellText(String(least)), cellText(String(most))];
+    if (low === high) {
+      return { text: high, low: [], high: [], note: null };
+    }
+    const rows = (as) => numbers.filter((r) => cellText(r.cells[k]) === as).map((r) => r.row);
+    const named = (of) =>
+      of.length === 1 ? `row ${of[0]}` : `rows ${of.slice(0, -1).join(", ")} and ${of[of.length - 1]}`;
+    const some = (of) => (of.length > 10 ? `${of.length} rows` : named(of));
+    const [lows, highs] = [rows(low), rows(high)];
+    return { text: `${low} to ${high}`, low: lows, high: highs, note: `low: ${some(lows)}, high: ${some(highs)}` };
+  });
+}
+
+/**
  * The order after a click on column `column` (its index; -1 for the row
  * numbers) while the table is sorted by `sort`: smallest first, then largest
  * first, then the file's order (null).

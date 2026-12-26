@@ -233,6 +233,7 @@ fn refusals() {
     let frames = folder("refused");
     for (command, more) in [
         ("response", &["--control", "flap", "--step", "1"][..]),
+        ("bode", &["--control", "flap"]),
         ("locus", &["--speed", "10:20:2"]),
         (
             "modes",

@@ -394,6 +394,29 @@
                     "message"
                   ],
                   "additionalProperties": false
+                },
+                "errors": {
+                  "type": "array",
+                  "minItems": 1,
+                  "description": "Every refused line (T3068), error's first; not for a file that can't be read",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "line": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "message": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "line",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -453,6 +476,14 @@
             ],
             "additionalProperties": false
           }
+        },
+        "empty_surfaces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "Only when a surface has no vortex elements (Nchordwise below 1, T3085): the names of all that have none, which carry no load"
         },
         "no_wake_lag": {
           "type": "object",

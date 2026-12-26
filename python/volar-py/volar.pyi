@@ -26,6 +26,12 @@ REQUIREMENTS: dict[str, str]
 
 # `volar.modes`'s dicts (T2242): `volar modes --json`'s case objects, as
 # docs/schema/modes.schema.json describes them.
+class _FrequencySummary(TypedDict):
+    slowest_gain: float
+    peak_gain: float
+    peak_frequency: Optional[float]
+    bandwidth: Optional[float]
+
 class _Complex(TypedDict):
     re: float
     im: float
@@ -531,6 +537,7 @@ class _Check(_CheckBase, total=False):
     # Only when they apply.
     mass: dict[str, object]
     polars: dict[str, object]
+    empty_surfaces: list[str]
     no_wake_lag: _NoWakeLagPairs
     wake_cores: list[_WakeCore]
 
@@ -539,10 +546,33 @@ class _CheckSweepBase(TypedDict):
     status: Literal["ok", "error"]
     points: Optional[int]
     error: Optional[_CheckError]
+    # `error` and then every other refused table.
+    errors: list[_CheckError]
     mach_warnings: list[_MachWarning]
     dropped_trims: list[_DroppedTrim]
 
+class _SweepPolars(TypedDict):
+    file: str
+    karman_tsien: bool
+    wave_drag: Optional[float]
+
+class _SweepModeSystem(TypedDict):
+    approximate: bool
+    rate_terms: bool
+    lag: Optional[str]
+    lag_pairs: list[list[str]]
+
+class _SweepUses(TypedDict):
+    model: str
+    mass: Optional[str]
+    run: Optional[str]
+    case: int
+    polars: Optional[_SweepPolars]
+    mode_system: _SweepModeSystem
+
 class _CheckSweep(_CheckSweepBase, total=False):
+    # Only for a sweep that passes.
+    uses: _SweepUses
     # Only when a sweep that passes has hq_category and hq_class.
     levels: _SweepLevels
     # Only when a passing sweep's rate_terms finds no wake lag in the model.
@@ -1518,6 +1548,22 @@ def stall_polar(
     trim_with_polars: bool = False,
     damping: bool,
 ) -> dict[str, Any]: ...
+# With several deflections of one control: a row for each, under its name.
+@overload
+def stall_polar(
+    path: _Path,
+    alpha: Union[float, Sequence[float], _Floats],
+    case: int = 1,
+    *,
+    polars: Optional[_Path] = None,
+    mach: Optional[float] = None,
+    beta: Optional[float] = None,
+    controls: Mapping[str, Union[float, Sequence[float], _Floats]],
+    designs: Optional[dict[str, float]] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    trim_with_polars: bool = False,
+) -> dict[str, Any]: ...
 @overload
 def modes(
     path: _Path,
@@ -1653,6 +1699,23 @@ def frequency_response(
     kappa: Optional[float] = None,
     wave_drag: Optional[float] = None,
 ) -> dict[str, npt.NDArray[Any]]: ...
+def frequency_summary(
+    path: _Path,
+    frequencies: Union[float, Sequence[float], _Floats, None] = None,
+    case: int = 1,
+    *,
+    control: Optional[str] = None,
+    gust: Optional[Literal["u", "v", "w"]] = None,
+    designs: Optional[Mapping[str, float]] = None,
+    approximate: bool = False,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
+) -> dict[str, _FrequencySummary]: ...
 # `velocity` or `mass` is float64, `eigenvalues` complex128, a row per value.
 def locus(
     path: _Path,

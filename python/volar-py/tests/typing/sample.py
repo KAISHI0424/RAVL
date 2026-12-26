@@ -21,6 +21,8 @@ def main(folder: pathlib.Path) -> None:
     if curve["CLmax"] is not None and curve["onset"] is not None:
         print(curve["CLmax"]["alpha"] - curve["onset"]["alpha"], curve["stalled"].sum(axis=1), curve["message"][0])
     past = volar.stall_polar("test.avl", np.linspace(0, 16, 17), 2, polars="stall.polars", controls={"flap": 5.0})
+    flaps = volar.stall_polar("test.avl", range(0, 21, 5), polars="stall.polars", controls={"flap": [0.0, 10.0]})
+    print(flaps["flap"], flaps["CLmax"])
     rolling = volar.stall_polar("test.avl", [0.0, 15.0], polars="stall.polars", damping=True)
     print(rolling["Clp"], prepared.stall(0.1, polars="stall.polars", damping=True)["Cl_d(aileron)"], past["CDvis"])
     print(volar.solve("supra.avl", designs={"twist": 1.5})["totals"], volar.grid("supra.avl", {"alpha": [0.0]}, designs={}))
@@ -214,6 +216,8 @@ def main(folder: pathlib.Path) -> None:
     print(history["t"][-1], float(volar.response("bd.avl", gust="w", step=2.0, degrees=True)["q_deg"].max()))
     bode = volar.frequency_response(folder / "bd.avl", np.geomspace(0.1, 10, 5), control="elevator")
     print(abs(bode["q"]).max(), volar.frequency_response("bd.avl", 2.0, 1, gust="w")["w"][0].real)
+    peaks = volar.frequency_summary(folder / "bd.avl", np.geomspace(0.1, 10, 5), control="elevator")
+    print(peaks["q"]["peak_gain"] + 1, volar.frequency_summary("bd.avl", gust="w")["w"]["bandwidth"] is None)
     print(volar.locus(folder / "bd.avl", speed=np.linspace(20, 40, 5), level=True)["eigenvalues"].real.max(), volar.locus("bd.avl", 1, mass=[1.0, 2.0])["mass"])
     every = volar.modes(folder / "bd.avl", None)
     listed = volar.modes(folder / "bd.avl", [1, 2])

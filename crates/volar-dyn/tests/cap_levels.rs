@@ -258,6 +258,19 @@ fn two_real_roots_are_one_short_period() {
             assert_eq!(short_period_pair_level(-1.25, 4.0, 10.0, c, k), L::Worse);
         }
     }
+    // T3086: a root at zero: frequency 0, below Level 3 as well.
+    let (zero, one) = (sp(0.0, 0.0), sp(-1.0, 0.0));
+    assert!(zero.damping_ratio.is_nan());
+    let (w, zeta) = short_period_pair(&[zero, one]).unwrap();
+    assert_eq!((w, zeta), (0.0, f64::INFINITY));
+    let (both, nan) = short_period_pair(&[zero, zero]).unwrap();
+    assert!(both == 0.0 && nan.is_nan());
+    for c in [C::A, C::B, C::C] {
+        for k in [K::I, K::IIL, K::IIC, K::III, K::IV] {
+            assert_eq!(short_period_pair_level(zeta, w, 10.0, c, k), L::Worse);
+            assert_eq!(short_period_pair_level(nan, both, 10.0, c, k), L::Worse);
+        }
+    }
 }
 
 proptest::proptest! {

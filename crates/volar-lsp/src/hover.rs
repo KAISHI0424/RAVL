@@ -257,7 +257,7 @@ pub(crate) fn naca_text(digits: &str) -> Option<String> {
 }
 
 /// The 0-based character column of UTF-16 offset `utf16` in `line`.
-fn char_column(line: &str, utf16: u32) -> usize {
+pub(crate) fn char_column(line: &str, utf16: u32) -> usize {
     let mut units = 0u32;
     for (i, ch) in line.chars().enumerate() {
         units += ch.len_utf16() as u32;
@@ -275,7 +275,7 @@ pub(crate) fn utf16_column(line: &str, col: usize) -> u32 {
 
 /// The text of 0-based line `n`, split as LSP splits lines (`\n`, `\r\n`
 /// or `\r`).
-fn nth_line(text: &str, n: usize) -> Option<&str> {
+pub(crate) fn nth_line(text: &str, n: usize) -> Option<&str> {
     let mut rest = text;
     for _ in 0..n {
         let i = rest.find(['\n', '\r'])?;

@@ -827,15 +827,19 @@ fn overdamped_note(infos: &[volar_dyn::names::ModeInfo]) -> String {
         Some(pair) if pair.0.is_nan() => {
             ", one of its two real roots grows (past the maneuver point): no frequency".into()
         }
+        Some((0.0, _)) => ", one of its two real roots is zero: no frequency".into(),
         Some(pair) => format!(", its two real roots judged {}", one_motion(pair)),
     }
 }
 
 /// T3026: a pair of real roots as one motion of frequency `w` and damping
-/// ratio `zeta`, or that one of them grows.
+/// ratio `zeta`, or that one of them grows or is zero.
 fn one_motion((w, zeta): (f64, f64)) -> String {
     if w.is_nan() {
         return "one of which grows (past the maneuver point): no frequency".into();
+    }
+    if w == 0.0 {
+        return "one of which is zero: no frequency".into();
     }
     format!("as one motion: frequency {w:.4e} rad/s, damping ratio {zeta:.4e}")
 }
@@ -1021,5 +1025,44 @@ mod judged_tests {
         ] {
             assert_eq!(judged_number(&i), want);
         }
+    }
+
+    /// T3086: the short period's words for two real roots, one of them zero.
+    #[test]
+    fn real_roots_in_words() {
+        use super::{one_motion, overdamped_note};
+        use volar_dyn::names::{ModeInfo, ModeName};
+        let sp = |re: f64| ModeInfo {
+            name: ModeName::ShortPeriod,
+            natural_frequency: re.abs(),
+            damping_ratio: -re / re.abs(),
+            period: None,
+            time_to_half: None,
+            time_to_double: None,
+            roll_sideslip: None,
+        };
+        let both = "as one motion: frequency 4.0000e0 rad/s, damping ratio 1.2500e0";
+        let judged = format!(", its two real roots judged {both}");
+        let zero = "one of which is zero: no frequency";
+        let grows = "one of which grows (past the maneuver point): no frequency";
+        let of = "one of its two real roots";
+        for (a, b, line, note) in [
+            (-2.0, -8.0, both, judged),
+            (0.0, -1.0, zero, format!(", {of} is zero: no frequency")),
+            (-1.0, 0.0, zero, format!(", {of} is zero: no frequency")),
+            (0.0, 0.0, zero, format!(", {of} is zero: no frequency")),
+            (
+                -8.0,
+                0.01,
+                grows,
+                format!(", {of} grows (past the maneuver point): no frequency"),
+            ),
+        ] {
+            let infos = [sp(a), sp(b)];
+            let pair = volar_cli::modes_json::overdamped_pair(&infos).unwrap();
+            assert_eq!(one_motion(pair), line, "{a} {b}");
+            assert_eq!(overdamped_note(&infos), note, "{a} {b}");
+        }
+        assert_eq!(overdamped_note(&[sp(-1.0)]), "");
     }
 }

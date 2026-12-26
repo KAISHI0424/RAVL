@@ -6,7 +6,6 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use rayon::prelude::*;
 use serde_json::Value;
 use volar_aero::compress::KAPPA_CONVENTIONAL;
 use volar_aero::{OperatingPoint, Prepared};
@@ -237,16 +236,11 @@ fn table(
         }
     };
     if let Some((i, name, list)) = varied {
-        let at = |deg: &f64| {
+        let all = StallDeflections::sweep(name, list, |deg| {
             let mut point = point.clone();
-            point.delcon[i] = *deg;
+            point.delcon[i] = deg;
             sweep(&point)
-        };
-        let all = StallDeflections {
-            control: name.to_string(),
-            deflections: list.to_vec(),
-            tables: list.par_iter().map(at).collect(),
-        };
+        });
         let text = if json {
             let mut v = all.json(mesh, state.alphas);
             heading(&mut v);
@@ -261,13 +255,7 @@ fn table(
         };
         emit(&text, output)?;
         let mut notes = all.notes(StallTable::clamp_note);
-        for (deg, table) in list.iter().zip(&all.tables) {
-            let of = table
-                .as_ref()
-                .map_or_else(|_| Vec::new(), critical_notes_of);
-            let at = all.at(*deg);
-            notes.extend(of.iter().map(|n| format!("{at}: at the largest CL, {n}")));
-        }
+        notes.extend(all.notes_at_clmax(critical_notes_of));
         for note in notes {
             eprintln!("volar stall: warning: {note}");
         }

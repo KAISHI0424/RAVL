@@ -165,6 +165,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         // T2363: always there.
         "dropped_trims": [],
         "companion_notes": {"mass": null, "run": null},
+        // T2771: the model does not read.
+        "no_wake_lag": null,
     });
     assert_eq!(request(&mut s), want);
 }
@@ -4658,6 +4660,81 @@ fn applied(text: &str, action: &lsp_types::CodeAction) -> String {
     format!("{}{}{}", &text[..a], edits[0].new_text, &text[b..])
 }
 
+/// T2771: the form's answer carries the mark's words and the names its button
+/// fills in, the same ones the quick fix writes; `null` without the mark,
+/// and no names when one can't stand in the list.
+#[test]
+fn the_form_names_the_missing_wake_lag() {
+    let dir = std::env::temp_dir().join(format!("volar-form-lag-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs = volar_testdata::runs_dir();
+    for name in ["b737.avl", "plane.avl"] {
+        std::fs::copy(runs.join(name), dir.join(name)).unwrap();
+    }
+    // The same airplane with a comma in the wing's name.
+    let model = std::fs::read(runs.join("b737.avl")).unwrap();
+    let model = volar_io::text::decode(&model).text.replace("\r\n", "\n");
+    assert_eq!(model.matches("\nWing \n").count(), 1);
+    let comma = model.replace("\nWing \n", "\nWing, main\n");
+    std::fs::write(dir.join("comma.avl"), comma).unwrap();
+    let here = dir.join("lag.sweep.toml");
+    let of = |model: &str, options: &str| {
+        let text = format!(
+            "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\npath = \"alpha\"\nvalues = [0]\n\n\
+             [output]\ncolumns = [\"roll.re\"]\n{options}"
+        );
+        let form = volar_lsp::sweep::sweep_form_at(&text, Some(&here));
+        assert_eq!(form["error"], Value::Null, "{form}");
+        let marks = volar_lsp::sweep::sweep_diagnostics_at(&text, Some(&here));
+        let mark = marks.iter().find(|d| d.message.contains("no wake lag"));
+        assert_eq!(
+            form["no_wake_lag"]["message"].as_str(),
+            mark.map(|d| d.message.as_str())
+        );
+        form["no_wake_lag"].clone()
+    };
+    let pairs = json!(["Wing:Stab", "Wing:Fin"]);
+    assert_eq!(of("b737.avl", "rate_terms = true\n")["lag_pairs"], pairs);
+    let lagged = of("b737.avl", "rate_terms = true\nlag = \"x\"\n");
+    assert_eq!(lagged["lag_pairs"], pairs);
+    assert!(
+        lagged["message"]
+            .as_str()
+            .unwrap()
+            .ends_with(" in place of lag")
+    );
+    let nameless = of("comma.avl", "rate_terms = true\n");
+    assert_eq!(nameless["lag_pairs"], Value::Null);
+    assert!(
+        nameless["message"]
+            .as_str()
+            .unwrap()
+            .contains("COMPONENT of their own")
+    );
+    for (model, options) in [
+        ("b737.avl", ""),
+        ("b737.avl", "rate_terms = false\n"),
+        (
+            "b737.avl",
+            "rate_terms = true\nlag_pairs = [\"Wing:Stab\"]\n",
+        ),
+        ("plane.avl", "rate_terms = true\n"),
+        ("gone.avl", "rate_terms = true\n"),
+    ] {
+        assert_eq!(of(model, options), Value::Null, "{model} {options}");
+    }
+    // An unsaved document knows no model.
+    let text = "[sweep]\nmodel = \"b737.avl\"\n[output]\ncolumns = [\"roll.re\"]\nrate_terms = true\n\
+                [[parameter]]\npath = \"alpha\"\nvalues = [0]\n";
+    let form = volar_lsp::sweep::sweep_form_at(text, None);
+    assert_eq!(
+        (&form["error"], &form["no_wake_lag"]),
+        (&Value::Null, &Value::Null)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// T2770: the mark's quick fix adds the `lag_pairs` line it names (in place
 /// of `lag`, which it can't stand beside), names the mark and takes it away;
 /// the rest of the file stays, CRLF line ends and an end without a break
@@ -5253,4 +5330,217 @@ fn a_completion_replaces_the_whole_quoted_value() {
         }
         assert!(items.iter().any(|i| i["label"] == label), "{line}: {label}");
     }
+}
+
+/// T2947: where an expression names a value of the model rightly and the
+/// parameter it means is a letter off, the parameter is refused, at its
+/// table, in the words of `volar sweep`; its quick fix is the expression's
+/// name. Where the model doesn't say so, the expression is refused.
+#[test]
+fn a_wrong_parameter_that_an_expression_names_rightly() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-wrong-parameter-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        volar_testdata::runs_dir().join("supra.avl"),
+        dir.join("supra.avl"),
+    )
+    .unwrap();
+    let file = dir.join("t.sweep.toml");
+    let uri = volar_lsp::diagnostics::path_to_uri(&file).unwrap();
+    let write = |model: &str, path: &str, expr: &str| {
+        format!(
+            "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\nvalues = [1, 2]\npath = \"{path}\"  # é\n\n\
+             [[derived]]\npath = \"Outer Wing.section1.chord\"\nexpr = \"{expr}\"\n"
+        )
+    };
+    let refusal = |text: &str, marks: usize| {
+        let d = volar_lsp::sweep::sweep_diagnostics_at(text, Some(&file));
+        assert_eq!(d.len(), marks, "{text}: {d:?}");
+        // The form's answer and the program say the same.
+        let form = volar_lsp::sweep::sweep_form_at(text, Some(&file));
+        assert_eq!(form["error"]["line"], json!(d[0].range.start.line + 1));
+        assert_eq!(form["error"]["message"], json!(d[0].message));
+        std::fs::write(&file, text).unwrap();
+        let ran = volar_aero::sweep::sweep_file_refusal(&file).unwrap_err();
+        assert_eq!(
+            ran.to_string(),
+            format!("line {}: {}", d[0].range.start.line + 1, d[0].message)
+        );
+        d
+    };
+    let fixes = |text: &str, first, last| {
+        volar_lsp::sweep::sweep_fixes(text, &uri, Some(&file), first, last)
+    };
+    for (path, right, message) in [
+        (
+            "Innr Wing.section1.chord",
+            "Inner Wing.section1.chord",
+            "`Innr Wing.section1.chord` names no header value (Mach, Sref, Cref, Bref, Xref, \
+             Yref, Zref, Zsym, CDp), SURFACE or BODY; did you mean `Inner Wing`?",
+        ),
+        (
+            "elevatr",
+            "elevator",
+            "`elevatr` is not a run-case variable, control or design variable; did you mean \
+             `elevator`?",
+        ),
+        (
+            "Creff",
+            "Cref",
+            "`Creff` is not a run-case variable, control or design variable; did you mean \
+             `Cref`?",
+        ),
+    ] {
+        let expr = format!("0.5 * ({right} + 1)");
+        let text = write("supra.avl", path, &expr);
+        let d = refusal(&text, 1);
+        assert_eq!((d[0].range.start.line, &*d[0].message), (3, message));
+        for (first, last) in [(3, 3), (5, 5), (0, 99)] {
+            let got = fixes(&text, first, last);
+            assert_eq!(got.len(), 1, "{first} {last}: {got:?}");
+            assert_eq!(got[0].title, format!("Change to `{right}`"));
+            assert_eq!(got[0].is_preferred, Some(true));
+            assert_eq!(got[0].diagnostics.as_ref(), Some(&d));
+            let edit = &got[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+            assert_eq!(edit.new_text, right);
+            let (from, to) = (edit.range.start, edit.range.end);
+            assert_eq!((from.line, from.character), (5, 8));
+            assert_eq!((to.line, to.character), (5, 8 + path.len() as u32));
+        }
+        for (first, last) in [(4, 4), (6, 99)] {
+            assert!(fixes(&text, first, last).is_empty());
+        }
+        let put = text.replace(path, right);
+        assert!(volar_lsp::sweep::sweep_diagnostics_at(&put, Some(&file)).is_empty());
+    }
+    // The expression is the wrong one: the parameter is in the model, the
+    // model can't say, or it knows neither.
+    for (model, path, expr, marks) in [
+        (
+            "supra.avl",
+            "Inner Wing.section1.chord",
+            "Innr Wing.section1.chord",
+            1,
+        ),
+        (
+            "none.avl",
+            "Innr Wing.section1.chord",
+            "Inner Wing.section1.chord",
+            1,
+        ),
+        // Both are marked (T3078), the expression first.
+        (
+            "supra.avl",
+            "Innr Wing.section1.chord",
+            "Innrr Wing.section1.chord",
+            2,
+        ),
+    ] {
+        let text = write(model, path, expr);
+        let d = refusal(&text, marks);
+        assert_eq!(d[0].range.start.line, 9);
+        assert_eq!(
+            d[0].message,
+            format!(
+                "`expr`: `I` at column 1 starts no number, parameter path or `(`; did you mean \
+                 `{path}`?"
+            )
+        );
+        assert_eq!(d[..1], volar_lsp::sweep::sweep_diagnostics(&text));
+        assert_eq!(fixes(&text, 0, 99)[0].title, format!("Change to `{path}`"));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3078: the editor marks every refused table, on the lines and in the
+/// words of `volar_io::sweep::sweep_refusals` (which `volar check` prints).
+#[test]
+fn every_refused_table_is_marked() {
+    let dir = volar_testdata::runs_dir();
+    let path = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"supra.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = []\n\
+                [[parameter]]\npath = \"elevatr\"\nvalues = [1]\n\
+                [[derived]]\npath = \"Sref\"\nexpr = \"2 * alpha elevatr\"\n";
+    let marks = |path| {
+        let d = volar_lsp::sweep::sweep_diagnostics_at(text, path);
+        let error = Some(lsp_types::DiagnosticSeverity::ERROR);
+        assert!(d.iter().all(|d| d.severity == error), "{d:?}");
+        d.iter()
+            .map(|d| (d.range.start.line as usize + 1, d.message.clone()))
+            .collect::<Vec<_>>()
+    };
+    for (path, lines) in [(None, &[5, 11][..]), (Some(&*path), &[5, 6, 11])] {
+        let got = marks(path);
+        let want = volar_io::sweep::sweep_refusals(text, path.and_then(|p| p.parent()));
+        let want: Vec<_> = want.into_iter().map(|e| (e.line, e.message)).collect();
+        assert_eq!(got, want);
+        assert_eq!(got.iter().map(|(n, _)| *n).collect::<Vec<_>>(), lines);
+    }
+}
+
+/// T3082: each refused table of a file has its own quick fix, at its own
+/// lines, and taking one leaves the marks of the others.
+#[test]
+fn every_refused_table_has_its_fix() {
+    let path = volar_testdata::runs_dir().join("s.sweep.toml");
+    let uri = volar_lsp::diagnostics::path_to_uri(&path).unwrap();
+    let text = "[sweep]\nmodel = \"supra.avl\"\n\
+                [[parameter]]\npath = \"alpha\"\nvaluse = [1]\n\
+                [[parameter]]\npath = \"elevatr\"\nvalues = [1]\n\
+                [[parameter]]\npath = \"Inner Wing.section1.chord\"\nvalues = [1]\n\
+                [[derived]]\npath = \"Outer Wnig.angle\"\nexpr = \"2 * alpha\"\n\
+                [[derived]]\npath = \"Cref\"\nexpr = \"2 * alhpa\"\n\
+                [[derived]]\npath = \"Bref\"\nexpr = \"2 * Innr Wing.section1.chord\"\n";
+    let marks = |text: &str| -> Vec<(u32, String)> {
+        let d = volar_lsp::sweep::sweep_diagnostics_at(text, Some(&path));
+        let mut d: Vec<_> = (d.into_iter())
+            .map(|d| (d.range.start.line, d.message))
+            .collect();
+        d.sort();
+        d
+    };
+    let fixes =
+        |text: &str, from, to| volar_lsp::sweep::sweep_fixes(text, &uri, Some(&path), from, to);
+    let before = marks(text);
+    let rows: Vec<u32> = before.iter().map(|(n, _)| *n).collect();
+    assert_eq!(rows, [4, 5, 11, 16, 19]);
+    let mut every = 0;
+    for ((row, _), title) in before.iter().zip([
+        "values",
+        "elevator",
+        "Outer Wing.angle",
+        "alpha",
+        "Inner Wing.section1.chord",
+    ]) {
+        let own: Vec<_> = (fixes(text, *row, *row).into_iter())
+            .filter(|f| f.is_preferred == Some(true))
+            .collect();
+        assert_eq!(own.len(), 1, "{title}: {own:?}");
+        assert_eq!(own[0].title, format!("Change to `{title}`"));
+        // It says which mark it is for.
+        let of = own[0].diagnostics.as_ref().unwrap();
+        assert_eq!((of.len(), of[0].range.start.line), (1, *row));
+        let edit = &own[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+        let (from, to) = (edit.range.start, edit.range.end);
+        assert_eq!(from.line, to.line);
+        let mut lines: Vec<String> = text.lines().map(String::from).collect();
+        let line = &mut lines[from.line as usize];
+        line.replace_range(
+            from.character as usize..to.character as usize,
+            &edit.new_text,
+        );
+        let left = marks(&(lines.join("\n") + "\n"));
+        let mut want = before.clone();
+        want.retain(|(n, _)| n != row);
+        assert_eq!(left, want, "{title}");
+        every += fixes(text, *row, *row).len();
+    }
+    assert_eq!(fixes(text, 0, 99).len(), every);
+    // The parameter's own `path` line has it too.
+    assert_eq!(fixes(text, 6, 6)[0].title, "Change to `elevator`");
+    assert!(fixes(text, 0, 3).is_empty());
 }

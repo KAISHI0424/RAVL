@@ -412,6 +412,66 @@ pub struct LoadSummary {
     pub zsym: f64,
 }
 
+/// What a model with surfaces but without a single vortex element is called
+/// (T2777).
+pub const NO_VORTICES: &str = "no surface has vortex elements (Nchordwise is 0)";
+
+/// What `volar check` and the editor say of the surfaces that carry no load
+/// for want of a vortex element, which AVL takes without a word (T2777,
+/// T3085).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmptySurfaces {
+    /// The surfaces with an `Nchordwise` below 1, from 0 in the file's order.
+    pub surfaces: Vec<usize>,
+    /// The text when no surface of the file has a vortex element.
+    pub all: Option<String>,
+}
+
+impl EmptySurfaces {
+    /// Those of a file that loads.
+    #[must_use]
+    pub fn of(file: &AvlFile) -> Self {
+        let numbers = file.surfaces.iter().enumerate();
+        let empty = numbers.filter(|(_, s)| s.n_chord < 1).map(|(k, _)| k);
+        let sums = LoadSummary::of(file).ok();
+        let none = sums.filter(|s| s.vortices == 0 && !file.surfaces.is_empty());
+        // The far field is 0 without strips, 0 / 0 with empty ones.
+        let all = none.map(|s| match s.strips {
+            0 => "no surface has strips: the surfaces carry no load, as in AVL".into(),
+            _ => format!(
+                "{NO_VORTICES}: the surfaces carry no load and the far field is NaN, as in AVL"
+            ),
+        });
+        EmptySurfaces {
+            surfaces: empty.collect(),
+            all,
+        }
+    }
+
+    /// The text for one of the [`EmptySurfaces::surfaces`], named `name`,
+    /// when others have vortex elements.
+    #[must_use]
+    pub fn text_of(name: &str) -> String {
+        format!(
+            "surface `{name}` has no vortex elements (Nchordwise is below 1): it carries no \
+             load, as in AVL"
+        )
+    }
+
+    /// The notes on `file`, one line each: the one for all, or one for each
+    /// empty surface.
+    #[must_use]
+    pub fn notes(&self, file: &AvlFile) -> Vec<String> {
+        match &self.all {
+            Some(text) => vec![text.clone()],
+            None => {
+                let names = self.surfaces.iter().map(|&k| &file.surfaces[k].name);
+                names.map(|n| Self::text_of(n)).collect()
+            }
+        }
+    }
+}
+
 impl LoadSummary {
     /// The summary of a file that loads ([`load_avl_bytes`]).
     ///

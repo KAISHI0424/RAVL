@@ -149,7 +149,8 @@ files with Apache Arrow's reader (pyarrow, T2618).
 ### Checks before the first solve
 
 `volar sweep`, `volar sweep --dry-run` and `volar check FILE.toml` (T2223,
-which prints `FILE: sweep file OK, N points` instead of the points) refuse
+which prints `FILE: sweep file OK, N points` instead of the points, and
+under it, indented, what the sweep uses, T2758) refuse
 a sweep file, before the model is built, at the first of these checks that
 fails, in this order (T1941). Each message below is what a dry run prints after `volar sweep: `
 for the sweep over `tests/data/sweepfile` (one parameter, `alpha` over
@@ -165,13 +166,22 @@ the system's own message, which differs between systems.
 7. A level column (`sp_level`, `dutch_roll_level`, `phugoid_level`, `roll_level`, `spiral_level`) needs the levels when the mass file reads: ``line 11: mode column `sp_level` needs [output] `hq_category` and `hq_class` (such as "A" and "IIL")``.
 8. No derived expression may divide by zero at a point (T1936): ``line 13: `expr` of `Cref` divides by zero``.
 
-After these the run and the check (T2780, which solves nothing; the dry run
-stops here) load the model and refuse, with their lines, an
+After these all three (the check since T2780, the dry run since T2781,
+neither of which solves anything) load the model and refuse, with their
+lines, an
 output column it does not know, a mode column without a mass file, a
 sensitivity path, parameter path or derived path the model does not
 have, and a name that is no run-case, control or design variable. The
 VS Code editor marks the same problems on their lines while you type
 (`docs/vscode-model.md`).
+
+`volar sweep` stops with the first refusal. `volar check` tells it and then,
+from the top, every other `[[parameter]]` and `[[derived]]` table that is
+refused, unequal counts and the first fault of `[output]` (T3078,
+`volar_io::sweep::sweep_refusals`), one line each, and the editor marks them
+all, each with its own quick fix (T3082). An expression is not told for the name of a parameter that is itself
+refused. Tests: `crates/volar-io/tests/sweep_refusals.rs` and
+`crates/volar-cli/tests/check_sweep.rs`.
 
 One check warns instead of refusing (T2206, T2213): a `Mach` parameter
 value outside 0 <= Mach < 1, which the Prandtl-Glauert correction can't
@@ -508,7 +518,9 @@ per radian), and `cap`, the control anticipation parameter
 `short_period.wn^2 / n_alpha` (rad/s^2 per g; `NaN` without a short
 period; T2754: with an overdamped one, two real roots `a` and `b`, the
 frequency is `sqrt(a b)` and the damping ratio `-(a + b) / (2 sqrt(a b))`,
-one motion's, and `cap` is `NaN` and the level 4 when one of the two grows) behind MIL-F-8785C's short-period frequency limits. A third,
+one motion's, and `cap` is `NaN` and the level 4 when one of the two
+grows, and 0 and 4 when one is zero) behind MIL-F-8785C's short-period
+frequency limits. A third,
 `sp_level` (T1905), is the short period's MIL-F-8785C level for the
 flight phase category and aircraft class `[output]` names as
 `hq_category` (`"A"`, `"B"` or `"C"`) and `hq_class` (`"I"`, `"IIL"`,
@@ -713,7 +725,11 @@ path: a run-case, control or design name is refused, so is a path the
 file has no value for, a path that is also a parameter or is derived
 twice, and an expression that does not parse (with its column, and
 the parameter meant by a name in another case or a letter or two off,
-T2930). A point
+T2930). Where the model beside the file has the value that the expression
+names, but not the parameter it is a letter or two off, the parameter is
+the wrong one: its table's line is refused, in the words the parameter has
+without the expression (T2947, `volar_io::sweep::parse_sweep_beside`), and
+the editor's quick fix gives the parameter the expression's name. A point
 whose expression divides by zero stops the sweep with the
 `[[derived]]` line, before the model is built (T1936,
 `SweepFile::derived_error`; `--dry-run` refuses it too). Each derived value is set with `set_model_value`
@@ -721,8 +737,9 @@ exactly as a parameter would be, so a derived chord gives the rows a
 zip sweep over the same values by hand gives, bit for bit, and has its
 own CSV column after the parameters' (T1602), named by its path, so the
 table shows the tip chord each row used. Derived values work in plain and trimmed sweeps.
-Tests: `crates/volar-io/tests/sweep_derived.rs` and
-`crates/volar-aero/tests/sweep_derived.rs`.
+Tests: `crates/volar-io/tests/sweep_derived.rs`,
+`crates/volar-aero/tests/sweep_derived.rs`,
+`crates/volar-cli/tests/sweep_cmd.rs` and `crates/volar-lsp/tests/sweep.rs`.
 
 On the sub sample (as the sampling examples above), a span sweep that
 keeps the reference area at 0.05 times the span gives the rows of a zip

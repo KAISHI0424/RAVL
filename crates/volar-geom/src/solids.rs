@@ -58,6 +58,9 @@ pub struct SolidInfo {
     /// The smallest and largest x, y and z of the corners; `None` with no
     /// triangles.
     pub bounds: Option<[[f64; 3]; 2]>,
+    /// The shortest and longest edge of the triangles (T2983); `None` with
+    /// no triangles.
+    pub edges: Option<[f64; 2]>,
 }
 
 /// [`SolidInfo`] of a list of triangles. The volume is the sum over the
@@ -74,11 +77,18 @@ pub fn solid_info(triangles: &[Triangle]) -> SolidInfo {
     let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
     let (mut area, mut volume) = (0.0, 0.0);
     let mut bounds: Option<[[f64; 3]; 2]> = None;
+    let mut edges: Option<[f64; 2]> = None;
     for t in triangles {
         let [a, b, c] = t.vertices;
         volume += dot(a, cross(b, c));
         let n = cross(sub(b, a), sub(c, a));
         area += 0.5 * dot(n, n).sqrt();
+        for side in [sub(b, a), sub(c, b), sub(a, c)] {
+            let length = dot(side, side).sqrt();
+            let [short, long] = edges.get_or_insert([length, length]);
+            *short = short.min(length);
+            *long = long.max(length);
+        }
         for p in [a, b, c] {
             let [lo, hi] = bounds.get_or_insert([p, p]);
             for ((l, h), v) in lo.iter_mut().zip(hi.iter_mut()).zip(p) {
@@ -92,6 +102,7 @@ pub fn solid_info(triangles: &[Triangle]) -> SolidInfo {
         area,
         volume: volume / 6.0,
         bounds,
+        edges,
     }
 }
 

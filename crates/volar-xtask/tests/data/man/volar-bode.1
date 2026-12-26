@@ -4,7 +4,7 @@
 .SH NAME
 volar\-bode \- Print how a run case\*(Aqs linear dynamics (the state\-space system `volar modes` uses, about the case trimmed as AVL\*(Aqs session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition)
 .SH SYNOPSIS
-\fBvolar bode\fR [\fB\-\-case\fR] [\fB\-\-control\fR] [\fB\-\-gust\fR] [\fB\-\-frequency\fR] [\fB\-\-db\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar bode\fR [\fB\-\-case\fR] [\fB\-\-control\fR] [\fB\-\-gust\fR] [\fB\-\-frequency\fR] [\fB\-\-db\fR] [\fB\-\-summary\fR] [\fB\-\-degrees\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Print how a run case\*(Aqs linear dynamics (the state\-space system `volar modes` uses, about the case trimmed as AVL\*(Aqs session does) answer a sine of a control or of the air, as CSV: the frequency (rad/s), then the gain and the phase (degrees) of each of the twelve states (a VOLAR addition)
 .PP
@@ -37,6 +37,9 @@ The frequencies, rad/s: numbers above zero and ranges FROM:TO:COUNT, evenly spac
 .TP
 \fB\-\-db\fR
 Write the gains in decibels, 20 log10 of each (\-inf for a state that does not move)
+.TP
+\fB\-\-summary\fR
+Write a row per state instead of one per frequency: its gain at the slowest frequency, its largest gain and where that is, and the bandwidth, the lowest frequency where the gain is 3 dB below the slowest one\*(Aqs (empty where it does not fall that far). They are found between the frequencies, not only on them
 .TP
 \fB\-\-degrees\fR
 Take the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians
@@ -79,7 +82,7 @@ With \-\-karman\-tsien: the technology factor of the critical Mach checks (the w
 Set a design variable (AVL\*(Aqs DELDES, which the geometry\*(Aqs DESIGN lines scale), as volar modes \-\-design does; may be given once per design variable (they are zero otherwise, as in AVL)
 .TP
 \fB\-\-json\fR
-Print one JSON object instead of the CSV: the file, run file and case, the CSV\*(Aqs column names in order (columns) and each column\*(Aqs values (series), and with \-\-polars the side file and the strips clamped at the trimmed state (clamped)
+Print one JSON object instead of the CSV: the file, run file and case, the CSV\*(Aqs column names in order (columns) and each column\*(Aqs values (series; with \-\-summary the range of the frequencies and a row per state instead), and with \-\-polars the side file and the strips clamped at the trimmed state (clamped)
 .TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still printed)

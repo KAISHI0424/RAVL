@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/bode.schema.json",
   "title": "volar bode --json",
-  "description": "The gains and phases that volar bode writes as CSV (T3054), as one object: the CSV's column names in order and each column's values (the CSV's numbers bit for bit), with the file, run file and case, and with --polars the side file and the strips clamped at the trimmed state. See docs/cli-json.md.",
+  "description": "The gains and phases that volar bode writes as CSV (T3054), as one object: the CSV's column names in order and each column's values (the CSV's numbers bit for bit), or with --summary (T3075) the range of the frequencies and a row per state, with the file, run file and case, and with --polars the side file and the strips clamped at the trimmed state. See docs/cli-json.md.",
   "type": "object",
   "properties": {
     "file": {
@@ -47,6 +47,87 @@
         },
         "minItems": 1
       }
+    },
+    "frequencies": {
+      "description": "Only with --summary: the slowest and the fastest frequency of --frequency, rad/s",
+      "type": "array",
+      "items": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "summary": {
+      "description": "Only with --summary (T3075): each of the twelve states, in the order of the table's columns",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "$ref": "#/$defs/state"
+              },
+              "slowest_gain": {
+                "description": "The gain at the slowest frequency",
+                "type": "number",
+                "minimum": 0
+              },
+              "peak_gain": {
+                "description": "The largest gain between the slowest and the fastest frequency",
+                "type": "number",
+                "minimum": 0
+              },
+              "peak_frequency": {
+                "$ref": "#/$defs/peak_frequency"
+              },
+              "bandwidth": {
+                "$ref": "#/$defs/bandwidth"
+              }
+            },
+            "required": [
+              "state",
+              "slowest_gain",
+              "peak_gain",
+              "peak_frequency",
+              "bandwidth"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "With --db: the gains in decibels",
+            "type": "object",
+            "properties": {
+              "state": {
+                "$ref": "#/$defs/state"
+              },
+              "slowest_db": {
+                "$ref": "#/$defs/decibels"
+              },
+              "peak_db": {
+                "$ref": "#/$defs/decibels"
+              },
+              "peak_frequency": {
+                "$ref": "#/$defs/peak_frequency"
+              },
+              "bandwidth": {
+                "$ref": "#/$defs/bandwidth"
+              }
+            },
+            "required": [
+              "state",
+              "slowest_db",
+              "peak_db",
+              "peak_frequency",
+              "bandwidth"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "minItems": 12,
+      "maxItems": 12
     },
     "polars": {
       "description": "Only with --polars: the side file as given",
@@ -157,12 +238,80 @@
   "required": [
     "file",
     "run",
-    "case",
-    "columns",
-    "series"
+    "case"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "columns": {
+          "type": "array"
+        },
+        "series": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "columns",
+        "series"
+      ]
+    },
+    {
+      "properties": {
+        "frequencies": {
+          "type": "array"
+        },
+        "summary": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "frequencies",
+        "summary"
+      ]
+    }
   ],
   "additionalProperties": false,
   "$defs": {
+    "state": {
+      "description": "The state's name as in the table's columns (the angles and rates as NAME_deg with --degrees)",
+      "type": "string",
+      "minLength": 1
+    },
+    "decibels": {
+      "description": "20 log10 of the gain; the string -Infinity for a state that does not move",
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "const": "-Infinity"
+        }
+      ]
+    },
+    "peak_frequency": {
+      "description": "Where the gain is largest, rad/s; null for a state that does not move",
+      "oneOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "bandwidth": {
+      "description": "The lowest frequency, rad/s, where the gain is 3 dB below the slowest one's (that gain over the square root of two); null where it never falls that far",
+      "oneOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "range_end": {
       "description": "The first strip printed with that Reynolds number: its number (from 1), its surface's name in the .avl file, and the sections beside it that have a table (from 1)",
       "type": "object",

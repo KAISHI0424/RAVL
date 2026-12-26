@@ -167,6 +167,7 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar response design.avl --control elevator --step 1 --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar response plane.avl --gust w` | --step is missing | 2 |
 | `volar bode plane.avl --control elevator` | Prints the gain and phase of run case 1's states to a sine of the elevator, as CSV | 0 |
+| `volar bode plane.avl --control elevator --summary` | Prints each state's largest gain and bandwidth instead | 0 |
 | `volar bode plane.avl --control flap` | plane.avl has no control named flap | 1 |
 | `volar bode design.avl --gust w --design camber=1` | design.avl has no design variable named camber (only twist) | 1 |
 | `volar bode plane.avl` | Neither --control nor --gust is given | 2 |

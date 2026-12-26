@@ -1564,6 +1564,13 @@ pub enum Command {
         /// that does not move)
         #[arg(long)]
         db: bool,
+        /// Write a row per state instead of one per frequency: its gain at
+        /// the slowest frequency, its largest gain and where that is, and
+        /// the bandwidth, the lowest frequency where the gain is 3 dB below
+        /// the slowest one's (empty where it does not fall that far). They
+        /// are found between the frequencies, not only on them
+        #[arg(long)]
+        summary: bool,
         /// Take the angles (theta, phi, psi) and rates (p, q, r) in degrees
         /// and degrees per second instead of radians
         #[arg(long)]
@@ -1612,8 +1619,9 @@ pub enum Command {
         designs: Vec<(String, f64)>,
         /// Print one JSON object instead of the CSV: the file, run file and
         /// case, the CSV's column names in order (columns) and each
-        /// column's values (series), and with --polars the side file and
-        /// the strips clamped at the trimmed state (clamped)
+        /// column's values (series; with --summary the range of the
+        /// frequencies and a row per state instead), and with --polars the
+        /// side file and the strips clamped at the trimmed state (clamped)
         #[arg(long)]
         json: bool,
         /// Leave out the .avl and .run files' warnings on stderr (errors

@@ -640,6 +640,12 @@ pub struct BodePoint {
     pub phase_deg: f64,
 }
 
+/// A gain in decibels, `20 log10` of it (minus infinity for zero).
+#[must_use]
+pub fn decibels(gain: f64) -> f64 {
+    20.0 * gain.plog10()
+}
+
 impl BodePoint {
     /// The point of an angle or a rate in radians, in degrees.
     #[must_use]
@@ -647,7 +653,7 @@ impl BodePoint {
         let gain = self.gain.to_degrees();
         Self {
             gain,
-            magnitude_db: 20.0 * gain.plog10(),
+            magnitude_db: decibels(gain),
             ..self
         }
     }
@@ -680,11 +686,124 @@ pub fn bode(
         out.push(BodePoint {
             w,
             gain,
-            magnitude_db: 20.0 * gain.plog10(),
+            magnitude_db: decibels(gain),
             phase_deg: phase,
         });
     }
     out
+}
+
+/// What a state's gains come to over a range of frequencies
+/// ([`bode_summary`], T3075).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BodeSummary {
+    /// The gain at the slowest frequency, the state's units per unit of the
+    /// input.
+    pub slowest_gain: f64,
+    /// The largest gain.
+    pub peak_gain: f64,
+    /// Where the gain is largest, rad/s; none for a state that does not move.
+    pub peak_frequency: Option<f64>,
+    /// The bandwidth, rad/s: the lowest frequency where the gain has fallen
+    /// to `1/sqrt(2)` (3 dB below) of [`Self::slowest_gain`]; none where it
+    /// never does within the range.
+    pub bandwidth: Option<f64>,
+}
+
+impl BodeSummary {
+    /// The summary of an angle or a rate in radians, in degrees.
+    #[must_use]
+    pub fn to_degrees(self) -> Self {
+        Self {
+            slowest_gain: self.slowest_gain.to_degrees(),
+            peak_gain: self.peak_gain.to_degrees(),
+            ..self
+        }
+    }
+}
+
+/// Each state's largest gain to a sine of control `control` between the
+/// slowest and the fastest of `freqs` (rad/s, in any order), and its
+/// bandwidth (T3075). Both are found between the frequencies, not only on
+/// them: the gain's slope over the frequency is looked at at each of them and
+/// at the frequencies of `a`'s own modes (so that a lightly damped mode's
+/// narrow peak is not stepped over), and each change of its sign is halved
+/// down to neighbouring numbers. Two changes of sign between two such
+/// frequencies are missed: more `freqs` find them.
+///
+/// # Panics
+/// As [`frequency_response`], or when `control` is out of range or `freqs` is
+/// empty.
+#[must_use]
+pub fn bode_summary(
+    a: &[[f64; NSYS]; NSYS],
+    b: &[Vec<f64>],
+    control: usize,
+    freqs: &[f64],
+) -> [BodeSummary; NSYS] {
+    let mut at = freqs.to_vec();
+    at.sort_by(f64::total_cmp);
+    let (first, last) = (at[0], at[at.len() - 1]);
+    if let Ok(own) = crate::eigen::eigenvalues(a, 0.0, 1.0, 1.0) {
+        let own = own.iter().map(|e| e.im.abs());
+        at.extend(own.filter(|w| first < *w && *w < last));
+        at.sort_by(f64::total_cmp);
+    }
+    at.dedup();
+    // The gains at `w`, and their squares' slopes over the frequency (halved):
+    // `dG/dw = -i (i w I - A)^-1 G`.
+    let look = |w: f64| -> [(f64, f64); NSYS] {
+        let g = frequency_response(a, b, w);
+        let parts = g.iter().map(|g| vec![g[control].re, g[control].im]);
+        let parts: Vec<Vec<f64>> = parts.collect();
+        let x = frequency_response(a, &parts, w);
+        std::array::from_fn(|s| {
+            let (re, im) = (x[s][0].re - x[s][1].im, x[s][0].im + x[s][1].re);
+            let g = g[s][control];
+            (g.re.phypot(g.im), g.re * im - g.im * re)
+        })
+    };
+    // The end of `lo..hi` past which `past` holds, `past` of `hi` being so and
+    // of `lo` not.
+    let halve = |mut lo: f64, mut hi: f64, past: &dyn Fn(f64) -> bool| loop {
+        let mid = lo + 0.5 * (hi - lo);
+        if mid <= lo || mid >= hi {
+            return hi;
+        }
+        if past(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    };
+    let looks: Vec<[(f64, f64); NSYS]> = at.iter().map(|&w| look(w)).collect();
+    std::array::from_fn(|s| {
+        // The frequencies between which the gain only rises or only falls.
+        let mut turns = vec![(at[0], looks[0][s].0)];
+        for k in 1..at.len() {
+            let (before, after) = (looks[k - 1][s].1, looks[k][s].1);
+            if before * after < 0.0 {
+                let w = halve(at[k - 1], at[k], &|w| look(w)[s].1 * after > 0.0);
+                turns.push((w, look(w)[s].0));
+            }
+            turns.push((at[k], looks[k][s].0));
+        }
+        let slowest = turns[0].1;
+        let peak = turns
+            .iter()
+            .fold(turns[0], |p, t| if t.1 > p.1 { *t } else { p });
+        let half_power = slowest * std::f64::consts::FRAC_1_SQRT_2;
+        let fallen = (turns.iter().position(|t| t.1 <= half_power)).filter(|_| slowest > 0.0);
+        let bandwidth =
+            fallen.map(|k| halve(turns[k - 1].0, turns[k].0, &|w| look(w)[s].0 <= half_power));
+        BodeSummary {
+            slowest_gain: slowest,
+            peak_gain: peak.1,
+            peak_frequency: (peak.1 > 0.0).then_some(peak.0),
+            bandwidth,
+        }
+    })
 }
 
 /// `n` frequencies spaced evenly in log from `w0` to `w1` (both included;

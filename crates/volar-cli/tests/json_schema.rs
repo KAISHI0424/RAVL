@@ -4116,6 +4116,51 @@ fn bode_outputs() {
             assert!(check_against(&bad, &s).is_some());
         }
     }
+    // T3075: a row per state, the CSV's numbers bit for bit.
+    for (extra, unit) in [
+        (&["--summary"][..], "gain"),
+        (&["--summary", "--degrees"][..], "gain"),
+        (&["--summary", "--db"][..], "db"),
+    ] {
+        let args = [&base[..], extra].concat();
+        let csv = run(&args);
+        let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{extra:?}");
+        assert_eq!(v["frequencies"], json!([0.1, 10.0]));
+        let mut lines = csv.lines();
+        let names: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let (slowest, peak) = (format!("slowest_{unit}"), format!("peak_{unit}"));
+        assert_eq!(
+            names,
+            ["state", &slowest, &peak, "peak_frequency", "bandwidth"]
+        );
+        let rows = v["summary"].as_array().unwrap();
+        assert_eq!(rows.len(), 12);
+        let mut empty = 0;
+        for (row, line) in rows.iter().zip(lines) {
+            for (name, cell) in names.iter().zip(line.split(',')) {
+                match (&row[*name], cell) {
+                    (Value::Null, "") => empty += 1,
+                    (Value::String(s), "-inf") => assert_eq!(s, "-Infinity"),
+                    (Value::String(s), _) => assert_eq!(s, cell),
+                    (x, _) => assert_eq!(
+                        x.as_f64().unwrap().to_bits(),
+                        cell.parse::<f64>().unwrap().to_bits(),
+                        "{name}"
+                    ),
+                }
+            }
+        }
+        // The six lateral states have neither a peak nor a bandwidth.
+        assert!(empty >= 12, "{empty}");
+        if extra.len() == 1 {
+            assert_mutations_fail(&v, &s, "bode --summary");
+            let mut both = v.clone();
+            both["columns"] = json!([]);
+            both["series"] = json!({});
+            assert!(check_against(&both, &s).is_some());
+        }
+    }
 }
 
 /// T1403: with `--json`, `volar response`, `volar bode` and `volar locus` fail as they do

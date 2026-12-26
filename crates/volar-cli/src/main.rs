@@ -756,6 +756,7 @@ fn run(cli: Cli) -> ExitCode {
             gust,
             frequency,
             db,
+            summary,
             degrees,
             approximate,
             rate_terms,
@@ -775,6 +776,7 @@ fn run(cli: Cli) -> ExitCode {
             let asked = response::Asked::Frequency {
                 list: frequency.0,
                 db,
+                summary,
             };
             response::run(
                 &file,

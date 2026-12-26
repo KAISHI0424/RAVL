@@ -684,6 +684,19 @@ amplitude over the input's (`NAME_gain`, or `NAME_db`, 20 log10 of it, with
 and rates are `NAME_deg_gain` and `NAME_deg_phase`. A state that does not
 move at all has no decibels: its `NAME_db` is `"-Infinity"`.
 
+With `--summary` (T3075) `frequencies` (the slowest and the fastest) and
+`summary`, a row per state, take the place of `columns` and `series`:
+
+```text
+{"case":1,"file":"plane.avl","frequencies":[0.01,100.0],"run":"plane.run","summary":[{"bandwidth":0.8091803719847529,"peak_frequency":0.5205988485894616,"peak_gain":423.72957246196086,"slowest_gain":10.545180367891312,"state":"u"},...]}
+```
+
+`slowest_gain` is the gain at the slowest frequency, `peak_gain` the largest
+one and `peak_frequency` where it is, `bandwidth` the lowest frequency where
+the gain is 3 dB below `slowest_gain` (null where it does not fall that far;
+`peak_frequency` is null for a state that does not move at all). With `--db`
+the gains are `slowest_db` and `peak_db`.
+
 ## `volar locus --json <file.avl>` (T1392)
 
 Schema: [`schema/locus.schema.json`](schema/locus.schema.json).

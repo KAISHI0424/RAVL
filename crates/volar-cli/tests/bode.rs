@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use assert_cmd::Command;
 use volar_cli::dynamics::{Loaded, Outcome, session_systems};
 use volar_dyn::StateSpace;
-use volar_dyn::response::{CSV_HEADER, CSV_HEADER_DEG, bode, gust_inputs, log_frequencies};
+use volar_dyn::response::{
+    CSV_HEADER, CSV_HEADER_DEG, bode, bode_summary, gust_inputs, log_frequencies,
+};
 use volar_geom::mesh::Mesh;
 use volar_io::case::{RunFile, companion_path};
 use volar_io::run::names::RunNames;
@@ -88,6 +90,8 @@ fn control_index(path: &Path, name: &str) -> usize {
 }
 
 const STATES: usize = 12;
+/// The pitch rate among them.
+const Q: usize = 2;
 /// The angles and rates among the states: q, theta, p, r, phi, psi.
 const ANGLES: [usize; 6] = [2, 3, 5, 6, 7, 11];
 
@@ -337,4 +341,52 @@ fn refusals() {
         let err = String::from_utf8(out.stderr).unwrap();
         assert!(err.contains(said), "{args:?}: {err}");
     }
+}
+
+/// T3075: `--summary` writes the library's summary of the same system, and
+/// its peak of plane.avl's pitch rate is above every row of a table of 2,000
+/// frequencies around it by less than 1e-6 of it.
+#[test]
+fn a_summary_of_each_state() {
+    let path = sample("plane.avl");
+    let p = path.to_str().unwrap();
+    let sys = system(&path, 1);
+    let column = control_index(&path, "elevator");
+    let base = ["bode", p, "--control=elevator", "-q"];
+    let want = bode_summary(&sys.a, &sys.b, column, &log_frequencies(0.01, 100.0, 41));
+    for (extra, header, unit) in [
+        (&[][..], CSV_HEADER, "gain"),
+        (&["--degrees"][..], CSV_HEADER_DEG, "gain"),
+        (&["--degrees", "--db"][..], CSV_HEADER_DEG, "db"),
+    ] {
+        let got = stdout_of(&[&base[..], &["--summary"], extra].concat());
+        let mut lines = got.lines();
+        assert_eq!(
+            lines.next().unwrap(),
+            format!("state,slowest_{unit},peak_{unit},peak_frequency,bandwidth")
+        );
+        for state in 0..STATES {
+            let mut s = want[state];
+            if !extra.is_empty() && ANGLES.contains(&state) {
+                s = s.to_degrees();
+            }
+            let gain = |g: f64| if unit == "db" { 20.0 * g.log10() } else { g };
+            let cells: Vec<&str> = lines.next().unwrap().split(',').collect();
+            assert_eq!((cells.len(), cells[0]), (5, header[1 + state]));
+            for (cell, g) in cells[1..3].iter().zip([s.slowest_gain, s.peak_gain]) {
+                let (got, want) = (cell.parse::<f64>().unwrap(), gain(g));
+                assert!((got - want).abs() <= 1e-12 * want.abs(), "{got} {want}");
+            }
+            for (cell, w) in cells[3..].iter().zip([s.peak_frequency, s.bandwidth]) {
+                assert_eq!(*cell, w.map_or(String::new(), |w| w.to_string()));
+            }
+        }
+        assert_eq!(lines.next(), None);
+    }
+    let peak = &want[Q];
+    let near = "--frequency=0.5:0.54:2000";
+    let (_, rows) = table(&stdout_of(&[&base[..], &[near]].concat()));
+    let most = rows.iter().map(|r| r[1 + 2 * Q]).fold(0.0, f64::max);
+    assert!(most <= peak.peak_gain, "{most} {peak:?}");
+    assert!(most > peak.peak_gain * (1.0 - 1e-6), "{most} {peak:?}");
 }

@@ -12,8 +12,9 @@ use std::process::ExitCode;
 use volar_cli::dynamics::{LagModel, Outcome, session_systems_model, times};
 use volar_cli::names::no_control;
 use volar_dyn::response::{
-    ANGLE_STATES, BodePoint, CSV_HEADER, CSV_HEADER_DEG, bode, doublet_response, gust_inputs,
-    gust_response, response_csv, response_csv_degrees, step_response,
+    ANGLE_STATES, BodePoint, BodeSummary, CSV_HEADER, CSV_HEADER_DEG, bode, bode_summary, decibels,
+    doublet_response, gust_inputs, gust_response, response_csv, response_csv_degrees,
+    step_response,
 };
 use volar_dyn::sysmat::NSYS;
 use volar_io::case::RunFile;
@@ -51,6 +52,9 @@ pub enum Asked {
         list: Vec<f64>,
         /// Decibels.
         db: bool,
+        /// Each state's largest gain and bandwidth instead of the table
+        /// (T3075).
+        summary: bool,
     },
 }
 
@@ -189,6 +193,8 @@ pub fn run(
         }
         None => return fail(format!("run case {case} got no system")),
     };
+    // `volar bode --summary`'s own part of its JSON.
+    let mut summed = None;
     let csv = match asked {
         Asked::Time {
             step,
@@ -217,7 +223,7 @@ pub fn run(
                 response_csv(&t, &states)
             }
         }
-        Asked::Frequency { list, db } => {
+        Asked::Frequency { list, db, summary } => {
             let (b, column) = match (input, control) {
                 (Input::Gust(axis), _) => (gust_inputs(&system.a), *axis),
                 (_, control) => (
@@ -225,11 +231,22 @@ pub fn run(
                     control.expect("the control was found above"),
                 ),
             };
-            bode_csv(&system.a, &b, column, list, (degrees, *db))
+            if *summary {
+                let rows = bode_summary(&system.a, &b, column, list);
+                let (csv, rows) = summary_table(&rows, (degrees, *db));
+                let ends = |f: fn(f64, f64) -> f64| list.iter().copied().reduce(f);
+                summed = Some(serde_json::json!({
+                    "frequencies": [ends(f64::min), ends(f64::max)],
+                    "summary": rows,
+                }));
+                csv
+            } else {
+                bode_csv(&system.a, &b, column, list, (degrees, *db))
+            }
         }
     };
     let out = if json {
-        let mut v = response_json(&csv);
+        let mut v = summed.unwrap_or_else(|| response_json(&csv));
         v["file"] = serde_json::Value::String(name);
         v["run"] = serde_json::Value::String(loaded.run_name.clone());
         v["case"] = serde_json::json!(case);
@@ -307,6 +324,44 @@ fn bode_csv(
         out.push('\n');
     }
     out
+}
+
+/// `volar bode --summary`'s CSV and its JSON rows (T3075): a row per state
+/// with its gain at the slowest frequency and its largest (in decibels with
+/// `db`), the largest one's frequency and the bandwidth (rad/s; empty and
+/// null where there is none). The names are the table's.
+fn summary_table(
+    states: &[BodeSummary; NSYS],
+    (degrees, db): (bool, bool),
+) -> (String, Vec<serde_json::Value>) {
+    let names = if degrees {
+        &CSV_HEADER_DEG[1..]
+    } else {
+        &CSV_HEADER[1..]
+    };
+    let unit = if db { "db" } else { "gain" };
+    let mut out = format!("state,slowest_{unit},peak_{unit},peak_frequency,bandwidth\n");
+    let mut rows = Vec::with_capacity(NSYS);
+    for (state, (s, name)) in states.iter().zip(names).enumerate() {
+        let s = match degrees && ANGLE_STATES.contains(&state) {
+            true => s.to_degrees(),
+            false => *s,
+        };
+        let gain = |g: f64| if db { decibels(g) } else { g };
+        let (slowest, peak) = (gain(s.slowest_gain), gain(s.peak_gain));
+        let cell = |w: Option<f64>| w.map_or(String::new(), |w| w.to_string());
+        let (at, bandwidth) = (cell(s.peak_frequency), cell(s.bandwidth));
+        let _ = writeln!(out, "{name},{slowest},{peak},{at},{bandwidth}");
+        let mut row = serde_json::json!({
+            "state": name,
+            "peak_frequency": s.peak_frequency,
+            "bandwidth": s.bandwidth,
+        });
+        row[format!("slowest_{unit}")] = crate::solve::number(slowest);
+        row[format!("peak_{unit}")] = crate::solve::number(peak);
+        rows.push(row);
+    }
+    (out, rows)
 }
 
 /// `volar response --json` (T1296): the CSV `csv` (as `response_csv` or

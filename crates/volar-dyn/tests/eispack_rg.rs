@@ -7,8 +7,12 @@
 //! `sqrt` (correctly rounded everywhere), so this holds on every system.
 //! Also: `rg_order` puts any permutation of the eigenvalues back in RG's
 //! order, and keeps only as many as it is given (AVL's tolerance drops
-//! the small ones).
+//! the small ones). `eigen::eigenvalues` and `eigenmodes` keep as many
+//! eigenvalues as RG has above the tolerance, also where neutral states
+//! form a chain (T3123).
 
+use volar_dyn::NSYS;
+use volar_dyn::eigen::{Complex, ETOL, eigenmodes, eigenvalues};
 use volar_dyn::eispack::{rg_eigenvalues, rg_order};
 use volar_testdata::workspace_root;
 
@@ -98,5 +102,83 @@ fn order_restores_rgs_order_from_any_permutation() {
             .collect();
         let order2 = rg_order(m, &nudged).unwrap();
         assert_eq!(order2, order, "matrix {k}");
+    }
+}
+
+fn system(rows: &[Vec<f64>]) -> [[f64; NSYS]; NSYS] {
+    std::array::from_fn(|i| std::array::from_fn(|j| rows[i][j]))
+}
+
+/// The eigenvalues and modes kept of `a` with the tolerance `ETOL`, which
+/// must be as many as RG has above it.
+fn kept(rows: &[Vec<f64>]) -> Vec<(f64, f64)> {
+    let a = system(rows);
+    let values = eigenvalues(&a, 1.0, 1.0, 1.0).unwrap();
+    let modes = eigenmodes(&a, 1.0, 1.0, 1.0).unwrap();
+    let rg = rg_eigenvalues(rows).unwrap();
+    let above = rg.iter().filter(|v| v.0.hypot(v.1) >= ETOL).count();
+    assert_eq!((values.len(), modes.len()), (above, above));
+    // Each to round-off of the largest one, the small ones too.
+    let largest = rg.iter().fold(0.0_f64, |m, v| m.max(v.0.hypot(v.1)));
+    for e in &values {
+        let off = rg.iter().map(|v| (v.0 - e.re).hypot(v.1 - e.im));
+        let off = off.fold(f64::MAX, f64::min);
+        assert!(off < 1e-13 * largest, "{e:?}: {off:e} of {largest}");
+    }
+    for m in &modes {
+        let near = |v: f64, w: f64| (v - w).abs() < 1e-9 * (1.0 + w.abs());
+        let same =
+            |e: &&volar_dyn::eigen::Eigenvalue| near(e.re, m.value.re) && near(e.im, m.value.im);
+        assert!(values.iter().any(|e| same(&e)), "{:?}", m.value);
+        // A v = lambda v, the vector of unit norm.
+        let size = rows.iter().flatten().fold(1.0_f64, |s, x| s.max(x.abs()));
+        let norm: f64 = m.vector.iter().map(|c| c.re * c.re + c.im * c.im).sum();
+        assert!((norm - 1.0).abs() < 1e-14, "{norm}");
+        for (row, v) in rows.iter().zip(&m.vector) {
+            let sum = |f: fn(&Complex) -> f64| -> f64 {
+                row.iter().zip(&m.vector).map(|(x, c)| x * f(c)).sum()
+            };
+            let re = sum(|c| c.re) - (m.value.re * v.re - m.value.im * v.im);
+            let im = sum(|c| c.im) - (m.value.re * v.im + m.value.im * v.re);
+            assert!(re.hypot(im) < 1e-13 * size, "{:?}: {re:e} {im:e}", m.value);
+        }
+    }
+    values.iter().map(|e| (e.re, e.im)).collect()
+}
+
+#[test]
+fn as_many_eigenvalues_as_rg_keeps() {
+    for rows in matrices() {
+        kept(&rows);
+    }
+}
+
+/// Four neutral states in a chain (`x1' = 0`, `x2' = a x1`, ...) beside
+/// states of their own: only the latter's eigenvalues are listed, however
+/// small, and in whatever order the states stand.
+#[test]
+fn a_chain_of_neutral_states_is_left_out() {
+    let own = [-40.0, -2.5, 0.3, 1.5e-4, -2e-5, 3e-5, 7.0, 0.0];
+    for shift in 0..NSYS {
+        // 5 and 12 have no common factor: every state gets its own place.
+        let at = |k: usize| (5 * k + shift) % NSYS;
+        let mut rows = vec![vec![0.0; NSYS]; NSYS];
+        for (k, gain) in [1.0, 9.81, 10.0].into_iter().enumerate() {
+            rows[at(k + 1)][at(k)] = gain;
+        }
+        for (k, v) in own.into_iter().enumerate() {
+            rows[at(k + 4)][at(k + 4)] = v;
+            // The chain drives the others, as bank drives side slip.
+            rows[at(k + 4)][at(k % 4)] = 0.7 + k as f64;
+        }
+        let mut got = kept(&rows);
+        got.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut want: Vec<f64> = own.into_iter().filter(|v| *v != 0.0).collect();
+        want.sort_by(f64::total_cmp);
+        assert_eq!(got.len(), want.len(), "{shift}: {got:?}");
+        for (g, w) in got.iter().zip(want) {
+            assert!((g.0 - w).abs() <= 1e-15 * w.abs(), "{shift}: {got:?}");
+            assert_eq!(g.1, 0.0);
+        }
     }
 }

@@ -4626,7 +4626,7 @@ fn replay_check_outputs() {
     // math library (pinned with glibc's, as the recordings were made).
     let let_through = cases[0].1["numbers_let_through"].as_u64().unwrap();
     if volar_testdata::GLIBC_MATH {
-        assert_eq!(let_through, 139);
+        assert_eq!(let_through, 158);
     } else {
         assert!(let_through > 0, "{let_through}");
     }

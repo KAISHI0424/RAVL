@@ -10,18 +10,18 @@ b737 1 roll: One One
 b737 1 Dutch roll: One Two
 b737 1 spiral: One One
 supra 1 short period: One One
-supra 1 roll: One One
 supra 1 phugoid: One One
+supra 1 roll: One One
 supra 1 Dutch roll: One One
 supra 1 spiral: One One
 supra 2 short period: One One
-supra 2 roll: One One
 supra 2 phugoid: One One
+supra 2 roll: One One
 supra 2 Dutch roll: One One
 supra 2 spiral: One One
 supra 3 short period: One One
-supra 3 roll: One One
 supra 3 phugoid: One One
+supra 3 roll: One One
 supra 3 Dutch roll: One One
 supra 3 spiral: One One
 supra 4 short period: One One
@@ -93,9 +93,9 @@ bd2 4 Dutch roll: One One
 bd2 4 spiral: One One
 bd2 5 short period: One One
 bd2 5 short period: One One
-bd2 5 roll: One One
 bd2 5 phugoid: One One
 bd2 5 phugoid: Worse Worse
+bd2 5 roll: One One
 bd2 5 Dutch roll: One One
 bd2 5 spiral: One One
 bd2 6 short period: One One
@@ -129,40 +129,40 @@ bdc 3 Dutch roll: One One
 bdc 3 spiral: One One
 bdc 4 short period: One One
 bdc 4 short period: One One
-bdc 4 roll: One One
 bdc 4 phugoid: One One
 bdc 4 phugoid: Worse Worse
+bdc 4 roll: One One
 bdc 4 Dutch roll: One One
 bdc 4 spiral: One One
 bdc 5 short period: One One
 bdc 5 short period: One One
-bdc 5 roll: One One
 bdc 5 phugoid: One One
 bdc 5 phugoid: Worse Worse
+bdc 5 roll: One One
 bdc 5 Dutch roll: One One
 bdc 5 spiral: One One
 bdc 6 short period: One One
 bdc 6 short period: One One
-bdc 6 roll: One One
 bdc 6 phugoid: One One
 bdc 6 phugoid: Worse Worse
+bdc 6 roll: One One
 bdc 6 Dutch roll: One One
 bdc 6 spiral: One One
 bdc 7 short period: One One
 bdc 7 short period: One One
 bdc 7 phugoid: One One
-bdc 7 roll: One One
 bdc 7 phugoid: Worse Worse
+bdc 7 roll: One One
 bdc 7 Dutch roll: One One
 bdc 7 spiral: One One
 supergee 1 short period: One One
-supergee 1 roll: One One
 supergee 1 phugoid: One One
+supergee 1 roll: One One
 supergee 1 Dutch roll: One One
 supergee 1 spiral: Two Two
 supra0 1 short period: One One
-supra0 1 roll: One One
 supra0 1 phugoid: One One
+supra0 1 roll: One One
 supra0 1 Dutch roll: One One
 supra0 1 spiral: Worse Worse
 supra0 2 short period: One One
@@ -186,8 +186,8 @@ supra0 5 phugoid: One One
 supra0 5 Dutch roll: One One
 supra0 5 spiral: Two One
 suprad 1 short period: One One
-suprad 1 roll: One One
 suprad 1 phugoid: One One
+suprad 1 roll: One One
 suprad 1 Dutch roll: One One
 suprad 1 spiral: One One
 suprad 2 short period: One One

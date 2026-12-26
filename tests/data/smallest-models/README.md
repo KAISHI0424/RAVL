@@ -17,3 +17,11 @@ AVL has no trouble with either model. The body alone has no lift, so the
 neutral point in `pod/st.lst` is stars (a number past the field's width,
 from a lift slope that is round-off). `crates/volar-aero/tests/empty_strips_listings.rs` replays the
 sessions.
+
+`modes/` (T3123) holds a second session of each model, started the same way
+with the `.mass` file (10 kg; 1, 2 and 3 kg m^2) beside the `.avl` file:
+`MSET 0`, OPER with 10 m/s and the same angles, `X`, `S` (the `.run` file),
+then MODE's `N` and `W` (the `.eig` file). The body alone has four neutral states in a
+chain besides the usual ones (roll rate, bank, side velocity, side
+position); AVL lists 5 eigenvalues, the plate has 4.
+`crates/volar-cli/tests/modes_neutral_states.rs` compares them.

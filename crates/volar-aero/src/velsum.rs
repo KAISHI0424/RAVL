@@ -304,15 +304,24 @@ fn of_state(
 /// As [`velsum`].
 pub fn velsum_once(
     mesh: &Mesh,
-    (beta, planes, core): (f64, &ImagePlanes, &CoreSize),
+    options: (f64, &ImagePlanes, &CoreSize),
     circ: &Circulation,
     bodies: Option<&BodyVelocities>,
     flow: &Flow,
 ) -> Velocities {
+    let all = sums_once(mesh, options, &circulations(circ));
+    of_state(mesh.vortices.len(), all, circ, bodies, flow)
+}
+
+/// The velocities each circulation of `gs` induces, from rows of the velocity
+/// matrices that are computed, summed against all of `gs` and dropped.
+fn sums_once(
+    mesh: &Mesh,
+    (beta, planes, core): (f64, &ImagePlanes, &CoreSize),
+    gs: &[&[f64]],
+) -> impl Iterator<Item = PointVelocities> + use<> {
     let hs = horseshoes(mesh);
-    let n = hs.len();
-    let gs = circulations(circ);
-    let blocks = lane_blocks(&gs, n);
+    let blocks = lane_blocks(gs, hs.len());
     let sums = |points: &[crate::influence::FieldPoint], self_test: bool| -> Vec<Vec<Vec3>> {
         let rows =
             crate::influence::vvor_map_rows(beta, planes, core, &hs, points, self_test, |row| {
@@ -320,11 +329,10 @@ pub fn velsum_once(
             });
         per_vector(&rows, gs.len())
     };
-    let all = at_points(
+    at_points(
         sums(&control_points(mesh), false),
         sums(&bound_points(mesh), true),
-    );
-    of_state(n, all, circ, bodies, flow)
+    )
 }
 
 /// `VELSUM`'s results from the horseshoe velocities: the bodies' part at
@@ -406,12 +414,36 @@ pub struct UnitVelocities {
 /// If the matrices and the solutions disagree on the vortex count.
 #[must_use]
 pub fn unit_velocities(m: &VelocityMatrices, sol: &UnitSolutions) -> UnitVelocities {
-    let all = std::iter::once(&sol.g0).chain(&sol.gd).chain(&sol.gg);
-    let gs: Vec<&[f64]> = all.flatten().map(|g| &g[..]).collect();
-    let mut at = at_points(
+    let gs = unit_circulations(sol);
+    let at = at_points(
         sum_rows_many(&m.at_control, m.n, &gs),
         sum_rows_many(&m.at_bound, m.n, &gs),
     );
+    of_units(at, sol)
+}
+
+/// [`unit_velocities`] of [`velocity_matrices`]`(mesh, beta, planes, core)`,
+/// bit for bit, without holding the matrices (T2814, as [`velsum_once`]).
+///
+/// # Panics
+/// As [`unit_velocities`].
+#[must_use]
+pub fn unit_velocities_once(
+    mesh: &Mesh,
+    options: (f64, &ImagePlanes, &CoreSize),
+    sol: &UnitSolutions,
+) -> UnitVelocities {
+    of_units(sums_once(mesh, options, &unit_circulations(sol)), sol)
+}
+
+/// Every unit solution: `GAM_U_0`, then `GAM_U_D` and `GAM_U_G`.
+fn unit_circulations(sol: &UnitSolutions) -> Vec<&[f64]> {
+    let all = std::iter::once(&sol.g0).chain(&sol.gd).chain(&sol.gg);
+    all.flatten().map(|g| &g[..]).collect()
+}
+
+/// The [`UnitVelocities`] from the velocities of [`unit_circulations`].
+fn of_units(mut at: impl Iterator<Item = PointVelocities>, sol: &UnitSolutions) -> UnitVelocities {
     let mut per_unit = || -> [PointVelocities; UNITS] {
         std::array::from_fn(|_| at.next().expect("one per unit solution"))
     };

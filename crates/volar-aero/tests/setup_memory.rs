@@ -95,4 +95,28 @@ fn a_setup_holds_72_bytes_per_pair_of_vortices() {
         peak.is_none_or(|[_, p]| 2 * p < 3 * memory.total()),
         "{peak:?}"
     );
+    drop(results);
+
+    // T2814: over eight Mach numbers each thread builds a setup of its own,
+    // which holds only the AIC and its factors (a third of a setup) while it is
+    // built, and none of the matrices after. The rest of the peak is the
+    // results, too much beside the setups of a few threads.
+    let points: Vec<_> = (0..8)
+        .map(|k| {
+            let mut p = base.clone();
+            p.mach = 0.1 * f64::from(k);
+            p
+        })
+        .collect();
+    let (peak, (results, setups)) =
+        measured(|| solve_grid(&case.avl, &mesh, &points, &deldes, true));
+    assert!(results.iter().all(Result::is_ok));
+    assert_eq!(setups, 8);
+    eprintln!("eight Mach numbers: {peak:?}");
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let all = threads.min(8) * memory.total();
+    assert!(
+        threads < 4 || peak.is_none_or(|[_, p]| 4 * p < 3 * all),
+        "{peak:?} {threads}"
+    );
 }

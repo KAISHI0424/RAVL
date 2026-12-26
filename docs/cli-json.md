@@ -34,6 +34,7 @@ The file loads (exit code 0):
 | `surfaces` | number | Surfaces AVL builds, `YDUPLICATE` images included |
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
+| `empty_surfaces` | array | Only when a surface has no vortex elements (`Nchordwise` below 1, T3085): the names of all that have none, which carry no load (the text output's `note: surface ... has no vortex elements` lines) |
 | `no_wake_lag` | object | Only when every surface shares one `COMPONENT` though one lies behind another (T2761), so that `volar modes --rate-terms` finds no wake lag: `component`, `surfaces` (how many share it, images included) and `lag_pairs`, the `[upstream, downstream]` names `--lag-pairs` can lag instead (the text output's `note: all 11 surfaces share COMPONENT 1` line) |
 | `wake_cores` | array | Only when a surface's wake passes a surface of another component inside its vortex cores (T2675): per pair `upstream`, `downstream`, `height` (the surface's least height over the wake), `radius` (the largest core there), `strip_width` (the strips of `upstream` that would clear it, or null) and `core`, a `CORE` line's three numbers that do (the text output's `note: the wake of ...` line) |
 

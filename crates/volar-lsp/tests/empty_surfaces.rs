@@ -38,7 +38,7 @@ fn keys(text: &str) -> Vec<(u32, u32, u32, String)> {
 
 fn one(name: &str) -> String {
     format!(
-        "surface `{name}` has no vortex elements (Nchordwise is 0): it carries no load, as in AVL"
+        "surface `{name}` has no vortex elements (Nchordwise is below 1): it carries no load, as in AVL"
     )
 }
 
@@ -62,11 +62,7 @@ fn none_some_and_all() {
         (full, full, vec![]),
         (full, "0 1.0 4 1.0", vec![tail(0, 1, &tail_only)]),
         (full, "\t 0\t1.0 4 1.0", vec![tail(2, 3, &tail_only)]),
-        (
-            full,
-            "  00,1.0,4,1.0",
-            vec![tail(2, 4, &tail_only.replace("is 0", "is 00"))],
-        ),
+        (full, "  00,1.0,4,1.0", vec![tail(2, 4, &tail_only)]),
         ("0 1.0 6 1.0", full, vec![wing(0, 1, &wing_only)]),
         (
             " 0 1.0 6 1.0",
@@ -74,11 +70,7 @@ fn none_some_and_all() {
             vec![wing(1, 2, ALL), tail(0, 1, ALL)],
         ),
         // AVL takes a negative number as none.
-        (
-            full,
-            " -2 1.0 4 1.0",
-            vec![tail(1, 3, &tail_only.replace("is 0", "is -2"))],
-        ),
+        (full, " -2 1.0 4 1.0", vec![tail(1, 3, &tail_only)]),
         // One chordwise vortex is enough.
         ("1 1.0 6 1.0", "1 1.0 4 1.0", vec![]),
     ];

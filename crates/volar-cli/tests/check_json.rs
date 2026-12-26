@@ -43,6 +43,7 @@ fn without_run_lines(name: &str, txt: &str) -> String {
         .filter(|l| !l.starts_with(&format!("{name}: note: the wake of ")))
         // T2777: the JSON's `summary` has the 0 strips and vortices.
         .filter(|l| !l.starts_with(&format!("{name}: note: no surface has ")))
+        .filter(|l| !l.starts_with(&format!("{name}: note: surface `")))
         .map(|l| format!("{l}\n"))
         .collect()
 }
@@ -99,6 +100,13 @@ fn compare(dir: &Path, name: &str) -> bool {
     let all = shown(&plain.stdout);
     let note = all.lines().find(|l| l.contains(": note: all "));
     assert_eq!(note, lag.as_deref(), "{name}");
+    // T3085: a line for each of `empty_surfaces`.
+    let none = &Value::Array(Vec::new());
+    let empty = v.get("empty_surfaces").unwrap_or(none).as_array().unwrap();
+    let start = format!("{name}: note: surface `");
+    let noted = all.lines().filter_map(|l| l.strip_prefix(&start));
+    let noted: Vec<&str> = noted.map(|l| l.split('`').next().unwrap()).collect();
+    assert_eq!(noted, *empty, "{name}");
     // T2675: a line for each of `wake_cores`.
     let cores = v
         .get("wake_cores")
@@ -119,7 +127,7 @@ fn compare(dir: &Path, name: &str) -> bool {
         .as_object()
         .unwrap()
         .keys()
-        .filter(|k| !["no_wake_lag", "wake_cores"].contains(&k.as_str()))
+        .filter(|k| !["no_wake_lag", "wake_cores", "empty_surfaces"].contains(&k.as_str()))
         .collect();
     match v["status"].as_str().unwrap() {
         "loaded" => {

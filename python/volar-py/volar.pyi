@@ -537,6 +537,7 @@ class _Check(_CheckBase, total=False):
     # Only when they apply.
     mass: dict[str, object]
     polars: dict[str, object]
+    empty_surfaces: list[str]
     no_wake_lag: _NoWakeLagPairs
     wake_cores: list[_WakeCore]
 

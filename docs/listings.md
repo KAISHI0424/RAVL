@@ -68,8 +68,9 @@ except where AVL reads a vortex the strip doesn't have:
 - `ai` of the strips when no vortex comes before them: AVL prints `NaN`,
   VOLAR the downwash at the first vortex after them.
 
-`volar check` notes a model whose surfaces have no vortex at all. The far
-field (`CDff`, `e`) is `NaN` there, as in AVL. AVL's MODE menu stops with a
+`volar check` and the VS Code editor note a surface without vortices, and a
+model whose surfaces have none at all. The far field (`CDff`, `e`) is `NaN`
+there, as in AVL. AVL's MODE menu stops with a
 segmentation fault on such a model; `volar modes`, `volar locus` and `volar
 response` say in one line why there are no modes.
 

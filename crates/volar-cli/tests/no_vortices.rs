@@ -3,7 +3,9 @@
 //! (`volar-aero`'s `empty_strips_listings` compares the listings), and the
 //! commands that need modes, where AVL stops with a segmentation fault,
 //! refuse in one line. A model with a vortex, or with bodies only, gets none
-//! of it.
+//! of it. T3085: a surface without one beside others that have some has a
+//! note of its own, also with an image and for a negative number, and
+//! `volar check --json` names every such surface; none of AVL's samples.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -75,9 +77,90 @@ fn check_notes_it() {
             "{stem}.avl: note: {WHAT}: the surfaces carry no load and the far field is NaN, as in AVL\n"
         );
         assert_eq!(out.matches(&note).count(), usize::from(noted), "{out}");
-        assert_eq!(out.contains("Nchordwise"), noted, "{out}");
+        assert_eq!(out.contains(WHAT), noted, "{out}");
     }
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The text's notes on empty surfaces, and the JSON's names.
+fn noted(dir: &Path, file: &str) -> (Vec<String>, Option<serde_json::Value>) {
+    let out = volar(dir, &["check", file]);
+    assert_eq!(out.status.code(), Some(0), "{file}: {}", text(&out.stderr));
+    let out = String::from_utf8_lossy(&out.stdout).into_owned();
+    let notes = out.lines().filter(|l| l.contains("carr"));
+    let notes = notes.map(str::to_string).collect();
+    let out = volar(dir, &["check", "--json", file]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    (notes, v.get("empty_surfaces").cloned())
+}
+
+#[test]
+fn check_names_each_empty_surface() {
+    let dir = set_up("each");
+    let one = |file: &str, name: &str| {
+        format!(
+            "{file}: note: surface `{name}` has no vortex elements (Nchordwise is below 1): \
+             it carries no load, as in AVL"
+        )
+    };
+    let all = |file: &str| {
+        format!(
+            "{file}: note: {WHAT}: the surfaces carry no load and the far field is NaN, as in AVL"
+        )
+    };
+    let wing = |name: &str, spacing: &str| {
+        WING.replace("Wing", name)
+            .replace("4 1.0 6 1.0\n", &format!("{spacing}\n"))
+    };
+    let mirrored = "-3 1.0 6 1.0\nYDUPLICATE\n0.0";
+    let (full, none) = ("4 1.0 6 1.0", "0 1.0 6 1.0");
+    let cases = [
+        ("full.avl", [full, full], vec![], vec![]),
+        (
+            "fin.avl",
+            [full, none],
+            vec![one("fin.avl", "Fin")],
+            vec!["Fin"],
+        ),
+        (
+            "left.avl",
+            [mirrored, full],
+            vec![one("left.avl", "Wing")],
+            vec!["Wing"],
+        ),
+        (
+            "two.avl",
+            [none, mirrored],
+            vec![all("two.avl")],
+            vec!["Wing", "Fin"],
+        ),
+    ];
+    for (file, [a, b], notes, names) in cases {
+        let avl = format!("{HEAD}{}{}", wing("Wing", a), wing("Fin", b));
+        std::fs::write(dir.join(file), avl).unwrap();
+        let json = (!names.is_empty()).then(|| serde_json::json!(names));
+        assert_eq!(noted(&dir, file), (notes, json), "{file}");
+    }
+    // Two empty ones beside a third: a line each, in the file's order.
+    let avl = [HEAD, &wing("A", none), &wing("B", full), &wing("C", none)].concat();
+    std::fs::write(dir.join("three.avl"), avl).unwrap();
+    let notes = vec![one("three.avl", "A"), one("three.avl", "C")];
+    let names = serde_json::json!(["A", "C"]);
+    assert_eq!(noted(&dir, "three.avl"), (notes, Some(names)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn no_sample_has_an_empty_surface() {
+    let dir = volar_testdata::runs_dir();
+    let names = std::fs::read_dir(&dir).unwrap();
+    let names = names.map(|e| e.unwrap().file_name().into_string().unwrap());
+    let mut files: Vec<String> = names.filter(|n| n.ends_with(".avl")).collect();
+    files.sort();
+    assert!(files.len() > 20);
+    for file in &files {
+        assert_eq!(noted(&dir, file), (vec![], None), "{file}");
+    }
 }
 
 #[test]

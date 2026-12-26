@@ -74,35 +74,23 @@ fn wake_lag_hint(text: &str, mesh: &volar_geom::mesh::Mesh) -> Option<Diagnostic
 }
 
 /// T2778: a note on the `Nchordwise` of each surface that has no vortex
-/// element, which AVL takes without a word; when no surface has one, in the
-/// words of `volar check` (T2777).
+/// element, in the words of `volar check` (T2777, T3085).
 fn empty_surfaces(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> {
-    let is_empty = |s: &&volar_io::avl::Surface| s.n_chord <= 0;
-    let all = file.surfaces.iter().all(|s| is_empty(&s));
-    let of = |s: &volar_io::avl::Surface| {
+    let empty = volar_geom::input::EmptySurfaces::of(file);
+    let of = |&k: &usize| {
+        let s = &file.surfaces[k];
+        let one = volar_geom::input::EmptySurfaces::text_of(&s.name);
+        let message = empty.all.as_ref().unwrap_or(&one);
         let line = nth_line(text, s.line.saturating_sub(1));
         let blank = line.chars().take_while(|c| c.is_whitespace()).count();
-        // As the file has it: AVL takes -2 as -1.
         let number = line.trim_start().split([' ', '\t', ',']).next();
-        let number = number.unwrap_or("");
-        let message = if all {
-            format!(
-                "{}: the surfaces carry no load and the far field is NaN, as in AVL",
-                volar_geom::input::NO_VORTICES
-            )
-        } else {
-            format!(
-                "surface `{}` has no vortex elements (Nchordwise is {number}): it carries no \
-                 load, as in AVL",
-                s.name
-            )
-        };
+        let width = number.unwrap_or("").encode_utf16().count() as u32;
         let info = DiagnosticSeverity::INFORMATION;
-        let mut d = diagnostic(text, s.line, blank + 1, info, &message);
-        d.range.end.character = d.range.start.character + number.encode_utf16().count() as u32;
+        let mut d = diagnostic(text, s.line, blank + 1, info, message);
+        d.range.end.character = d.range.start.character + width;
         d
     };
-    file.surfaces.iter().filter(is_empty).map(of).collect()
+    empty.surfaces.iter().map(of).collect()
 }
 
 /// Diagnostics for the text of a `.mass` file at `path` (if it has one on

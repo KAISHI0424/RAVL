@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use volar_geom::input::EmptySurfaces;
 use volar_geom::mesh::NoWakeLag;
 use volar_io::avl::AvlFile;
 use volar_io::polar_side::{FlapLines, refused_lines};
@@ -100,22 +101,6 @@ pub fn building_lines(file: &AvlFile, latin1: bool) -> Vec<u8> {
         }
     }
     out
-}
-
-/// The note for a file with surfaces but without a single vortex element
-/// (T2777): the far field is 0 without strips, 0 / 0 with empty ones.
-fn no_vortices(file: &AvlFile) -> Option<String> {
-    let s = volar_geom::input::LoadSummary::of(file).ok()?;
-    if file.surfaces.is_empty() || s.vortices != 0 {
-        None
-    } else if s.strips == 0 {
-        Some("no surface has strips: the surfaces carry no load, as in AVL".into())
-    } else {
-        Some(format!(
-            "{}: the surfaces carry no load and the far field is NaN, as in AVL",
-            crate::dynamics::NO_VORTICES
-        ))
-    }
 }
 
 /// What the wakes of `file`'s surfaces do to the ones behind them.
@@ -429,6 +414,11 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
             if let Some(m) = mass {
                 v["mass"] = m.clone();
             }
+            let empty = EmptySurfaces::of(file).surfaces;
+            if !empty.is_empty() {
+                let names = empty.iter().map(|&k| file.surfaces[k].name.as_str());
+                v["empty_surfaces"] = names.collect();
+            }
             if let Some(n) = &wakes.lag {
                 v["no_wake_lag"] = json!({
                     "component": n.component,
@@ -627,9 +617,9 @@ pub fn run(
             // T818: reference values AVL changes or keeps silently.
             let (refs_text, refs_error) = reference_lines(&name, &bytes, &file);
             print!("{refs_text}");
-            // T2777: surfaces, but no vortex on any of them; T2761: surfaces
+            // T2777, T3085: surfaces without a vortex; T2761: surfaces
             // the rate terms can't lag; T2675: wakes whose cores reach a tail.
-            let empty = no_vortices(&file);
+            let empty = EmptySurfaces::of(&file).notes(&file);
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());
             let cores = wakes.cores.iter().map(ToString::to_string);

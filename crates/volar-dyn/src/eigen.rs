@@ -179,6 +179,20 @@ pub fn eigenmodes(
     bref: f64,
     unitl: f64,
 ) -> Result<Vec<Mode>, EigenError> {
+    modes_where(a, |e| above_tolerance(e, vee, bref, unitl))
+}
+
+/// [`eigenmodes`] without AVL's tolerance: every mode but those exactly at
+/// zero, such as the position's and the heading's. For following a mode
+/// to neutral stability, where the tolerance would drop it (T3124).
+fn moving_modes(a: &[[f64; NSYS]; NSYS]) -> Result<Vec<Mode>, EigenError> {
+    modes_where(a, |e| e.re != 0.0 || e.im != 0.0)
+}
+
+fn modes_where(
+    a: &[[f64; NSYS]; NSYS],
+    keep: impl Fn(&Eigenvalue) -> bool,
+) -> Result<Vec<Mode>, EigenError> {
     let parts = Isolated::of(a);
     let mut modes = Vec::new();
     if !parts.active.is_empty() {
@@ -200,7 +214,7 @@ pub fn eigenmodes(
         };
         for j in 0..parts.active.len() {
             let value = value(j);
-            if !above_tolerance(&value, vee, bref, unitl) {
+            if !keep(&value) {
                 continue;
             }
             let mut vector = column(j)?;
@@ -225,7 +239,7 @@ pub fn eigenmodes(
             re: a[j][j],
             im: 0.0,
         };
-        if above_tolerance(&value, vee, bref, unitl) {
+        if keep(&value) {
             let vector = inverse_iteration(a, value.re)?;
             modes.push(Mode { value, vector });
         }
@@ -1287,7 +1301,8 @@ pub struct RefinedCrossing {
 }
 
 /// Why [`refine_crossing`] stopped: the tracked mode's real part has the
-/// same sign at both ends (`lo`, `hi` and the real parts there).
+/// same sign at `lo` and `hi`, or jumps over zero between them (T3124; the
+/// real parts are then those beside the jump).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoCrossing {
     /// The real part at `lo`.
@@ -1317,7 +1332,8 @@ impl std::error::Error for NoCrossing {}
 ///
 /// # Errors
 /// [`NoCrossing`] when the tracked mode's real part has the same sign at
-/// `lo` and `hi`.
+/// `lo` and `hi`, or jumps from one sign to the other, since a pair splits
+/// into two real roots between them.
 pub fn refine_crossing(
     mut modes_at: impl FnMut(f64) -> Vec<Mode>,
     crossing: &Crossing,
@@ -1355,6 +1371,7 @@ pub fn refine_crossing(
             at_hi: fb.re,
         });
     }
+    let ends = fa.re.abs() + fb.re.abs();
     let (mut wa, mut wb) = (1.0, 1.0);
     let mut side = 0;
     let mut best = if fa.re.abs() < fb.re.abs() {
@@ -1393,6 +1410,16 @@ pub fn refine_crossing(
         if solves > 200 {
             break;
         }
+    }
+    // Another mode was followed on each side of the last bracket (a pair
+    // that splits into two real roots there): no mode is at zero. Next to a
+    // double root the real part goes as the root of the distance, 1e-5 for
+    // a bracket of 1e-10, so a jump is far above that.
+    if best.1.re.abs() > 1e-3 * ends {
+        return Err(NoCrossing {
+            at_lo: fa.re,
+            at_hi: fb.re,
+        });
     }
     Ok(RefinedCrossing {
         parameter: best.0,
@@ -1440,7 +1467,10 @@ impl std::error::Error for MarginError {}
 /// of `scales` (in sweep order), their modes tracked ([`track_modes`]),
 /// the first crossing ([`crossings`]: lowest state, then track) refined
 /// to `1e-10` in the scale ([`refine_crossing`]). `None` when no mode
-/// crosses over the range. A VOLAR addition.
+/// crosses over the range. The refinement leaves out AVL's tolerance
+/// ([`ETOL`]), which would drop a slow mode beside its crossing (T3124),
+/// unless a mode is smaller than it at the ends of the bracket already. A
+/// VOLAR addition.
 ///
 /// # Errors
 /// [`MarginError`]: a state SYSMAT or the eigensolver refuses, or a
@@ -1577,18 +1607,22 @@ fn margin_by(
     cut_at_drop: bool,
 ) -> Result<(Option<StabilityMargin>, Option<usize>), MarginError> {
     use crate::sysmat::ip;
-    let solve = |index: usize, s: f64| -> Result<Vec<Mode>, SensitivitySweepError> {
+    let solve = |index: usize, s: f64, all: bool| -> Result<Vec<Mode>, SensitivitySweepError> {
         let p = scaled(s);
         let a = crate::sysmat::sysmat(&p)
             .map_err(|missing| SensitivitySweepError::Refused { index, missing })?
             .a;
-        eigenmodes(&a, p.parval[ip::VEE], p.bref, p.unitl)
-            .map_err(|error| SensitivitySweepError::Eigen { index, error })
+        let modes = if all {
+            moving_modes(&a)
+        } else {
+            eigenmodes(&a, p.parval[ip::VEE], p.bref, p.unitl)
+        };
+        modes.map_err(|error| SensitivitySweepError::Eigen { index, error })
     };
     let states = scales
         .iter()
         .enumerate()
-        .map(|(i, &s)| solve(i, s))
+        .map(|(i, &s)| solve(i, s, false))
         .collect::<Result<Vec<_>, _>>()
         .map_err(MarginError::State)?;
     let (states, stop) = match track_modes(&states) {
@@ -1599,7 +1633,11 @@ fn margin_by(
     let order = track_modes(states).map_err(MarginError::Tracking)?;
     for c in crossings(states, &order, &scales[..states.len()]) {
         let (lo, hi) = (scales[c.state], scales[c.state + 1]);
-        let modes = |s: f64| solve(c.state, s).unwrap_or_default();
+        // Without the tolerance, if that adds no mode at the ends: one that
+        // is round-off of zero has no sign to follow.
+        let same = |i: usize| solve(i, scales[i], true).is_ok_and(|m| m.len() == states[i].len());
+        let all = same(c.state) && same(c.state + 1);
+        let modes = |s: f64| solve(c.state, s, all).unwrap_or_default();
         let (scale, frequency, destabilizing) = match refine_crossing(modes, &c, lo, hi, 1e-10) {
             Ok(r) => (r.parameter, r.frequency, c.destabilizing),
             // T2816: a pair splits into two real roots (or two meet) inside
@@ -1607,7 +1645,7 @@ fn margin_by(
             // not the one that crosses.
             Err(_) => {
                 let values = |s: f64| {
-                    let m = solve(c.state, s).map_err(MarginError::State)?;
+                    let m = solve(c.state, s, all).map_err(MarginError::State)?;
                     Ok(m.iter().map(|m| m.value).collect::<Vec<_>>())
                 };
                 match count_change(values, lo, hi, 1e-10)? {

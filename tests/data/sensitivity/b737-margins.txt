@@ -12,18 +12,18 @@
    CY_p           1.0952e0         none
    CY_q        -3.2696e-14         none
    CY_r          -5.8072e1         none
-   CZ_u          8.4409e-1   -2.9082e-1   -2.4548e-1   -1.3117e-4  stable
+   CZ_u          8.4409e-1   -2.9083e-1   -2.4549e-1     0.0000e0  stable
    CZ_v        -1.2273e-16         none
    CZ_w           7.3292e0         none
    CZ_p        -1.2434e-14         none
    CZ_q           1.2217e2         none
    CZ_r        -7.2442e-15         none
    Cl_u         2.4503e-17         none
-   Cl_v         -2.4961e-1    4.1642e-1   -1.0394e-1     0.0000e0  stable
+   Cl_v         -2.4961e-1    4.1861e-1   -1.0449e-1     0.0000e0  stable
    Cl_w         3.4694e-18         none
    Cl_p          -3.2587e1   -1.5212e-1     4.9570e0    2.1708e-1  stable
    Cl_q         2.3870e-15         none
-   Cl_r           1.2128e1     2.3945e0     2.9039e1     0.0000e0  unstable
+   Cl_r           1.2128e1     2.3888e0     2.8971e1     0.0000e0  unstable
    Cm_u          6.3091e-2         none
    Cm_v        -7.8236e-16         none
    Cm_w          -1.8836e0   -3.9829e-1    7.5022e-1    3.3215e-2  unstable

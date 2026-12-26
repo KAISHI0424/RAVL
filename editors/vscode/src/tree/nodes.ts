@@ -105,31 +105,53 @@ export function runSummary(result: unknown): RunSummary | undefined {
   };
 }
 
+/**
+ * T2877: the surface that surface `i` is the `YDUPLICATE` image of, or
+ * undefined for one of the file's own. AVL puts an image right after its
+ * surface and names it "NAME (YDUP)", cut at its titles' 40 characters.
+ */
+export function imageOf(names: readonly string[], i: number): string | undefined {
+  const own = i > 0 ? names[i - 1] : undefined;
+  return own !== undefined && names[i] !== own && names[i] === `${own} (YDUP)`.slice(0, 40).trimEnd() ? own : undefined;
+}
+
 /** T136: the results nodes under run case `n` once it has run. */
 export function resultNodes(n: number, run: RunSummary): Node[] {
   const id = `runcase/${n}`;
   const cl = (v: unknown) => (typeof v === "number" ? `cl ${avlNumber(v, 4)}` : "");
-  const strips = (surfaces: NonNullable<RunSummary["surfaces"]>): Node => ({
-    id: `${id}/strips`,
-    label: "Strips",
-    description: `${surfaces.reduce((k, f) => k + f.strips.length, 0)} strips`,
-    icon: "list-flat",
-    // T1632: the table with a row per surface.
-    results: "Strips",
-    children: surfaces.map((f, i) => ({
-      id: `${id}/strips/${i}`,
-      label: f.name,
-      description: `${f.strips.length} strips`,
-      icon: "symbol-class",
-      children: f.strips.map((t, k) => ({
-        id: `${id}/strips/${i}/${k}`,
-        label: `Strip ${k + 1}`,
-        description: cl(t.cl),
-        icon: "symbol-field",
-        children: [],
+  const strips = (surfaces: NonNullable<RunSummary["surfaces"]>): Node => {
+    // T2877: the images' strips are counted apart as well.
+    const of = surfaces.map((_, i) =>
+      imageOf(
+        surfaces.map((f) => f.name),
+        i,
+      ),
+    );
+    const sum = (fs: typeof surfaces) => fs.reduce((k, f) => k + f.strips.length, 0);
+    const images = sum(surfaces.filter((_, i) => of[i] !== undefined));
+    return {
+      id: `${id}/strips`,
+      label: "Strips",
+      description: `${sum(surfaces)} strips${images > 0 ? ` (${images} in images)` : ""}`,
+      icon: "list-flat",
+      // T1632: the table with a row per surface.
+      results: "Strips",
+      children: surfaces.map((f, i) => ({
+        id: `${id}/strips/${i}`,
+        label: f.name,
+        description: `${f.strips.length} strips`,
+        ...(of[i] === undefined ? {} : { tooltip: `YDUPLICATE image of ${of[i]}` }),
+        icon: "symbol-class",
+        children: f.strips.map((t, k) => ({
+          id: `${id}/strips/${i}/${k}`,
+          label: `Strip ${k + 1}`,
+          description: cl(t.cl),
+          icon: "symbol-field",
+          children: [],
+        })),
       })),
-    })),
-  });
+    };
+  };
   return [
     { id: `${id}/forces`, label: "Forces", icon: "symbol-number", results: "Forces and moments (FT)", children: [] },
     {

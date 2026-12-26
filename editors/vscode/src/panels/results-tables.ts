@@ -1019,7 +1019,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     // T1914: the category and class the levels are for, as `volar modes --table` heads its levels block.
     const lv = obj(obj((a as unknown as Json).modes).levels);
     const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
-    // T2757: a caption says "-" for a number the run could not give.
+    // T2757: a caption says "-" for a number the run could not give (T3098: and the damping column).
     const said = (x: unknown, d: number) => (x === "NaN" || Number.isNaN(x) ? "-" : v(x, d));
     const notes = [
       missingModesNote(m.modes as Json[]),
@@ -1056,7 +1056,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         v(k.re, 5),
         v(k.im, 5),
         v(k.natural_frequency, 5),
-        v(k.damping_ratio, 4),
+        // T3098: a mode at exactly zero has none (0/0).
+        said(k.damping_ratio, 4),
         v(k.period, 4),
         v(k.time_to_half, 4),
         v(k.time_to_double, 4),

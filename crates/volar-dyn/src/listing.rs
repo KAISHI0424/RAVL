@@ -340,13 +340,19 @@ fn summary_table(
     out.push('\n');
     let opt = |v: Option<f64>| v.map_or_else(|| format!("{:>12}", "-"), |x| format!("{x:>12.4e}"));
     for (k, (m, i)) in modes.iter().zip(infos).enumerate() {
+        // T3098: a mode at exactly zero has no damping ratio (0/0).
+        let damping = if i.damping_ratio.is_nan() {
+            "-".to_string()
+        } else {
+            format!("{:.4}", i.damping_ratio)
+        };
         out.push_str(&format!(
-            "   {:<13}{:>12.4e}{:>12.4e}{:>12.4e}{:>10.4}{}{}{}",
+            "   {:<13}{:>12.4e}{:>12.4e}{:>12.4e}{:>10}{}{}{}",
             i.name.label(),
             m.value.re,
             m.value.im,
             i.natural_frequency,
-            i.damping_ratio,
+            damping,
             opt(i.period),
             opt(i.time_to_half),
             opt(i.time_to_double)

@@ -1834,7 +1834,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 49  # sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 50  # track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2367,7 +2367,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
     others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
     assert others - {n for row in rows for n in row} == {
-        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_models", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
+        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
     }
 
 
@@ -3227,6 +3227,59 @@ def test_locus_refusals():
         with pytest.raises(ValueError) as e:
             volar.locus(path, **kwargs)
         assert f"volar locus: {e.value}\n" == out.stderr
+
+
+@pytest.mark.parametrize("sample", ["plane", "bd", "supra"])
+def test_track_modes_over_speeds(sample):
+    """`volar.track_modes` over 16 speeds: every step a permutation; a pair's
+    halves stay together with the signs of `im`; each track's root moves less
+    than it would to any other mode of its kind; and the modes of every other
+    answer in reverse give the same tracks."""
+    path = RUNS / f"{sample}.avl"
+    first = volar.modes(path, 1)["state"]["velocity"]
+    answers = [volar.modes(path, 1, velocity=first * (1 + 0.02 * i)) for i in range(16)]
+    order = volar.track_modes(answers)
+    n = len(answers[0]["modes"])
+    assert n == 8 and order[0] == list(range(n)) and len(order) == 16
+    root = lambda s, j: complex(answers[s]["modes"][j]["re"], answers[s]["modes"][j]["im"])
+    names = [[a["modes"][j]["name"] for j in o] for a, o in zip(answers, order)]
+    for s in range(16):
+        assert sorted(order[s]) == list(range(n))
+        assert names[s] == names[0]
+        for k in range(n):
+            now, was = root(s, order[s][k]), root(max(s - 1, 0), order[max(s - 1, 0)][k])
+            assert (now.imag > 0, now.imag < 0) == (was.imag > 0, was.imag < 0)
+            same = [root(s, j) for j in range(n) if answers[s]["modes"][j]["name"] == names[s][k]]
+            assert abs(now - was) == min(abs(r - was) for r in same)
+    for a in answers[1::2]:
+        a["modes"].reverse()
+    turned = [[n - 1 - j for j in o] if s % 2 else o for s, o in enumerate(order)]
+    assert volar.track_modes(answers) == turned
+
+
+def test_track_modes_through_a_split():
+    """A pair that splits, and two real modes that meet, by hand; and what
+    `volar.track_modes` refuses."""
+
+    def answer(*modes):
+        def vector(along):
+            return [{"state": "u", "re": x, "im": 0.0} for x in along + [0.0] * (12 - len(along))]
+
+        return {"modes": [{"re": re, "im": im, "vector": vector(v)} for re, im, v in modes]}
+
+    pair = answer((-1, 2, [1.0]), (-1, -2, [1.0]), (-3, 0, [0.0, 1.0]))
+    real = answer((-2, 0, [0.9, 0.1]), (-3.1, 0, [0.2, 0.9]), (-0.5, 0, [0.8, 0.1]))
+    assert volar.track_modes([pair, real, pair]) == [[0, 1, 2], [2, 0, 1], [0, 1, 2]]
+    assert volar.track_modes([]) == []
+    with pytest.raises(ValueError, match=r"^answers\[1\] has 1 modes, the first answer 3$"):
+        volar.track_modes([pair, answer((-1, 0, [1.0]))])
+    with pytest.raises(ValueError, match='^no "modes" in an answer$'):
+        volar.track_modes([{}])
+    real["modes"][1]["vector"].pop()
+    with pytest.raises(ValueError, match="^a vector has 11 components, not 12$"):
+        volar.track_modes([pair, real])
+    with pytest.raises(TypeError):
+        volar.track_modes([1])
 
 
 def test_modes_rate_term_refusals():

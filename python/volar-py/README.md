@@ -155,7 +155,9 @@ modes --polars` does, and the dict says with `clamped`, `re_range`,
 `re_range_at` and `swept` how the tables were read. `velocity=40`
 trims the case for level flight at that speed first (in the .mass file's
 units), or `cl=0.6` to that lift coefficient, as `volar modes --velocity`
-and `--cl` do, so a loop over speeds needs no run files;
+and `--cl` do, so a loop over speeds needs no run files
+(`volar.track_modes(answers)` then says which mode of each answer goes on
+from which, for a root-locus plot);
 `cg_margin=True` adds how far aft the CG can move before another mode
 turns unstable, as `volar modes --cg-margin` finds it;
 `apparent_about_cg=True` takes the air's apparent inertia about the

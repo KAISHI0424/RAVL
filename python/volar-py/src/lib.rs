@@ -2999,6 +2999,59 @@ fn rerun_failed(
     })
 }
 
+// T3145.
+/// Follows the modes of a list of answers of `volar.modes` (a range of
+/// speeds or CG places, each step a dict with `modes`), so that a root-locus
+/// plot joins the right points: `track_modes(answers)[s][k]` is the place in
+/// `answers[s]["modes"]` of the mode on track `k`; track `k` starts at the
+/// first answer's mode `k`. Modes go together by their eigenvectors, and a
+/// complex pair stays together: where it splits into two real modes, the
+/// larger one is on the track that had the positive `im`, and two real
+/// modes meet the same way round. Raises ValueError when an answer has
+/// another number of modes than the first one.
+#[pyfunction]
+fn track_modes(answers: Vec<Bound<'_, PyDict>>) -> PyResult<Vec<Vec<usize>>> {
+    use volar_dyn::eigen::{Complex, Eigenvalue, Mode};
+    use volar_dyn::sysmat::NSYS;
+    fn key<'py>(d: &Bound<'py, PyDict>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        d.get_item(name)?
+            .ok_or_else(|| PyValueError::new_err(format!("no {name:?} in an answer")))
+    }
+    let number = |d: &Bound<'_, PyDict>, name: &str| key(d, name)?.extract::<f64>();
+    let mode = |m: Bound<'_, PyDict>| -> PyResult<Mode> {
+        let parts: Vec<Bound<'_, PyDict>> = key(&m, "vector")?.extract()?;
+        if parts.len() != NSYS {
+            let text = format!("a vector has {} components, not {NSYS}", parts.len());
+            return Err(PyValueError::new_err(text));
+        }
+        let mut vector = [Complex { re: 0.0, im: 0.0 }; NSYS];
+        for (v, p) in vector.iter_mut().zip(&parts) {
+            *v = Complex {
+                re: number(p, "re")?,
+                im: number(p, "im")?,
+            };
+        }
+        let value = Eigenvalue {
+            re: number(&m, "re")?,
+            im: number(&m, "im")?,
+        };
+        Ok(Mode { value, vector })
+    };
+    let states = answers
+        .iter()
+        .map(|a| {
+            let modes: Vec<Bound<'_, PyDict>> = key(a, "modes")?.extract()?;
+            modes.into_iter().map(mode).collect::<PyResult<Vec<_>>>()
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    volar_dyn::eigen::track_modes(&states).map_err(|e| {
+        PyValueError::new_err(format!(
+            "answers[{}] has {} modes, the first answer {}",
+            e.index, e.found, e.expected
+        ))
+    })
+}
+
 // T2809.
 /// Writes the model of each geometry of a sweep file's points into the folder
 /// `folder`, as `volar sweep --models` does, so that AVL opens them:
@@ -5174,6 +5227,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_models, m)?)?;
+    m.add_function(wrap_pyfunction!(track_modes, m)?)?;
     m.add_function(wrap_pyfunction!(check, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;

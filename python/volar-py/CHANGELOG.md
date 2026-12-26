@@ -35,6 +35,8 @@ New functions:
   parameters, with error bounds.
 - `volar.sweep_models`: each geometry of a sweep's points as an `.avl` file
   that AVL opens, with the files it needs.
+- `volar.track_modes`: which mode of each answer of `volar.modes` goes on from
+  which, over a range of speeds or CG places.
 - `volar.write_csv` and `volar.read_csv`: the columns of `volar.sweep` or
   `volar.grid` as the CSV the programs write, and back.
 - `volar.sweep_best` and `volar.sweep_first`: the best row of a sweep's

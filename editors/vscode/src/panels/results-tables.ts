@@ -488,6 +488,9 @@ function oneMotion(modes: Json[], text: (x: number) => string): string | null {
   if (a * b < 0) {
     return "grows";
   }
+  if (a * b === 0) {
+    return "a root at zero, so no frequency";
+  }
   const w = Math.sqrt(a * b);
   return `frequency ${text(w)} rad/s, damping ratio ${text(-(a + b) / (2 * w))}`;
 }
@@ -1010,19 +1013,21 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     // T1914: the category and class the levels are for, as `volar modes --table` heads its levels block.
     const lv = obj(obj((a as unknown as Json).modes).levels);
     const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
+    // T2757: a caption says "-" for a number the run could not give.
+    const said = (x: unknown, d: number) => (x === "NaN" || Number.isNaN(x) ? "-" : v(x, d));
     const notes = [
       missingModesNote(m.modes as Json[]),
-      cgMarginNote(m.cg_margin, (x) => v(x, 4)),
+      cgMarginNote(m.cg_margin, (x) => said(x, 4)),
       typeof lv.category === "string" && typeof lv.class === "string"
         ? `MIL-F-8785C levels, category ${lv.category}, class ${named(lv.class)}`
         : null,
       sp === undefined
-        ? overdampedLine(m.modes as Json[], (x) => v(x, 4))
-        : `short period: n/alpha ${v(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)${overdampedNote(m.modes as Json[], (x) => v(x, 4))}`,
+        ? overdampedLine(m.modes as Json[], (x) => said(x, 4))
+        : `short period: n/alpha ${said(sp.n_alpha, 4)} g/rad, pair level ${levelLabel(sp.pair_level)} (the worse of its damping level and its CAP frequency level)${overdampedNote(m.modes as Json[], (x) => said(x, 4))}`,
       // T2732: the Dutch roll's |phi/beta|, and the limits it raised.
       dr === undefined
         ? null
-        : `Dutch roll: |phi/beta| ${v(dr.roll_sideslip, 4)}${raisedLimits(dr.omega2_phi_beta, dr.damping_frequency_rise, (x) => v(x, 4))}`,
+        : `Dutch roll: |phi/beta| ${said(dr.roll_sideslip, 4)}${raisedLimits(dr.omega2_phi_beta, dr.damping_frequency_rise, (x) => said(x, 4))}`,
     ].filter((n): n is string => n !== null);
     const caption = notes.length === 0 ? null : notes.join("\n");
     tables.push({

@@ -139,7 +139,9 @@ runs `APPGET` only after it has read one, also when the run case has its own
 mass and inertia. VOLAR follows AVL there
 (`volar_geom::apparent::ApparentMass::at_start_up`,
 `crates/volar-cli/tests/modes_no_mass.rs`, T3130); a `.mass` file beside the
-model, with any masses, brings the air's share back.
+model, with any masses, brings the air's share back. `volar modes` says so on
+stderr, its JSON holds `no_apparent_mass`, and the extension's Modes table has
+the note under it (T3131).
 
 ### Names in a banked turn
 

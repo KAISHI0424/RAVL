@@ -131,3 +131,64 @@ fn eigenvalues_without_a_mass_file_are_avls() {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+/// T3131: the note on stderr, and its words.
+const NOTE: &str = "no .mass file was read, so the modes leave out the air's apparent mass, as AVL's do (any mass file adds it: see docs/dynamics.md)";
+
+/// T3131: the note and the JSON's `no_apparent_mass` come exactly where the
+/// full system has no apparent mass: without a mass file. `-q` drops the note
+/// only, and `--approximate`'s system never holds the apparent mass.
+#[test]
+fn a_note_says_there_is_no_apparent_mass() {
+    let dir = folder("test");
+    let run = |args: &[&str]| {
+        let out = Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["modes", "test.avl", "--case", "1"])
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{args:?}: {err}");
+        (String::from_utf8(out.stdout).unwrap(), err)
+    };
+    let note = format!("volar modes: test.avl: {NOTE}\n");
+    let key = |json: &str| -> Option<bool> {
+        let v: serde_json::Value = serde_json::from_str(json).unwrap();
+        v.get("no_apparent_mass").map(|k| k.as_bool().unwrap())
+    };
+    for format in [&[][..], &["--table"], &["--json"]] {
+        let (out, err) = run(format);
+        assert_eq!(err.matches(&note).count(), 1, "{format:?}: {err}");
+        assert!(!out.contains("apparent mass"), "{format:?}: {out}");
+        let (quiet, err) = run(&[format, &["-q"]].concat());
+        assert_eq!((quiet, err), (out, String::new()), "{format:?}");
+    }
+    assert_eq!(key(&run(&["--json"]).0), Some(true));
+    assert_eq!(key(&run(&["--json", "-q"]).0), Some(true));
+    let (out, err) = run(&["--json", "--approximate"]);
+    assert_eq!(key(&out), None);
+    assert!(!err.contains("apparent"), "{err}");
+    // A mass file given, or beside the model.
+    let mass = "Lunit = 1.0 m\nMunit = 1.0 kg\nTunit = 1.0 s\ng = 9.81\nrho = 1.2\n\
+                3. 0. 0. 0. 2. 3. 4.\n";
+    std::fs::write(dir.join("other.mass"), mass).unwrap();
+    let (given, err) = run(&["--json", "--mass", "other.mass"]);
+    assert_eq!(key(&given), None);
+    assert!(!err.contains("apparent"), "{err}");
+    std::fs::write(dir.join("test.mass"), mass).unwrap();
+    let (beside, err) = run(&["--json"]);
+    assert_eq!(beside, given);
+    assert!(!err.contains("apparent"), "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3131: the extension's note under the Modes table has the same words.
+#[test]
+fn the_extensions_note_has_the_same_words() {
+    let ts = workspace_root().join("editors/vscode/src/panels/results-tables.ts");
+    let ts = std::fs::read_to_string(ts).unwrap();
+    assert_eq!(ts.matches(&format!("\"{NOTE}\";")).count(), 1);
+    assert!(ts.contains("export const NO_APPARENT_MASS"));
+}

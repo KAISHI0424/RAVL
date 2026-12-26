@@ -6,7 +6,7 @@
 //!   the case; in the JSON `margin_rows`' numbers bit for bit; all else
 //!   unchanged. On plane, b737 and bd's seven cases, over three ranges.
 //! - Each margin found is one: the eigenvalues of the system with the
-//!   derivative scaled a little less and a little more have a different
+//!   derivative scaled 1e-6 less and 1e-6 more have a different
 //!   number of unstable modes.
 //! - The recipe's numbers; the refusals.
 
@@ -14,9 +14,10 @@ use assert_cmd::Command;
 use serde_json::Value;
 use volar_cli::dynamics::{Loaded, Outcome, session_systems};
 use volar_cli::modes_json::margin_scales;
-use volar_dyn::eigen::{Derivative, eigenvalues};
+use volar_dyn::eigen::Derivative;
+use volar_dyn::eispack::rg_eigenvalues;
 use volar_dyn::listing::{MarginRow, margin_rows, margin_table};
-use volar_dyn::sysmat::{SysInputs, ip, sysmat};
+use volar_dyn::sysmat::{SysInputs, sysmat};
 use volar_geom::mesh::Mesh;
 use volar_io::case::{RunFile, companion_path};
 use volar_io::run::names::RunNames;
@@ -158,7 +159,8 @@ fn same(got: &Value, r: &MarginRow) {
     assert_eq!(got.as_object().unwrap().len(), 7);
 }
 
-/// The unstable modes with derivative `d` times `s`, all eigenvalues taken.
+/// The unstable modes with derivative `d` times `s`, by AVL's own reduction
+/// and without its tolerance.
 fn unstable(inp: &SysInputs, d: Derivative, s: f64) -> usize {
     let mut p = inp.clone();
     let t = if d.moment {
@@ -168,8 +170,9 @@ fn unstable(inp: &SysInputs, d: Derivative, s: f64) -> usize {
     };
     t[d.component][d.axis] *= s;
     let a = sysmat(&p).unwrap().a;
-    let values = eigenvalues(&a, p.parval[ip::VEE], p.bref, p.unitl).unwrap();
-    values.iter().filter(|e| e.re > 0.0).count()
+    let rows: Vec<Vec<f64>> = a.iter().map(|r| r.to_vec()).collect();
+    let values = rg_eigenvalues(&rows).unwrap();
+    values.iter().filter(|v| v.0 > 0.0).count()
 }
 
 #[test]
@@ -182,9 +185,8 @@ fn a_mode_crosses_at_each_margin() {
                 let rows = margin_rows(&inp, &margin_scales(range)).unwrap();
                 for (d, r) in Derivative::all().into_iter().zip(&rows) {
                     let Some(m) = &r.margin else { continue };
-                    // Far enough that AVL's tolerance drops no slow mode.
                     let [before, after] =
-                        [-0.01, 0.01].map(|h| unstable(&inp, d, m.scale + h * way));
+                        [-1e-6, 1e-6].map(|h| unstable(&inp, d, m.scale + h * way));
                     let more = after > before;
                     assert_ne!(before, after, "{name} {range:?} {}", r.derivative);
                     assert_eq!(more, m.destabilizing, "{name} {range:?} {}", r.derivative);
@@ -202,10 +204,9 @@ fn the_recipes_numbers() {
     let doc = volar_testdata::doc_text("docs/cli-recipes.md");
     let text = "On this airplane the phugoid turns unstable once `Cm_q`, the pitch damping, is\n\
                 down to 0.698 of its value, and the spiral, unstable as it is, turns stable\n\
-                with `Cl_r` or `Cn_v` at 0.714 of theirs.";
+                with `Cl_r` or `Cn_v` at 0.714 of theirs (with `1,3`, with `Cl_v` or `Cn_r` at\n\
+                1.4 times).";
     assert!(doc.contains(text));
-    let more = "(with `1,3`, with `Cl_v` or `Cn_r` at\n1.4 times)";
-    assert!(doc.contains(more));
     let up = margin_rows(&inputs("plane", 1)[0], &margin_scales((1.0, 3.0))).unwrap();
     for name in ["Cl_v", "Cn_r"] {
         let row = up.iter().find(|r| r.derivative == name).unwrap();

@@ -2,7 +2,7 @@
 // Pure functions of the model, so they can be tested without a server.
 
 import { avlNumber } from "../numbers";
-import type { Model, RunCases, Variable } from "./model";
+import type { Model, RunCases, Surface, Variable } from "./model";
 
 /** A tree node: what it shows and where it jumps to. */
 export interface Node {
@@ -14,6 +14,8 @@ export interface Node {
   readonly icon: string;
   /** Show the icon in the error colour. */
   readonly error?: boolean;
+  /** T3087: show the icon greyed: a surface without vortex elements. */
+  readonly grey?: boolean;
   /** 0-based line to reveal when clicked. */
   readonly line?: number;
   /** Run case (from 1) to run when clicked (T119). */
@@ -314,6 +316,14 @@ export function sweepsNode(
   };
 }
 
+/** T3087: a surface node's tooltip, and whether it is greyed: first the note on its missing vortex elements. */
+function surfaceNote(s: Surface, thickness: number): Pick<Node, "tooltip" | "grey"> {
+  const flat = flatTooltip(s.noThickness ?? [], s.sections.length, thickness);
+  return s.noVortices === undefined
+    ? { tooltip: flat }
+    : { grey: true, tooltip: [s.noVortices, ...(flat === undefined ? [] : [flat])].join("\n") };
+}
+
 /**
  * T2971: a surface node's tooltip: what Export STL does with the surface
  * when some of its `count` sections (`flat`, their numbers) have no
@@ -380,7 +390,7 @@ export function buildNodes(
       id: `surface/${i}`,
       label: s.name,
       description: s.detail ?? undefined,
-      tooltip: flatTooltip(s.noThickness ?? [], s.sections.length, flatThickness),
+      ...surfaceNote(s, flatThickness),
       icon: "symbol-class",
       line: s.line,
       children: s.sections.map((sec) => ({

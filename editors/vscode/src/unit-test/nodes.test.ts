@@ -494,3 +494,36 @@ test("surface tooltips tell of a missing thickness", () => {
   const old: Model = { ...m, surfaces: m.surfaces.map((s) => ({ ...s, noThickness: undefined })) };
   assert.ok(tips(old).every((t) => t === undefined));
 });
+
+test("T3087: a surface without vortex elements is grey, its note before the one on Export STL", () => {
+  const m = load("vanilla.avl");
+  const with_ = (empty: readonly number[], note: string): Model => ({
+    ...m,
+    surfaces: m.surfaces.map((s, i) => (empty.includes(i) ? { ...s, noVortices: note } : s)),
+  });
+  const shown = (model: Model) =>
+    buildNodes(model, undefined, undefined, [], new Map(), 0)
+      .filter((n) => n.id === "surfaces")
+      .flatMap((n) => n.children.map((s) => [s.grey, s.tooltip]));
+  const stl = "No thickness: Export STL leaves the surface out (setting volar.stlFlatThickness)";
+  assert.deepStrictEqual(shown(m), [
+    [undefined, undefined],
+    [undefined, stl],
+    [undefined, stl],
+  ]);
+  const one = "surface `H-stab` has no vortex elements (Nchordwise is below 1): it carries no load, as in AVL";
+  assert.deepStrictEqual(shown(with_([1], one)), [
+    [undefined, undefined],
+    [true, `${one}\n${stl}`],
+    [undefined, stl],
+  ]);
+  const all = "no surface has vortex elements (Nchordwise is 0): the surfaces carry no load";
+  assert.deepStrictEqual(shown(with_([0, 1, 2], all)), [
+    [true, all],
+    [true, `${all}\n${stl}`],
+    [true, `${all}\n${stl}`],
+  ]);
+  // Nothing else of the tree changes.
+  const grey = JSON.stringify(buildNodes(with_([0, 1, 2], all))).match(/"grey":true/g);
+  assert.strictEqual(grey?.length, 3);
+});

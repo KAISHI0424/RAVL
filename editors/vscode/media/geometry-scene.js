@@ -96,6 +96,11 @@ export function bodyLines(nodes, sides = 16) {
   return out;
 }
 
+/** T3087: the quads that draw a surface: its panels, or the strips of one without vortex elements. */
+export function drawnQuads(surface) {
+  return surface.panels.length > 0 ? surface.panels : (surface.strips ?? []);
+}
+
 /**
  * The scene for a `volar/geometry` answer: per surface the filled panels
  * (triangles) and the panel grid (lines), per body its lines. Returns
@@ -112,8 +117,10 @@ export function buildScene(geometry) {
     component: s.component,
     panels: s.panels.length,
     strips: Array.isArray(s.strips) ? s.strips.length : 0,
-    triangles: quadTriangles(s.panels),
-    grid: quadEdges(s.panels),
+    // T3087: no load: drawn in grey.
+    empty: typeof s.noVortices === "string",
+    triangles: quadTriangles(drawnQuads(s)),
+    grid: quadEdges(drawnQuads(s)),
   }));
   const bodies = (geometry.bodies ?? []).map((b) => ({
     name: b.name,

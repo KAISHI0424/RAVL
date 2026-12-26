@@ -15,7 +15,15 @@ interface Scene {
   status: string;
   error: string | null;
   bounds: { min: number[]; max: number[] } | null;
-  surfaces: { name: string; source: number; image: boolean; panels: number; triangles: number[]; grid: number[] }[];
+  surfaces: {
+    name: string;
+    source: number;
+    image: boolean;
+    empty: boolean;
+    panels: number;
+    triangles: number[];
+    grid: number[];
+  }[];
   bodies: { name: string; source: number; image: boolean; lines: number[] }[];
 }
 interface SceneModule {
@@ -344,4 +352,35 @@ test("the selection kept across a redraw", async () => {
   assert.deepStrictEqual(m.keptSelection(g, surface), surface, "other selections stay");
   assert.strictEqual(m.keptSelection(g, null), null);
   assert.strictEqual(m.keptSelection(g, undefined), null);
+});
+
+test("T3087: a surface without vortex elements is drawn by its strips, marked empty", async () => {
+  const m = await scene();
+  type Drawn = { surfaces: { panels: Quad[]; strips: Quad[]; noVortices?: string }[] };
+  const g = vanilla() as Drawn;
+  const plain = m.buildScene(g);
+  assert.ok(plain?.surfaces.every((s) => !s.empty));
+  const emptied = (which: readonly number[]): Drawn => ({
+    ...g,
+    surfaces: g.surfaces.map((s, i) => (which.includes(i) ? { ...s, panels: [], noVortices: "no load" } : s)),
+  });
+  // One surface (and its image), then all of them.
+  for (const which of [
+    [2, 3],
+    [0, 1, 2, 3, 4],
+  ]) {
+    const s = m.buildScene(emptied(which));
+    assert.ok(s);
+    s.surfaces.forEach((x, i) => {
+      const empty = which.includes(i);
+      assert.strictEqual(x.empty, empty, String(i));
+      const quads = empty ? g.surfaces[i].strips : g.surfaces[i].panels;
+      assert.deepStrictEqual([x.triangles, x.grid], [m.quadTriangles(quads), m.quadEdges(quads)]);
+      assert.ok(x.triangles.length > 0);
+      assert.strictEqual(x.panels, empty ? 0 : g.surfaces[i].panels.length);
+    });
+  }
+  // Without strips either there is nothing to draw.
+  const none = m.buildScene({ ...g, surfaces: [{ ...g.surfaces[0], panels: [], strips: [], noVortices: "x" }] });
+  assert.deepStrictEqual([none?.surfaces[0].triangles, none?.surfaces[0].grid], [[], []]);
 });

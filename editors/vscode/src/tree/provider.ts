@@ -129,7 +129,11 @@ export class ModelTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     item.tooltip = n.tooltip;
     item.iconPath = new vscode.ThemeIcon(
       n.icon,
-      n.error === true ? new vscode.ThemeColor("errorForeground") : undefined,
+      n.error === true
+        ? new vscode.ThemeColor("errorForeground")
+        : n.grey === true
+          ? new vscode.ThemeColor("disabledForeground")
+          : undefined,
     );
     if (n.results !== undefined) {
       item.command = { command: SHOW_RESULTS_COMMAND, title: "Show results", arguments: [n.results] };

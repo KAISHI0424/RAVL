@@ -122,6 +122,7 @@ const head = document.getElementById("head");
 const COLORS = {
   surface: 0x4f8fd0,
   image: 0x7aa9da,
+  empty: 0x909090,
   grid: 0x1f3f60,
   body: 0x909090,
   selected: 0xf0a030,
@@ -508,7 +509,7 @@ function paint() {
   for (const o of current.objects) {
     const on = isSelected(selection, o.kind, o.item);
     if (o.mesh) {
-      const plain = o.item.image ? COLORS.image : COLORS.surface;
+      const plain = o.item.empty ? COLORS.empty : o.item.image ? COLORS.image : COLORS.surface;
       o.mesh.material.color.setHex(on ? COLORS.selected : o.mesh.material.vertexColors ? 0xffffff : plain);
       o.mesh.material.opacity = selection === null || on ? 0.85 : 0.35;
     }
@@ -614,7 +615,7 @@ function colourSurfaces(report) {
       .filter((o) => o.mesh)
       .forEach((o, i) => {
         const g = o.mesh.geometry;
-        if (values === null) {
+        if (values === null || o.item.empty) {
           g.deleteAttribute("color");
           o.mesh.material.vertexColors = false;
         } else {
@@ -1410,8 +1411,10 @@ function showTip(surface, panel, x, y) {
     matches ? run.other : null,
   );
   hoverStrip(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
-  placeTip(label, x, y);
-  return label;
+  // T3087: a surface without vortex elements says why it is grey.
+  const shown = label ?? geometryAnswer?.surfaces?.[surface]?.noVortices ?? null;
+  placeTip(shown, x, y);
+  return shown;
 }
 
 function placeTip(label, x, y) {

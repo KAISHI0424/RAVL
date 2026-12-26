@@ -29,6 +29,8 @@ export interface Surface {
   readonly endLine: number;
   /** T2971: the numbers of its sections without a thickness: Export STL leaves the surface out for any of them. */
   readonly noThickness?: readonly number[];
+  /** T3087: the editor's note on a surface without vortex elements; only such a surface has it. */
+  readonly noVortices?: string;
   readonly sections: readonly Section[];
 }
 

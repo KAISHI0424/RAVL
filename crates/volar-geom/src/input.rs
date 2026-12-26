@@ -458,6 +458,17 @@ impl EmptySurfaces {
         )
     }
 
+    /// The text for surface `k` of `file` (from 0), named as in the file:
+    /// the one for all, or [`EmptySurfaces::text_of`]; none for a surface
+    /// with vortex elements.
+    #[must_use]
+    pub fn note(&self, file: &AvlFile, k: usize) -> Option<String> {
+        self.surfaces.contains(&k).then(|| {
+            let one = || Self::text_of(&file.surfaces[k].name);
+            self.all.clone().unwrap_or_else(one)
+        })
+    }
+
     /// The notes on `file`, one line each: the one for all, or one for each
     /// empty surface.
     #[must_use]

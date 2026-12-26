@@ -249,6 +249,7 @@ pub fn geometry_json(mesh: &Mesh, file: &volar_io::avl::AvlFile) -> Value {
         }
     };
     let sources = volar_geom::strips::avl_surfaces(file);
+    let empty = volar_geom::input::EmptySurfaces::of(file);
     let mut surfaces = Vec::with_capacity(mesh.surfaces.len());
     for (n, s) in mesh.surfaces.iter().enumerate() {
         let strips = &mesh.strips[s.first_strip..s.first_strip + s.n_span];
@@ -270,7 +271,7 @@ pub fn geometry_json(mesh: &Mesh, file: &volar_io::avl::AvlFile) -> Value {
             }
         }
         let src = sources.get(n);
-        surfaces.push(json!({
+        let mut surface = json!({
             "name": s.name.trim_end(),
             "source": src.map(|a| a.surface),
             "image": s.reflected,
@@ -281,7 +282,12 @@ pub fn geometry_json(mesh: &Mesh, file: &volar_io::avl::AvlFile) -> Value {
             "panels": panels,
             "boundLegs": legs,
             "controlPoints": controls,
-        }));
+        });
+        // T3087: drawn grey, with the note the editor shows (T2778).
+        if let Some(note) = src.and_then(|a| empty.note(file, a.surface)) {
+            surface["noVortices"] = note.into();
+        }
+        surfaces.push(surface);
     }
     let body_src = body_sources(mesh, file);
     let mut bodies = Vec::with_capacity(mesh.bodies.len());

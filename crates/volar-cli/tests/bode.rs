@@ -383,6 +383,11 @@ fn a_summary_of_each_state() {
         }
         assert_eq!(lines.next(), None);
     }
+    // The elevator moves the longitudinal states alone (T3080).
+    let moved = want.map(|s| s.peak_frequency.is_some());
+    let still = want.iter().filter(|s| s.peak_frequency.is_none());
+    assert_eq!(moved.map(u8::from), [1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 1, 0]);
+    assert!(still.clone().all(|s| s.bandwidth.is_none()));
     let peak = &want[Q];
     let near = "--frequency=0.5:0.54:2000";
     let (_, rows) = table(&stdout_of(&[&base[..], &[near]].concat()));

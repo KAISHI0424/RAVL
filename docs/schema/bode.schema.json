@@ -289,7 +289,7 @@
       ]
     },
     "peak_frequency": {
-      "description": "Where the gain is largest, rad/s; null for a state that does not move",
+      "description": "Where the gain is largest, rad/s; null for a state that does not move, or that only rounding moves: a gain below 1e-8 of the largest one that a gust gives the state (T3080)",
       "oneOf": [
         {
           "type": "number",
@@ -301,7 +301,7 @@
       ]
     },
     "bandwidth": {
-      "description": "The lowest frequency, rad/s, where the gain is 3 dB below the slowest one's (that gain over the square root of two); null where it never falls that far",
+      "description": "The lowest frequency, rad/s, where the gain is 3 dB below the slowest one's (that gain over the square root of two); null where it never falls that far, and where peak_frequency is null",
       "oneOf": [
         {
           "type": "number",

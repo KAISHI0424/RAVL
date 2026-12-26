@@ -1568,7 +1568,9 @@ pub enum Command {
         /// the slowest frequency, its largest gain and where that is, and
         /// the bandwidth, the lowest frequency where the gain is 3 dB below
         /// the slowest one's (empty where it does not fall that far). They
-        /// are found between the frequencies, not only on them
+        /// are found between the frequencies, not only on them, and are
+        /// left empty for a state that only rounding moves (a gain below
+        /// 1e-8 of what a gust gives it)
         #[arg(long)]
         summary: bool,
         /// Take the angles (theta, phi, psi) and rates (p, q, r) in degrees

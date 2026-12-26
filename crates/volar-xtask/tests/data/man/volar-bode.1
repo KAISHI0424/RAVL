@@ -39,7 +39,7 @@ The frequencies, rad/s: numbers above zero and ranges FROM:TO:COUNT, evenly spac
 Write the gains in decibels, 20 log10 of each (\-inf for a state that does not move)
 .TP
 \fB\-\-summary\fR
-Write a row per state instead of one per frequency: its gain at the slowest frequency, its largest gain and where that is, and the bandwidth, the lowest frequency where the gain is 3 dB below the slowest one\*(Aqs (empty where it does not fall that far). They are found between the frequencies, not only on them
+Write a row per state instead of one per frequency: its gain at the slowest frequency, its largest gain and where that is, and the bandwidth, the lowest frequency where the gain is 3 dB below the slowest one\*(Aqs (empty where it does not fall that far). They are found between the frequencies, not only on them, and are left empty for a state that only rounding moves (a gain below 1e\-8 of what a gust gives it)
 .TP
 \fB\-\-degrees\fR
 Take the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians

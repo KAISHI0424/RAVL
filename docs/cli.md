@@ -598,7 +598,7 @@ Usage: `volar bode [OPTIONS] <FILE>`
 | `--gust` | `u, v, w` |  | Instead, a sine of the air's velocity along this body axis |
 | `--frequency` | `<LIST>` | `0.01:100:41` | The frequencies, rad/s: numbers above zero and ranges FROM:TO:COUNT, evenly spaced in log, comma-separated |
 | `--db` |  |  | Write the gains in decibels, 20 log10 of each (-inf for a state that does not move) |
-| `--summary` |  |  | Write a row per state instead of one per frequency: its gain at the slowest frequency, its largest gain and where that is, and the bandwidth, the lowest frequency where the gain is 3 dB below the slowest one's (empty where it does not fall that far). They are found between the frequencies, not only on them |
+| `--summary` |  |  | Write a row per state instead of one per frequency: its gain at the slowest frequency, its largest gain and where that is, and the bandwidth, the lowest frequency where the gain is 3 dB below the slowest one's (empty where it does not fall that far). They are found between the frequencies, not only on them, and are left empty for a state that only rounding moves (a gain below 1e-8 of what a gust gives it) |
 | `--degrees` |  |  | Take the angles (theta, phi, psi) and rates (p, q, r) in degrees and degrees per second instead of radians |
 | `--approximate` |  |  | Use the dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them |
 | `--rate-terms` |  |  | Add VOLAR's alpha-dot and beta-dot terms (from the lagged wake; not in AVL) to the system, as the MODE menu's N and C build it with the O menu's RT switch on |

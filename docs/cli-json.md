@@ -693,8 +693,10 @@ With `--summary` (T3075) `frequencies` (the slowest and the fastest) and
 
 `slowest_gain` is the gain at the slowest frequency, `peak_gain` the largest
 one and `peak_frequency` where it is, `bandwidth` the lowest frequency where
-the gain is 3 dB below `slowest_gain` (null where it does not fall that far;
-`peak_frequency` is null for a state that does not move at all). With `--db`
+the gain is 3 dB below `slowest_gain` (null where it does not fall that far).
+Both are null for a state that does not move, or that only rounding moves: a
+gain below 1e-8 of the largest one that a gust gives the state (T3080), as
+the lateral states' of a symmetric airplane under its elevator. With `--db`
 the gains are `slowest_db` and `peak_db`.
 
 ## `volar locus --json <file.avl>` (T1392)

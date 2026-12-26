@@ -2055,7 +2055,8 @@ fn sine_inputs(
 /// name (`u`, `w`, `q`, ... as `volar.frequency_response` has them) of
 /// `slowest_gain`, the gain at the slowest of `frequencies` (rad/s; by
 /// default 0.01 to 100), `peak_gain`, the largest gain, `peak_frequency`,
-/// where it is (None for a state that does not move), and `bandwidth`, the
+/// where it is (None for a state that does not move, or that only rounding
+/// moves: a gain below 1e-8 of what a gust gives it), and `bandwidth`, the
 /// lowest frequency where the gain is 3 dB below the slowest one's (None
 /// where it never falls that far). They are found between the frequencies,
 /// not only on them. A gain is the state's change (radians) per degree of

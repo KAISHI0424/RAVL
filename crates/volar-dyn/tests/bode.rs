@@ -9,7 +9,7 @@
 mod common;
 
 use common::inputs_of;
-use volar_dyn::response::{bode, bode_summary, frequency_response, log_frequencies};
+use volar_dyn::response::{bode, bode_summary, frequency_response, gust_inputs, log_frequencies};
 use volar_dyn::sysmat::{NSYS, sysmat};
 use volar_testdata::{SYS_CASES, sys_dump};
 
@@ -194,8 +194,15 @@ fn every_sample_pairs_summary() {
         let ss = sysmat(&inputs_of(&s.state)).unwrap();
         for control in 0..ss.b[0].len() {
             let got = bode_summary(&ss.a, &ss.b, control, &few);
-            // A state that only rounding moves has a rough gain.
-            let largest = (got.iter().take(8)).fold(0.0, |m, s| s.peak_gain.max(m));
+            // The longitudinal states and the lateral ones, of which a
+            // symmetric airplane's control moves one kind alone (T3080).
+            let kind = |of: [usize; 4]| of.map(|s| got[s].peak_frequency.is_some());
+            for of in [kind([0, 1, 2, 3]), kind([4, 5, 6, 7])] {
+                assert!(
+                    of == [true; 4] || of == [false; 4],
+                    "{name} {control}: {of:?}"
+                );
+            }
             for state in 0..8 {
                 let (sum, table) = (got[state], bode(&ss.a, &ss.b, state, control, &freqs));
                 let what = format!("{name} {state} {control}: {sum:?}");
@@ -205,7 +212,13 @@ fn every_sample_pairs_summary() {
                     assert_eq!((sum.peak_gain, sum.peak_frequency), (0.0, None), "{what}");
                     continue;
                 }
-                if most < 1e-10 * largest {
+                if sum.peak_frequency.is_none() {
+                    // Only rounding moves it.
+                    let gusts = gust_inputs(&ss.a);
+                    let gust = |c| bode_summary(&ss.a, &gusts, c, &few)[state].peak_gain;
+                    let largest = gust(0).max(gust(1)).max(gust(2));
+                    assert!(sum.peak_gain <= 1e-8 * largest, "{what} {largest}");
+                    assert_eq!(sum.bandwidth, None, "{what}");
                     still += 1;
                     continue;
                 }
@@ -231,5 +244,6 @@ fn every_sample_pairs_summary() {
             }
         }
     }
-    assert!(inside >= 90 && falls >= 100, "{inside} {falls} {still}");
+    assert!(inside >= 75 && falls >= 100, "{inside} {falls}");
+    assert!(still >= 80, "{still}");
 }

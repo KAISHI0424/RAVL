@@ -3003,13 +3003,15 @@ def test_frequency_summary_is_the_programs(sample, kwargs, args):
     got = volar.frequency_summary(path, **kwargs)
     assert got == want
     assert list(got) == ["u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi"]
+    lateral = "control" in kwargs and kwargs["control"] == "rudder" or kwargs.get("gust") == "v"
+    moved = {"v", "p", "r", "phi", "y", "psi"} if lateral else {"u", "w", "q", "theta", "x", "z"}
+    assert {name for name, row in got.items() if row["peak_frequency"] is not None} == moved
     # The gain at the peak is the peak.
     for name, row in got.items():
         if row["peak_frequency"] is None:
-            assert (row["slowest_gain"], row["peak_gain"], row["bandwidth"]) == (0.0, 0.0, None)
+            # Still, or moved by rounding alone.
+            assert row["peak_gain"] <= 1e-8 and row["bandwidth"] is None
             continue
-        if row["peak_gain"] < 1e-9 * max(r["peak_gain"] for r in got.values()):
-            continue  # only rounding moves it
         build = {k: v for k, v in kwargs.items() if k != "frequencies"}
         at = volar.frequency_response(path, row["peak_frequency"], **build)[name]
         assert abs(abs(at[0]) / row["peak_gain"] - 1) <= 1e-9, name

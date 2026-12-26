@@ -703,11 +703,12 @@ pub struct BodeSummary {
     pub slowest_gain: f64,
     /// The largest gain.
     pub peak_gain: f64,
-    /// Where the gain is largest, rad/s; none for a state that does not move.
+    /// Where the gain is largest, rad/s; none for a state that does not move,
+    /// or that only rounding moves ([`STILL`]).
     pub peak_frequency: Option<f64>,
     /// The bandwidth, rad/s: the lowest frequency where the gain has fallen
     /// to `1/sqrt(2)` (3 dB below) of [`Self::slowest_gain`]; none where it
-    /// never does within the range.
+    /// never does within the range, and for a state without a peak.
     pub bandwidth: Option<f64>,
 }
 
@@ -722,6 +723,13 @@ impl BodeSummary {
         }
     }
 }
+
+/// Rounding alone moves a state whose largest gain is below this part of the
+/// largest one that a gust along a body axis gives it (T3080): a symmetric
+/// airplane's lateral states under its elevator come out near 1e-15 of that,
+/// from AVL's own matrices up to 1e-8, and the smallest real gain of its
+/// samples is 3e-3 of it.
+pub const STILL: f64 = 1e-8;
 
 /// Each state's largest gain to a sine of control `control` between the
 /// slowest and the fastest of `freqs` (rad/s, in any order), and its
@@ -778,6 +786,14 @@ pub fn bode_summary(
         }
     };
     let looks: Vec<[(f64, f64); NSYS]> = at.iter().map(|&w| look(w)).collect();
+    // The largest gain of each state to a gust, at the same frequencies.
+    let gusts = gust_inputs(a);
+    let mut to_gusts = [0.0f64; NSYS];
+    for &w in &at {
+        for (most, row) in to_gusts.iter_mut().zip(frequency_response(a, &gusts, w)) {
+            *most = (row.iter().map(|g| g.re.phypot(g.im))).fold(*most, f64::max);
+        }
+    }
     std::array::from_fn(|s| {
         // The frequencies between which the gain only rises or only falls.
         let mut turns = vec![(at[0], looks[0][s].0)];
@@ -793,14 +809,16 @@ pub fn bode_summary(
         let peak = turns
             .iter()
             .fold(turns[0], |p, t| if t.1 > p.1 { *t } else { p });
+        let moves = peak.1 > 0.0 && peak.1 >= STILL * to_gusts[s];
         let half_power = slowest * std::f64::consts::FRAC_1_SQRT_2;
-        let fallen = (turns.iter().position(|t| t.1 <= half_power)).filter(|_| slowest > 0.0);
+        let fallen =
+            (turns.iter().position(|t| t.1 <= half_power)).filter(|_| moves && slowest > 0.0);
         let bandwidth =
             fallen.map(|k| halve(turns[k - 1].0, turns[k].0, &|w| look(w)[s].0 <= half_power));
         BodeSummary {
             slowest_gain: slowest,
             peak_gain: peak.1,
-            peak_frequency: (peak.1 > 0.0).then_some(peak.0),
+            peak_frequency: moves.then_some(peak.0),
             bandwidth,
         }
     })

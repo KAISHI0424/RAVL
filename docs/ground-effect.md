@@ -22,6 +22,17 @@ The same check on bd.avl (T1597), the Bubble Dancer sailplane with a wing, a hor
 
 The ground adds a nose-down moment: it cuts the wing's downwash at the tail, so the tail lifts more.
 
+## Both symmetry planes at once
+
+A half wing with `iYsym = 1` above a ground plane (`iZsym = 1`) or below a free surface (`iZsym = -1`) has a third image, in both planes. In the Trefftz plane AVL adds that image to the velocities but subtracts it from their sensitivities (`atpforc.f`), so the forces and `CDff` are right and only the listed slopes of `CDff` with controls and design variables (`CDffd*`, `CDffg*`) and of the span efficiency (`ed*`, `eg*`) are off. VOLAR prints AVL's numbers. On testdes (half span 2.75, 0.5 above the plane, alpha 4 deg, design variable 2, a twist):
+
+| `iZsym` | `CDff` | `CDffg02` listed | slope of the listed `CDff` | listed over slope |
+|---|---|---|---|---|
+| 1 (ground) | 0.0030437 | 0.0004520 | 0.0005964 | 0.758 |
+| -1 (free surface) | 0.0043564 | 0.0009801 | 0.0009028 | 1.086 |
+
+With one plane, whichever it is, the listed slope is the slope. All other derivatives of the listings (`CLa` to `Cng*`) come from the near field and are not touched. `crates/volar-aero/tests/oper_symmetry.rs` checks this against AVL's recorded files (T2779). Where such a slope matters, model both halves (`YDUPLICATE 0`, `iYsym = 0`) above the plane.
+
 ## A sweep over the height
 
 `Zsym` is a sweep path of a file whose `iZsym` is not 0 (refused otherwise, since AVL ignores the number then), so `volar sweep` runs the heights in one file. On the bd model above with a ground plane (`tests/data/ground-effect/bd-z15/bd-z15.avl`), at alpha 4 deg:

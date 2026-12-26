@@ -356,7 +356,7 @@ class _ModeBase(TypedDict):
     re: float
     im: float
     vector: list[_Component]
-    name: Literal["short_period", "phugoid", "dutch_roll", "roll", "spiral"]
+    name: Literal["short_period", "phugoid", "dutch_roll", "roll", "spiral", "roll_spiral"]
     natural_frequency: float
     damping_ratio: float
     period: Optional[float]

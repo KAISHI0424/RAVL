@@ -2004,7 +2004,7 @@ def test_levels_are_the_cli_words(tmp_path):
 def test_requirements_are_the_cli_words():
     """volar.REQUIREMENTS gives each mode the requirement `volar modes
     --table --levels` ends its level line with."""
-    assert sorted(volar.REQUIREMENTS) == ["dutch_roll", "phugoid", "roll", "short_period", "spiral"]
+    assert sorted(volar.REQUIREMENTS) == ["dutch_roll", "phugoid", "roll", "roll_spiral", "short_period", "spiral"]
     out = subprocess.run(
         [VOLAR, "modes", str(RUNS / "plane.avl"), "--table", "--levels", "A,IIL", "--case", "1", "-q"],
         check=True,
@@ -2013,7 +2013,12 @@ def test_requirements_are_the_cli_words():
     ).stdout
     labels = {"short_period": "short period", "dutch_roll": "Dutch roll", "phugoid": "phugoid", "roll": "roll", "spiral": "spiral"}
     block = out[out.index("MIL-F-8785C levels, category") :].splitlines()[1:]
+    # No sample has a roll mode and a spiral joined: its words are the docs'.
+    joined = volar.REQUIREMENTS["roll_spiral"]
+    assert f"| Roll-spiral | {joined} |" in (ROOT / "docs/dynamics.md").read_text(encoding="utf-8")
     for key, req in volar.REQUIREMENTS.items():
+        if key == "roll_spiral":
+            continue
         line = [x for x in block if x.strip().lower().startswith(labels[key].lower() + " ")]
         assert line, key
         assert line[0].endswith(f"by {req})"), line[0]

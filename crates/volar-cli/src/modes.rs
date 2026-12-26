@@ -437,7 +437,17 @@ pub fn run(
                                     (volar_dyn::ModeName::Spiral, "spiral"),
                                 ]
                                 .into_iter()
-                                .filter(|(n, _)| infos.iter().all(|i| i.name != *n))
+                                .filter(|(n, _)| {
+                                    infos.iter().all(|i| {
+                                        // T3048: a spiral joined to the roll mode is named.
+                                        i.name != *n
+                                            && (*n, i.name)
+                                                != (
+                                                    volar_dyn::ModeName::Spiral,
+                                                    volar_dyn::ModeName::RollSpiral,
+                                                )
+                                    })
+                                })
                                 .map(|(_, s)| s)
                                 .collect();
                                 if !missing.is_empty() {
@@ -775,7 +785,8 @@ fn system_block(
 
 /// T2746: the number a roll, spiral or phugoid mode's MIL-F-8785C level is
 /// judged by: the time constant of a decaying roll mode, a spiral's time to
-/// double, a phugoid's damping ratio and, growing, its time to double.
+/// double, a phugoid's damping ratio and, growing, its time to double, and
+/// (T3048) a joined roll and spiral's damping ratio times frequency.
 fn judged_number(info: &volar_dyn::names::ModeInfo) -> String {
     use volar_dyn::ModeName as M;
     let double = info
@@ -787,6 +798,10 @@ fn judged_number(info: &volar_dyn::names::ModeInfo) -> String {
             |t| format!("time constant {:.4e} s", t / std::f64::consts::LN_2),
         ),
         M::Spiral => double.unwrap_or_else(|| "no time to double (it does not grow)".into()),
+        M::RollSpiral => format!(
+            "damping times frequency {:.4e} rad/s",
+            info.damping_ratio * info.natural_frequency
+        ),
         _ => {
             let zeta = format!("damping ratio {:.4e}", info.damping_ratio);
             double.map_or_else(|| zeta.clone(), |d| format!("{zeta}, {d}"))

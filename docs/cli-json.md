@@ -597,7 +597,8 @@ names them: `u`, `w`, `q`, `the`, `v`, `p`, `r`, `phi`, `x`, `y`, `z`,
 `psi`; a conjugate pair has conjugate vectors; AVL prints EISPACK's
 unscaled vectors, so its listing differs by a complex factor per mode;
 T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
-`roll` or `spiral`), `natural_frequency` (rad/s), `damping_ratio`,
+`roll`, `spiral` or, T3048, `roll_spiral`, the last two joined into one slow
+oscillation beside the Dutch roll), `natural_frequency` (rad/s), `damping_ratio`,
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
 has none), as `volar modes --table` prints them (T3098: a mode at exactly
 zero, such as a neutral spiral, has the frequency 0 and the `damping_ratio`

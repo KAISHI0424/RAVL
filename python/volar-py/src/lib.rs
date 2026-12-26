@@ -5321,6 +5321,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
         ("dutch_roll", volar_dyn::ModeName::DutchRoll),
         ("roll", volar_dyn::ModeName::Roll),
         ("spiral", volar_dyn::ModeName::Spiral),
+        ("roll_spiral", volar_dyn::ModeName::RollSpiral),
     ] {
         reqs.set_item(key, volar_dyn::hq::requirement(name))?;
     }

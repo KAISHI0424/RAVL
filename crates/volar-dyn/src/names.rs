@@ -20,6 +20,9 @@ pub enum ModeName {
     Roll,
     /// Lateral, mostly heading and yaw rate (a real mode).
     Spiral,
+    /// The roll mode and the spiral joined into one slow lateral
+    /// oscillation beside the Dutch roll (T3048; the "lateral phugoid").
+    RollSpiral,
 }
 
 impl ModeName {
@@ -31,6 +34,7 @@ impl ModeName {
             Self::DutchRoll => "Dutch roll",
             Self::Roll => "roll",
             Self::Spiral => "spiral",
+            Self::RollSpiral => "roll-spiral",
         }
     }
 }
@@ -95,8 +99,10 @@ pub fn mode_info(mode: &Mode, vee: f64) -> ModeInfo {
 /// the halves of one oscillation (T2755: a center of gravity far aft), that
 /// oscillation is the phugoid and the two real modes about it are the short
 /// period, so that both halves have one name; when exactly two real modes
-/// are lateral, the faster is the roll mode and the slower the spiral.
-/// Otherwise each mode is named alone, as [`mode_info`] does.
+/// are lateral, the faster is the roll mode and the slower the spiral;
+/// when the lateral modes are two oscillations and no real one (T3048), the
+/// slower is the roll mode and the spiral joined and the faster the Dutch
+/// roll. Otherwise each mode is named alone, as [`mode_info`] does.
 pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
     let mut out: Vec<ModeInfo> = modes.iter().map(|m| mode_info(m, vee)).collect();
     let size = |k: usize| modes[k].value.re.phypot(modes[k].value.im);
@@ -130,6 +136,18 @@ pub fn mode_infos(modes: &[Mode], vee: f64) -> Vec<ModeInfo> {
     if lat_real.len() == 2 {
         out[lat_real[0]] = info(&modes[lat_real[0]], ModeName::Spiral, vee);
         out[lat_real[1]] = info(&modes[lat_real[1]], ModeName::Roll, vee);
+    }
+    let pairs = by_size(
+        (0..modes.len())
+            .filter(|&k| modes[k].value.im != 0.0 && !Shares::of(&modes[k], vee).longitudinal())
+            .collect(),
+    );
+    // Each pair's two halves have one size, so they stand side by side.
+    let two = pairs.len() == 4 && size(pairs[1]) < size(pairs[2]);
+    if two && lat_real.is_empty() {
+        for &k in &pairs[..2] {
+            out[k] = info(&modes[k], ModeName::RollSpiral, vee);
+        }
     }
     out
 }
@@ -339,7 +357,7 @@ pub fn mode_shape(mode: &Mode, name: ModeName, vee: f64) -> Option<ModeShape> {
     use crate::sysmat::je;
     let reference = match name {
         ModeName::ShortPeriod | ModeName::Phugoid => je::TH,
-        ModeName::DutchRoll | ModeName::Roll | ModeName::Spiral => je::PH,
+        ModeName::DutchRoll | ModeName::Roll | ModeName::Spiral | ModeName::RollSpiral => je::PH,
     };
     let size = mode.value.re.phypot(mode.value.im);
     let scaled = |j: usize| {

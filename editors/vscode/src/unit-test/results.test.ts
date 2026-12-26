@@ -475,20 +475,24 @@ test("modes table with levels", () => {
     'no mode named spiral (see docs/dynamics.md, "Names in a banked turn")',
     "short period: n/alpha 8.1000 g/rad, pair level 3 (the worse of its damping level and its CAP frequency level)",
   ]);
+  // T3048: a spiral joined to the roll mode is not missing.
+  const joined = modes
+    .filter((m) => m.name !== "roll")
+    .map((m) => (m.name === "spiral" ? { ...m, name: "roll_spiral" } : m));
+  const joinedTable = resultTables(
+    { ...load("bd"), modes: { cases: [{ ...plain.modes.cases[0], modes: joined }] } } as unknown as RunAnswer,
+    1,
+  ).tables.find((x) => x.title === MODES_TABLE);
+  assert.deepStrictEqual(joinedTable?.caption?.split("\n"), both?.caption?.split("\n").slice(1));
   assert.strictEqual(levelLabel(undefined), "-");
   assert.strictEqual(levelLabel("two"), "2");
 });
 
 test("mode names", () => {
-  assert.deepStrictEqual(["short_period", "phugoid", "dutch_roll", "roll", "spiral", "heave_like", 3].map(modeLabel), [
-    "short period",
-    "phugoid",
-    "Dutch roll",
-    "roll",
-    "spiral",
-    "heave like",
-    "3",
-  ]);
+  assert.deepStrictEqual(
+    ["short_period", "phugoid", "dutch_roll", "roll", "spiral", "roll_spiral", "heave_like", 3].map(modeLabel),
+    ["short period", "phugoid", "Dutch roll", "roll", "spiral", "roll-spiral", "heave like", "3"],
+  );
 });
 
 // T3111: the tables of a surface without vortex elements say why its loads
@@ -1802,6 +1806,8 @@ test("the number a level is judged by, exact", () => {
     [{ name: "short_period", damping_ratio: 0.5 }, null],
     [{ name: "dutch_roll", damping_ratio: 0.5, time_to_double: 3 }, null],
     [{ name: "mode 3", time_to_double: 3 }, null],
+    [{ name: "roll_spiral", damping_ratio: 0.5, natural_frequency: 0.25 }, "damping times frequency 0.1250 rad/s"],
+    [{ name: "roll_spiral", damping_ratio: 0.5 }, null],
   ] as const) {
     assert.strictEqual(judgedNumber(mode, text), want, JSON.stringify(mode));
   }

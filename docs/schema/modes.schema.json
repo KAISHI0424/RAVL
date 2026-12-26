@@ -642,13 +642,14 @@
           }
         },
         "name": {
-          "description": "The motion the mode is, by its shape",
+          "description": "The motion the mode is, by its shape; roll_spiral is the roll mode and the spiral joined into one slow oscillation",
           "enum": [
             "short_period",
             "phugoid",
             "dutch_roll",
             "roll",
-            "spiral"
+            "spiral",
+            "roll_spiral"
           ]
         },
         "natural_frequency": {

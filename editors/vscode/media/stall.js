@@ -1,0 +1,325 @@
+// T3009: the stall curve plot: the lift curve past stall of `volar stall
+// --json` (docs/decambering.md) with the lattice's own lift beside it, the
+// largest lift and where stall starts, and (T3020) under it the roll damping
+// or a control's rolling moment of `--damping`, as SVG markup for the size of
+// the panel. Free of the DOM, for the unit tests.
+
+import { axesSvg, escape, pictureFile, tickLabel } from "./plot-frame.js";
+import { axisAdjust, ticksOf } from "./trefftz.js";
+
+const MARGIN = { left: 60, right: 18, top: 34, bottom: 44 };
+/** T3020: the lift plot's part of the height above the lower plot, and the room between them. */
+const LIFT = 0.58;
+const BETWEEN = 34;
+/** A plot narrower than this has the two lines of its key under each other. */
+const KEY_WIDTH = 470;
+/** The width of a letter of the marks' 12 pixel text, on average. */
+const LETTER = 6.2;
+
+const number = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const short = (v, digits = 5) => String(Number(v.toPrecision(digits)) + 0);
+
+/** T3020: a state's numbers of `volar stall --damping`: `Clp` and `Cl_d(NAME)` per control; none without it. */
+const rollOf = (p) =>
+  p.Clp === undefined
+    ? {}
+    : {
+        Clp: number(p.Clp),
+        ...Object.fromEntries(Object.entries(p.Cl_d ?? {}).map(([name, v]) => [`Cl_d(${name})`, number(v)])),
+      };
+
+/** T3020: what the lower plot can draw of `curve`: "Clp" and "Cl_d(NAME)" per control; none without `--damping`. */
+export const rolls = (curve) => [...new Set(curve.points.flatMap((p) => Object.keys(p.roll)))];
+
+/**
+ * T3020: the angles where a roll drives itself, `[from, to]` in the order
+ * solved: between two states next to each other the damping goes straight, so
+ * a range starts and ends where that line crosses zero. A state without a
+ * number ends a range.
+ */
+export function drivenRanges({ points }) {
+  const ranges = [];
+  points.slice(1).forEach((b, k) => {
+    const a = points[k];
+    const [u, v] = [a.roll.Clp ?? null, b.roll.Clp ?? null];
+    if (u === null || v === null || (u <= 0 && v <= 0)) {
+      return;
+    }
+    const zero = a.alpha + (u / (u - v)) * (b.alpha - a.alpha);
+    ranges.push([u > 0 ? a.alpha : zero, v > 0 ? b.alpha : zero]);
+  });
+  return ranges.reduce((all, r) => {
+    const last = all.at(-1);
+    return last !== undefined && last[1] === r[0] ? [...all.slice(0, -1), [last[0], r[1]]] : [...all, r];
+  }, []);
+}
+
+/** T3020: the lower plot's axis for `name` of {@link rolls}: round limits with 0; a control without any roll has room about it. */
+export function rollAxis(curve, name) {
+  const values = curve.points.flatMap((p) => p.roll[name] ?? []);
+  const [low, high] = [Math.min(0, ...values), Math.max(0, ...values)];
+  return high - low < 1e-9 ? { min: -0.001, max: 0.001, step: 0.0005 } : axisAdjust(low, high);
+}
+
+/**
+ * The curve in `result` (`volar stall --json`): `points`, a state per angle
+ * in the order solved, `{alpha, CL, lattice, CDvis, stalled, onBranch,
+ * message, roll}` (null for a missing number, `stalled` the count of strips,
+ * T3020: `roll` the numbers of `--damping` by the names of {@link rolls}),
+ * `peak`, the largest lift `{alpha, CL}`, and `onset`, where stall starts
+ * `{alpha, at}` (`at` its strip in words), each null without one. Null when
+ * there are no states.
+ */
+export function stallCurve(result) {
+  const states = Array.isArray(result?.points) ? result.points : [];
+  const points = states.flatMap((p) =>
+    number(p?.alpha) === null
+      ? []
+      : [
+          {
+            alpha: p.alpha,
+            CL: number(p.CL),
+            lattice: number(p.CL_lattice),
+            CDvis: number(p.CDvis),
+            stalled: Array.isArray(p.stalled) ? p.stalled.length : 0,
+            onBranch: p.on_branch !== false,
+            message: typeof p.message === "string" ? p.message : "",
+            roll: rollOf(p),
+          },
+        ],
+  );
+  if (!points.some((p) => p.CL !== null)) {
+    return null;
+  }
+  const [peak, onset] = [result.CLmax, result.onset];
+  const strip = onset?.at;
+  return {
+    points,
+    peak: number(peak?.CL) === null || number(peak?.alpha) === null ? null : { alpha: peak.alpha, CL: peak.CL },
+    onset:
+      number(onset?.alpha) === null
+        ? null
+        : {
+            alpha: onset.alpha,
+            at:
+              strip === null || typeof strip !== "object"
+                ? ""
+                : `strip ${strip.strip} (${strip.surface}, y ${short(strip.y, 4)})`,
+          },
+  };
+}
+
+/** The plot's axes, round limits around every angle and lift: `x` (alpha) and `y` (CL, with 0), `{min, max, step}` each. */
+export function stallAxes({ points }) {
+  const alphas = points.map((p) => p.alpha);
+  let [first, last] = [Math.min(...alphas), Math.max(...alphas)];
+  if (first === last) {
+    [first, last] = [first - 1, last + 1];
+  }
+  const lifts = points.flatMap((p) => [p.CL, p.lattice]).filter((v) => v !== null);
+  return {
+    x: axisAdjust(first, last),
+    y: axisAdjust(Math.min(0, ...lifts), Math.max(0, ...lifts)),
+  };
+}
+
+/** The label of the largest lift, and of the start of stall. */
+export const peakText = (peak) => `largest CL ${short(peak.CL, 4)} at ${short(peak.alpha, 4)} deg`;
+export const onsetText = (onset) =>
+  `stall starts at ${short(onset.alpha, 4)} deg${onset.at === "" ? "" : `, ${onset.at}`}`;
+
+/**
+ * The plot of `curve` (stallCurve), `size` pixels large: its SVG, `points`,
+ * where each solved state is (`{x, y, state}`, `state` its index), and
+ * `area`, the plot's box with the values at its edges. A state that doesn't
+ * continue the one before it is a hollow circle, and one without a solution
+ * leaves a gap in the line. T3020: `roll`, a name of {@link rolls}, is drawn
+ * under it over the same angles (`axes.roll` its axis, `rollAxis` unless
+ * given), its states in `points` with `roll` true, and the angles where a
+ * roll drives itself are shaded in both plots.
+ */
+export function stallSvg(curve, size, axes = stallAxes(curve), roll = null) {
+  const { x, y } = axes;
+  const narrow = size.width < KEY_WIDTH;
+  const above = MARGIN.top + (narrow ? 16 : 0);
+  const box = {
+    left: MARGIN.left,
+    right: Math.max(MARGIN.left + 40, size.width - MARGIN.right),
+    top: above,
+    bottom: Math.max(above + 40, size.height - MARGIN.bottom),
+  };
+  const lower = roll === null ? null : { ...box };
+  if (lower !== null) {
+    box.bottom = box.top + LIFT * (lower.bottom - box.top);
+    lower.top = box.bottom + BETWEEN;
+    lower.bottom = Math.max(lower.bottom, lower.top + 30);
+  }
+  const z = roll === null ? null : (axes.roll ?? rollAxis(curve, roll));
+  const across = (a) => box.left + ((a - x.min) / (x.max - x.min)) * (box.right - box.left);
+  const height = (b, axis) => (v) => b.bottom - ((v - axis.min) / (axis.max - axis.min)) * (b.bottom - b.top);
+  const up = height(box, y);
+  const lift = (of) => (p) => p[of];
+  const px = (v) => v.toFixed(2);
+  /** The line through `of` every state at `to`, lifted off the paper where one has none. */
+  const line = (of, to) => {
+    let down = false;
+    const steps = curve.points.flatMap((p) => {
+      const v = of(p);
+      if (v === null) {
+        down = false;
+        return [];
+      }
+      const step = `${down ? "L" : "M"} ${px(across(p.alpha))} ${px(to(v))}`;
+      down = true;
+      return [step];
+    });
+    return steps.join(" ");
+  };
+  const inside = (a, v, axis = y) => a >= x.min && a <= x.max && v >= axis.min && v <= axis.max;
+  /** Every other number of an axis whose lines are too close for them. */
+  const every = (b, axis) => (((b.bottom - b.top) * axis.step) / (axis.max - axis.min) < 12 ? 2 : 1);
+  const ruled = (b, axis, to, names) => [
+    ...axesSvg(b, {
+      xs: ticksOf(x).map((v) => ({ at: across(v), label: names.xName === "" ? "" : tickLabel(v, x.step) })),
+      ys: ticksOf(axis).map((v) => ({
+        at: to(v),
+        label: Math.round(v / axis.step) % every(b, axis) === 0 ? tickLabel(v, axis.step) : "",
+      })),
+      ...names,
+    }),
+    ...(axis.min <= 0 && axis.max >= 0 ? [`<path class="axis" d="M ${b.left} ${px(to(0))} H ${b.right}"/>`] : []),
+  ];
+  const clip = (id, b) =>
+    `<clipPath id="${id}"><rect x="${b.left}" y="${px(b.top)}" width="${b.right - b.left}" height="${px(b.bottom - b.top)}"/></clipPath>`;
+  const circles = (of) =>
+    of.map(
+      (p) =>
+        `<circle class="state${p.roll ? " roll" : ""}${curve.points[p.state].onBranch ? "" : " apart"}" cx="${px(p.x)}" cy="${px(p.y)}" r="2.5"/>`,
+    );
+  /** T3020: the angles where a roll drives itself, over plot `b`. */
+  const driven = (b) =>
+    (roll === null ? [] : drivenRanges(curve)).flatMap((r) => {
+      const [from, to] = [Math.max(x.min, Math.min(...r)), Math.min(x.max, Math.max(...r))];
+      return to <= from
+        ? []
+        : [
+            `<rect class="drives" x="${px(across(from))}" y="${px(b.top)}" width="${px(across(to) - across(from))}" height="${px(b.bottom - b.top)}"/>`,
+          ];
+    });
+  /** T3020: the lower plot and its states. */
+  const under = () => {
+    const to = height(lower, z);
+    const of = (p) => p.roll[roll] ?? null;
+    const at = curve.points.flatMap((p, state) =>
+      of(p) !== null && inside(p.alpha, of(p), z) ? [{ x: across(p.alpha), y: to(of(p)), state, roll: true }] : [],
+    );
+    const shades = driven(lower);
+    const markup = [
+      ...ruled(lower, z, to, { xName: "alpha (deg)", yName: roll }),
+      ...shades,
+      ...(shades.length === 0
+        ? []
+        : [
+            `<rect class="drives" x="${box.left}" y="${px(lower.top - 17)}" width="24" height="10"/>`,
+            text("name", box.left + 30, lower.top - 8, "a roll drives itself (Clp above 0)"),
+          ]),
+      clip("lower", lower),
+      `<g clip-path="url(#lower)"><path class="roll" d="${line(of, to)}"/></g>`,
+      ...circles(at),
+    ];
+    return { points: at, markup };
+  };
+  const points = curve.points.flatMap((p, state) =>
+    p.CL !== null && inside(p.alpha, p.CL) ? [{ x: across(p.alpha), y: up(p.CL), state }] : [],
+  );
+  const { peak, onset } = curve;
+  const top = peak !== null && inside(peak.alpha, peak.CL) ? { x: across(peak.alpha), y: up(peak.CL) } : null;
+  const start = onset !== null && onset.alpha >= x.min && onset.alpha <= x.max ? across(onset.alpha) : null;
+  const text = (cls, tx, ty, s, end = false) =>
+    `<text class="${cls}" x="${px(tx)}" y="${px(ty)}"${end ? ' text-anchor="end"' : ""}>${escape(s)}</text>`;
+  /** The largest lift's label: under its ring, inside the plot and, with room there, right of the start of stall. */
+  const label = () => {
+    const half = (LETTER * peakText(peak).length) / 2;
+    const least = start !== null && start <= top.x ? start + 6 + half : 0;
+    return Math.max(box.left + half, Math.min(Math.max(top.x, least), box.right - half));
+  };
+  // The key above the plot.
+  const key = [
+    `<path class="stall" d="M ${box.left} 14 h 24"/>`,
+    text("name", box.left + 30, 18, "with the airfoils' polars"),
+    `<path class="lattice" d="M ${box.left + (narrow ? 0 : 190)} ${narrow ? 30 : 14} h 24"/>`,
+    text("name", box.left + (narrow ? 30 : 220), narrow ? 34 : 18, "the lattice's, without stall"),
+  ];
+  const right = start !== null && start > (box.left + box.right) / 2;
+  // Without room for it the strip is left to the program's words above the plot.
+  const room = (right ? start - box.left : box.right - start) - 12;
+  const stalls = onset !== null && LETTER * onsetText(onset).length > room ? { ...onset, at: "" } : onset;
+  const below = lower === null ? { points: [], markup: [] } : under();
+  const markup = [
+    ...key,
+    ...ruled(box, y, up, { xName: lower === null ? "alpha (deg)" : "", yName: "CL" }),
+    ...driven(box),
+    ...(start === null
+      ? []
+      : [
+          `<path class="onset" d="M ${px(start)} ${box.top} V ${px(box.bottom)}"/>`,
+          text("onset-text", start + (right ? -6 : 6), box.bottom - 8, onsetText(stalls), right),
+        ]),
+    clip("limits", box),
+    `<g clip-path="url(#limits)"><path class="lattice" d="${line(lift("lattice"), up)}"/><path class="stall" d="${line(lift("CL"), up)}"/></g>`,
+    ...circles(points),
+    ...(top === null
+      ? []
+      : [
+          `<circle class="peak" cx="${px(top.x)}" cy="${px(top.y)}" r="6"/>`,
+          `<text class="peak-text" x="${px(label())}" y="${px(top.y + 24)}" text-anchor="middle">${escape(peakText(peak))}</text>`,
+        ]),
+    ...below.markup,
+  ];
+  return {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}" role="img" aria-label="Stall curve plot">${markup.join("")}</svg>`,
+    points: [...points, ...below.points],
+    area: { box, x: { min: x.min, max: x.max }, y: { min: y.min, max: y.max } },
+  };
+}
+
+/** The hover text of state `p` of the curve; T3020: with the damping and `roll` of the lower plot. */
+export function stallLines(p, roll = null) {
+  const of = (label, v) => (v === null ? [] : [`${label} ${short(v)}`]);
+  return [
+    `alpha ${short(p.alpha)} deg`,
+    ...of("CL", p.CL),
+    ...of("the lattice's CL", p.lattice),
+    ...of("CDvis", p.CDvis),
+    ...(roll === null ? [] : [...new Set(["Clp", roll])].flatMap((name) => of(name, p.roll[name] ?? null))),
+    p.stalled === 0 ? "no strip stalled" : `${p.stalled} strip${p.stalled === 1 ? "" : "s"} stalled`,
+    ...(p.onBranch ? [] : ["does not continue the state before it"]),
+  ];
+}
+
+/** The rules of the plot's own classes, with `colour` for each name (a style sheet's or a file's). */
+export const stallStyles = (colour) => [
+  `.stall { fill: none; stroke: ${colour("blue")}; stroke-width: 2; stroke-linejoin: round; }`,
+  `.lattice { fill: none; stroke: ${colour("text")}; stroke-opacity: 0.6; stroke-width: 1.5; stroke-dasharray: 6 4; }`,
+  `.state { fill: ${colour("blue")}; stroke: ${colour("blue")}; stroke-width: 1.5; }`,
+  `.peak { fill: none; stroke: ${colour("text")}; stroke-width: 1.5; }`,
+  `.onset { fill: none; stroke: ${colour("red")}; stroke-width: 1.5; stroke-dasharray: 2 3; }`,
+  ".peak-text, .onset-text { font-size: 12px; }",
+  `path.roll { fill: none; stroke: ${colour("green")}; stroke-width: 2; stroke-linejoin: round; }`,
+  `circle.roll { fill: ${colour("green")}; stroke: ${colour("green")}; }`,
+  `circle.apart { fill: ${colour("background")}; }`,
+  `.drives { fill: ${colour("red")}; fill-opacity: 0.16; }`,
+];
+
+/** The plot as an SVG file under its heading (see pictureFile). */
+export function stallFile(curve, size, axes, { heading, notes, roll = null }, colours = {}) {
+  return pictureFile({
+    svg: stallSvg(curve, size, axes, roll).svg,
+    size,
+    heading,
+    texts: [],
+    styles: (colour) => stallStyles((name) => colour[name]),
+    colours,
+    notes,
+  });
+}

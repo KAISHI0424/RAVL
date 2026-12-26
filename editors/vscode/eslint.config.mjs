@@ -12,6 +12,7 @@ const BROWSER = [
   "Image",
   "KeyboardEvent",
   "MouseEvent",
+  "Option",
   "ResizeObserver",
   "XMLSerializer",
   "acquireVsCodeApi",

@@ -7,28 +7,13 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_cli::cli::{CaseArg, Sweep};
+use volar_cli::cli::CaseArg;
 use volar_cli::dynamics::{LagModel, Outcome, session_systems_model};
-use volar_dyn::lagterms::with_rate_terms;
-use volar_dyn::locus::{
-    inputs_locus_with, level_speed_inputs, locus_table, mass_inputs, sweep_inputs,
-};
-use volar_dyn::sysmat::ip;
-use volar_dyn::sysmat::{appmat, sysmat};
+use volar_cli::locus_rows::{Swept, locus_rows};
+use volar_dyn::locus::locus_table;
 use volar_io::case::RunFile;
 
 use crate::modes::{load, wanted_cases};
-
-/// What the locus sweeps.
-#[derive(Debug, Clone, Copy)]
-pub enum Swept {
-    /// The flight speed at the case's density.
-    Speed(Sweep),
-    /// The flight speed in level flight.
-    LevelSpeed(Sweep),
-    /// The mass, with the inertias scaled.
-    Mass(Sweep),
-}
 
 /// Runs `volar locus`: the table on stdout, warnings and errors on stderr.
 /// Exit code 1 when the files can't be read, the run case doesn't exist
@@ -43,7 +28,7 @@ pub enum Swept {
 pub fn run(
     path: &Path,
     case: usize,
-    swept: Swept,
+    swept: &Swept,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
     designs: &[(String, f64)],
@@ -115,8 +100,7 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
-    let (inputs, r, terms, (clamped, re_range), (critical, cdw)) = match outcomes.into_iter().next()
-    {
+    let (cs, critical) = match outcomes.into_iter().next() {
         Some((_, Outcome::System(cs))) => {
             // T1393: with --karman-tsien, the strips past Korn's critical
             // Mach and near it at the trimmed state, for `--json`.
@@ -134,13 +118,7 @@ pub fn run(
             } else {
                 None
             };
-            (
-                cs.inputs,
-                cs.system.r,
-                cs.rate_terms,
-                (cs.clamped, cs.re_range),
-                (critical, cs.cdw),
-            )
+            (cs, critical)
         }
         Some((_, Outcome::Skipped(lines))) => {
             for l in &lines {
@@ -150,36 +128,10 @@ pub fn run(
         }
         None => return fail(format!("run case {case} got no system")),
     };
-    let (label, rows) = match swept {
-        Swept::Speed(s) => ("velocity", Ok(sweep_inputs(&inputs, ip::VEE, &s.values()))),
-        Swept::LevelSpeed(s) => ("velocity", level_speed_inputs(&inputs, &s.values())),
-        Swept::Mass(s) => ("mass", Ok(mass_inputs(&inputs, &s.values()))),
-    };
-    let singular = std::cell::Cell::new(None);
-    let rows = rows.and_then(|rows| {
-        let build = |p: &volar_dyn::sysmat::SysInputs| {
-            let system = if approximate { appmat(p, r) } else { sysmat(p) }?;
-            match &terms {
-                // T1109: the trimmed state's rate terms with this row's
-                // speed, density and mass.
-                Some(t) => with_rate_terms(&system, p, t).map_err(|e| {
-                    singular.set(Some(e));
-                    Vec::new()
-                }),
-                None => Ok(system),
-            }
-        };
-        inputs_locus_with(&rows, build)
-    });
-    let rows = match rows {
-        Ok(r) => r,
-        Err(volar_dyn::locus::LocusError::Refused(value, _)) if let Some(e) = singular.get() => {
-            return fail(format!(
-                "run case {case} of {}: {label} {value}: no rate terms: {e}",
-                loaded.run_name
-            ));
-        }
-        Err(e) => return fail(format!("run case {case} of {}: {e}", loaded.run_name)),
+    let label = swept.label();
+    let rows = match locus_rows(&cs, &loaded.run_name, swept, approximate) {
+        Ok(rows) => rows,
+        Err(msg) => return fail(msg),
     };
     let text = if json {
         let mut v = locus_json(label, &rows);
@@ -191,9 +143,9 @@ pub fn run(
         }
         if let Some(p) = polars {
             volar_cli::strip_polars::add_side_json(&mut v, p);
-            if let Some(c) = &clamped {
+            if let Some(c) = &cs.clamped {
                 // T1485: with the trimmed case's Reynolds number range.
-                volar_cli::strip_polars::add_state_json(&mut v, c, &re_range);
+                volar_cli::strip_polars::add_state_json(&mut v, c, &cs.re_range);
             }
         }
         if karman_tsien {
@@ -204,7 +156,7 @@ pub fn run(
             v["near_critical_strips"] = serde_json::json!(near);
         }
         // T1419: with --wave-drag, its share of CD at the trimmed case.
-        if let Some(cdw) = cdw {
+        if let Some(cdw) = cs.cdw {
             v["cdw"] = crate::solve::number(cdw);
         }
         if let Some(k) = wave_drag {

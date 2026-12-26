@@ -8,6 +8,7 @@ export const COMMANDS = {
   showModes: "volar.showModes",
   modesOptions: "volar.modesOptions",
   showShear: "volar.showShear",
+  showStallCurve: "volar.showStallCurve",
   checkConvergence: "volar.checkConvergence",
   runAllCases: "volar.runAllCases",
   runFailedCases: "volar.runFailedCases",

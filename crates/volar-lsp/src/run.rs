@@ -549,6 +549,25 @@ fn solve_case(
     })
 }
 
+/// The copies of the companion files' open editors `run_text` and
+/// `mass_text` that differ from the files on disk ([`Unsaved`]).
+fn companions(
+    avl: &Path,
+    run_text: Option<&str>,
+    mass_text: Option<&str>,
+) -> Result<Vec<Unsaved>, String> {
+    let mut unsaved = Vec::new();
+    for (text, ext) in [(run_text, "run"), (mass_text, "mass")] {
+        if let Some(text) = text {
+            unsaved.extend(
+                Unsaved::new(avl, text, ext)
+                    .map_err(|e| format!("can't copy the unsaved .{ext} file: {e}"))?,
+            );
+        }
+    }
+    Ok(unsaved)
+}
+
 /// The request for every run case's eigenvalues (T2845).
 pub const ROOTS_METHOD: &str = "volar/roots";
 
@@ -572,16 +591,10 @@ pub fn roots(
     let Some(cli) = cli else {
         return failure(NO_CLI.to_string(), stale);
     };
-    let mut unsaved = Vec::new();
-    for (text, ext) in [(run_text, "run"), (mass_text, "mass")] {
-        match text.map(|t| Unsaved::new(avl, t, ext)) {
-            Some(Ok(Some(u))) => unsaved.push(u),
-            Some(Err(e)) => {
-                return failure(format!("can't copy the unsaved .{ext} file: {e}"), stale);
-            }
-            _ => {}
-        }
-    }
+    let unsaved = match companions(avl, run_text, mass_text) {
+        Ok(u) => u,
+        Err(e) => return failure(e, stale),
+    };
     stale |= !unsaved.is_empty();
     let mut extra: Vec<String> = unsaved.iter().flat_map(Unsaved::args).collect();
     if section_polars {
@@ -608,6 +621,86 @@ pub fn roots(
         "ok": solved,
         "result": result,
         "error": if error.is_empty() { Value::Null } else { Value::String(error) },
+        "stale": stale,
+    })
+}
+
+/// The request for a run case's lift curve past stall (T3009).
+pub const STALL_METHOD: &str = "volar/stall";
+
+/// T3009: the stall curve plot's numbers: `volar stall FILE --case N --alpha
+/// ALPHAS --json --quiet`, as `volar/run`'s answer. Its section polars are
+/// those of NAME.polars beside the file, as the runs take them; without that
+/// file `error` says how to add one. `alphas` is the option's text, with
+/// spaces allowed around its commas. With `section_polars` (the runs' option, T3002) a case
+/// that needs trim is trimmed with the polars too (`--trim-with-polars`), as
+/// the runs then are. `ok` when an angle was solved; `error` holds the
+/// command's messages, the largest CL and the start of stall among them.
+/// `damping` adds the roll damping and each control's rolling moment
+/// (`--damping`, T3020). `run_text` and `mass_text` are the companion files'
+/// open editors, as in [`RunOptions`].
+pub fn stall(
+    cli: Option<&Path>,
+    avl: &Path,
+    (case, alphas, section_polars, damping): (usize, &str, bool, bool),
+    text: &str,
+    run_text: Option<&str>,
+    mass_text: Option<&str>,
+) -> Value {
+    let mut stale = std::fs::read(avl)
+        .map(|disk| volar_io::text::decode(&disk).text != text)
+        .unwrap_or(true);
+    let Some(cli) = cli else {
+        return failure(NO_CLI.to_string(), stale);
+    };
+    let Some(polars) = polars_args(avl) else {
+        let name = |p: &Path| {
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        };
+        let side = name(&volar_io::case::companion_path(avl, "polars"));
+        // T3059: the page then offers to start the file.
+        let mut answer = failure(
+            format!(
+                "The stall curve needs the airfoils' polars. Write {side} beside {}, with a line \
+                 \"SURFACE, SECTION, POLAR.csv\" for each section, and the polar files it names \
+                 (alpha, cl, cd and cm past the largest cl; docs/polars.md in the VOLAR \
+                 repository has both formats).",
+                name(avl)
+            ),
+            stale,
+        );
+        answer["needsPolars"] = json!(side);
+        return answer;
+    };
+    let unsaved = match companions(avl, run_text, mass_text) {
+        Ok(u) => u,
+        Err(e) => return failure(e, stale),
+    };
+    stale |= !unsaved.is_empty();
+    let parts: Vec<&str> = alphas.split(',').map(str::trim).collect();
+    let mut extra = vec![format!("--alpha={}", parts.join(",")), polars];
+    if section_polars {
+        extra.push("--trim-with-polars".to_string());
+    }
+    if damping {
+        extra.push("--damping".to_string());
+    }
+    extra.extend(unsaved.iter().flat_map(Unsaved::args));
+    let (_, result, stderr) = match volar_json(cli, "stall", avl, case, &extra) {
+        Ok(r) => r,
+        Err(e) => return failure(e, stale),
+    };
+    let solved = result["points"]
+        .as_array()
+        .is_some_and(|p| p.iter().any(|p| p["CL"].is_number()));
+    json!({
+        "schema": 1,
+        "ok": solved,
+        "result": result,
+        "error": if stderr.is_empty() { Value::Null } else { Value::String(refusal(&stderr)) },
         "stale": stale,
     })
 }
@@ -667,16 +760,10 @@ pub fn survey(
         Ok(p) => p,
         Err(e) => return failure(e, stale),
     };
-    let mut unsaved = Vec::new();
-    for (text, ext) in [(run_text, "run"), (mass_text, "mass")] {
-        match text.map(|t| Unsaved::new(avl, t, ext)) {
-            Some(Ok(Some(u))) => unsaved.push(u),
-            Some(Err(e)) => {
-                return failure(format!("can't copy the unsaved .{ext} file: {e}"), stale);
-            }
-            _ => {}
-        }
-    }
+    let unsaved = match companions(avl, run_text, mass_text) {
+        Ok(u) => u,
+        Err(e) => return failure(e, stale),
+    };
     stale |= !unsaved.is_empty();
     extra.extend(unsaved.iter().flat_map(Unsaved::args));
     let at = if state.is_null() {

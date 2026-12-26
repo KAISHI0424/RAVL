@@ -21,11 +21,13 @@
     "onLanguage:avl",
     "onLanguage:avl-mass",
     "onLanguage:avl-run",
+    "onLanguage:avl-polars",
     "onLanguage:volar-sweep",
     "onWebviewPanel:volar.results",
     "onWebviewPanel:volar.geometry",
     "onWebviewPanel:volar.trefftz",
-    "onWebviewPanel:volar.roots"
+    "onWebviewPanel:volar.roots",
+    "onWebviewPanel:volar.stall"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -181,6 +183,16 @@
         "configuration": "./language-configuration.json"
       },
       {
+        "id": "avl-polars",
+        "aliases": [
+          "Section polars file"
+        ],
+        "extensions": [
+          ".polars"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
         "id": "volar-sweep",
         "aliases": [
           "VOLAR sweep file"
@@ -213,6 +225,11 @@
       {
         "command": "volar.newSweepFile",
         "title": "VOLAR: New Sweep File",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "volar.newPolarsFile",
+        "title": "VOLAR: New Section Polars File",
         "icon": "$(new-file)"
       },
       {
@@ -254,6 +271,11 @@
         "command": "volar.showRootLocus",
         "title": "VOLAR: Show Root Locus",
         "icon": "$(graph-scatter)"
+      },
+      {
+        "command": "volar.showStallCurve",
+        "title": "VOLAR: Show Stall Curve",
+        "icon": "$(graph-line)"
       },
       {
         "command": "volar.showShear",
@@ -348,6 +370,11 @@
         "language": "avl-run",
         "scopeName": "source.avl-run",
         "path": "./syntaxes/avl-run.tmLanguage.json"
+      },
+      {
+        "language": "avl-polars",
+        "scopeName": "source.avl-polars",
+        "path": "./syntaxes/avl-polars.tmLanguage.json"
       }
     ],
     "viewsContainers": {
@@ -504,7 +531,7 @@
         "volar.sectionPolars": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Run a model `NAME.avl` that has a `NAME.polars` beside it with those section polars, from the next run on: each strip's profile drag and moment come from its airfoils' tables (`volar solve --polars`), also in trims, stability derivatives and modes. The results' heading then names the file."
+          "markdownDescription": "Run a model `NAME.avl` that has a `NAME.polars` beside it with those section polars, from the next run on: each strip's profile drag and moment come from its airfoils' tables (`volar solve --polars`), also in trims, stability derivatives and modes. The results' heading then names the file. **VOLAR: New Section Polars File** starts one."
         }
       }
     },
@@ -568,12 +595,22 @@
           "group": "1_volar"
         },
         {
+          "command": "volar.showStallCurve",
+          "when": "resourceLangId == avl || resourceLangId == avl-run",
+          "group": "1_volar"
+        },
+        {
           "command": "volar.newSweepFile",
           "when": "resourceLangId == avl",
           "group": "1_volar"
         },
         {
           "command": "volar.newAirfoilFile",
+          "when": "resourceLangId == avl",
+          "group": "1_volar"
+        },
+        {
+          "command": "volar.newPolarsFile",
           "when": "resourceLangId == avl",
           "group": "1_volar"
         },
@@ -590,6 +627,10 @@
         },
         {
           "command": "volar.newAirfoilFile",
+          "when": "editorLangId == avl"
+        },
+        {
+          "command": "volar.newPolarsFile",
           "when": "editorLangId == avl"
         },
         {
@@ -631,6 +672,10 @@
         {
           "command": "volar.showRootLocus",
           "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model || activeWebviewPanelId == volar.results"
+        },
+        {
+          "command": "volar.showStallCurve",
+          "when": "editorLangId == avl || editorLangId == avl-run || view == volar.model"
         },
         {
           "command": "volar.showShear",
@@ -726,6 +771,11 @@
           "command": "volar.checkConvergence",
           "when": "view == volar.model && viewItem == runCase",
           "group": "1_run@7"
+        },
+        {
+          "command": "volar.showStallCurve",
+          "when": "view == volar.model && viewItem == runCase",
+          "group": "1_run@8"
         },
         {
           "command": "volar.runAllCases",

@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_cli::dynamics::{LagModel, Outcome, session_systems_model};
+use volar_cli::dynamics::{LagModel, Outcome, session_systems_model, times};
 use volar_cli::names::no_control;
 use volar_dyn::response::{
     doublet_response, gust_response, response_csv, response_csv_degrees, step_response,
@@ -37,17 +37,6 @@ pub enum Input {
         /// The air's velocity.
         step: f64,
     },
-}
-
-/// The time points: `0, dt, 2 dt, ...` up to `end` (rounded to a whole
-/// number of steps).
-#[must_use]
-pub fn times(end: f64, dt: f64) -> Vec<f64> {
-    // Both are checked positive and finite by the argument parser.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let n = (end / dt).round() as usize;
-    #[allow(clippy::cast_precision_loss)]
-    (0..=n).map(|k| k as f64 * dt).collect()
 }
 
 /// Runs `volar response`: the CSV on stdout, warnings and errors on

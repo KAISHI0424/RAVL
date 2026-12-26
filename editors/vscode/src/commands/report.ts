@@ -19,6 +19,8 @@ export interface RunAnswer {
   readonly shear?: unknown;
   /** T2961: the files of another .avl file whose run cases this one flew, such as "bd.run and bd.mass". */
   readonly casesFrom?: string;
+  /** T3059: the `NAME.polars` that `volar/stall` misses. */
+  readonly needsPolars?: string;
 }
 
 /** One finished run: what was asked and the answer. */

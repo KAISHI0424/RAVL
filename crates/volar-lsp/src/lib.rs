@@ -30,6 +30,7 @@ pub mod mass;
 pub mod model;
 pub mod outline;
 pub mod run;
+pub mod side_file;
 pub mod stl;
 pub mod sweep;
 pub mod sweep_edit;
@@ -101,6 +102,9 @@ pub const AVL_LANGUAGE: &str = "avl";
 
 /// The language id of AVL mass files.
 pub const MASS_LANGUAGE: &str = "avl-mass";
+
+/// T3066: the language id of section polars' side files (`NAME.polars`).
+pub const SIDE_LANGUAGE: &str = "avl-polars";
 
 /// The language id of VOLAR sweep files (`volar sweep`'s TOML).
 pub const SWEEP_LANGUAGE: &str = "volar-sweep";
@@ -207,8 +211,8 @@ impl Server {
         ));
     }
 
-    /// Queue the diagnostics of an open document (none for other languages
-    /// than AVL configuration and mass files).
+    /// Queue the diagnostics of an open document (none for languages that
+    /// have no checks).
     fn publish(&mut self, uri: &Uri) {
         let Some((doc, language)) = self.documents.get(uri) else {
             return;
@@ -220,6 +224,10 @@ impl Server {
             SWEEP_LANGUAGE => sweep::sweep_diagnostics_at(doc.text(), path.as_deref()),
             // T2424: AVL's reading warnings, with the model's controls.
             RUN_LANGUAGE => run::run_diagnostics(doc.text(), path.as_deref()),
+            SIDE_LANGUAGE => match &path {
+                Some(side) => self.side_diagnostics(doc.text(), side),
+                None => return,
+            },
             _ => return,
         };
         let params = lsp_types::PublishDiagnosticsParams {
@@ -231,6 +239,45 @@ impl Server {
             lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
             params,
         ));
+    }
+
+    /// T3066: the marks on the side file `side`, with its model as the
+    /// editor has it, or else as it is on disk.
+    fn side_diagnostics(&self, text: &str, side: &std::path::Path) -> Vec<lsp_types::Diagnostic> {
+        let model = side_file::model_of(side);
+        let model = model.and_then(|m| {
+            let open = self.open_text(&m, AVL_LANGUAGE).map(str::to_string);
+            let saved = || {
+                Some(
+                    volar_io::text::decode(&std::fs::read(&m).ok()?)
+                        .text
+                        .into_owned(),
+                )
+            };
+            let text = open.or_else(saved)?;
+            Some((m, text))
+        });
+        let model = model.as_ref().map(|(m, t)| (m.as_path(), t.as_str()));
+        side_file::side_diagnostics(text, side, model)
+    }
+
+    /// T3066: the open documents of `languages` again.
+    fn publish_all(&mut self, languages: &[&str]) {
+        let open = self.documents.iter();
+        let uris: Vec<Uri> = open
+            .filter(|(_, (_, l))| languages.contains(&l.as_str()))
+            .map(|(u, _)| u.clone())
+            .collect();
+        for uri in &uris {
+            self.publish(uri);
+        }
+    }
+
+    /// Whether the open document `uri` is a model, whose side file in
+    /// another editor then follows it (T3066).
+    fn is_model(&self, uri: &Uri) -> bool {
+        let document = self.documents.get(uri);
+        document.is_some_and(|(_, language)| language == AVL_LANGUAGE)
     }
 
     fn clear(&mut self, uri: Uri) {
@@ -254,6 +301,9 @@ impl Server {
                     self.documents
                         .insert(d.uri, (Document::new(d.text, d.version), d.language_id));
                     self.publish(&uri);
+                    if self.is_model(&uri) {
+                        self.publish_all(&[SIDE_LANGUAGE]);
+                    }
                 }
             }
             DidChangeTextDocument::METHOD => {
@@ -264,7 +314,12 @@ impl Server {
                         .get_mut(&uri)
                         .map(|(doc, _)| doc.apply(&p.content_changes, p.text_document.version));
                     match applied {
-                        Some(Ok(())) => self.publish(&uri),
+                        Some(Ok(())) => {
+                            self.publish(&uri);
+                            if self.is_model(&uri) {
+                                self.publish_all(&[SIDE_LANGUAGE]);
+                            }
+                        }
                         Some(Err(e)) => {
                             self.log(format!("ignored an edit to {}: {}", uri.as_str(), e.0));
                         }
@@ -280,36 +335,33 @@ impl Server {
             DidCloseTextDocument::METHOD => {
                 if let Some(p) = params::<lsp_types::DidCloseTextDocumentParams>(&n)
                     && let Some((_, language)) = self.documents.remove(&p.text_document.uri)
-                    && [AVL_LANGUAGE, MASS_LANGUAGE, SWEEP_LANGUAGE].contains(&language.as_str())
+                    && [AVL_LANGUAGE, MASS_LANGUAGE, SWEEP_LANGUAGE, SIDE_LANGUAGE]
+                        .contains(&language.as_str())
                 {
                     self.clear(p.text_document.uri);
+                    if language == AVL_LANGUAGE {
+                        self.publish_all(&[SIDE_LANGUAGE]);
+                    }
                 }
             }
             // T2383: a model, mass or run file changed on disk: the open
             // sweep files' diagnostics and hints may read it. T2391: also
             // airfoil and body files (.dat), which .avl files read; T2994:
-            // and the section polars' side files.
+            // and the section polars' side files. T3066: those read the
+            // models and the polar files.
             lsp_types::notification::DidChangeWatchedFiles::METHOD => {
-                if let Some(p) = params::<lsp_types::DidChangeWatchedFilesParams>(&n)
-                    && p.changes.iter().any(|c| {
-                        let s = c.uri.as_str().to_ascii_lowercase();
-                        [".avl", ".mass", ".run", ".dat", ".polars"]
-                            .iter()
-                            .any(|e| s.ends_with(e))
-                    })
-                {
-                    let sweeps: Vec<Uri> = self
-                        .documents
-                        .iter()
-                        // T2426: and .run files, whose marks read the model's controls.
-                        .filter(|(_, (_, l))| {
-                            l == SWEEP_LANGUAGE || l == AVL_LANGUAGE || l == RUN_LANGUAGE
-                        })
-                        .map(|(u, _)| u.clone())
-                        .collect();
-                    for uri in &sweeps {
-                        self.publish(uri);
-                    }
+                let changes = params::<lsp_types::DidChangeWatchedFilesParams>(&n);
+                let changed = |ends: &[&str]| {
+                    let uris = changes.iter().flat_map(|p| &p.changes);
+                    let mut names = uris.map(|c| c.uri.as_str().to_ascii_lowercase());
+                    names.any(|s| ends.iter().any(|e| s.ends_with(e)))
+                };
+                if changed(&[".avl", ".dat", ".csv", ".pol", ".txt"]) {
+                    self.publish_all(&[SIDE_LANGUAGE]);
+                }
+                if changed(&[".avl", ".mass", ".run", ".dat", ".polars"]) {
+                    // T2426: and .run files, whose marks read the model's controls.
+                    self.publish_all(&[SWEEP_LANGUAGE, AVL_LANGUAGE, RUN_LANGUAGE]);
                     self.refresh_inlay_hints();
                 }
             }
@@ -1213,6 +1265,46 @@ impl Server {
                 _ => Response::new_ok(r.id, serde_json::Value::Null),
             };
         }
+        // T3009: `alphas` is `volar stall --alpha`'s text.
+        if r.method == run::STALL_METHOD {
+            let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            );
+            let case = r.params.get("case").and_then(serde_json::Value::as_u64);
+            let alphas = r.params.get("alphas").and_then(|a| a.as_str());
+            let flag = |key| {
+                let given = r.params.get(key);
+                given.map_or(Some(false), serde_json::Value::as_bool)
+            };
+            let (Ok(p), Some(case @ 1..), Some(alphas), Some(section_polars), Some(damping)) =
+                (doc_id, case, alphas, flag("sectionPolars"), flag("damping"))
+            else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/stall parameters".to_string(),
+                );
+            };
+            return match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    let cli = self.cli.clone().unwrap_or_else(run::cli_path);
+                    let run_path = volar_io::case::companion_path(&path, "run");
+                    let mass_path = volar_io::case::companion_path(&path, "mass");
+                    Response::new_ok(
+                        r.id,
+                        run::stall(
+                            cli.as_deref(),
+                            &path,
+                            (case as usize, alphas, section_polars, damping),
+                            doc.text(),
+                            self.open_text(&run_path, RUN_LANGUAGE),
+                            self.open_text(&mass_path, MASS_LANGUAGE),
+                        ),
+                    )
+                }
+                _ => Response::new_ok(r.id, serde_json::Value::Null),
+            };
+        }
         // T2855: `points` names the points, `state` is the shown run's result.
         if r.method == run::SURVEY_METHOD {
             let doc_id = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
@@ -1400,6 +1492,25 @@ impl Server {
             let path = diagnostics::uri_to_path(&p.uri);
             let answer = path.map(|path| airfoil::airfoil(&path, input));
             return Response::new_ok(r.id, answer.unwrap_or_default());
+        }
+        // T3059: the NAME.polars started for a model.
+        if r.method == side_file::METHOD {
+            let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(
+                r.params.get("textDocument").cloned().unwrap_or_default(),
+            ) else {
+                return Response::new_err(
+                    r.id,
+                    ErrorCode::InvalidParams as i32,
+                    "bad volar/polarsFile parameters".to_string(),
+                );
+            };
+            let answer = match (self.documents.get(&p.uri), diagnostics::uri_to_path(&p.uri)) {
+                (Some((doc, language)), Some(path)) if language == AVL_LANGUAGE => {
+                    side_file::polars_file(&path, doc.text())
+                }
+                _ => serde_json::Value::Null,
+            };
+            return Response::new_ok(r.id, answer);
         }
         if r.method == sweep::POINTS_METHOD {
             let Ok(p) = serde_json::from_value::<lsp_types::TextDocumentIdentifier>(

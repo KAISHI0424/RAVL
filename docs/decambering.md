@@ -55,6 +55,8 @@ volar stall: stall starts at alpha 9.7754 deg, on strip 6 (Wing, y 2.1737)
 
 Start below stall. Each state starts from the one before, so angles that go up past stall and back down (`--alpha 0:20:21,20:0:21`) show the lift coming back later than it was lost.
 
+In VS Code, **VOLAR: Show Stall Curve** draws the table, with `--damping`'s columns as a second plot under it.
+
 ### Roll damping past stall
 
 `--damping` adds `Clp`, the roll damping about the stability axis per p'b/2V, and one column `Cl_d(NAME)` per control, its rolling moment per degree, before `message`. They are the derivatives of the rolling moment of the strips' lift with every strip held to its polar. On `test.avl` as above:
@@ -104,7 +106,32 @@ volar stall: largest CL 1.45629 at alpha 16.0000 deg
 volar stall: stall starts at alpha 16.0000 deg, on strip 8 (Wing, y 1.8040)
 ```
 
-The flap adds lift, and stall starts earlier, just inside it. A deflection between two of the table's gets the straight line between their rows, and one outside the table is an error that names the strip. `volar check wing.avl` lists the tables. The other commands refuse a side file with `flap` lines, and so do these two when it has the `swept` line.
+One run takes several deflections: `volar stall wing.avl --alpha 0:20:11 --control flap=0:20:5` writes a row for each, with the largest `CL`, its angle, the angle where stall starts and the strip it starts on (here to four digits):
+
+```text
+flap,CLmax,alpha_CLmax,alpha_stall,strip,failed,message
+0,1.3126,18,16.7500,2,0,
+5,1.3726,18,16.4609,2,0,
+10,1.4563,16,16,8,0,
+15,1.4391,16,15.2031,8,0,
+20,1.5286,16,14.4062,8,0,
+```
+
+Each row is what a run with that one deflection finds. `failed` counts the angles without a solution, and `message` names them. `CLmax` is the largest at the angles given. A list such as `flap=0,10,25` works too, for one control at a time.
+
+Past the start of stall the lift goes up and down by about 0.01 as one strip after another stalls, so the largest `CL` depends on the step of the angles:
+
+| Flap, degrees | 2 degrees | 1 degree | 0.2 degrees | 0.05 degrees |
+|---|---|---|---|---|
+| 0 | 1.3126 | 1.3316 | 1.3397 | 1.3394 |
+| 5 | 1.3726 | 1.4087 | 1.4090 | 1.4104 |
+| 10 | 1.4563 | 1.4574 | 1.4614 | 1.4614 |
+| 15 | 1.4391 | 1.4912 | 1.4985 | 1.5034 |
+| 20 | 1.5286 | 1.5286 | 1.5301 | 1.5426 |
+
+Steps of 1 degree come within 0.015 of the finest, and steps of 2 degrees within 0.07. The start of stall does not depend on the step: it is found between the angles.
+
+The flap adds lift, and stall starts earlier, just inside it. A deflection between two of the table's gets the straight line between their rows, and one outside the table is an error that names the strip (in a run over several, its row's message). `volar check wing.avl` lists the tables. The other commands refuse a side file with `flap` lines, and so do these two when it has the `swept` line.
 
 ## Design variables
 

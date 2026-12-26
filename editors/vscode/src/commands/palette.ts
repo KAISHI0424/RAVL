@@ -305,6 +305,8 @@ export function registerCommands(
   programEnv: () => Record<string, string> | undefined = () => undefined,
   /** T1617: Run Sweep on this file has ended (where the terminal tells). */
   sweepRan: (uri: vscode.Uri) => void = () => undefined,
+  /** T3009: solves and draws a run case's stall curve. */
+  stallCurve: (uri: vscode.Uri, n: number) => Promise<RunAnswer | null> = () => Promise.resolve(null),
 ): vscode.Disposable[] {
   /** T1813: the status bar's progress (named apart from withProgress's `progress`). */
   const showProgress = progress;
@@ -879,6 +881,11 @@ export function registerCommands(
     vscode.commands.registerCommand(COMMANDS.showShear, (arg?: unknown, n?: number) =>
       inTurn(arg, n, caseGiven(arg, n), () => Promise.resolve<RunOptions>({ shear: true }), trimRun),
     ),
+    // T3009: the case's lift curve past stall, in a panel of its own.
+    vscode.commands.registerCommand(COMMANDS.showStallCurve, async (arg?: unknown, n?: number) => {
+      const at = await chooseCase(arg, n);
+      return at !== undefined && (await stallCurve(at.uri, at.n))?.ok === true;
+    }),
     // T2827: the case run with the estimate of its mesh error; the results
     // panel then shows that table.
     vscode.commands.registerCommand(COMMANDS.checkConvergence, (arg?: unknown, n?: number) =>

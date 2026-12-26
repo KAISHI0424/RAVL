@@ -351,16 +351,17 @@ fn run(cli: Cli) -> ExitCode {
             output,
             force,
         } => {
+            use volar_cli::locus_rows::Swept;
             let swept = match (speed, mass) {
-                (Some(s), _) if level => locus::Swept::LevelSpeed(s),
-                (Some(s), _) => locus::Swept::Speed(s),
-                (None, Some(m)) => locus::Swept::Mass(m),
+                (Some(s), _) if level => Swept::LevelSpeed(s.values()),
+                (Some(s), _) => Swept::Speed(s.values()),
+                (None, Some(m)) => Swept::Mass(m.values()),
                 (None, None) => unreachable!("clap requires --speed or --mass"),
             };
             locus::run(
                 &file,
                 case,
-                swept,
+                &swept,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
                 &designs,
@@ -1045,6 +1046,7 @@ fn run(cli: Cli) -> ExitCode {
             skip_mode_shapes,
             json,
             start_up,
+            progress,
         } => replay::run(
             &file,
             &keys,
@@ -1054,7 +1056,7 @@ fn run(cli: Cli) -> ExitCode {
                 round_off,
                 skip_mode_shapes,
             },
-            (json, start_up),
+            (json, start_up, progress),
         ),
         Command::Airfoil {
             designation,

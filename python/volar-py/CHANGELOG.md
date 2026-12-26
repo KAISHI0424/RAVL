@@ -23,6 +23,12 @@ New functions:
   polars.
 - `volar.stall_polar`: the lift curve and the profile drag past stall as a
   table.
+- `volar.response`: the time history after a control step, a doublet or a
+  gust, as numpy columns.
+- `volar.frequency_response`: each state's gain and phase to a control or a
+  gust over a list of frequencies.
+- `volar.locus`: the root locus over the flight speed or the mass, a complex
+  column per mode.
 - `volar.sensitivities`: the derivatives of a sweep's outputs by its
   parameters, with error bounds.
 - `volar.write_csv` and `volar.read_csv`: the columns of `volar.sweep` or
@@ -56,7 +62,8 @@ New options:
   batches take them per state: fifty twists of supra in 0.18 s instead of the
   2.2 s of preparing a setup for each.
 - `volar.modes`: trim targets (`cl=`, `velocity=`, `cm_zero=`, `roll_zero=`,
-  `yaw_zero=`), the wake's lag (`rate_terms=`, `lag=`, `lag_pairs=`), the
+  `yaw_zero=`), the wake's lag (`rate_terms=`, with each mode before its terms
+  in `without_rate_terms`; `lag=`, `lag_pairs=`), the
   system's matrices (`matrices=`), Etkin's approximate equations of motion
   (`approximate=`), how far aft the CG can go (`cg_margin=`) and the air's
   apparent inertia about the CG (`apparent_about_cg=`).

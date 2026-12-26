@@ -590,7 +590,10 @@ T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
 has none), as `volar modes --table` prints them; T3026: a short period of
 two real roots `a` and `b` has `pair_frequency` and `pair_damping_ratio` on
 both, those of the two as one motion, `sqrt(a b)` and
-`-(a + b) / (2 sqrt(a b))`, `"NaN"` when one of them grows; with `--conditions`
+`-(a + b) / (2 sqrt(a b))`, `"NaN"` when one of them grows; with `--rate-terms`
+(T2753) also `without_rate_terms`, the `re`, `im`, `natural_frequency` and
+`damping_ratio` of the same mode without those terms, `null` when the system
+without them has no such mode; with `--conditions`
 (T1191) also `condition`, the eigenvalue's condition number from
 `volar_dyn::eigen::condition_numbers`; with `--levels CAT,CLASS` (T1613)
 also `level`, the mode's MIL-F-8785C level (`"one"`, `"two"`,
@@ -824,6 +827,14 @@ object of each control's rolling moment per degree (without the controls that
 have a flap table); null and an object of nulls without a solution. A state without a solution has its
 reason in `message` and null for the others but `alpha` and `CL_lattice`; the
 exit code is then 1, with the object still written.
+
+With several deflections of one control (`--control flap=0:20:5`, T3049) the
+object has no `points`, `CLmax` and `onset` of its own but two other keys:
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `control` | string | The control's name |
+| `deflections` | array | One object per deflection, in the order given: `deflection` in degrees; `points`, `CLmax` and `onset`, and with `--karman-tsien` the two strip lists, as above; and `message`, null, or why the deflection lies outside a flap table (`points` is then empty and the others null) |
 
 ## `volar loads --json <file.avl>` (T1210)
 

@@ -1,21 +1,24 @@
 //! `volar stall FILE.avl --alpha 0:20:21` (T2712, a VOLAR addition): the lift
 //! curve past stall, every strip decambered onto its section polar
-//! (`volar_cli::stall_table`).
+//! (`volar_cli::stall_table`), at one deflection of each control or at several
+//! of one (`volar_cli::stall_deflections`, T3049).
 
 use std::path::Path;
 use std::process::ExitCode;
 
+use rayon::prelude::*;
 use serde_json::Value;
-use volar_aero::Prepared;
 use volar_aero::compress::KAPPA_CONVENTIONAL;
+use volar_aero::{OperatingPoint, Prepared};
 use volar_io::case::{Case, RunFile, companion_path};
 use volar_io::run::tables::Parameter;
 
-use volar_cli::cli::CaseArg;
+use volar_cli::cli::{AngleList, CaseArg};
 use volar_cli::critical::{add_lists_json, critical_notes, thickness_ratios};
 use volar_cli::modes_json::number;
 use volar_cli::names::no_control;
-use volar_cli::stall_table::stall_table;
+use volar_cli::stall_deflections::StallDeflections;
+use volar_cli::stall_table::{StallTable, stall_table};
 
 use crate::modes::{load_with_run, wanted_cases};
 use crate::polars::design_values;
@@ -31,8 +34,9 @@ pub struct State<'a> {
     pub mach: Option<f64>,
     /// `--beta`, degrees.
     pub beta: Option<f64>,
-    /// `--control NAME=DEG`.
-    pub controls: &'a [(String, f64)],
+    /// `--control NAME=LIST`: one deflection each, or several of one
+    /// control (T3049).
+    pub controls: &'a [(String, AngleList)],
     /// `--design NAME=VAL` (T2724): design variables (DELDES) set on every
     /// state and in the trim.
     pub designs: &'a [(String, f64)],
@@ -96,12 +100,42 @@ fn table(
     let k = wanted_cases(CaseArg::One(state.case), n, &loaded.run_name)?[0];
     let names = loaded.file.control_names();
     let mut deflections = Vec::new();
-    for (wanted, deg) in state.controls {
+    // T3049: the control with several deflections.
+    let mut varied: Option<(usize, &str, &[f64])> = None;
+    for (wanted, list) in state.controls {
+        let given = |list: &AngleList| {
+            let list: Vec<String> = list.0.iter().map(f64::to_string).collect();
+            format!("--control {wanted}={}", list.join(","))
+        };
         let Some(i) = names.iter().position(|c| c == wanted) else {
             let why = no_control(&path.display().to_string(), wanted, &names);
-            return Err(Some(format!("--control {wanted}={deg}: {why}")));
+            return Err(Some(format!("{}: {why}", given(list))));
         };
-        deflections.push((i, *deg));
+        if let [deg] = list.0[..] {
+            deflections.push((i, deg));
+            continue;
+        }
+        if let Some((_, other, _)) = varied {
+            return Err(Some(format!(
+                "{}: only one control may have several deflections, and {other} has them",
+                given(list)
+            )));
+        }
+        varied = Some((i, wanted, &list.0));
+    }
+    if let Some((i, name, list)) = varied {
+        if deflections.iter().any(|(j, _)| *j == i) {
+            return Err(Some(format!(
+                "--control {name} is given with one deflection and with {}",
+                list.len()
+            )));
+        }
+        if state.damping {
+            return Err(Some(format!(
+                "--damping needs one deflection of {name}: the table over {} has no column for it",
+                list.len()
+            )));
+        }
     }
     let deldes = design_values(&loaded.file, path, state.designs)?;
     // `--mach` as the run case's line would set it, for the trim too.
@@ -150,25 +184,34 @@ fn table(
         .twisted(&deldes);
     let reynolds = &session.conditions.reynolds;
     let radians: Vec<f64> = state.alphas.iter().map(|a| a.to_radians()).collect();
-    let table = stall_table(
-        &prep,
-        (file, mesh),
-        (&polars.span, &polars.flaps),
-        reynolds,
-        &point,
-        &radians,
-        state.damping,
-    )
-    .map_err(in_case)?;
-    // T2734: the critical Mach numbers at the largest lift.
-    let critical = if state.karman_tsien {
-        let t = thickness_ratios(file, path).map_err(in_case)?;
-        table.criticals_at_clmax(mesh, &t, state.kappa.unwrap_or(KAPPA_CONVENTIONAL))
-    } else {
-        Vec::new()
+    let sweep = |point: &OperatingPoint| {
+        stall_table(
+            &prep,
+            (file, mesh),
+            (&polars.span, &polars.flaps),
+            reynolds,
+            point,
+            &radians,
+            state.damping,
+        )
     };
-    let text = if json {
-        let mut v = table.json(mesh, state.alphas);
+    let thickness = if state.karman_tsien {
+        Some(thickness_ratios(file, path).map_err(in_case)?)
+    } else {
+        None
+    };
+    // T2734: the critical Mach numbers at the largest lift.
+    let criticals = |table: &StallTable| {
+        thickness.as_ref().map_or_else(Vec::new, |t| {
+            table.criticals_at_clmax(mesh, t, state.kappa.unwrap_or(KAPPA_CONVENTIONAL))
+        })
+    };
+    let critical_notes_of = |table: &StallTable| {
+        let machs: Vec<f64> = criticals(table).iter().map(|r| r.mach).collect();
+        critical_notes(&machs, point.mach)
+    };
+    // The JSON's keys that both kinds of table have.
+    let heading = |v: &mut Value| {
         v["file"] = Value::String(path.display().to_string());
         v["run"] = Value::String(loaded.run_name.clone());
         v["case"] = k.into();
@@ -186,8 +229,62 @@ fn table(
         }
         if state.karman_tsien {
             v["karman_tsien"] = Value::Bool(true);
-            add_lists_json(&mut v, &critical, point.mach);
         }
+    };
+    let lists = |v: &mut Value, table: &StallTable| {
+        if state.karman_tsien {
+            add_lists_json(v, &criticals(table), point.mach);
+        }
+    };
+    if let Some((i, name, list)) = varied {
+        let at = |deg: &f64| {
+            let mut point = point.clone();
+            point.delcon[i] = *deg;
+            sweep(&point)
+        };
+        let all = StallDeflections {
+            control: name.to_string(),
+            deflections: list.to_vec(),
+            tables: list.par_iter().map(at).collect(),
+        };
+        let text = if json {
+            let mut v = all.json(mesh, state.alphas);
+            heading(&mut v);
+            for (k, table) in all.tables.iter().enumerate() {
+                if let Ok(table) = table {
+                    lists(&mut v["deflections"][k], table);
+                }
+            }
+            format!("{v}\n")
+        } else {
+            all.csv(state.alphas)
+        };
+        emit(&text, output)?;
+        let mut notes = all.notes(StallTable::clamp_note);
+        for (deg, table) in list.iter().zip(&all.tables) {
+            let of = table
+                .as_ref()
+                .map_or_else(|_| Vec::new(), critical_notes_of);
+            let at = all.at(*deg);
+            notes.extend(of.iter().map(|n| format!("{at}: at the largest CL, {n}")));
+        }
+        for note in notes {
+            eprintln!("volar stall: warning: {note}");
+        }
+        for line in all.summary(mesh, state.alphas) {
+            eprintln!("volar stall: {line}");
+        }
+        return Ok(if all.solved() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
+    }
+    let table = sweep(&point).map_err(in_case)?;
+    let text = if json {
+        let mut v = table.json(mesh, state.alphas);
+        heading(&mut v);
+        lists(&mut v, &table);
         format!("{v}\n")
     } else {
         table.csv(state.alphas)
@@ -199,8 +296,7 @@ fn table(
     if let Some(note) = table.roll_note() {
         eprintln!("volar stall: warning: {note}");
     }
-    let machs: Vec<f64> = critical.iter().map(|r| r.mach).collect();
-    for note in critical_notes(&machs, point.mach) {
+    for note in critical_notes_of(&table) {
         eprintln!("volar stall: warning: at the largest CL, {note}");
     }
     for line in table.summary(mesh) {

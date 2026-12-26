@@ -1766,7 +1766,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 44  # read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 47  # response, frequency_response, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2215,6 +2215,9 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
         "solve_table": (lambda **k: volar.solve_table("two.avl", **k), lambda: skipped("solve")),
         "derivatives": (lambda **k: volar.derivatives("two.avl", **k), lambda: skipped("derivs")),
         "modes": (lambda **k: volar.modes("two.avl", **k), lambda: skipped("modes")),
+        "response": (lambda **k: volar.response("two.avl", control="elevator", step=1, **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
+        "frequency_response": (lambda **k: volar.frequency_response("two.avl", 1.0, control="elevator", **k), lambda: says("response", "two.avl", "--case=2", "--control=elevator", "--step=1")),
+        "locus": (lambda **k: volar.locus("two.avl", speed=[10.0], **k), lambda: says("locus", "two.avl", "--case=2", "--speed=10:20:2")),
         "hinge_moments": (lambda **k: volar.hinge_moments("two.avl", **k), lambda: skipped("hinge")),
         "shear": (lambda **k: volar.shear("two.avl", **k), lambda: skipped("shear")),
         "loads": (lambda **k: volar.loads("two.avl", **k), lambda: says("loads", "two.avl", "--case=2")),
@@ -2808,6 +2811,274 @@ def test_modes_matrices_equal_the_cli(sample, tmp_path):
     assert one["matrices"] == volar.modes(path, None, matrices=True)[0]["matrices"]
 
 
+def same_columns(got, text):
+    """A dict of float64 arrays equals a CSV's numbers bit for bit."""
+    import numpy as np
+
+    header, *rows = text.splitlines()
+    assert list(got) == header.split(",") and rows
+    cells = np.array([[float(c) for c in row.split(",")] for row in rows])
+    for k, (name, values) in enumerate(got.items()):
+        assert values.dtype == float and values.tobytes() == cells[:, k].tobytes(), name
+
+
+@pytest.mark.parametrize("sample", ["bd", "supra"])
+def test_response_equals_the_cli(sample):
+    path = RUNS / f"{sample}.avl"
+    control = {"control": "elevator", "step": 1.5}
+    flags = ["--control=elevator", "--step=1.5"]
+    first, second = {"bd": ("WING", "Horizontal tail"), "supra": ("Inner Wing", "Stab")}[sample]
+    told = []
+    for kwargs, args in [
+        (control, flags),
+        ({**control, "case": 2, "doublet": 0.5}, [*flags, "--case=2", "--doublet=0.5"]),
+        ({**control, "time": 3.0, "dt": 0.04, "degrees": True}, [*flags, "--time=3", "--dt=0.04", "--degrees"]),
+        ({"gust": "w", "step": -2.0}, ["--gust=w", "--step=-2"]),
+        ({"gust": "v", "step": 1.0, "approximate": True}, ["--gust=v", "--step=1", "--approximate"]),
+        ({**control, "rate_terms": True}, [*flags, "--rate-terms"]),
+        ({**control, "rate_terms": True, "lag": "along"}, [*flags, "--rate-terms", "--lag=along"]),
+        ({**control, "rate_terms": True, "lag_pairs": [(first, second)]}, [*flags, "--rate-terms", f"--lag-pairs={first}:{second}"]),
+    ]:
+        out = subprocess.run([VOLAR, "response", str(path), "-q", *args], check=True, capture_output=True, text=True).stdout
+        got = volar.response(path, **kwargs)
+        same_columns(got, out)
+        told.append(out)
+    assert len(set(told)) >= len(told) - 1
+
+
+def test_response_with_polars_and_designs_equals_the_cli(tmp_path):
+    folder = ROOT / "tests" / "data" / "polars"
+    for f in [*RUNS.glob("*.dat"), *folder.glob("*.csv"), folder / "test.polars", folder / "test.run"]:
+        shutil.copy(f, tmp_path)
+    shutil.copy(RUNS / "test.avl", tmp_path)
+    side = tmp_path / "test.polars"
+    seen = set()
+    for kwargs, args in [
+        ({}, []),
+        ({"polars": side}, [f"--polars={side}"]),
+        ({"polars": side, "karman_tsien": True, "kappa": 0.95}, [f"--polars={side}", "--karman-tsien", "--kappa=0.95"]),
+        ({"polars": side, "wave_drag": 0.3}, [f"--polars={side}", "--wave-drag=0.3"]),
+    ]:
+        want = subprocess.run(
+            [VOLAR, "response", str(tmp_path / "test.avl"), "--gust=w", "--step=1", "-q", *args], check=True, capture_output=True, text=True
+        ).stdout
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            same_columns(volar.response(tmp_path / "test.avl", gust="w", step=1, **kwargs), want)
+        seen.add(want)
+    assert len(seen) >= 3
+    path = RUNS / "supra.avl"
+    name = volar.load(path).designs[0]
+    out = subprocess.run(
+        [VOLAR, "response", str(path), "--control=elevator", "--step=1", f"--design={name}=1.5", "-q"], check=True, capture_output=True, text=True
+    ).stdout
+    twisted = volar.response(path, control="elevator", step=1, designs={name: 1.5})
+    same_columns(twisted, out)
+    assert twisted["q"].tolist() != volar.response(path, control="elevator", step=1)["q"].tolist()
+
+
+def test_response_refusals():
+    path = RUNS / "plane.avl"
+    on = {"control": "elevator", "step": 1}
+    for kwargs, said in [
+        ({"step": 1}, "give control or gust"),
+        ({**on, "gust": "w"}, "give either control or gust"),
+        ({"gust": "x", "step": 1}, 'gust must be "u", "v" or "w", not "x"'),
+        ({"gust": "w", "step": 1, "doublet": 1}, "doublet needs control"),
+        ({**on, "step": math.nan}, "step must be finite"),
+        ({**on, "doublet": 0}, "doublet must be a finite number above zero"),
+        ({**on, "time": -1}, "time must be a finite number above zero"),
+        ({**on, "dt": math.inf}, "dt must be a finite number above zero"),
+        ({**on, "lag": "along"}, "lag needs rate_terms=True"),
+        ({**on, "rate_terms": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
+        ({**on, "approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
+        ({**on, "karman_tsien": True}, "karman_tsien needs polars"),
+        ({**on, "designs": {"twist": math.nan}}, "twist must be finite"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.response(path, **kwargs)
+        assert str(e.value) == said
+    with pytest.raises(TypeError, match="step"):
+        volar.response(path, control="elevator")
+    # The program's own words.
+    for kwargs, args in [
+        ({"control": "Elevator"}, ["--control=Elevator"]),
+        ({"control": "flap"}, ["--control=flap"]),
+        ({"control": "elevator", "case": 9}, ["--control=elevator", "--case=9"]),
+        ({"control": "elevator", "designs": {"twist": 1.0}}, ["--control=elevator", "--design=twist=1"]),
+    ]:
+        out = subprocess.run([VOLAR, "response", str(path), "-q", "--step=1", *args], capture_output=True, text=True)
+        assert out.returncode == 1
+        with pytest.raises(ValueError) as e:
+            volar.response(path, step=1, **kwargs)
+        assert f"volar response: {e.value}\n" == out.stderr.replace("--design twist=1: ", "")
+
+
+@pytest.mark.parametrize("sample", ["plane", "supra"])
+def test_frequency_response_is_the_solution_with_the_matrices(sample):
+    """T2769: against numpy's own solution of `(i w I - A) x = b` with the
+    matrices of `volar.modes`, for each control, each gust and each way to
+    build the system."""
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    w = np.geomspace(0.01, 100, 25)
+    seen = []
+    for build in [{}, {"approximate": True}, {"rate_terms": True, "lag": "along"}]:
+        m = volar.modes(path, 1, matrices=True, **build)["matrices"]
+        a, b = np.array(m["a"]), np.array(m["b"])
+        names = ["theta" if n == "the" else n for n in m["states"]]
+        inputs = {("control", c): b[:, k] for k, c in enumerate(m["controls"])}
+        # A gust acts on the forces and moments as the airplane's own
+        # velocity the other way.
+        forces = np.array([n in ("u", "w", "q", "v", "p", "r") for n in names])
+        for axis in "uvw":
+            inputs["gust", axis] = np.where(forces, -a[:, names.index(axis)], 0.0)
+        assert len(inputs) >= 6
+        for (kind, name), column in inputs.items():
+            got = volar.frequency_response(path, w, **{kind: name}, **build)
+            assert list(got) == ["frequency", "u", "w", "q", "theta", "v", "p", "r", "phi", "x", "y", "z", "psi"]
+            assert got["frequency"].tolist() == w.tolist()
+            for k, f in enumerate(w):
+                want = np.linalg.solve(1j * f * np.eye(12) - a, column.astype(complex))
+                x = np.array([got[n][k] for n in names])
+                assert got["q"].dtype == complex
+                assert np.abs(x - want).max() <= 1e-9 * np.abs(want).max(), (build, name, f)
+                strong = np.abs(want) > 1e-6 * np.abs(want).max()
+                assert (np.abs(x - want)[strong] <= 1e-9 * np.abs(want)[strong]).all(), (build, name, f)
+            seen.append(got["q"].tobytes())
+    assert len(set(seen)) == len(seen)
+    one = volar.frequency_response(path, 2, 1, gust="w")
+    many = volar.frequency_response(path, [5.0, 2.0], gust="w")
+    assert one["w"].shape == (1,) and one["w"][0] == many["w"][1] != many["w"][0]
+
+
+def test_frequency_response_refusals():
+    path = RUNS / "plane.avl"
+    on = {"control": "elevator"}
+    for w, kwargs, said in [
+        (1.0, {}, "give control or gust"),
+        (1.0, {**on, "gust": "w"}, "give either control or gust"),
+        (1.0, {"gust": "x"}, 'gust must be "u", "v" or "w", not "x"'),
+        ([], on, "the list of frequencies is empty"),
+        (0, on, "each frequency must be a finite number above zero"),
+        ([1, -2], on, "each frequency must be a finite number above zero"),
+        ([1, math.nan], on, "each frequency must be a finite number above zero"),
+        (1.0, {**on, "lag": "x"}, "lag needs rate_terms=True"),
+        (1.0, {**on, "approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
+        (1.0, {"control": "Elevator"}, f'{path} has no control named "Elevator" (its controls: aileron, elevator, rudder); did you mean `elevator`?'),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.frequency_response(path, w, **kwargs)
+        assert str(e.value) == said
+
+
+def same_locus(got, path, *args):
+    """`volar.locus`'s dict equals `volar locus --json`'s columns bit for
+    bit; returns how many of its eigenvalues are missing."""
+    import numpy as np
+
+    out = subprocess.run([VOLAR, "locus", str(path), "--json", "-q", *args], check=True, capture_output=True, text=True).stdout
+    want = json.loads(out)
+    label, roots = got
+    assert label == want["parameter"]
+    assert got[label].tolist() == want["series"][label]
+    e = got[roots]
+    assert roots == "eigenvalues" and e.dtype == complex
+    assert e.shape == (len(got[label]), (len(want["columns"]) - 1) // 2)
+    for k in range(e.shape[1]):
+        for part, values in [("re", e[:, k].real), ("im", e[:, k].imag)]:
+            told = [None if np.isnan(x) else x for x in values.tolist()]
+            assert told == want["series"][f"{part}{k + 1}"], (args, part, k)
+    return int(np.isnan(e.real).sum())
+
+
+@pytest.mark.parametrize("sample", ["bd", "supra"])
+def test_locus_equals_the_cli(sample):
+    import numpy as np
+
+    path = RUNS / f"{sample}.avl"
+    pair = {"bd": ("WING", "Horizontal tail"), "supra": ("Inner Wing", "Stab")}[sample]
+    at = volar.modes(path, 1)["state"]
+    v, m = round(at["velocity"], 2), round(at["mass"], 3)
+
+    def values(a, b, n):  # the program's FROM:TO:COUNT, to the last bit
+        return [a + (b - a) * (k / (n - 1)) for k in range(n - 1)] + [b]
+
+    speeds, speed = np.array(values(v / 2, 4 * v, 15)), f"--speed={v / 2!r}:{4 * v!r}:15"
+    masses, mass = values(m / 2, 2 * m, 4), f"--mass={m / 2!r}:{2 * m!r}:4"
+    for kwargs, args in [
+        ({"speed": speeds}, [speed]),
+        ({"speed": speeds, "level": True, "case": 2}, [speed, "--level", "--case=2"]),
+        ({"mass": masses}, [mass]),
+        ({"speed": speeds, "approximate": True}, [speed, "--approximate"]),
+        ({"speed": speeds, "rate_terms": True}, [speed, "--rate-terms"]),
+        ({"speed": speeds, "approximate": True, "rate_terms": True, "lag": "along"}, [speed, "--approximate", "--rate-terms", "--lag=along"]),
+        ({"mass": masses, "rate_terms": True, "lag_pairs": [pair]}, [mass, "--rate-terms", f"--lag-pairs={':'.join(pair)}"]),
+    ]:
+        assert same_locus(volar.locus(path, **kwargs), path, *args) == 0
+    # The row at the case's own speed has its modes' eigenvalues.
+    one = volar.locus(path, speed=[at["velocity"]])["eigenvalues"]
+    assert one.shape[0] == 1
+    want = np.array([complex(e["re"], e["im"]) for e in volar.modes(path, 1)["eigenvalues"]])
+    kept = want[np.abs(want) > 1e-6 * np.abs(want).max()]
+    assert all(np.abs(one - x).min() <= 1e-9 * np.abs(want).max() for x in kept)
+    if sample == "bd":
+        # Light enough, b737 has a mode that the rows before it have not.
+        path = RUNS / "b737.avl"
+        light = volar.locus(path, mass=values(0.1, 10.0, 20))
+        assert same_locus(light, path, "--mass=0.1:10:20") > 0
+
+
+def test_locus_with_polars_and_designs_equals_the_cli(tmp_path):
+    folder = ROOT / "tests" / "data" / "polars"
+    for f in [*RUNS.glob("*.dat"), *folder.glob("*.csv"), folder / "test.polars", folder / "test.run", RUNS / "test.avl"]:
+        shutil.copy(f, tmp_path)
+    path, side = tmp_path / "test.avl", tmp_path / "test.polars"
+    for kwargs, args in [
+        ({"polars": side}, [f"--polars={side}"]),
+        ({"polars": side, "karman_tsien": True}, [f"--polars={side}", "--karman-tsien"]),
+        ({"polars": side, "wave_drag": 0.3}, [f"--polars={side}", "--wave-drag=0.3"]),
+    ]:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            got = volar.locus(path, speed=[10, 15, 20], **kwargs)
+        same_locus(got, path, "--speed=10:20:3", *args)
+    path = RUNS / "supra.avl"
+    name = volar.load(path).designs[0]
+    got = volar.locus(path, speed=[10, 15, 20], designs={name: 1.5})
+    same_locus(got, path, "--speed=10:20:3", f"--design={name}=1.5")
+    assert got["eigenvalues"].tolist() != volar.locus(path, speed=[10, 15, 20])["eigenvalues"].tolist()
+
+
+def test_locus_refusals():
+    path = RUNS / "plane.avl"
+    for kwargs, said in [
+        ({}, "give speed or mass"),
+        ({"speed": [1], "mass": [1]}, "give either speed or mass"),
+        ({"mass": [1], "level": True}, "level needs speed"),
+        ({"speed": []}, "speed is empty"),
+        ({"mass": [1, math.nan]}, "mass must be finite"),
+        ({"speed": [10], "lag": "x"}, "lag needs rate_terms=True"),
+        ({"speed": [10], "approximate": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
+        ({"speed": [10], "rate_terms": True, "polars": "a.polars"}, "polars can't go with rate_terms or approximate"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.locus(path, **kwargs)
+        assert str(e.value) == said
+    # A row without a system, and a case that isn't there: the program's words.
+    for kwargs, args in [
+        ({"speed": [0.0, 10.0]}, ["--speed=0:10:2"]),
+        ({"mass": [1.0, 0.0]}, ["--mass=1:0:2"]),
+        ({"speed": [10.0, 20.0], "case": 7}, ["--speed=10:20:2", "--case=7"]),
+    ]:
+        out = subprocess.run([VOLAR, "locus", str(path), "-q", *args], capture_output=True, text=True)
+        assert out.returncode == 1
+        with pytest.raises(ValueError) as e:
+            volar.locus(path, **kwargs)
+        assert f"volar locus: {e.value}\n" == out.stderr
+
+
 def test_modes_rate_term_refusals():
     path = RUNS / "plane.avl"
     surfaces = "(its surfaces: WING, STAB, FIN)"
@@ -3061,9 +3332,10 @@ def test_modes_stubs_follow_the_schema():
         ("_ModeParameters", "parameters"),
         ("_ModeMotion", "motion"),
         ("_Complex", "eigenvalue"),
-        ("_MassSensitivities", None),
+        ("_MassSensitivities", defs["mode"]["properties"]["mass_sensitivities"]),
+        ("_ModeBefore", defs["mode"]["properties"]["without_rate_terms"]["oneOf"][1]),
     ]:
-        d = defs["mode"]["properties"]["mass_sensitivities"] if name is None else defs[name]
+        d = defs[name] if isinstance(name, str) else name
         req, opt, lits = dicts[stub]
         assert req == set(d["required"]), stub
         assert req | opt == set(d["properties"]), stub

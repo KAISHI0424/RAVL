@@ -35,6 +35,13 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   (`23012`, or `2412 11.5` for 11.5 % thickness) and writes its coordinates
   beside the model, for an `AFILE` line. It never writes over a file.
 
+- **VOLAR: New Section Polars File** writes the model's `NAME.polars`: a line
+  for each section with a proposed file name for its airfoil's polar, each
+  behind a `#` until you have that file. It never writes over a file.
+- An open `NAME.polars` is checked as you type, with the model beside it:
+  every line that `volar check` would stop at is marked with its reason (no
+  such surface or section, a polar file that is missing or can't be read).
+
 **Surfaces:**
 
 - Hovering a surface's name says which surfaces its wake lag is with
@@ -369,6 +376,20 @@ roots crowd, only the case numbers with room are drawn; a zoom shows the rest.
 the modes of two runs, a thin line joins each root to the same mode's in the
 other run, a small circle.
 
+**Stall curve:** **VOLAR: Show Stall Curve** (also in a run case's menu) draws
+the case's lift curve past stall, as `volar stall` works it out from the
+airfoils' polars in the `NAME.polars` beside the model: CL against alpha, the
+lattice's own CL dashed, a ring at the largest CL and a line where the first
+strip stalls. The program's words above the plot name that strip. The
+**angles** box takes the angles in the order solved, `0:20:41,20:0:41` for up
+and back down; a hollow circle does not continue the angle before it. A model
+without polars gets a line on how to add them and a **New polars file** button.
+
+**under it** adds a second plot over the same angles: the roll damping `Clp`
+of `volar stall --damping`, or the rolling moment `Cl_d` that a control gives
+per degree. The angles where `Clp` is above zero, so that a roll drives itself,
+are shaded in both plots. A half airplane (`iYsym`) has neither.
+
 **Mode animation:** the **Animate** button beside a mode in the results' Modes
 table, or in the root locus plot after a click on a root, moves the model in
 the 3D view as that mode does, as the `X` of AVL's MODE menu does. The dashed
@@ -593,6 +614,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Hide or Show in 3D View** |  |  |  | yes |
 | **VOLAR: Open Sweep Editor** | yes | yes |  |  |
 | **VOLAR: New Sweep File** | yes | yes |  |  |
+| **VOLAR: New Section Polars File** | yes | yes |  |  |
 | **VOLAR: New Airfoil File...** | yes | yes |  |  |
 | **VOLAR: Run Case** | yes | yes |  | yes |
 | **VOLAR: Trim** | yes | yes |  | yes |
@@ -601,6 +623,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: Modes Options...** | yes |  |  | yes |
 | **VOLAR: Show Trefftz Plane** | yes | yes |  | yes |
 | **VOLAR: Show Root Locus** | yes | yes |  | yes |
+| **VOLAR: Show Stall Curve** | yes | yes |  | yes |
 | **VOLAR: Show Shear and Bending** | yes |  |  | yes |
 | **VOLAR: Check Mesh Convergence** | yes |  |  | yes |
 | **VOLAR: Run All Cases** | yes |  |  | yes |

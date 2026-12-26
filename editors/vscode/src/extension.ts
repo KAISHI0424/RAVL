@@ -20,6 +20,7 @@ import {
 } from "./panels/geometry";
 import { SHOW_TREFFTZ_COMMAND, TREFFTZ_VIEW_TYPE, TrefftzPanel } from "./panels/trefftz";
 import { ROOTS_VIEW_TYPE, RootsPanel, SHOW_ROOTS_COMMAND } from "./panels/roots";
+import { STALL_VIEW_TYPE, StallPanel } from "./panels/stall";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { partOf, stripNodeOf } from "./panels/selection";
 import {
@@ -42,6 +43,7 @@ import {
 } from "./panels/sweep-files";
 import { Debouncer, affects, polarFiles } from "./commands/autorun";
 import { COMMANDS, MESSAGES, SETTINGS_QUERY } from "./commands/messages";
+import { NEW_POLARS_COMMAND, newPolarsFile } from "./commands/polars";
 import { NACA_AIRFOIL_COMMAND, NEW_AIRFOIL_COMMAND, newAirfoilFile, useNacaAirfoil, type NacaFix } from "./commands/naca";
 import { avlTarget, registerCommands } from "./commands/palette";
 import { terminalEnv, volarProgram } from "./program";
@@ -60,6 +62,7 @@ export const LANGUAGE_IDS = {
   configuration: "avl",
   mass: "avl-mass",
   run: "avl-run",
+  polars: "avl-polars",
   sweep: "volar-sweep",
 } as const;
 
@@ -81,6 +84,8 @@ export interface VolarApi {
   readonly trefftz: TrefftzPanel | undefined;
   /** The root locus panel (T2845), if the server is running. */
   readonly roots: RootsPanel | undefined;
+  /** The stall curve panel (T3009), if the server is running. */
+  readonly stall: StallPanel | undefined;
   /** The sweep editor (T1616), if the server is running. */
   readonly sweepEditor: SweepEditorProvider | undefined;
   /** Runs run cases from the tree (T119), if the server is running. */
@@ -121,6 +126,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
   let geometry: GeometryPanel | undefined;
   let trefftz: TrefftzPanel | undefined;
   let roots: RootsPanel | undefined;
+  let stall: StallPanel | undefined;
   let sweepEditor: SweepEditorProvider | undefined;
   let runner: CaseRunner | undefined;
   let results: ResultsPanel | undefined;
@@ -212,6 +218,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         () => settings().stlFlatThickness,
         () => terminalEnv(program(), process.env, windows),
         (uri) => sweepEditor?.sweepRan(uri),
+        (uri, n) => stall?.show(uri, n) ?? Promise.resolve(null),
       ),
     );
     // T136: runs add their results nodes to the tree; those nodes show their table.
@@ -358,6 +365,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
         deserializeWebviewPanel: async (p) => locus.restore(p),
       }),
     );
+    // T3009: a run case's lift curve past stall.
+    const curve = new StallPanel(context.extensionUri, client, () => settings().sectionPolars);
+    stall = curve;
+    context.subscriptions.push(
+      curve,
+      vscode.window.registerWebviewPanelSerializer(STALL_VIEW_TYPE, {
+        deserializeWebviewPanel: async (p) => curve.restore(p),
+      }),
+    );
     await tree.refresh();
   }
   context.subscriptions.push(
@@ -446,6 +462,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     }),
   );
   context.subscriptions.push(
+    vscode.commands.registerCommand(NEW_POLARS_COMMAND, async (uri?: vscode.Uri) => {
+      // T3059: beside the .avl file, never over a file.
+      const avl = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (avl === undefined || avl.scheme !== "file" || !/\.avl$/i.test(avl.fsPath)) {
+        void vscode.window.showWarningMessage("VOLAR: open an .avl file first.");
+        return undefined;
+      }
+      if (client === undefined) {
+        void vscode.window.showWarningMessage("VOLAR: this needs the volar-lsp server, which is not running.");
+        return undefined;
+      }
+      return newPolarsFile(client, avl);
+    }),
+  );
+  context.subscriptions.push(
     vscode.commands.registerCommand(NEW_SWEEP_FILE_COMMAND, async (uri?: vscode.Uri, kind?: unknown) => {
       // T1762: a starter sweep file beside the .avl file, never over one.
       const avl = uri ?? vscode.window.activeTextEditor?.document.uri;
@@ -524,7 +555,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
       return got;
     }),
   );
-  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, roots, sweepEditor, runner, results, nuls };
+  return { version, client, tree, serverPath: started?.serverPath, status, geometry, trefftz, roots, stall, sweepEditor, runner, results, nuls };
 }
 
 /** T2840: hides the NUL bytes of the visible AVL files, now and as they change. */

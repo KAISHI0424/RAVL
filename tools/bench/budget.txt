@@ -42,7 +42,9 @@
 #   hinge_setup_vs_fresh  the setup after a hinge line moves (T3039: the
 #                   first setup's matrices and factors, new unit solutions)
 #                   over a fresh one (b737 only: 30-33 of 212 ms)            0.14-0.16
-# Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy).
+# Limits leave about 3x room (plane's setup is ~1 ms, so it is noisy) on four
+# cores; on one or two, plane.batch_vs_exact, plane.grid_vs_fresh and
+# b737.unit_solutions_vs_lu pass theirs, and the run's last line says so (T3047).
 b737.fast_vs_exact = 0.25
 b737.setup_with_fast = 2.0
 b737.batch_vs_exact = 0.1

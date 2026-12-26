@@ -328,7 +328,16 @@ class _ModeBase(TypedDict):
     time_to_half: Optional[float]
     time_to_double: Optional[float]
 
+class _ModeBefore(TypedDict):
+    re: float
+    im: float
+    natural_frequency: float
+    damping_ratio: float
+
 class _Mode(_ModeBase, total=False):
+    # Only with rate_terms=True: the same mode without those terms, None when
+    # the system without them has none of this name.
+    without_rate_terms: Optional[_ModeBefore]
     # Only on a short period of two real roots: the two as one motion.
     pair_frequency: float
     pair_damping_ratio: float
@@ -1605,6 +1614,63 @@ def modes(
     apparent_about_cg: bool = False,
     skip: bool = False,
 ) -> list[_PolarModesCase]: ...
+def response(
+    path: _Path,
+    case: int = 1,
+    *,
+    step: float,
+    control: Optional[str] = None,
+    gust: Optional[Literal["u", "v", "w"]] = None,
+    doublet: Optional[float] = None,
+    time: float = 10.0,
+    dt: float = 0.1,
+    degrees: bool = False,
+    designs: Optional[Mapping[str, float]] = None,
+    approximate: bool = False,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
+) -> dict[str, _Floats]: ...
+# `frequency` is float64 and each state complex128.
+def frequency_response(
+    path: _Path,
+    frequencies: Union[float, Sequence[float], _Floats],
+    case: int = 1,
+    *,
+    control: Optional[str] = None,
+    gust: Optional[Literal["u", "v", "w"]] = None,
+    designs: Optional[Mapping[str, float]] = None,
+    approximate: bool = False,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
+) -> dict[str, npt.NDArray[Any]]: ...
+# `velocity` or `mass` is float64, `eigenvalues` complex128, a row per value.
+def locus(
+    path: _Path,
+    case: int = 1,
+    *,
+    speed: Union[Sequence[float], _Floats, None] = None,
+    mass: Union[Sequence[float], _Floats, None] = None,
+    level: bool = False,
+    designs: Optional[Mapping[str, float]] = None,
+    approximate: bool = False,
+    rate_terms: bool = False,
+    lag: Optional[Literal["x", "along"]] = None,
+    lag_pairs: Optional[Sequence[tuple[str, str]]] = None,
+    polars: Optional[_Path] = None,
+    karman_tsien: bool = False,
+    kappa: Optional[float] = None,
+    wave_drag: Optional[float] = None,
+) -> dict[str, npt.NDArray[Any]]: ...
 def write_csv(columns: _Columns, path: _Path, *, force: bool = False) -> None: ...
 @overload
 def read_csv(path: _Path) -> dict[str, object]: ...

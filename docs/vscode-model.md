@@ -180,6 +180,13 @@ thickness in percent (`"2412"`, `"2412 11.5"`). It answers `{"name", "file",
 already. A file with other text is kept (`naca2412-2.dat` is next). For an
 airfoil that does not exist the answer is `{"error"}`. Nothing is written.
 
+`volar/polarsFile` (T3059) takes `textDocument` (an open `.avl` document of a
+file on disk) and answers `{"file", "path", "text"}`, the `NAME.polars` that
+"New Section Polars File" writes beside the model: a commented line per
+section with a proposed polar file, one per airfoil, and `text` `null` when
+there is such a file already. For a model that can't be read or has no surface the
+answer is `{"error"}`, and `null` for any other document. Nothing is written.
+
 `volar/stlFacts` (T2970) takes `textDocument` (an `.avl` file on disk) and
 optionally `flatThickness` (the setting `volar.stlFlatThickness`; 0 leaves
 flat surfaces out). It answers what Export STL's message says about the mesh:
@@ -416,6 +423,22 @@ case has eigenvalues, and `error` holds the command's message and why the
 `skipped` cases have none. `null` for a document that is not an open `.avl`
 file.
 
+# `volar/stall`: a run case's lift curve past stall (T3009)
+
+The stall curve plot's numbers. Parameters: `{"textDocument": {"uri": ...},
+"case": N, "alphas": TEXT}`, and optionally `"sectionPolars"`, as `volar/run`
+takes it, and `"damping": true` for `--damping`'s numbers (T3020). Without a
+`NAME.polars` the answer's `needsPolars` is the name of the one missing, which
+`volar/polarsFile` starts (T3059). `alphas` is `volar stall --alpha`'s text, with spaces allowed around
+its commas. The server runs `volar stall FILE --case N --alpha ALPHAS --json
+--quiet` with the `NAME.polars` beside the file, with `--trim-with-polars` for
+`sectionPolars` (the runs then trim with them too), and with an unsaved `.run`
+or `.mass` editor's text as `volar/run` takes it. The answer has `volar/run`'s
+keys: `result` is that command's JSON ([cli-json.md](cli-json.md)), `ok` says
+that an angle was solved, and `error` holds the command's messages, the largest
+CL and the start of stall among them, or how to add the polars that are not
+there. `null` for a document that is not an open `.avl` file.
+
 # `volar/survey`: the flow at points off the model (T2855)
 
 The arrows of AVL's off-body flow survey (OPER's `OB` menu, its `P`).
@@ -447,11 +470,13 @@ heading lines, or none in it), else `null`.
 # Files changed on disk (T2383)
 
 The client watches the `.avl`, `.mass`, `.run`, (T2391) `.dat`
-airfoil and body files and (T2994) section polar side files of the workspace (`**/*.{avl,mass,run,dat,polars}`,
-T2384) and, for an open sweep file outside it, that file's folder
+airfoil and body files, (T2994) section polar side files and (T3066) the
+polar files these name, of the workspace
+(`**/*.{avl,mass,run,dat,polars,csv,pol,txt}`, T2384) and, for an open sweep file outside it, that file's folder
 (`*.{avl,mass,run,dat,polars}`, T2385), and sends their changes as
 `workspace/didChangeWatchedFiles`. The server then publishes every open
 sweep and `.avl` file's diagnostics again and, when the client takes it,
 sends `workspace/inlayHint/refresh` once (T2382), so the title, count and
-case hints and the error marks follow those files. Changes to other
-files do nothing.
+case hints and the error marks follow those files. A changed `.avl`,
+`.dat`, `.csv`, `.pol` or `.txt` file publishes every open side file's
+diagnostics again. Changes to other files do nothing.

@@ -528,6 +528,23 @@
           "description": "Only on a short period of two real roots (T3026): the damping ratio of the two as one motion, over 1; NaN when one of them grows",
           "$ref": "#/$defs/float"
         },
+        "without_rate_terms": {
+          "description": "Only with --rate-terms (T2753): the same mode of the case's system without those terms, so that the difference is what they moved; a pair that stopped oscillating with them has each root of the pair before; null when that system has no mode of this name",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "properties": {
+                "re": { "$ref": "#/$defs/float" },
+                "im": { "$ref": "#/$defs/float" },
+                "natural_frequency": { "$ref": "#/$defs/float" },
+                "damping_ratio": { "$ref": "#/$defs/float" }
+              },
+              "required": ["re", "im", "natural_frequency", "damping_ratio"],
+              "additionalProperties": false
+            }
+          ]
+        },
         "condition": {
           "description": "Only with --conditions (T1191): the eigenvalue's condition number (volar_dyn::eigen::condition_numbers; a VOLAR addition)",
           "$ref": "#/$defs/float"

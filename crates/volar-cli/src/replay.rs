@@ -106,14 +106,15 @@ fn stop_message(keys: &str, menu: &str, unsupported: Option<&str>, other: String
 /// With `start_up` (T1056) AVL's text from its banner to its first prompt
 /// comes first (`crate::startup::text`), and `check` compares the log from
 /// its first line. A FILE.avl given without its `.avl` is tried with it, as
-/// AVL does.
+/// AVL does. With `progress` (T2815) stderr counts the keystroke lines as
+/// the menus read them.
 pub fn run(
     path: &Path,
     keys_path: &Path,
     dir: Option<&Path>,
     check: Option<&Path>,
     rules: volar_cli::logcheck::Rules,
-    (json, start_up): (bool, bool),
+    (json, start_up, progress): (bool, bool, bool),
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("volar replay: {msg}");
@@ -201,7 +202,14 @@ pub fn run(
     let mut solver = OperSolver::new(case, mesh);
     let mut session = ModeSession::default();
     let (mut irun, mut irune) = (1, 0);
-    let mut lines = keys.lines();
+    let count = keys.lines().count();
+    let mut told = volar_cli::progress::Lines::default();
+    let mut lines = keys.lines().enumerate().map(|(k, line)| {
+        if progress && let Some(n) = told.next_of(k + 1, count, "commands") {
+            eprintln!("volar replay: {n}");
+        }
+        line
+    });
     let mut stdout = std::io::stdout().lock();
     let mut stop: Option<(String, u8)> = None;
     // The text of each top-level command before `quit` (empty for a blank

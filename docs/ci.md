@@ -14,11 +14,15 @@ had 145 GB of disk in each run:
 | [#741](https://github.com/KAISHI0424/VOLAR/actions/runs/51775535957) | 111 min | 1 h 52 min | 67 GB (46%) | 79 GB |
 | [#739](https://github.com/KAISHI0424/VOLAR/actions/runs/51719949896) | 165 min | 2 h 46 min | 67 GB (46%) | 79 GB |
 | [#743](https://github.com/KAISHI0424/VOLAR/actions/runs/51828709794) | 33 min | 42 min | 67 GB (47%) | 78 GB |
+| [#744](https://github.com/KAISHI0424/VOLAR/actions/runs/51853527900) | 28 min | 36 min | 67 GB (47%) | 78 GB |
 
 #743's is the first run of the test programs side by side (below). Its time
 is too good: 187 of volar-cli's test programs stopped at once, because the
 script did not name the `volar` program to them as cargo does (T3043), so
-that run's report lacks what they cover. The build takes 7 to 8 minutes, the
+that run's report lacks what they cover. #744's is the first with all 1008
+test programs passing, and four times as fast as #741's. The last program ended
+51 seconds after the one before it, so there is little to win by starting the
+slowest ones first. The report counts 97.1% of the lines. The build takes 7 to 8 minutes, the
 reports one.
 
 So the disk no longer fills up (T2715 gave each test program a few shared
@@ -53,3 +57,13 @@ the run's page gives their number, and the log their names. On this project's cl
 |--------|--------------|--------------|
 | volar-geom and volar-dyn | 68 s | 25 s |
 | volar-lsp and volar-xtask | 63 s | 40 s |
+
+## Snapshots
+
+Many tests compare an output with a committed file. After a change that adds
+or changes numbers on purpose, `tools/update_snapshots.py` (T3055) writes all
+of those files again in about a minute and a half and names each changed one,
+a JSON file with the keys that came, went or changed; look at them before
+committing. `tools/update_snapshots.py --check` puts the files back and ends
+with exit code 1 when one would change. #744's test jobs failed for one file
+that a new JSON key had left behind.

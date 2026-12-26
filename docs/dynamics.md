@@ -59,6 +59,19 @@ Beta-dot on the samples with a fin, the wing's surfaces paired with the fin by n
 
 On the Dutch roll of the same samples (run case 1, trimmed) these beta-dot terms raise the damping by 1.2 % (plane), 1.4 % (b737) and 1.0 % (supra) of its own size: the damping ratio goes from 0.1231 to 0.1245, 0.1542 to 0.1564 and 0.3932 to 0.3976. The one-line estimate `Δσ = Cn_β̇ q S b² / (4 V Izz)`, which only lets the airplane yaw against its sideslip, is 0.06 % under, 7.0 % over and 3.1 % over the change; the air's apparent yaw inertia explains the b737's gap (`crates/volar-aero/tests/dutch_roll_beta_dot.rs`, T2674).
 
+`volar modes --rate-terms --table` lists under its modes what the terms moved: each mode's real part and damping ratio without and with them (T2753; `without_rate_terms` with `--json`). For plane's run case 1:
+
+```text
+   rate terms    real before       after  damping before     after
+   roll            -1.2903e1   -1.2902e1               -         -
+   short period    -7.0556e0   -7.4629e0          0.7233    0.7698
+   Dutch roll     -2.4925e-1  -2.5222e-1          0.1231    0.1245
+   phugoid        -6.4809e-3  -7.7919e-3          0.0124    0.0150
+   spiral          1.7024e-2   1.7025e-2               -         -
+```
+
+Where they turn an oscillation into two real roots, as the short period of supra's faster run cases, each root stands beside the oscillation it came from, with `-` for its damping ratio. A mode that only has its name with them, as bd's spiral in run case 3, has nothing beside it.
+
 The alpha-dot terms raise the short period's damping by 5.8 % (plane), 4.8 % (supra) and 3.5 % (bd). The textbook line `Δσ = Cm_α̇ q S c² / (4 V Iyy)`, which takes the angle of attack to grow as fast as the airplane pitches, gives 1.3, 2.2 and 4.2 times as much: on airplanes this light for their size the lift of the pitch rate itself slows that growth to 0.86, 0.68 and 0.52 of the pitch rate, and the tail's late downwash lightens the plunge damping. The plunge and pitch equations together hold both and give the change to 0.3 %, 7.4 % and 11.5 % (`crates/volar-aero/tests/short_period_alpha_dot.rs`, T2751).
 
 On three samples at beta 0 (the .avl file's Mach number and reference point, controls at zero; `crates/volar-aero/tests/lag_axis_table.rs`). b737 puts every surface in one `COMPONENT`, so the lattice already couples them and no lag pair exists:

@@ -51,12 +51,14 @@ test("activation needs no trust-only event", () => {
     "onLanguage:avl",
     "onLanguage:avl-mass",
     "onLanguage:avl-run",
+    "onLanguage:avl-polars", // T3066
     "onLanguage:volar-sweep",
     // T131: the results and 3D panels come back after a reload.
     "onWebviewPanel:volar.results",
     "onWebviewPanel:volar.geometry",
     "onWebviewPanel:volar.trefftz",
     "onWebviewPanel:volar.roots",
+    "onWebviewPanel:volar.stall",
   ]);
 });
 
@@ -70,7 +72,7 @@ test("T2908: every panel that comes back after a reload starts the extension", (
     return `onWebviewPanel:${found[0]}`;
   });
   const events = (PKG.activationEvents as string[]).filter((e) => e.startsWith("onWebviewPanel:"));
-  assert.strictEqual(types.length, 4);
+  assert.strictEqual(types.length, 5);
   assert.deepStrictEqual(types.sort(), events.sort());
 });
 

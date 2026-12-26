@@ -47,6 +47,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.openSweepEditor", title: "VOLAR: Open Sweep Editor", icon: "$(list-tree)" },
     // T1762: a starter sweep file beside the .avl file.
     { command: "volar.newSweepFile", title: "VOLAR: New Sweep File", icon: "$(new-file)" },
+    // T3059: the model's NAME.polars with a line per section to fill in.
+    { command: "volar.newPolarsFile", title: "VOLAR: New Section Polars File", icon: "$(new-file)" },
     // T2581: a NACA section's coordinates beside the .avl file.
     { command: "volar.newAirfoilFile", title: "VOLAR: New Airfoil File...", icon: "$(new-file)" },
     { command: "volar.runCase", title: "VOLAR: Run Case", icon: "$(play)" },
@@ -59,6 +61,8 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.showTrefftz", title: "VOLAR: Show Trefftz Plane", icon: "$(graph-line)" },
     // T2845: AVL's root map of every run case.
     { command: "volar.showRootLocus", title: "VOLAR: Show Root Locus", icon: "$(graph-scatter)" },
+    // T3009: volar stall.
+    { command: "volar.showStallCurve", title: "VOLAR: Show Stall Curve", icon: "$(graph-line)" },
     // T2671: volar shear --torsion.
     { command: "volar.showShear", title: "VOLAR: Show Shear and Bending", icon: "$(graph)" },
     // T2827: volar solve --convergence.
@@ -86,6 +90,7 @@ test("the commands, their titles and codicons, exact", () => {
     "volar.showModes",
     "volar.modesOptions",
     "volar.showShear",
+    "volar.showStallCurve",
     "volar.checkConvergence",
     "volar.runAllCases",
     "volar.runFailedCases",
@@ -114,8 +119,14 @@ test("menus and when clauses, exact", () => {
     { command: "volar.showModes", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
     { command: "volar.showTrefftz", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
     { command: "volar.showRootLocus", when: "resourceLangId == avl || resourceLangId == avl-run", group: "1_volar" },
+    {
+      command: "volar.showStallCurve",
+      when: "resourceLangId == avl || resourceLangId == avl-run",
+      group: "1_volar",
+    },
     { command: "volar.newSweepFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newAirfoilFile", when: "resourceLangId == avl", group: "1_volar" },
+    { command: "volar.newPolarsFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.checkSweep", when: "resourceLangId == volar-sweep", group: "1_volar" },
   ]);
   const runCase = "view == volar.model && viewItem == runCase";
@@ -131,6 +142,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.showTrefftz", when: runCase, group: "1_run@5" },
     { command: "volar.showShear", when: runCase, group: "1_run@6" },
     { command: "volar.checkConvergence", when: runCase, group: "1_run@7" },
+    { command: "volar.showStallCurve", when: runCase, group: "1_run@8" },
     // T1721: the Run cases node runs them all.
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "inline" },
     { command: "volar.runAllCases", when: "view == volar.model && viewItem == runCases", group: "1_run@1" },
@@ -163,6 +175,7 @@ test("menus and when clauses, exact", () => {
   assert.deepStrictEqual(m.commandPalette, [
     { command: "volar.newSweepFile", when: "editorLangId == avl" },
     { command: "volar.newAirfoilFile", when: "editorLangId == avl" },
+    { command: "volar.newPolarsFile", when: "editorLangId == avl" },
     {
       command: "volar.showGeometry",
       when: "editorLangId == avl || view == volar.model || activeWebviewPanelId == volar.geometry",
@@ -178,6 +191,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.modesOptions", when: `${run} || activeWebviewPanelId == volar.results` },
     { command: "volar.showTrefftz", when: `${run} || activeWebviewPanelId == volar.results` },
     { command: "volar.showRootLocus", when: `${run} || activeWebviewPanelId == volar.results` },
+    { command: "volar.showStallCurve", when: run },
     { command: "volar.showShear", when: run },
     { command: "volar.checkConvergence", when: run },
     { command: "volar.runAllCases", when: run },

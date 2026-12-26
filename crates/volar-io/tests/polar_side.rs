@@ -1,0 +1,171 @@
+//! T3065: a section-polar side file read line by line
+//! (`volar_io::polar_side::SideReader`): each refused line has its own words
+//! and the lines after it are still read. What the tables hold and the
+//! refusals' order are tested on the solver's readers
+//! (volar-aero's polar_side_file.rs and side_flaps.rs).
+
+use std::path::{Path, PathBuf};
+
+use volar_io::avl::{AvlFile, parse_avl};
+use volar_io::polar_side::{FlapLines, SideFileError, SideLine, SideReader};
+
+const A: &str = "re,mach,alpha,cl,cd,cm\n5e5,0,-4,-0.3,0.011,-0.02\n5e5,0,8,0.9,0.016,-0.05\n";
+const OTHER_ROWS: &str =
+    "re,mach,alpha,cl,cd,cm\n5e5,0,-4,-0.3,0.011,-0.02\n5e5,0,9,0.9,0.016,-0.05\n";
+const TWO: &str = "re,mach,alpha,cl,cd,cm\n5e5,0,-4,-0.3,0.011,-0.02\n1e6,0,-4,-0.3,0.011,-0.02\n";
+
+/// A wing of three sections and a fin of two, with a flap and an aileron.
+fn model() -> AvlFile {
+    let section = |y: u32, more: &str| format!("SECTION\n0 {y} 0 1 0\n{more}");
+    let text = [
+        "m\n0\n0 0 0\n1 1 1\n0 0 0\nSURFACE\nWing\n4 1\n",
+        &section(0, "CONTROL\nflap 1 0.7\n"),
+        &section(1, "CONTROL\nflap 1 0.7\nCONTROL\naileron 1 0.7\n"),
+        &section(2, "CONTROL\naileron 1 0.7\n"),
+        "SURFACE\nFin\n4 1\n",
+        &section(0, ""),
+        &section(1, ""),
+    ]
+    .concat();
+    parse_avl(&text).unwrap()
+}
+
+fn folder(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("volar-io-{tag}-{}", volar_testdata::test_id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, text) in [("a.csv", A), ("b.csv", OTHER_ROWS), ("two.csv", TWO)] {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    dir
+}
+
+type Read = Vec<Result<Option<SideLine>, SideFileError>>;
+
+fn read(text: &str, dir: &Path, flaps: FlapLines) -> (Read, usize) {
+    let file = model();
+    let mut reader = SideReader::new(text, &file, dir, flaps);
+    let lines = text.lines().enumerate();
+    let read = lines.map(|(k, l)| reader.read(k + 1, l)).collect();
+    let tables = reader.tables().len();
+    assert_eq!(reader.into_tables().len(), tables);
+    (read, tables)
+}
+
+/// The refusals of `text`, a line each, in the words `volar check` prints.
+fn refusals(text: &str, dir: &Path, flaps: FlapLines) -> Vec<String> {
+    let (read, _) = read(text, dir, flaps);
+    let refused = read.iter().enumerate().filter_map(|(k, r)| {
+        let e = r.as_ref().err()?;
+        assert_eq!(e.line(), k + 1, "{e}");
+        Some(
+            e.to_string()
+                .replace(&format!("{}", dir.join("").display()), "DIR/"),
+        )
+    });
+    refused.collect()
+}
+
+#[test]
+fn every_refused_line_is_told_and_the_others_read() {
+    let dir = folder("side-lines");
+    let text = "\
+# a comment
+
+Wing, 1, a.csv
+Wnig, 2, a.csv
+Wing, 4, a.csv
+Wing, 2
+Wing, 1, b.csv
+Wing, 2, none.csv
+Wing, 3, a.csv ;b.csv
+Wing, 3, a.csv
+Fin, 1, a.csv
+Fin, 2, a.csv; two.csv
+flap flap, 0 = a.csv; 10 = a.csv
+flap flap, 0 = a.csv
+flap flpa, 0 = a.csv
+flap aileron, 0 = a.csv; ten = a.csv
+";
+    let (all, tables) = read(text, &dir, FlapLines::Read);
+    let got: Vec<&SideLine> = all
+        .iter()
+        .filter_map(|r| r.as_ref().ok()?.as_ref())
+        .collect();
+    let section = |surface, section| SideLine::Section {
+        surface,
+        section,
+        table: 0,
+    };
+    // The one file that several sections name is one table.
+    assert_eq!((got.len(), tables), (3, 1), "{got:?}");
+    assert_eq!(got[..2], [&section(0, 0), &section(1, 0)]);
+    let SideLine::Flap {
+        control,
+        deflections,
+        polars,
+    } = got[2]
+    else {
+        panic!("{got:?}")
+    };
+    assert_eq!((*control, &deflections[..]), (0, &[0.0, 10.0][..]));
+    assert_eq!((polars.len(), &polars[1].alpha[..]), (2, &[-4.0, 8.0][..]));
+    let missing = std::fs::read(dir.join("none.csv")).unwrap_err();
+    assert_eq!(
+        refusals(text, &dir, FlapLines::Read),
+        [
+            "line 4: no surface is named Wnig; did you mean `Wing`?",
+            "line 5: section 4 is not a number from 1 to 3",
+            "line 6: expected `surface, section, polar file`",
+            "line 7: this section already has a polar (line 3)",
+            &format!("line 8: DIR/none.csv: {missing}"),
+            "line 9: DIR/b.csv: a second polar at Re 500000 and Mach 0 for this section",
+            // The refused line 9 named the section already.
+            "line 10: this section already has a polar (line 9)",
+            "line 12: DIR/two.csv: a second polar at Re 500000 and Mach 0 for this section",
+            "line 14: this control already has a flap table (line 13)",
+            "line 15: no control is named flpa; did you mean `flap`?",
+            "line 16: \"ten\" is not a deflection in degrees",
+        ]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Flap lines where they are of no use, beside `swept`, and tables that
+/// don't fit together.
+#[test]
+fn flap_lines() {
+    let dir = folder("side-flaps");
+    let line = "flap flap, 0 = a.csv; 10 = a.csv\n";
+    let no_use = "line 1: flap tables are only read by `volar stall`, `volar solve --decamber` and `volar check`";
+    assert_eq!(refusals(line, &dir, FlapLines::Refused), [no_use]);
+    let swept = format!("{line}swept\nWing, 1, a.csv\n");
+    let (read, tables) = read(&swept, &dir, FlapLines::Read);
+    assert_eq!((&read[1], tables), (&Ok(None), 1));
+    assert_eq!(
+        refusals(&swept, &dir, FlapLines::Read),
+        ["line 1: flap tables don't go with the `swept` line"]
+    );
+    for (line, why) in [
+        (
+            "flap flap",
+            "expected `flap control, degrees = polar file; degrees = polar file; ...`",
+        ),
+        (
+            "flap flap, 10 = a.csv; 0 = a.csv",
+            "flap table: deflections must increase: 0 after 10",
+        ),
+        (
+            "flap flap, 0 = a.csv; 10 = b.csv",
+            "flap table: the polar at 10 deg has other alpha rows than the one at 0 deg",
+        ),
+        (
+            "flap flap, 0 = two.csv",
+            "DIR/two.csv: 2 polars; a flap table takes one per deflection",
+        ),
+    ] {
+        let got = refusals(line, &dir, FlapLines::Read);
+        assert_eq!(got, [format!("line 1: {why}")]);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

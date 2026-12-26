@@ -1,0 +1,219 @@
+// T3009: the stall curve panel in a real VS Code: the command draws `volar
+// stall --json`'s points, the angles box solves others, the limits, a hover,
+// a note and the saved file work, and a model without polars says how to add
+// them.
+
+import * as assert from "assert";
+import { execFileSync } from "child_process";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import * as vscode from "vscode";
+import type { VolarApi } from "../extension";
+import type { StallDrawn } from "../panels/stall";
+import { assertPictureOf } from "./png";
+
+function next<T>(event: vscode.Event<T>, what: string, ok: (v: T) => boolean = () => true): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      sub.dispose();
+      reject(new Error(`timed out waiting for ${what}`));
+    }, 30000);
+    const sub = event((v) => {
+      if (ok(v)) {
+        clearTimeout(timer);
+        sub.dispose();
+        resolve(v);
+      }
+    });
+  });
+}
+
+suite("Stall curve panel", () => {
+  let dir: string;
+  setup(() => {
+    const root = path.resolve(__dirname, "../../../..");
+    const [polars, samples] = [path.join(root, "tests/data/polars"), path.join(root, "reference/avl-3.52/runs")];
+    dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "volar-stall-")));
+    for (const [from, to] of [
+      [path.join(samples, "test.avl"), "test.avl"],
+      [path.join(samples, "sd7037.dat"), "sd7037.dat"],
+      [path.join(polars, "test.run"), "test.run"],
+      [path.join(polars, "stall.polars"), "test.polars"],
+      [path.join(polars, "stall.csv"), "stall.csv"],
+    ]) {
+      fs.copyFileSync(from, path.join(dir, to));
+    }
+  });
+  teardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  test("T3009: test.avl's curve, other angles, limits, a hover and the saved file", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(api?.stall && api.serverPath !== undefined);
+    const panel = api.stall;
+    const uri = vscode.Uri.file(path.join(dir, "test.avl"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const drawn = (what: string, ok: (d: StallDrawn) => boolean) => next(panel.onDidDraw, what, ok);
+    /** The program's own points at `alphas`: alpha and CL. */
+    const volar = (alphas: string) => {
+      const program = path.join(
+        path.dirname(api.serverPath ?? ""),
+        `volar${process.platform === "win32" ? ".exe" : ""}`,
+      );
+      const args = ["stall", "test.avl", "--json", "--quiet", `--alpha=${alphas}`];
+      const { points } = JSON.parse(
+        execFileSync(program, args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }),
+      ) as { points: { alpha: number; CL: number }[] };
+      return points.map((p) => [p.alpha, p.CL]);
+    };
+
+    const first = drawn("the plot", (d) => d.states.length > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showStallCurve", uri), true);
+    const plot = await first;
+    assert.deepStrictEqual([plot.alphas, plot.title], ["0:20:21", "test.avl, case 1, with test.polars"]);
+    assert.deepStrictEqual([plot.states[0][0], plot.errors], [0, []]);
+    assert.match(plot.peak, /^largest CL 1\.\d+ at 1\d(\.\d+)? deg$/);
+    assert.match(plot.onset, /^stall starts at 9\.\d+ deg(, strip \d+ \(Wing, y -?\d\.\d+\))?$/);
+    assert.match(plot.note, /^largest CL 1\.\d+ at alpha 1\d\.\d+ deg$/m);
+
+    // Other angles, solved again: up past stall and back down.
+    const back = drawn("other angles", (d) => d.alphas === "0:12:4, 8:0:3" && d.states.length > 0);
+    panel.type("angles", "0:12:4, 8:0:3");
+    const both = await back;
+    assert.deepStrictEqual(both.states, volar("0:12:4,8:0:3"));
+    assert.strictEqual(both.states.length, 7);
+
+    const hovered = next(panel.onDidHover, "the hover box");
+    panel.hover(0);
+    assert.deepStrictEqual((await hovered)?.slice(0, 1), ["alpha 0 deg"]);
+
+    const cut = drawn("the limits", (d) => d.limits.x === "-1 5 1");
+    panel.type("x", "-1 5 1");
+    assert.deepStrictEqual((await cut).states.map((s) => s[0]).sort(), [0, 0, 4, 4]);
+    // A box dragged sets both; a double-click shows it all again.
+    const boxed = drawn("the box", (d) => d.limits.y !== "auto");
+    panel.zoom([0.1, 0.9], [0.6, 0.2]);
+    assert.match((await boxed).limits.y, /^-?[\d.]+ [\d.]+ [\d.]+$/);
+    const whole = drawn("the whole plot", (d) => d.limits.x === "auto" && d.limits.y === "auto");
+    panel.zoom();
+    assert.strictEqual((await whole).states.length, 7);
+
+    const noted = next(panel.onDidChangeNotes, "the note");
+    panel.note({ action: "put", x: 0.5, y: 0.6, text: "comes back later" });
+    assert.strictEqual((await noted)[0].text, "comes back later");
+    const save = async (name: string) => {
+      const saved = next(panel.onDidSave, name);
+      panel.savePlot(vscode.Uri.file(path.join(dir, name)));
+      await saved;
+      return fs.readFileSync(path.join(dir, name));
+    };
+    const svg = (await save("test.svg")).toString("utf8");
+    assert.ok(svg.includes(">test.avl, case 1, with test.polars</text>") && svg.includes(">comes back later</text>"));
+    assert.strictEqual((svg.match(/<circle class="state/g) ?? []).length, 7);
+    assertPictureOf(await save("test.png"), svg);
+
+    // T3020: the damping under it, solved with `--damping`, then a control's
+    // roll from the same numbers, and the lift alone again.
+    const damped = drawn("the damping", (d) => d.roll === "Clp" && d.rolls.length > 0);
+    panel.type("lower", "Clp");
+    const { rolls, states: lift, choices, alphas: same } = await damped;
+    assert.deepStrictEqual([same, lift, choices.slice(0, 2)], ["0:12:4, 8:0:3", both.states, ["", "Clp"]]);
+    assert.ok(choices.includes("Cl_d(aileron)"));
+    assert.strictEqual(rolls.length, 7);
+    assert.ok(rolls[0][1] < -0.4 && rolls[2][1] > rolls[0][1], String(rolls));
+    const aileron = drawn("the aileron", (d) => d.roll === "Cl_d(aileron)");
+    panel.type("lower", "Cl_d(aileron)");
+    const rolled = await aileron;
+    assert.ok(rolled.rolls.length === 7 && rolled.rolls[0][1] > 0.005, String(rolled.rolls));
+    const lower = drawn("the lower limits", (d) => d.rolls.length < 7);
+    panel.type("roll", "0.007 0.02 0.001");
+    assert.ok((await lower).rolls.every(([, v]) => v >= 0.007));
+    const alone = drawn("the lift alone", (d) => d.roll === "");
+    panel.type("lower", "");
+    assert.deepStrictEqual((await alone).rolls, []);
+
+    // What the program refuses is said, with the angles left to correct.
+    const refused = drawn("the refusal", (d) => d.alphas === "0:x:5");
+    panel.type("angles", "0:x:5");
+    const no = await refused;
+    assert.deepStrictEqual([no.states, no.note], [[], 'must be FROM:TO:COUNT: "x" is not a finite number']);
+    // An empty box is the angles it starts with.
+    const start = drawn("the first angles", (d) => d.alphas === "0:20:21" && d.states.length > 0);
+    panel.type("angles", "");
+    assert.deepStrictEqual((await start).states, plot.states);
+  });
+
+  // T3066: every refused line of the side file is marked at once, as volar
+  // check says it; the marks follow the model's own editor.
+  test("T3066: a section polars file is checked as it is typed", async () => {
+    const side = await vscode.workspace.openTextDocument(path.join(dir, "test.polars"));
+    assert.strictEqual(side.languageId, "avl-polars");
+    const editor = await vscode.window.showTextDocument(side);
+    const marks = async (want: [number, string][]) => {
+      const got = () =>
+        vscode.languages.getDiagnostics(side.uri).map((d): [number, string] => [d.range.start.line, d.message]);
+      const end = Date.now() + 20000;
+      while (JSON.stringify(got()) !== JSON.stringify(want) && Date.now() < end) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.deepStrictEqual(got(), want);
+    };
+    // Under the comment and the four sections' lines.
+    assert.strictEqual(side.lineCount, 6);
+    await editor.edit((e) => e.insert(new vscode.Position(5, 0), "Nose, 1, stall.csv\nV-stab, 9, stall.csv\n"));
+    await marks([
+      [5, "no surface is named Nose"],
+      [6, "section 9 is not a number from 1 to 2"],
+    ]);
+    // The model's surface renamed in its own editor, not saved.
+    const model = await vscode.workspace.openTextDocument(path.join(dir, "test.avl"));
+    const named = [...Array(model.lineCount).keys()].filter((k) => model.lineAt(k).text.trim() === "V-stab");
+    assert.strictEqual(named.length, 1);
+    const renamed = new vscode.WorkspaceEdit();
+    renamed.replace(model.uri, model.lineAt(named[0]).range, "Nose");
+    await vscode.workspace.applyEdit(renamed);
+    await marks([[6, "no surface is named V-stab; did you mean `H-stab`?"]]);
+    await vscode.window.showTextDocument(model);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await vscode.window.showTextDocument(side);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  });
+
+  test("T3009: a model without polars says how to add them", async () => {
+    const api = await vscode.extensions.getExtension<VolarApi>("volar.volar")?.activate();
+    assert.ok(api?.stall);
+    fs.rmSync(path.join(dir, "test.polars"));
+    const uri = vscode.Uri.file(path.join(dir, "test.avl"));
+    const said = next(api.stall.onDidDraw, "the words", (d) => d.note !== "");
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showStallCurve", uri, 1), false);
+    const { note, states, title, start } = await said;
+    assert.deepStrictEqual([states, title], [[], "test.avl, case 1"]);
+    assert.match(note, /^The stall curve needs the airfoils' polars\. Write test\.polars beside test\.avl, /);
+
+    // T3059: its button starts the file, once.
+    assert.strictEqual(start, "New polars file");
+    // As VS Code writes the path: on Windows with a small drive letter.
+    const side = vscode.Uri.file(path.join(dir, "test.polars")).fsPath;
+    const opened = next(
+      vscode.window.onDidChangeActiveTextEditor,
+      "the editor",
+      (e) => e?.document.uri.fsPath === side,
+    );
+    api.stall.startPolars();
+    await opened;
+    const text = fs.readFileSync(side, "utf8");
+    assert.match(text, /^# Section polars of test\.avl, a line per section: SURFACE, SECTION, POLAR$/m);
+    assert.deepStrictEqual(text.match(/^# Wing, .*$/gm), ["# Wing, 1, sd7037.csv", "# Wing, 2, sd7037.csv"]);
+    fs.writeFileSync(side, "Wing, 1, stall.csv\nWing, 2, stall.csv\n");
+    const again = await vscode.commands.executeCommand<vscode.Uri>("volar.newPolarsFile", uri);
+    assert.strictEqual(again.fsPath, side);
+    assert.strictEqual(fs.readFileSync(side, "utf8"), "Wing, 1, stall.csv\nWing, 2, stall.csv\n");
+    // Filled in, the curve is there and the button is gone.
+    const drawn = next(api.stall.onDidDraw, "the curve", (d) => d.states.length > 0);
+    assert.strictEqual(await vscode.commands.executeCommand("volar.showStallCurve", uri, 1), true);
+    assert.deepStrictEqual([(await drawn).start, (await drawn).note.includes("needs")], ["", false]);
+  });
+});

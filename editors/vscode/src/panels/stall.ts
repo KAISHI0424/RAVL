@@ -1,0 +1,194 @@
+// T3009: the stall curve panel: a webview that draws a run case's lift curve
+// past stall (media/stall.js) from the server's `volar/stall` answer, with
+// the section polars beside the file.
+
+import * as vscode from "vscode";
+import type { LanguageClient } from "vscode-languageclient/node";
+import { ranPolars, type RunAnswer } from "../commands/report";
+import { NEW_POLARS_COMMAND } from "../commands/polars";
+import { openForServer } from "../commands/run";
+import { PlotPanel, fileName, type PlotPlace } from "./plot";
+import { casesApart } from "./ran-files";
+
+export const STALL_VIEW_TYPE = "volar.stall";
+
+/** The angles solved at first (`volar stall --alpha`): every degree up to 20. */
+export const STALL_ALPHAS = "0:20:21";
+
+const PAGE = {
+  viewType: STALL_VIEW_TYPE,
+  title: "VOLAR Stall Curve",
+  script: "stall-panel.js",
+  body: `<div id="note" role="status" hidden></div>
+<div id="start" hidden><button id="polars" title="Writes the file with a line for each section, for you to fill in"></button></div>
+<div id="toolbar" role="toolbar" aria-label="Stall curve plot"><div id="solved" role="group" aria-label="Angles"><label>angles <input id="angles" title="The angles of attack (deg) in the order solved: numbers and ranges FROM:TO:COUNT, apart by commas, such as 0:20:21, or 0:20:41,20:0:41 for up and back down. Start below stall."></label><label>under it <select id="lower" title="A second plot over the same angles: the roll damping Clp per p'b/2V, or a control's rolling moment Cl_d per degree, both about the stability axis. Above zero, Clp drives a roll on by itself."></select></label></div><div id="limits" role="group" aria-label="Limits"><label>alpha limits <input id="x"></label><label>CL limits <input id="y"></label><label id="roll-limits">lower limits <input id="roll"></label></div><div id="options" role="group" aria-label="Options"></div></div>`,
+  style: `
+  #note { white-space: pre-line; }
+  #angles { width: 12em; }
+  .stall { fill: none; stroke: var(--vscode-charts-blue); stroke-width: 2; stroke-linejoin: round; }
+  .lattice { fill: none; stroke: currentColor; stroke-opacity: 0.6; stroke-width: 1.5; stroke-dasharray: 6 4; }
+  .state { fill: var(--vscode-charts-blue); stroke: var(--vscode-charts-blue); stroke-width: 1.5; }
+  .peak { fill: none; stroke: var(--vscode-foreground); stroke-width: 1.5; }
+  .onset { fill: none; stroke: var(--vscode-charts-red); stroke-width: 1.5; stroke-dasharray: 2 3; }
+  svg .peak-text, svg .onset-text { font-size: 12px; }
+  path.roll { fill: none; stroke: var(--vscode-charts-green); stroke-width: 2; stroke-linejoin: round; }
+  circle.roll { fill: var(--vscode-charts-green); stroke: var(--vscode-charts-green); }
+  circle.apart { fill: var(--vscode-editor-background); }
+  .drives { fill: var(--vscode-charts-red); fill-opacity: 0.16; }
+  select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); font-family: inherit; font-size: 12px; }`,
+};
+
+/** The page's report after drawing. */
+export interface StallDrawn {
+  /** The angles asked for. */
+  readonly alphas: string;
+  /** The states drawn: alpha and CL. */
+  readonly states: readonly (readonly [number, number])[];
+  /** T3020: what is drawn under it ("" nothing), its states, what there is to pick, and the shaded ranges with their key. */
+  readonly roll: string;
+  readonly rolls: readonly (readonly [number, number])[];
+  readonly choices: readonly string[];
+  readonly drives: number;
+  /** Those that don't continue the state before them. */
+  readonly apart: number;
+  /** The labels of the largest lift and of where stall starts; "" without one. */
+  readonly peak: string;
+  readonly onset: string;
+  readonly title: string;
+  /** The program's messages; "" without one. */
+  readonly note: string;
+  /** T3059: the words of the button that starts the missing side file; "" without it. */
+  readonly start: string;
+  readonly limits: Readonly<Record<string, string>>;
+  readonly errors: readonly string[];
+  readonly notes: number;
+  readonly place: PlotPlace;
+}
+
+export class StallPanel extends PlotPanel {
+  private readonly drawn = new vscode.EventEmitter<StallDrawn>();
+  /** Fires after each drawing. */
+  readonly onDidDraw = this.drawn.event;
+  /** The file and the case shown. */
+  private shown: { uri: string; case: number } | undefined;
+  /** The angles of the next curve: those typed last. */
+  private alphas = STALL_ALPHAS;
+  /** T3020: whether the next curve has the roll damping (`--damping`): the page draws it. */
+  private damping = false;
+
+  constructor(
+    extensionUri: vscode.Uri,
+    private readonly client: LanguageClient,
+    /** Whether the runs take section polars (`volar.sectionPolars`), read at each plot: a case is then trimmed with them. */
+    private readonly sectionPolars: () => boolean = () => false,
+  ) {
+    super(extensionUri, PAGE);
+  }
+
+  /** Solves the lift curve of run case `n` of `uri` and draws it. */
+  async show(uri: vscode.Uri, n: number): Promise<RunAnswer | null> {
+    const name = fileName(uri.toString());
+    const alphas = this.alphas;
+    const [answer, apart] = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Window, title: `VOLAR: the stall curve of ${name} case ${n}` },
+      async () => {
+        await openForServer(uri);
+        return Promise.all([
+          this.client.sendRequest<RunAnswer | null>("volar/stall", {
+            textDocument: { uri: uri.toString() },
+            case: n,
+            alphas,
+            ...(this.sectionPolars() ? { sectionPolars: true } : {}),
+            ...(this.damping ? { damping: true } : {}),
+          }),
+          casesApart(this.client, uri.toString()),
+        ]);
+      },
+    );
+    if (answer === null) {
+      void vscode.window.showErrorMessage(`VOLAR: ${name} can't be read.`);
+      return null;
+    }
+    this.shown = { uri: uri.toString(), case: n };
+    const [polars, title] = [ranPolars(answer), apart.get(n) ?? ""];
+    await this.open();
+    this.post(
+      {
+        type: "plot",
+        uri: uri.toString(),
+        case: n,
+        alphas,
+        heading: `${name}, case ${n}${title === "" ? "" : `: ${title}`}${polars === undefined ? "" : `, with ${polars}`}`,
+        result: answer.result,
+        error: answer.error,
+        stale: answer.stale,
+        needsPolars: answer.needsPolars ?? "",
+      },
+      name,
+    );
+    return answer;
+  }
+
+  /** For tests: type `text` in the box "angles", "x" (alpha limits), "y" (CL limits) or "roll" (the lower plot's), or pick it in "lower". */
+  type(box: "angles" | "x" | "y" | "roll" | "lower", text: string): void {
+    this.post({ type: "type", box, text });
+  }
+
+  /** For tests: a click on "New polars file". */
+  startPolars(): void {
+    this.post({ type: "polars" });
+  }
+
+  /** For tests: the mouse on state `state` (from 0). */
+  hover(state: number): void {
+    this.post({ type: "hover", state });
+  }
+
+  dispose(): void {
+    super.dispose();
+    this.drawn.dispose();
+  }
+
+  protected svgFile(): vscode.Uri | undefined {
+    if (this.shown === undefined) {
+      return undefined;
+    }
+    const name = fileName(this.shown.uri).replace(/\.[^.]*$/, "");
+    return vscode.Uri.joinPath(vscode.Uri.parse(this.shown.uri), "..", `${name}-${this.shown.case}.stall.svg`);
+  }
+
+  protected receive(m: { type?: string } & Record<string, unknown>): void {
+    if (m.type === "drawn") {
+      // A page restored after a reload says what it still shows.
+      if (this.shown === undefined && typeof m.uri === "string") {
+        this.shown = { uri: m.uri, case: Number(m.case) };
+        this.alphas = String(m.alphas);
+        this.damping = m.damping === true;
+      }
+      this.drawn.fire({
+        alphas: String(m.alphas ?? ""),
+        states: Array.isArray(m.states) ? (m.states as [number, number][]) : [],
+        roll: String(m.roll ?? ""),
+        rolls: Array.isArray(m.rolls) ? (m.rolls as [number, number][]) : [],
+        choices: Array.isArray(m.choices) ? m.choices.map(String) : [],
+        drives: Number(m.drives),
+        apart: Number(m.apart),
+        peak: String(m.peak ?? ""),
+        onset: String(m.onset ?? ""),
+        title: String(m.title ?? ""),
+        note: String(m.note ?? ""),
+        start: String(m.start ?? ""),
+        limits: (m.limits as Record<string, string> | undefined) ?? {},
+        errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
+        notes: Number(m.notes),
+        place: m.place as PlotPlace,
+      });
+    } else if (m.type === "polars" && this.shown !== undefined) {
+      void vscode.commands.executeCommand(NEW_POLARS_COMMAND, vscode.Uri.parse(this.shown.uri));
+    } else if (m.type === "again" && this.shown !== undefined) {
+      this.alphas = String(m.alphas).trim() || STALL_ALPHAS;
+      this.damping = m.damping === true;
+      void this.show(vscode.Uri.parse(this.shown.uri), this.shown.case);
+    }
+  }
+}

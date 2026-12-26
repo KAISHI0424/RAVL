@@ -53,6 +53,9 @@ pub struct OperOptions {
     /// each drops the setup and the solution, also for the value it has
     /// (T3132).
     pub setup_again: bool,
+    /// `Z`, `CC` or `CS` was answered, until OPER has followed it: each
+    /// drops what the off-body survey built; `CW` forgets to (T3133).
+    pub survey_again: bool,
     /// `VRCOREC`, `VRCOREW`, `SRCORE`.
     pub cores: [f64; 3],
     /// VOLAR's own (T1063, item `AD`, off by default): `ST` also prints
@@ -109,6 +112,7 @@ impl OperOptions {
             axis_forces: None,
             normals_again: false,
             setup_again: false,
+            survey_again: false,
             cores: [core.chord_factor, core.width_factor, source_core(h)],
             alpha_dot: false,
             rate_terms: false,
@@ -138,6 +142,7 @@ impl OperOptions {
         self.axis_forces = None;
         self.normals_again = false;
         self.setup_again = false;
+        self.survey_again = false;
     }
 
     /// `LNASA_SA` and `LSA_RATES` for a solver session.
@@ -581,6 +586,7 @@ pub fn options_menu<'i>(
                 o.izsym = flag;
                 o.zsym = z;
                 o.setup_again = true;
+                o.survey_again = true;
             }
             "S   " | "CC  " | "CW  " | "CS  " => {
                 let (current, prompt, d) = match com.as_str() {
@@ -606,6 +612,7 @@ pub fn options_menu<'i>(
                 };
                 o.normals_again = true;
                 o.setup_again |= com != "S   ";
+                o.survey_again |= com == "CC  " || com == "CS  ";
                 match com.as_str() {
                     "S   " => {
                         o.span_axis = clamp_span_axis(value);

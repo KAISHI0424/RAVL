@@ -21,6 +21,10 @@ GFORTRAN_UNBUFFERED_ALL=y xvfb-run -a <avl> vanilla.avl < vanilla-survey.keys > 
 - `bd-sources`: running the survey after `M` moved the reference point sets the
   body's strengths about the new point, which changes the body forces of the
   next `X` (its Cm -0.017219 against -0.017220 without the survey).
+- `bd-survey` (T3133, started as `avl bd`): the `O` menu's core sizes between
+  surveys. `CC`, `CS` and `Z` drop the survey's matrices, `CW` does not: the
+  survey after it keeps the old core width, and `F` lists the old velocities
+  before the next `X`.
 - `ellip-half`: a sample with symmetry in y; a grid, a point at `NaN`, points
   far away (`************`).
 - `plane-other`: a trim that stops with "Cannot trim" (`F` still lists the old

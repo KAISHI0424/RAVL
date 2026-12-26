@@ -67,6 +67,17 @@ VS Code extension) count a design change once. In AVL, change the `O` menu's
 values before the design variables, or run one of the four items once more
 after `DE` is back at 0.
 
+## The off-body survey after `CW` (T3133)
+
+The `O` menu's `CC`, `CS` and `Z` make OPER's off-body flow survey (`OB`)
+build its matrices again. `CW`, the core size over the strip's width,
+forgets to: the survey goes on with the old width, also after the next `X`,
+until the points, the Mach number or another of those three change. Points
+near the vortices then have velocities that don't belong to the solution's
+cores. `volar replay` and VOLAR's OPER do the same
+(`tests/data/offbody/bd-survey`). In AVL, answer `CC` with a blank line after
+`CW`.
+
 ## Solutions after `CPOM` (T2798)
 
 OPER's `CPOM` solves a small panel system in each strip and keeps its

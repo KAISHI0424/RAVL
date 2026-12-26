@@ -1,0 +1,88 @@
+oper
+a a 5
+x
+ob
+i
+1 0.5 0.4
+3 1 0.2
+0.3 -2 0.1
+
+x
+f
+
+
+o
+cw 9.0
+
+ob
+x
+f
+
+
+x
+ob
+x
+f
+
+
+o
+cc 0.5
+
+ob
+x
+f
+
+x
+ob
+x
+f
+
+
+o
+cs 2.0
+
+x
+ob
+x
+f
+
+
+o
+cw 0.1
+s 0.3
+
+x
+ob
+x
+f
+
+
+o
+z 0
+
+ob
+x
+f
+
+x
+ob
+x
+f
+
+
+o
+cw 3
+cs 3
+
+ob
+x
+f
+
+x
+ob
+x
+f
+
+
+
+quit

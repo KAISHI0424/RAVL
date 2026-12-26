@@ -403,9 +403,12 @@ pub(crate) fn leave_options(s: &mut OperSolver, o: &mut OperOptions) {
     }
     if std::mem::take(&mut o.setup_again) {
         s.session.reset_body_setup();
-        s.survey.reset();
         s.last = None;
         s.last_setup = None;
+    }
+    // CW leaves LOBAIC: the survey goes on with its old cores (T3133).
+    if std::mem::take(&mut o.survey_again) {
+        s.survey.reset();
     }
     s.axes = o.axis_options();
     let Some((t, axes)) = &mut s.last else {

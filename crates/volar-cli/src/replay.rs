@@ -318,6 +318,7 @@ pub fn run(
                 }
                 // VARINI: ALFA, BETA, WROT, DELCON, DELDES zeroed; LSOL false.
                 solver.session.clear_state();
+                solver.deldes.fill(0.0);
                 solver.last = None;
             }
             // T1547: `MASS f` (avl.f): MASGET of the file (named, or asked

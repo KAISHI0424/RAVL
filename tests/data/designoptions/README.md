@@ -19,6 +19,7 @@ stays the same.
 | `testdes-cores` | `DE`, `CC 0.02`, another `DE`, `CW` with a blank answer, MODE |
 | `supra-sources` | `DE`, `CS` with a blank answer, `Z` ground plane, `DE` 0, `I`, `S` blank |
 | `testdes-load` | `S 0.6`, `DE`, then the top-level `LOAD` of `testdes` again |
+| `supra-case` | `DE`, then the top-level `CASE` (its changes are 0 again), `CINI` and `MSET` (they stay; T3136) |
 | `plane-same` | no design variables: `CC` blank, `Z 0`, `S` blank |
 | `allegro-axis` | no design variables: `S` twice on strips whose legs are not parallel |
 

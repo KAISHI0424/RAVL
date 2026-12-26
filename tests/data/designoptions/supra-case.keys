@@ -1,0 +1,44 @@
+oper
+a a 5
+de
+1 3.0
+
+x
+ft
+
+
+case supra.run
+oper
+de
+
+x
+ft
+
+o
+s 0.25
+
+x
+ft
+
+de
+1 1
+
+
+cini
+oper
+a a 5
+de
+
+x
+ft
+
+
+mset 0
+oper
+de
+
+x
+ft
+
+
+quit

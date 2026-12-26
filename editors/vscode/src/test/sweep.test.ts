@@ -542,6 +542,29 @@ suite("sweep editor", () => {
     assert.ok(refused.endsWith("needs one varying parameter (--per takes one)"), refused);
     await reached(String(middle), "Mach");
 
+    // T2621: the least and the greatest CL, from the CSV itself.
+    const bestOf = async (end: string, per: string) => {
+      const found = next(editor.onDidReport, (r) => r.type === "best-rows" && r.uri === uri, 30_000, `the ${end} CL`);
+      editor.findBest(doc, "CL", end, per);
+      const r = await found;
+      assert.ok(r.type === "best-rows");
+      return r.lines;
+    };
+    const short = (x: number) => String(Number(x.toPrecision(6)));
+    const byCl = lines.map((_, k) => k).sort((a, b) => cl(a) - cl(b));
+    const [least, most] = [byCl[0], byCl[byCl.length - 1]];
+    const place = (k: number) => `at alpha = ${lines[k][0]}, Mach = ${lines[k][1]}, in row ${k + 1}: ${short(cl(k))}`;
+    assert.deepStrictEqual(await bestOf("least", ""), [`CL is least ${place(least)}`]);
+    assert.deepStrictEqual(await bestOf("greatest", ""), [`CL is greatest ${place(most)}`]);
+    const perMach = await bestOf("greatest", "Mach");
+    assert.deepStrictEqual(
+      perMach,
+      ["0", "0.3"].map((mach) => {
+        const k = byCl.filter((i) => lines[i][1] === mach).pop() as number;
+        return `at Mach = ${mach}, CL is greatest at alpha = ${lines[k][0]}, in row ${k + 1}: ${short(cl(k))}`;
+      }),
+    );
+
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {
       const changed = next(editor.onDidReport, (r) => r.type === "notes" && r.uri === uri, 30_000, what);

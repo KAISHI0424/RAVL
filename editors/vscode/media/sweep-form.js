@@ -1231,6 +1231,44 @@ export function reachLines(reply) {
   ];
 }
 
+/**
+ * T2621: a `volar/sweepBest` answer as lines `{text, row}`: the output's
+ * least or greatest value with the other parameters (and derived values)
+ * there, and the row (from 1) to open. What the program refuses is in its
+ * own words; rows that failed or have no value take no part. The parameters
+ * stand in the order of the sweep file (`answer`), as the CSV's columns do.
+ */
+export function bestLines(reply, answer) {
+  if (reply === null || reply === undefined) {
+    return [{ text: "No answer from the language server.", row: null }];
+  }
+  if (reply.best === null || reply.best === undefined) {
+    return [{ text: String(reply.error), row: null }];
+  }
+  const { column, greatest, per, rows } = reply.best;
+  if (rows.length === 0) {
+    return [{ text: `no solved row has a value of ${column}`, row: null }];
+  }
+  const paths = (answer?.sweep?.parameters ?? []).map((p) => p.path);
+  // A derived value, which is no parameter of the file, comes last.
+  const order = (n) => (paths.findIndex((p) => n === p || n === `target(${p})`) + paths.length + 1) % (paths.length + 1);
+  const place = (names, r) => names.map((n) => `${n} = ${shortNumber(r.parameters[n])}`).join(", ");
+  return rows.map((r) => {
+    const v = r.outputs[column];
+    // A NaN is never the least; JSON has no word for an infinite value.
+    const value = v === null ? "infinite" : shortNumber(v);
+    const word = LEVEL_COLUMNS.includes(column) && LEVEL_WORDS[v] !== undefined ? ` (${LEVEL_WORDS[v]})` : "";
+    const others = Object.keys(r.parameters).filter((n) => n !== per);
+    others.sort((a, b) => order(a) - order(b));
+    const at = others.length === 0 ? "" : `at ${place(others, r)}, `;
+    const where = per === null ? "" : `at ${place([per], r)}, `;
+    return {
+      text: `${where}${column} is ${greatest ? "greatest" : "least"} ${at}in row ${r.row}: ${value}${word}`,
+      row: r.row,
+    };
+  });
+}
+
 /** T2643: the outputs whose strongest dimensions the form can ask for: the file's columns, else AVL's totals and derivatives. */
 export function strongestOutputs(answer) {
   const own = (answer?.sweep?.columns ?? []).map((c) => c.name).filter((c) => !isModeColumn(c));

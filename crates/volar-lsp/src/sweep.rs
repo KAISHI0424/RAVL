@@ -3507,6 +3507,27 @@ pub fn sweep_first(
     summary_answer(cli, text, path, "first", &more)
 }
 
+/// The request that answers which rows of that CSV have an output's least
+/// or greatest value (T2621).
+pub const BEST_METHOD: &str = "volar/sweepBest";
+
+/// The rows with the least value of the output `column`, or with `greatest`
+/// the greatest, in the CSV of [`sweep_summary`]: `{"csv", "best",
+/// "error"}`, with `best` what `volar sweep --summary CSV --best COLUMN
+/// --json` prints (docs/schema/sweep-best.schema.json), a row for each value
+/// of the parameter `per` when it is given.
+pub fn sweep_best(
+    cli: Option<&std::path::Path>,
+    text: &str,
+    path: &std::path::Path,
+    (column, greatest, per): (&str, bool, Option<&str>),
+) -> Value {
+    let mut more = vec![format!("--best={column}")];
+    more.extend(greatest.then(|| "--greatest".into()));
+    more.extend(per.map(|p| format!("--per={p}")));
+    summary_answer(cli, text, path, "best", &more)
+}
+
 /// The answer of `volar sweep --summary CSV --json` with the arguments
 /// `more` under `key`.
 fn summary_answer(

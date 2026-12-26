@@ -1600,11 +1600,13 @@ impl std::error::Error for MarginError {}
 /// crosses over the range. The refinement leaves out AVL's tolerance
 /// ([`ETOL`]), which would drop a slow mode beside its crossing (T3124),
 /// unless a mode is smaller than it at the ends of the bracket already. A
-/// VOLAR addition.
+/// slow mode that drops under it at some of the states and is back after
+/// them is looked for without it in between (T3152). A VOLAR addition.
 ///
 /// # Errors
-/// [`MarginError`]: a state SYSMAT or the eigensolver refuses, or a
-/// changed mode count.
+/// [`MarginError`]: a state SYSMAT or the eigensolver refuses, or a mode
+/// count that changes and isn't back before the end, or with a mode exactly
+/// at zero or round-off of it on the way.
 pub fn stability_margin(
     inp: &crate::sysmat::SysInputs,
     derivative: Derivative,
@@ -1615,7 +1617,7 @@ pub fn stability_margin(
 
 /// [`stability_margin`] that follows the sweep only up to the first state
 /// whose number of modes changes (a mode dropped under AVL's size filter
-/// or a new one): the margin found before it, and that state's scale
+/// or a new one) with nothing leading across: the margin found before it, and that state's scale
 /// (`None` when every state has the first state's count, the answer then
 /// being [`stability_margin`]'s).
 ///
@@ -1765,44 +1767,91 @@ fn margin_by(
         .map(|(i, &s)| solve(i, s, false))
         .collect::<Result<Vec<_>, _>>()
         .map_err(MarginError::State)?;
-    let (states, stop) = match track_modes(&states) {
-        Err(e) if cut_at_drop => (&states[..e.index], Some(e.index)),
-        Err(e) => return Err(MarginError::Tracking(e)),
-        Ok(_) => (&states[..], None),
+    let Some(count) = states.first().map(Vec::len) else {
+        return Ok((None, None));
     };
-    let order = track_modes(states).map_err(MarginError::Tracking)?;
-    for c in crossings(states, &order, &scales[..states.len()]) {
-        let (lo, hi) = (scales[c.state], scales[c.state + 1]);
-        // Without the tolerance, if that adds no mode at the ends: one that
-        // is round-off of zero has no sign to follow.
-        let same = |i: usize| solve(i, scales[i], true).is_ok_and(|m| m.len() == states[i].len());
-        let all = same(c.state) && same(c.state + 1);
-        let modes = |s: f64| solve(c.state, s, all).unwrap_or_default();
-        let (scale, frequency, destabilizing) = match refine_crossing(modes, &c, lo, hi, 1e-10) {
-            Ok(r) => (r.parameter, r.frequency, c.destabilizing),
-            // T2816: a pair splits into two real roots (or two meet) inside
-            // the bracket, and the root nearest the crossing at each end is
-            // not the one that crosses.
-            Err(_) => {
-                let values = |s: f64| {
-                    let m = solve(c.state, s, all).map_err(MarginError::State)?;
-                    Ok(m.iter().map(|m| m.value).collect::<Vec<_>>())
-                };
-                match count_change(values, lo, hi, 1e-10)? {
-                    Some(found) => found,
-                    // As many at both ends: two tracks swapped, neither
-                    // crosses.
-                    None => continue,
-                }
+    // Without the tolerance, if that adds no mode there: one that is
+    // round-off of zero has no sign to follow.
+    let same = |i: usize| solve(i, scales[i], true).is_ok_and(|m| m.len() == states[i].len());
+    let values = |i: usize| {
+        move |s: f64| {
+            let m = solve(i, s, true).map_err(MarginError::State)?;
+            Ok(m.iter().map(|m| m.value).collect::<Vec<_>>())
+        }
+    };
+    // The runs of states with as many modes as the first, up to a change
+    // that nothing leads across (`stop`). T3152: a slow mode drops under
+    // AVL's tolerance as it goes through zero; where every mode is there
+    // without it, and none that is round-off of zero, the search goes on at
+    // the state where the count is back.
+    let changed = |i: &usize| states[*i].len() != count;
+    let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
+    let (mut from, mut stop) = (0, None);
+    while from < states.len() {
+        let end = (from..states.len()).find(changed);
+        runs.push(from..end.unwrap_or(states.len()));
+        let Some(end) = end else { break };
+        let back = (end..states.len()).find(|i| !changed(i)).filter(|&back| {
+            let whole = |i: usize| solve(i, scales[i], true).is_ok_and(|m| m.len() == count);
+            (end - 1..=back).all(whole)
+        });
+        match back {
+            Some(back) => from = back,
+            None => {
+                stop = Some(end);
+                break;
             }
-        };
-        let margin = StabilityMargin {
+        }
+    }
+    if let (Some(index), false) = (stop, cut_at_drop) {
+        return Err(MarginError::Tracking(ModeCountChanged {
+            index,
+            expected: count,
+            found: states[index].len(),
+        }));
+    }
+    let at = |scale: f64, frequency: f64, destabilizing: bool| {
+        Some(StabilityMargin {
             scale,
             value: base * scale,
             frequency,
             destabilizing,
-        };
-        return Ok((Some(margin), stop));
+        })
+    };
+    for (r, run) in runs.iter().enumerate() {
+        // From the last state before the count changed to this one.
+        if r > 0 {
+            let before = runs[r - 1].end - 1;
+            let (lo, hi) = (scales[before], scales[run.start]);
+            if let Some((s, w, turns)) = count_change(values(before), lo, hi, 1e-10)? {
+                return Ok((at(s, w, turns), stop));
+            }
+        }
+        let (states, scales) = (&states[run.clone()], &scales[run.clone()]);
+        let order = track_modes(states).map_err(MarginError::Tracking)?;
+        for c in crossings(states, &order, scales) {
+            let (lo, hi) = (scales[c.state], scales[c.state + 1]);
+            let first = run.start + c.state;
+            let all = same(first) && same(first + 1);
+            let modes = |s: f64| solve(first, s, all).unwrap_or_default();
+            match refine_crossing(modes, &c, lo, hi, 1e-10) {
+                Ok(r) => return Ok((at(r.parameter, r.frequency, c.destabilizing), stop)),
+                // T2816: a pair splits into two real roots (or two meet)
+                // inside the bracket, and the root nearest the crossing at
+                // each end is not the one that crosses.
+                Err(_) => {
+                    let values = |s: f64| {
+                        let m = solve(first, s, all).map_err(MarginError::State)?;
+                        Ok(m.iter().map(|m| m.value).collect::<Vec<_>>())
+                    };
+                    // `None`: as many at both ends, two tracks swapped and
+                    // neither crosses.
+                    if let Some((s, w, turns)) = count_change(values, lo, hi, 1e-10)? {
+                        return Ok((at(s, w, turns), stop));
+                    }
+                }
+            }
+        }
     }
     Ok((None, stop))
 }

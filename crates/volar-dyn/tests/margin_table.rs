@@ -8,7 +8,7 @@ mod common;
 use common::inputs_of;
 use volar_dyn::eigen::{Derivative, MarginError, stability_margin};
 use volar_dyn::listing::margin_table;
-use volar_dyn::sysmat::ip;
+use volar_dyn::sysmat::{SysInputs, ip};
 use volar_testdata::{GLIBC_MATH, sys_dump, workspace_root};
 
 fn rounded(x: f64) -> f64 {
@@ -19,7 +19,29 @@ fn rounded(x: f64) -> f64 {
 fn rows_are_margins() {
     let inp = inputs_of(&sys_dump("b737").unwrap()[0].state);
     let scales: Vec<f64> = (0..41).map(|i| -1.0 + 0.1 * f64::from(i)).collect();
-    let text = margin_table(&inp, &scales).unwrap();
+    // T3152: a mode is missing at 2.4 and back at 2.5; the range that ends
+    // there has nothing to go on with.
+    let (_, untracked) = rows_of(&inp, &scales[..35]);
+    assert!(untracked > 0, "the range drops a mode at its end");
+    let (text, untracked) = rows_of(&inp, &scales);
+    assert_eq!(untracked, 0);
+    let path = workspace_root().join("tests/data/sensitivity/b737-margins.txt");
+    if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(&path, &text).unwrap();
+    }
+    let want = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    if GLIBC_MATH {
+        assert_eq!(text, want);
+    } else {
+        assert_eq!(text.lines().count(), want.lines().count());
+    }
+}
+
+/// The table over `scales`, each row checked, and how many are untracked.
+fn rows_of(inp: &SysInputs, scales: &[f64]) -> (String, usize) {
+    let text = margin_table(inp, scales).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 2 + 36);
     assert_eq!(
@@ -36,7 +58,7 @@ fn rows_are_margins() {
             inp.cftot_u[d.component][d.axis]
         };
         assert_eq!(w[1].parse::<f64>().unwrap(), rounded(value));
-        match stability_margin(&inp, *d, &scales) {
+        match stability_margin(inp, *d, scales) {
             Err(MarginError::Tracking(e)) => {
                 untracked += 1;
                 let want = format!(
@@ -71,24 +93,12 @@ fn rows_are_margins() {
         crossing > 0 && crossing + untracked < 36,
         "{crossing} {untracked}"
     );
-    assert!(untracked > 0, "the range drops a mode somewhere");
     assert!(
         lines
             .iter()
             .any(|l| l.trim_start().starts_with("Cm_w") && !l.ends_with("none"))
     );
-    let path = workspace_root().join("tests/data/sensitivity/b737-margins.txt");
-    if std::env::var_os("VOLAR_UPDATE_SNAPSHOTS").is_some() {
-        std::fs::write(&path, &text).unwrap();
-    }
-    let want = std::fs::read_to_string(&path)
-        .unwrap()
-        .replace("\r\n", "\n");
-    if GLIBC_MATH {
-        assert_eq!(text, want);
-    } else {
-        assert_eq!(text.lines().count(), want.lines().count());
-    }
+    (text, untracked)
 }
 
 #[test]

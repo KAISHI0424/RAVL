@@ -204,6 +204,14 @@ fn the_recipes_numbers() {
                 down to 0.698 of its value, and the spiral, unstable as it is, turns stable\n\
                 with `Cl_r` or `Cn_v` at 0.714 of theirs.";
     assert!(doc.contains(text));
+    let more = "(with `1,3`, with `Cl_v` or `Cn_r` at\n1.4 times)";
+    assert!(doc.contains(more));
+    let up = margin_rows(&inputs("plane", 1)[0], &margin_scales((1.0, 3.0))).unwrap();
+    for name in ["Cl_v", "Cn_r"] {
+        let row = up.iter().find(|r| r.derivative == name).unwrap();
+        let m = row.margin.as_ref().unwrap();
+        assert!((m.scale - 1.4).abs() < 0.005 && !m.destabilizing, "{name}");
+    }
     let rows = margin_rows(&inputs("plane", 1)[0], &margin_scales((1.0, 0.0))).unwrap();
     for (name, scale, destabilizing) in [
         ("Cm_q", 0.698, true),

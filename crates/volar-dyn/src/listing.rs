@@ -685,8 +685,8 @@ pub fn read_sweep_sensitivity_csv(
 /// the scale and value where a mode first crosses neutral stability, the
 /// mode's frequency there and `unstable` or `stable` for the side it
 /// crosses to, or `none` when nothing crosses; when the number of modes
-/// changes along the range (a mode drops under AVL's size filter), the row
-/// says at which scale instead. Numbers in `{:.4e}` form, 13 columns wide.
+/// changes along the range (a mode drops under AVL's size filter) and
+/// nothing leads across, the row says at which scale instead. Numbers in `{:.4e}` form, 13 columns wide.
 /// A VOLAR addition.
 ///
 /// # Errors

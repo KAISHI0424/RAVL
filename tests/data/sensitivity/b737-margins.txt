@@ -31,7 +31,7 @@
    Cm_q          -4.6699e2   -6.0274e-1     2.8147e2     1.5844e0  stable
    Cm_r         2.3925e-14         none
    Cn_u         7.6978e-18         none
-   Cn_v          2.3474e-1  untracked: scale 2.4000e0 has 7 modes, not 8
+   Cn_v          2.3474e-1   -1.0869e-1   -2.5514e-2    4.2890e-1  stable
    Cn_w        -2.6194e-16         none
    Cn_p          -1.6824e0         none
    Cn_q        -1.5819e-14         none

@@ -311,7 +311,7 @@
                 "enum": ["unstable", "stable", null]
               },
               "stop_scale": {
-                "description": "The scale where the search ended early, since the number of modes changes there; null when it went to the end",
+                "description": "The scale where the search ended early, since the number of modes changes there and is not back later; null when it went to the end",
                 "type": ["number", "null"]
               }
             },

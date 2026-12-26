@@ -16,4 +16,5 @@ OPER with `a a 3`, `d1 d1 10`, `X`, `FT` to the screen, blank lines out of
 OPER, `quit`. In `a-then-b` the wing keeps a's flap data in control slot 1,
 so the elevator deflects the wing too (CLtot 0.88904 against 0.43932).
 `crates/volar-aero/tests/second_load.rs` replays `b-alone` through VOLAR's
-OPER; `docs/avl-session-state.md` records both results.
+OPER, `crates/volar-cli/tests/replay_load.rs` the two loads through `volar
+replay`; `docs/avl-session-state.md` records both results.

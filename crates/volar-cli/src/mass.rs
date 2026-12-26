@@ -142,6 +142,16 @@ pub fn msho_bytes(
     mesh: &volar_geom::mesh::Mesh,
 ) -> Vec<u8> {
     let a = volar_geom::apparent::apparent_mass(mesh, file.length_unit.value);
+    msho_bytes_with(file, xyz_ref, &a)
+}
+
+/// [`msho_bytes`] with the apparent mass `a` (T2786: the one `APPGET` last
+/// computed, which AVL's `LOAD` leaves).
+pub fn msho_bytes_with(
+    file: &volar_io::mass::MassFile,
+    xyz_ref: [f64; 3],
+    a: &volar_geom::apparent::ApparentMass,
+) -> Vec<u8> {
     let text = format!(
         "{}{APPARENT_RULE}{}",
         file.report(xyz_ref),

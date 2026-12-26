@@ -14,6 +14,8 @@ use crate::listings::{Listing, SolvedState};
 use crate::offbody::Survey;
 use crate::options::OperOptions;
 use crate::refmenu::References;
+use volar_geom::apparent::ApparentMass;
+use volar_geom::leftover::ControlArrays;
 use volar_geom::mesh::Mesh;
 use volar_io::avl::VortexCore;
 use volar_io::case::{Case, RunFile};
@@ -59,6 +61,13 @@ pub struct OperSolver {
     /// take them (T2783), as they take the menu's symmetry plane, core
     /// sizes, spanwise axis and force options, also without an `X` between.
     pub axes: AxisOptions,
+    /// The apparent mass a top-level `LOAD` left (T2786): AVL's `LOAD` does
+    /// not compute it again, so MODE goes on with the one of the
+    /// configuration the mass file was read for. `None`: that of `mesh`.
+    pub apparent: Option<ApparentMass>,
+    /// AVL's control and design arrays once a `LOAD` read a configuration
+    /// over another (T2786).
+    leftover: Option<ControlArrays>,
     /// VOLAR's own (T1065): MODE's `N` and `C` add the alpha-dot and
     /// beta-dot terms to the system; OPER copies
     /// [`OperOptions::rate_terms`] here.
@@ -93,10 +102,49 @@ impl OperSolver {
             cdref: 0.0,
             dcp,
             axes: AxisOptions::default(),
+            apparent: None,
+            leftover: None,
             rate_terms: false,
             lag_along: false,
             lag_pairs: Vec::new(),
         }
+    }
+
+    /// AVL's top-level `LOAD` of the configuration `avl`, read from `path`,
+    /// with its vortex lattice `mesh` (T2786): the state, the solution, the
+    /// setup and the design changes are gone; the options `options` (after
+    /// [`OperOptions::load`]), the mass file, the apparent mass, the
+    /// survey's points, the run cases and what the new surfaces leave of
+    /// the old ones' control data ([`ControlArrays`]) stay.
+    // Ported from AVL 3.52 avl.f: AVL (the LOAD command)
+    pub fn load(
+        &mut self,
+        avl: volar_io::avl::AvlFile,
+        path: std::path::PathBuf,
+        mut mesh: Mesh,
+        options: &OperOptions,
+    ) {
+        if self.apparent.is_none() {
+            let unitl = self.case.mass.as_ref().map(|m| m.length_unit.value);
+            self.apparent = Some(ApparentMass::at_start_up(&self.mesh, unitl));
+        }
+        let arrays = self.leftover.get_or_insert_with(|| {
+            let mut first = ControlArrays::default();
+            first.read(&self.case.avl, &mut self.mesh, &[]);
+            first
+        });
+        arrays.read(&avl, &mut mesh, &self.deldes);
+        self.case.avl = avl;
+        self.case.avl_path = path;
+        self.deldes = vec![0.0; mesh.n_designs];
+        self.dcp.resize(mesh.vortices.len(), 0.0);
+        self.mesh = mesh;
+        self.session = Session::new();
+        self.last = None;
+        self.last_setup = None;
+        self.span_axis = 0.25;
+        self.survey.reset();
+        apply_options(self, options);
     }
 
     /// A fresh session on `case` and its mesh with the run cases OPER's
@@ -316,8 +364,11 @@ fn apply_options(s: &mut OperSolver, o: &OperOptions) {
         let path = &s.case.avl_path;
         let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
         let latin1 = std::fs::read(path).is_ok_and(|b| volar_io::text::decode(&b).latin1);
-        let mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
+        let mut mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
             .expect("the mesh built before builds again");
+        if let Some(arrays) = &mut s.leftover {
+            arrays.read(&s.case.avl, &mut mesh, &s.deldes);
+        }
         s.session.keep_setup_for(&mesh);
         s.mesh = mesh;
         s.span_axis = o.span_axis;

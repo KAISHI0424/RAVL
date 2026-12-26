@@ -1,0 +1,41 @@
+oper
+a a 5
+b b 3
+r r 0.05
+x
+
+mode
+1
+n
+
+load plane.avl
+oper
+st
+x
+st
+
+fs
+
+fb
+
+vm
+
+re
+
+o
+
+m
+
+
+mode
+1
+n
+
+msho
+mass plane.mass
+mset 0
+mode
+1
+n
+
+quit

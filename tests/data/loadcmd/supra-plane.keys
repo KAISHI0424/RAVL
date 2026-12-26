@@ -1,0 +1,72 @@
+oper
+a a 5
+b b 3
+r r 0.05
+x
+
+load plane.avl
+oper
+a a 2
+b b 1
+r r 0
+p p 0
+y y 0
+d1 d1 1
+d2 d2 0
+d3 d3 0
+
+oper
+st
+x
+st
+
+fs
+
+fb
+
+vm
+
+re
+
+o
+
+m
+
+
+msho
+mode
+1
+n
+w
+
+
+mass plane.mass
+mset 0
+mode
+n
+
+load supra.avl
+oper
+d4
+d4
+2
+
+oper
+st
+x
+st
+
+fs
+
+fb
+
+vm
+
+re
+
+o
+
+m
+
+
+quit

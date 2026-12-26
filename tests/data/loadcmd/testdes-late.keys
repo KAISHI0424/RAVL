@@ -1,0 +1,46 @@
+oper
+a a 5
+de
+1 2.0
+2 -1.0
+
+x
+ft
+
+
+load late.avl
+oper
+x
+st
+
+de
+1 2.0
+
+x
+ft
+
+mrf
+st
+
+
+load plane.avl
+oper
+a a 3
+x
+st
+
+
+load late
+cini
+oper
+a a 3
+d1 d1 2
+x
+st
+
+ft
+
+hm
+
+
+quit

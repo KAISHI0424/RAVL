@@ -1564,6 +1564,18 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             copy(runs_dir().join("plane.run"), files.join("plane.run"));
             runs_dir().join("plane.avl")
         }
+        _ if name.starts_with("loadcmd/") => {
+            for f in std::fs::read_dir(runs_dir()).unwrap() {
+                let f = f.unwrap().path();
+                if f.extension()
+                    .is_some_and(|x| x == "avl" || x == "dat" || x == "mass")
+                {
+                    copy(f.clone(), files.join(f.file_name().unwrap()));
+                }
+            }
+            copy(data.join("loadcmd/late.avl"), files.join("late.avl"));
+            runs_dir().join(format!("{sample}.avl"))
+        }
         "masscmd/plane-mass" => {
             copy(runs_dir().join("supra.mass"), files.join("supra.mass"));
             runs_dir().join("plane.avl")
@@ -1685,7 +1697,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (162, 130));
+        assert_eq!((sessions.len(), without_avl), (171, 139));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.

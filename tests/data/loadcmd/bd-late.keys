@@ -1,0 +1,25 @@
+oper
+a a 5
+b b 3
+x
+
+load late.avl
+oper
+a a 2
+b b 1
+x
+st
+
+hm
+
+o
+s 0.5
+
+x
+st
+
+re
+
+
+load d81.avl
+quit

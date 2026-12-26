@@ -766,7 +766,7 @@ Usage: `volar sweep [OPTIONS] [FILE]`
 
 Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR's replays of AVL's OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2
 
-The mass file is the one beside the .avl file; the keystrokes' MASS command reads another, as in AVL (there is no --mass here).
+The mass file is the one beside the .avl file; the keystrokes' MASS command reads another, as in AVL (there is no --mass here). LOAD reads another .avl file and keeps the run cases and the mass file.
 
 Usage: `volar replay [OPTIONS] <FILE> <KEYS>`
 

@@ -14,6 +14,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use crate::replay_load;
 use volar_aero::oper::{OperContext, OperStop, RunFiles, oper_session};
 use volar_aero::operx::OperSolver;
 use volar_aero::options::OperOptions;
@@ -157,7 +158,7 @@ pub fn run(
         Err(e) => return fail(format!("{name}: {e}")),
     };
     let avl_dir = path.parent().unwrap_or(Path::new(""));
-    let latin1 = std::fs::read(path)
+    let mut latin1 = std::fs::read(path)
         .map(|b| volar_io::text::decode(&b).latin1)
         .unwrap_or(false);
     let mesh = match Mesh::from_avl(&case.avl, avl_dir, latin1) {
@@ -175,7 +176,7 @@ pub fn run(
     let mut mass = MassValues::from_file(case.mass.as_ref());
     let mut options = OperOptions::new(&case.avl);
     let mut references = References::new(&case.avl);
-    let fildef = path
+    let mut fildef = path
         .file_stem()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
     let files_dir = dir.map_or_else(|| PathBuf::from("."), Path::to_path_buf);
@@ -199,6 +200,13 @@ pub fn run(
     let mut runini = default_tables(&case, mesh.n_controls);
     // T1547: MASS's file name (FMSDEF), as start-up named it.
     let mut fmsdef = format!("{fildef}.mass");
+    // T2786: LOAD's file name (FILDEF), as start-up named it, and what the
+    // run cases keep of controls the configuration no longer has.
+    let mut loaded = replay_load::Loads::new(
+        path.file_name()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
+        matches!(&case.run, RunFile::Read { tables, .. } if tables.nrun > 0),
+    );
     let mut solver = OperSolver::new(case, mesh);
     let mut session = ModeSession::default();
     let (mut irun, mut irune) = (1, 0);
@@ -384,6 +392,7 @@ pub fn run(
                         mass = MassValues::from_file(Some(&file));
                         units = UnitNames::from_mass(&file);
                         solver.case.mass = Some(file);
+                        solver.apparent = None;
                         runini = default_tables(&solver.case, solver.mesh.n_controls);
                     }
                 }
@@ -392,10 +401,62 @@ pub fn run(
                 }
                 segments.push(text);
             }
+            // T2786: `LOAD f` (avl.f): INPUT of the file (named, or asked with
+            // the last name) with its text; the run cases, the mass file and
+            // the menus' options stay, the state and the solution go.
+            "LOAD" => {
+                let mut text = Vec::new();
+                let read = loaded.read(&arg, || lines.next(), &files_dir, &mut text);
+                if !json {
+                    let _ = stdout.write_all(&text);
+                }
+                segments.push(text);
+                match read {
+                    Ok(None) => {}
+                    Ok(Some(new)) => {
+                        loaded.follow_controls(
+                            &mut tables,
+                            solver.mesh.n_controls,
+                            new.mesh.n_controls,
+                        );
+                        latin1 = new.latin1;
+                        fildef = loaded.stem();
+                        options.load(&new.avl);
+                        references = References {
+                            locals: references.locals,
+                            ..References::new(&new.avl)
+                        };
+                        avl = new.avl.clone();
+                        solver.load(new.avl, new.path, new.mesh, &options);
+                        runini = default_tables(&solver.case, solver.mesh.n_controls);
+                        msho = match (&solver.case.mass, &solver.apparent) {
+                            (Some(m), Some(a)) => {
+                                crate::mass::msho_bytes_with(m, avl.header.xyz_ref, a)
+                            }
+                            _ => crate::mass::msho_default_bytes(avl.header.xyz_ref),
+                        };
+                    }
+                    Err(replay_load::Stop::Ended) => {
+                        stop = Some(stop_message(&keys_name, "LOAD", None, ENDED.to_string()));
+                        break;
+                    }
+                    Err(replay_load::Stop::Unlike(why)) => {
+                        stop = Some((
+                            format!(
+                                "{keys_name}: the top-level command \"LOAD\" is not replayed by \
+                                 VOLAR here: {why}"
+                            ),
+                            2,
+                        ));
+                        break;
+                    }
+                }
+            }
             // T1542: `CINI` (avl.f): RUNINI, which says so and sets up one
             // default run case (the mass file's values), IRUN 1, IRUNE 0.
             "CINI" => {
                 tables = runini.clone();
+                loaded.run_cases_set_up();
                 irun = 1;
                 irune = 0;
                 let text = b"\n Initializing run cases...\n";
@@ -455,6 +516,18 @@ pub fn run(
                 segments.push(text.to_vec());
             }
             "QUIT" | "Q   " => break,
+            "OPER" | "MODE"
+                if let Some(why) = loaded.unusable_case(&tables, solver.mesh.n_controls) =>
+            {
+                stop = Some((
+                    format!(
+                        "{keys_name}: the top-level command {:?} is not replayed by VOLAR here: {why}",
+                        com.trim_end()
+                    ),
+                    2,
+                ));
+                break;
+            }
             "OPER" => {
                 let (text, end) = {
                     let mut cx = OperContext {
@@ -534,7 +607,7 @@ pub fn run(
             // T2788: AVL's answer (FORMAT 1050) to a command it does not
             // have. A letter beyond ASCII could be cut inside its bytes; `MSET`
             // gets here with an index that is not a whole number.
-            other if other.is_ascii() && !["LOAD", "MSET", "PLOP"].contains(&other) => {
+            other if other.is_ascii() && !["MSET", "PLOP"].contains(&other) => {
                 let text = format!(" {other} command not recognized.  Type a \"?\" for list\n");
                 if !json {
                     let _ = stdout.write_all(text.as_bytes());

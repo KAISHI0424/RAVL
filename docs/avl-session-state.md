@@ -3,8 +3,9 @@
 AVL keeps its geometry and solver arrays in common blocks for the whole
 program run. Some of them are not cleared when a new file is loaded, so a
 result can depend on what was loaded before. VOLAR builds each model from
-its files alone, so its result is always the one AVL gives when the file
-is the first one loaded.
+its files alone, so its result is the one AVL gives when the file is the
+first one loaded. The one exception is `LOAD` in the keystrokes of `volar
+replay`, which repeats AVL's session with what it keeps.
 
 ## Control data after a second `LOAD` (T266)
 
@@ -27,6 +28,20 @@ All at alpha 3 degrees with the elevator at 10 degrees (OPER `X`, then
 `FT`). In the two-load session the elevator also deflects the wing as
 a's flap, so the lift doubles. `crates/volar-aero/tests/second_load.rs`
 replays the `b.avl` session through VOLAR's OPER and pins all three rows.
+`volar replay a.avl` with `load b.avl` in the keystrokes gives the row of
+the two loads (T2786).
+
+The samples have it too. `bd.avl` declares its elevator after the wing, so
+`bd` loaded after `plane`, whose first control is an aileron, prints CLd01
+0.021375 for the elevator at zero deflection, against 0.008081 in a fresh
+AVL. The forces are the same as long as the elevator stays at zero, so
+nothing in the listing gives it away.
+
+`LOAD` also makes the new model's normals before it clears the design
+changes OPER's `DE` made: a design change of the first model turns the
+second one's sections where it has a design variable of the same number,
+while its listings say 0. Quit and start AVL again for another model.
+Nine sessions with a `LOAD` are recorded in `tests/data/loadcmd`.
 
 ## Solutions after `CPOM` (T2798)
 

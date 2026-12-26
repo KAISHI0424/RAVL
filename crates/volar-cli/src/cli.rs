@@ -2138,6 +2138,8 @@ pub enum Command {
     ///
     /// The mass file is the one beside the .avl file; the keystrokes' MASS
     /// command reads another, as in AVL (there is no --mass here).
+    /// LOAD reads another .avl file and keeps the run cases and the mass
+    /// file.
     Replay {
         /// The .avl file (with the .run and .mass files beside it). Without
         /// a .run file, or with one that reads no run case, the replay

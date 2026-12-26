@@ -112,6 +112,22 @@ impl OperOptions {
         }
     }
 
+    /// What a top-level `LOAD` of `file` changes (T2786): `INPUT` sets the Z
+    /// symmetry and the profile drag from the file, and the cores only from
+    /// a `CORE` line; the other choices of the session stay.
+    // Ported from AVL 3.52 ainput.f: INPUT
+    pub fn load(&mut self, file: &AvlFile) {
+        let new = Self::new(file);
+        self.viscous = new.viscous;
+        self.izsym = new.izsym;
+        self.zsym = new.zsym;
+        if file.header.core.is_some() {
+            self.cores = new.cores;
+        }
+        self.surface_names = new.surface_names;
+        self.axis_forces = None;
+    }
+
     /// `LNASA_SA` and `LSA_RATES` for a solver session.
     #[must_use]
     pub fn axis_options(&self) -> AxisOptions {

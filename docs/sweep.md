@@ -149,7 +149,8 @@ files with Apache Arrow's reader (pyarrow, T2618).
 ### Checks before the first solve
 
 `volar sweep`, `volar sweep --dry-run` and `volar check FILE.toml` (T2223,
-which prints `FILE: sweep file OK, N points` instead of the points) refuse
+which prints `FILE: sweep file OK, N points` instead of the points, and
+under it, indented, what the sweep uses, T2758) refuse
 a sweep file, before the model is built, at the first of these checks that
 fails, in this order (T1941). Each message below is what a dry run prints after `volar sweep: `
 for the sweep over `tests/data/sweepfile` (one parameter, `alpha` over

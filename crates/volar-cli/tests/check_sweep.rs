@@ -9,6 +9,9 @@ const BASE: &str = "[sweep]\nmodel = \"sub.avl\"\nrun = \"sub.run\"\ncase = 1\n\
                     [[parameter]]\npath = \"alpha\"\nvalues = [-2, 0, 4]\n\n\
                     [output]\ncolumns = [\"CL\"]\n";
 
+/// What it uses (T2758).
+const FILES: &str = "  model sub.avl, mass none, run sub.run, run case 1\n";
+
 fn folder(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "volar-check-sweep-{}-{tag}",
@@ -55,7 +58,7 @@ fn a_clean_sweep_file_passes() {
         volar(&dir, &["check", "s.toml"]),
         (
             Some(0),
-            "s.toml: sweep file OK, 3 points\n".into(),
+            format!("s.toml: sweep file OK, 3 points\n{FILES}"),
             String::new()
         )
     );
@@ -63,7 +66,7 @@ fn a_clean_sweep_file_passes() {
     std::fs::write(dir.join("s.toml"), one).unwrap();
     assert_eq!(
         volar(&dir, &["check", "s.toml"]).1,
-        "s.toml: sweep file OK, 1 point\n"
+        format!("s.toml: sweep file OK, 1 point\n{FILES}")
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -107,7 +110,7 @@ fn mach_values_warn_but_pass() {
     std::fs::write(dir.join("s.toml"), text).unwrap();
     let (code, out, err) = volar(&dir, &["check", "s.toml"]);
     assert_eq!(code, Some(0));
-    assert_eq!(out, "s.toml: sweep file OK, 6 points\n");
+    assert_eq!(out, format!("s.toml: sweep file OK, 6 points\n{FILES}"));
     let tail =
         "is outside the subsonic range 0 <= Mach < 1 that the Prandtl-Glauert correction needs";
     let want: String = [2, 4, 6]
@@ -221,8 +224,8 @@ fn a_failing_point_passes_the_check() {
     assert_eq!(out.lines().count(), 3, "{out}");
     let (code, out, err) = volar(&dir, &["check", "s.toml"]);
     assert_eq!(
-        (code, out.as_str()),
-        (Some(0), "s.toml: sweep file OK, 2 points\n"),
+        (code, out),
+        (Some(0), format!("s.toml: sweep file OK, 2 points\n{FILES}")),
         "{err}"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -271,5 +274,98 @@ fn every_refused_table_has_a_line() {
         .map(|l| l.split(": ").nth(1).unwrap())
         .collect();
     assert_eq!(numbers, ["line 11", "line 6"], "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T2758: under its OK line the check names what the sweep uses: the files
+/// and the run case, the section polars, the levels and how the mode columns'
+/// system is built, each only when the file has it.
+#[test]
+fn what_a_sweep_uses() {
+    let dir = folder("uses");
+    let runs = volar_testdata::runs_dir();
+    let polars = workspace_root().join("tests/data/polars");
+    for (from, name) in [
+        (&runs, "b737.avl"),
+        (&runs, "b737.mass"),
+        (&runs, "b737.run"),
+        (&runs, "bd.avl"),
+        (&runs, "bd.mass"),
+        (&runs, "bd.run"),
+        (&polars, "test.run"),
+        (&polars, "test.polars"),
+        (&polars, "root.csv"),
+        (&polars, "tip.csv"),
+        (&runs, "test.avl"),
+    ] {
+        std::fs::copy(from.join(name), dir.join(name)).unwrap();
+    }
+    for entry in std::fs::read_dir(&runs).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().is_some_and(|e| e == "dat") {
+            std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    let sweep = |head: &str, output: &str| {
+        format!(
+            "[sweep]\n{head}\n[[parameter]]\npath = \"alpha\"\nvalues = [0, 1]\n\n[output]\n{output}\n"
+        )
+    };
+    let b737 = "model = \"b737.avl\"\ncase = 1";
+    let files = "model b737.avl, mass b737.mass, run b737.run";
+    for (text, uses) in [
+        (
+            sweep("model = \"b737.avl\"", "columns = [\"CL\"]"),
+            vec![format!("{files}, run case 1")],
+        ),
+        (
+            sweep(
+                b737,
+                "hq_category = \"B\"\nhq_class = \"III\"\nrate_terms = true\nlag = \"along\"\n\
+                 columns = [\"sp_level\"]",
+            ),
+            vec![
+                format!("{files}, run case 1"),
+                "levels: category B, class III".to_string(),
+                "mode system: rate terms, lag along".to_string(),
+            ],
+        ),
+        (
+            sweep(
+                b737,
+                "rate_terms = true\nlag_pairs = [\"Wing:Stab\", \"Wing:Fin\"]\ncolumns = [\"CL\"]",
+            ),
+            vec![
+                format!("{files}, run case 1"),
+                "mode system: rate terms, lag pairs Wing:Stab Wing:Fin".to_string(),
+            ],
+        ),
+        (
+            sweep(
+                "model = \"bd.avl\"\ncase = 3",
+                "approximate = true\nrate_terms = false",
+            ),
+            vec![
+                "model bd.avl, mass bd.mass, run bd.run, run case 3".to_string(),
+                "mode system: approximate".to_string(),
+            ],
+        ),
+        (
+            sweep(
+                "model = \"test.avl\"\npolars = \"test.polars\"\nkarman_tsien = true\nwave_drag = 0.87",
+                "columns = [\"CL\"]",
+            ),
+            vec![
+                "model test.avl, mass none, run test.run, run case 1".to_string(),
+                "polars test.polars, Karman-Tsien, wave drag 0.87".to_string(),
+            ],
+        ),
+    ] {
+        std::fs::write(dir.join("s.toml"), &text).unwrap();
+        let (code, out, err) = volar(&dir, &["check", "s.toml"]);
+        assert_eq!(code, Some(0), "{text}{err}");
+        let uses: String = uses.iter().map(|u| format!("  {u}\n")).collect();
+        assert_eq!(out, format!("s.toml: sweep file OK, 2 points\n{uses}"));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

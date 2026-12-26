@@ -325,7 +325,7 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// `volar check FILE.toml` (T2223): the checks `volar sweep` makes before
 /// solving ([`volar_aero::sweep::checked_sweep_file`], then the derived
 /// expressions), each refusal as `volar check: MESSAGE` with exit code 1;
-/// a sweep that passes prints `FILE: sweep file OK, N point(s)` on stdout,
+/// a sweep that passes prints `FILE: sweep file OK, N point(s)` and what it uses (T2758) on stdout,
 /// then the Mach warnings on stderr (`volar check: warning: point N: ...`),
 /// which leave the exit code 0. With `json` (T2225) stdout holds one
 /// object instead (`docs/schema/check-sweep.schema.json`): `file`,
@@ -370,7 +370,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         }
         ExitCode::FAILURE
     };
-    let (sweep, model, _, run) = match volar_aero::sweep::checked_sweep_file(path) {
+    let (sweep, model, mass, run) = match volar_aero::sweep::checked_sweep_file(path) {
         Ok(c) => c,
         Err(e) => return refuse(e.to_string()),
     };
@@ -410,6 +410,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         path.display(),
         if n == 1 { "" } else { "s" }
     );
+    print!("{}", used_lines(&sweep, (&model, &mass, &run)));
     print_mach_warnings("volar check", &sweep, &points);
     for (_, note) in &dropped {
         eprintln!("volar check: note: {note}");
@@ -418,6 +419,53 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
         eprintln!("volar check: note: {note}");
     }
     ExitCode::SUCCESS
+}
+
+/// The files a sweep reads, in the words of the dry run and the check:
+/// `model M, mass X, run R`, `none` for a companion that does not exist.
+fn files_line((model, mass, run): (&Path, &Path, &Path)) -> String {
+    let shown = |p: &Path| match std::fs::read(p) {
+        Ok(_) => p.display().to_string(),
+        Err(_) => "none".to_string(),
+    };
+    let (mass, run) = (shown(mass), shown(run));
+    format!("model {}, mass {mass}, run {run}", model.display())
+}
+
+/// T2758: what a sweep that passes `volar check` uses, an indented line each:
+/// [`files_line`] with the base run case, and where the file has them the
+/// section polars, the levels' category and class and how the mode columns'
+/// system is built.
+fn used_lines(sweep: &volar_io::sweep::SweepFile, files: (&Path, &Path, &Path)) -> String {
+    let case = sweep.case.unwrap_or(1);
+    let mut lines = vec![format!("{}, run case {case}", files_line(files))];
+    if let Some(p) = &sweep.polars {
+        let kt = if p.karman_tsien { ", Karman-Tsien" } else { "" };
+        let drag = (p.wave_drag).map_or(String::new(), |k| format!(", wave drag {k}"));
+        lines.push(format!("polars {}{kt}{drag}", p.file));
+    }
+    if let Some((category, class)) = &sweep.hq {
+        lines.push(format!("levels: category {category}, class {class}"));
+    }
+    let system = &sweep.mode_system;
+    let mut built = Vec::new();
+    if system.approximate == Some(true) {
+        built.push("approximate".to_string());
+    }
+    if system.rate_terms == Some(true) {
+        built.push("rate terms".to_string());
+    }
+    if let Some(lag) = &system.lag {
+        built.push(format!("lag {lag}"));
+    }
+    if !system.lag_pairs.is_empty() {
+        let pairs = system.lag_pairs.iter().map(|(a, b)| format!("{a}:{b}"));
+        built.push(format!("lag pairs {}", pairs.collect::<Vec<_>>().join(" ")));
+    }
+    if !built.is_empty() {
+        lines.push(format!("mode system: {}", built.join(", ")));
+    }
+    lines.iter().map(|l| format!("  {l}\n")).collect()
 }
 
 /// How many Mach warning lines the text outputs print (T2218).
@@ -554,20 +602,11 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
         eprintln!("volar sweep: can't write the output: {e}");
         return ExitCode::FAILURE;
     }
-    let shown = |p: &Path| {
-        if exists(p) {
-            p.display().to_string()
-        } else {
-            "none".to_string()
-        }
-    };
     let n = points.len();
     eprintln!(
-        "volar sweep: {n} point{}; model {}, mass {}, run {}",
+        "volar sweep: {n} point{}; {}",
         if n == 1 { "" } else { "s" },
-        model.display(),
-        shown(&mass),
-        shown(&run)
+        files_line((&model, &mass, &run))
     );
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).

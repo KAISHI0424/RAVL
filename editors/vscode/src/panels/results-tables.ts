@@ -460,7 +460,7 @@ export function missingModesNote(modes: readonly { name?: unknown }[]): string |
  * `no_apparent_mass` its JSON then holds.
  */
 export const NO_APPARENT_MASS =
-  "no .mass file was read, so the modes leave out the air's apparent mass, as AVL's do (any mass file adds it: see docs/dynamics.md)";
+  "no .mass file was read, so the air's apparent mass is left out, as in AVL (any mass file adds it: see docs/dynamics.md)";
 
 /**
  * T2821: a case's `cg_margin` (`volar modes --cg-margin`) in the words of

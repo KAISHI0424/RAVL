@@ -348,7 +348,14 @@ fn assert_mutations_fail(v: &Value, s: &Value, what: &str) {
         m.remove(k);
         let e = check_against(&Value::Object(m), s);
         // Optional keys may go.
-        if !["controls", "limits", "wake_cores", "uses"].contains(&k.as_str()) {
+        let optional = [
+            "controls",
+            "limits",
+            "wake_cores",
+            "uses",
+            "no_apparent_mass",
+        ];
+        if !optional.contains(&k.as_str()) {
             assert!(e.is_some(), "{what}: without {k} still valid");
         }
     }

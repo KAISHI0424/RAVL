@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use volar_aero::references;
 use volar_cli::cli::{CaseArg, Levels};
-use volar_cli::dynamics::{LagModel, Loaded, Outcome, session_systems_model};
+use volar_cli::dynamics::{LagModel, Loaded, NO_APPARENT_MASS, Outcome, session_systems_model};
 use volar_dyn::eigen::{Mode, eigenmodes};
 use volar_dyn::listing::{mode_summary, mode_summary_with_conditions};
 use volar_dyn::names::mode_infos;
@@ -265,9 +265,8 @@ pub fn run(
         Ok(d) => loaded.designs = d,
         Err(msg) => return fail(msg),
     }
-    // T3131: AVL's SYSMAT adds the air's apparent mass as MASINI set it, and
-    // without a mass file nothing sets it (APPMAT never adds it).
-    let no_apparent_mass = loaded.unitl.is_none() && !approximate;
+    // T3131: said below when a case has modes.
+    let no_apparent_mass = loaded.no_apparent_mass(approximate);
     if let LagModel::Named(names) = lag
         && let Err(e) = volar_cli::names::lag_pairs(&name, &loaded.mesh, names)
     {
@@ -681,10 +680,6 @@ pub fn run(
         Err(msg) => fail(msg),
     }
 }
-
-/// T3131: the note for a model without a mass file (the extension's
-/// `NO_APPARENT_MASS` holds the same words).
-const NO_APPARENT_MASS: &str = "no .mass file was read, so the modes leave out the air's apparent mass, as AVL's do (any mass file adds it: see docs/dynamics.md)";
 
 /// Why each skipped case got no eigenvalues, on stderr. T2772: with
 /// `--system FILE`, a case whose trim fails has no matrices in the file,

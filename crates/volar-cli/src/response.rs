@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_cli::dynamics::{LagModel, Outcome, session_systems_model, times};
+use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model, times};
 use volar_cli::names::no_control;
 use volar_dyn::response::{
     ANGLE_STATES, BodePoint, BodeSummary, CSV_HEADER, CSV_HEADER_DEG, bode, bode_summary, decibels,
@@ -193,6 +193,11 @@ pub fn run(
         }
         None => return fail(format!("run case {case} got no system")),
     };
+    // T3138: as `volar modes` says it.
+    let no_apparent_mass = loaded.no_apparent_mass(approximate);
+    if no_apparent_mass && !quiet {
+        eprintln!("{command}: {name}: {NO_APPARENT_MASS}");
+    }
     // `volar bode --summary`'s own part of its JSON.
     let mut summed = None;
     let csv = match asked {
@@ -252,6 +257,9 @@ pub fn run(
         v["case"] = serde_json::json!(case);
         if !designs.is_empty() {
             v["designs"] = loaded.designs_json();
+        }
+        if no_apparent_mass {
+            v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }
         if let Some(p) = polars {
             volar_cli::strip_polars::add_side_json(&mut v, p);

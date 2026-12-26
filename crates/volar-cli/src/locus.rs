@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use volar_cli::cli::CaseArg;
-use volar_cli::dynamics::{LagModel, Outcome, session_systems_model};
+use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model};
 use volar_cli::locus_rows::{Swept, locus_rows};
 use volar_dyn::locus::locus_table;
 use volar_io::case::RunFile;
@@ -128,6 +128,11 @@ pub fn run(
         }
         None => return fail(format!("run case {case} got no system")),
     };
+    // T3138: as `volar modes` says it.
+    let no_apparent_mass = loaded.no_apparent_mass(approximate);
+    if no_apparent_mass && !quiet {
+        eprintln!("volar locus: {}: {NO_APPARENT_MASS}", path.display());
+    }
     let label = swept.label();
     let rows = match locus_rows(&cs, &loaded.run_name, swept, approximate) {
         Ok(rows) => rows,
@@ -140,6 +145,9 @@ pub fn run(
         v["case"] = serde_json::json!(case);
         if !designs.is_empty() {
             v["designs"] = loaded.designs_json();
+        }
+        if no_apparent_mass {
+            v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }
         if let Some(p) = polars {
             volar_cli::strip_polars::add_side_json(&mut v, p);

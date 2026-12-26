@@ -675,6 +675,9 @@ The time history `volar response` writes as CSV, as one object:
 angles and rates carry `_deg`, as in the CSV), and `series` each column's
 values by name, the CSV's numbers bit for bit. With `--design NAME=VAL`
 (T3030), `designs` holds every design variable of the model with its value.
+`no_apparent_mass` is `true`, and there, only when no mass file was read (not
+with `--approximate`): the system leaves out the air's apparent mass, as
+AVL's does (T3138).
 With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
 went past a table's edge at the trimmed state, as `volar modes --json`
@@ -731,8 +734,8 @@ the swept quantity (`velocity` for `--speed`, also with `--level`, or
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
 mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
-swept with `--speed 1:200:5` shows some, T1394). `designs` is as for
-`volar response --json` (T3030). With `--polars FILE`, `polars` names the side file, `clamped` the strips
+swept with `--speed 1:200:5` shows some, T1394). `designs` and
+`no_apparent_mass` are as for `volar response --json` (T3030, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
 clamped at the trimmed state, `re_range` their Reynolds number range
 (T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and

@@ -69,6 +69,8 @@ fn script(dir: &Path, args: &[&str]) -> (i32, String, String) {
         .env("VOLAR_SNAPSHOTS_ROOT", dir.join("repo"))
         .env("PATH", format!("{}:{path}", dir.join("bin").display()))
         .env_remove("VOLAR_UPDATE_SNAPSHOTS")
+        // Not set on GitHub's machines: with it, Python writes in order anyway.
+        .env_remove("PYTHONUNBUFFERED")
         .output()
         .expect("run python3");
     (

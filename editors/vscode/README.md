@@ -171,7 +171,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   `NAME.csv`; never over an existing file)
   and opens it here. When a run case trims alpha to a lift coefficient, it
   asks first: that alpha sweep, or the trimmed drag polar of that case. The VOLAR Model tree's **Sweeps** node lists the sweep
-  files beside the `.avl` file that sweep it.
+  files beside the `.avl` file that sweep it; a file's tooltip names what the
+  sweep uses: its mass and run files, the run case, the section polars, the
+  levels and how the mode columns are built.
 - Name a `volar sweep` file `*.sweep.toml` and click the tree button at the
   top right (or run **VOLAR: Open Sweep Editor**, or use **Open With...**) to
   edit it as a form: model files, sampling, one group per parameter (a list,

@@ -284,3 +284,31 @@ test("T2363: the tooltip lists the base case's trims the sweep drops", () => {
   assert.strictEqual(item.icon, "list-tree");
   assert.strictEqual(item.tooltip, `${f}\n${note("alpha")}`);
 });
+
+test("T3096: the tooltip names what the sweep uses", () => {
+  const file = "/w/planes/alpha.sweep.toml";
+  const answer = { schema: 1, error: null, sweep: { sampling: { kind: "zip" } }, points: 3 };
+  const tip = (a: object, summary?: unknown) => {
+    const d = sweepDescription({ ...answer, ...a }, summary);
+    assert.ok(d);
+    return sweepsNode([file], new Map([[file, d]])).children[0].tooltip;
+  };
+  const files = "model plane.avl, mass none, run plane.run, run case 2";
+  const polars = "polars plane.polars, Karman-Tsien, wave drag 0.95";
+  const system = "mode system: rate terms, lag along";
+  assert.strictEqual(tip({ used_lines: [files] }), `${file}\n${files}`);
+  assert.strictEqual(tip({ used_lines: [files, polars] }), `${file}\n${files}\n${polars}`);
+  // The notes come after it.
+  const trims = [{ path: "alpha", message: "trims alpha" }];
+  const failed = { summary: { solved: 2, failed: 1, failed_rows: [3] } };
+  assert.strictEqual(
+    tip({ used_lines: [files, system], dropped_trims: trims }, failed),
+    `${file}\n${files}\n${system}\ntrims alpha\nFailed row of the CSV: 3`,
+  );
+  // A refused sweep, and an older server's answer, keep the tooltip they had.
+  const zero = { line: 9, message: "`expr` of `Cref` divides by zero" };
+  assert.strictEqual(tip({ used_lines: null, derived_error: zero }), `${file}\nline 9: ${zero.message}`);
+  for (const none of [{}, { used_lines: null }, { used_lines: [] }]) {
+    assert.strictEqual(tip(none), file);
+  }
+});

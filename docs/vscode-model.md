@@ -133,7 +133,10 @@ column names `volar sweep` knows: its outputs, derivatives and mode
 columns), `"uses"` (T1758: `{"mass", "run"}`, the files `volar sweep`
 reads: the named file beside the sweep file, or else the model's
 companion, when it reads; `null` when none does; `uses` itself is `null`
-for a document without a file path), `"cases"` (T1758: the run cases of
+for a document without a file path), `"used_lines"` (T3096: what the sweep
+uses, the lines `volar check` prints for it in its own folder, which the
+Sweeps view's tooltip shows; `null` without a file path, and while a file
+it names does not read or a derived expression divides by zero), `"cases"` (T1758: the run cases of
 that run file, `{"number", "title"}` each; empty without one),
 `"derived_error"` (T1931: `{"line", "message"}` of the first
 `[[derived]]` expression that divides by zero at a point, which the form

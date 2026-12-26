@@ -269,7 +269,7 @@ export function sweepsNode(
   files: readonly string[],
   descriptions: ReadonlyMap<
     string,
-    { text: string; error: boolean; failed?: string; refused?: string; mach?: string; trims?: string }
+    { text: string; error: boolean; failed?: string; refused?: string; mach?: string; trims?: string; uses?: string }
   > = new Map(),
 ): Node {
   return {
@@ -286,8 +286,10 @@ export function sweepsNode(
         // T1939: and a derived expression's division by zero.
         // T2212: and a refused Mach value.
         // T2363: and the base case's trims the sweep drops.
+        // T3096: first what the sweep uses.
         tooltip: [
           f,
+          descriptions.get(f)?.uses,
           descriptions.get(f)?.refused,
           descriptions.get(f)?.mach,
           descriptions.get(f)?.trims,

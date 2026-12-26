@@ -3281,6 +3281,25 @@ fn used_files(s: &SweepFile, path: Option<&std::path::Path>) -> [Option<std::pat
     [pick(s.mass.as_ref(), "mass"), pick(s.run.as_ref(), "run")]
 }
 
+/// T3096: what the sweep file at `path` uses, as `volar check` lists it
+/// (T2758) in the file's own folder; `None` while a file it names does not
+/// read or a derived expression divides by zero, as the check refuses it.
+fn used_lines(
+    s: &SweepFile,
+    path: &std::path::Path,
+    uses: &[Option<std::path::PathBuf>; 2],
+) -> Option<Vec<String>> {
+    let unread = |(_, _, e): &(_, _, Option<String>)| e.is_some();
+    let refused = derived_zero(s).is_some() || file_errors(s, Some(path)).iter().any(unread);
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let shown = |f: &Option<std::path::PathBuf>| {
+        let f = f.as_deref()?;
+        Some(f.strip_prefix(dir).unwrap_or(f).display().to_string())
+    };
+    let [mass, run] = uses.each_ref().map(shown);
+    (!refused).then(|| s.used_lines(&s.model, mass.as_deref(), run.as_deref()))
+}
+
 /// The run cases of the run file `volar sweep` reads (T1758): `{number,
 /// title, trim}` each (T2346: `trim` as `volar/runCases` gives it), as the
 /// tree's run cases give them; empty when there is
@@ -4107,7 +4126,8 @@ pub fn sweep_form(text: &str) -> Value {
 /// model's control, design and model paths when the model reads; `uses`
 /// (T1758) names the mass and run files `volar sweep` reads (named, or the
 /// model's companions; `null` when none reads; `uses` itself is `null`
-/// without a path) and `cases` the run cases
+/// without a path), `used_lines` (T3096) what the sweep uses in the lines of
+/// `volar check` (`null` for one the check refuses for a file or a division by zero) and `cases` the run cases
 /// of that run file (`{number, title, trim}`; empty without one); `derived_error`
 /// (T1931) is `{line, message}` of the first `[[derived]]` expression that
 /// divides by zero at a point (up to [`DERIVED_CHECK_POINTS`] points), else
@@ -4148,6 +4168,7 @@ pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
                 // Without a path nothing is known about the files.
                 "uses": path.map(|_| json!({"mass": uses[0].as_ref().map(|p| p.display().to_string()),
                          "run": uses[1].as_ref().map(|p| p.display().to_string())})),
+                "used_lines": path.and_then(|p| used_lines(&s, p, &uses)),
                 "cases": used_cases(&s, path, uses[1].as_deref()),
                 "derived_error": derived_zero(&s).map(|(line, message)| json!({"line": line, "message": message})),
                 // T2209: the Mach values the solve refuses (T2208).

@@ -672,6 +672,11 @@ suite("model tree", () => {
     assert.strictEqual(tree.getChildren(sweeps)[0].description, "3 points, factorial");
     const item = tree.getTreeItem(tree.getChildren(sweeps)[0]);
     assert.strictEqual(item.command?.command, "volar.openSweepEditor");
+    // T3096: what the sweep uses, under its path.
+    assert.strictEqual(
+      String(item.tooltip).split("\n").slice(1).join("\n"),
+      "model vanilla.avl, mass none, run none, run case 1",
+    );
     // T1764: its menu runs the sweep.
     assert.strictEqual(item.contextValue, "sweepFile");
     // T1765: the node follows the folder's sweep files.

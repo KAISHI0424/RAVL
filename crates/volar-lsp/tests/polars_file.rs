@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use volar_aero::polar::read_side_file;
 use volar_io::avl::parse_avl;
 use volar_lsp::Server;
-use volar_lsp::diagnostics::path_to_uri;
+use volar_lsp::diagnostics::{path_to_uri, uri_to_path};
 use volar_lsp::side_file::{polars_file, start_text};
 use volar_testdata::runs_dir;
 
@@ -176,12 +176,12 @@ fn the_request() {
     let text = format!("{HEAD}{}", surface("Wing", &["", "NACA\n4412\n"]));
     open(&mut s, &uri, "avl", &text);
     let got = ask(&mut s, of(&uri)).unwrap();
+    // The model's folder as its address reads: with `/` on Windows.
+    let beside = uri_to_path(&path_to_uri(&model).unwrap()).unwrap();
+    let beside = beside.with_file_name("w.polars");
     assert_eq!(
         (&got["file"], &got["path"]),
-        (
-            &json!("w.polars"),
-            &json!(dir.join("w.polars").to_string_lossy())
-        )
+        (&json!("w.polars"), &json!(beside.to_string_lossy()))
     );
     assert_eq!(got["text"], start_text(&parse_avl(&text).unwrap(), "w.avl"));
     assert!(!dir.join("w.polars").exists(), "the server writes nothing");

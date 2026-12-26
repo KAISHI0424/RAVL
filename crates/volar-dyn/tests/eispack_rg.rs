@@ -9,7 +9,7 @@
 //! order, and keeps only as many as it is given (AVL's tolerance drops
 //! the small ones). `eigen::eigenvalues` and `eigenmodes` keep as many
 //! eigenvalues as RG has above the tolerance, also where neutral states
-//! form a chain (T3123).
+//! form a chain (T3123), and as exact in any units of the states (T3139).
 
 use volar_dyn::NSYS;
 use volar_dyn::eigen::{Complex, ETOL, eigenmodes, eigenvalues};
@@ -123,7 +123,7 @@ fn kept(rows: &[Vec<f64>]) -> Vec<(f64, f64)> {
     for e in &values {
         let off = rg.iter().map(|v| (v.0 - e.re).hypot(v.1 - e.im));
         let off = off.fold(f64::MAX, f64::min);
-        assert!(off < 1e-13 * largest, "{e:?}: {off:e} of {largest}");
+        assert!(off < 2e-14 * largest, "{e:?}: {off:e} of {largest}");
     }
     for m in &modes {
         let near = |v: f64, w: f64| (v - w).abs() < 1e-9 * (1.0 + w.abs());
@@ -179,6 +179,53 @@ fn a_chain_of_neutral_states_is_left_out() {
         for (g, w) in got.iter().zip(want) {
             assert!((g.0 - w).abs() <= 1e-15 * w.abs(), "{shift}: {got:?}");
             assert_eq!(g.1, 0.0);
+        }
+    }
+}
+
+/// T3139: other units of the states (powers of two, so the matrix itself
+/// rounds nothing) leave each eigenvalue where it is, to round-off of the
+/// largest: a mode as slow as the spiral keeps its digits.
+#[test]
+fn the_states_units_do_not_matter() {
+    for (k, rows) in matrices().into_iter().enumerate() {
+        let rg = rg_eigenvalues(&rows).unwrap();
+        let largest = rg.iter().fold(0.0_f64, |m, v| m.max(v.0.hypot(v.1)));
+        for step in [3, 7, -11] {
+            // From 2^-20 to 2^20 between the states.
+            let unit = |i: usize| 2.0_f64.powi((i as i32 * step).rem_euclid(41) - 20);
+            let other: Vec<Vec<f64>> = rows
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    let r = r.iter().enumerate();
+                    r.map(|(j, x)| x * unit(j) / unit(i)).collect()
+                })
+                .collect();
+            let a = system(&other);
+            let values = eigenvalues(&a, 1.0, 1.0, 1.0).unwrap();
+            let modes = eigenmodes(&a, 1.0, 1.0, 1.0).unwrap();
+            let above = rg.iter().filter(|v| v.0.hypot(v.1) >= ETOL).count();
+            assert_eq!((values.len(), modes.len()), (above, above), "{k} {step}");
+            for e in values.iter().chain(modes.iter().map(|m| &m.value)) {
+                let off = rg.iter().map(|v| (v.0 - e.re).hypot(v.1 - e.im));
+                let off = off.fold(f64::MAX, f64::min);
+                assert!(off < 2e-14 * largest, "{k} {step} {e:?}: {off:e}");
+            }
+        }
+    }
+}
+
+/// T3139: a system with an entry that is no number, or as far apart as
+/// numbers go, comes back: with an error, or with values.
+#[test]
+fn the_scaling_ends_for_any_entries() {
+    let rows = matrices().remove(0);
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300, 5e-324] {
+        for at in 0..NSYS * NSYS {
+            let mut a = system(&rows);
+            a[at / NSYS][at % NSYS] = bad;
+            let _ = eigenvalues(&a, 1.0, 1.0, 1.0);
         }
     }
 }

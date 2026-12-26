@@ -1,5 +1,5 @@
 //! T2814: `velsum::unit_velocities_once` and the fast grid, which uses it
-//! where a Mach number has one reference point, against `unit_velocities`
+//! where a Mach number has one reference point, and the exact grid (T3118), against `unit_velocities`
 //! and a kept setup, bit for bit.
 //!
 //! T2826: `velsum::velsum_once`, VELSUM without holding the velocity
@@ -97,9 +97,10 @@ fn one_solve_is_the_kept_setups() {
 }
 
 /// Two Mach numbers with one reference point each and one with two, several
-/// states each: every state of the fast grid is its kept setup's.
+/// states each: every state of the fast grid is its kept setup's; and of the
+/// exact one, with a single state at some of them.
 #[test]
-fn the_fast_grid_is_the_kept_setups() {
+fn the_grids_are_the_kept_setups() {
     for name in SAMPLES {
         let (case, mesh) = common::load_case(name);
         let deldes: Vec<f64> = (0..mesh.n_designs).map(|k| 0.7 + k as f64).collect();
@@ -124,6 +125,18 @@ fn the_fast_grid_is_the_kept_setups() {
                 .moved_to(&case.avl, &mesh, p.xyz_ref)
                 .unwrap()
                 .solve_fast(&case.avl, &mesh, p, &deldes)
+                .unwrap();
+            assert_eq!(format!("{kept:?}"), format!("{:?}", got.unwrap()), "{name}");
+        }
+        for k in [3, 1] {
+            points.remove(k);
+        }
+        let (results, setups) = solve_grid(&case.avl, &mesh, &points, &deldes, false);
+        assert_eq!((results.len(), setups), (6, 4), "{name}");
+        for (p, got) in points.iter().zip(results) {
+            let kept = Prepared::new(&case.avl, &mesh, p.mach, p.xyz_ref, p.xyz_ref)
+                .unwrap()
+                .solve(&case.avl, &mesh, p, &deldes)
                 .unwrap();
             assert_eq!(format!("{kept:?}"), format!("{:?}", got.unwrap()), "{name}");
         }

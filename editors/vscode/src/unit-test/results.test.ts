@@ -482,6 +482,40 @@ test("mode names", () => {
   ]);
 });
 
+// T3111: the tables of a surface without vortex elements say why its loads
+// are 0, in the 3D view's words (the fixture's `notes`, the server's own).
+test("strip tables of surfaces without vortex elements, exact", () => {
+  type Run = { notes: (string | null)[]; surfaces: { name: string }[] };
+  const runs = load("empty-strips") as unknown as Record<string, Run>;
+  const captions = (surfaces: unknown, kappa?: number) => {
+    const critical = { state: { Mach: 0.5 }, critical_mach_strips: [], near_critical_strips: [] };
+    const cases = [{ surfaces, ...(kappa === undefined ? {} : critical) }];
+    return resultTables({ schema: 1, ok: true, error: null, stale: false, result: { kappa, cases } } as never, 1)
+      .tables.filter((t) => t.title.startsWith("Strips"))
+      .map((t) => t.caption ?? null);
+  };
+  const tail = runs["tail-last"];
+  assert.deepStrictEqual(tail.notes, [
+    null,
+    null,
+    "surface `Tail` has no vortex elements (Nchordwise is below 1): it carries no load, as in AVL",
+  ]);
+  assert.deepStrictEqual(captions(tail.surfaces), [tail.notes[2], ...tail.notes]);
+  // With the line on the critical Mach numbers' factor after it.
+  const factor = "Critical Mach numbers for technology factor 0.95 (volar.technologyFactor)";
+  const joined = `${tail.notes[2]}\n${factor}`;
+  assert.deepStrictEqual(captions(tail.surfaces, 0.95), [joined, factor, factor, joined]);
+  const all = runs["all-empty"];
+  assert.deepStrictEqual(captions(all.surfaces), [all.notes[0], ...all.notes]);
+  assert.match(String(all.notes[0]), /^no surface has vortex elements/);
+  // An image's note names its surface, once above; an older program says nothing.
+  const image = { ...tail.surfaces[2], name: "Tail (YDUP)" };
+  const both = [...tail.surfaces, image];
+  assert.deepStrictEqual(captions(both), [tail.notes[2], ...tail.notes, tail.notes[2]]);
+  const old = tail.surfaces.map((f) => ({ ...f, chordwise: undefined }));
+  assert.deepStrictEqual(captions(old), [null, null, null, null]);
+});
+
 // T1626: vanilla case 1's strip tables (crates/volar-lsp/tests/run/
 // vanilla-strip-table.json, checked against `volar solve --json` in
 // crates/volar-cli/tests/lsp_run.rs; it has no x_cp, so that column is blank).

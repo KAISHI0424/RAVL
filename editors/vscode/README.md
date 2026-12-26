@@ -63,6 +63,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   cores gets a hint on its name, since the downwash there depends on the
   mesh. The quick fix (`Ctrl+.`) adds the `CORE` line the hint names, or
   changes the one the file has; finer strips on the wing are the other way.
+- A surface with `Nchordwise` 0 gets a note on that number: AVL takes it
+  without a word, and the surface carries no load.
 
 **Mass files:**
 

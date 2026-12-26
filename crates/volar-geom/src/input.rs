@@ -412,6 +412,10 @@ pub struct LoadSummary {
     pub zsym: f64,
 }
 
+/// What a model with surfaces but without a single vortex element is called
+/// (T2777).
+pub const NO_VORTICES: &str = "no surface has vortex elements (Nchordwise is 0)";
+
 impl LoadSummary {
     /// The summary of a file that loads ([`load_avl_bytes`]).
     ///

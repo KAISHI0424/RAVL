@@ -4641,6 +4641,37 @@ fn bode_outputs() {
             assert!(check_against(&both, &s).is_some());
         }
     }
+    // T3169: a damper's margins, the CSV's numbers bit for bit.
+    for (extra, unit, state) in [
+        (&[][..], "factor", "r"),
+        (&["--degrees"], "factor", "r_deg"),
+        (&["--db"], "db", "r"),
+    ] {
+        let base = ["bode", "b737.avl", "--control=rudder", "--loop=r=20", "-q"];
+        let args = [&base[..], extra].concat();
+        let csv = run(&args);
+        let v: Value = serde_json::from_str(&run(&[&args[..], &["--json"]].concat())).unwrap();
+        assert_eq!(check_against(&v, &s), None, "{extra:?}");
+        assert_eq!(v["loop"], json!({"state": state, "gain": 20.0}));
+        assert_eq!(v["frequencies"], json!([0.01, 100.0]));
+        let mut rows = vec!["margin,frequency,value".to_owned()];
+        for (key, value, name) in [
+            ("gain_margins", unit, format!("gain_{unit}")),
+            ("phase_margins", "degrees", "phase".into()),
+        ] {
+            let margins = v[key].as_array().unwrap();
+            assert!(!margins.is_empty(), "{extra:?} {key}");
+            for m in margins {
+                let number = |k: &str| m[k].as_f64().unwrap();
+                rows.push(format!("{name},{},{}", number("frequency"), number(value)));
+            }
+        }
+        assert_eq!(csv.lines().collect::<Vec<_>>(), rows, "{extra:?}");
+        assert_mutations_fail(&v, &s, "bode --loop");
+        let mut both = v.clone();
+        both["summary"] = json!([]);
+        assert!(check_against(&both, &s).is_some());
+    }
 }
 
 /// T1403: with `--json`, `volar response`, `volar bode` and `volar locus` fail as they do

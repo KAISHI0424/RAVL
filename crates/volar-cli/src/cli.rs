@@ -1655,6 +1655,23 @@ pub enum Command {
         /// 1e-8 of what a gust gives it)
         #[arg(long)]
         summary: bool,
+        /// Write the margins of a damper's loop instead: the control moves
+        /// by minus GAIN times this state (u, w, q, theta, v, p, r, phi, x,
+        /// y, z or psi; an angle or rate in degrees with --degrees, else in
+        /// radians). A row per frequency where the loop's phase passes -180
+        /// degrees, with what the gain has to be multiplied by for an
+        /// oscillation that neither grows nor decays (gain_factor, or
+        /// gain_db with --db), then one per frequency where its gain passes
+        /// one, with the phase above -180 degrees there (phase, degrees).
+        /// They are found between the frequencies, not only on them
+        #[arg(
+            long = "loop",
+            value_name = "STATE=GAIN",
+            value_parser = loop_arg,
+            allow_hyphen_values = true,
+            conflicts_with_all = ["summary", "gust"]
+        )]
+        feedback: Option<(usize, f64)>,
         /// Take the angles (theta, phi, psi) and rates (p, q, r) in degrees
         /// and degrees per second instead of radians
         #[arg(long)]
@@ -2455,6 +2472,28 @@ fn design_arg(s: &str) -> Result<(String, f64), String> {
     finite(value)
         .map(|v| (name.to_string(), v))
         .map_err(|_| format!("must be NAME=VAL: {value:?} is not a finite number"))
+}
+
+/// `STATE=GAIN`, for `volar bode --loop` (T3169): the state's index and the
+/// gain, not zero.
+fn loop_arg(s: &str) -> Result<(usize, f64), String> {
+    let Some((name, gain)) = s.split_once('=') else {
+        return Err("must be STATE=GAIN, such as q=-0.5".into());
+    };
+    let names = &volar_dyn::response::CSV_HEADER[1..];
+    let Some(state) = names.iter().position(|n| *n == name) else {
+        return Err(format!(
+            "must be STATE=GAIN: {name:?} is none of {}",
+            names.join(", ")
+        ));
+    };
+    match finite(gain) {
+        Ok(k) if k != 0.0 => Ok((state, k)),
+        Ok(_) => Err("must be STATE=GAIN: a gain of zero makes no loop".into()),
+        Err(_) => Err(format!(
+            "must be STATE=GAIN: {gain:?} is not a finite number"
+        )),
+    }
 }
 
 /// A finite number above zero, for `volar response`'s times.

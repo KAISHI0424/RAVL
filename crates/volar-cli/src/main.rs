@@ -780,6 +780,7 @@ fn run(cli: Cli) -> ExitCode {
             frequency,
             db,
             summary,
+            feedback,
             degrees,
             approximate,
             rate_terms,
@@ -799,7 +800,11 @@ fn run(cli: Cli) -> ExitCode {
             let asked = response::Asked::Frequency {
                 list: frequency.0,
                 db,
-                summary,
+                what: match feedback {
+                    Some((state, gain)) => response::Frequencies::Loop(state, gain),
+                    None if summary => response::Frequencies::Summary,
+                    None => response::Frequencies::Table,
+                },
             };
             response::run(
                 (&file, run.as_deref()),

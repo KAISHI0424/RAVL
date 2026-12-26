@@ -1230,6 +1230,16 @@ $ volar bode test-polars.avl --control elevator --frequency 0.1:100:4 --db --deg
 $ volar bode test-polars.avl --gust w --frequency 1,10 --json -q
 ```
 
+`--loop` gives the margins of a damper: how much further the gain of a loop
+from a state back to the control may go, and how much lag it can take, before
+the airplane starts to oscillate. The control moves by minus the gain times the
+state, so a pitch damper, which puts the elevator down as the nose goes up, has a
+gain below zero here:
+
+```console
+$ volar bode test-polars.avl --control elevator --loop q=-0.5 --degrees -q
+```
+
 In Python, `v = json.load(...)` then `plot(v["series"]["t"],
 v["series"]["theta"])` draws the pitch angle, which is -0.0865 rad after
 1 s; the locus's third mode `v["series"]["re3"]`, `v["series"]["im3"]` is

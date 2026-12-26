@@ -729,6 +729,20 @@ gain below 1e-8 of the largest one that a gust gives the state (T3080), as
 the lateral states' of a symmetric airplane under its elevator. With `--db`
 the gains are `slowest_db` and `peak_db`.
 
+With `--loop STATE=GAIN` (T3169) the margins of the loop in which the control
+moves by minus `gain` times the state take their place, again with
+`frequencies`:
+
+```text
+{"case":1,"file":"plane.avl","frequencies":[0.01,100.0],"gain_margins":[{"factor":0.060194352703418,"frequency":0.5655440649953556}],"loop":{"gain":0.5,"state":"q_deg"},"phase_margins":[{"degrees":162.06525079797868,"frequency":0.27293997811729664},...],"run":"plane.run"}
+```
+
+A row of `gain_margins` is a frequency where the loop's phase passes -180
+degrees, with the `factor` (`db` with `--db`) that takes the gain to an
+oscillation that neither grows nor decays; a row of `phase_margins` one where
+the loop's gain passes one, with the `degrees` of its phase above -180. Either
+list may be empty. A state that the control does not move is refused.
+
 ## `volar locus --json <file.avl>` (T1392)
 
 Schema: [`schema/locus.schema.json`](schema/locus.schema.json).

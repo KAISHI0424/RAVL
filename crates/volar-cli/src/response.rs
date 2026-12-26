@@ -12,9 +12,9 @@ use std::process::ExitCode;
 use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model, times};
 use volar_cli::names::no_control;
 use volar_dyn::response::{
-    ANGLE_STATES, BodePoint, BodeSummary, CSV_HEADER, CSV_HEADER_DEG, bode, bode_summary, decibels,
-    doublet_response, gust_inputs, gust_response, response_csv, response_csv_degrees,
-    step_response,
+    ANGLE_STATES, BodePoint, BodeSummary, CSV_HEADER, CSV_HEADER_DEG, LoopMargins, bode,
+    bode_summary, decibels, doublet_response, gust_inputs, gust_response, loop_margins,
+    response_csv, response_csv_degrees, step_response,
 };
 use volar_dyn::sysmat::NSYS;
 use volar_io::case::RunFile;
@@ -52,10 +52,21 @@ pub enum Asked {
         list: Vec<f64>,
         /// Decibels.
         db: bool,
-        /// Each state's largest gain and bandwidth instead of the table
-        /// (T3075).
-        summary: bool,
+        /// What is written of them.
+        what: Frequencies,
     },
+}
+
+/// What `volar bode` writes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Frequencies {
+    /// A row per frequency.
+    Table,
+    /// Each state's largest gain and bandwidth (T3075).
+    Summary,
+    /// The margins of the loop that feeds this state back to the control
+    /// with this gain (T3169), the state in the table's units.
+    Loop(usize, f64),
 }
 
 impl Asked {
@@ -198,7 +209,7 @@ pub fn run(
     if no_apparent_mass && !quiet {
         eprintln!("{command}: {name}: {NO_APPARENT_MASS}");
     }
-    // `volar bode --summary`'s own part of its JSON.
+    // The part of the JSON that is `volar bode --summary`'s or `--loop`'s own.
     let mut summed = None;
     let csv = match asked {
         Asked::Time {
@@ -228,7 +239,7 @@ pub fn run(
                 response_csv(&t, &states)
             }
         }
-        Asked::Frequency { list, db, summary } => {
+        Asked::Frequency { list, db, what } => {
             let (b, column) = match (input, control) {
                 (Input::Gust(axis), _) => (gust_inputs(&system.a), *axis),
                 (_, control) => (
@@ -236,17 +247,40 @@ pub fn run(
                     control.expect("the control was found above"),
                 ),
             };
-            if *summary {
-                let rows = bode_summary(&system.a, &b, column, list);
-                let (csv, rows) = summary_table(&rows, (degrees, *db));
-                let ends = |f: fn(f64, f64) -> f64| list.iter().copied().reduce(f);
-                summed = Some(serde_json::json!({
-                    "frequencies": [ends(f64::min), ends(f64::max)],
-                    "summary": rows,
-                }));
-                csv
-            } else {
-                bode_csv(&system.a, &b, column, list, (degrees, *db))
+            let ends = |f: fn(f64, f64) -> f64| list.iter().copied().reduce(f);
+            let range = serde_json::json!([ends(f64::min), ends(f64::max)]);
+            match *what {
+                Frequencies::Table => bode_csv(&system.a, &b, column, list, (degrees, *db)),
+                Frequencies::Summary => {
+                    let rows = bode_summary(&system.a, &b, column, list);
+                    let (csv, rows) = summary_table(&rows, (degrees, *db));
+                    summed = Some(serde_json::json!({ "frequencies": range, "summary": rows }));
+                    csv
+                }
+                Frequencies::Loop(state, gain) => {
+                    let still = bode_summary(&system.a, &b, column, list)[state].peak_frequency;
+                    if still.is_none() {
+                        return fail(format!(
+                            "{name}: the control {:?} does not move {}, so there is no loop",
+                            controls[column],
+                            CSV_HEADER[1 + state]
+                        ));
+                    }
+                    // The control's degrees per degree of the state.
+                    let turned = degrees && ANGLE_STATES.contains(&state);
+                    let k = if turned { gain.to_degrees() } else { gain };
+                    let margins = loop_margins(&system.a, &b, (state, column), k, list);
+                    let names = if degrees {
+                        &CSV_HEADER_DEG
+                    } else {
+                        &CSV_HEADER
+                    };
+                    let (csv, mut own) = margins_table(&margins, *db);
+                    own["frequencies"] = range;
+                    own["loop"] = serde_json::json!({ "state": names[1 + state], "gain": gain });
+                    summed = Some(own);
+                    csv
+                }
             }
         }
     };
@@ -370,6 +404,27 @@ fn summary_table(
         rows.push(row);
     }
     (out, rows)
+}
+
+/// `volar bode --loop`'s CSV and its own part of the JSON (T3169): a row per
+/// gain margin (the factor, or its decibels with `db`), then one per phase
+/// margin (degrees), each kind from the slowest frequency on.
+fn margins_table(margins: &LoopMargins, db: bool) -> (String, serde_json::Value) {
+    let unit = if db { "db" } else { "factor" };
+    let mut out = String::from("margin,frequency,value\n");
+    let mut gains = Vec::with_capacity(margins.gain.len());
+    for m in &margins.gain {
+        let value = if db { decibels(m.factor) } else { m.factor };
+        let _ = writeln!(out, "gain_{unit},{},{value}", m.w);
+        gains.push(serde_json::json!({ "frequency": m.w, unit: value }));
+    }
+    let mut phases = Vec::with_capacity(margins.phase.len());
+    for m in &margins.phase {
+        let _ = writeln!(out, "phase,{},{}", m.w, m.degrees);
+        phases.push(serde_json::json!({ "frequency": m.w, "degrees": m.degrees }));
+    }
+    let own = serde_json::json!({ "gain_margins": gains, "phase_margins": phases });
+    (out, own)
 }
 
 /// `volar response --json` (T1296): the CSV `csv` (as `response_csv` or

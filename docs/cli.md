@@ -326,6 +326,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--roll-zero` | `<CONTROL>` |  | Trim this control of each case to zero rolling moment, as volar trim --roll-zero does; may be repeated |
 | `--yaw-zero` | `<CONTROL>` |  | Trim this control of each case to zero yawing moment, as volar trim --yaw-zero does; may be repeated |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale), as OPER's DE command does before MODE; may be given once per design variable (they are zero otherwise, as in AVL) |
+| `--fresh` |  |  | Trim each run case from a session of its own (a VOLAR addition). Without it the cases share one session, as in AVL, where the bodies' part of the rate derivatives stays about the first case's centre of gravity when a later case moves it. --polars always trims so |
 | `--animate` | `<DIR>` |  | Instead, write each mode's animation frames of the one run case asked for (time, position and angles, as CSV for a viewer) into DIR as NAME_mode1.csv, NAME_mode2.csv, ..., the case trimmed from a fresh session as MODE's N does, and list the files with each mode's name (a VOLAR addition) |
 | `--dt-frame` | `<SECONDS>` | `0.05` | With --animate: the time between two frames, seconds (the MODE menu's T value DTMOVIE) |
 | `--movie-time` | `<SECONDS>` | `10` | With --animate: the length of the animation, seconds (the MODE menu's T value TMOVIE) |

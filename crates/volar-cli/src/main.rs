@@ -845,6 +845,7 @@ fn run(cli: Cli) -> ExitCode {
             roll_zero,
             yaw_zero,
             designs,
+            fresh,
             animate,
             dt_frame,
             movie_time,
@@ -879,6 +880,7 @@ fn run(cli: Cli) -> ExitCode {
                     rate_terms,
                     &lag_model(lag, lag_pairs),
                     apparent_about_cg,
+                    fresh,
                 ),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
                 &modes::Targets {

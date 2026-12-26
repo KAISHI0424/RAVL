@@ -308,7 +308,8 @@ Every `volar` command that solves takes the side file with `--polars FILE`
   with polars that add no drag, for the later cases of a model with bodies
   whose cases move the CG: on bd2.avl (CG 3.5 in case 1 to 6.5 in case 7)
   by 0 in case 1 and up to 0.27 % of an eigenvalue in case 7. Alone in its
-  run file, case 7 gives the same eigenvalues with and without them.
+  run file, or with `--fresh` (T3099), case 7 gives the same eigenvalues
+  with and without them.
 - `volar response`, `volar bode`, `volar locus`: the system of `volar modes
   --polars` (the case trimmed with the polars, then SYSMAT), its time
   response to a control step or gust, its gains and phases to a sine of

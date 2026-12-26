@@ -575,6 +575,39 @@ pub fn session_systems_model(
     rate_terms: bool,
     lag: &LagModel,
 ) -> Result<Vec<(usize, Outcome)>, String> {
+    one_session(l, None, wanted, (approximate, rate_terms, lag))
+}
+
+/// [`session_systems_model`] with each case of `wanted` from a session of
+/// its own (T3099, `volar modes --fresh`): the case as AVL gives it when it
+/// is the only one of its `.run` file, whose bodies' rate derivatives are
+/// about its own reference point and not the file's first case's.
+///
+/// # Errors
+/// As [`session_systems_model`].
+pub fn fresh_systems_model(
+    l: &Loaded,
+    wanted: &[usize],
+    approximate: bool,
+    rate_terms: bool,
+    lag: &LagModel,
+) -> Result<Vec<(usize, Outcome)>, String> {
+    let mut out = Vec::new();
+    for k in wanted {
+        let system = (approximate, rate_terms, lag);
+        out.extend(one_session(l, Some(*k), &[*k], system)?);
+    }
+    Ok(out)
+}
+
+/// The systems of the cases `wanted` from one session that runs the case
+/// `only` (from 1), or every case of the file in order.
+fn one_session(
+    l: &Loaded,
+    only: Option<usize>,
+    wanted: &[usize],
+    (approximate, rate_terms, lag): (bool, bool, &LagModel),
+) -> Result<Vec<(usize, Outcome)>, String> {
     if let (true, LagModel::Named(names)) = (rate_terms, lag) {
         named_pairs(&l.mesh, names).map_err(|e| format!("--lag-pairs: {e}"))?;
     }
@@ -583,6 +616,7 @@ pub fn session_systems_model(
         return Err(format!("{run_name}: can't be read"));
     };
     let n = tables.nrun;
+    let runs = only.map_or(0..n, |k| k - 1..k);
     refuse_empty(mesh)?;
     let app = ApparentMass::at_start_up(mesh, l.unitl);
     let deldes = l.deldes();
@@ -604,11 +638,12 @@ pub fn session_systems_model(
     // OPER's X for every case, then MODE's N. A case whose X fails
     // leaves the session where EXEC stopped, as in AVL; only MODE's own
     // EXEC decides whether the case gets a system.
-    for ir in 0..n {
+    for ir in runs.clone() {
         let _ = exec(ir, TRIM_ITERATIONS);
     }
     let mut out = Vec::new();
-    for (ir, parval) in tables.parval.iter().enumerate().take(n) {
+    for ir in runs {
+        let parval = &tables.parval[ir];
         let c = case_constraints(run, &file.header, mesh.n_controls, ir)
             .map_err(|e| format!("{run_name}: {e}"))?;
         let k = ir + 1;

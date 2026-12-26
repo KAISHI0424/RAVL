@@ -235,7 +235,9 @@ module's `volar.modes(path, case, matrices=True)` does (T2768). The test
 AVL's own. `--case N` still trims the cases before it first: with a body, AVL's
 session keeps the first case's body setup, so case 7 of bd2 (whose CG moves
 from case to case) has another system on its own; the same test compares all
-seven with a recorded MODE session (T2773).
+seven with a recorded MODE session (T2773). `--fresh` (T3099) gives each case
+that system of its own, as if it were the only one of its `.run` file
+(`crates/volar-cli/tests/modes_fresh.rs`).
 
 ## Example
 

@@ -17,7 +17,9 @@ use std::process::ExitCode;
 
 use volar_aero::references;
 use volar_cli::cli::{CaseArg, Levels};
-use volar_cli::dynamics::{LagModel, Loaded, NO_APPARENT_MASS, Outcome, session_systems_model};
+use volar_cli::dynamics::{
+    LagModel, Loaded, NO_APPARENT_MASS, Outcome, fresh_systems_model, session_systems_model,
+};
 use volar_dyn::eigen::{Mode, eigenmodes};
 use volar_dyn::listing::{mode_summary, mode_summary_with_conditions};
 use volar_dyn::names::mode_infos;
@@ -218,7 +220,7 @@ pub fn run(
     ),
     [eig, locus, system]: [Written<'_>; 3],
     quiet: bool,
-    (approximate, rate_terms, lag, about_cg): (bool, bool, &LagModel, bool),
+    (approximate, rate_terms, lag, about_cg, fresh): (bool, bool, &LagModel, bool, bool),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
     targets: &Targets,
     output: Option<(&Path, bool)>,
@@ -300,6 +302,8 @@ pub fn run(
             }
             Err(msg) => return fail(msg),
         },
+        // T3099: `--fresh`, each case from a session of its own.
+        None if fresh => fresh_systems_model(&loaded, &wanted, approximate, rate_terms, lag),
         None => session_systems_model(&loaded, &wanted, approximate, rate_terms, lag),
     };
     let outcomes = match outcomes {
@@ -634,6 +638,9 @@ pub fn run(
         }
         if about_cg {
             v["apparent_about_cg"] = serde_json::Value::Bool(true);
+        }
+        if fresh {
+            v["fresh"] = serde_json::Value::Bool(true);
         }
         if no_apparent_mass {
             v["no_apparent_mass"] = serde_json::Value::Bool(true);

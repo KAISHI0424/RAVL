@@ -420,6 +420,12 @@ fn only_the_session_differs_with_polars_of_no_drag() {
     let polars = roots(&["--case", "all", "--polars", "zero.polars"]);
     assert_eq!((session.len(), polars.len()), (7, 7));
     let d: Vec<f64> = (0..7).map(|k| apart(&session[k], &polars[k])).collect();
+    // T3099: `--fresh` is what is left when the session is the only
+    // difference.
+    let fresh = roots(&["--case", "all", "--fresh"]);
+    for k in 0..7 {
+        assert!(apart(&fresh[k], &polars[k]) <= 1e-10, "case {}", k + 1);
+    }
     // The first case is the session's own (its trim stops a last
     // step of 1e-12 apart); the further the CG, the more.
     assert!(d[0] <= 1e-10, "{d:?}");

@@ -317,7 +317,9 @@ other with its change, as `volar compare --json` does: `new` and `old` are
 what `volar.solve` returned for two versions of an airplane, or the paths of
 `volar solve --json` files. `volar.compare(new, old)["totals"]["CD"]` is a
 dict of `first`, `second` and `change`; surfaces go together by name, and
-`strips=True` adds their strips.
+`strips=True` adds their strips. `volar.compare_tables(new, old)` does it for
+two tables of `volar.grid` or `volar.sweep` at the same inputs (their dicts
+or CSV files): each output's largest change and the row it is in.
 `volar.grid("plane.avl", {"alpha": [0, 2, 4], "elevator": [-2, 2]})`
 solves every combination of those values (angles in degrees, the
 first name changing slowest) and returns `volar grid`'s table as numpy

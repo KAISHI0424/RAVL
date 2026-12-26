@@ -11,6 +11,8 @@ New functions:
   as a tail whose downwash depends on the mesh.
 - `volar.compare`: two results of `volar.solve`, such as two versions of an
   airplane's, beside each other with the change of each number.
+- `volar.compare_tables`: the same for two tables of `volar.grid` or
+  `volar.sweep`, each output with its largest change.
 - `volar.derivatives`: the stability derivatives of a run case.
 - `volar.grid`: every combination of angles, rates, controls and Mach
   numbers, or the states of a table.

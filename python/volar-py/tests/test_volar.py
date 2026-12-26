@@ -1834,7 +1834,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 50  # track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 51  # compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -2367,7 +2367,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
     others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
     assert others - {n for row in rows for n in row} == {
-        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
+        "Model", "Prepared", "load", "check", "check_sweep", "compare", "compare_tables", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
     }
 
 
@@ -6474,3 +6474,73 @@ def test_compare_errors(tmp_path):
         volar.compare(b, other)
     with pytest.raises(TypeError):
         volar.compare(1, b)
+
+
+def test_compare_tables_equals_the_cli(tmp_path):
+    """T3159: two tables' differences as `volar compare --json` prints them,
+    from the dicts, the files, a DataFrame's items and one of each."""
+
+    def cli(first, second):
+        args = [VOLAR, "compare", str(first), str(second), "--json"]
+        got = json.loads(subprocess.run(args, check=True, capture_output=True, text=True).stdout)
+        assert (got.pop("first"), got.pop("second")) == (str(first), str(second))
+        return got
+
+    vary = {"alpha": [0, 4, 8], "mach": [0, 0.3]}
+    tables = [volar.grid(RUNS / "testdes.avl", vary, designs=d) for d in ({"Des2": 3}, None)]
+    files = [tmp_path / "new.csv", tmp_path / "old.csv"]
+    for table, name in zip(tables, files):
+        volar.write_csv(table, name)
+    want = cli(*files)
+    assert want["rows"] == 6 and want["outputs"][0]["name"] == "CL"
+    change = want["outputs"][0]["largest"]
+    here = change["row"] - 1
+    assert change["change"] == tables[0]["CL"][here] - tables[1]["CL"][here] > 0.01
+    assert [a["name"] for a in change["at"]] == ["alpha", "mach"]
+    for first in (tables[0], files[0], str(files[0])):
+        for second in (tables[1], files[1]):
+            assert volar.compare_tables(first, second) == want
+    assert volar.compare_tables(tables[1], tables[0]) == cli(files[1], files[0]) != want
+
+    # Failed rows, an output without a number and one of a table only.
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    a.write_bytes(b"alpha,CL,CYb,error\n0,0.5,NaN,\n2,0.7,NaN,\n4,,,no\n6,,,no\n")
+    b.write_bytes(b"alpha,CL,CYb,CD,error\n0,0.5,1,0.1,\n2,0.8,1,0.1,\n4,0.9,1,0.1,\n6,,,,no\n")
+    want = cli(a, b)
+    assert volar.compare_tables(volar.read_csv(a), volar.read_csv(b)) == want
+    assert (want["failed_in_first"], want["failed_in_both"], want["only_second"]) == ([3], [4], ["CD"])
+    assert want["outputs"][1] == {"name": "CYb", "rows": 0, "largest": None}
+
+
+def test_compare_tables_errors(tmp_path):
+    """T3159: tables that can't be compared raise in the command's words."""
+    a = {"alpha": [0.0, 2.0], "CL": [0.5, 0.7]}
+    for b, message in [
+        ({"alpha": [0.0, 2.5], "CL": [0.5, 0.7]},
+         "the rows are not at the same inputs: in row 2 alpha is 2 in the first file and 2.5 in the second"),
+        ({"alpha": [0.0], "CL": [0.5]}, "the first file has 2 rows and the second 1"),
+        ({"beta": [0.0, 2.0], "CL": [0.5, 0.7]}, "the second file has no input column alpha"),
+        ({"alpha": [0.0, 2.0]}, "no output column before 'error'"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.compare_tables(a, b)
+        assert str(e.value) == message
+    with pytest.raises(OSError, match="missing.csv"):
+        volar.compare_tables(a, tmp_path / "missing.csv")
+    with pytest.raises(TypeError):
+        volar.compare_tables(a, 1)
+
+
+def test_compare_tables_stubs_follow_the_schema():
+    path = ROOT / "docs" / "schema" / "compare-tables.schema.json"
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    dicts, defs = _stub_dicts(), schema["$defs"]
+    for part, name, more in [
+        (schema, "_ComparedTables", {"first", "second"}),
+        (defs["output"], "_ComparedOutput", set()),
+        (defs["change"], "_LargestChange", set()),
+        (defs["input"], "_TableInput", set()),
+    ]:
+        req, opt, _ = dicts[name]
+        assert req | more == set(part["required"]) == set(part["properties"]), name
+        assert opt == set(), name

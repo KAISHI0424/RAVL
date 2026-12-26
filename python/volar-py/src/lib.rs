@@ -4398,6 +4398,32 @@ fn compare<'py>(
     json_loads(py, &found.into())
 }
 
+/// The differences of two tables of `volar.grid` or `volar.sweep` whose
+/// rows are at the same inputs, such as those of two versions of an
+/// airplane, as `volar compare --json` gives them: a dict with `rows`,
+/// `inputs` (the columns both have the same numbers in), `outputs`, a list
+/// with each output's `name`, how many `rows` have a number in both and
+/// `largest`, and the rows that failed (`failed_in_first`,
+/// `failed_in_second`, `failed_in_both`) and outputs of one table alone
+/// (`only_first`, `only_second`). `largest` is the largest change: its `row`
+/// (from 1), `at`, a list with the `name` and `value` of each input that the
+/// table varies, and `first`, `second` and `change`, the first minus the
+/// second; None when no row has a number in both. Each side is the dict
+/// that those functions return, a pandas DataFrame of it, or a CSV's path.
+/// Raises OSError when a file can't be read, and ValueError when a side is
+/// no such table or its rows are at other inputs than the other's.
+#[pyfunction]
+fn compare_tables<'py>(
+    py: Python<'py>,
+    first: TableSource<'py>,
+    second: TableSource<'py>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let (a, _) = csv_table(Some(first), None)?;
+    let (b, _) = csv_table(Some(second), None)?;
+    let compared = volar_cli::compare_tables::compared(&a, &b).map_err(PyValueError::new_err)?;
+    json_loads(py, &compared)
+}
+
 // T2599.
 /// What `volar grid` writes for run case `case` of the configuration at
 /// `path`, as columns (as `volar.sweep` gives a sweep file's): the states,
@@ -5251,6 +5277,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_function(wrap_pyfunction!(solve_table, m)?)?;
     m.add_function(wrap_pyfunction!(compare, m)?)?;
+    m.add_function(wrap_pyfunction!(compare_tables, m)?)?;
     m.add_function(wrap_pyfunction!(grid, m)?)?;
     m.add_function(wrap_pyfunction!(hinge_moments, m)?)?;
     m.add_function(wrap_pyfunction!(shear, m)?)?;

@@ -281,6 +281,34 @@ class _Compared(TypedDict):
     only_first: list[str]
     only_second: list[str]
 
+# `volar.compare_tables`'s dict: `volar compare --json`'s object of two tables
+# without the files' names (docs/schema/compare-tables.schema.json).
+class _TableInput(TypedDict):
+    name: str
+    value: Union[float, str]
+
+class _LargestChange(TypedDict):
+    row: int
+    at: list[_TableInput]
+    first: float
+    second: float
+    change: float
+
+class _ComparedOutput(TypedDict):
+    name: str
+    rows: int
+    largest: Optional[_LargestChange]
+
+class _ComparedTables(TypedDict):
+    rows: int
+    inputs: list[str]
+    outputs: list[_ComparedOutput]
+    failed_in_first: list[int]
+    failed_in_second: list[int]
+    failed_in_both: list[int]
+    only_first: list[str]
+    only_second: list[str]
+
 class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _BodiesKey):
     case: int
     title: str
@@ -1764,6 +1792,7 @@ def locus(
     wave_drag: Optional[float] = None,
 ) -> dict[str, npt.NDArray[Any]]: ...
 def write_csv(columns: _Columns, path: _Path, *, force: bool = False) -> None: ...
+def compare_tables(first: Union[_Path, _Columns], second: Union[_Path, _Columns]) -> _ComparedTables: ...
 @overload
 def read_csv(path: _Path) -> dict[str, object]: ...
 @overload

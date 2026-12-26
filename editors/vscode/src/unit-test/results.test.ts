@@ -948,6 +948,17 @@ test("bd FT and ST tables as Markdown, exact; pipes escaped", () => {
   // T2991: nor the tab-separated copy's, which a tab would part as well.
   const tabs = { ...broken, title: "T\tU", rows: [...broken.rows, ["\ta\t\tb", "4"]] };
   assert.strictEqual(tableText(tabs), "T U\na\tb c\none two \t1\n x  y\t2 3\n a b\t4\n");
+  // T3076: nor does a title or a name become a formula in a spreadsheet.
+  const formulas = {
+    title: "=1+1",
+    columns: ["-", "@a"],
+    rows: [
+      ["=1+1", "-1.5"],
+      ["-1+1", "-2.5e-7"],
+    ],
+  };
+  assert.strictEqual(tableText(formulas), "'=1+1\n-\t'@a\n'=1+1\t-1.5\n'-1+1\t-2.5e-7\n");
+  assert.ok(tableMarkdown(formulas).includes("| =1+1 | -1.5 |"));
   assert.ok(resultsMarkdown({ heading: "H", tables: [broken], error: null, stale: false }).endsWith(mended));
 });
 

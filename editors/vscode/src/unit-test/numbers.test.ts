@@ -6,7 +6,7 @@ import * as assert from "node:assert";
 import * as path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { avlNumber } from "../numbers";
+import { avlNumber, spreadsheetCell } from "../numbers";
 import { resultNodes } from "../tree/nodes";
 
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -81,4 +81,37 @@ test("the sweep editor's table and the tree", async () => {
     JSON.stringify(resultNodes(1, { surfaces: [{ name: "Wing", strips: [{ cl: v }] }] } as never));
   TINY.forEach((v) => assert.ok(labels(v).includes('"cl 0.0000"'), labels(v)));
   assert.ok(labels(-0.0001).includes('"cl -0.0001"'));
+});
+
+test("T3076: a copied cell is no formula in a spreadsheet, and every number stays", async () => {
+  const web = await load<{ spreadsheetCell(text: string): string }>("numbers");
+  for (const write of [web.spreadsheetCell, spreadsheetCell]) {
+    for (const text of [
+      "=1+1",
+      "@SUM(A1)",
+      "-1+1",
+      "+1-1",
+      "-a",
+      "->",
+      "--1",
+      "-1 a",
+      "-1e",
+      "+.",
+      "-Infinity+1",
+      "=",
+    ]) {
+      assert.strictEqual(write(text), `'${text}`);
+    }
+    for (const text of [
+      ...["", "-", "+", "a=1", "1-1", " =1", "WING", "-1", "+1", "-0.5", "-.5", "-1.", "-1e-7", "+2.5E+10"],
+      ...["-3%", "+0.50 %", "-Infinity", "NaN", "'=1"],
+    ]) {
+      assert.strictEqual(write(text), text);
+    }
+    for (const v of [-0, -1, 1e300, -5e-324, -1.7976931348623157e308, -123456.789]) {
+      for (const text of [String(v), avlNumber(v, 5), v.toExponential(3), v.toPrecision(6)]) {
+        assert.strictEqual(write(text), text);
+      }
+    }
+  }
 });

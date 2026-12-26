@@ -5,7 +5,7 @@
 
 import { ranPolars, runDescription, USUAL_FACTOR, type RunAnswer, type RunOptions } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
-import { avlNumber } from "../numbers";
+import { avlNumber, spreadsheetCell } from "../numbers";
 import { caseName, titleApart } from "../tree/nodes";
 
 /**
@@ -1224,10 +1224,11 @@ function captionLines(t: Table): string[] {
 /**
  * Table `t` as tab-separated text: its title, headings and rows, then
  * (T1911) its caption's lines. T2991: a tab or a line end inside a cell (a
- * run case's title, a failed case's error) is a space.
+ * run case's title, a failed case's error) is a space; T3076: and none is
+ * pasted as a formula.
  */
 export function tableText(t: Table): string {
-  const cell = (s: string) => s.replace(/\s*[\t\r\n]+\s*/g, " ");
+  const cell = (s: string) => spreadsheetCell(s.replace(/\s*[\t\r\n]+\s*/g, " "));
   const line = (cells: readonly string[]) => cells.map(cell).join("\t");
   return [cell(t.title), line(t.columns), ...t.rows.map(line), ...captionLines(t)].map((l) => `${l}\n`).join("");
 }

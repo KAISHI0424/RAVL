@@ -4,6 +4,8 @@
 // fields; `changeOf` turns a field's new text into one `volar/sweepEdit`
 // change, or an error message for text the form cannot take.
 
+import { spreadsheetCell } from "./numbers.js";
+
 export const SCHEMA = 1;
 
 /** The value kinds a parameter can have, in the form's order. */
@@ -500,7 +502,7 @@ export function previewText(preview) {
   if (preview.rows.length === 0) {
     return "";
   }
-  const cell = (c) => String(c ?? "").replace(/\s*[\t\r\n]+\s*/g, " ");
+  const cell = (c) => spreadsheetCell(String(c ?? "").replace(/\s*[\t\r\n]+\s*/g, " "));
   return [preview.header, ...preview.rows].map((r) => r.map(cell).join("\t")).join("\n") + "\n";
 }
 

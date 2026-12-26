@@ -671,6 +671,16 @@ test("T1750: the preview copies as tab-separated text", async () => {
     ],
   };
   assert.strictEqual(f.previewText(parted), "#\ta b\terror\n1\t0.5\tone two three \n2\t\tx  y\n");
+  // T3076: nor is it pasted as a formula.
+  const formula = {
+    caption: "",
+    header: ["#", "-a"],
+    rows: [
+      ["1", "-0.5"],
+      ["2", "+1+1"],
+    ],
+  };
+  assert.strictEqual(f.previewText(formula), "#\t'-a\n1\t-0.5\n2\t'+1+1\n");
   assert.strictEqual(
     f.previewMarkdown("Points", p),
     "### Points\n\n| # | alpha | WING.section2.chord |\n| --- | ---: | ---: |\n| 1 | 0 | 0.5 |\n| 2 | 2.5 | -1e-7 |\n",

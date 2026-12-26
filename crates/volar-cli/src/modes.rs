@@ -342,7 +342,12 @@ pub fn run(
                 continue;
             }
         };
-        match eigenvalues(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
+        match eigenvalues(
+            &cs.system.a,
+            cs.parval[ip::VEE],
+            refs.bref,
+            loaded.length_unit(),
+        ) {
             Ok(mut values) => {
                 // T1302: --order eispack keeps EISPACK RG's order.
                 if eispack {
@@ -374,7 +379,12 @@ pub fn run(
                     }
                 };
                 if json || table {
-                    match eigenmodes(&cs.system.a, cs.parval[ip::VEE], refs.bref, loaded.unitl) {
+                    match eigenmodes(
+                        &cs.system.a,
+                        cs.parval[ip::VEE],
+                        refs.bref,
+                        loaded.length_unit(),
+                    ) {
                         Ok(mut modes) => {
                             if eispack {
                                 modes =

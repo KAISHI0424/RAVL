@@ -140,7 +140,7 @@ fn trimmed_with_polars_then_sysmat() {
     let elevator = controls.iter().find(|c| c["name"] == "elevator").unwrap();
     assert_eq!(elevator["deflection"].as_f64(), Some(t.point.delcon[2]));
     // SYSMAT at that state.
-    let inputs = volar_aero::sys_inputs(&case.avl, &mesh, parval, 1.0, &t.solution);
+    let inputs = volar_aero::sys_inputs(&case.avl, &mesh, parval, None, &t.solution);
     let system = volar_dyn::sysmat(&inputs).unwrap();
     let refs = volar_aero::references(&case.avl.header);
     let want = volar_dyn::eigen::eigenvalues(

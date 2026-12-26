@@ -45,7 +45,7 @@ fn loaded(name: &str) -> Loaded {
 /// masses made up: the shift must leave them alone).
 fn solved(l: &Loaded, point: &OperatingPoint) -> SysInputs {
     let refs = references(&l.file.header);
-    let app = apparent_mass(&l.mesh, l.unitl);
+    let app = apparent_mass(&l.mesh, l.length_unit());
     let r = point.xyz_ref;
     let s = Prepared::new(&l.file, &l.mesh, point.mach, r, r)
         .and_then(|p| p.solve(&l.file, &l.mesh, point, &vec![0.0; l.mesh.n_designs]))
@@ -57,7 +57,7 @@ fn solved(l: &Loaded, point: &OperatingPoint) -> SysInputs {
     let t = &s.totals;
     SysInputs {
         parval,
-        unitl: l.unitl,
+        unitl: l.length_unit(),
         sref: refs.sref,
         cref: refs.cref,
         bref: refs.bref,

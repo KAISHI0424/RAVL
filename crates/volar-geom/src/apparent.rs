@@ -23,6 +23,26 @@ pub struct ApparentMass {
     pub inertia: [[f64; 3]; 3],
 }
 
+impl ApparentMass {
+    /// AVL's `AMASS` and `AINER` without a mass file (`MASINI`): `APPGET`
+    /// runs only after a mass file was read, so the apparent mass stays
+    /// zero (T3130).
+    // Ported from AVL 3.52 amass.f: MASINI
+    pub const ZERO: Self = Self {
+        mass: [[0.0; 3]; 3],
+        inertia: [[0.0; 3]; 3],
+    };
+
+    /// The apparent mass AVL's start-up leaves: [`apparent_mass`] with the
+    /// mass file's length unit, or [`ApparentMass::ZERO`] for `None` (no
+    /// mass file).
+    // Ported from AVL 3.52 avl.f: AVL (start-up: MASGET, then APPGET or MASINI)
+    #[must_use]
+    pub fn at_start_up(mesh: &Mesh, unitl: Option<f64>) -> Self {
+        unitl.map_or(Self::ZERO, |u| apparent_mass(mesh, u))
+    }
+}
+
 /// `x**3` as gfortran evaluates it (`(x*x)*x`).
 fn pow3(x: f64) -> f64 {
     x * x * x

@@ -179,7 +179,7 @@ fn trimmed_system(
         }
         Err(e) => return Err(format!("{e}")),
     };
-    let unitl = s.case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
+    let unitl = s.case.mass.as_ref().map(|m| m.length_unit.value);
     let inp = sys_inputs(
         &s.case.avl,
         &s.mesh,

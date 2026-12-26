@@ -442,8 +442,7 @@
       MA dCM_a     =  0.000       
       MU dCM_u     =  0.000       
 
-     Enter parameter, value  (or  # - + N )   c>        * Unrecognized parameter
-
+     Enter parameter, value  (or  # - + N )   c>  
      Parameters of run case 1/1:  -unnamed-                               
       B  bank      =  0.000      deg
       E  elevation =  0.000      deg
@@ -452,7 +451,7 @@
       D  air dens. =  1.100      slug/ft^3
       G  grav.acc. =  32.18      ft/s^2
       M  mass      =  4.000      slug
-      IXX Ixx      =  1.350      slug-ft^2
+      IXX Ixx      =  2.000      slug-ft^2
       IYY Iyy      = 0.7509      slug-ft^2
       IZZ Izz      =  2.095      slug-ft^2
       IXY Ixy      =  0.000      slug-ft^2
@@ -476,7 +475,7 @@
       D  air dens. =  1.100      slug/ft^3
       G  grav.acc. =  32.18      ft/s^2
       M  mass      =  4.000      slug
-      IXX Ixx      =  1.350      slug-ft^2
+      IXX Ixx      =  2.000      slug-ft^2
       IYY Iyy      = 0.7509      slug-ft^2
       IZZ Izz      =  2.095      slug-ft^2
       IXY Ixy      =  0.000      slug-ft^2

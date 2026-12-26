@@ -134,6 +134,13 @@ VOLAR's modes are AVL's, about the origin; `volar modes
 --apparent-about-cg` takes the inertia about each case's CG
 (`crates/volar-cli/tests/apparent_about_cg.rs`, T2822).
 
+Without a `.mass` file there is no apparent mass at all: AVL's start-up
+runs `APPGET` only after it has read one, also when the run case has its own
+mass and inertia. VOLAR follows AVL there
+(`volar_geom::apparent::ApparentMass::at_start_up`,
+`crates/volar-cli/tests/modes_no_mass.rs`, T3130); a `.mass` file beside the
+model, with any masses, brings the air's share back.
+
 ### Names in a banked turn
 
 `volar_dyn::names::mode_infos` names a run case's modes together only

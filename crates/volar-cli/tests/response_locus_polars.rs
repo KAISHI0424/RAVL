@@ -113,7 +113,7 @@ fn polar_system(d: &Path) -> (volar_dyn::sysmat::StateSpace, f64) {
         &moment,
     )
     .unwrap();
-    let inputs = volar_aero::sys_inputs(&case.avl, &mesh, parval, 1.0, &t.solution);
+    let inputs = volar_aero::sys_inputs(&case.avl, &mesh, parval, None, &t.solution);
     let system = volar_dyn::sysmat(&inputs).unwrap();
     (system, parval[volar_dyn::sysmat::ip::VEE])
 }

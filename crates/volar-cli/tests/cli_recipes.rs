@@ -547,7 +547,7 @@ fn every_polars_subcommand_has_a_recipe() {
 }
 
 /// T1395: the numbers the JSON plot recipe quotes: theta after 1 s of the
-/// elevator step and the first eigenvalue pair at speed 30, to the
+/// elevator step and the third eigenvalue at speed 30, to the
 /// printed digits.
 #[test]
 fn json_plot_recipe_numbers() {
@@ -573,16 +573,16 @@ fn json_plot_recipe_numbers() {
     let t = r["series"]["t"].as_array().unwrap();
     assert_eq!(t.last().unwrap().as_f64(), Some(1.0));
     let theta = r["series"]["theta"].as_array().unwrap().last().unwrap();
-    assert_eq!(format!("{:.4}", theta.as_f64().unwrap()), "-0.0849");
+    assert_eq!(format!("{:.4}", theta.as_f64().unwrap()), "-0.0865");
     let l = json("volar locus test-polars.avl --speed 20:40:3 --json -q");
     assert_eq!(l["series"]["velocity"][1].as_f64(), Some(30.0));
     assert_eq!(
-        format!("{:.2}", l["series"]["re1"][1].as_f64().unwrap()),
-        "-86.88"
+        format!("{:.2}", l["series"]["re3"][1].as_f64().unwrap()),
+        "-86.36"
     );
     assert_eq!(
-        format!("{:.2}", l["series"]["im1"][1].as_f64().unwrap()),
-        "86.42"
+        format!("{:.2}", l["series"]["im3"][1].as_f64().unwrap()),
+        "0.00"
     );
     std::fs::remove_dir_all(dir).unwrap();
 }

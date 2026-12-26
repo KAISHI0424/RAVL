@@ -79,12 +79,12 @@ fn expected(path: &Path) -> (String, String) {
             panic!("{}: case {k} skipped", path.display());
         };
         let vee = cs.parval[ip::VEE];
-        let mut values = eigenvalues(&cs.system.a, vee, bref, l.unitl).unwrap();
+        let mut values = eigenvalues(&cs.system.a, vee, bref, l.length_unit()).unwrap();
         values.sort_by(order);
         full.push((k, values));
         let app = appmat(&cs.inputs, cs.system.r).unwrap();
         assert_ne!(app.a, cs.system.a, "{}: case {k}", path.display());
-        let mut values = eigenvalues(&app.a, vee, bref, l.unitl).unwrap();
+        let mut values = eigenvalues(&app.a, vee, bref, l.length_unit()).unwrap();
         values.sort_by(order);
         approx.push((k, values));
     }

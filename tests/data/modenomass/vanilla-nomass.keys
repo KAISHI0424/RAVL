@@ -1,0 +1,19 @@
+oper
+a a 5
+m
+v 20
+d 1.2
+m 3
+ixx 2
+iyy 3
+izz 4
+g 9.81
+
+x
+
+mode
+2
+n
+
+
+quit

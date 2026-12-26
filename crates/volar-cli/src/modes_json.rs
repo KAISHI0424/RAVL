@@ -486,7 +486,7 @@ pub fn modes_value(
 /// let (k, outcome) = session_systems(&loaded, &[1]).unwrap().remove(0);
 /// assert_eq!(k, 1);
 /// let Outcome::System(cs) = outcome else { panic!("case 1 has modes") };
-/// let case = case_json(&cs, bref, loaded.unitl, &CaseOptions::default()).unwrap();
+/// let case = case_json(&cs, bref, loaded.length_unit(), &CaseOptions::default()).unwrap();
 /// let values = case["eigenvalues"].as_array().unwrap();
 /// assert!(!values.is_empty());
 /// assert_eq!(values.len(), case["modes"].as_array().unwrap().len());
@@ -756,7 +756,7 @@ pub fn file_cases_json_with(
         .into_iter()
         .map(|(k, outcome)| match outcome {
             crate::dynamics::Outcome::System(cs) => {
-                let mut v = case_json(&cs, refs.bref, loaded.unitl, o)
+                let mut v = case_json(&cs, refs.bref, loaded.length_unit(), o)
                     .map_err(|e| format!("run case {k} of {}: {e}", loaded.run_name))?;
                 if !setup.designs.is_empty() {
                     v["designs"] = loaded.designs_json();

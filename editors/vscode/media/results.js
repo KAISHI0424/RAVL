@@ -474,6 +474,19 @@ const filterBox = document.getElementById("filter");
 const filterNote = document.getElementById("filter-note");
 // T2974: what the note says when a comparison has no row left to show.
 const NO_CHANGES = "No row shown differs from the other run.";
+// T2975: the table row (or, without a row, the table) asked for although the
+// filter hides it: {title, row, results, filter, changes}. It shows until
+// one of the last three changes.
+let anyway = null;
+
+/** T2975: the rows of the table titled `title` to show although `kept` leaves them out. */
+function alsoShown(title, rows, kept) {
+  if (anyway?.title !== title) {
+    return [];
+  }
+  const asked = anyway.row === undefined ? [...Array(rows).keys()] : [anyway.row];
+  return asked.filter((i) => !kept.has(i));
+}
 
 /**
  * T1643: hide the rows (and tables with no row left) that don't match the
@@ -487,6 +500,9 @@ function applyFilter(report) {
   const filter = filterBox.value;
   // T2974: only the rows that differ, while a comparison shows.
   const changes = onlyChanged && shown.compared === true;
+  if (anyway !== null && (anyway.results !== shown || anyway.filter !== filter || anyway.changes !== changes)) {
+    anyway = null;
+  }
   let rows = 0;
   let tables = 0;
   let marked = 0;
@@ -495,7 +511,8 @@ function applyFilter(report) {
     const h = heads[k];
     const differ = changes ? new Set(changedRows(t)) : null;
     const kept = shownRows(filter, t).filter((i) => differ === null || differ.has(i));
-    const keep = new Set(kept);
+    const matching = new Set(kept);
+    const keep = new Set([...kept, ...alsoShown(t.title, t.rows.length, matching)]);
     // T1699: the chart row (last, after a Delta Cp row click) is no table
     // row, nor is the range row (T1734).
     const trs = [...h.nextElementSibling.querySelectorAll("tr")]
@@ -517,15 +534,15 @@ function applyFilter(report) {
         holder.dataset.name ??= holder.textContent;
         const parts = markedParts(holder.dataset.name, filter);
         holder.replaceChildren(...parts.map((p) => (p.match ? el("mark", p.text) : document.createTextNode(p.text))));
-        marked += keep.has(i) && parts.some((p) => p.match) ? 1 : 0;
+        marked += matching.has(i) && parts.some((p) => p.match) ? 1 : 0;
       }
     });
     // A table shows while any row of it does, and every table without a filter.
     const any = keep.size > 0 || (normalizedFilter(filter) === "" && !changes);
     h.classList.toggle("filtered", !any);
     h.nextElementSibling.classList.toggle("filtered", !any);
-    rows += keep.size;
-    tables += any ? 1 : 0;
+    rows += matching.size;
+    tables += matching.size > 0 || (any && keep.size === 0) ? 1 : 0;
   });
   fitRoom();
   filterBox.hidden = shown.tables.length === 0;
@@ -1012,6 +1029,13 @@ function scrollTo(title, row) {
     fitRoom();
   }
   const tr = typeof row === "number" ? (table?.querySelector(`tr[data-row="${row}"]`) ?? undefined) : undefined;
+  // T2975: what the filter or Only changes hides shows until the next filter.
+  const hidden = tr === undefined ? h?.classList.contains("filtered") === true : tr.hidden;
+  if (hidden) {
+    const changes = onlyChanged && shown.compared === true;
+    anyway = { title, row: tr === undefined ? undefined : row, results: shown, filter: filterBox.value, changes };
+    applyFilter(false);
+  }
   if (tr !== undefined) {
     tr.classList.add("picked");
     // T2926: down to the row only, not sideways along a table wider than the panel.
@@ -1022,7 +1046,8 @@ function scrollTo(title, row) {
     h?.scrollIntoView({ block: "start" });
   }
   const found = h !== undefined && (typeof row !== "number" || tr !== undefined);
-  vscode.postMessage({ type: "scrolled", title, found, unfolded, ...(typeof row === "number" ? { row } : {}) });
+  const shownAnyway = hidden ? { anyway: true } : {};
+  vscode.postMessage({ type: "scrolled", title, found, unfolded, ...(typeof row === "number" ? { row } : {}), ...shownAnyway });
 }
 
 /** T1710: the cell of the chart's dot under the mouse, marked; `{title, row, column}`, or null for no dot. */
@@ -1278,6 +1303,10 @@ window.addEventListener("message", (e) => {
       further: page.scrollHeight - page.clientHeight - page.scrollTop,
       lastTitle: last?.dataset.title ?? null,
       lastTop: last?.getBoundingClientRect().top ?? null,
+      // T2975: the rows that can be seen, as [table, row].
+      seen: [...document.querySelectorAll("#tables tr[data-row]")]
+        .filter((tr) => tr.getBoundingClientRect().height > 0)
+        .map((tr) => [tr.closest("table").previousElementSibling.dataset.title, Number(tr.dataset.row)]),
     });
   }
 });

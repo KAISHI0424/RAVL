@@ -63,6 +63,11 @@ test("T1840: the stand-in reruns the failed rows of its CSV", () => {
   const r = volar("sweep", path.join(dir, "t.sweep.toml"), "--rerun-failed", csv, "--output", csv, "--force", "--json");
   assert.strictEqual(r.status, 0, r.stderr);
   const answer = JSON.parse(r.stdout);
+  // T3056: the keys of the program's own answer.
+  const schema = JSON.parse(
+    fs.readFileSync(path.resolve(ROOT, "..", "..", "docs", "schema", "sweep-rerun.schema.json"), "utf8"),
+  ) as { required: string[] };
+  assert.deepStrictEqual(Object.keys(answer).sort(), [...schema.required].sort());
   assert.deepStrictEqual(answer.rerun, { before: 2, after: 0 });
   assert.deepStrictEqual([answer.summary.solved, answer.summary.failed, answer.summary.failed_rows], [6, 0, []]);
   const again = JSON.parse(volar("sweep", "--summary", csv, "--json").stdout);

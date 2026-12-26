@@ -1,0 +1,28 @@
+# Answers of `volar/run` for the extension's panel tests
+
+The extension's tests draw the panels from these files instead of running a
+case. Each holds what the program answers today, or the part of it that the
+panel reads: the test in the last column (all of
+`crates/volar-cli/tests/lsp_run.rs`) runs the case and compares the whole
+file, key by key, bit for bit with glibc's math library and to 1e-12 of the
+largest number elsewhere. `tools/update_snapshots.py` rewrites them.
+
+| File | What it holds | Compared by |
+|---|---|---|
+| `b737.json` | b737 case 1 with its derivatives | `derivatives_are_volar_derivs_json_and_the_panel_fixtures` |
+| `b737-critical.json` | b737 case 1 with each strip's critical Mach number | `critical_mach_gives_each_strip_its_critical_mach_number` |
+| `bd.json` | bd case 1 with its derivatives | `derivatives_are_volar_derivs_json_and_the_panel_fixtures` |
+| `bd-2.json` | bd case 2, for the comparison of two cases | `derivatives_are_volar_derivs_json_and_the_panel_fixtures` |
+| `bd-mode-shapes.json` | bd case 1's modes with their eigenvectors | `modes_are_volar_modes_json_and_the_panel_fixture` |
+| `bd-modes.json` | the same without the eigenvectors | `modes_are_volar_modes_json_and_the_panel_fixture` |
+| `bd-modes-aft.json` | bd's modes with the centre of gravity aft of the neutral point | `modes_at_an_aft_cg_are_the_panel_fixture` |
+| `bd-shear.json` | bd case 1's shear and bending moment | `shear_is_volar_shears_and_the_panel_fixture` |
+| `empty-strips.json` | surfaces without a loaded strip | `empty_strips_fixture` |
+| `vanilla-dcp.json` | vanilla case 1's Delta Cp by strip | `elements_give_each_strip_its_delta_cp` |
+| `vanilla-strip-table.json` | vanilla case 1 with the strip columns of the tables | `vanilla_strip_table_fixture` |
+| `vanilla-strips.json` | vanilla case 1's strips for the 3D view's colours | `vanilla_strip_fixture` |
+
+The stand-in `volar` program of the extension's tests
+(`editors/vscode/test/stand-in`) answers from these too. Its `summary.json`,
+a sweep's summary, is compared by `the_stand_ins_summary_is_the_programs` in
+`crates/volar-cli/tests/lsp_sweep_summary.rs`.

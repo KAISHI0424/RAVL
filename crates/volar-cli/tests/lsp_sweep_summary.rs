@@ -306,3 +306,20 @@ fn rerun_completes_the_csv(tag: &str, cli: std::path::PathBuf, still: Value) {
     assert_eq!(std::fs::read_to_string(dir.join("out.csv")).unwrap(), other);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// T3056: the summary that the stand-in `volar` of the extension's tests
+/// prints is the program's own for a CSV of those rows.
+#[test]
+fn the_stand_ins_summary_is_the_programs() {
+    let dir = folder("stand-in");
+    let rows =
+        "alpha,CL,CD,error\n1,0.1,0.01,\n2,0.2,0.012,\n3,,,no\n4,0.4,0.02,\n5,0.5,0.03,\n6,,,no\n";
+    std::fs::write(dir.join("stand-in.csv"), rows).unwrap();
+    let out = volar(&dir, &["sweep", "--summary", "stand-in.csv", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let program: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let kept = workspace_root().join("editors/vscode/test/stand-in/summary.json");
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(kept).unwrap()).unwrap();
+    assert_eq!(kept, program);
+    let _ = std::fs::remove_dir_all(&dir);
+}

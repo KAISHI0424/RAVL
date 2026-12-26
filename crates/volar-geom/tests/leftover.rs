@@ -2,8 +2,7 @@
 //! read before (`volar_geom::leftover::ControlArrays`).
 //!
 //! - A fresh AVL: every sample keeps the mesh `Mesh::from_avl` makes, bit
-//!   for bit, and reading it again (after other design changes too) as well
-//!   once the changes are zero.
+//!   for bit, and reading it again as well.
 //! - `a.avl` then `b.avl` of `tests/data/secondload`: the elevator turns the
 //!   wing with a's flap data, the stab with its own.
 //! - Every ordered pair of samples with controls: each vortex's gain is the
@@ -53,17 +52,11 @@ fn a_fresh_avl_and_the_same_model_again() {
     for name in SAMPLES {
         let (file, fresh) = model(&runs, name);
         let mut arrays = ControlArrays::default();
-        let mut mesh = fresh.clone();
-        arrays.read(&file, &mut mesh, &[]);
-        assert!(same(&mesh, &fresh), "{name}");
-        let mut again = fresh.clone();
-        let changes = vec![1.5; fresh.n_designs];
-        arrays.read(&file, &mut again, &changes);
-        let unchanged = fresh.n_designs == 0;
-        assert_eq!(same(&again, &fresh), unchanged, "{name}, changed");
-        let mut third = fresh.clone();
-        arrays.read(&file, &mut third, &vec![0.0; fresh.n_designs]);
-        assert!(same(&third, &fresh), "{name}, back");
+        for turn in 0..2 {
+            let mut mesh = fresh.clone();
+            arrays.read(&file, &mut mesh);
+            assert!(same(&mesh, &fresh), "{name}, reading {turn}");
+        }
     }
 }
 
@@ -74,8 +67,8 @@ fn the_elevator_turns_the_first_models_flap() {
     let (fb, fresh) = model(&dir, "b.avl");
     let mut b = fresh.clone();
     let mut arrays = ControlArrays::default();
-    arrays.read(&fa, &mut a, &[]);
-    arrays.read(&fb, &mut b, &[]);
+    arrays.read(&fa, &mut a);
+    arrays.read(&fb, &mut b);
     let wing = b.surface_vortices(1).end;
     let mut turned = 0;
     for i in 0..b.vortices.len() {
@@ -99,9 +92,9 @@ fn every_pair_of_samples() {
     for (n1, (f1, m1)) in &models {
         for (n2, (f2, fresh)) in &models {
             let mut arrays = ControlArrays::default();
-            arrays.read(f1, &mut m1.clone(), &[]);
+            arrays.read(f1, &mut m1.clone());
             let mut mesh = fresh.clone();
-            arrays.read(f2, &mut mesh, &vec![0.0; m1.n_designs]);
+            arrays.read(f2, &mut mesh);
             let counts = control_counts(f2);
             let surfaces = avl_surfaces(f2);
             for (j, s) in mesh.strips.iter().enumerate() {
@@ -146,28 +139,20 @@ fn every_pair_of_samples() {
     assert!(kept_somewhere > 100, "{kept_somewhere}");
 }
 
+/// DELDES by number, whatever the models: what a model set turns the next
+/// one's normals once; what the next does not have waits for one that does.
 #[test]
 fn design_changes_before_the_load() {
-    let runs = runs_dir();
-    let (file, fresh) = model(&runs, "testdes.avl");
     let mut arrays = ControlArrays::default();
-    arrays.read(&file, &mut fresh.clone(), &[]);
-    let changes = [2.0, -1.0, 0.5, 0.0, 3.0];
-    let mut mesh = fresh.clone();
-    arrays.read(&file, &mut mesh, &changes);
-    let mut want = fresh.clone();
-    want.set_design_deflections(&changes);
-    assert!(mesh == want && mesh != fresh);
-    // A model without design variables: nothing to turn, and the changes
-    // stay for the numbers it does not have (VARINI clears its own only).
-    let (plain, p) = model(&runs, "plane.avl");
-    let mut after = p.clone();
-    arrays.read(&plain, &mut after, &changes);
-    assert!(after == p);
-    let mut back = fresh.clone();
-    arrays.read(&file, &mut back, &[]);
-    assert!(back == want);
-    let mut last = fresh.clone();
-    arrays.read(&file, &mut last, &[0.0; 5]);
-    assert!(last == fresh);
+    assert_eq!(arrays.design_changes(&[], 3), [0.0; 3]);
+    // Five variables, then a model with none, with two, with five again.
+    let set = [2.0, -1.0, 0.5, 0.0, 3.0];
+    assert_eq!(arrays.design_changes(&set, 0), [0.0; 0]);
+    assert_eq!(arrays.design_changes(&[], 2), [2.0, -1.0]);
+    assert_eq!(
+        arrays.design_changes(&[0.0, 7.0], 5),
+        [0.0, 7.0, 0.5, 0.0, 3.0]
+    );
+    assert_eq!(arrays.design_changes(&[0.0; 5], 5), [0.0; 5]);
+    assert_eq!(arrays.design_changes(&[], 30), [0.0; 30]);
 }

@@ -45,6 +45,14 @@ pub struct OperOptions {
     /// already found change with the axis and with a `T`, `V` or `N` before
     /// it (T2784).
     pub axis_forces: Option<ForceOptions>,
+    /// `S`, `CC`, `CW` or `CS` was answered, until OPER has followed it:
+    /// each runs `ENCALC`, also for the value it has, which makes the
+    /// normals again with the design changes of `DE` in them (T3132).
+    pub normals_again: bool,
+    /// `Z`, `CC`, `CW` or `CS` was answered, until OPER has followed it:
+    /// each drops the setup and the solution, also for the value it has
+    /// (T3132).
+    pub setup_again: bool,
     /// `VRCOREC`, `VRCOREW`, `SRCORE`.
     pub cores: [f64; 3],
     /// VOLAR's own (T1063, item `AD`, off by default): `ST` also prints
@@ -99,6 +107,8 @@ impl OperOptions {
             zsym: planes.zsym,
             span_axis: 0.25,
             axis_forces: None,
+            normals_again: false,
+            setup_again: false,
             cores: [core.chord_factor, core.width_factor, source_core(h)],
             alpha_dot: false,
             rate_terms: false,
@@ -126,6 +136,8 @@ impl OperOptions {
         }
         self.surface_names = new.surface_names;
         self.axis_forces = None;
+        self.normals_again = false;
+        self.setup_again = false;
     }
 
     /// `LNASA_SA` and `LSA_RATES` for a solver session.
@@ -568,6 +580,7 @@ pub fn options_menu<'i>(
                 }
                 o.izsym = flag;
                 o.zsym = z;
+                o.setup_again = true;
             }
             "S   " | "CC  " | "CW  " | "CS  " => {
                 let (current, prompt, d) = match com.as_str() {
@@ -591,6 +604,8 @@ pub fn options_menu<'i>(
                         }
                     }
                 };
+                o.normals_again = true;
+                o.setup_again |= com != "S   ";
                 match com.as_str() {
                     "S   " => {
                         o.span_axis = clamp_span_axis(value);

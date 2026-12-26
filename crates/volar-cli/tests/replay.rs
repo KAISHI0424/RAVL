@@ -1564,7 +1564,7 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             copy(runs_dir().join("plane.run"), files.join("plane.run"));
             runs_dir().join("plane.avl")
         }
-        _ if name.starts_with("loadcmd/") => {
+        _ if name.starts_with("loadcmd/") || name == "designoptions/testdes-load" => {
             for f in std::fs::read_dir(runs_dir()).unwrap() {
                 let f = f.unwrap().path();
                 if f.extension()
@@ -1697,7 +1697,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (171, 139));
+        assert_eq!((sessions.len(), without_avl), (177, 145));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -2339,6 +2339,49 @@ fn cpom_leaves_later_solutions_alone() {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3132: `S` in the `O` menu puts the design changes in the normals, so AVL
+/// counts them twice (docs/avl-session-state.md). The page's table is the
+/// recorded log's, step by step, and VOLAR's replay gives the same.
+#[test]
+fn the_o_menu_counts_design_changes_twice() {
+    let keys = workspace_root().join("tests/data/designoptions/testdes-axis.keys");
+    let page = volar_testdata::doc_text("docs/avl-session-state.md");
+    // CLtot and e of every listing, a state listed twice once.
+    let steps = |text: &str| -> Vec<[String; 2]> {
+        let mut v: Vec<[String; 2]> = text
+            .split(" Vortex Lattice Output -- Total Forces")
+            .skip(1)
+            .map(|ft| {
+                ["CLtot =", " e ="].map(|label| {
+                    let rest = ft.split_once(label).expect(label).1;
+                    rest.split_whitespace().next().unwrap().to_string()
+                })
+            })
+            .collect();
+        v.dedup();
+        v
+    };
+    let avl = steps(&String::from_utf8_lossy(
+        &std::fs::read(keys.with_extension("log")).unwrap(),
+    ));
+    let dir = scratch("design-options");
+    let out = replay(&dir, &runs_dir().join("testdes.avl"), &keys);
+    assert!(out.status.success());
+    assert_eq!(steps(&String::from_utf8(out.stdout).unwrap()), avl);
+    let _ = std::fs::remove_dir_all(&dir);
+    let labels = [
+        "`DE`: Des1 2, Des3 -1.5, `X`",
+        "`O`, `S 0.25` (the value it has), `X`",
+        "`DE`: both 0, `X`",
+        "`O`, `S 0.7`, `X`",
+    ];
+    assert_eq!(avl.len(), labels.len());
+    for (label, v) in labels.iter().zip(&avl) {
+        let row = format!("| {label} | {} |\n", v.join(" | "));
+        assert!(page.contains(&row), "want {row}");
+    }
 }
 
 /// T2815: `--progress` counts the keystroke lines on stderr as they are

@@ -13,7 +13,8 @@
 //!
 //! The same `LOAD` runs `ENCALC` before `VARINI` clears the design changes
 //! (`DELDES`), so what `DE` set in the old configuration stays in the
-//! normals of the new one's design variables of the same numbers.
+//! normals of the new one's design variables of the same numbers
+//! ([`ControlArrays::design_changes`]).
 
 use volar_io::avl::AvlFile;
 
@@ -61,17 +62,15 @@ fn row<T: Clone>(rows: &mut Vec<Vec<T>>, i: usize) -> &mut Vec<T> {
 impl ControlArrays {
     /// Reads `file`, whose [`Mesh::from_avl`] is `mesh`, into the arrays:
     /// `mesh` gets the leftovers of the configurations read before, and
-    /// its normals and their derivatives are computed again with them and
-    /// with the design changes `deldes` (one per design variable of the
-    /// configuration used until now), which are then zero (`VARINI`).
-    /// Reading the same configuration once more changes nothing else.
+    /// its normals' derivatives are computed again with them (`ENCALC`, at
+    /// zero design changes). Reading the same configuration once more
+    /// changes nothing.
     ///
     /// # Panics
     /// If `mesh` is not of `file`.
     // Ported from AVL 3.52 amake.f: MAKESURF (DO N = 1, NCONTROL and NDESIGN: the counts so far)
     // Ported from AVL 3.52 amake.f: SDUPL (the same for the image)
-    // Ported from AVL 3.52 avl.f: AVL (LOAD: ENCALC, then VARINI)
-    pub fn read(&mut self, file: &AvlFile, mesh: &mut Mesh, deldes: &[f64]) {
+    pub fn read(&mut self, file: &AvlFile, mesh: &mut Mesh) {
         let (controls, designs) = (control_counts(file), design_counts(file));
         let surfaces = avl_surfaces(file);
         assert_eq!(surfaces.len(), mesh.surfaces.len(), "the mesh of the file");
@@ -98,10 +97,21 @@ impl ControlArrays {
                 );
             }
         }
-        let n = deldes.len().max(mesh.n_designs).max(self.deldes.len());
+        mesh.set_design_deflections(&vec![0.0; mesh.n_designs]);
+    }
+
+    /// The design changes a `LOAD` makes the new configuration's normals
+    /// with ([`Mesh::set_design_deflections`]): those of the one before,
+    /// `deldes`, by number, one for each of the new one's `n_designs`
+    /// variables. They are zero from then on (`VARINI`); one the new
+    /// configuration does not have stays for the next.
+    // Ported from AVL 3.52 avl.f: AVL (LOAD: ENCALC, then VARINI)
+    pub fn design_changes(&mut self, deldes: &[f64], n_designs: usize) -> Vec<f64> {
+        let n = deldes.len().max(n_designs).max(self.deldes.len());
         self.deldes.resize(n, 0.0);
         self.deldes[..deldes.len()].copy_from_slice(deldes);
-        mesh.set_design_deflections(&self.deldes);
-        self.deldes[..mesh.n_designs].fill(0.0);
+        let changes = self.deldes[..n_designs].to_vec();
+        self.deldes[..n_designs].fill(0.0);
+        changes
     }
 }

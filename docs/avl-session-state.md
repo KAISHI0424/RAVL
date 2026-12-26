@@ -43,6 +43,30 @@ second one's sections where it has a design variable of the same number,
 while its listings say 0. Quit and start AVL again for another model.
 Nine sessions with a `LOAD` are recorded in `tests/data/loadcmd`.
 
+## Design changes after the `O` menu (T3132)
+
+OPER's `DE` sets design changes that `X` adds to the circulation. The
+`O` menu's `S`, `CC`, `CW` and `CS` make the vortices' normals again
+(`ENCALC`), and that puts the design changes of that moment in the normals
+themselves. From then on `X` counts them twice, also when the item was
+answered with a blank line and kept its value, and `DE` back to 0 takes only one of the two
+away.
+
+Recorded in `tests/data/designoptions` (`testdes-axis`, alpha 5 degrees):
+
+| Session, step by step | CLtot | e |
+|---|---|---|
+| `DE`: Des1 2, Des3 -1.5, `X` | 0.40280 | 0.9928 |
+| `O`, `S 0.25` (the value it has), `X` | 0.42606 | 0.9617 |
+| `DE`: both 0, `X` | 0.40272 | 0.9927 |
+| `O`, `S 0.7`, `X` | 0.37924 | 0.9425 |
+
+The first and the last rows are right. `volar replay` and VOLAR's OPER
+give all four, as AVL does. VOLAR's own commands (`--design`, sweeps, the
+VS Code extension) count a design change once. In AVL, change the `O` menu's
+values before the design variables, or run one of the four items once more
+after `DE` is back at 0.
+
 ## Solutions after `CPOM` (T2798)
 
 OPER's `CPOM` solves a small panel system in each strip and keeps its

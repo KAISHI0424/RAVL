@@ -1,0 +1,27 @@
+oper
+a a 5
+b b 2
+x
+st
+
+o
+s 0.6
+
+st
+
+x
+st
+
+fs
+
+o
+s 0.1
+
+x
+st
+
+x
+ft
+
+
+quit

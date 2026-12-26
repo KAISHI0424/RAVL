@@ -68,6 +68,10 @@ pub struct OperSolver {
     /// AVL's control and design arrays once a `LOAD` read a configuration
     /// over another (T2786).
     leftover: Option<ControlArrays>,
+    /// `DELDES` when `ENCALC` last ran: the design changes in the normals of
+    /// `mesh`. Zero but after an `O` menu item that runs it (T3132) or a
+    /// `LOAD` (T2786).
+    turned: Vec<f64>,
     /// VOLAR's own (T1065): MODE's `N` and `C` add the alpha-dot and
     /// beta-dot terms to the system; OPER copies
     /// [`OperOptions::rate_terms`] here.
@@ -87,7 +91,7 @@ impl OperSolver {
     // Ported from AVL 3.52 avl.f: VARINI (DELDES)
     #[must_use]
     pub fn new(case: Case, mesh: Mesh) -> Self {
-        let deldes = vec![0.0; mesh.n_designs];
+        let n_designs = mesh.n_designs;
         let dcp = vec![0.0; mesh.vortices.len()];
         Self {
             case,
@@ -97,13 +101,14 @@ impl OperSolver {
             span_axis: 0.25,
             last_setup: None,
             rsys: [0.0; volar_dyn::sysmat::NSYS],
-            deldes,
+            deldes: vec![0.0; n_designs],
             survey: Survey::default(),
             cdref: 0.0,
             dcp,
             axes: AxisOptions::default(),
             apparent: None,
             leftover: None,
+            turned: vec![0.0; n_designs],
             rate_terms: false,
             lag_along: false,
             lag_pairs: Vec::new(),
@@ -130,10 +135,12 @@ impl OperSolver {
         }
         let arrays = self.leftover.get_or_insert_with(|| {
             let mut first = ControlArrays::default();
-            first.read(&self.case.avl, &mut self.mesh, &[]);
+            first.read(&self.case.avl, &mut self.mesh.clone());
             first
         });
-        arrays.read(&avl, &mut mesh, &self.deldes);
+        arrays.read(&avl, &mut mesh);
+        self.turned = arrays.design_changes(&self.deldes, mesh.n_designs);
+        mesh.set_design_deflections(&self.turned);
         self.case.avl = avl;
         self.case.avl_path = path;
         self.deldes = vec![0.0; mesh.n_designs];
@@ -367,8 +374,9 @@ fn apply_options(s: &mut OperSolver, o: &OperOptions) {
         let mut mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
             .expect("the mesh built before builds again");
         if let Some(arrays) = &mut s.leftover {
-            arrays.read(&s.case.avl, &mut mesh, &s.deldes);
+            arrays.read(&s.case.avl, &mut mesh);
         }
+        mesh.set_design_deflections(&s.turned);
         s.session.keep_setup_for(&mesh);
         s.mesh = mesh;
         s.span_axis = o.span_axis;
@@ -380,11 +388,25 @@ fn apply_options(s: &mut OperSolver, o: &OperOptions) {
 /// `EXEC`, of `X` or of MODE. The solution already found is listed in the
 /// menu's axes from now on, and `S` computed its forces again (AVL's `AERO`:
 /// the same circulation with the moved strip axes and the force options of
-/// that moment, T2784).
-// Ported from AVL 3.52 aoper.f: OPTGET (S: ENCALC and AERO; A, R)
+/// that moment, T2784). `S`, `CC`, `CW` and `CS` make the normals again with
+/// the design changes of `DE` in them, which `X` adds a second time (T3132);
+/// `Z`, `CC`, `CW` and `CS` drop the setup and the solution.
+// Ported from AVL 3.52 aoper.f: OPTGET (S: ENCALC and AERO; CC, CW, CS: ENCALC; Z, CC, CW, CS: LAIC, LSOL; A, R)
 pub(crate) fn leave_options(s: &mut OperSolver, o: &mut OperOptions) {
     let again = o.axis_forces.take();
     apply_options(s, o);
+    if std::mem::take(&mut o.normals_again) {
+        // ENCALC puts DELDES in the normals; GAMSUM adds it once more.
+        s.turned.clone_from(&s.deldes);
+        s.mesh.set_design_deflections(&s.turned);
+        s.session.keep_setup_for(&s.mesh);
+    }
+    if std::mem::take(&mut o.setup_again) {
+        s.session.reset_body_setup();
+        s.survey.reset();
+        s.last = None;
+        s.last_setup = None;
+    }
     s.axes = o.axis_options();
     let Some((t, axes)) = &mut s.last else {
         return;

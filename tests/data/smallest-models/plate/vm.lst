@@ -1,0 +1,18 @@
+
+ Shear/q and Bending Moment/q vs Y
+  Configuration: PLATE                                                       
+  Mach  =    0.000
+  alpha =    4.000    CLtot =    0.291
+  beta  =    3.000
+
+  Sref  =    10.00000
+  Bref  =    10.00000
+   
+ Surface:   1  
+Plate                                   
+     2Ymin/Bref =    0.0000000000000000     
+     2Ymax/Bref =    1.0000000000000000     
+   2Y/Bref      Vz/(q*Sref)      Mx/(q*Bref*Sref)
+    0.0000  0.145126         0.226760E-01
+    0.5000  0.725631E-01     0.907039E-02
+    1.0000   0.00000          0.00000    

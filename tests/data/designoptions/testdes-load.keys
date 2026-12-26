@@ -1,0 +1,31 @@
+oper
+a a 5
+o
+s 0.6
+
+de
+1 2.0
+4 -1.0
+
+x
+ft
+
+
+load testdes
+oper
+x
+ft
+
+o
+s
+
+
+st
+
+x
+ft
+
+st
+
+
+quit

@@ -8,7 +8,7 @@ volar\-replay \- Feed an AVL keystroke file (what one types after starting avl F
 .SH DESCRIPTION
 Feed an AVL keystroke file (what one types after starting avl FILE) through VOLAR\*(Aqs replays of AVL\*(Aqs OPER and MODE menus and print their terminal text (a VOLAR addition); a command VOLAR does not replay stops it with exit code 2
 .PP
-The mass file is the one beside the .avl file; the keystrokes\*(Aq MASS command reads another, as in AVL (there is no \-\-mass here).
+The mass file is the one beside the .avl file; the keystrokes\*(Aq MASS command reads another, as in AVL (there is no \-\-mass here). LOAD reads another .avl file and keeps the run cases and the mass file. A line the main menu has no command for is answered as AVL does, and a note on stderr gives the first one\*(Aqs number: a blank line too many in a menu sends the rest of the file there.
 .SH OPTIONS
 .TP
 \fB\-\-dir\fR \fI<DIR>\fR

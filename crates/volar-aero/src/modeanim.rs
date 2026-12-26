@@ -71,7 +71,7 @@ impl std::error::Error for AnimationError {}
 /// [`MODE_ITERATIONS`] (as MODE's `N`), its system matrices from the
 /// trimmed state, its eigenmodes, and every mode's frames at
 /// `mode_session`'s `T` movie frames; `unitl` is the mass file's length
-/// unit and `deldes` the design variables' values (AVL's `DELDES`, zero
+/// unit (`None` without a mass file: no apparent mass, as in AVL) and `deldes` the design variables' values (AVL's `DELDES`, zero
 /// past its end).
 ///
 /// # Errors
@@ -84,7 +84,7 @@ pub fn mode_animation(
     mesh: &Mesh,
     run: &RunFile,
     (ir, deldes): (usize, &[f64]),
-    unitl: f64,
+    unitl: impl Into<Option<f64>>,
     mode_session: &ModeSession,
 ) -> Result<ModeAnimation, AnimationError> {
     let RunFile::Read { tables, .. } = run else {

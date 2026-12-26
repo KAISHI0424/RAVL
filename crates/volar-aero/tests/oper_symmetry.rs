@@ -160,6 +160,97 @@ fn free_surfaces() {
     }
 }
 
+/// T2779: a half wing at a wall plane above a ground plane or below a free
+/// surface (both symmetry flags on): the nine listings and three `ST` MRF
+/// files (design variable 2 at 0, 0.1 and -0.1) as AVL's. AVL's image in
+/// both planes adds to the Trefftz plane's velocities and subtracts from
+/// their sensitivities, so the listed `CDffg02` misses the slope of the
+/// listed `CDff`: 24% low above the ground, 9% high at the free surface.
+/// With one plane (the header's own flags) it is that slope.
+#[test]
+fn both_symmetry_planes() {
+    // Value `k` of the last line that ends with `label`.
+    let value = |file: &str, label: &str, k: usize| -> f64 {
+        let line = file.lines().rfind(|l| l.ends_with(label)).expect(label);
+        line.split_whitespace().nth(k).unwrap().parse().unwrap()
+    };
+    // The slope of CDff with design variable 2 by a central difference,
+    // and the listed one.
+    let slopes = |dir: &std::path::Path| -> (f64, f64) {
+        let [st0, st1, st2] = ["st0.mrf", "st1.mrf", "st2.mrf"]
+            .map(|f| std::fs::read_to_string(dir.join(f)).unwrap());
+        let cdff = |f: &str| value(f, "| Trefftz Plane: CLff, CDff, CYff, e", 1);
+        (
+            (cdff(&st1) - cdff(&st2)) / 0.2,
+            value(&st0, "| Trefftz drag : CDffg*", 1),
+        )
+    };
+    for (name, izsym, line, ratio) in [
+        (
+            "testdes-wall-ground",
+            1,
+            " Z Symmetry: Ground plane at Zsym =   -0.5000\n",
+            0.758,
+        ),
+        (
+            "testdes-wall-free",
+            -1,
+            " Z Symmetry: Free surface at Zsym =   -0.5000\n",
+            1.086,
+        ),
+    ] {
+        let read = |f: &str| data(&format!("{name}/{f}"));
+        let keys = String::from_utf8(read(&format!("{name}.keys"))).unwrap();
+        for ground in [true, false] {
+            let (mut case, _) = common::load_case("testdes");
+            let h = &mut case.avl.header;
+            assert_eq!((h.iysym, h.izsym), (1, 0));
+            if ground {
+                (h.izsym, h.zsym) = (izsym, -0.5);
+            } else {
+                // One plane: the wall alone, then the ground alone.
+                (h.iysym, h.izsym, h.zsym) = if izsym == 1 {
+                    (1, 0, 0.0)
+                } else {
+                    (0, 1, -0.5)
+                };
+            }
+            let mesh = Mesh::from_avl(&case.avl, &volar_testdata::runs_dir(), false).unwrap();
+            let dir = scratch(&format!("{name}-{ground}"));
+            let text = replay_case("testdes", case, mesh, &keys, dir.clone());
+            let (by_difference, listed) = slopes(&dir);
+            if !ground {
+                assert!(
+                    (listed / by_difference - 1.0).abs() < 1e-6,
+                    "{name}, one plane: {listed} {by_difference}"
+                );
+                std::fs::remove_dir_all(&dir).unwrap();
+                continue;
+            }
+            let mut noise = common::compare_replay(&read(&format!("{name}.log")), &text);
+            for command in ["st", "sb", "sm", "ft", "fn", "fs", "fb", "vm", "hm"] {
+                let file = format!("{command}.lst");
+                noise +=
+                    common::compare_file(&read(&file), &std::fs::read(dir.join(&file)).unwrap());
+            }
+            for file in ["st0.mrf", "st1.mrf", "st2.mrf"] {
+                noise += common::compare_file(&read(file), &std::fs::read(dir.join(file)).unwrap());
+            }
+            eprintln!("{name}: {noise} round-off numbers differ");
+            let text = String::from_utf8(text).unwrap();
+            let y = " Y Symmetry: Wall plane   at Ysym =    0.0000\n";
+            assert!(text.contains(&format!("{y}{line}")), "{name}");
+            eprintln!("{name}: {listed} listed, {by_difference} by difference");
+            assert!((listed / by_difference - ratio).abs() < 1e-3, "{name}");
+            // AVL's own files show the same.
+            let avl = slopes(&workspace_root().join("tests/data/opersym").join(name));
+            assert!((avl.0 / by_difference - 1.0).abs() < 1e-9, "{name}");
+            assert!((avl.1 / listed - 1.0).abs() < 1e-9, "{name}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+}
+
 /// T1293: nine listings to files, on a Y wall plane and a Z ground plane.
 #[test]
 fn every_listing_file_leaves_the_lines_on_the_screen() {

@@ -11,6 +11,7 @@ mod locus;
 mod modes;
 mod polars;
 mod replay;
+mod replay_load;
 mod response;
 mod runcases;
 mod solve;

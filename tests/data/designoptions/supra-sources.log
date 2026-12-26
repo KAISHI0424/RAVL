@@ -1,0 +1,1888 @@
+
+ ===================================================
+  Athena Vortex Lattice  Program      Version  3.52
+  Copyright (C) 2002   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ ** Open error on file: supra
+    Trying alternative: supra.avl
+
+ Reading file: supra.avl  ...
+
+ Configuration: Supra 3.4m F3J                                              
+
+   Building body: Fuse pod                                
+     Reading body shape from file: fuseSupra.dat
+
+   Building surface: Inner Wing                              
+     Reading airfoil from file: ag40d.dat
+     Reading airfoil from file: ag41d.dat
+  
+   Building duplicate image-surface: Inner Wing (YDUP)                       
+
+   Building surface: Outer Wing                              
+     Reading airfoil from file: ag41d.dat
+     Reading airfoil from file: ag42d.dat
+     Reading airfoil from file: ag42d.dat
+     Reading airfoil from file: ag43d.dat
+     Reading airfoil from file: ag43d.dat
+  
+   Building duplicate image-surface: Outer Wing (YDUP)                       
+
+   Building surface: Stab                                    
+  
+   Building duplicate image-surface: Stab (YDUP)                             
+
+   Building surface: Fin                                     
+
+ Mach =    0.0000
+
+    1 Bodies
+    7 Solid surfaces
+   88 Strips
+  604 Vortices
+
+    4 Control variables
+    1 Design parameters
+
+ ---------------------------------------------------------------
+ Trying to read file: supra.mass  ...
+
+ Mass distribution read ...
+
+ Mass        =    1358.      Munit
+ Mass        =    1.358      kg
+
+ Ref. x,y,z  =    3.750       0.000       1.500      Lunit
+ C.G. x,y,z  =    3.750       0.000       1.604      Lunit
+ C.G. x,y,z  =   0.9524E-01   0.000      0.4073E-01  m
+
+ Ixx -Ixy -Ixz   |   0.4858     -0.9703E-04 -0.3206E-02  |
+      Iyy -Iyz = |               0.1008      -0.000      |  kg-m^2
+           Izz   |                           0.5829      |
+ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ Apparent mass, inertia
+
+ mxx  mxy  mxz   |    0.000       0.000       0.000      |
+      myy  myz = |               0.8131E-02  0.1330E-17  |  kg
+           mzz   |                           0.1399      |
+
+ Ixx -Ixy -Ixz   |   0.8764E-01  0.2905E-18 -0.2059E-02  |
+      Iyy -Iyz = |               0.6483E-02  0.5575E-20  |  kg-m^2
+           Izz   |                           0.9843E-02  |
+
+ ---------------------------------------------------------------
+ Trying to read file: supra.run  ...
+
+
+ Run cases read  ...
+    1: 0 deg bank                              
+    2: 0 deg bank                              
+    3: 0 deg bank                              
+    4: 0 deg bank                              
+    5: 0 deg bank                              
+
+
+ ==========================================================
+   Quit    Exit program
+
+  .OPER    Compute operating-point run cases
+  .MODE    Eigenvalue analysis of run cases
+  .TIME    Time-domain calculations
+
+   LOAD f  Read configuration input file
+   MASS f  Read mass distribution file
+   MSHO    Show mass distribution
+   CASE f  Read run case file
+
+   CINI    Clear and initialize run cases
+   MSET i  Apply mass file data to stored run case(s)
+
+  .PLOP    Plotting options
+   NAME s  Specify new configuration name
+
+ AVL   c>  
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+ ================================================
+ Current design parameter changes:
+
+    k   Parameter      change
+    1   twist               0.0000    
+
+ Enter  k, design changes (<return> if done) ...
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   0.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap       aileron    elevator   rudder     
+   1 -0.000E+00 -0.000E+00  0.770E-18  0.233E-18  0.276E-17 -0.000E+00  0.396E+00 -0.138E+01 -0.148E+01
+   2 -0.000E+00 -0.000E+00 -0.769E-18 -0.233E-18 -0.276E-17 -0.000E+00 -0.200E-04  0.656E-03 -0.188E-02
+   3 -0.000E+00 -0.000E+00 -0.944E-21  0.192E-21 -0.225E-20 -0.000E+00  0.112E-10  0.197E-09  0.108E-08
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =   2.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.04826     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =  -0.00305     Cmtot =  -0.00000
+  CZtot =  -0.89798     Cntot =   0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.89877
+  CDtot =   0.03019
+  CDvis =   0.01500     CDind = 0.0151937
+  CLff  =   0.89848     CDff  = 0.0152285    | Trefftz
+  CYff  =  -0.00256         e =    0.9737    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.39645
+   elevator        =  -1.37580
+   rudder          =  -1.47838
+
+   twist           =   3.00000
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+Enter filename, or <return> for screen output   s>   ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =   2.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.04826     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =  -0.00305     Cmtot =  -0.00000
+  CZtot =  -0.89798     Cntot =   0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.89877
+  CDtot =   0.03019
+  CDvis =   0.01500     CDind = 0.0151937
+  CLff  =   0.89848     CDff  = 0.0152285    | Trefftz
+  CYff  =  -0.00256         e =    0.9737    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.39645
+   elevator        =  -1.37580
+   rudder          =  -1.47838
+
+   twist           =   3.00000
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+   ======================================
+    P rint default output for...
+        total     :   T
+        surfaces  :   F
+        strips    :   F
+        elements  :   F
+
+    H inge mom. output:   F
+    D erivative output:   F
+
+    T rail.leg forces :   F
+    V iscous forces   :   F
+    B ody forces      :   T
+    N ear-field forces:   F
+
+    A xis orient. :  Standard axis orientation,  X fwd, Z down         
+    R ate,mom axes:  Rates,moments about Stability Axes, X along Vinf  
+    Z  symmetry   :   0 @ Z =    0.0000
+    S pan axis x/c:      0.2500
+    CC core vortex radius/chord ratio:     0.00000
+    CW core radius/stripwidth ratio:     2.00000
+    CS source-doublet core/radius ratio:     1.00000
+
+ ..Select item to change   c>  
+ Enter core source radius/strip width:   1.00000
+
+   ======================================
+    P rint default output for...
+        total     :   T
+        surfaces  :   F
+        strips    :   F
+        elements  :   F
+
+    H inge mom. output:   F
+    D erivative output:   F
+
+    T rail.leg forces :   F
+    V iscous forces   :   F
+    B ody forces      :   T
+    N ear-field forces:   F
+
+    A xis orient. :  Standard axis orientation,  X fwd, Z down         
+    R ate,mom axes:  Rates,moments about Stability Axes, X along Vinf  
+    Z  symmetry   :   0 @ Z =    0.0000
+    S pan axis x/c:      0.2500
+    CC core vortex radius/chord ratio:     0.00000
+    CW core radius/stripwidth ratio:     2.00000
+    CS source-doublet core/radius ratio:     1.00000
+
+ ..Select item to change   c>  
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>   * Execute flow calculation first!
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap       aileron    elevator   rudder     
+   1 -0.000E+00 -0.000E+00  0.187E-19  0.221E-20  0.554E-19 -0.000E+00  0.427E-02  0.162E+00  0.114E+00
+   2 -0.000E+00 -0.000E+00 -0.187E-19 -0.221E-20 -0.554E-19 -0.000E+00 -0.165E-06  0.558E-05 -0.162E-04
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   2.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.05081     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00337     Cmtot =   0.00000
+  CZtot =  -0.96988     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.97062
+  CDtot =   0.03392
+  CDvis =   0.01500     CDind = 0.0189224
+  CLff  =   0.97045     CDff  = 0.0190314    | Trefftz
+  CYff  =  -0.00287         e =    0.9090    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.40072
+   elevator        =  -1.21423
+   rudder          =  -1.36475
+
+   twist           =   3.00000
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+Enter filename, or <return> for screen output   s>   ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   2.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.05081     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00337     Cmtot =   0.00000
+  CZtot =  -0.96988     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   0.97062
+  CDtot =   0.03392
+  CDvis =   0.01500     CDind = 0.0189224
+  CLff  =   0.97045     CDff  = 0.0190314    | Trefftz
+  CYff  =  -0.00287         e =    0.9090    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.40072
+   elevator        =  -1.21423
+   rudder          =  -1.36475
+
+   twist           =   3.00000
+ ---------------------------------------------------------------
+
+ Stability-axis derivatives...
+
+                             alpha                beta
+                  ----------------    ----------------
+ z' force CL |    CLa =   5.835003    CLb =  -0.064269
+ y  force CY |    CYa =  -0.000123    CYb =  -0.228346
+ x  force CD |    CDa =   0.210332    CDb =  -0.010052
+ x' mom.  Cl'|    Cla =  -0.002410    Clb =  -0.121867
+ y  mom.  Cm |    Cma =  -0.790058    Cmb =  -0.013869
+ z' mom.  Cn'|    Cna =  -0.003861    Cnb =   0.041239
+
+                     roll rate  p'      pitch rate  q'        yaw rate  r'
+                  ----------------    ----------------    ----------------
+ z' force CL |    CLp =   0.004681    CLq =   7.379862    CLr =   0.008357
+ y  force CY |    CYp =  -0.175266    CYq =  -0.002695    CYr =   0.215701
+ x  force CD |    CDp =  -0.006605    CDq =   0.240941    CDr =   0.006766
+ x' mom.  Cl'|    Clp =  -0.643910    Clq =  -0.003747    Clr =   0.282266
+ y  mom.  Cm |    Cmp =  -0.002534    Cmq = -17.008359    Cmr =   0.006319
+ z' mom.  Cn'|    Cnp =  -0.104037    Cnq =  -0.000335    Cnr =  -0.049255
+
+                  flap         d01     aileron      d02     elevator     d03     rudder       d04 
+                  ----------------    ----------------    ----------------    ----------------
+ z' force CL |   CLd01 =   0.052754   CLd02 =   0.000060   CLd03 =   0.007066   CLd04 =   0.000011
+ y  force CY |   CYd01 =   0.000004   CYd02 =   0.002983   CYd03 =  -0.000009   CYd04 =  -0.002881
+ x  force CD |   CDd01 =   0.001916   CDd02 =   0.000135   CDd03 =   0.000240   CDd04 =  -0.000070
+ x' mom.  Cl'|   Cld01 =   0.000010   Cld02 =   0.010450   Cld03 =  -0.000002   Cld04 =  -0.000046
+ y  mom.  Cm |   Cmd01 =  -0.000173   Cmd02 =  -0.000019   Cmd03 =  -0.030321   Cmd04 =  -0.000083
+ z' mom.  Cn'|   Cnd01 =  -0.000044   Cnd02 =  -0.000481   Cnd03 =   0.000002   Cnd04 =   0.000913
+ Trefftz drag| CDffd01 =   0.001911 CDffd02 =   0.000015 CDffd03 =   0.000209 CDffd04 =   0.000029
+ span eff.   |    ed01 =   0.007426    ed02 =  -0.000641    ed03 =   0.003297    ed04 =  -0.001392
+
+
+
+                  twist        g01 
+                  ----------------
+ z' force CL |   CLg01 =   0.023258
+ y  force CY |   CYg01 =   0.000002
+ x  force CD |   CDg01 =   0.001383
+ x' mom.  Cl'|   Clg01 =  -0.000008
+ y  mom.  Cm |   Cmg01 =   0.001756
+ z' mom.  Cn'|   Cng01 =  -0.000034
+ Trefftz drag| CDffg01 =   0.001410
+ span eff.   |    eg01 =  -0.023669
+
+
+
+ Neutral point  Xnp =   4.779038
+
+ Clb Cnr / Clr Cnb  =   0.515672    (  > 1 if spirally stable )
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+Enter filename, or <return> for screen output   s>   ---------------------------------------------------------------
+ Body Forces (referred to Sref,Cref,Bref about Xref,Yref,Zref)
+ Standard axis orientation,  X fwd, Z down         
+
+  Sref =   1034.       Cref =    7.6000   Bref =  133.8600
+  Xref =      3.7500   Yref =    0.0000   Zref =    0.0000
+
+ Run case: 0 deg bank                              
+  Alpha =   5.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   2.00000     qc/2V =  -0.00000     q'c/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+
+ Ibdy       Length        Asurf          Vol          CL          CD          Cm          CY          Cn          Cl
+    1    67.500000   218.741901    74.606255    0.000030    0.000002    0.001450   -0.000013   -0.000033    0.000000   Fuse pod
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+   ======================================
+    P rint default output for...
+        total     :   T
+        surfaces  :   F
+        strips    :   F
+        elements  :   F
+
+    H inge mom. output:   F
+    D erivative output:   F
+
+    T rail.leg forces :   F
+    V iscous forces   :   F
+    B ody forces      :   T
+    N ear-field forces:   F
+
+    A xis orient. :  Standard axis orientation,  X fwd, Z down         
+    R ate,mom axes:  Rates,moments about Stability Axes, X along Vinf  
+    Z  symmetry   :   0 @ Z =    0.0000
+    S pan axis x/c:      0.2500
+    CC core vortex radius/chord ratio:     0.00000
+    CW core radius/stripwidth ratio:     2.00000
+    CS source-doublet core/radius ratio:     1.00000
+
+ ..Select item to change   c>    
+ Currently:
+ Z Symmetry: No symmetry assumed
+ Enter symmetry flag: -1 Free surface
+                       0 no Z symmetry
+                       1 Ground plane
+ Enter Z for symmetry plane: 
+   ======================================
+    P rint default output for...
+        total     :   T
+        surfaces  :   F
+        strips    :   F
+        elements  :   F
+
+    H inge mom. output:   F
+    D erivative output:   F
+
+    T rail.leg forces :   F
+    V iscous forces   :   F
+    B ody forces      :   T
+    N ear-field forces:   F
+
+    A xis orient. :  Standard axis orientation,  X fwd, Z down         
+    R ate,mom axes:  Rates,moments about Stability Axes, X along Vinf  
+    Z  symmetry   :   1 @ Z =   -3.0000
+    S pan axis x/c:      0.2500
+    CC core vortex radius/chord ratio:     0.00000
+    CW core radius/stripwidth ratio:     2.00000
+    CS source-doublet core/radius ratio:     1.00000
+
+ ..Select item to change   c>  
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>    Building normalwash AIC matrix...
+  Factoring normalwash AIC matrix...
+  Building source+doublet strength AIC matrix...
+  Building source+doublet velocity AIC matrix...
+  Building bound-vortex velocity matrix...
+
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap       aileron    elevator   rudder     
+   1 -0.643E-16 -0.000E+00  0.187E-18  0.264E-18 -0.133E-18 -0.000E+00  0.935E-02 -0.181E+01  0.944E-01
+   2  0.112E-17 -0.000E+00 -0.187E-18 -0.263E-18  0.133E-18 -0.000E+00  0.167E-05  0.602E-02 -0.193E-04
+   3  0.204E-22 -0.000E+00 -0.185E-21 -0.145E-20 -0.399E-22 -0.000E+00  0.136E-11  0.668E-07 -0.237E-09
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+ Z Symmetry: Ground plane at Zsym =   -3.0000
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =   2.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.07478     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =  -0.00359     Cmtot =  -0.00000
+  CZtot =  -1.07363     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   1.07606
+  CDtot =   0.01909
+  CDvis =   0.01500     CDind = 0.0040874
+  CLff  =   1.15356     CDff  = 0.0110099    | Trefftz
+  CYff  =  -0.00310         e =    2.2201    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.41007
+   elevator        =  -3.01480
+   rudder          =  -1.27033
+
+   twist           =   3.00000
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+Enter filename, or <return> for screen output   s>   ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+ Z Symmetry: Ground plane at Zsym =   -3.0000
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =   2.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.07478     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =  -0.00359     Cmtot =  -0.00000
+  CZtot =  -1.07363     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   1.07606
+  CDtot =   0.01909
+  CDvis =   0.01500     CDind = 0.0040874
+  CLff  =   1.15356     CDff  = 0.0110099    | Trefftz
+  CYff  =  -0.00310         e =    2.2201    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.41007
+   elevator        =  -3.01480
+   rudder          =  -1.27033
+
+   twist           =   3.00000
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+ ================================================
+ Current design parameter changes:
+
+    k   Parameter      change
+    1   twist               3.0000    
+
+ Enter  k, design changes (<return> if done) ...
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap       aileron    elevator   rudder     
+   1 -0.849E-16 -0.000E+00  0.100E-18  0.461E-20 -0.981E-20 -0.000E+00 -0.299E-02 -0.178E+00 -0.121E+00
+   2 -0.402E-20 -0.000E+00 -0.100E-18 -0.461E-20  0.981E-20 -0.000E+00 -0.263E-06  0.584E-04 -0.118E-05
+   3 -0.180E-26 -0.000E+00 -0.173E-23  0.165E-23 -0.225E-23 -0.000E+00 -0.320E-14  0.629E-11 -0.251E-13
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+ Z Symmetry: Ground plane at Zsym =   -3.0000
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =   2.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.07097     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00325     Cmtot =  -0.00000
+  CZtot =  -1.00354     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   1.00590
+  CDtot =   0.01678
+  CDvis =   0.01500     CDind = 0.0017769
+  CLff  =   1.07746     CDff  = 0.0081063    | Trefftz
+  CYff  =  -0.00277         e =    2.6306    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.40708
+   elevator        =  -3.19244
+   rudder          =  -1.39167
+
+   twist           =   0.00000
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+Enter filename, or <return> for screen output   s>   ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+ Z Symmetry: Ground plane at Zsym =   -3.0000
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =   2.00000     qc/2V =  -0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.07097     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00325     Cmtot =  -0.00000
+  CZtot =  -1.00354     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   1.00590
+  CDtot =   0.01678
+  CDvis =   0.01500     CDind = 0.0017769
+  CLff  =   1.07746     CDff  = 0.0081063    | Trefftz
+  CYff  =  -0.00277         e =    2.6306    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.40708
+   elevator        =  -3.19244
+   rudder          =  -1.39167
+
+   twist           =   0.00000
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap       aileron    elevator   rudder     
+   1 -0.365E-15 -0.000E+00  0.238E-17 -0.628E-18 -0.000E+00 -0.000E+00  0.407E+00 -0.321E+01 -0.139E+01
+   2 -0.313E-17 -0.000E+00 -0.238E-17  0.627E-18  0.920E-21 -0.000E+00 -0.961E-04  0.192E-01 -0.807E-03
+   3  0.221E-22 -0.000E+00 -0.645E-21  0.554E-21 -0.920E-21 -0.000E+00  0.140E-09  0.676E-06 -0.236E-08
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+ Z Symmetry: Ground plane at Zsym =   -3.0000
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   2.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.07097     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00325     Cmtot =   0.00000
+  CZtot =  -1.00354     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   1.00590
+  CDtot =   0.01678
+  CDvis =   0.01500     CDind = 0.0017769
+  CLff  =   1.07746     CDff  = 0.0081063    | Trefftz
+  CYff  =  -0.00277         e =    2.6306    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.40708
+   elevator        =  -3.19244
+   rudder          =  -1.39167
+
+   twist           =   0.00000
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+Enter filename, or <return> for screen output   s>   ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+ Z Symmetry: Ground plane at Zsym =   -3.0000
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   2.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =   0.00000
+
+  CXtot =   0.07097     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00325     Cmtot =   0.00000
+  CZtot =  -1.00354     Cntot =  -0.00000     Cn'tot =  -0.00000
+
+  CLtot =   1.00590
+  CDtot =   0.01678
+  CDvis =   0.01500     CDind = 0.0017769
+  CLff  =   1.07746     CDff  = 0.0081063    | Trefftz
+  CYff  =  -0.00277         e =    2.6306    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.40708
+   elevator        =  -3.19244
+   rudder          =  -1.39167
+
+   twist           =   0.00000
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+   ======================================
+    P rint default output for...
+        total     :   T
+        surfaces  :   F
+        strips    :   F
+        elements  :   F
+
+    H inge mom. output:   F
+    D erivative output:   F
+
+    T rail.leg forces :   F
+    V iscous forces   :   F
+    B ody forces      :   T
+    N ear-field forces:   F
+
+    A xis orient. :  Standard axis orientation,  X fwd, Z down         
+    R ate,mom axes:  Rates,moments about Stability Axes, X along Vinf  
+    Z  symmetry   :   1 @ Z =   -3.0000
+    S pan axis x/c:      0.2500
+    CC core vortex radius/chord ratio:     0.00000
+    CW core radius/stripwidth ratio:     2.00000
+    CS source-doublet core/radius ratio:     1.00000
+
+ ..Select item to change   c>  
+ Enter x/c location of spanwise ref. axis:    0.2500
+
+   ======================================
+    P rint default output for...
+        total     :   T
+        surfaces  :   F
+        strips    :   F
+        elements  :   F
+
+    H inge mom. output:   F
+    D erivative output:   F
+
+    T rail.leg forces :   F
+    V iscous forces   :   F
+    B ody forces      :   T
+    N ear-field forces:   F
+
+    A xis orient. :  Standard axis orientation,  X fwd, Z down         
+    R ate,mom axes:  Rates,moments about Stability Axes, X along Vinf  
+    Z  symmetry   :   1 @ Z =   -3.0000
+    S pan axis x/c:      0.2500
+    CC core vortex radius/chord ratio:     0.00000
+    CW core radius/stripwidth ratio:     2.00000
+    CS source-doublet core/radius ratio:     1.00000
+
+ ..Select item to change   c>  
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+ iter d(alpha)   d(beta)    d(pb/2V)   d(qc/2V)   d(rb/2V)   flap       aileron    elevator   rudder     
+   1 -0.635E-16 -0.000E+00 -0.139E-18  0.305E-19  0.347E-18 -0.000E+00 -0.481E-02 -0.164E+00 -0.120E+00
+   2 -0.916E-20 -0.000E+00  0.139E-18 -0.304E-19 -0.347E-18 -0.000E+00 -0.227E-06  0.496E-04 -0.937E-06
+   3  0.429E-27 -0.000E+00 -0.150E-23 -0.103E-22  0.153E-23 -0.000E+00  0.185E-14  0.453E-11 -0.182E-13
+ ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+ Z Symmetry: Ground plane at Zsym =   -3.0000
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =   2.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.06630     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00292     Cmtot =  -0.00000
+  CZtot =  -0.93270     Cntot =   0.00000     Cn'tot =   0.00000
+
+  CLtot =   0.93493
+  CDtot =   0.01525
+  CDvis =   0.01500     CDind = 0.0002549
+  CLff  =   1.00120     CDff  = 0.0060673    | Trefftz
+  CYff  =  -0.00244         e =    3.0347    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.40226
+   elevator        =  -3.35606
+   rudder          =  -1.51179
+
+   twist           =   0.00000
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+Enter filename, or <return> for screen output   s>   ---------------------------------------------------------------
+ Vortex Lattice Output -- Total Forces
+
+ Configuration: Supra 3.4m F3J                                              
+     # Surfaces =   7
+     # Strips   =  88
+     # Vortices = 604
+ Z Symmetry: Ground plane at Zsym =   -3.0000
+
+  Sref =  1034.0       Cref =  7.6000       Bref =  133.86    
+  Xref =  3.7500       Yref =  0.0000       Zref =  0.0000    
+
+ Standard axis orientation,  X fwd, Z down         
+
+ Run case: 0 deg bank                              
+
+  Alpha =   5.00000     pb/2V =   0.00000     p'b/2V =   0.00000
+  Beta  =   2.00000     qc/2V =   0.00000
+  Mach  =     0.000     rb/2V =   0.00000     r'b/2V =  -0.00000
+
+  CXtot =   0.06630     Cltot =  -0.00000     Cl'tot =  -0.00000
+  CYtot =  -0.00292     Cmtot =  -0.00000
+  CZtot =  -0.93270     Cntot =   0.00000     Cn'tot =   0.00000
+
+  CLtot =   0.93493
+  CDtot =   0.01525
+  CDvis =   0.01500     CDind = 0.0002549
+  CLff  =   1.00120     CDff  = 0.0060673    | Trefftz
+  CYff  =  -0.00244         e =    3.0347    | Plane  
+
+   flap            =   0.00000
+   aileron         =   0.40226
+   elevator        =  -3.35606
+   rudder          =  -1.51179
+
+   twist           =   0.00000
+ ---------------------------------------------------------------
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  MRF: all subsequent output in full-precision machine readable format
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+Enter filename, or <return> for screen output   s>  mrftot: fileid = DERMATS
+DERMATS
+VERSION 1.0
+Vortex Lattice Output -- Total Forces
+Supra 3.4m F3J                                              
+     7      | # surfaces
+    88      | # strips
+   604      | # vortices
+ -3.000000000000000E+00      | Z Symmetry: Ground plane
+  1.034000000000000E+03  7.600000000000000E+00  1.338600000000000E+02      | Sref, Cref, Bref
+  3.750000000000000E+00  0.000000000000000E+00  0.000000000000000E+00      | Xref, Yref, Zref
+Standard axis orientation,  X fwd, Z down         
+0 deg bank                              
+  5.000000000000000E+00  9.164682190978730E-32  9.178140934324764E-32      | Alpha, pb/2V, p'b/2V
+  2.000000000000000E+00  7.571363189673015E-31      | Beta, qc/2V
+  0.000000000000000E+00  5.545604277144451E-33 -2.463045255403654E-33      | Mach, rb/2V, r'b/2V
+  6.629684995951461E-02 -6.580228390304236E-18 -6.542786238664713E-18      | CXtot, Cltot, Cl'tot
+ -2.920571529096272E-03 -7.155734338404329E-18      | CYtot, Cmtot
+ -9.327016169437609E-01  1.423015351387225E-19  7.152647276417042E-19      | CZtot, Cntot, Cn'tot
+  9.349305569010243E-01      | CLtot
+  1.525486935153637E-02      | CDtot
+  1.500000000000000E-02  2.548693515363638E-04      | CDvis, CDind
+  1.001201761153339E+00  6.067268274565066E-03 -2.435922207800234E-03  3.034740823298341E+00      | Trefftz Plane: CLff, CDff, CYff, e
+CONTROL
+     4
+  0.000000000000000E+00  flap            
+  4.022599643694200E-01  aileron         
+ -3.356055196920139E+00  elevator        
+ -1.511786258719635E+00  rudder          
+DESIGN
+     1
+  0.000000000000000E+00  twist           
+
+Stability-axis derivatives...
+alpha, beta
+  6.366340599626880E+00 -6.157398218726555E-02  | z' force CL  : CLa, CLb
+ -1.818008275815079E-04 -2.421714283412518E-01  | y force CY   : CYa, CYb
+ -5.848212967989530E-02 -9.273137391401856E-03  | x' force CD  : CDa, CDb
+ -2.887969556963276E-03 -1.325639219413386E-01  | x' mom.  Cl' : Cla, Clb
+ -1.301087765391950E+00 -1.422400761299799E-02  | y  mom.  Cm  : Cma, Cmb
+ -4.385382090305564E-03  4.298277361393394E-02  | z' mom.  Cn' : Cna, Cnb
+roll rate  p', pitch rate  q', yaw rate  r'
+  5.822119392124992E-03  7.837071444118368E+00  8.368587713875962E-03  | z' force CL  : CLp, CLq, CLr
+ -2.264869878496891E-01 -3.231394546461641E-03  2.060710119605852E-01  | y force CY   : CYp, CYq, CYr
+ -8.844169050643393E-03  3.368271802528126E-02  6.376182021266334E-03  | x' force CD  : CDp, CDq, CDr
+ -7.117385391911668E-01 -4.356607200190272E-03  2.243374765688534E-01  | x' mom.  Cl' : Clp, Clq, Clr
+ -4.917046282386659E-03 -1.877581899021812E+01  6.285281417364407E-03  | y  mom.  Cm  : Cmp, Cmq, Cmr
+ -9.995310667363004E-02 -5.354398750443980E-04 -4.351831473760970E-02  | z' mom.  Cn' : Cnp, Cnq, Cnr
+   4  | # control vars
+flap            
+aileron         
+elevator        
+rudder          
+  5.440808855662217E-02  1.278085545710597E-05  7.100164974699966E-03  1.115967983527566E-05  | z' force CL  : CLd*
+  3.329954396789510E-06  3.947407993961263E-03 -6.558581197465765E-06 -2.955039197752322E-03  | y force CY   : CYd*
+  8.718253915595196E-05  1.718507838815954E-04  6.331367559897268E-05 -7.705366379467149E-05  | x force CD   : CDd*
+  5.020559550840425E-06  1.130359324003584E-02 -1.529401215110132E-06 -5.067088768336433E-05  | x' mom.  Cl' : Cld*
+ -4.116448096361712E-03  4.235400821520175E-05 -3.273968333835536E-02 -8.761257193117810E-05  | y mom.  Cm   : Cmd*
+ -4.557991060583690E-05 -2.154997872099565E-04  1.957101309085529E-06  9.343433865969897E-04  | z' mom.  Cn  : Cnd*
+  7.783695175038009E-04  1.006938941321811E-05  2.709168307459840E-05  2.553873992680277E-05  | Trefftz drag : CDffd*
+ -1.133352317157837E-02 -4.714491952537546E-03  3.014859723191399E-02 -1.273007979465269E-02  | span eff.    : ed*
+   1  | # design vars
+twist           
+  2.345628247490764E-02  | z' force CL  : CLg*
+  3.069122891727724E-06  | y force CY   : CYg*
+  3.749457708216606E-04  | x force CD   : CDg*
+ -1.036499724128921E-05  | x' mom.  Cl' : Clg*
+  1.712282488966761E-03  | y mom.  Cm   : Cmg*
+ -3.730267834728895E-05  | z' mom.  Cn  : Cng*
+  5.327156291976268E-04  | Trefftz drag : CDffg*
+ -1.142843089119249E-01  | span eff.    : eg*
+  5.303210492313018E+00  | Neutral point  Xnp
+  5.982754005982587E-01  | Clb Cnr / Clr Cnb ( > 1 if spirally stable )
+
+ Operation of run case 1/5:  0 deg bank                              
+ ==========================================================
+
+  variable          constraint              
+  ------------      ------------------------
+  A lpha        ->  alpha       =   5.000         
+  B eta         ->  beta        =   2.000         
+  R oll  rate   ->  pb/2V       =   0.000         
+  P itch rate   ->  qc/2V       =   0.000         
+  Y aw   rate   ->  rb/2V       =   0.000         
+  D1  flap      ->  flap        =   0.000         
+  D2  aileron   ->  Cl roll mom =   0.000         
+  D3  elevator  ->  Cm pitchmom =   0.000         
+  D4  rudder    ->  Cn yaw  mom =   0.000         
+  ------------      ------------------------
+
+  C1  set level or banked  horizontal flight constraints
+  C2  set steady pitch rate (looping) flight constraints
+  M odify parameters                                    
+
+ "#" select  run case          L ist defined run cases   
+  +  add new run case          S ave run cases to file   
+  -  delete  run case          F etch run cases from file
+  N ame current run case       W rite forces to file     
+
+ eX ecute run case             I nitialize variables     
+
+  G eometry plot               T refftz Plane plot       
+
+  ST  stability derivatives    FT  total   forces        
+  SB  body-axis derivatives    FN  surface forces        
+  RE  reference quantities     FS  strip   forces (FSB bodyaxes)
+  DE  design changes           FE  element forces        
+  O ptions                     FB  body forces           
+                               HM  hinge moments         
+  OB offbody flow survey       VM  strip shear,moment    
+  MRF  machine-readable format CPOM OML surface pressures
+
+ .OPER (case 1/5)   c>  
+ AVL   c>  

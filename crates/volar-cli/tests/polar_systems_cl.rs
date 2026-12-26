@@ -46,7 +46,7 @@ fn loaded(d: &Path) -> Loaded {
         mesh,
         run: case.run,
         run_name: "test.run".into(),
-        unitl: 1.0,
+        unitl: None,
         designs: Vec::new(),
     }
 }

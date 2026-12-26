@@ -14,6 +14,8 @@ use crate::listings::{Listing, SolvedState};
 use crate::offbody::Survey;
 use crate::options::OperOptions;
 use crate::refmenu::References;
+use volar_geom::apparent::ApparentMass;
+use volar_geom::leftover::ControlArrays;
 use volar_geom::mesh::Mesh;
 use volar_io::avl::VortexCore;
 use volar_io::case::{Case, RunFile};
@@ -48,6 +50,9 @@ pub struct OperSolver {
     pub deldes: Vec<f64>,
     /// The points and velocities of OPER's `OB` (T2791).
     pub survey: Survey,
+    /// `CDREF` as the last `EXEC` or OPER's `RE` left it, which the `O`
+    /// menu's `S` sums the forces with (T2785).
+    pub cdref: f64,
     /// `DCP` as the last `EXEC` left it (also a failed one, OPER's or
     /// MODE's), which `CPOM` writes whether or not that solution is still
     /// valid: each vortex element's load, all zero before the first.
@@ -56,6 +61,17 @@ pub struct OperSolver {
     /// take them (T2783), as they take the menu's symmetry plane, core
     /// sizes, spanwise axis and force options, also without an `X` between.
     pub axes: AxisOptions,
+    /// The apparent mass a top-level `LOAD` left (T2786): AVL's `LOAD` does
+    /// not compute it again, so MODE goes on with the one of the
+    /// configuration the mass file was read for. `None`: that of `mesh`.
+    pub apparent: Option<ApparentMass>,
+    /// AVL's control and design arrays once a `LOAD` read a configuration
+    /// over another (T2786).
+    leftover: Option<ControlArrays>,
+    /// `DELDES` when `ENCALC` last ran: the design changes in the normals of
+    /// `mesh`. Zero but after an `O` menu item that runs it (T3132) or a
+    /// `LOAD` (T2786).
+    turned: Vec<f64>,
     /// VOLAR's own (T1065): MODE's `N` and `C` add the alpha-dot and
     /// beta-dot terms to the system; OPER copies
     /// [`OperOptions::rate_terms`] here.
@@ -75,7 +91,7 @@ impl OperSolver {
     // Ported from AVL 3.52 avl.f: VARINI (DELDES)
     #[must_use]
     pub fn new(case: Case, mesh: Mesh) -> Self {
-        let deldes = vec![0.0; mesh.n_designs];
+        let n_designs = mesh.n_designs;
         let dcp = vec![0.0; mesh.vortices.len()];
         Self {
             case,
@@ -85,14 +101,57 @@ impl OperSolver {
             span_axis: 0.25,
             last_setup: None,
             rsys: [0.0; volar_dyn::sysmat::NSYS],
-            deldes,
+            deldes: vec![0.0; n_designs],
             survey: Survey::default(),
+            cdref: 0.0,
             dcp,
             axes: AxisOptions::default(),
+            apparent: None,
+            leftover: None,
+            turned: vec![0.0; n_designs],
             rate_terms: false,
             lag_along: false,
             lag_pairs: Vec::new(),
         }
+    }
+
+    /// AVL's top-level `LOAD` of the configuration `avl`, read from `path`,
+    /// with its vortex lattice `mesh` (T2786): the state, the solution, the
+    /// setup and the design changes are gone; the options `options` (after
+    /// [`OperOptions::load`]), the mass file, the apparent mass, the
+    /// survey's points, the run cases and what the new surfaces leave of
+    /// the old ones' control data ([`ControlArrays`]) stay.
+    // Ported from AVL 3.52 avl.f: AVL (the LOAD command)
+    pub fn load(
+        &mut self,
+        avl: volar_io::avl::AvlFile,
+        path: std::path::PathBuf,
+        mut mesh: Mesh,
+        options: &OperOptions,
+    ) {
+        if self.apparent.is_none() {
+            let unitl = self.case.mass.as_ref().map(|m| m.length_unit.value);
+            self.apparent = Some(ApparentMass::at_start_up(&self.mesh, unitl));
+        }
+        let arrays = self.leftover.get_or_insert_with(|| {
+            let mut first = ControlArrays::default();
+            first.read(&self.case.avl, &mut self.mesh.clone());
+            first
+        });
+        arrays.read(&avl, &mut mesh);
+        self.turned = arrays.design_changes(&self.deldes, mesh.n_designs);
+        mesh.set_design_deflections(&self.turned);
+        self.case.avl = avl;
+        self.case.avl_path = path;
+        self.deldes = vec![0.0; mesh.n_designs];
+        self.dcp.resize(mesh.vortices.len(), 0.0);
+        self.mesh = mesh;
+        self.session = Session::new();
+        self.last = None;
+        self.last_setup = None;
+        self.span_axis = 0.25;
+        self.survey.reset();
+        apply_options(self, options);
     }
 
     /// A fresh session on `case` and its mesh with the run cases OPER's
@@ -249,6 +308,7 @@ pub fn exec_with_text(
     let r = s
         .session
         .exec(&s.case.avl, &s.mesh, run, &s.deldes, iterations, axes);
+    s.cdref = run.cdref;
     s.survey.executed(
         run.mach,
         run.xyz_ref,
@@ -311,8 +371,12 @@ fn apply_options(s: &mut OperSolver, o: &OperOptions) {
         let path = &s.case.avl_path;
         let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
         let latin1 = std::fs::read(path).is_ok_and(|b| volar_io::text::decode(&b).latin1);
-        let mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
+        let mut mesh = Mesh::from_avl_with_span_axis(&s.case.avl, dir, latin1, o.span_axis)
             .expect("the mesh built before builds again");
+        if let Some(arrays) = &mut s.leftover {
+            arrays.read(&s.case.avl, &mut mesh);
+        }
+        mesh.set_design_deflections(&s.turned);
         s.session.keep_setup_for(&mesh);
         s.mesh = mesh;
         s.span_axis = o.span_axis;
@@ -324,11 +388,28 @@ fn apply_options(s: &mut OperSolver, o: &OperOptions) {
 /// `EXEC`, of `X` or of MODE. The solution already found is listed in the
 /// menu's axes from now on, and `S` computed its forces again (AVL's `AERO`:
 /// the same circulation with the moved strip axes and the force options of
-/// that moment, T2784).
-// Ported from AVL 3.52 aoper.f: OPTGET (S: ENCALC and AERO; A, R)
+/// that moment, T2784). `S`, `CC`, `CW` and `CS` make the normals again with
+/// the design changes of `DE` in them, which `X` adds a second time (T3132);
+/// `Z`, `CC`, `CW` and `CS` drop the setup and the solution.
+// Ported from AVL 3.52 aoper.f: OPTGET (S: ENCALC and AERO; CC, CW, CS: ENCALC; Z, CC, CW, CS: LAIC, LSOL; A, R)
 pub(crate) fn leave_options(s: &mut OperSolver, o: &mut OperOptions) {
     let again = o.axis_forces.take();
     apply_options(s, o);
+    if std::mem::take(&mut o.normals_again) {
+        // ENCALC puts DELDES in the normals; GAMSUM adds it once more.
+        s.turned.clone_from(&s.deldes);
+        s.mesh.set_design_deflections(&s.turned);
+        s.session.keep_setup_for(&s.mesh);
+    }
+    if std::mem::take(&mut o.setup_again) {
+        s.session.reset_body_setup();
+        s.last = None;
+        s.last_setup = None;
+    }
+    // CW leaves LOBAIC: the survey goes on with its old cores (T3133).
+    if std::mem::take(&mut o.survey_again) {
+        s.survey.reset();
+    }
     s.axes = o.axis_options();
     let Some((t, axes)) = &mut s.last else {
         return;
@@ -338,9 +419,18 @@ pub(crate) fn leave_options(s: &mut OperSolver, o: &mut OperOptions) {
         && let Some(setup) = &s.last_setup
         && setup.serves(&t.point)
     {
-        let setup = (**setup).clone().with_force_options(forces);
-        if let Ok(solution) = setup.solve(&s.case.avl, &s.mesh, &t.point, &s.deldes) {
+        // AERO takes XYZREF and CDREF as a later `RE` left them (T2785).
+        let mut point = t.point.clone();
+        point.xyz_ref = s.survey.xyz_ref;
+        point.cdref = s.cdref;
+        let setup = (**setup)
+            .clone()
+            .with_force_options(forces)
+            .summed_about(point.xyz_ref);
+        if let Ok(solution) = setup.solve(&s.case.avl, &s.mesh, &point, &s.deldes) {
             t.solution = solution;
+            t.point = point;
+            s.last_setup = Some(Arc::new(setup));
         }
     }
 }
@@ -651,11 +741,6 @@ pub fn last_listing_as(
     let (t, axes) = s.last.clone()?;
     follow(s, tables, refs);
     let state = solved_state(s, &t, irun, axes);
-    Some(if mrf && which.has_mrf() {
-        state
-            .mrf_with_designs(which, &s.deldes)
-            .expect("has an MRF file")
-    } else {
-        state.text_with_designs(which, &s.deldes)
-    })
+    // `XYZREF` as the last `EXEC` or `RE` left it (T2785).
+    Some(state.build(which, mrf && which.has_mrf(), &s.deldes, s.survey.xyz_ref))
 }

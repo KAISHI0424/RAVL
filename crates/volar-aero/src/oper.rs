@@ -414,7 +414,9 @@ fn run<'i>(
                 let res = reference_menu(r, cx.tables, *cx.irun, lines, &mut text);
                 if let Some(s) = cx.solver.as_deref_mut() {
                     set_references(s, r);
-                    s.survey.xyz_ref = case_reference(&cx.tables.parval[*cx.irun - 1]);
+                    let parval = &cx.tables.parval[*cx.irun - 1];
+                    s.survey.xyz_ref = case_reference(parval);
+                    s.cdref = parval[volar_io::run::tables::Parameter::Cd0 as usize];
                 }
                 // X, Y, Z set LSRD false: the solver's bodies' setup is
                 // built again about the new point at the next X (without a
@@ -436,7 +438,6 @@ fn run<'i>(
             }
             "O   " if cx.options.is_some() => {
                 let o = cx.options.as_deref_mut().expect("checked");
-                let before = (o.izsym, o.zsym, o.cores);
                 let mut text = String::new();
                 let r = options_menu(o, lines, &mut text);
                 out.extend(text_bytes(&text, cx.latin1));
@@ -447,14 +448,6 @@ fn run<'i>(
                     s.rate_terms = o.rate_terms;
                     s.lag_along = o.lag_along;
                     s.lag_pairs.clone_from(&o.lag_pairs);
-                }
-                // Z, CC, CW and CS set LSOL false (VOLAR: when they change a
-                // value).
-                if before != (o.izsym, o.zsym, o.cores)
-                    && let Some(s) = cx.solver.as_deref_mut()
-                {
-                    s.last = None;
-                    s.survey.reset();
                 }
                 r.map_err(|_| OperStop::InputEnded)?;
             }

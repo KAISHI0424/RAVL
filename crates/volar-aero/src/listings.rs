@@ -166,7 +166,7 @@ pub fn batch_mrf(
                     run_case,
                     axes,
                 }
-                .build(which, true, &[])
+                .build(which, true, &[], point.xyz_ref)
             })
         })
         .collect())
@@ -214,14 +214,14 @@ impl SolvedState<'_> {
         }
     }
 
-    fn head<'b>(&'b self, run_title: &'b str) -> TotalForceHeader<'b> {
+    fn head<'b>(&'b self, run_title: &'b str, about: [f64; 3]) -> TotalForceHeader<'b> {
         TotalForceHeader {
             title: &self.case.avl.header.title,
             n_surfaces: self.mesh.surfaces.len(),
             n_strips: self.mesh.strips.len(),
             n_vortices: self.mesh.vortices.len(),
             refs: self.refs(),
-            xyz_ref: self.point.xyz_ref,
+            xyz_ref: about,
             axes: self.axes,
             run_title,
         }
@@ -249,8 +249,14 @@ impl SolvedState<'_> {
     }
 
     /// The FT head of a listing (text, or MRF with the file id `id`).
-    fn totals(&self, mrf: Option<&str>, run_title: &str, deldes: &[f64]) -> String {
-        let head = self.head(run_title);
+    fn totals(
+        &self,
+        mrf: Option<&str>,
+        run_title: &str,
+        deldes: &[f64],
+        about: [f64; 3],
+    ) -> String {
+        let head = self.head(run_title, about);
         let values = total_force_values(self.point, self.solution, self.refs(), self.axes);
         let (controls, designs) = self.variables(deldes);
         match mrf {
@@ -269,7 +275,7 @@ impl SolvedState<'_> {
     /// The listing as AVL's command writes it to a file.
     #[must_use]
     pub fn text(&self, which: Listing) -> String {
-        self.build(which, false, &[])
+        self.build(which, false, &[], self.point.xyz_ref)
     }
 
     /// [`SolvedState::text`] for a solution at the design variables
@@ -277,7 +283,7 @@ impl SolvedState<'_> {
     /// prints (`text` prints them at zero).
     #[must_use]
     pub fn text_with_designs(&self, which: Listing, deldes: &[f64]) -> String {
-        self.build(which, false, deldes)
+        self.build(which, false, deldes, self.point.xyz_ref)
     }
 
     /// [`SolvedState::mrf`] at the design variables `deldes`, as
@@ -287,7 +293,7 @@ impl SolvedState<'_> {
     /// [`NoMrfFile`] for `FSB`, which AVL writes only as text.
     pub fn mrf_with_designs(&self, which: Listing, deldes: &[f64]) -> Result<String, NoMrfFile> {
         if which.has_mrf() {
-            Ok(self.build(which, true, deldes))
+            Ok(self.build(which, true, deldes, self.point.xyz_ref))
         } else {
             Err(NoMrfFile(which))
         }
@@ -300,14 +306,23 @@ impl SolvedState<'_> {
     /// [`NoMrfFile`] for `FSB`, which AVL writes only as text.
     pub fn mrf(&self, which: Listing) -> Result<String, NoMrfFile> {
         if which.has_mrf() {
-            Ok(self.build(which, true, &[]))
+            Ok(self.build(which, true, &[], self.point.xyz_ref))
         } else {
             Err(NoMrfFile(which))
         }
     }
 
     /// The text (`mrf` false) or MRF file of a listing; `FSB` only as text.
-    fn build(&self, which: Listing, mrf: bool, deldes: &[f64]) -> String {
+    /// `about` is AVL's `XYZREF` when the listing is asked for, which the
+    /// headers and the neutral point take: the solution's reference point,
+    /// or another one that OPER's `RE` has set since (T2785).
+    pub(crate) fn build(
+        &self,
+        which: Listing,
+        mrf: bool,
+        deldes: &[f64],
+        about: [f64; 3],
+    ) -> String {
         let (p, sol, mesh, axes) = (self.point, self.solution, self.mesh, self.axes);
         let refs = self.refs();
         let dir = axes.dir();
@@ -316,7 +331,7 @@ impl SolvedState<'_> {
         let control_names = self.case.avl.control_names();
         let design_names = self.case.avl.design_names();
         match which {
-            Listing::Ft => self.totals(id("TOT"), &run_title, deldes),
+            Listing::Ft => self.totals(id("TOT"), &run_title, deldes, about),
             Listing::St => {
                 let t = &sol.totals;
                 let fs = vinfab(p.alpha, p.beta);
@@ -326,8 +341,8 @@ impl SolvedState<'_> {
                 let designs = variable_columns(&design_names, &dg, &sol.far_field.g);
                 let force = force_derivatives(t, &fs, &rates, refs);
                 let moment = moment_derivatives(t, &fs, &rates, p.alpha, dir, refs);
-                let summary = stability_summary(t, &fs, &rates, p.alpha, p.xyz_ref[0], refs);
-                self.totals(id("DERMATS"), &run_title, deldes)
+                let summary = stability_summary(t, &fs, &rates, p.alpha, about[0], refs);
+                self.totals(id("DERMATS"), &run_title, deldes, about)
                     + &if mrf {
                         stability_derivatives_mrf(&force, &moment, &controls, &designs, &summary)
                     } else {
@@ -340,12 +355,12 @@ impl SolvedState<'_> {
                     &vinfab(p.alpha, p.beta),
                     &stability_rates(p.wrot, p.alpha, dir),
                     dir,
-                    p.xyz_ref[0],
+                    about[0],
                     refs,
                 );
                 let controls = variable_columns(&control_names, &m.controls, &sol.far_field.d);
                 let designs = variable_columns(&design_names, &m.designs, &sol.far_field.g);
-                self.totals(id("DERMATM"), &run_title, deldes)
+                self.totals(id("DERMATM"), &run_title, deldes, about)
                     + &if mrf {
                         body_moment_derivatives_mrf(
                             &m.forces, &m.moments, &controls, &designs, &m.summary,
@@ -358,7 +373,7 @@ impl SolvedState<'_> {
             }
             Listing::Sb => {
                 let b = body_axis_derivatives(&sol.totals, dir, refs);
-                self.totals(id("DERMATB"), &run_title, deldes)
+                self.totals(id("DERMATB"), &run_title, deldes, about)
                     + &if mrf {
                         body_axis_derivatives_mrf(&b, &control_names, &design_names)
                     } else {
@@ -368,23 +383,23 @@ impl SolvedState<'_> {
             Listing::Fn => {
                 let rows = surface_force_rows(mesh, sol, dir);
                 if mrf {
-                    surface_forces_mrf(refs, p.xyz_ref, axes, &rows)
+                    surface_forces_mrf(refs, about, axes, &rows)
                 } else {
-                    surface_forces_text(refs, p.xyz_ref, axes, &rows)
+                    surface_forces_text(refs, about, axes, &rows)
                 }
             }
             Listing::Fs => {
                 let blocks = strip_force_blocks(mesh, sol, p.xyz_ref, dir);
                 if mrf {
-                    strip_forces_mrf(refs, p.xyz_ref, axes, &blocks)
+                    strip_forces_mrf(refs, about, axes, &blocks)
                 } else {
-                    strip_forces_text(refs, p.xyz_ref, axes, &blocks)
+                    strip_forces_text(refs, about, axes, &blocks)
                 }
             }
             Listing::Fe => {
                 let blocks = element_blocks(mesh, sol, p.xyz_ref, dir);
                 if mrf {
-                    element_forces_mrf(refs, p.xyz_ref, axes, &blocks)
+                    element_forces_mrf(refs, about, axes, &blocks)
                 } else {
                     element_forces_text(axes, &blocks)
                 }
@@ -397,11 +412,11 @@ impl SolvedState<'_> {
                     .map(|(b, f)| body_force_row(b, f, dir))
                     .collect();
                 if mrf {
-                    body_forces_mrf(refs, p.xyz_ref, axes, &rows)
+                    body_forces_mrf(refs, about, axes, &rows)
                 } else {
                     let head = BodyForceHeader {
                         refs,
-                        xyz_ref: p.xyz_ref,
+                        xyz_ref: about,
                         axes,
                         run_title: &run_title,
                     };
@@ -440,12 +455,7 @@ impl SolvedState<'_> {
             }
             Listing::Fsb => {
                 debug_assert!(!mrf, "FSB has no MRF file");
-                strip_forces_body_text(
-                    refs,
-                    p.xyz_ref,
-                    axes,
-                    &body_strip_blocks(mesh, sol, p.xyz_ref),
-                )
+                strip_forces_body_text(refs, about, axes, &body_strip_blocks(mesh, sol, p.xyz_ref))
             }
             Listing::Vm => self.shear(mrf, None),
         }

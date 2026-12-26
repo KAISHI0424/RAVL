@@ -1,0 +1,37 @@
+oper
+a a 5
+b b 3
+r r 0.05
+x
+
+load supra.avl
+cini
+oper
+st
+b b 2
+x
+st
+
+fs
+
+fb
+
+vm
+
+re
+
+o
+
+m
+
+
+msho
+oper
+m
+v 10
+
+
+mode
+n
+
+quit

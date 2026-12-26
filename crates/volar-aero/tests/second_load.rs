@@ -7,7 +7,9 @@
 //! deflects the wing as a's flap. VOLAR builds every file fresh, so its
 //! result is AVL's `LOAD b.avl` alone: the replayed OPER session equals
 //! that log apart from round-off numbers, and its FT numbers are AVL's
-//! printed digits, while the two-load session's are not.
+//! printed digits, while the two-load session's are not. (`volar replay`
+//! with a `LOAD` in its keystrokes keeps the flap, as AVL does: T2786,
+//! crates/volar-cli/tests/replay_load.rs.)
 
 mod common;
 

@@ -1,0 +1,24 @@
+oper
+a a 5
+b b 3
+r r 0.05
+x
+
+load nofile
+load
+
+oper
+st
+x
+ft
+
+
+load
+plane.avl
+oper
+st
+x
+st
+
+
+quit

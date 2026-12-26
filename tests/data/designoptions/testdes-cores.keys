@@ -1,0 +1,47 @@
+oper
+a a 5
+de
+1 2.0
+2 1.0
+
+x
+ft
+
+o
+cc 0.02
+
+ft
+x
+ft
+
+st
+
+de
+1 -1
+
+x
+ft
+
+o
+cw
+
+
+ft
+x
+st
+
+fs
+
+
+mode
+m
+v 10
+
+n
+
+oper
+x
+ft
+
+
+quit

@@ -64,6 +64,10 @@
       "const": true,
       "description": "volar modes --apparent-about-cg: the air's apparent inertia is about each case's CG, not the .avl file's origin as in AVL (T2822)."
     },
+    "no_apparent_mass": {
+      "const": true,
+      "description": "No mass file was read, so the full systems leave out the air's apparent mass, as AVL's do (T3131)."
+    },
     "lag": {
       "enum": [
         "along",

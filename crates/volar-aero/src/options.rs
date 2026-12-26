@@ -45,6 +45,17 @@ pub struct OperOptions {
     /// already found change with the axis and with a `T`, `V` or `N` before
     /// it (T2784).
     pub axis_forces: Option<ForceOptions>,
+    /// `S`, `CC`, `CW` or `CS` was answered, until OPER has followed it:
+    /// each runs `ENCALC`, also for the value it has, which makes the
+    /// normals again with the design changes of `DE` in them (T3132).
+    pub normals_again: bool,
+    /// `Z`, `CC`, `CW` or `CS` was answered, until OPER has followed it:
+    /// each drops the setup and the solution, also for the value it has
+    /// (T3132).
+    pub setup_again: bool,
+    /// `Z`, `CC` or `CS` was answered, until OPER has followed it: each
+    /// drops what the off-body survey built; `CW` forgets to (T3133).
+    pub survey_again: bool,
     /// `VRCOREC`, `VRCOREW`, `SRCORE`.
     pub cores: [f64; 3],
     /// VOLAR's own (T1063, item `AD`, off by default): `ST` also prints
@@ -99,6 +110,9 @@ impl OperOptions {
             zsym: planes.zsym,
             span_axis: 0.25,
             axis_forces: None,
+            normals_again: false,
+            setup_again: false,
+            survey_again: false,
             cores: [core.chord_factor, core.width_factor, source_core(h)],
             alpha_dot: false,
             rate_terms: false,
@@ -110,6 +124,25 @@ impl OperOptions {
                 .map(|s| s.name.trim_end_matches(' ').to_string())
                 .collect(),
         }
+    }
+
+    /// What a top-level `LOAD` of `file` changes (T2786): `INPUT` sets the Z
+    /// symmetry and the profile drag from the file, and the cores only from
+    /// a `CORE` line; the other choices of the session stay.
+    // Ported from AVL 3.52 ainput.f: INPUT
+    pub fn load(&mut self, file: &AvlFile) {
+        let new = Self::new(file);
+        self.viscous = new.viscous;
+        self.izsym = new.izsym;
+        self.zsym = new.zsym;
+        if file.header.core.is_some() {
+            self.cores = new.cores;
+        }
+        self.surface_names = new.surface_names;
+        self.axis_forces = None;
+        self.normals_again = false;
+        self.setup_again = false;
+        self.survey_again = false;
     }
 
     /// `LNASA_SA` and `LSA_RATES` for a solver session.
@@ -552,6 +585,8 @@ pub fn options_menu<'i>(
                 }
                 o.izsym = flag;
                 o.zsym = z;
+                o.setup_again = true;
+                o.survey_again = true;
             }
             "S   " | "CC  " | "CW  " | "CS  " => {
                 let (current, prompt, d) = match com.as_str() {
@@ -575,6 +610,9 @@ pub fn options_menu<'i>(
                         }
                     }
                 };
+                o.normals_again = true;
+                o.setup_again |= com != "S   ";
+                o.survey_again |= com == "CC  " || com == "CS  ";
                 match com.as_str() {
                     "S   " => {
                         o.span_axis = clamp_span_axis(value);

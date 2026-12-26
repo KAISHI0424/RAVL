@@ -1,0 +1,47 @@
+oper
+a a 5
+b b 3
+r r 0.05
+x
+
+load plane.avl
+cini
+oper
+st
+x
+st
+
+fs
+
+fb
+
+vm
+
+re
+
+o
+
+m
+
+
+load bd.avl
+oper
+st
+b b 2
+x
+st
+
+fs
+
+fb
+
+vm
+
+re
+
+o
+
+m
+
+
+quit

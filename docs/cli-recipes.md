@@ -1197,9 +1197,9 @@ $ volar bode test-polars.avl --gust w --frequency 1,10 --json -q
 ```
 
 In Python, `v = json.load(...)` then `plot(v["series"]["t"],
-v["series"]["theta"])` draws the pitch angle, which is -0.0849 rad after
-1 s; the locus's first pair `v["series"]["re1"]`, `v["series"]["im1"]` is
--86.88 +- 86.42i at 30 (the run case's speed units).
+v["series"]["theta"])` draws the pitch angle, which is -0.0865 rad after
+1 s; the locus's third mode `v["series"]["re3"]`, `v["series"]["im3"]` is
+-86.36, real, at 30 (the run case's speed units).
 
 `tools/plot/plot_json.py` (matplotlib, not part of VOLAR's build) plots
 either file: a response's columns against `t` (every state by default),

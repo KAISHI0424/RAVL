@@ -12,6 +12,8 @@
 //! `libm` crate, musl's functions written in Rust: Windows, both kinds of Mac
 //! and musl give the same bits, which the CI job `test off glibc (musl libm)`
 //! checks. Square roots are exact in every library, so they need nothing.
+//! `hypot` is that crate's with glibc too: newer versions of glibc round it
+//! differently, and nothing of AVL's needs it.
 //!
 //! The solver's crates call these and not `f64`'s own;
 //! `crates/volar-testdata/tests/portable_math.rs` finds a call that doesn't.
@@ -49,7 +51,7 @@ pub trait Portable {
     fn ppowf(self, y: f64) -> f64;
 }
 
-/// glibc's, through `f64`'s own functions.
+/// glibc's, through `f64`'s own functions, but for `phypot`.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 impl Portable for f64 {
     #[inline]
@@ -102,7 +104,8 @@ impl Portable for f64 {
     }
     #[inline]
     fn phypot(self, y: f64) -> f64 {
-        self.hypot(y)
+        // Not glibc's: Ubuntu 26.04's and 24.04's differ in the last digit.
+        libm::hypot(self, y)
     }
     #[inline]
     fn ppowf(self, y: f64) -> f64 {

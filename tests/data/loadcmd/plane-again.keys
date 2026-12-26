@@ -1,0 +1,32 @@
+oper
+o
+v
+t
+s 0.4
+cw 1.0
+r
+
+a a 5
+r r 0.05
+x
+
+load plane
+oper
+o
+
+st
+x
+st
+
+fs
+
+
+name New name
+load
+
+oper
+x
+ft
+
+
+quit

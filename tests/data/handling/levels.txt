@@ -86,9 +86,9 @@ bd2 3 Dutch roll: One One
 bd2 3 spiral: One One
 bd2 4 short period: One One
 bd2 4 short period: One One
-bd2 4 roll: One One
 bd2 4 phugoid: One One
 bd2 4 phugoid: Worse Worse
+bd2 4 roll: One One
 bd2 4 Dutch roll: One One
 bd2 4 spiral: One One
 bd2 5 short period: One One

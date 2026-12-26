@@ -39,8 +39,8 @@ pub fn eigenvalues(
     unitl: f64,
 ) -> Result<Vec<Eigenvalue>, EigenError> {
     let parts = Isolated::of(a);
-    let mut values: Vec<Eigenvalue> = parts
-        .active_block(a)
+    let mut values: Vec<Eigenvalue> = scaled(parts.active_block(a))
+        .0
         .eigenvalues()
         .map_err(|e| EigenError(format!("eigenvalues did not converge: {e:?}")))?
         .into_iter()
@@ -142,6 +142,55 @@ impl Isolated {
     }
 }
 
+/// `m` with its rows and columns brought to like sizes, `D^-1 m D`, and the
+/// diagonal of `D`: the scaling of `RG`'s balancing (`BALANC`), which
+/// `faer`'s eigensolver leaves out. The states' units are far apart (a
+/// speed beside an angle), and an iteration's round-off goes with the
+/// largest entry: unscaled, a slow mode loses two digits (T3139). `D` holds
+/// powers of two, so the scaling itself rounds nothing. An eigenvector `y`
+/// of the result is `D^-1 x` of `m`'s `x`.
+fn scaled(mut m: faer::Mat<f64>) -> (faer::Mat<f64>, Vec<f64>) {
+    let n = m.nrows();
+    let mut scale = vec![1.0; n];
+    loop {
+        let mut changed = false;
+        for i in 0..n {
+            let others = || (0..n).filter(|&j| j != i);
+            let c: f64 = others().map(|j| m[(j, i)].abs()).sum();
+            let r: f64 = others().map(|j| m[(i, j)].abs()).sum();
+            // A state that stands alone, or one with an entry that is no
+            // number: the eigensolver says what it makes of it.
+            if c == 0.0 || r == 0.0 || !(c + r).is_finite() {
+                continue;
+            }
+            // The column takes the factor f and the row 1/f.
+            let (mut f, mut c2) = (1.0, c);
+            while c2 < r / 2.0 {
+                f *= 2.0;
+                c2 *= 4.0;
+            }
+            while c2 >= r * 2.0 {
+                f /= 2.0;
+                c2 /= 4.0;
+            }
+            if (c2 + r) / f >= 0.95 * (c + r) {
+                continue;
+            }
+            changed = true;
+            scale[i] *= f;
+            for j in 0..n {
+                m[(i, j)] /= f;
+            }
+            for j in 0..n {
+                m[(j, i)] *= f;
+            }
+        }
+        if !changed {
+            return (m, scale);
+        }
+    }
+}
+
 /// A complex number (an eigenvector component).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -179,11 +228,25 @@ pub fn eigenmodes(
     bref: f64,
     unitl: f64,
 ) -> Result<Vec<Mode>, EigenError> {
+    modes_where(a, |e| above_tolerance(e, vee, bref, unitl))
+}
+
+/// [`eigenmodes`] without AVL's tolerance: every mode but those exactly at
+/// zero, such as the position's and the heading's. For following a mode
+/// to neutral stability, where the tolerance would drop it (T3124).
+fn moving_modes(a: &[[f64; NSYS]; NSYS]) -> Result<Vec<Mode>, EigenError> {
+    modes_where(a, |e| e.re != 0.0 || e.im != 0.0)
+}
+
+fn modes_where(
+    a: &[[f64; NSYS]; NSYS],
+    keep: impl Fn(&Eigenvalue) -> bool,
+) -> Result<Vec<Mode>, EigenError> {
     let parts = Isolated::of(a);
     let mut modes = Vec::new();
     if !parts.active.is_empty() {
-        let evd = parts
-            .active_block(a)
+        let (block, scale) = scaled(parts.active_block(a));
+        let evd = block
             .eigen()
             .map_err(|e| EigenError(format!("eigenvectors did not converge: {e:?}")))?;
         let (u, s) = (evd.U(), evd.S().column_vector());
@@ -193,14 +256,14 @@ pub fn eigenmodes(
         };
         let column = |j: usize| {
             let block = |i: usize| Complex {
-                re: u[(i, j)].re,
-                im: u[(i, j)].im,
+                re: u[(i, j)].re * scale[i],
+                im: u[(i, j)].im * scale[i],
             };
             unit(parts.whole_vector(a, value(j), block))
         };
         for j in 0..parts.active.len() {
             let value = value(j);
-            if !above_tolerance(&value, vee, bref, unitl) {
+            if !keep(&value) {
                 continue;
             }
             let mut vector = column(j)?;
@@ -225,7 +288,7 @@ pub fn eigenmodes(
             re: a[j][j],
             im: 0.0,
         };
-        if above_tolerance(&value, vee, bref, unitl) {
+        if keep(&value) {
             let vector = inverse_iteration(a, value.re)?;
             modes.push(Mode { value, vector });
         }
@@ -567,11 +630,15 @@ pub fn condition_numbers(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<
 /// When `faer`'s eigensolver does not converge on `A^T`, or a mode's left
 /// and right eigenvectors are orthogonal (a defective eigenvalue).
 pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMode>, EigenError> {
-    let m = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| a[j][i]);
+    let (m, scale) = scaled(faer::Mat::from_fn(NSYS, NSYS, |i, j| a[j][i]));
     let evd = m
         .eigen()
         .map_err(|e| EigenError(format!("left eigenvectors did not converge: {e:?}")))?;
-    let (u, s) = (evd.U(), evd.S().column_vector());
+    let (vectors, s) = (evd.U(), evd.S().column_vector());
+    let u = |k: usize, j: usize| Complex {
+        re: vectors[(k, j)].re * scale[k],
+        im: vectors[(k, j)].im * scale[k],
+    };
     modes
         .iter()
         .map(|mode| {
@@ -585,7 +652,7 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
             // w = conj(u), so w^H v = sum u_k v_k.
             let (mut dr, mut di) = (0.0, 0.0);
             for (k, v) in mode.vector.iter().enumerate() {
-                let c = u[(k, j)];
+                let c = u(k, j);
                 dr += c.re * v.re - c.im * v.im;
                 di += c.re * v.im + c.im * v.re;
             }
@@ -598,7 +665,7 @@ pub fn left_modes(a: &[[f64; NSYS]; NSYS], modes: &[Mode]) -> Result<Vec<LeftMod
             }
             // u / d, then w = conj(u / d).
             let vector: [Complex; NSYS] = std::array::from_fn(|k| {
-                let c = u[(k, j)];
+                let c = u(k, j);
                 let (qr, qi) = ((c.re * dr + c.im * di) / d2, (c.im * dr - c.re * di) / d2);
                 Complex { re: qr, im: -qi }
             });
@@ -1287,7 +1354,8 @@ pub struct RefinedCrossing {
 }
 
 /// Why [`refine_crossing`] stopped: the tracked mode's real part has the
-/// same sign at both ends (`lo`, `hi` and the real parts there).
+/// same sign at `lo` and `hi`, or jumps over zero between them (T3124; the
+/// real parts are then those beside the jump).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoCrossing {
     /// The real part at `lo`.
@@ -1317,7 +1385,8 @@ impl std::error::Error for NoCrossing {}
 ///
 /// # Errors
 /// [`NoCrossing`] when the tracked mode's real part has the same sign at
-/// `lo` and `hi`.
+/// `lo` and `hi`, or jumps from one sign to the other, since a pair splits
+/// into two real roots between them.
 pub fn refine_crossing(
     mut modes_at: impl FnMut(f64) -> Vec<Mode>,
     crossing: &Crossing,
@@ -1355,6 +1424,7 @@ pub fn refine_crossing(
             at_hi: fb.re,
         });
     }
+    let ends = fa.re.abs() + fb.re.abs();
     let (mut wa, mut wb) = (1.0, 1.0);
     let mut side = 0;
     let mut best = if fa.re.abs() < fb.re.abs() {
@@ -1393,6 +1463,16 @@ pub fn refine_crossing(
         if solves > 200 {
             break;
         }
+    }
+    // Another mode was followed on each side of the last bracket (a pair
+    // that splits into two real roots there): no mode is at zero. Next to a
+    // double root the real part goes as the root of the distance, 1e-5 for
+    // a bracket of 1e-10, so a jump is far above that.
+    if best.1.re.abs() > 1e-3 * ends {
+        return Err(NoCrossing {
+            at_lo: fa.re,
+            at_hi: fb.re,
+        });
     }
     Ok(RefinedCrossing {
         parameter: best.0,
@@ -1440,7 +1520,10 @@ impl std::error::Error for MarginError {}
 /// of `scales` (in sweep order), their modes tracked ([`track_modes`]),
 /// the first crossing ([`crossings`]: lowest state, then track) refined
 /// to `1e-10` in the scale ([`refine_crossing`]). `None` when no mode
-/// crosses over the range. A VOLAR addition.
+/// crosses over the range. The refinement leaves out AVL's tolerance
+/// ([`ETOL`]), which would drop a slow mode beside its crossing (T3124),
+/// unless a mode is smaller than it at the ends of the bracket already. A
+/// VOLAR addition.
 ///
 /// # Errors
 /// [`MarginError`]: a state SYSMAT or the eigensolver refuses, or a
@@ -1539,7 +1622,7 @@ pub fn cg_margin(
     offsets: &[f64],
 ) -> Result<Option<StabilityMargin>, MarginError> {
     use crate::sysmat::ip;
-    let modes = |index: usize, x: f64| -> Result<Vec<Eigenvalue>, MarginError> {
+    let modes = |index: usize, x: f64, all: bool| -> Result<Vec<Eigenvalue>, MarginError> {
         let p = inp
             .with_cg_moved([x, 0.0, 0.0])
             .with_moments_held(inp.cmtot);
@@ -1547,15 +1630,25 @@ pub fn cg_margin(
             .map_err(|missing| SensitivitySweepError::Refused { index, missing })
             .map_err(MarginError::State)?
             .a;
-        eigenmodes(&a, p.parval[ip::VEE], p.bref, p.unitl)
-            .map(|m| m.iter().map(|m| m.value).collect())
-            .map_err(|error| MarginError::State(SensitivitySweepError::Eigen { index, error }))
+        let vee = if all { 0.0 } else { p.parval[ip::VEE] };
+        let mut values = eigenvalues(&a, vee, p.bref, p.unitl)
+            .map_err(|error| MarginError::State(SensitivitySweepError::Eigen { index, error }))?;
+        values.retain(|e| e.re != 0.0 || e.im != 0.0);
+        Ok(values)
     };
     if let [only] = offsets {
-        modes(0, *only)?;
+        modes(0, *only, false)?;
     }
     for (index, w) in offsets.windows(2).enumerate() {
-        let at = |x: f64| modes(if x == w[0] { index } else { index + 1 }, x);
+        let state = |x: f64| if x == w[0] { index } else { index + 1 };
+        // Without AVL's tolerance where it drops no mode at either end, as
+        // in `margin_by`: a slow mode counts up to its crossing (T3125).
+        let mut all = true;
+        for x in [w[0], w[1]] {
+            let kept = modes(state(x), x, false)?.len();
+            all &= modes(state(x), x, true)?.len() == kept;
+        }
+        let at = |x: f64| modes(state(x), x, all);
         if let Some((scale, frequency, destabilizing)) =
             count_change(at, w[0], w[1], 1e-6 * inp.cref)?
         {
@@ -1577,18 +1670,22 @@ fn margin_by(
     cut_at_drop: bool,
 ) -> Result<(Option<StabilityMargin>, Option<usize>), MarginError> {
     use crate::sysmat::ip;
-    let solve = |index: usize, s: f64| -> Result<Vec<Mode>, SensitivitySweepError> {
+    let solve = |index: usize, s: f64, all: bool| -> Result<Vec<Mode>, SensitivitySweepError> {
         let p = scaled(s);
         let a = crate::sysmat::sysmat(&p)
             .map_err(|missing| SensitivitySweepError::Refused { index, missing })?
             .a;
-        eigenmodes(&a, p.parval[ip::VEE], p.bref, p.unitl)
-            .map_err(|error| SensitivitySweepError::Eigen { index, error })
+        let modes = if all {
+            moving_modes(&a)
+        } else {
+            eigenmodes(&a, p.parval[ip::VEE], p.bref, p.unitl)
+        };
+        modes.map_err(|error| SensitivitySweepError::Eigen { index, error })
     };
     let states = scales
         .iter()
         .enumerate()
-        .map(|(i, &s)| solve(i, s))
+        .map(|(i, &s)| solve(i, s, false))
         .collect::<Result<Vec<_>, _>>()
         .map_err(MarginError::State)?;
     let (states, stop) = match track_modes(&states) {
@@ -1599,7 +1696,11 @@ fn margin_by(
     let order = track_modes(states).map_err(MarginError::Tracking)?;
     for c in crossings(states, &order, &scales[..states.len()]) {
         let (lo, hi) = (scales[c.state], scales[c.state + 1]);
-        let modes = |s: f64| solve(c.state, s).unwrap_or_default();
+        // Without the tolerance, if that adds no mode at the ends: one that
+        // is round-off of zero has no sign to follow.
+        let same = |i: usize| solve(i, scales[i], true).is_ok_and(|m| m.len() == states[i].len());
+        let all = same(c.state) && same(c.state + 1);
+        let modes = |s: f64| solve(c.state, s, all).unwrap_or_default();
         let (scale, frequency, destabilizing) = match refine_crossing(modes, &c, lo, hi, 1e-10) {
             Ok(r) => (r.parameter, r.frequency, c.destabilizing),
             // T2816: a pair splits into two real roots (or two meet) inside
@@ -1607,7 +1708,7 @@ fn margin_by(
             // not the one that crosses.
             Err(_) => {
                 let values = |s: f64| {
-                    let m = solve(c.state, s).map_err(MarginError::State)?;
+                    let m = solve(c.state, s, all).map_err(MarginError::State)?;
                     Ok(m.iter().map(|m| m.value).collect::<Vec<_>>())
                 };
                 match count_change(values, lo, hi, 1e-10)? {

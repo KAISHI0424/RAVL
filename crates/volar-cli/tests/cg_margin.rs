@@ -8,6 +8,7 @@ use volar_cli::dynamics::{Loaded, Outcome, session_systems};
 use volar_cli::modes_json;
 use volar_dyn::SysInputs;
 use volar_dyn::eigen::{Eigenvalue, MarginError, SensitivitySweepError, cg_margin, eigenmodes};
+use volar_dyn::eispack::rg_eigenvalues;
 use volar_dyn::sysmat::{Missing, ip, sysmat};
 use volar_geom::Vec3;
 use volar_geom::apparent::apparent_mass;
@@ -44,7 +45,7 @@ fn loaded(name: &str) -> Loaded {
 /// masses made up: the shift must leave them alone).
 fn solved(l: &Loaded, point: &OperatingPoint) -> SysInputs {
     let refs = references(&l.file.header);
-    let app = apparent_mass(&l.mesh, l.unitl);
+    let app = apparent_mass(&l.mesh, l.length_unit());
     let r = point.xyz_ref;
     let s = Prepared::new(&l.file, &l.mesh, point.mach, r, r)
         .and_then(|p| p.solve(&l.file, &l.mesh, point, &vec![0.0; l.mesh.n_designs]))
@@ -56,7 +57,7 @@ fn solved(l: &Loaded, point: &OperatingPoint) -> SysInputs {
     let t = &s.totals;
     SysInputs {
         parval,
-        unitl: l.unitl,
+        unitl: l.length_unit(),
         sref: refs.sref,
         cref: refs.cref,
         bref: refs.bref,
@@ -239,6 +240,41 @@ fn margins_are_the_first_change_and_near_avls_neutral_point() {
     }
 }
 
+/// T3125: the margin is the change to its own resolution, 1e-6 of Cref: the
+/// number of eigenvalues to the right of zero, from AVL's own reduction
+/// without its tolerance, changes in the last step before it. With the
+/// tolerance a slow real root kept the margin up to 1e-5 of Cref past it.
+#[test]
+fn margins_are_exact_for_slow_modes() {
+    let mut margins = 0;
+    for (name, count) in [("plane", 1), ("b737", 1), ("bd", 7), ("vanilla", 5)] {
+        let cases: Vec<usize> = (1..=count).collect();
+        for (k, outcome) in session_systems(&loaded(name), &cases).unwrap() {
+            let Outcome::System(case) = outcome else {
+                panic!("{name} {k} trims");
+            };
+            let inp = case.inputs;
+            let growing = |x: f64| {
+                let p = inp
+                    .with_cg_moved([x, 0.0, 0.0])
+                    .with_moments_held(inp.cmtot);
+                let rows = sysmat(&p).unwrap().a.map(|r| r.to_vec());
+                let values = rg_eigenvalues(&rows).unwrap();
+                assert_eq!(values.iter().filter(|v| **v != (0.0, 0.0)).count(), 8);
+                values.iter().filter(|v| v.0 > 0.0).count()
+            };
+            let offsets: Vec<f64> = (0..=40).map(|i| f64::from(i) * 0.025 * inp.cref).collect();
+            let m = cg_margin(&inp, &offsets).unwrap().unwrap();
+            let (before, after) = (growing(m.scale - 1.001e-6 * inp.cref), growing(m.scale));
+            assert_eq!(growing(0.0), before, "{name} {k}: {m:?}");
+            assert_ne!(before, after, "{name} {k}: {m:?}");
+            assert_eq!(after > before, m.destabilizing, "{name} {k}: {m:?}");
+            margins += 1;
+        }
+    }
+    assert_eq!(margins, 14);
+}
+
 fn volar(args: &[&str]) -> std::process::Output {
     assert_cmd::Command::cargo_bin("volar")
         .unwrap()
@@ -297,7 +333,7 @@ fn modes_prints_the_margin() {
         if name == "plane" {
             assert_eq!(
                 lines[0],
-                "   CG margin: 0.443063 aft (0.4431 Cref), to Xcg = 0.467693; past it one more mode is unstable"
+                "   CG margin: 0.443060 aft (0.4431 Cref), to Xcg = 0.467690; past it one more mode is unstable"
             );
         }
     }

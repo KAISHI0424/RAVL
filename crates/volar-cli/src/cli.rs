@@ -2138,6 +2138,10 @@ pub enum Command {
     ///
     /// The mass file is the one beside the .avl file; the keystrokes' MASS
     /// command reads another, as in AVL (there is no --mass here).
+    /// LOAD reads another .avl file and keeps the run cases and the mass
+    /// file. A line the main menu has no command for is answered as AVL
+    /// does, and a note on stderr gives the first one's number: a blank
+    /// line too many in a menu sends the rest of the file there.
     Replay {
         /// The .avl file (with the .run and .mass files beside it). Without
         /// a .run file, or with one that reads no run case, the replay

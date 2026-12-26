@@ -1,0 +1,37 @@
+Wing first, elevator and twist declared on the tail only
+0.0
+0  0  0.0
+3.0  0.5  6.0
+0.1  0.0  0.0
+
+SURFACE
+Wing
+6 1.0
+YDUPLICATE
+0.0
+ANGLE
+2.0
+SECTION
+0.0  0.0  0.0  0.6  0.0  8  1.0
+SECTION
+0.2  3.0  0.2  0.4  0.0  0  0.0
+
+SURFACE
+Tail
+4 1.0
+YDUPLICATE
+0.0
+TRANSLATE
+3.0  0.0  0.4
+SECTION
+0.0  0.0  0.0  0.3  0.0  5  1.0
+CONTROL
+elevator  1.0  0.6  0.0 0.0 0.0  1.0
+DESIGN
+tailtwist 1.0
+SECTION
+0.1  1.0  0.0  0.2  0.0  0  0.0
+CONTROL
+elevator  1.0  0.6  0.0 0.0 0.0  1.0
+DESIGN
+tailtwist 1.0

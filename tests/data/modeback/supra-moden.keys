@@ -1,0 +1,27 @@
+oper
+a a 5
+b b 3
+r r 0.05
+x
+
+mode
+n
+
+oper
+st
+x
+st
+
+ft
+
+fs
+
+fb
+
+vm
+
+3
+st
+
+
+quit

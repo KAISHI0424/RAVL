@@ -49,7 +49,7 @@ fn loaded(name: &str) -> Loaded {
 /// `APPGET` about the point `c` (geometry units): of the airplane moved so
 /// that `c` is the origin.
 fn apparent_about(l: &Loaded, c: [f64; 3]) -> ApparentMass {
-    moved_apparent(&l.mesh, l.unitl, c)
+    moved_apparent(&l.mesh, l.length_unit(), c)
 }
 
 /// [`apparent_about`] of any lattice's strips.
@@ -89,13 +89,13 @@ fn cg(inp: &SysInputs) -> [f64; 3] {
 fn the_moved_inertia_follows_the_parallel_axis_rule() {
     for name in SAMPLES {
         let l = loaded(name);
-        let zero = apparent_mass(&l.mesh, l.unitl);
+        let zero = apparent_mass(&l.mesh, l.length_unit());
         assert_eq!(apparent_about(&l, [0.0; 3]), zero, "{name}");
         for c in [[3.0, 0.0, 0.0], [0.0, -2.0, 0.5], [1.3, 0.7, -2.2]] {
             let (p, m) = (apparent_about(&l, c), apparent_about(&l, c.map(|x| -x)));
             assert_eq!((p.mass, m.mass), (zero.mass, zero.mass), "{name}");
             let x = [[0.0, -c[2], c[1]], [c[2], 0.0, -c[0]], [-c[1], c[0], 0.0]];
-            let l2 = l.unitl * l.unitl;
+            let l2 = l.length_unit() * l.length_unit();
             for i in 0..3 {
                 for j in 0..3 {
                     let mut carried = 0.0;
@@ -141,7 +141,11 @@ fn the_modes_with_the_inertia_about_the_cg() {
     for name in SAMPLES {
         let l = loaded(name);
         let inp = inputs(&l);
-        assert_eq!(inp.ainer, apparent_mass(&l.mesh, l.unitl).inertia, "{name}");
+        assert_eq!(
+            inp.ainer,
+            apparent_mass(&l.mesh, l.length_unit()).inertia,
+            "{name}"
+        );
         let moved = SysInputs {
             ainer: apparent_about(&l, cg(&inp)).inertia,
             ..inp.clone()
@@ -195,7 +199,7 @@ fn the_shift_of_each_surface() {
     let inp = inputs(&l);
     let c = cg(&inp);
     let shift = |mesh: &Mesh| -> [f64; 3] {
-        let about = [[0.0; 3], c].map(|p| moved_apparent(mesh, l.unitl, p).inertia);
+        let about = [[0.0; 3], c].map(|p| moved_apparent(mesh, l.length_unit(), p).inertia);
         std::array::from_fn(|k| about[0][k][k] - about[1][k][k])
     };
     let own: [f64; 3] = std::array::from_fn(|k| inp.parval[ip::IXX + k]);

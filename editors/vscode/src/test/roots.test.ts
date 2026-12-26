@@ -79,10 +79,13 @@ suite("Root locus panel", () => {
     panel.setLimits("y", "");
     assert.strictEqual((await back).roots, plot.roots);
     // T2910: a box dragged over the plot sets both limits, a double-click takes them back.
-    // One given up with Escape sets nothing: the next drawing is of the other. The press took the keys from the editor.
+    // One given up with Escape sets nothing: the first limits drawn are of the other. The press took the keys from the
+    // editor. A new size may draw the plot again before that, with the limits it has, as `auto` typed once
+    // more does here (T3134).
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
-    const boxed = drawn("the box", () => true);
+    const boxed = drawn("the box", (d) => d.limits.x !== "auto" || d.limits.y !== "auto");
     const keys = next(panel.onDidAct, "the plot has the keys", (k) => k);
+    panel.setLimits("y", "");
     panel.zoom([0.2, 0.5], [0.4, 0.9], true);
     panel.zoom([0.95, 0.9], [0.5, 0.1]);
     const zoomed = await boxed;

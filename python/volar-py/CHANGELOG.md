@@ -74,6 +74,9 @@ New options:
   Lock's wave drag.
 - `progress=` in `volar.sweep`, `volar.sweep_csv` and `volar.rerun_failed`: a
   function told how far the run is, which can stop it.
+- `volar.modes` and the other functions with a system of motion: a model
+  without a `.mass` file has no apparent mass of the air, as in AVL; 0.0.1
+  added it, which moved the modes of a light airplane far.
 
 ## 0.0.1
 

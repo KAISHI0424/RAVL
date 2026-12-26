@@ -4,7 +4,7 @@
 use crate::exec::{Solution, references};
 use volar_dyn::SysInputs;
 use volar_geom::Vec3;
-use volar_geom::apparent::apparent_mass;
+use volar_geom::apparent::ApparentMass;
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 use volar_io::run::read::RunTables;
@@ -14,17 +14,21 @@ use volar_io::run::tables::IPTOT;
 /// parameters `parval` (`PARVAL`), the mass file's length unit `unitl`
 /// (`UNITL`), the references of `file`, the apparent mass of `mesh` in
 /// that unit, the trimmed flow and its total forces with their unit and
-/// control sensitivities.
+/// control sensitivities. Without a mass file (`unitl` `None`) the unit is
+/// 1 and there is no apparent mass, as in AVL
+/// ([`ApparentMass::at_start_up`], T3130).
 // Ported from AVL 3.52 amode.f: SYSMAT (the common-block values it reads)
 #[must_use]
 pub fn sys_inputs(
     file: &AvlFile,
     mesh: &Mesh,
     parval: [f64; IPTOT],
-    unitl: f64,
+    unitl: impl Into<Option<f64>>,
     solution: &Solution,
 ) -> SysInputs {
-    let app = apparent_mass(mesh, unitl);
+    let unitl = unitl.into();
+    let app = ApparentMass::at_start_up(mesh, unitl);
+    let unitl = unitl.unwrap_or(1.0);
     let refs = references(&file.header);
     let t = &solution.totals;
     let f = &solution.flow;
@@ -124,7 +128,8 @@ pub fn case_parameters(
 
 /// [`sys_inputs`] for run case `ir` of a loaded case: its parameters
 /// from [`case_parameters`] (so also for a case without a `.run` file)
-/// and the mass file's length unit (1 without a mass file).
+/// and the mass file's length unit (without a mass file 1, and no apparent
+/// mass).
 ///
 /// # Errors
 /// As [`case_parameters`].
@@ -135,6 +140,6 @@ pub fn case_sys_inputs(
     solution: &Solution,
 ) -> Result<SysInputs, crate::exec::DirectError> {
     let parval = case_parameters(case, ir)?;
-    let unitl = case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
+    let unitl = case.mass.as_ref().map(|m| m.length_unit.value);
     Ok(sys_inputs(&case.avl, mesh, parval, unitl, solution))
 }

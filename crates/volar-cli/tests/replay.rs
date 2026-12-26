@@ -273,6 +273,54 @@ fn stopped(keys: &str, tag: &str) -> Output {
     replay(&dir, &runs_dir().join("plane.avl"), &k)
 }
 
+/// T3135: a blank line too many sends the rest to the main menu, which AVL
+/// answers line by line: a note on stderr says where that began.
+#[test]
+fn lines_the_main_menu_does_not_have_get_a_note() {
+    let note = |keys: &str, tag: &str| -> String {
+        let out = stopped(keys, tag);
+        assert!(!out.stdout.is_empty(), "{keys:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let name = |tag: &str| scratch(tag).join("keys.txt").display().to_string();
+    // The blank line after `a a 5` leaves OPER, so `fs` is the main menu's.
+    let rest = "a blank line too many leaves OPER or MODE early\n";
+    assert_eq!(
+        note("oper\na a 5\n\nfs 1\nquit\n", "unknown-one"),
+        format!(
+            "volar replay: note: {}: line 4: the main menu has no command \"fs 1\"; {rest}",
+            name("unknown-one")
+        )
+    );
+    assert_eq!(
+        note(
+            "oper\r\na a 5\r\n\r\n  ft\r\n\r\nst\r\noper\r\n\r\nfs\r\nquit\r\n",
+            "unknown-three"
+        ),
+        format!(
+            "volar replay: note: {}: line 4: the main menu has no command \"ft\" (the first of 3 \
+             such lines); {rest}",
+            name("unknown-three")
+        )
+    );
+    // Before the reason of a stop, and none for what the menus answer.
+    let stop = note("oper\n\nxyz\nplop\n", "unknown-stop");
+    let lines: Vec<&str> = stop.lines().collect();
+    assert_eq!(lines.len(), 2, "{stop}");
+    assert!(lines[0].contains("line 3: the main menu has no command \"xyz\""));
+    assert!(lines[1].contains("PLOP"));
+    for (keys, tag) in [
+        ("oper\nnosuch\n\n\nmset 9\nquit\n", "unknown-oper"),
+        ("quit\nfs\n", "unknown-after"),
+    ] {
+        let dir = scratch(tag);
+        let k = dir.join("keys.txt");
+        std::fs::write(&k, keys).unwrap();
+        let out = replay(&dir, &runs_dir().join("plane.avl"), &k);
+        assert!(out.stderr.is_empty(), "{keys:?}");
+    }
+}
+
 #[test]
 fn unsupported_commands_exit_2_with_their_name() {
     for (keys, tag, msg, before) in [
@@ -1546,6 +1594,10 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
         | "opernorun/plane-norun-x" => own_plane(None),
         "norunparams/plane-badrun" => own_plane(Some(data.join("norunparams/plane-bad.run"))),
         "trimsing/plane-g0" => data.join("trimsing/plane-g0.avl"),
+        "designoptions/supra-case" => {
+            copy(runs_dir().join("supra.run"), files.join("supra.run"));
+            runs_dir().join("supra.avl")
+        }
         "operfile/supra-file" => {
             copy(runs_dir().join("supra.run"), files.join("supra.run"));
             for f in ["bad.run", "warn.run"] {
@@ -1559,6 +1611,22 @@ fn set_up(name: &str, sample: &str, cwd: &Path, files: &Path) -> PathBuf {
             }
             copy(runs_dir().join("plane.run"), files.join("plane.run"));
             runs_dir().join("plane.avl")
+        }
+        "changelistings/plane-fetch" => {
+            copy(runs_dir().join("plane.run"), files.join("plane.run"));
+            runs_dir().join("plane.avl")
+        }
+        _ if name.starts_with("loadcmd/") || name == "designoptions/testdes-load" => {
+            for f in std::fs::read_dir(runs_dir()).unwrap() {
+                let f = f.unwrap().path();
+                if f.extension()
+                    .is_some_and(|x| x == "avl" || x == "dat" || x == "mass")
+                {
+                    copy(f.clone(), files.join(f.file_name().unwrap()));
+                }
+            }
+            copy(data.join("loadcmd/late.avl"), files.join("late.avl"));
+            runs_dir().join(format!("{sample}.avl"))
         }
         "masscmd/plane-mass" => {
             copy(runs_dir().join("supra.mass"), files.join("supra.mass"));
@@ -1653,6 +1721,12 @@ fn every_recorded_session_matches_or_is_known() {
             .args(["--start-up", "--json", "--round-off", "--skip-mode-shapes"])
             .output()
             .unwrap();
+        // T3135: one session types what the main menu does not have.
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr).contains(": the main menu has no command"),
+            name == "topunknown/plane-unknown",
+            "{name}"
+        );
         if out.stdout.is_empty() {
             assert_ne!(out.status.code(), Some(0), "{name}");
             failed.push((name.clone(), None));
@@ -1681,7 +1755,7 @@ fn every_recorded_session_matches_or_is_known() {
         );
     }
     if volar_testdata::GLIBC_MATH {
-        assert_eq!((sessions.len(), without_avl), (138, 106));
+        assert_eq!((sessions.len(), without_avl), (179, 147));
         assert_eq!(failed, known);
     } else {
         // Each known mismatch still fails, whatever the last digits.
@@ -2323,6 +2397,49 @@ fn cpom_leaves_later_solutions_alone() {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T3132: `S` in the `O` menu puts the design changes in the normals, so AVL
+/// counts them twice (docs/avl-session-state.md). The page's table is the
+/// recorded log's, step by step, and VOLAR's replay gives the same.
+#[test]
+fn the_o_menu_counts_design_changes_twice() {
+    let keys = workspace_root().join("tests/data/designoptions/testdes-axis.keys");
+    let page = volar_testdata::doc_text("docs/avl-session-state.md");
+    // CLtot and e of every listing, a state listed twice once.
+    let steps = |text: &str| -> Vec<[String; 2]> {
+        let mut v: Vec<[String; 2]> = text
+            .split(" Vortex Lattice Output -- Total Forces")
+            .skip(1)
+            .map(|ft| {
+                ["CLtot =", " e ="].map(|label| {
+                    let rest = ft.split_once(label).expect(label).1;
+                    rest.split_whitespace().next().unwrap().to_string()
+                })
+            })
+            .collect();
+        v.dedup();
+        v
+    };
+    let avl = steps(&String::from_utf8_lossy(
+        &std::fs::read(keys.with_extension("log")).unwrap(),
+    ));
+    let dir = scratch("design-options");
+    let out = replay(&dir, &runs_dir().join("testdes.avl"), &keys);
+    assert!(out.status.success());
+    assert_eq!(steps(&String::from_utf8(out.stdout).unwrap()), avl);
+    let _ = std::fs::remove_dir_all(&dir);
+    let labels = [
+        "`DE`: Des1 2, Des3 -1.5, `X`",
+        "`O`, `S 0.25` (the value it has), `X`",
+        "`DE`: both 0, `X`",
+        "`O`, `S 0.7`, `X`",
+    ];
+    assert_eq!(avl.len(), labels.len());
+    for (label, v) in labels.iter().zip(&avl) {
+        let row = format!("| {label} | {} |\n", v.join(" | "));
+        assert!(page.contains(&row), "want {row}");
+    }
 }
 
 /// T2815: `--progress` counts the keystroke lines on stderr as they are

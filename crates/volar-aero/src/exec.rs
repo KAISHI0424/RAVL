@@ -1490,22 +1490,25 @@ impl Session {
     /// runs `ENCALC` again (VOLAR: a mesh from
     /// [`volar_geom::mesh::Mesh::from_avl_with_span_axis`]) but resets none
     /// of `LAIC`, `LVEL`, `LSRD`, so its next `X` goes on with the
-    /// influence matrices and unit solutions built for the old axes. This
-    /// keeps the session's setup for `mesh` likewise; the setup's results
-    /// then follow AVL's, not a fresh setup's (they differ only where a
-    /// strip's bound legs are not parallel).
+    /// influence matrices built for the old normals and solves the unit
+    /// right-hand sides of the new ones with them (`GUCALC` runs at every
+    /// `X`). This keeps the session's setup for `mesh` likewise; the
+    /// setup's results then follow AVL's, not a fresh setup's (they differ
+    /// where a strip's bound legs are not parallel, or with design changes
+    /// in the normals, T3132).
     ///
     /// # Panics
     /// If `mesh` has other counts than the mesh the setup was built for
     /// (the `S` item moves no vortex).
     // Ported from AVL 3.52 aoper.f: OPTGET (S: ENCALC, flags kept)
+    // Ported from AVL 3.52 asetup.f: GUCALC (the kept factors)
     pub fn keep_setup_for(&mut self, mesh: &Mesh) {
         if let Some(kept) = self.kept.0.as_mut() {
             assert!(
                 kept.shape == mesh_shape(mesh),
                 "the span axis moves no vortex: the mesh has other counts"
             );
-            std::sync::Arc::make_mut(kept).fingerprint = mesh_fingerprint(mesh);
+            std::sync::Arc::make_mut(kept).follow_normals(mesh);
         }
     }
 
@@ -2049,6 +2052,17 @@ impl Prepared {
         self
     }
 
+    /// This setup with the moment reference point renamed to `xyz_ref`:
+    /// the circulations and the bodies' velocities stay those about the old
+    /// one, only the forces and moments made of them are about the new one,
+    /// as AVL's `AERO` sums them when `XYZREF` moved without a new `EXEC`
+    /// (T2785). [`Prepared::moved_to`] is the setup of a real move.
+    // Ported from AVL 3.52 aoper.f: OPTGET (S: ENCALC, AERO)
+    pub(crate) fn summed_about(mut self, xyz_ref: [f64; 3]) -> Self {
+        self.xyz_ref = xyz_ref;
+        self
+    }
+
     /// The force options of [`Prepared::with_force_options`].
     #[must_use]
     pub fn force_options(&self) -> crate::sfforc::ForceOptions {
@@ -2357,6 +2371,29 @@ impl Prepared {
             trace,
             forces: crate::sfforc::ForceOptions::default(),
         })
+    }
+
+    /// The unit solutions and the Trefftz plane's trace of `mesh`, this
+    /// setup's own but for its normals and strip axes, with the kept
+    /// influence matrices and factors.
+    fn follow_normals(&mut self, mesh: &Mesh) {
+        let fingerprint = mesh_fingerprint(mesh);
+        if fingerprint == self.fingerprint {
+            return;
+        }
+        let bodies = self.body_v.as_ref().map(|b| b.at_control.as_slice());
+        let s = crate::unit::all_unit_solutions_from_lu(
+            mesh,
+            &self.aic,
+            self.lu(),
+            self.xyz_ref,
+            bodies,
+        )
+        .expect("the factors are of this size");
+        (self.g0, self.gd, self.gg) = (s.g0, s.gd, s.gg);
+        self.unit_v = std::sync::OnceLock::new();
+        self.trace = trefftz_trace(mesh, self.mach);
+        self.fingerprint = fingerprint;
     }
 
     /// This setup with the design variables at `deldes` built in (T2724):

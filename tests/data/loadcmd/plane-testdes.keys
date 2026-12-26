@@ -1,0 +1,26 @@
+oper
+a a 5
+b b 3
+r r 0.05
+x
+
+load testdes.avl
+oper
+st
+x
+st
+
+de
+1 2.0
+
+x
+ft
+
+
+load plane.avl
+oper
+x
+st
+
+
+quit

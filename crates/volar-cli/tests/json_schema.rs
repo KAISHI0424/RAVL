@@ -1263,6 +1263,11 @@ fn modes_outputs() {
     ok["cases"][0]["modes"][0]["period"] = json!(2.5);
     ok["cases"][0]["modes"][0]["time_to_half"] = json!(null);
     assert_eq!(check_against(&ok, &s), None);
+    // T3131: only true, and only without a mass file (modes_no_mass.rs).
+    ok["no_apparent_mass"] = json!(true);
+    assert_eq!(check_against(&ok, &s), None);
+    ok["no_apparent_mass"] = json!(false);
+    assert!(check_against(&ok, &s).is_some());
     // T946: the system the eigenvalues come from.
     assert_eq!(v["system"], json!("full"));
     let a = volar(
@@ -4626,7 +4631,7 @@ fn replay_check_outputs() {
     // math library (pinned with glibc's, as the recordings were made).
     let let_through = cases[0].1["numbers_let_through"].as_u64().unwrap();
     if volar_testdata::GLIBC_MATH {
-        assert_eq!(let_through, 158);
+        assert_eq!(let_through, 150);
     } else {
         assert!(let_through > 0, "{let_through}");
     }

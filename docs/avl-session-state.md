@@ -3,8 +3,9 @@
 AVL keeps its geometry and solver arrays in common blocks for the whole
 program run. Some of them are not cleared when a new file is loaded, so a
 result can depend on what was loaded before. VOLAR builds each model from
-its files alone, so its result is always the one AVL gives when the file
-is the first one loaded.
+its files alone, so its result is the one AVL gives when the file is the
+first one loaded. The one exception is `LOAD` in the keystrokes of `volar
+replay`, which repeats AVL's session with what it keeps.
 
 ## Control data after a second `LOAD` (T266)
 
@@ -27,6 +28,55 @@ All at alpha 3 degrees with the elevator at 10 degrees (OPER `X`, then
 `FT`). In the two-load session the elevator also deflects the wing as
 a's flap, so the lift doubles. `crates/volar-aero/tests/second_load.rs`
 replays the `b.avl` session through VOLAR's OPER and pins all three rows.
+`volar replay a.avl` with `load b.avl` in the keystrokes gives the row of
+the two loads (T2786).
+
+The samples have it too. `bd.avl` declares its elevator after the wing, so
+`bd` loaded after `plane`, whose first control is an aileron, prints CLd01
+0.021375 for the elevator at zero deflection, against 0.008081 in a fresh
+AVL. The forces are the same as long as the elevator stays at zero, so
+nothing in the listing gives it away.
+
+`LOAD` also makes the new model's normals before it clears the design
+changes OPER's `DE` made: a design change of the first model turns the
+second one's sections where it has a design variable of the same number,
+while its listings say 0. Quit and start AVL again for another model.
+Nine sessions with a `LOAD` are recorded in `tests/data/loadcmd`.
+
+## Design changes after the `O` menu (T3132)
+
+OPER's `DE` sets design changes that `X` adds to the circulation. The
+`O` menu's `S`, `CC`, `CW` and `CS` make the vortices' normals again
+(`ENCALC`), and that puts the design changes of that moment in the normals
+themselves. From then on `X` counts them twice, also when the item was
+answered with a blank line and kept its value, and `DE` back to 0 takes only one of the two
+away.
+
+Recorded in `tests/data/designoptions` (`testdes-axis`, alpha 5 degrees):
+
+| Session, step by step | CLtot | e |
+|---|---|---|
+| `DE`: Des1 2, Des3 -1.5, `X` | 0.40280 | 0.9928 |
+| `O`, `S 0.25` (the value it has), `X` | 0.42606 | 0.9617 |
+| `DE`: both 0, `X` | 0.40272 | 0.9927 |
+| `O`, `S 0.7`, `X` | 0.37924 | 0.9425 |
+
+The first and the last rows are right. `volar replay` and VOLAR's OPER
+give all four, as AVL does. VOLAR's own commands (`--design`, sweeps, the
+VS Code extension) count a design change once. In AVL, change the `O` menu's
+values before the design variables, or run one of the four items once more
+after `DE` is back at 0.
+
+## The off-body survey after `CW` (T3133)
+
+The `O` menu's `CC`, `CS` and `Z` make OPER's off-body flow survey (`OB`)
+build its matrices again. `CW`, the core size over the strip's width,
+forgets to: the survey goes on with the old width, also after the next `X`,
+until the points, the Mach number or another of those three change. Points
+near the vortices then have velocities that don't belong to the solution's
+cores. `volar replay` and VOLAR's OPER do the same
+(`tests/data/offbody/bd-survey`). In AVL, answer `CC` with a blank line after
+`CW`.
 
 ## Solutions after `CPOM` (T2798)
 

@@ -456,6 +456,13 @@ export function missingModesNote(modes: readonly { name?: unknown }[]): string |
 }
 
 /**
+ * T3131: the note `volar modes` prints for a model without a mass file, whose
+ * `no_apparent_mass` its JSON then holds.
+ */
+export const NO_APPARENT_MASS =
+  "no .mass file was read, so the modes leave out the air's apparent mass, as AVL's do (any mass file adds it: see docs/dynamics.md)";
+
+/**
  * T2821: a case's `cg_margin` (`volar modes --cg-margin`) in the words of
  * `volar modes --table`: how far aft the CG can move before the number of
  * unstable modes changes, or that it doesn't (null); null for no line when
@@ -1047,6 +1054,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     const said = (x: unknown, d: number) => (x === "NaN" || Number.isNaN(x) ? "-" : v(x, d));
     const notes = [
       missingModesNote(m.modes as Json[]),
+      obj((a as unknown as Json).modes).no_apparent_mass === true ? NO_APPARENT_MASS : null,
       cgMarginNote(m.cg_margin, (x) => said(x, 4)),
       typeof lv.category === "string" && typeof lv.class === "string"
         ? `MIL-F-8785C levels, category ${lv.category}, class ${named(lv.class)}`

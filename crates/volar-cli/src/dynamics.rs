@@ -14,7 +14,7 @@ use volar_aero::{
 use volar_dyn::sysmat::appmat;
 use volar_dyn::sysmat::ip;
 use volar_dyn::{StateSpace, SysInputs, run_check, sysmat};
-use volar_geom::apparent::apparent_mass;
+use volar_geom::apparent::{ApparentMass, apparent_mass_about};
 use volar_geom::mesh::Mesh;
 use volar_io::avl::AvlFile;
 use volar_io::case::RunFile;
@@ -33,8 +33,9 @@ pub struct Loaded {
     pub run: RunFile,
     /// The `.run` file's name as messages print it.
     pub run_name: String,
-    /// AVL's `UNITL`: the mass file's `Lunit`, 1 without a mass file.
-    pub unitl: f64,
+    /// The mass file's `Lunit`, `None` without a mass file: AVL's `UNITL`
+    /// is 1 then and there is no apparent mass (T3130).
+    pub unitl: Option<f64>,
     /// The design variables' values (AVL's `DELDES`, which OPER's `DE`
     /// sets and MODE keeps, T2986), zero past the end.
     pub designs: Vec<f64>,
@@ -57,13 +58,19 @@ impl Loaded {
         serde_json::Value::Object(names.zip(values).collect())
     }
 
-    /// `UNITL` for the configuration at `avl_path`: the `Lunit` of the
-    /// `.mass` file beside it, else 1.
+    /// The `Lunit` of the `.mass` file beside the configuration at
+    /// `avl_path`; `None` when there is none to read.
     #[must_use]
-    pub fn unitl_for(avl_path: &Path) -> f64 {
+    pub fn unitl_for(avl_path: &Path) -> Option<f64> {
         volar_io::mass::read_mass_file(&crate::mass_file::path_for(avl_path))
             .map(|m| m.length_unit.value)
-            .unwrap_or(1.0)
+            .ok()
+    }
+
+    /// AVL's `UNITL`: [`Loaded::unitl`], 1 without a mass file.
+    #[must_use]
+    pub fn length_unit(&self) -> f64 {
+        self.unitl.unwrap_or(1.0)
     }
 }
 
@@ -124,7 +131,7 @@ fn case_inputs(
     l: &Loaded,
     trimmed: &volar_aero::Trimmed,
     parval: &[f64; ip::TOT],
-    app: &volar_geom::apparent::ApparentMass,
+    app: &ApparentMass,
 ) -> ([f64; ip::TOT], SysInputs) {
     let refs = references(&l.file.header);
     let t = &trimmed.solution.totals;
@@ -135,7 +142,7 @@ fn case_inputs(
     store_converged(trimmed, &refs, &mut parval);
     let inputs = SysInputs {
         parval,
-        unitl: l.unitl,
+        unitl: l.length_unit(),
         sref: refs.sref,
         cref: refs.cref,
         bref: refs.bref,
@@ -163,7 +170,9 @@ pub fn apparent_about_cg(l: &Loaded, outcomes: Vec<(usize, Outcome)>) -> Vec<(us
     let about = |cs: &mut CaseSystem| {
         let [x, y, z] = std::array::from_fn(|k| cs.parval[ip::XCG + k]);
         let cg = volar_geom::Vec3::new(x, y, z);
-        cs.inputs.ainer = volar_geom::apparent::apparent_mass_about(&l.mesh, l.unitl, cg).inertia;
+        if let Some(unitl) = l.unitl {
+            cs.inputs.ainer = apparent_mass_about(&l.mesh, unitl, cg).inertia;
+        }
         cs.system = sysmat(&cs.inputs).map_err(|missing| {
             let lines: Vec<&str> = missing.iter().map(|m| m.message().trim()).collect();
             lines.join(" ")
@@ -227,7 +236,7 @@ pub fn polar_systems(
         return Err(format!("{run_name}: can't be read"));
     };
     refuse_empty(mesh)?;
-    let app = apparent_mass(mesh, l.unitl);
+    let app = ApparentMass::at_start_up(mesh, l.unitl);
     let deldes = l.deldes();
     let n = mesh.n_controls;
     let weights = strip_weights(file).map_err(|e| format!("spanwise spacing: {e:?}"))?;
@@ -512,7 +521,7 @@ pub fn session_systems_model(
     };
     let n = tables.nrun;
     refuse_empty(mesh)?;
-    let app = apparent_mass(mesh, l.unitl);
+    let app = ApparentMass::at_start_up(mesh, l.unitl);
     let deldes = l.deldes();
     let axes = AxisOptions::default();
     let mut session = Session::new();

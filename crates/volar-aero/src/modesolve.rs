@@ -179,14 +179,19 @@ fn trimmed_system(
         }
         Err(e) => return Err(format!("{e}")),
     };
-    let unitl = s.case.mass.as_ref().map_or(1.0, |m| m.length_unit.value);
-    let inp = sys_inputs(
+    let unitl = s.case.mass.as_ref().map(|m| m.length_unit.value);
+    let mut inp = sys_inputs(
         &s.case.avl,
         &s.mesh,
         tables.parval[ir - 1],
         unitl,
         &solution,
     );
+    // After a LOAD: AMASS and AINER as APPGET left them (T2786).
+    if let Some(a) = &s.apparent {
+        inp.amass = a.mass;
+        inp.ainer = a.inertia;
+    }
     let system = if approximate {
         appmat(&inp, s.rsys)
     } else {

@@ -29,6 +29,7 @@ import {
   MODE_REQUIREMENTS,
   CONVERGENCE_TABLE,
   MODES_TABLE,
+  NO_APPARENT_MASS,
   SHEAR_TABLE,
   shearTableTitle,
   STRIPS_TABLE,
@@ -202,6 +203,14 @@ test("a caption goes with the copies and the report", () => {
   assert.strictEqual(copiedTable(r, t, "text"), tableText(t));
   assert.strictEqual(copiedTable(r, t, "markdown"), tableMarkdown(t));
   assert.ok(resultsMarkdown(r).includes(`\n${note}\n`));
+  // T3131: a model without a mass file, after the missing name's note.
+  const massless = answer("spiral") as unknown as { modes: Record<string, unknown> };
+  massless.modes.no_apparent_mass = true;
+  const noted = resultTables(massless as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE);
+  assert.strictEqual(noted?.caption, `${note}\n${NO_APPARENT_MASS}`);
+  massless.modes.no_apparent_mass = false;
+  const not = resultTables(massless as unknown as RunAnswer, 1).tables.find((x) => x.title === MODES_TABLE);
+  assert.strictEqual(not?.caption, note);
   // Two caption lines, each its own line (text) or paragraph (Markdown).
   const two = { ...t, caption: "first\nsecond" };
   assert.ok(tableText(two).endsWith("\nfirst\nsecond\n"));

@@ -268,9 +268,6 @@ pub fn run(
     // T3131: AVL's SYSMAT adds the air's apparent mass as MASINI set it, and
     // without a mass file nothing sets it (APPMAT never adds it).
     let no_apparent_mass = loaded.unitl.is_none() && !approximate;
-    if no_apparent_mass && !quiet {
-        eprintln!("volar modes: {name}: {NO_APPARENT_MASS}");
-    }
     if let LagModel::Named(names) = lag
         && let Err(e) = volar_cli::names::lag_pairs(&name, &loaded.mesh, names)
     {
@@ -314,6 +311,10 @@ pub fn run(
         Ok(o) => o,
         Err(msg) => return fail(msg),
     };
+    let solved = |o: &(usize, Outcome)| matches!(o.1, Outcome::System(_));
+    if no_apparent_mass && !quiet && outcomes.iter().any(solved) {
+        eprintln!("volar modes: {name}: {NO_APPARENT_MASS}");
+    }
     let refs = references(&loaded.file.header);
     let mut runs: Vec<(usize, Vec<Eigenvalue>)> = Vec::new();
     // The state of each case in `runs` (alpha and beta in degrees, the

@@ -212,7 +212,12 @@ pub fn run(
     let (mut irun, mut irune) = (1, 0);
     let count = keys.lines().count();
     let mut told = volar_cli::progress::Lines::default();
+    // The number of the line read last, and T3135: of the first one the main
+    // menu did not know with what it holds, and how many there were.
+    let at = std::cell::Cell::new(0);
+    let mut unknown: Option<(usize, String, usize)> = None;
     let mut lines = keys.lines().enumerate().map(|(k, line)| {
+        at.set(k + 1);
         if progress && let Some(n) = told.next_of(k + 1, count, "commands") {
             eprintln!("volar replay: {n}");
         }
@@ -610,6 +615,9 @@ pub fn run(
             // gets here with an index that is not a whole number.
             other if other.is_ascii() && !["MSET", "PLOP"].contains(&other) => {
                 let text = format!(" {other} command not recognized.  Type a \"?\" for list\n");
+                unknown
+                    .get_or_insert_with(|| (at.get(), line.trim().to_string(), 0))
+                    .2 += 1;
                 if !json {
                     let _ = stdout.write_all(text.as_bytes());
                 }
@@ -628,6 +636,17 @@ pub fn run(
     }
     let flushed = stdout.flush().is_ok();
     drop(stdout);
+    if let Some((k, line, n)) = unknown {
+        let all = if n == 1 {
+            String::new()
+        } else {
+            format!(" (the first of {n} such lines)")
+        };
+        eprintln!(
+            "volar replay: note: {keys_name}: line {k}: the main menu has no command {line:?}{all}; \
+             a blank line too many leaves OPER or MODE early"
+        );
+    }
     if let (None, Some(log_path)) = (&stop, check) {
         let log_name = log_path.display().to_string();
         let log = match std::fs::read(log_path) {

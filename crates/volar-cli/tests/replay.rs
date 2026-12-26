@@ -273,6 +273,54 @@ fn stopped(keys: &str, tag: &str) -> Output {
     replay(&dir, &runs_dir().join("plane.avl"), &k)
 }
 
+/// T3135: a blank line too many sends the rest to the main menu, which AVL
+/// answers line by line: a note on stderr says where that began.
+#[test]
+fn lines_the_main_menu_does_not_have_get_a_note() {
+    let note = |keys: &str, tag: &str| -> String {
+        let out = stopped(keys, tag);
+        assert!(!out.stdout.is_empty(), "{keys:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let name = |tag: &str| scratch(tag).join("keys.txt").display().to_string();
+    // The blank line after `a a 5` leaves OPER, so `fs` is the main menu's.
+    let rest = "a blank line too many leaves OPER or MODE early\n";
+    assert_eq!(
+        note("oper\na a 5\n\nfs 1\nquit\n", "unknown-one"),
+        format!(
+            "volar replay: note: {}: line 4: the main menu has no command \"fs 1\"; {rest}",
+            name("unknown-one")
+        )
+    );
+    assert_eq!(
+        note(
+            "oper\r\na a 5\r\n\r\n  ft\r\n\r\nst\r\noper\r\n\r\nfs\r\nquit\r\n",
+            "unknown-three"
+        ),
+        format!(
+            "volar replay: note: {}: line 4: the main menu has no command \"ft\" (the first of 3 \
+             such lines); {rest}",
+            name("unknown-three")
+        )
+    );
+    // Before the reason of a stop, and none for what the menus answer.
+    let stop = note("oper\n\nxyz\nplop\n", "unknown-stop");
+    let lines: Vec<&str> = stop.lines().collect();
+    assert_eq!(lines.len(), 2, "{stop}");
+    assert!(lines[0].contains("line 3: the main menu has no command \"xyz\""));
+    assert!(lines[1].contains("PLOP"));
+    for (keys, tag) in [
+        ("oper\nnosuch\n\n\nmset 9\nquit\n", "unknown-oper"),
+        ("quit\nfs\n", "unknown-after"),
+    ] {
+        let dir = scratch(tag);
+        let k = dir.join("keys.txt");
+        std::fs::write(&k, keys).unwrap();
+        let out = replay(&dir, &runs_dir().join("plane.avl"), &k);
+        assert!(out.stderr.is_empty(), "{keys:?}");
+    }
+}
+
 #[test]
 fn unsupported_commands_exit_2_with_their_name() {
     for (keys, tag, msg, before) in [
@@ -1673,6 +1721,12 @@ fn every_recorded_session_matches_or_is_known() {
             .args(["--start-up", "--json", "--round-off", "--skip-mode-shapes"])
             .output()
             .unwrap();
+        // T3135: one session types what the main menu does not have.
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr).contains(": the main menu has no command"),
+            name == "topunknown/plane-unknown",
+            "{name}"
+        );
         if out.stdout.is_empty() {
             assert_ne!(out.status.code(), Some(0), "{name}");
             failed.push((name.clone(), None));

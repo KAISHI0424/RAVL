@@ -307,6 +307,7 @@ folder as above.
 | `volar response vanilla.avl --control elevator --step 1 -o step.txt` | `step.txt` | refused |
 | `volar bode vanilla.avl --control elevator -o bode.txt` | `bode.txt` | refused |
 | `volar locus vanilla.avl --speed 10:20:5 -o speeds.txt` | `speeds.txt` | refused |
+| `volar locus vanilla.avl --speed 10:20:5 --eig speeds.eig` | `speeds.eig` | refused |
 | `volar polars polar.avl --alpha 0 -o strips.csv` | `strips.csv` | refused |
 | `volar polars polar.avl --alpha 0 --case all -o strips` | `strips/polar_case1.csv` | refused |
 | `volar polars polar.avl --alpha 0 --parquet strips.parquet` | `strips.parquet` | refused |

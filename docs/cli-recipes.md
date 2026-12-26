@@ -1245,6 +1245,15 @@ python3 tools/plot/plot_modes_locus.py full.csv approximate.csv
 python3 tools/plot/plot_modes_locus.py full.csv approximate.csv --save locus.png
 ```
 
+`volar locus --eig` writes the locus as AVL's own eigenvalue file, each speed
+or mass as a run case. AVL's MODE menu draws it over its root-locus plot with
+`D` (its first 25 run cases), and so does **Overlay file...** in the VS Code
+extension's:
+
+```console
+$ volar locus plane.avl --speed 10:30:21 --eig plane-speeds.eig -q
+```
+
 `volar polars` writes every strip's polar over an alpha sweep, about the
 run case's state (trimmed when the case needs it, with the file's own drag;
 `--trim-with-polars` trims with the polars, so that a strip's numbers at the

@@ -391,7 +391,7 @@ draws AVL's root map: every run case's eigenvalues in the case's colour, with
 the frequency in cycles at the right and the cases' parameters above it. A
 hover shows a mode's numbers and a click finds the mode in the results. Where
 roots crowd, only the case numbers with room are drawn; a zoom shows the rest.
-**Overlay file...** lays an eigenvalue file (AVL's `W`) over the plot, and
+**Overlay file...** lays an eigenvalue file (AVL's `W`, `volar locus --eig`) over the plot, and
 **Run again** finds the roots after an edit. While the results panel compares
 the modes of two runs, a thin line joins each root to the same mode's in the
 other run, a small circle.

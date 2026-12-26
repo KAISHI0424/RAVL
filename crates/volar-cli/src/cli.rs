@@ -1718,6 +1718,7 @@ pub enum Command {
     ///
     /// A row prints - for a mode with no eigenvalue in it (a complex pair
     /// split, or the value was dropped); --json writes null there
+    #[command(group(clap::ArgGroup::new("locus_files").args(["output", "eig"]).multiple(true)))]
     Locus {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
@@ -1804,8 +1805,14 @@ pub enum Command {
         /// standard output; an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Also write the rows as AVL's eigenvalue file, each row a run
+        /// case of its own, into this file: the MODE menu's D command draws
+        /// them over its root-locus plot, the first 25 as AVL has no more
+        /// run cases
+        #[arg(long, value_name = "FILE")]
+        eig: Option<PathBuf>,
+        /// Replace an existing --output or --eig file
+        #[arg(long, requires = "locus_files")]
         force: bool,
     },
     /// Write each strip's polar over an alpha sweep (a VOLAR addition): the

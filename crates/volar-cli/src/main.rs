@@ -360,6 +360,7 @@ fn run(cli: Cli) -> ExitCode {
             json,
             quiet,
             output,
+            eig,
             force,
         } => {
             use volar_cli::locus_rows::Swept;
@@ -377,6 +378,7 @@ fn run(cli: Cli) -> ExitCode {
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
                 &designs,
                 (quiet, json, output.as_deref().map(|p| (p, force))),
+                eig.as_deref().map(|p| (p, force)),
             )
         }
         Command::Polars {

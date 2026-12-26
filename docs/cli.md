@@ -661,7 +661,8 @@ Usage: `volar locus [OPTIONS] <FILE>`
 | `--json` |  |  | Print one JSON object instead of the table: the file, run file, case and swept parameter, the column names in order (columns) and each column's values at full precision (series; null where the table prints -), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output file |
+| `--eig` | `<FILE>` |  | Also write the rows as AVL's eigenvalue file, each row a run case of its own, into this file: the MODE menu's D command draws them over its root-locus plot, the first 25 as AVL has no more run cases |
+| `--force` |  |  | Replace an existing --output or --eig file |
 
 ## `volar polars`
 

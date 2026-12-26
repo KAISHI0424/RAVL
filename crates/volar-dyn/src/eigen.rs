@@ -1243,6 +1243,13 @@ impl std::error::Error for ModeCountChanged {}
 /// state's by eigenvector overlap `|v_prev^H v|` (unit vectors), the
 /// largest pair first, each mode used once. A VOLAR addition.
 ///
+/// A conjugate pair stays together (T2819): its two tracks go on to one
+/// pair, each with the sign of its imaginary part, or, where the pair
+/// splits, to two real modes, the larger of them on the track that had the
+/// positive imaginary part. Two real tracks that meet become a pair the
+/// same way round. (The overlap can't tell a pair's halves apart there:
+/// both have the same with a real vector.)
+///
 /// # Errors
 /// [`ModeCountChanged`] when a state has another number of modes.
 pub fn track_modes(states: &[Vec<Mode>]) -> Result<Vec<Vec<usize>>, ModeCountChanged> {
@@ -1277,17 +1284,87 @@ pub fn track_modes(states: &[Vec<Mode>]) -> Result<Vec<Vec<usize>>, ModeCountCha
         }
         // Largest first; ties keep track and mode order (stable sort).
         pairs.sort_by(|x, y| y.0.total_cmp(&x.0));
-        let mut next = vec![usize::MAX; n];
-        let mut used = vec![false; n];
-        for (_, k, j) in pairs {
-            if next[k] == usize::MAX && !used[j] {
-                next[k] = j;
-                used[j] = true;
-            }
-        }
-        order.push(next);
+        let from: Vec<Eigenvalue> = prev.iter().map(|&p| prev_modes[p].value).collect();
+        let to: Vec<Eigenvalue> = modes.iter().map(|m| m.value).collect();
+        order.push(matched(&pairs, &from, &to));
     }
     Ok(order)
+}
+
+/// Each complex value's conjugate among `values`; `None` for a real one
+/// (or one without).
+fn conjugates(values: &[Eigenvalue]) -> Vec<Option<usize>> {
+    let mut of = vec![None; values.len()];
+    for (i, a) in values.iter().enumerate() {
+        if a.im <= 0.0 {
+            continue;
+        }
+        let gap = |j: usize| (values[j].re - a.re).phypot(values[j].im + a.im);
+        let free = (0..values.len()).filter(|&j| values[j].im < 0.0 && of[j].is_none());
+        if let Some(j) = free.min_by(|&x, &y| gap(x).total_cmp(&gap(y))) {
+            of[i] = Some(j);
+            of[j] = Some(i);
+        }
+    }
+    of
+}
+
+/// [`track_modes`]' step: the mode of values `to` each track of values
+/// `from` goes on to, `pairs` being the overlaps of (track, mode), largest
+/// first.
+fn matched(pairs: &[(f64, usize, usize)], from: &[Eigenvalue], to: &[Eigenvalue]) -> Vec<usize> {
+    const FREE: usize = usize::MAX;
+    let (tracks, targets) = (conjugates(from), conjugates(to));
+    let mut next = vec![FREE; from.len()];
+    let mut used = vec![false; to.len()];
+    for &(_, k, j) in pairs {
+        if next[k] != FREE || used[j] {
+            continue;
+        }
+        // The track and the mode that go along: a conjugate, or for a real
+        // one beside a pair the free real one with the next largest overlap.
+        let (k2, j2) = match (tracks[k], targets[j]) {
+            (None, None) => {
+                next[k] = j;
+                used[j] = true;
+                continue;
+            }
+            (Some(k2), Some(j2)) => (k2, j2),
+            (Some(k2), None) => {
+                let other = |&&(_, a, b): &&(f64, usize, usize)| {
+                    a == k && b != j && !used[b] && targets[b].is_none()
+                };
+                match pairs.iter().find(other) {
+                    Some(&(_, _, j2)) => (k2, j2),
+                    // The last real mode is a real track's.
+                    None => continue,
+                }
+            }
+            (None, Some(j2)) => {
+                let other = |&&(_, a, b): &&(f64, usize, usize)| {
+                    b == j && a != k && next[a] == FREE && tracks[a].is_none()
+                };
+                match pairs.iter().find(other) {
+                    Some(&(_, k2, _)) => (k2, j2),
+                    None => continue,
+                }
+            }
+        };
+        // The upper half, or the larger real value, first.
+        let upper = |v: &[Eigenvalue], a: usize, b: usize| {
+            let (x, y) = (v[a], v[b]);
+            if (x.im, x.re) >= (y.im, y.re) {
+                [a, b]
+            } else {
+                [b, a]
+            }
+        };
+        for (k, j) in upper(from, k, k2).into_iter().zip(upper(to, j, j2)) {
+            next[k] = j;
+            used[j] = true;
+        }
+    }
+    next
 }
 
 /// A sign change of a tracked mode's real part between two neighbouring
@@ -1523,11 +1600,13 @@ impl std::error::Error for MarginError {}
 /// crosses over the range. The refinement leaves out AVL's tolerance
 /// ([`ETOL`]), which would drop a slow mode beside its crossing (T3124),
 /// unless a mode is smaller than it at the ends of the bracket already. A
-/// VOLAR addition.
+/// slow mode that drops under it at some of the states and is back after
+/// them is looked for without it in between (T3152). A VOLAR addition.
 ///
 /// # Errors
-/// [`MarginError`]: a state SYSMAT or the eigensolver refuses, or a
-/// changed mode count.
+/// [`MarginError`]: a state SYSMAT or the eigensolver refuses, or a mode
+/// count that changes and isn't back before the end, or with a mode exactly
+/// at zero or round-off of it on the way.
 pub fn stability_margin(
     inp: &crate::sysmat::SysInputs,
     derivative: Derivative,
@@ -1538,7 +1617,7 @@ pub fn stability_margin(
 
 /// [`stability_margin`] that follows the sweep only up to the first state
 /// whose number of modes changes (a mode dropped under AVL's size filter
-/// or a new one): the margin found before it, and that state's scale
+/// or a new one) with nothing leading across: the margin found before it, and that state's scale
 /// (`None` when every state has the first state's count, the answer then
 /// being [`stability_margin`]'s).
 ///
@@ -1688,44 +1767,91 @@ fn margin_by(
         .map(|(i, &s)| solve(i, s, false))
         .collect::<Result<Vec<_>, _>>()
         .map_err(MarginError::State)?;
-    let (states, stop) = match track_modes(&states) {
-        Err(e) if cut_at_drop => (&states[..e.index], Some(e.index)),
-        Err(e) => return Err(MarginError::Tracking(e)),
-        Ok(_) => (&states[..], None),
+    let Some(count) = states.first().map(Vec::len) else {
+        return Ok((None, None));
     };
-    let order = track_modes(states).map_err(MarginError::Tracking)?;
-    for c in crossings(states, &order, &scales[..states.len()]) {
-        let (lo, hi) = (scales[c.state], scales[c.state + 1]);
-        // Without the tolerance, if that adds no mode at the ends: one that
-        // is round-off of zero has no sign to follow.
-        let same = |i: usize| solve(i, scales[i], true).is_ok_and(|m| m.len() == states[i].len());
-        let all = same(c.state) && same(c.state + 1);
-        let modes = |s: f64| solve(c.state, s, all).unwrap_or_default();
-        let (scale, frequency, destabilizing) = match refine_crossing(modes, &c, lo, hi, 1e-10) {
-            Ok(r) => (r.parameter, r.frequency, c.destabilizing),
-            // T2816: a pair splits into two real roots (or two meet) inside
-            // the bracket, and the root nearest the crossing at each end is
-            // not the one that crosses.
-            Err(_) => {
-                let values = |s: f64| {
-                    let m = solve(c.state, s, all).map_err(MarginError::State)?;
-                    Ok(m.iter().map(|m| m.value).collect::<Vec<_>>())
-                };
-                match count_change(values, lo, hi, 1e-10)? {
-                    Some(found) => found,
-                    // As many at both ends: two tracks swapped, neither
-                    // crosses.
-                    None => continue,
-                }
+    // Without the tolerance, if that adds no mode there: one that is
+    // round-off of zero has no sign to follow.
+    let same = |i: usize| solve(i, scales[i], true).is_ok_and(|m| m.len() == states[i].len());
+    let values = |i: usize| {
+        move |s: f64| {
+            let m = solve(i, s, true).map_err(MarginError::State)?;
+            Ok(m.iter().map(|m| m.value).collect::<Vec<_>>())
+        }
+    };
+    // The runs of states with as many modes as the first, up to a change
+    // that nothing leads across (`stop`). T3152: a slow mode drops under
+    // AVL's tolerance as it goes through zero; where every mode is there
+    // without it, and none that is round-off of zero, the search goes on at
+    // the state where the count is back.
+    let changed = |i: &usize| states[*i].len() != count;
+    let mut runs: Vec<std::ops::Range<usize>> = Vec::new();
+    let (mut from, mut stop) = (0, None);
+    while from < states.len() {
+        let end = (from..states.len()).find(changed);
+        runs.push(from..end.unwrap_or(states.len()));
+        let Some(end) = end else { break };
+        let back = (end..states.len()).find(|i| !changed(i)).filter(|&back| {
+            let whole = |i: usize| solve(i, scales[i], true).is_ok_and(|m| m.len() == count);
+            (end - 1..=back).all(whole)
+        });
+        match back {
+            Some(back) => from = back,
+            None => {
+                stop = Some(end);
+                break;
             }
-        };
-        let margin = StabilityMargin {
+        }
+    }
+    if let (Some(index), false) = (stop, cut_at_drop) {
+        return Err(MarginError::Tracking(ModeCountChanged {
+            index,
+            expected: count,
+            found: states[index].len(),
+        }));
+    }
+    let at = |scale: f64, frequency: f64, destabilizing: bool| {
+        Some(StabilityMargin {
             scale,
             value: base * scale,
             frequency,
             destabilizing,
-        };
-        return Ok((Some(margin), stop));
+        })
+    };
+    for (r, run) in runs.iter().enumerate() {
+        // From the last state before the count changed to this one.
+        if r > 0 {
+            let before = runs[r - 1].end - 1;
+            let (lo, hi) = (scales[before], scales[run.start]);
+            if let Some((s, w, turns)) = count_change(values(before), lo, hi, 1e-10)? {
+                return Ok((at(s, w, turns), stop));
+            }
+        }
+        let (states, scales) = (&states[run.clone()], &scales[run.clone()]);
+        let order = track_modes(states).map_err(MarginError::Tracking)?;
+        for c in crossings(states, &order, scales) {
+            let (lo, hi) = (scales[c.state], scales[c.state + 1]);
+            let first = run.start + c.state;
+            let all = same(first) && same(first + 1);
+            let modes = |s: f64| solve(first, s, all).unwrap_or_default();
+            match refine_crossing(modes, &c, lo, hi, 1e-10) {
+                Ok(r) => return Ok((at(r.parameter, r.frequency, c.destabilizing), stop)),
+                // T2816: a pair splits into two real roots (or two meet)
+                // inside the bracket, and the root nearest the crossing at
+                // each end is not the one that crosses.
+                Err(_) => {
+                    let values = |s: f64| {
+                        let m = solve(first, s, all).map_err(MarginError::State)?;
+                        Ok(m.iter().map(|m| m.value).collect::<Vec<_>>())
+                    };
+                    // `None`: as many at both ends, two tracks swapped and
+                    // neither crosses.
+                    if let Some((s, w, turns)) = count_change(values, lo, hi, 1e-10)? {
+                        return Ok((at(s, w, turns), stop));
+                    }
+                }
+            }
+        }
     }
     Ok((None, stop))
 }

@@ -94,6 +94,10 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar compare vanilla.avl cases.json` | A file that isn't a `volar solve --json` file | 1 |
 | `volar compare cases.json cases.json --case 99` | No such run case | 1 |
 | `volar compare cases.json` | Only one file given | 2 |
+| `volar compare table.csv table.csv --changed` | Two tables of `volar grid`: says that no number differs | 0 |
+| `volar compare table.csv cases.json` | A table and a solve's file | 1 |
+| `volar compare table.csv other.csv` | Tables at other angles | 1 |
+| `volar compare table.csv table.csv --strips` | An option for solves only | 1 |
 | `volar solve testdes.avl` | Prints the total forces of run case 1 | 0 |
 | `volar solve vanilla.avl` | Trims run case 1 and prints its total forces | 0 |
 | `volar solve plane.avl --convergence` | Prints how far CL and CDind are from a fine mesh's too | 0 |
@@ -224,6 +228,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar modes plane.avl --apparent-about-cg` | Lists the modes with the air's apparent inertia about the CG | 0 |
 | `volar modes plane.avl --apparent-about-cg --approximate` | The approximate system has no apparent mass | 2 |
 | `volar modes plane.avl --cg-margin` | The margin needs `--table` or `--json` | 2 |
+| `volar modes plane.avl --table --margins 1,0` | Prints each case's modes and how far each derivative can shrink before one crosses | 0 |
+| `volar modes plane.avl --table --margins 1` | A range needs two scales | 2 |
 | `volar modes polar.avl --polars polar.polars` | Trims each run case with the polars, then prints its eigenvalues | 0 |
 | `volar modes polar.avl --polars missing.polars` | The side file can't be read | 1 |
 | `volar modes untrim.avl --polars untrim.polars` | Run case 1's trim with the polars fails (its CL of 50 needs alpha past 90 degrees) | 1 |
@@ -305,6 +311,7 @@ folder as above.
 | `volar response vanilla.avl --control elevator --step 1 -o step.txt` | `step.txt` | refused |
 | `volar bode vanilla.avl --control elevator -o bode.txt` | `bode.txt` | refused |
 | `volar locus vanilla.avl --speed 10:20:5 -o speeds.txt` | `speeds.txt` | refused |
+| `volar locus vanilla.avl --speed 10:20:5 --eig speeds.eig` | `speeds.eig` | refused |
 | `volar polars polar.avl --alpha 0 -o strips.csv` | `strips.csv` | refused |
 | `volar polars polar.avl --alpha 0 --case all -o strips` | `strips/polar_case1.csv` | refused |
 | `volar polars polar.avl --alpha 0 --parquet strips.parquet` | `strips.parquet` | refused |

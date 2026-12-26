@@ -67,12 +67,25 @@ impl Loaded {
             .ok()
     }
 
+    /// Whether the systems leave out the air's apparent mass (T3131): AVL's
+    /// start-up sets it only after it has read a mass file. `APPMAT`'s
+    /// system (`approximate`) never holds it, so there is nothing to say.
+    #[must_use]
+    pub fn no_apparent_mass(&self, approximate: bool) -> bool {
+        self.unitl.is_none() && !approximate
+    }
+
     /// AVL's `UNITL`: [`Loaded::unitl`], 1 without a mass file.
     #[must_use]
     pub fn length_unit(&self) -> f64 {
         self.unitl.unwrap_or(1.0)
     }
 }
+
+/// What `volar modes`, `response`, `bode` and `locus` say on stderr where
+/// [`Loaded::no_apparent_mass`] (T3131, T3138). The extension's
+/// `NO_APPARENT_MASS` holds the same words.
+pub const NO_APPARENT_MASS: &str = "no .mass file was read, so the air's apparent mass is left out, as in AVL (any mass file adds it: see docs/dynamics.md)";
 
 /// One run case's system: the trimmed state and SYSMAT's matrices.
 #[derive(Debug, Clone)]

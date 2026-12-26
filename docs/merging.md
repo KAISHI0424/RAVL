@@ -27,12 +27,14 @@ mechanical part; each answers `--help`.
    (number, base, head, updated, draft).
 2. `stacks.py /tmp/open_prs.tsv` groups them into stacks and prints each
    stack's top, root base and members bottom to top. Two pull requests on
-   one head are reported as `BRANCHING`; decide their order by hand.
+   one head are reported as `BRANCHING`, and the stack follows the first
+   one listed.
 3. `train.py /tmp/open_prs.tsv 12,20 > TRAIN.tsv` writes the train file
    (tab separated: number, base, head), one row per pull request of each
    listed stack top's stack, bottom to top, the stacks in the order given
    (T1289). It refuses (exit 2) a number that tops no stack and a stack
-   based on neither `main` nor an earlier top's head.
+   based on neither `main` nor an earlier top's head. With `--order 31,32`
+   the pull requests on one head all go in, in that order (T1576).
 4. `NOPUSH=1 cascade.sh TRAIN.tsv` merges `origin/main` into the first
    head, then each head into the next. Conflicts in `TASKS.md` are
    resolved by task ID (a `done` row wins, rows from both sides are

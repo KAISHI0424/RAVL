@@ -13,9 +13,10 @@ use std::process::Output;
 use volar_testdata::{doc_text, runs_dir, workspace_root};
 
 /// The options that take a file or a folder to read.
-const READ: [&str; 8] = [
+const READ: [&str; 9] = [
     "--run",
     "--mass",
+    "--mass-file",
     "--polars",
     "--points",
     "--state-from",
@@ -135,7 +136,7 @@ fn every_row_does_what_it_says() {
             "{line}: not as the first run wrote it"
         );
     }
-    assert_eq!((replaced_rows, refused_rows), (1, 34));
+    assert_eq!((replaced_rows, refused_rows), (1, 35));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

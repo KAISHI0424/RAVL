@@ -84,7 +84,7 @@ suite("sweep editor", () => {
     assert.ok(refused !== undefined && /^line 7: /.test(refused), refused);
     assert.strictEqual(doc.getText(), before);
   });
-  test("T2956: the form's tab has a name of its own, which follows the file's", async () => {
+  test("T2956, T2968: the form's tab has a name of its own, and opens again when its file is renamed", async () => {
     const a = await api();
     assert.ok(a.sweepEditor, "the server is running");
     const editor = a.sweepEditor;
@@ -111,19 +111,64 @@ suite("sweep editor", () => {
       ["VOLAR Sweep: t.sweep.toml", true],
       ["t.sweep.toml", false],
     ]);
+    const both = (name: string) => [
+      [`VOLAR Sweep: ${name}`, true],
+      [name, false],
+    ];
+    const rename = async (from: vscode.Uri, to: vscode.Uri) => {
+      const edit = new vscode.WorkspaceEdit();
+      edit.renameFile(from, to);
+      assert.ok(await vscode.workspace.applyEdit(edit));
+    };
+    const until = async (want: unknown) => {
+      const end = Date.now() + 10_000;
+      while (JSON.stringify(tabs().sort()) !== JSON.stringify(want) && Date.now() < end) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.deepStrictEqual(tabs().sort(), want);
+      // The form is the one on show.
+      const shown = vscode.window.tabGroups.activeTabGroup.activeTab;
+      assert.ok(shown?.input instanceof vscode.TabInputCustom, shown?.label);
+    };
+    // With the text open too, both follow the name.
     const renamed = vscode.Uri.file(path.join(dir, "u.sweep.toml"));
-    const edit = new vscode.WorkspaceEdit();
-    edit.renameFile(file, renamed);
     drawn = drawnOf(renamed);
-    assert.ok(await vscode.workspace.applyEdit(edit));
-    // VS Code opens a renamed file as text.
-    drawn = drawnOf(renamed);
-    await vscode.commands.executeCommand("volar.openSweepEditor", renamed);
+    await rename(file, renamed);
     await drawn;
-    assert.deepStrictEqual(tabs().sort(), [
-      ["VOLAR Sweep: u.sweep.toml", true],
-      ["u.sweep.toml", false],
-    ]);
+    await until(both("u.sweep.toml"));
+    // The form alone stays alone (VS Code opens a renamed file as text).
+    const texts = vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .filter((t) => t.input instanceof vscode.TabInputText && t.input.uri.path.includes(path.basename(dir)));
+    assert.ok(await vscode.window.tabGroups.close(texts));
+    // Longer than the two tabs of one file take to close in a rename.
+    await new Promise((r) => setTimeout(r, 1200));
+    drawn = drawnOf(file);
+    await rename(renamed, file);
+    await drawn;
+    await until([["VOLAR Sweep: t.sweep.toml", true]]);
+    // Undone, from the text in a second column (VS Code gives the first the focus then).
+    await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.Two });
+    drawn = drawnOf(renamed);
+    await vscode.commands.executeCommand("undo");
+    await drawn;
+    await until(both("u.sweep.toml"));
+    assert.deepStrictEqual(
+      vscode.window.tabGroups.all.map((g) => g.tabs.map((t) => t.label)),
+      [["VOLAR Sweep: u.sweep.toml"], ["u.sweep.toml"]],
+    );
+    assert.deepStrictEqual(fs.readdirSync(dir), ["u.sweep.toml"]);
+    await vscode.window.tabGroups.close(vscode.window.tabGroups.all[1]);
+    // Its folder renamed.
+    const moved = vscode.Uri.file(`${dir}-moved`);
+    drawn = drawnOf(vscode.Uri.joinPath(moved, "u.sweep.toml"));
+    await rename(vscode.Uri.file(dir), moved);
+    await drawn;
+    await until([["VOLAR Sweep: u.sweep.toml", true]]);
+    // A name that is no sweep file's is VS Code's to show.
+    await rename(vscode.Uri.joinPath(moved, "u.sweep.toml"), vscode.Uri.joinPath(moved, "u.toml"));
+    await new Promise((r) => setTimeout(r, 500));
+    assert.deepStrictEqual(tabs(), [["u.toml", false]]);
   });
 
   test("T1741: a picked file sets its key, named relative to the sweep file", async () => {
@@ -478,9 +523,47 @@ suite("sweep editor", () => {
       new RegExp(`^at Mach = 0\\.3, CL reaches ${middle} at alpha = 0\\.\\d+, between rows 2 and 4$`),
     );
     assert.strictEqual(answers.length, 2);
+    // T3027: marked on the plot of CL, and not on CD's (below).
+    const found = (svg: string) => [
+      svg.match(/<line class="reach" /g)?.length,
+      svg.match(/ class="reached" /g)?.length,
+    ];
+    const reachedPlot = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the marks");
+    editor.savePlot(doc, vscode.Uri.file(path.join(dir, "reached.svg")));
+    const reachedSvg = await reachedPlot;
+    assert.ok(reachedSvg.type === "plot-saved");
+    assert.deepStrictEqual(found(reachedSvg.svg), [1, 2]);
+    assert.ok(
+      reachedSvg.svg.includes(`<title>Mach 0: CL reaches ${middle} at alpha = 1 (row 3)</title>`),
+      reachedSvg.svg,
+    );
     // Without "for each" both parameters vary: the program's refusal.
     const [refused] = await reached(String(middle), "");
     assert.ok(refused.endsWith("needs one varying parameter (--per takes one)"), refused);
+    await reached(String(middle), "Mach");
+
+    // T2621: the least and the greatest CL, from the CSV itself.
+    const bestOf = async (end: string, per: string) => {
+      const found = next(editor.onDidReport, (r) => r.type === "best-rows" && r.uri === uri, 30_000, `the ${end} CL`);
+      editor.findBest(doc, "CL", end, per);
+      const r = await found;
+      assert.ok(r.type === "best-rows");
+      return r.lines;
+    };
+    const short = (x: number) => String(Number(x.toPrecision(6)));
+    const byCl = lines.map((_, k) => k).sort((a, b) => cl(a) - cl(b));
+    const [least, most] = [byCl[0], byCl[byCl.length - 1]];
+    const place = (k: number) => `at alpha = ${lines[k][0]}, Mach = ${lines[k][1]}, in row ${k + 1}: ${short(cl(k))}`;
+    assert.deepStrictEqual(await bestOf("least", ""), [`CL is least ${place(least)}`]);
+    assert.deepStrictEqual(await bestOf("greatest", ""), [`CL is greatest ${place(most)}`]);
+    const perMach = await bestOf("greatest", "Mach");
+    assert.deepStrictEqual(
+      perMach,
+      ["0", "0.3"].map((mach) => {
+        const k = byCl.filter((i) => lines[i][1] === mach).pop() as number;
+        return `at Mach = ${mach}, CL is greatest at alpha = ${lines[k][0]}, in row ${k + 1}: ${short(cl(k))}`;
+      }),
+    );
 
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {
@@ -515,6 +598,7 @@ suite("sweep editor", () => {
     const other = await savedAs("cd.svg");
     assert.ok(other.includes("out.csv: CD against alpha"));
     assert.deepStrictEqual(marks(other), []);
+    assert.deepStrictEqual(found(other), [undefined, undefined]);
     editor.plotColumn(doc, "CL");
     assert.strictEqual(marks(await savedAs("back.svg")).length, 1);
     editor.note(doc, { action: "click", note: 0 });

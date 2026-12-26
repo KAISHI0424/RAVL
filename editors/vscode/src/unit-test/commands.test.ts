@@ -32,6 +32,10 @@ import {
   sweepDone,
   checkSweepCommand,
   checkSweepDone,
+  holdsModels,
+  modelsCommand,
+  modelsDone,
+  replaceModelsQuestion,
   type Shell,
 } from "../commands/messages";
 import { ALL_CASES_QUANTITIES, readSettings } from "../settings";
@@ -76,6 +80,7 @@ test("the commands, their titles and codicons, exact", () => {
     { command: "volar.runSweep", title: "VOLAR: Run Sweep", icon: "$(run-all)" },
     // T2226: `volar check FILE.toml` in a terminal.
     { command: "volar.checkSweep", title: "VOLAR: Check Sweep File", icon: "$(checklist)" },
+    { command: "volar.writeModels", title: "VOLAR: Write Sweep Models...", icon: "$(file-directory)" },
     // T1805: the failed points of a sweep's CSV as [[parameter]] tables.
     { command: "volar.copyFailedParameters", title: "VOLAR: Copy Failed Points as Parameters", icon: "$(clippy)" },
     // T1808: the sweep editor's Rerun failed, from the tree or the palette.
@@ -99,6 +104,7 @@ test("the commands, their titles and codicons, exact", () => {
     "volar.allCasesColumns",
     "volar.runSweep",
     "volar.checkSweep",
+    "volar.writeModels",
     "volar.exportStl",
     "volar.openSettings",
   ]);
@@ -128,6 +134,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.newAirfoilFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.newPolarsFile", when: "resourceLangId == avl", group: "1_volar" },
     { command: "volar.checkSweep", when: "resourceLangId == volar-sweep", group: "1_volar" },
+    { command: "volar.writeModels", when: "resourceLangId == volar-sweep", group: "1_volar" },
   ]);
   const runCase = "view == volar.model && viewItem == runCase";
   const config = "view == volar.model && viewItem == configuration";
@@ -164,6 +171,7 @@ test("menus and when clauses, exact", () => {
     },
     { command: "volar.rerunFailedSweep", when: "view == volar.model && viewItem == sweepFileFailed", group: "1_run@3" },
     { command: "volar.checkSweep", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "1_run@4" },
+    { command: "volar.writeModels", when: "view == volar.model && viewItem =~ /^sweepFile/", group: "1_run@5" },
     { command: "volar.exportStl", when: config, group: "1_export" },
     { command: "volar.showGeometry", when: config, group: "1_export" },
     { command: "volar.toggleInGeometry", when: "view == volar.model && viewItem == geometryPart", group: "inline" },
@@ -205,6 +213,7 @@ test("menus and when clauses, exact", () => {
     { command: "volar.allCasesColumns", when: "activeWebviewPanelId == volar.results" },
     { command: "volar.runSweep", when: "editorLangId == volar-sweep" },
     { command: "volar.checkSweep", when: "editorLangId == volar-sweep" },
+    { command: "volar.writeModels", when: "editorLangId == volar-sweep" },
     { command: "volar.copyFailedParameters", when: "editorLangId == volar-sweep" },
     { command: "volar.rerunFailedSweep", when: "editorLangId == volar-sweep" },
     { command: "volar.exportStl", when: avl },
@@ -267,6 +276,13 @@ test("terminal command lines and messages, exact", () => {
   // T2226: the check's line, quoted the same way.
   assert.strictEqual(checkSweepCommand("/r/fin.sweep.toml", "posix"), "volar check '/r/fin.sweep.toml'");
   assert.strictEqual(checkSweepCommand("C:\\My Planes\\f.toml", "cmd"), 'volar check "C:\\My Planes\\f.toml"');
+  // T2809: the models' line, both paths quoted.
+  const line = modelsCommand("/r/fin.sweep.toml", "/r/my models", "posix");
+  assert.strictEqual(line, "volar sweep '/r/fin.sweep.toml' --models '/r/my models'");
+  assert.strictEqual(
+    modelsCommand("C:\\f.toml", "D:\\out", "cmd", true),
+    'volar sweep "C:\\f.toml" --models "D:\\out" --force',
+  );
   assert.strictEqual(MESSAGES.noCases, "VOLAR: this file has no run cases.");
   assert.strictEqual(MESSAGES.busy, "VOLAR: cases are running already; stop them first (VOLAR: Stop Running Cases).");
 });
@@ -521,6 +537,31 @@ test("Check Sweep File's message, exact", () => {
   for (const code of [2, 127, -1073741510]) {
     assert.deepStrictEqual(checkSweepDone("/r/fin.sweep.toml", code), {
       text: `VOLAR: Check Sweep File failed (exit code ${code}); its terminal says why.`,
+      failed: true,
+    });
+  }
+});
+
+// T2809: when Write Sweep Models asks before it writes, and what it says.
+test("Write Sweep Models' question and messages, exact", () => {
+  for (const names of [["models.csv"], ["a.txt", "model-1.avl"], ["model-12.mass"], ["model-3.run"]]) {
+    assert.ok(holdsModels(names), names.join());
+  }
+  assert.ok(!holdsModels([]));
+  assert.ok(
+    !holdsModels(["model.avl", "model-1.avl.bak", "my-model-1.avl", "model-x.run", "models.csv.txt", "sd7037.dat"]),
+  );
+  assert.strictEqual(
+    replaceModelsQuestion("/r/out"),
+    "VOLAR: /r/out has a sweep's models already. Replace those of the same names?",
+  );
+  assert.deepStrictEqual(modelsDone("C:\\p\\fin.sweep.toml", "D:\\out", 0), {
+    text: "VOLAR: the models of fin.sweep.toml are in D:\\out, and models.csv says which point has which.",
+    failed: false,
+  });
+  for (const code of [1, 2, 127]) {
+    assert.deepStrictEqual(modelsDone("/r/fin.sweep.toml", "/r/out", code), {
+      text: `VOLAR: Write Sweep Models failed (exit code ${code}); its terminal says why.`,
       failed: true,
     });
   }

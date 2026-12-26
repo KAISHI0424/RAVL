@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_cli::dynamics::{LagModel, Outcome, session_systems_model, times};
+use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model, times};
 use volar_cli::names::no_control;
 use volar_dyn::response::{
     ANGLE_STATES, BodePoint, BodeSummary, CSV_HEADER, CSV_HEADER_DEG, bode, bode_summary, decibels,
@@ -19,7 +19,7 @@ use volar_dyn::response::{
 use volar_dyn::sysmat::NSYS;
 use volar_io::case::RunFile;
 
-use crate::modes::{load, wanted_cases};
+use crate::modes::{load_with_run, wanted_cases};
 
 /// What disturbs the aircraft.
 #[derive(Debug, Clone)]
@@ -80,7 +80,7 @@ impl Asked {
 /// T1317, the rate terms' lags along the freestream, with
 /// `LagModel::Named`, task T1333, from the named surface pairs).
 pub fn run(
-    path: &Path,
+    (path, run): (&Path, Option<&Path>),
     case: usize,
     input: &Input,
     asked: &Asked,
@@ -99,7 +99,7 @@ pub fn run(
     if let Some(msg) = crate::solve::refuse_existing(output) {
         return fail(msg);
     }
-    let mut loaded = match load(path, quiet, asked.command()) {
+    let mut loaded = match load_with_run(path, run, quiet, asked.command()) {
         Ok(l) => l,
         Err(code) => return code,
     };
@@ -193,6 +193,11 @@ pub fn run(
         }
         None => return fail(format!("run case {case} got no system")),
     };
+    // T3138: as `volar modes` says it.
+    let no_apparent_mass = loaded.no_apparent_mass(approximate);
+    if no_apparent_mass && !quiet {
+        eprintln!("{command}: {name}: {NO_APPARENT_MASS}");
+    }
     // `volar bode --summary`'s own part of its JSON.
     let mut summed = None;
     let csv = match asked {
@@ -252,6 +257,9 @@ pub fn run(
         v["case"] = serde_json::json!(case);
         if !designs.is_empty() {
             v["designs"] = loaded.designs_json();
+        }
+        if no_apparent_mass {
+            v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }
         if let Some(p) = polars {
             volar_cli::strip_polars::add_side_json(&mut v, p);

@@ -37,7 +37,9 @@ if (command === "sweep" && rest[0] === "--rerun-failed" && rest.includes("--json
   }
   const before = summaryOf(csv).failed;
   fs.appendFileSync(csv, "# rerun\n");
-  process.stdout.write(`${JSON.stringify({ rerun: { before, after: 0 }, summary: summaryOf(csv) })}\n`);
+  process.stdout.write(
+    `${JSON.stringify({ dropped_trims: [], rerun: { before, after: 0 }, summary: summaryOf(csv) })}\n`,
+  );
   process.exit(0);
 }
 const n = Number(rest[rest.indexOf("--case") + 1]);

@@ -1672,7 +1672,11 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// `b` of `x' = A x + B d` (deflections in degrees). `cg_margin=True` adds
 /// the case's `cg_margin`, how far aft its CG can move before the number of
 /// its unstable modes changes, or None, as `volar modes --cg-margin` finds
-/// it (not with `rate_terms` or `approximate`). `apparent_about_cg=True`
+/// it (not with `rate_terms` or `approximate`). `margins=(1, 3)` adds the
+/// case's `margins`, how far each force and moment derivative can be scaled
+/// on the way from the first scale to the second before a mode crosses
+/// neutral stability, as `volar modes --margins 1,3` finds it (with neither
+/// of those either). `apparent_about_cg=True`
 /// takes the air's apparent inertia about the case's CG instead of the
 /// `.avl` file's origin (where AVL takes it), as `volar modes
 /// --apparent-about-cg` does (not with `approximate` or `cg_margin`).
@@ -1685,7 +1689,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Cases {
 /// UserWarning that says why (a ValueError when none is left).
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, apparent_about_cg = false, skip = false))]
+#[pyo3(signature = (path, case = Some(Cases::One(1)), *, levels = None, mass_sensitivities = false, conditions = false, eispack = false, polars = None, karman_tsien = false, kappa = None, wave_drag = None, velocity = None, cl = None, cm_zero = None, roll_zero = None, yaw_zero = None, designs = None, rate_terms = false, lag = None, lag_pairs = None, approximate = false, matrices = false, cg_margin = false, margins = None, apparent_about_cg = false, skip = false))]
 fn modes<'py>(
     py: Python<'py>,
     path: std::path::PathBuf,
@@ -1710,6 +1714,7 @@ fn modes<'py>(
     approximate: bool,
     matrices: bool,
     cg_margin: bool,
+    margins: Option<(f64, f64)>,
     apparent_about_cg: bool,
     skip: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -1720,6 +1725,12 @@ fn modes<'py>(
     }
     if cg_margin && (rate_terms || approximate) {
         return refuse("cg_margin can't go with rate_terms or approximate");
+    }
+    if margins.is_some() && (rate_terms || approximate) {
+        return refuse("margins can't go with rate_terms or approximate");
+    }
+    if margins.is_some_and(|(a, b)| !(a.is_finite() && b.is_finite() && a != b)) {
+        return refuse("margins needs two different finite scales, such as (1, 3)");
     }
     if apparent_about_cg && (approximate || cg_margin) {
         return refuse("apparent_about_cg can't go with approximate or cg_margin");
@@ -1762,6 +1773,7 @@ fn modes<'py>(
         levels,
         mass_sensitivities,
         cg_margin,
+        margins,
     };
     // Without a case, every case of the run file, as a list.
     let (wanted, one) = match case {
@@ -2997,6 +3009,103 @@ fn rerun_failed(
         volar_aero::sweep::RerunError::Sweep(e) => PyValueError::new_err(e.to_string()),
         other => PyValueError::new_err(format!("{}: {other}", csv.display())),
     })
+}
+
+// T3145.
+/// Follows the modes of a list of answers of `volar.modes` (a range of
+/// speeds or CG places, each step a dict with `modes`), so that a root-locus
+/// plot joins the right points: `track_modes(answers)[s][k]` is the place in
+/// `answers[s]["modes"]` of the mode on track `k`; track `k` starts at the
+/// first answer's mode `k`. Modes go together by their eigenvectors, and a
+/// complex pair stays together: where it splits into two real modes, the
+/// larger one is on the track that had the positive `im`, and two real
+/// modes meet the same way round. Raises ValueError when an answer has
+/// another number of modes than the first one.
+#[pyfunction]
+fn track_modes(answers: Vec<Bound<'_, PyDict>>) -> PyResult<Vec<Vec<usize>>> {
+    use volar_dyn::eigen::{Complex, Eigenvalue, Mode};
+    use volar_dyn::sysmat::NSYS;
+    fn key<'py>(d: &Bound<'py, PyDict>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        d.get_item(name)?
+            .ok_or_else(|| PyValueError::new_err(format!("no {name:?} in an answer")))
+    }
+    let number = |d: &Bound<'_, PyDict>, name: &str| key(d, name)?.extract::<f64>();
+    let mode = |m: Bound<'_, PyDict>| -> PyResult<Mode> {
+        let parts: Vec<Bound<'_, PyDict>> = key(&m, "vector")?.extract()?;
+        if parts.len() != NSYS {
+            let text = format!("a vector has {} components, not {NSYS}", parts.len());
+            return Err(PyValueError::new_err(text));
+        }
+        let mut vector = [Complex { re: 0.0, im: 0.0 }; NSYS];
+        for (v, p) in vector.iter_mut().zip(&parts) {
+            *v = Complex {
+                re: number(p, "re")?,
+                im: number(p, "im")?,
+            };
+        }
+        let value = Eigenvalue {
+            re: number(&m, "re")?,
+            im: number(&m, "im")?,
+        };
+        Ok(Mode { value, vector })
+    };
+    let states = answers
+        .iter()
+        .map(|a| {
+            let modes: Vec<Bound<'_, PyDict>> = key(a, "modes")?.extract()?;
+            modes.into_iter().map(mode).collect::<PyResult<Vec<_>>>()
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    volar_dyn::eigen::track_modes(&states).map_err(|e| {
+        PyValueError::new_err(format!(
+            "answers[{}] has {} modes, the first answer {}",
+            e.index, e.found, e.expected
+        ))
+    })
+}
+
+// T2809.
+/// Writes the model of each geometry of a sweep file's points into the folder
+/// `folder`, as `volar sweep --models` does, so that AVL opens them:
+/// `model-1.avl`, ... with copies of the sweep's mass and run files under the
+/// same names, the airfoil and body files they name, and `models.csv`, which
+/// lists the points. Solves nothing. Returns a dict with `columns` (the
+/// parameters and derived values), `points` (a float64 numpy array, one row
+/// per point) and `models` (each point's model, a file name in `folder`).
+/// Raises ValueError with `volar sweep`'s message for a sweep it refuses,
+/// NotADirectoryError without the folder, FileExistsError for a file that is
+/// there with other contents (`force=True` replaces it; before that nothing is
+/// written), and OSError when a file can't be written.
+#[pyfunction]
+#[pyo3(signature = (path, folder, *, force = false))]
+fn sweep_models<'py>(
+    py: Python<'py>,
+    path: std::path::PathBuf,
+    folder: std::path::PathBuf,
+    force: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    use numpy::PyArrayMethods;
+    use pyo3::exceptions::{PyFileExistsError, PyNotADirectoryError, PyOSError};
+    use volar_cli::sweep_models::WriteError;
+    let w = volar_cli::sweep_models::write(&path, &folder, force).map_err(|e| match &e {
+        WriteError::Sweep(m) => PyValueError::new_err(m.clone()),
+        WriteError::NoFolder(_) => PyNotADirectoryError::new_err(e.to_string()),
+        WriteError::Exists(p) => PyFileExistsError::new_err(format!(
+            "{} exists; give force=True to replace it",
+            p.display()
+        )),
+        WriteError::System(..) => PyOSError::new_err(e.to_string()),
+    })?;
+    let d = PyDict::new(py);
+    let shape = [w.points.len(), w.columns.len()];
+    d.set_item("columns", w.columns)?;
+    let flat: Vec<f64> = w.points.into_iter().flatten().collect();
+    let array = numpy::PyArray1::from_vec(py, flat)
+        .reshape(shape)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    d.set_item("points", array)?;
+    d.set_item("models", w.files)?;
+    Ok(d)
 }
 
 // T1802.
@@ -4289,6 +4398,32 @@ fn compare<'py>(
     json_loads(py, &found.into())
 }
 
+/// The differences of two tables of `volar.grid` or `volar.sweep` whose
+/// rows are at the same inputs, such as those of two versions of an
+/// airplane, as `volar compare --json` gives them: a dict with `rows`,
+/// `inputs` (the columns both have the same numbers in), `outputs`, a list
+/// with each output's `name`, how many `rows` have a number in both and
+/// `largest`, and the rows that failed (`failed_in_first`,
+/// `failed_in_second`, `failed_in_both`) and outputs of one table alone
+/// (`only_first`, `only_second`). `largest` is the largest change: its `row`
+/// (from 1), `at`, a list with the `name` and `value` of each input that the
+/// table varies, and `first`, `second` and `change`, the first minus the
+/// second; None when no row has a number in both. Each side is the dict
+/// that those functions return, a pandas DataFrame of it, or a CSV's path.
+/// Raises OSError when a file can't be read, and ValueError when a side is
+/// no such table or its rows are at other inputs than the other's.
+#[pyfunction]
+fn compare_tables<'py>(
+    py: Python<'py>,
+    first: TableSource<'py>,
+    second: TableSource<'py>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let (a, _) = csv_table(Some(first), None)?;
+    let (b, _) = csv_table(Some(second), None)?;
+    let compared = volar_cli::compare_tables::compared(&a, &b).map_err(PyValueError::new_err)?;
+    json_loads(py, &compared)
+}
+
 // T2599.
 /// What `volar grid` writes for run case `case` of the configuration at
 /// `path`, as columns (as `volar.sweep` gives a sweep file's): the states,
@@ -5129,6 +5264,8 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sweep_csv, m)?)?;
     m.add_function(wrap_pyfunction!(sweep, m)?)?;
     m.add_function(wrap_pyfunction!(sweep_points, m)?)?;
+    m.add_function(wrap_pyfunction!(sweep_models, m)?)?;
+    m.add_function(wrap_pyfunction!(track_modes, m)?)?;
     m.add_function(wrap_pyfunction!(check, m)?)?;
     m.add_function(wrap_pyfunction!(check_sweep, m)?)?;
     m.add_function(wrap_pyfunction!(modes, m)?)?;
@@ -5140,6 +5277,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_function(wrap_pyfunction!(solve_table, m)?)?;
     m.add_function(wrap_pyfunction!(compare, m)?)?;
+    m.add_function(wrap_pyfunction!(compare_tables, m)?)?;
     m.add_function(wrap_pyfunction!(grid, m)?)?;
     m.add_function(wrap_pyfunction!(hinge_moments, m)?)?;
     m.add_function(wrap_pyfunction!(shear, m)?)?;
@@ -5183,6 +5321,7 @@ fn volar(m: &Bound<'_, PyModule>) -> PyResult<()> {
         ("dutch_roll", volar_dyn::ModeName::DutchRoll),
         ("roll", volar_dyn::ModeName::Roll),
         ("spiral", volar_dyn::ModeName::Spiral),
+        ("roll_spiral", volar_dyn::ModeName::RollSpiral),
     ] {
         reqs.set_item(key, volar_dyn::hq::requirement(name))?;
     }

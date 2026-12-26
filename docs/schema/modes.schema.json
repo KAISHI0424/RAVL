@@ -6,24 +6,29 @@
   "type": "object",
   "properties": {
     "file": {
+      "description": "The .avl file's name as given",
       "type": "string"
     },
     "run": {
+      "description": "The .run file read",
       "type": "string"
     },
     "cases": {
+      "description": "The run cases solved, in order",
       "type": "array",
       "items": {
         "$ref": "#/$defs/case"
       }
     },
     "skipped": {
+      "description": "The run cases asked for that have no numbers",
       "type": "array",
       "items": {
         "$ref": "#/$defs/skipped"
       }
     },
     "system": {
+      "description": "The system the modes are of: full, AVL's SYSMAT (the MODE menu's N), or approximate, its APPMAT (--approximate): decoupled equations, principal inertias, no apparent mass",
       "enum": [
         "full",
         "approximate"
@@ -34,6 +39,7 @@
       "description": "volar modes --levels CAT,CLASS: the MIL-F-8785C category and class of each mode's level (T1914).",
       "properties": {
         "category": {
+          "description": "The flight phase category: A rapid maneuvering, B gradual maneuvering such as cruise, C take-off and landing",
           "enum": [
             "A",
             "B",
@@ -41,6 +47,7 @@
           ]
         },
         "class": {
+          "description": "The airplane class: I small and light, II medium (IIL land-based, IIC carrier-based), III large and heavy, IV highly maneuverable",
           "enum": [
             "I",
             "IIL",
@@ -121,13 +128,16 @@
       "type": "object",
       "properties": {
         "strip": {
+          "description": "The strip's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "surface": {
+          "description": "Its surface's name in the .avl file",
           "type": "string"
         },
         "sections": {
+          "description": "The sections beside it that have a table, from 1",
           "type": "array",
           "items": {
             "type": "integer",
@@ -147,10 +157,19 @@
     "complex": {
       "type": "object",
       "properties": {
-        "re": {"$ref": "#/$defs/float"},
-        "im": {"$ref": "#/$defs/float"}
+        "re": {
+          "description": "The real part",
+          "$ref": "#/$defs/float"
+        },
+        "im": {
+          "description": "The imaginary part",
+          "$ref": "#/$defs/float"
+        }
       },
-      "required": ["re", "im"],
+      "required": [
+        "re",
+        "im"
+      ],
       "additionalProperties": false
     },
     "float": {
@@ -181,25 +200,31 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "state": {
+          "description": "The trimmed state the modes are about",
           "$ref": "#/$defs/state"
         },
         "parameters": {
+          "description": "The other parameters AVL's root map lists above its plot, after the trim (T2845): the lift coefficient, the profile drag, the bank angle (degrees), the density, the turn radius (0 in level flight) and the CG's x and z, in the run case's units",
           "$ref": "#/$defs/parameters"
         },
         "motion": {
+          "description": "The steady motion the modes are about",
           "$ref": "#/$defs/motion"
         },
         "eigenvalues": {
+          "description": "The eigenvalues of the modes, by real part, then by imaginary part from the largest; without those AVL's tolerance drops as zero",
           "type": "array",
           "items": {
             "$ref": "#/$defs/eigenvalue"
           }
         },
         "modes": {
+          "description": "The same eigenvalues in the same order, each with its shape, name and numbers",
           "type": "array",
           "items": {
             "$ref": "#/$defs/mode"
@@ -208,7 +233,9 @@
         "designs": {
           "description": "Only with --design (T2986): every design variable of the model by name with its value, zero for those not given",
           "type": "object",
-          "additionalProperties": {"$ref": "#/$defs/float"}
+          "additionalProperties": {
+            "$ref": "#/$defs/float"
+          }
         },
         "cdw": {
           "description": "Only with --polars and --wave-drag (T1418): Lock's wave drag's share of CD at the trimmed state, as volar trim --json gives it (T1412)",
@@ -216,7 +243,10 @@
         },
         "cg_margin": {
           "description": "Only with --cg-margin (T2817): how far aft the CG can move, the trim held by a couple, before the number of unstable modes changes (volar_dyn::eigen::cg_margin); null when it does not within one Cref",
-          "type": ["object", "null"],
+          "type": [
+            "object",
+            "null"
+          ],
           "properties": {
             "offset": {
               "description": "The travel, in the .avl file's length unit",
@@ -239,34 +269,117 @@
               "type": "boolean"
             }
           },
-          "required": ["offset", "offset_cref", "xcg", "frequency", "destabilizing"],
+          "required": [
+            "offset",
+            "offset_cref",
+            "xcg",
+            "frequency",
+            "destabilizing"
+          ],
           "additionalProperties": false
+        },
+        "margins": {
+          "description": "Only with --margins (T3126): how far each force and moment derivative can be scaled before a mode crosses neutral stability (volar_dyn::listing::margin_rows), on the way from the first scale to the second",
+          "type": "array",
+          "minItems": 36,
+          "maxItems": 36,
+          "items": {
+            "type": "object",
+            "properties": {
+              "derivative": {
+                "description": "Its name: the coefficient and the body-axis velocity or rate, such as Cm_w",
+                "type": "string"
+              },
+              "value": {
+                "description": "Its value in the case",
+                "type": "number"
+              },
+              "scale": {
+                "description": "The scale where a mode first crosses, null when none does",
+                "type": ["number", "null"]
+              },
+              "at_value": {
+                "description": "The derivative there",
+                "type": ["number", "null"]
+              },
+              "frequency": {
+                "description": "The imaginary part of the mode there, rad/s: 0 for a real root",
+                "type": ["number", "null"]
+              },
+              "turns": {
+                "description": "What the mode becomes past it",
+                "enum": ["unstable", "stable", null]
+              },
+              "stop_scale": {
+                "description": "The scale where the search ended early, since the number of modes changes there and is not back later; null when it went to the end",
+                "type": ["number", "null"]
+              }
+            },
+            "required": ["derivative", "value", "scale", "at_value", "frequency", "turns", "stop_scale"],
+            "additionalProperties": false
+          }
         },
         "matrices": {
           "description": "Only with --system (T2767): the case's state-space matrices of x' = A x + B d, rows and columns in the order of states, in the axes of the modes' vector (the --system text changes the sign of u, w, p, r, x and z as AVL prints them)",
           "type": "object",
           "properties": {
             "states": {
-              "const": ["u", "w", "q", "the", "v", "p", "r", "phi", "x", "y", "z", "psi"]
+              "description": "The order of A's rows and columns and of B's rows, the states of a mode's vector",
+              "const": [
+                "u",
+                "w",
+                "q",
+                "the",
+                "v",
+                "p",
+                "r",
+                "phi",
+                "x",
+                "y",
+                "z",
+                "psi"
+              ]
             },
             "controls": {
+              "description": "The order of B's columns: the controls' names",
               "type": "array",
-              "items": {"type": "string"}
+              "items": {
+                "type": "string"
+              }
             },
             "a": {
+              "description": "A, row by row: each state's rate of change per unit of each state",
               "type": "array",
-              "items": {"type": "array", "items": {"$ref": "#/$defs/float"}, "minItems": 12, "maxItems": 12},
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/float"
+                },
+                "minItems": 12,
+                "maxItems": 12
+              },
               "minItems": 12,
               "maxItems": 12
             },
             "b": {
+              "description": "B, row by row: each state's rate of change per degree of each control",
               "type": "array",
-              "items": {"type": "array", "items": {"$ref": "#/$defs/float"}},
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/float"
+                }
+              },
               "minItems": 12,
               "maxItems": 12
             }
           },
-          "required": ["states", "controls", "a", "b"],
+          "required": [
+            "states",
+            "controls",
+            "a",
+            "b"
+          ],
           "additionalProperties": false
         },
         "critical_mach_strips": {
@@ -292,16 +405,20 @@
             "type": "object",
             "properties": {
               "strip": {
+                "description": "The strip's number, from 1",
                 "type": "integer",
                 "minimum": 1
               },
               "cl": {
+                "description": "Whether its lift coefficient was outside its tables",
                 "type": "boolean"
               },
               "reynolds": {
+                "description": "Whether its Reynolds number was outside its tables",
                 "type": "boolean"
               },
               "mach": {
+                "description": "Whether the Mach number was outside its tables",
                 "type": "boolean"
               }
             },
@@ -337,9 +454,11 @@
               "type": "object",
               "properties": {
                 "low": {
+                  "description": "Where the smallest Reynolds number is read",
                   "$ref": "#/$defs/range_end"
                 },
                 "high": {
+                  "description": "Where the largest Reynolds number is read",
                   "$ref": "#/$defs/range_end"
                 }
               },
@@ -369,15 +488,19 @@
       "type": "object",
       "properties": {
         "alpha": {
+          "description": "The angle of attack, degrees",
           "$ref": "#/$defs/float"
         },
         "beta": {
+          "description": "The sideslip angle, degrees; positive with the wind from the right",
           "$ref": "#/$defs/float"
         },
         "velocity": {
+          "description": "The flight speed, the run case's units",
           "$ref": "#/$defs/float"
         },
         "mass": {
+          "description": "The mass, the run case's units",
           "$ref": "#/$defs/float"
         }
       },
@@ -394,21 +517,27 @@
       "type": "object",
       "properties": {
         "attitude": {
+          "description": "The bank, elevation and heading angles, degrees",
           "$ref": "#/$defs/three"
         },
         "rates": {
+          "description": "pb/2V, qc/2V and rb/2V, geometry axes",
           "$ref": "#/$defs/three"
         },
         "xyz_cg": {
+          "description": "The point the airplane turns about",
           "$ref": "#/$defs/three"
         },
         "Cref": {
+          "description": "The reference chord, as the .avl file gives it",
           "$ref": "#/$defs/float"
         },
         "Bref": {
+          "description": "The reference span, as the .avl file gives it",
           "$ref": "#/$defs/float"
         },
         "Lunit": {
+          "description": "The mass file's length unit, 1 without a mass file",
           "$ref": "#/$defs/float"
         }
       },
@@ -435,24 +564,31 @@
       "type": "object",
       "properties": {
         "CL": {
+          "description": "The lift coefficient",
           "$ref": "#/$defs/float"
         },
         "CDo": {
+          "description": "The run case's baseline profile drag coefficient",
           "$ref": "#/$defs/float"
         },
         "bank": {
+          "description": "The bank angle, degrees",
           "$ref": "#/$defs/float"
         },
         "density": {
+          "description": "The air's density",
           "$ref": "#/$defs/float"
         },
         "turn_radius": {
+          "description": "The radius of the turn, 0 in level flight",
           "$ref": "#/$defs/float"
         },
         "xcg": {
+          "description": "The centre of gravity's x",
           "$ref": "#/$defs/float"
         },
         "zcg": {
+          "description": "The centre of gravity's z",
           "$ref": "#/$defs/float"
         }
       },
@@ -471,9 +607,11 @@
       "type": "object",
       "properties": {
         "re": {
+          "description": "The real part, 1/s in the run case's time unit: the growth rate, negative for a motion that dies out",
           "$ref": "#/$defs/float"
         },
         "im": {
+          "description": "The imaginary part, rad/s: the frequency of the oscillation, zero without one",
           "$ref": "#/$defs/float"
         }
       },
@@ -487,12 +625,15 @@
       "type": "object",
       "properties": {
         "re": {
+          "description": "The real part, 1/s in the run case's time unit: the growth rate, negative for a motion that dies out",
           "$ref": "#/$defs/float"
         },
         "im": {
+          "description": "The imaginary part, rad/s: the frequency of the oscillation, zero without one",
           "$ref": "#/$defs/float"
         },
         "vector": {
+          "description": "The mode's shape: its eigenvector, scaled to unit 2-norm, a complex number per state; the vectors of a conjugate pair are conjugate",
           "type": "array",
           "minItems": 12,
           "maxItems": 12,
@@ -501,27 +642,34 @@
           }
         },
         "name": {
+          "description": "The motion the mode is, by its shape; roll_spiral is the roll mode and the spiral joined into one slow oscillation",
           "enum": [
             "short_period",
             "phugoid",
             "dutch_roll",
             "roll",
-            "spiral"
+            "spiral",
+            "roll_spiral"
           ]
         },
         "natural_frequency": {
+          "description": "The size of the eigenvalue, rad/s: the frequency the oscillation would have without damping",
           "$ref": "#/$defs/float"
         },
         "damping_ratio": {
+          "description": "-re over natural_frequency: 1 for a motion that dies out without oscillating, negative for one that grows",
           "$ref": "#/$defs/float"
         },
         "period": {
+          "description": "The time of one oscillation, 2 pi / im, in s; null without one",
           "$ref": "#/$defs/optional_float"
         },
         "time_to_half": {
+          "description": "The time to half the size, ln 2 / -re, in s; null for a motion that grows",
           "$ref": "#/$defs/optional_float"
         },
         "time_to_double": {
+          "description": "The time to twice the size, ln 2 / re, in s; null for a motion that dies out",
           "$ref": "#/$defs/optional_float"
         },
         "pair_frequency": {
@@ -535,16 +683,35 @@
         "without_rate_terms": {
           "description": "Only with --rate-terms (T2753): the same mode of the case's system without those terms, so that the difference is what they moved; a pair that stopped oscillating with them has each root of the pair before; null when that system has no mode of this name",
           "oneOf": [
-            { "type": "null" },
+            {
+              "type": "null"
+            },
             {
               "type": "object",
               "properties": {
-                "re": { "$ref": "#/$defs/float" },
-                "im": { "$ref": "#/$defs/float" },
-                "natural_frequency": { "$ref": "#/$defs/float" },
-                "damping_ratio": { "$ref": "#/$defs/float" }
+                "re": {
+                  "description": "The real part, 1/s",
+                  "$ref": "#/$defs/float"
+                },
+                "im": {
+                  "description": "The imaginary part, rad/s",
+                  "$ref": "#/$defs/float"
+                },
+                "natural_frequency": {
+                  "description": "The size of the eigenvalue, rad/s",
+                  "$ref": "#/$defs/float"
+                },
+                "damping_ratio": {
+                  "description": "-re over natural_frequency",
+                  "$ref": "#/$defs/float"
+                }
               },
-              "required": ["re", "im", "natural_frequency", "damping_ratio"],
+              "required": [
+                "re",
+                "im",
+                "natural_frequency",
+                "damping_ratio"
+              ],
               "additionalProperties": false
             }
           ]
@@ -555,11 +722,21 @@
         },
         "level": {
           "description": "Only with --levels (T1613): the mode's MIL-F-8785C level for the category and class (volar_dyn::hq::mode_level)",
-          "enum": ["one", "two", "three", "worse"]
+          "enum": [
+            "one",
+            "two",
+            "three",
+            "worse"
+          ]
         },
         "level_words": {
           "description": "Only with --levels (T2238): the level's meaning, as volar modes --table --levels prints it (volar_aero::sweep::LEVEL_WORDS)",
-          "enum": ["satisfactory", "acceptable", "controllable", "worse than Level 3"]
+          "enum": [
+            "satisfactory",
+            "acceptable",
+            "controllable",
+            "worse than Level 3"
+          ]
         },
         "requirement": {
           "description": "Only with --levels (T1993): the MIL-F-8785C requirement the level was judged by (volar_dyn::hq::requirement)",
@@ -575,7 +752,12 @@
         },
         "pair_level": {
           "description": "Only with --levels, on the short period (T1613): the worse of its frequency (CAP) and damping levels",
-          "enum": ["one", "two", "three", "worse"]
+          "enum": [
+            "one",
+            "two",
+            "three",
+            "worse"
+          ]
         },
         "time_constant": {
           "description": "Only with --levels, on the roll mode (T2749): its time constant, time_to_half / ln 2, s; null when it does not decay",
@@ -609,15 +791,44 @@
           "description": "Only with --mass-sensitivities (T1906): the eigenvalue's change per unit of each mass property (volar_dyn::eigen::mass_sensitivities), in the mass file's units",
           "type": "object",
           "properties": {
-            "mass": {"$ref": "#/$defs/complex"},
-            "ixx": {"$ref": "#/$defs/complex"},
-            "iyy": {"$ref": "#/$defs/complex"},
-            "izz": {"$ref": "#/$defs/complex"},
-            "ixy": {"$ref": "#/$defs/complex"},
-            "iyz": {"$ref": "#/$defs/complex"},
-            "izx": {"$ref": "#/$defs/complex"}
+            "mass": {
+              "description": "Per unit of mass",
+              "$ref": "#/$defs/complex"
+            },
+            "ixx": {
+              "description": "Per unit of the roll inertia Ixx",
+              "$ref": "#/$defs/complex"
+            },
+            "iyy": {
+              "description": "Per unit of the pitch inertia Iyy",
+              "$ref": "#/$defs/complex"
+            },
+            "izz": {
+              "description": "Per unit of the yaw inertia Izz",
+              "$ref": "#/$defs/complex"
+            },
+            "ixy": {
+              "description": "Per unit of the product of inertia Ixy",
+              "$ref": "#/$defs/complex"
+            },
+            "iyz": {
+              "description": "Per unit of the product of inertia Iyz",
+              "$ref": "#/$defs/complex"
+            },
+            "izx": {
+              "description": "Per unit of the product of inertia Izx",
+              "$ref": "#/$defs/complex"
+            }
           },
-          "required": ["mass", "ixx", "iyy", "izz", "ixy", "iyz", "izx"],
+          "required": [
+            "mass",
+            "ixx",
+            "iyy",
+            "izz",
+            "ixy",
+            "iyz",
+            "izx"
+          ],
           "additionalProperties": false
         }
       },
@@ -638,6 +849,7 @@
       "type": "object",
       "properties": {
         "state": {
+          "description": "The state: the velocities u (aft), v (right) and w (up), the rates p (about the aft axis: right wing up), q (nose up) and r (about the axis up: nose left), the angles phi (right wing down), the (nose up) and psi (nose right), and the position x (aft), y (right) and z (up); in the run case's length unit, radians and seconds",
           "enum": [
             "u",
             "w",
@@ -654,9 +866,11 @@
           ]
         },
         "re": {
+          "description": "The real part",
           "$ref": "#/$defs/float"
         },
         "im": {
+          "description": "The imaginary part",
           "$ref": "#/$defs/float"
         }
       },
@@ -671,10 +885,12 @@
       "type": "object",
       "properties": {
         "case": {
+          "description": "The run case's number, from 1",
           "type": "integer",
           "minimum": 1
         },
         "message": {
+          "description": "Why it has no modes: its trim failed, or its mass or an inertia is zero",
           "type": "string"
         }
       },

@@ -300,6 +300,18 @@ pub fn spiral_level(time_to_double: Option<f64>, cat: Category) -> Level {
     first([t >= l1, t >= 8.0, t >= 4.0])
 }
 
+/// Coupled roll-spiral oscillation (3.3.1.4, p. 23; T3048): the roll mode and
+/// the spiral joined. Its damping ratio times its frequency (rad/s) has to
+/// exceed 0.5, 0.3 and 0.15 for Levels 1, 2 and 3 in Categories B and C;
+/// phases of more than gentle maneuvering (Category A here) shall not have
+/// it at all, which is below Level 3.
+#[must_use]
+pub fn roll_spiral_level(zeta: f64, wn: f64, cat: Category) -> Level {
+    let product = zeta * wn;
+    let allowed = cat != Category::A;
+    first([0.5, 0.3, 0.15].map(|least| allowed && product > least))
+}
+
 /// The MIL-F-8785C requirement [`mode_level`] judges a named mode by
 /// (T1917), as the VS Code Modes table's hover names it.
 #[must_use]
@@ -314,6 +326,9 @@ pub fn requirement(name: ModeName) -> &'static str {
         }
         ModeName::Roll => "MIL-F-8785C 3.3.1.2, Table VII: roll mode time constant",
         ModeName::Spiral => "MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude",
+        ModeName::RollSpiral => {
+            "MIL-F-8785C 3.3.1.4: coupled roll-spiral damping times frequency (none in Category A)"
+        }
     }
 }
 
@@ -341,6 +356,7 @@ pub fn mode_level(info: &ModeInfo, cat: Category, class: AircraftClass) -> Level
             class,
         ),
         ModeName::Spiral => spiral_level(info.time_to_double, cat),
+        ModeName::RollSpiral => roll_spiral_level(info.damping_ratio, info.natural_frequency, cat),
     }
 }
 

@@ -1387,6 +1387,46 @@ def test_sweep_points_equal_the_dry_run(tmp_path):
     assert [[float(x) for x in r] for r in rows[1:]] == got["points"].tolist()
 
 
+def test_sweep_models_equal_the_command_lines(tmp_path):
+    """The files of `volar sweep --models` byte for byte, and its index."""
+    import shutil
+
+    import numpy as np
+
+    for name in ["b737.avl", "b737.mass", "b737.run", "a1.dat"]:
+        shutil.copy(RUNS / name, tmp_path / name)
+    shutil.copy(ROOT / "tests" / "data" / "sweepmodels" / "b737.toml", tmp_path / "b737.toml")
+    path, ours, theirs = tmp_path / "b737.toml", tmp_path / "ours", tmp_path / "theirs"
+    with pytest.raises(NotADirectoryError, match="ours is not a folder$"):
+        volar.sweep_models(path, ours)
+    ours.mkdir()
+    theirs.mkdir()
+    got = volar.sweep_models(path, ours)
+    subprocess.run([VOLAR, "sweep", str(path), "--models", str(theirs)], check=True, capture_output=True)
+    files = sorted(p.name for p in theirs.iterdir())
+    assert len(files) == 8 and files == sorted(p.name for p in ours.iterdir())
+    for name in files:
+        assert (ours / name).read_bytes() == (theirs / name).read_bytes(), name
+    assert list(got) == ["columns", "points", "models"]
+    rows = list(csv.reader(io.StringIO((theirs / "models.csv").read_text())))
+    assert rows[0] == ["model", *got["columns"]]
+    assert [r[0] for r in rows[1:]] == got["models"] == ["model-1.avl"] * 2 + ["model-2.avl"] * 2
+    assert got["points"].dtype == np.float64
+    assert [[float(x) for x in r[1:]] for r in rows[1:]] == got["points"].tolist()
+    # The same again; not over another's file, unless told to.
+    volar.sweep_models(path, ours)
+    index = ours / "models.csv"
+    index.write_text("mine")
+    (ours / "model-2.avl").unlink()
+    with pytest.raises(FileExistsError, match="models.csv exists; give force=True to replace it$"):
+        volar.sweep_models(path, ours)
+    assert index.read_text() == "mine" and not (ours / "model-2.avl").exists()
+    volar.sweep_models(path, ours, force=True)
+    assert index.read_bytes() == (theirs / "models.csv").read_bytes()
+    with pytest.raises(ValueError, match="no-such.toml"):
+        volar.sweep_models(tmp_path / "no-such.toml", ours)
+
+
 def test_sweep_points_groups_equal_the_dry_run(tmp_path):
     """T1891: `geometries` and `design_sets` as `volar sweep --dry-run --json` gives them."""
     import shutil
@@ -1794,7 +1834,7 @@ def test_docstrings():
             assert doc, f"{label} has no docstring"
             assert not re.search(r"\bT\d{3,4}\b", doc), f"{label}: {doc}"
             seen += 1
-    assert seen == 48  # response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
+    assert seen == 51  # compare_tables, track_modes, sweep_models, response, frequency_response, frequency_summary, locus, read_csv, write_csv, Model.designs, check, Prepared.derivatives_batch, stall_polar, compare, survey, pressures, Prepared.stall, check_sweep, modes, Prepared.trim, sensitivities, sweep_best, derivatives, strip_polars, hinge_moments, shear, solve, Prepared.derivatives, loads, solve_table, grid, sweep_first added
 
 
 def test_arrays_stub_keys():
@@ -1964,7 +2004,7 @@ def test_levels_are_the_cli_words(tmp_path):
 def test_requirements_are_the_cli_words():
     """volar.REQUIREMENTS gives each mode the requirement `volar modes
     --table --levels` ends its level line with."""
-    assert sorted(volar.REQUIREMENTS) == ["dutch_roll", "phugoid", "roll", "short_period", "spiral"]
+    assert sorted(volar.REQUIREMENTS) == ["dutch_roll", "phugoid", "roll", "roll_spiral", "short_period", "spiral"]
     out = subprocess.run(
         [VOLAR, "modes", str(RUNS / "plane.avl"), "--table", "--levels", "A,IIL", "--case", "1", "-q"],
         check=True,
@@ -1973,7 +2013,12 @@ def test_requirements_are_the_cli_words():
     ).stdout
     labels = {"short_period": "short period", "dutch_roll": "Dutch roll", "phugoid": "phugoid", "roll": "roll", "spiral": "spiral"}
     block = out[out.index("MIL-F-8785C levels, category") :].splitlines()[1:]
+    # No sample has a roll mode and a spiral joined: its words are the docs'.
+    joined = volar.REQUIREMENTS["roll_spiral"]
+    assert f"| Roll-spiral | {joined} |" in (ROOT / "docs/dynamics.md").read_text(encoding="utf-8")
     for key, req in volar.REQUIREMENTS.items():
+        if key == "roll_spiral":
+            continue
         line = [x for x in block if x.strip().lower().startswith(labels[key].lower() + " ")]
         assert line, key
         assert line[0].endswith(f"by {req})"), line[0]
@@ -2327,7 +2372,7 @@ def test_readme_table_of_untrimmable_cases(tmp_path, monkeypatch):
     others = {n for n in dir(volar) if not n.startswith("_") and callable(getattr(volar, n))}
     others |= {f"Prepared.{m}" for m in dir(volar.Prepared) if not m.startswith("_") and callable(getattr(volar.Prepared, m))}
     assert others - {n for row in rows for n in row} == {
-        "Model", "Prepared", "load", "check", "check_sweep", "compare", "sweep_points", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
+        "Model", "Prepared", "load", "check", "check_sweep", "compare", "compare_tables", "sweep_points", "sweep_models", "track_modes", "sweep_summary", "sweep_best", "sweep_first", "write_csv", "read_csv", "failed_parameters",
     }
 
 
@@ -2629,6 +2674,8 @@ def test_sweep_summary_stub_keys(tmp_path, monkeypatch):
          ["--levels", "A,I", "--mass-sensitivities", "--conditions"]),
         ({"eispack": True}, ["--order", "eispack"]),
         ({"cg_margin": True}, ["--cg-margin"]),
+        ({"margins": (1, 0)}, ["--margins", "1,0"]),
+        ({"margins": (-1.0, 2.5), "cg_margin": True}, ["--margins=-1,2.5", "--cg-margin"]),
         ({"apparent_about_cg": True}, ["--apparent-about-cg"]),
         ({"apparent_about_cg": True, "rate_terms": True}, ["--apparent-about-cg", "--rate-terms"]),
     ],
@@ -2648,9 +2695,15 @@ def test_modes_equal_the_cli(kwargs, flags):
         assert ("level" in mode_keys) == ("levels" in kwargs), (sample, mode_keys)
         assert ("mass_sensitivities" in mode_keys) == ("mass_sensitivities" in kwargs), (sample, mode_keys)
         assert ("cg_margin" in got) == ("cg_margin" in kwargs), sample
+        assert ("margins" in got) == ("margins" in kwargs), sample
     for other in [{"rate_terms": True}, {"approximate": True}]:
         with pytest.raises(ValueError, match="cg_margin can't go with rate_terms or approximate"):
             volar.modes(path, case, cg_margin=True, **other)
+        with pytest.raises(ValueError, match="margins can't go with rate_terms or approximate"):
+            volar.modes(path, case, margins=(1, 0), **other)
+    for bad in [(1, 1), (math.nan, 1), (0, math.inf)]:
+        with pytest.raises(ValueError, match="two different finite scales"):
+            volar.modes(path, case, margins=bad)
 
 
 def test_modes_with_the_apparent_inertia_about_the_cg():
@@ -3189,6 +3242,59 @@ def test_locus_refusals():
         assert f"volar locus: {e.value}\n" == out.stderr
 
 
+@pytest.mark.parametrize("sample", ["plane", "bd", "supra"])
+def test_track_modes_over_speeds(sample):
+    """`volar.track_modes` over 16 speeds: every step a permutation; a pair's
+    halves stay together with the signs of `im`; each track's root moves less
+    than it would to any other mode of its kind; and the modes of every other
+    answer in reverse give the same tracks."""
+    path = RUNS / f"{sample}.avl"
+    first = volar.modes(path, 1)["state"]["velocity"]
+    answers = [volar.modes(path, 1, velocity=first * (1 + 0.02 * i)) for i in range(16)]
+    order = volar.track_modes(answers)
+    n = len(answers[0]["modes"])
+    assert n == 8 and order[0] == list(range(n)) and len(order) == 16
+    root = lambda s, j: complex(answers[s]["modes"][j]["re"], answers[s]["modes"][j]["im"])
+    names = [[a["modes"][j]["name"] for j in o] for a, o in zip(answers, order)]
+    for s in range(16):
+        assert sorted(order[s]) == list(range(n))
+        assert names[s] == names[0]
+        for k in range(n):
+            now, was = root(s, order[s][k]), root(max(s - 1, 0), order[max(s - 1, 0)][k])
+            assert (now.imag > 0, now.imag < 0) == (was.imag > 0, was.imag < 0)
+            same = [root(s, j) for j in range(n) if answers[s]["modes"][j]["name"] == names[s][k]]
+            assert abs(now - was) == min(abs(r - was) for r in same)
+    for a in answers[1::2]:
+        a["modes"].reverse()
+    turned = [[n - 1 - j for j in o] if s % 2 else o for s, o in enumerate(order)]
+    assert volar.track_modes(answers) == turned
+
+
+def test_track_modes_through_a_split():
+    """A pair that splits, and two real modes that meet, by hand; and what
+    `volar.track_modes` refuses."""
+
+    def answer(*modes):
+        def vector(along):
+            return [{"state": "u", "re": x, "im": 0.0} for x in along + [0.0] * (12 - len(along))]
+
+        return {"modes": [{"re": re, "im": im, "vector": vector(v)} for re, im, v in modes]}
+
+    pair = answer((-1, 2, [1.0]), (-1, -2, [1.0]), (-3, 0, [0.0, 1.0]))
+    real = answer((-2, 0, [0.9, 0.1]), (-3.1, 0, [0.2, 0.9]), (-0.5, 0, [0.8, 0.1]))
+    assert volar.track_modes([pair, real, pair]) == [[0, 1, 2], [2, 0, 1], [0, 1, 2]]
+    assert volar.track_modes([]) == []
+    with pytest.raises(ValueError, match=r"^answers\[1\] has 1 modes, the first answer 3$"):
+        volar.track_modes([pair, answer((-1, 0, [1.0]))])
+    with pytest.raises(ValueError, match='^no "modes" in an answer$'):
+        volar.track_modes([{}])
+    real["modes"][1]["vector"].pop()
+    with pytest.raises(ValueError, match="^a vector has 11 components, not 12$"):
+        volar.track_modes([pair, real])
+    with pytest.raises(TypeError):
+        volar.track_modes([1])
+
+
 def test_modes_rate_term_refusals():
     path = RUNS / "plane.avl"
     surfaces = "(its surfaces: WING, STAB, FIN)"
@@ -3454,7 +3560,9 @@ def test_modes_stubs_follow_the_schema():
     # The library's case objects: the schema's required keys only (the
     # polar keys come from the CLI's polar options, which volar.modes lacks).
     req, opt, _ = dicts["_ModesCase"]
-    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin", "designs"}
+    assert req == set(defs["case"]["required"]) and opt == {"matrices", "cg_margin", "margins", "designs"}
+    row = defs["case"]["properties"]["margins"]["items"]
+    assert dicts["_DerivativeMargin"][0] == set(row["required"]) == set(row["properties"])
     assert dicts["_CgMargin"][0] == set(defs["case"]["properties"]["cg_margin"]["required"])
     req, opt, lits = dicts["_SystemMatrices"]
     matrices = defs["case"]["properties"]["matrices"]
@@ -3469,13 +3577,15 @@ def test_modes_stubs_follow_the_schema():
         for case in volar.modes(RUNS / f"{sample}.avl", None, **every_option):
             # T2266: never the CLI's polar keys.
             assert set(case) == {"case", "state", "parameters", "motion", "eigenvalues", "modes"}, (sample, set(case))
-    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "matrices": True, "cg_margin": True}]:
+    for kwargs in [{}, {"levels": "A,I", "mass_sensitivities": True, "conditions": True, "matrices": True, "cg_margin": True, "margins": (1, 0)}]:
         case = volar.modes(RUNS / "plane.avl", 1, **kwargs)
         fits(case, "_ModesCase")
         assert ("matrices" in case) == bool(kwargs)
         if kwargs:
             fits(case["matrices"], "_SystemMatrices")
             fits(case["cg_margin"], "_CgMargin")
+            for r in case["margins"]:
+                fits(r, "_DerivativeMargin")
             assert case["matrices"]["states"] == matrices["properties"]["states"]["const"]
         fits(case["state"], "_ModeState")
         fits(case["parameters"], "_ModeParameters")
@@ -6369,3 +6479,73 @@ def test_compare_errors(tmp_path):
         volar.compare(b, other)
     with pytest.raises(TypeError):
         volar.compare(1, b)
+
+
+def test_compare_tables_equals_the_cli(tmp_path):
+    """T3159: two tables' differences as `volar compare --json` prints them,
+    from the dicts, the files, a DataFrame's items and one of each."""
+
+    def cli(first, second):
+        args = [VOLAR, "compare", str(first), str(second), "--json"]
+        got = json.loads(subprocess.run(args, check=True, capture_output=True, text=True).stdout)
+        assert (got.pop("first"), got.pop("second")) == (str(first), str(second))
+        return got
+
+    vary = {"alpha": [0, 4, 8], "mach": [0, 0.3]}
+    tables = [volar.grid(RUNS / "testdes.avl", vary, designs=d) for d in ({"Des2": 3}, None)]
+    files = [tmp_path / "new.csv", tmp_path / "old.csv"]
+    for table, name in zip(tables, files):
+        volar.write_csv(table, name)
+    want = cli(*files)
+    assert want["rows"] == 6 and want["outputs"][0]["name"] == "CL"
+    change = want["outputs"][0]["largest"]
+    here = change["row"] - 1
+    assert change["change"] == tables[0]["CL"][here] - tables[1]["CL"][here] > 0.01
+    assert [a["name"] for a in change["at"]] == ["alpha", "mach"]
+    for first in (tables[0], files[0], str(files[0])):
+        for second in (tables[1], files[1]):
+            assert volar.compare_tables(first, second) == want
+    assert volar.compare_tables(tables[1], tables[0]) == cli(files[1], files[0]) != want
+
+    # Failed rows, an output without a number and one of a table only.
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    a.write_bytes(b"alpha,CL,CYb,error\n0,0.5,NaN,\n2,0.7,NaN,\n4,,,no\n6,,,no\n")
+    b.write_bytes(b"alpha,CL,CYb,CD,error\n0,0.5,1,0.1,\n2,0.8,1,0.1,\n4,0.9,1,0.1,\n6,,,,no\n")
+    want = cli(a, b)
+    assert volar.compare_tables(volar.read_csv(a), volar.read_csv(b)) == want
+    assert (want["failed_in_first"], want["failed_in_both"], want["only_second"]) == ([3], [4], ["CD"])
+    assert want["outputs"][1] == {"name": "CYb", "rows": 0, "largest": None}
+
+
+def test_compare_tables_errors(tmp_path):
+    """T3159: tables that can't be compared raise in the command's words."""
+    a = {"alpha": [0.0, 2.0], "CL": [0.5, 0.7]}
+    for b, message in [
+        ({"alpha": [0.0, 2.5], "CL": [0.5, 0.7]},
+         "the rows are not at the same inputs: in row 2 alpha is 2 in the first file and 2.5 in the second"),
+        ({"alpha": [0.0], "CL": [0.5]}, "the first file has 2 rows and the second 1"),
+        ({"beta": [0.0, 2.0], "CL": [0.5, 0.7]}, "the second file has no input column alpha"),
+        ({"alpha": [0.0, 2.0]}, "no output column before 'error'"),
+    ]:
+        with pytest.raises(ValueError) as e:
+            volar.compare_tables(a, b)
+        assert str(e.value) == message
+    with pytest.raises(OSError, match="missing.csv"):
+        volar.compare_tables(a, tmp_path / "missing.csv")
+    with pytest.raises(TypeError):
+        volar.compare_tables(a, 1)
+
+
+def test_compare_tables_stubs_follow_the_schema():
+    path = ROOT / "docs" / "schema" / "compare-tables.schema.json"
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    dicts, defs = _stub_dicts(), schema["$defs"]
+    for part, name, more in [
+        (schema, "_ComparedTables", {"first", "second"}),
+        (defs["output"], "_ComparedOutput", set()),
+        (defs["change"], "_LargestChange", set()),
+        (defs["input"], "_TableInput", set()),
+    ]:
+        req, opt, _ = dicts[name]
+        assert req | more == set(part["required"]) == set(part["properties"]), name
+        assert opt == set(), name

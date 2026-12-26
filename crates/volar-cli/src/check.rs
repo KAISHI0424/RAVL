@@ -3,13 +3,23 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use volar_geom::input::EmptySurfaces;
+use volar_geom::input::{BothPlanes, EmptySurfaces};
 use volar_geom::mesh::NoWakeLag;
 use volar_io::avl::AvlFile;
 use volar_io::polar_side::{FlapLines, refused_lines};
 
 /// The note `volar check` prints for a file it read as Latin-1.
 pub const LATIN1_NOTE: &str = "read as Latin-1: the file is not UTF-8";
+
+/// The formatted text of `file` as bytes: Latin-1 bytes for a file read as
+/// Latin-1 (names keep the file's bytes), UTF-8 otherwise.
+///
+/// # Errors
+/// A model that no `.avl` file can hold.
+pub fn formatted(file: &volar_io::avl::AvlFile, latin1: bool) -> Result<Vec<u8>, String> {
+    let text = volar_io::avl::write_avl(file).map_err(|e| e.to_string())?;
+    Ok(file_text(&text, latin1))
+}
 
 /// Text that came from the file, in the bytes `volar check` prints: for a
 /// file read as Latin-1, each character as its Latin-1 byte, as AVL prints
@@ -419,6 +429,9 @@ pub fn json_report(name: &str, outcome: &Outcome<'_>) -> String {
                 let names = empty.iter().map(|&k| file.surfaces[k].name.as_str());
                 v["empty_surfaces"] = names.collect();
             }
+            if let Some(n) = BothPlanes::of(file) {
+                v["slopes_off"] = n.slopes().into();
+            }
             if let Some(n) = &wakes.lag {
                 v["no_wake_lag"] = json!({
                     "component": n.component,
@@ -662,11 +675,13 @@ pub fn run(
             print!("{refs_text}");
             // T2777, T3085: surfaces without a vortex; T2761: surfaces
             // the rate terms can't lag; T2675: wakes whose cores reach a tail.
+            // T3129: slopes AVL gets wrong with both symmetry planes.
             let empty = EmptySurfaces::of(&file).notes(&file);
+            let planes = BothPlanes::of(&file).map(|n| n.to_string());
             let wakes = wake_notes(&file, dir, latin1);
             let lag = wakes.lag.map(|n| n.to_string());
             let cores = wakes.cores.iter().map(ToString::to_string);
-            for note in empty.into_iter().chain(lag).chain(cores) {
+            for note in empty.into_iter().chain(planes).chain(lag).chain(cores) {
                 use std::io::Write;
                 let text = file_text(&format!("{name}: note: {note}\n"), latin1);
                 let mut out = std::io::stdout().lock();

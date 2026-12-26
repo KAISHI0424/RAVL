@@ -21,6 +21,7 @@
 pub mod check;
 pub mod cli;
 pub mod compare;
+pub mod compare_tables;
 pub mod critical;
 pub mod decambered;
 pub mod derivs_json;
@@ -45,6 +46,7 @@ pub mod stall_table;
 pub mod strip_polars;
 pub mod survey;
 pub mod sweep_best;
+pub mod sweep_models;
 #[cfg(feature = "parquet")]
 pub mod sweep_parquet;
 pub mod sweep_trims;

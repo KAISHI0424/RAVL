@@ -76,7 +76,7 @@ export type SweepReport =
       readonly caption: string;
       readonly dimensions: readonly { path: string; value: number; change: number; sweep: boolean }[];
     }
-  | { readonly type: "reached"; readonly uri: string; readonly lines: readonly string[] }
+  | { readonly type: "reached" | "best-rows"; readonly uri: string; readonly lines: readonly string[] }
   | {
       readonly type: "results-shown";
       readonly uri: string;
@@ -328,8 +328,13 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             caption: String(m.caption),
             dimensions: m.dimensions as [],
           });
-        } else if (m.type === "reached") {
-          this.reports.fire({ type: "reached", uri, lines: (m.lines as unknown[]).map(String) });
+        } else if (m.type === "best") {
+          // T2621: which of its rows have an output's least or greatest value.
+          const { column, greatest, per } = m;
+          const reply = await this.ask(document, "volar/sweepBest", { column, greatest, per });
+          void panel.webview.postMessage({ type: "best", reply });
+        } else if (m.type === "reached" || m.type === "best-rows") {
+          this.reports.fire({ type: m.type, uri, lines: (m.lines as unknown[]).map(String) });
         } else if (m.type === "rerun-failed") {
           // T1788: complete the CSV in place, or a new sweep file (T1786).
           const pick = await vscode.window.showQuickPick(RERUN_CHOICES, { title: "Rerun failed points" });
@@ -571,6 +576,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   /** T2702: fill in and press "Find" under the summary of `document`'s sweep editor (for the tests). */
   findReach(document: vscode.TextDocument, column: string, value: string, per?: string): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "ask-first", column, value, per });
+  }
+
+  /** T2621: the same for the line after it, "Where is `column` least" (`end` "least" or "greatest"; for the tests). */
+  findBest(document: vscode.TextDocument, column: string, end: string, per: string): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "ask-best", column, end, per });
   }
 
   /**
@@ -868,10 +878,12 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   .plot path { fill: none; stroke-width: 1.5; }
 ${NOTE_STYLE}
   .plot circle { cursor: pointer; }
+  .plot .reach { stroke: var(--vscode-foreground); stroke-dasharray: 5 4; }
+  .plot .reached { stroke: var(--vscode-foreground); stroke-width: 1.5; }
 ${LINE_COLOURS.map((c, k) => `  .plot .line-${k} path { stroke: ${c}; } .plot .line-${k} circle { fill: ${c}; } .plot-legend .line-${k}::before { color: ${c}; }`).join("\n")}
-  .reaches { margin-top: 8px; }
+  .reaches, .bests { margin-top: 8px; }
   .reach-value { width: 8em; }
-  .reached p { margin: 4px 0; white-space: pre-line; }
+  .reached p, .best-rows p { margin: 4px 0; white-space: pre-line; }
   .plot-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 0; padding: 0; }
   .plot-legend li::before { content: "●"; margin-right: 4px; }
   .plot-note { color: var(--vscode-descriptionForeground); }

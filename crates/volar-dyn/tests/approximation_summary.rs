@@ -114,6 +114,11 @@ fn a_pair_takes_its_nearest_root() {
         approximation_of(&ap, ModeName::ShortPeriod, modes[0].value),
         e(-2.0, -3.0)
     );
+    // T3048: a joined roll mode and spiral's is the nearer of the two.
+    for (re, want) in [(-3.0, -5.0), (-1.0, 0.02), (0.5, 0.02)] {
+        let got = approximation_of(&ap, ModeName::RollSpiral, e(re, 0.1));
+        assert_eq!(got, e(want, 0.0), "{re}");
+    }
     let text = approximation_summary(2, "test", &modes, &infos, &ap);
     let want = " Run case 2: test
    mode                 real        imag approx real approx imag    distance

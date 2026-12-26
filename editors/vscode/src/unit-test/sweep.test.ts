@@ -98,6 +98,7 @@ interface FormModule {
     a: unknown,
   ): { caption: string; rows: { path: string; value: number; change: number; sweep: boolean }[] };
   reachLines(r: unknown): { text: string; row: number | null }[];
+  bestLines(r: unknown, a?: unknown): { text: string; row: number | null }[];
   captionLinks(r: unknown): { before: string; rows: number[]; after: string } | null;
 }
 
@@ -2361,6 +2362,58 @@ test("T2702: where an output reaches a value, in sentences", async () => {
     { text: refused, row: null },
   ]);
   assert.deepStrictEqual(f.reachLines(null), [{ text: "No answer from the language server.", row: null }]);
+});
+
+test("T2621: the row with an output's least or greatest value, in sentences", async () => {
+  const f = await form();
+  const row = (n: number, parameters: Record<string, number>, outputs: Record<string, number | null>) => ({
+    row: n,
+    parameters,
+    outputs,
+  });
+  const best = (more: object) => ({
+    csv: "/w/out.csv",
+    best: { column: "CDff", greatest: false, per: null, rows: [], ...more },
+    error: null,
+  });
+  // One row in all: every parameter there, and the value's first six digits.
+  assert.deepStrictEqual(
+    f.bestLines(best({ rows: [row(4, { alpha: 1, Mach: 0.3 }, { CL: 0.2, CDff: 0.005212345678 })] })),
+    [{ text: "CDff is least at alpha = 1, Mach = 0.3, in row 4: 0.00521235", row: 4 }],
+  );
+  // In the sweep file's order, a trim target by its path, the derived values last.
+  const file = { sweep: { parameters: [{ path: "alpha" }, { path: "CL" }, { path: "Mach" }] } };
+  const values = { "SURFACE Wing.x": 5, Mach: 0.3, alpha: 1, "target(CL)": 0.5 };
+  assert.deepStrictEqual(f.bestLines(best({ rows: [row(4, values, { CDff: 1 })] }), file), [
+    {
+      text: "CDff is least at alpha = 1, target(CL) = 0.5, Mach = 0.3, SURFACE Wing.x = 5, in row 4: 1",
+      row: 4,
+    },
+  ]);
+  // For each Mach number, the other parameters after it; a sweep of one has none.
+  const rows = [row(4, { alpha: 1, Mach: 0 }, { CDff: 2 }), row(5, { alpha: 1.5, Mach: 0.3 }, { CDff: 3 })];
+  assert.deepStrictEqual(f.bestLines(best({ greatest: true, per: "Mach", rows })), [
+    { text: "at Mach = 0, CDff is greatest at alpha = 1, in row 4: 2", row: 4 },
+    { text: "at Mach = 0.3, CDff is greatest at alpha = 1.5, in row 5: 3", row: 5 },
+  ]);
+  assert.deepStrictEqual(f.bestLines(best({ per: "Mach", rows: [row(1, { Mach: 0 }, { CDff: -0.5 })] })), [
+    { text: "at Mach = 0, CDff is least in row 1: -0.5", row: 1 },
+  ]);
+  // A level with its meaning; an infinite value, which JSON writes as null.
+  assert.deepStrictEqual(
+    f.bestLines(best({ column: "sp_level", greatest: true, rows: [row(2, { alpha: 1 }, { sp_level: 4 })] })),
+    [{ text: "sp_level is greatest at alpha = 1, in row 2: 4 (worse than Level 3)", row: 2 }],
+  );
+  assert.deepStrictEqual(f.bestLines(best({ rows: [row(2, { alpha: 1 }, { CDff: null })] })), [
+    { text: "CDff is least at alpha = 1, in row 2: infinite", row: 2 },
+  ]);
+  // Every row failed or NaN, the program's refusal, and no server.
+  assert.deepStrictEqual(f.bestLines(best({})), [{ text: "no solved row has a value of CDff", row: null }]);
+  const refused = "volar sweep: out.csv: `CLx` is not an output column (CL, CDff)";
+  assert.deepStrictEqual(f.bestLines({ csv: "/w/out.csv", best: null, error: refused }), [
+    { text: refused, row: null },
+  ]);
+  assert.deepStrictEqual(f.bestLines(null), [{ text: "No answer from the language server.", row: null }]);
 });
 
 test("T2643: the strongest dimensions and the parameter each becomes", async () => {

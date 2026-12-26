@@ -35,6 +35,7 @@ The file loads (exit code 0):
 | `bodies` | number | Bodies AVL builds, `YDUPLICATE` images included |
 | `summary` | object | AVL's own summary after `LOAD` (the text output's ` Mach =` ... lines; T271), below |
 | `empty_surfaces` | array | Only when a surface has no vortex elements (`Nchordwise` below 1, T3085): the names of all that have none, which carry no load (the text output's `note: surface ... has no vortex elements` lines) |
+| `slopes_off` | array | Only when `iYsym` and `iZsym` are both on and the file has controls or design variables (T3129): the listed slopes that are off then, as in AVL (`CDffd`, `ed` for controls, `CDffg`, `eg` for design variables; [ground-effect.md](ground-effect.md)) (the text output's `note: iYsym and iZsym are both on` line) |
 | `no_wake_lag` | object | Only when every surface shares one `COMPONENT` though one lies behind another (T2761), so that `volar modes --rate-terms` finds no wake lag: `component`, `surfaces` (how many share it, images included) and `lag_pairs`, the `[upstream, downstream]` names `--lag-pairs` can lag instead (the text output's `note: all 11 surfaces share COMPONENT 1` line) |
 | `wake_cores` | array | Only when a surface's wake passes a surface of another component inside its vortex cores (T2675): per pair `upstream`, `downstream`, `height` (the surface's least height over the wake), `radius` (the largest core there), `strip_width` (the strips of `upstream` that would clear it, or null) and `core`, a `CORE` line's three numbers that do (the text output's `note: the wake of ...` line) |
 
@@ -596,7 +597,8 @@ names them: `u`, `w`, `q`, `the`, `v`, `p`, `r`, `phi`, `x`, `y`, `z`,
 `psi`; a conjugate pair has conjugate vectors; AVL prints EISPACK's
 unscaled vectors, so its listing differs by a complex factor per mode;
 T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
-`roll` or `spiral`), `natural_frequency` (rad/s), `damping_ratio`,
+`roll`, `spiral` or, T3048, `roll_spiral`, the last two joined into one slow
+oscillation beside the Dutch roll), `natural_frequency` (rad/s), `damping_ratio`,
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
 has none), as `volar modes --table` prints them (T3098: a mode at exactly
 zero, such as a neutral spiral, has the frequency 0 and the `damping_ratio`
@@ -658,7 +660,15 @@ CG can move, the trim held by a couple, before the number of unstable modes
 changes, or `null` when it doesn't within one Cref: `offset` (the `.avl`
 file's length unit), `offset_cref` (over Cref), `xcg` there, `frequency`
 (rad/s; 0 for a real root, the static limit next to the neutral point) and
-`destabilizing`. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
+`destabilizing`. With `--margins FROM,TO` (T3126) each case holds `margins`:
+for each of the 36 force and moment derivatives (`derivative`, its `value`)
+the first place between the scales `FROM` and `TO` where a mode crosses
+neutral stability: `scale`, the derivative `at_value` there, the mode's
+`frequency` (rad/s; 0 for a real root) and `turns`, `unstable` or `stable`
+on the way from `FROM` to `TO`; all four `null` when none does.
+`stop_scale` is the scale where the search ended early, as AVL's tolerance
+drops a mode there for the rest of the range or another one comes up, else
+`null`. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)
@@ -675,6 +685,9 @@ The time history `volar response` writes as CSV, as one object:
 angles and rates carry `_deg`, as in the CSV), and `series` each column's
 values by name, the CSV's numbers bit for bit. With `--design NAME=VAL`
 (T3030), `designs` holds every design variable of the model with its value.
+`no_apparent_mass` is `true`, and there, only when no mass file was read (not
+with `--approximate`): the system leaves out the air's apparent mass, as
+AVL's does (T3138).
 With `--polars FILE`,
 `polars` names the side file and `clamped` the strips whose polar lookups
 went past a table's edge at the trimmed state, as `volar modes --json`
@@ -731,8 +744,8 @@ the swept quantity (`velocity` for `--speed`, also with `--level`, or
 `re1`, `im1`, `re2`, ...), and `series` each column's values by name; a
 mode with no eigenvalue in a row (a complex pair split, or the value was
 dropped) is null there, where the table prints `-` (test.avl's run case
-swept with `--speed 1:200:5` shows some, T1394). `designs` is as for
-`volar response --json` (T3030). With `--polars FILE`, `polars` names the side file, `clamped` the strips
+swept with `--speed 1:200:5` shows some, T1394). `designs` and
+`no_apparent_mass` are as for `volar response --json` (T3030, T3138). With `--polars FILE`, `polars` names the side file, `clamped` the strips
 clamped at the trimmed state, `re_range` their Reynolds number range
 (T1485) and `re_range_at` whose tables its ends read (T2660); `karman_tsien` and `wave_drag` are there
 only with those options; with `--karman-tsien`, `critical_mach_strips` and
@@ -1190,6 +1203,23 @@ Each comparison:
 Each number is an object: `first` and `second` (null in a file that doesn't
 have it) and `change`, the first minus the second (null unless both are finite
 numbers).
+
+## `volar compare --json <first.csv> <second.csv>` (T3032)
+
+The same for two tables of `volar grid` or `volar sweep` with the same rows
+(the schema is `docs/schema/compare-tables.schema.json`):
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `first`, `second` | string | The two files as given |
+| `rows` | number | The rows of each table, counted from 1 below |
+| `inputs` | array | The names of the columns that both tables have the same numbers in: the states' or the sweep's parameters |
+| `outputs` | array | Each output of both tables: its `name`, how many `rows` have a number in both, and `largest`: the `row` with the largest change, the inputs there that the table varies (`at`: `name` and `value`), the `first` and `second` number and the `change`, the first minus the second (null when no row has a number in both) |
+| `failed_in_first`, `failed_in_second`, `failed_in_both` | array | The rows that could not be solved in the first table only, the second only and both |
+| `only_first`, `only_second` | array | The outputs that only one of the tables has |
+
+Two inputs are the same within 1e-9 of their column's largest. Rows at other
+inputs, or another number of them, are refused with the first that differs.
 
 ## `volar stl --json --info <file.avl>` (T2698)
 

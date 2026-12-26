@@ -543,7 +543,10 @@ the same way, with the limits the second raises where it is over 20
 the roll mode's time constant) and `spiral_level` (by its time to double)
 are the other named modes' levels (T2750), each the worst of the modes
 with that name (a phugoid split into two real roots has two, one of them
-often growing) and `NaN` in a row where no mode has it. A level column without the two keys is
+often growing) and `NaN` in a row where no mode has it. Where the roll mode
+and the spiral have joined into one slow oscillation (T3048, `volar modes`
+names it "roll-spiral"), the `roll.*` and `spiral.*` columns and both levels
+are `NaN`, and the `dutch_roll.*` columns are the real Dutch roll's. A level column without the two keys is
 refused before any point runs:
 
 ```toml

@@ -136,6 +136,18 @@ fn empty_notes(f: &volar_io::avl::AvlFile) -> Vec<Key> {
     notes.map(|(l, text)| (l - 1, 0, info, text)).collect()
 }
 
+/// T3129: `volar check`'s note on both symmetry planes, on the two flags.
+fn planes_note(text: &str, f: &volar_io::avl::AvlFile) -> Option<Key> {
+    let note = volar_geom::input::BothPlanes::of(f)?.to_string();
+    // The third line of the header that holds anything but a comment.
+    let read = |l: &&str| !l.trim().is_empty() && !l.starts_with(['#', '!']);
+    let row = text.lines().filter(read).nth(2)?;
+    let k = text.lines().position(|l| l == row)?;
+    let start = row.len() - row.trim_start().len();
+    let info = DiagnosticSeverity::INFORMATION;
+    Some((k as u32, start as u32, info, note))
+}
+
 fn expected(path: &Path) -> Vec<Key> {
     let bytes = std::fs::read(path).unwrap();
     let text = volar_io::text::decode(&bytes).text.into_owned();
@@ -158,6 +170,7 @@ fn expected(path: &Path) -> Vec<Key> {
                     w.message.clone(),
                 )
             })
+            .chain(planes_note(&text, &f))
             .chain(lag_hint(
                 path,
                 &text,
@@ -209,6 +222,44 @@ fn every_sample_gets_exactly_volar_checks_warnings() {
     assert_eq!(refused, 0);
     assert_eq!(clean + warned, 55);
     assert!(warned > 0);
+}
+
+/// T3129: the note is under the two flags alone, however they are written.
+#[test]
+fn both_planes_are_marked_on_their_flags() {
+    let half = |flags: &str| {
+        format!(
+            "Hälf ! é\n0.0\n{flags}\n10. 1. 10.\n0. 0. 0.\n0.\nSURFACE\nWing\n4 1. 6 1.\n\
+             SECTION\n0. 0. 0. 1. 0.\nCONTROL\nflap 1. 0.7 0. 0. 0. 1.\n\
+             SECTION\n0. 5. 0. 1. 0.\nCONTROL\nflap 1. 0.7 0. 0. 0. 1.\n"
+        )
+    };
+    for (flags, marked) in [
+        ("1 1 -1.0", Some("1 1")),
+        ("  1   -1   0.0  ! both", Some("1   -1")),
+        ("\t-1,1,-2.", Some("-1,1")),
+        ("1 , 2 0.", Some("1 , 2")),
+        ("1 0 -1.0", None),
+        ("0 1 -1.0", None),
+    ] {
+        let text = half(flags);
+        let d = volar_lsp::diagnostics::avl_diagnostics(&text, None);
+        let notes: Vec<&Diagnostic> = d
+            .iter()
+            .filter(|d| d.message.starts_with("iYsym and iZsym are both on: "))
+            .collect();
+        let got = notes.first().map(|d| {
+            assert_eq!(d.severity, Some(DiagnosticSeverity::INFORMATION));
+            assert_eq!((d.range.start.line, d.range.end.line), (2, 2));
+            let r = d.range.start.character as usize..d.range.end.character as usize;
+            &flags[r]
+        });
+        assert_eq!(
+            (got, notes.len()),
+            (marked, usize::from(marked.is_some())),
+            "{flags}"
+        );
+    }
 }
 
 /// T2763: b737's hint, and that it goes once the stabilizer and the fin have

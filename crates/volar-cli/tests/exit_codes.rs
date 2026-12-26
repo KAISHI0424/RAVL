@@ -56,6 +56,16 @@ fn every_row_gives_its_code() {
         .args(["--output", "cases.json"])
         .assert()
         .success();
+    // T3032: and two tables.
+    for (angles, name) in [("0:2:2", "table.csv"), ("0:4:2", "other.csv")] {
+        Command::cargo_bin("volar")
+            .unwrap()
+            .current_dir(&dir)
+            .args(["grid", "vanilla.avl", "-q", "--output", name])
+            .args(["--vary", &format!("alpha={angles}")])
+            .assert()
+            .success();
+    }
     std::fs::write(dir.join("kept.avl.bak"), "").unwrap();
     // T628: a run-case file with a blank value, which stops AVL.
     std::fs::copy(dir.join("vanilla.avl"), dir.join("stops.avl")).unwrap();
@@ -185,7 +195,7 @@ fn every_row_gives_its_code() {
             seen.entry(sub.to_string()).or_default().insert(*code);
         }
     }
-    assert_eq!(rows.len(), 236);
+    assert_eq!(rows.len(), 242);
     assert_eq!(untrim_rows, 3);
     for sub in [
         "check", "mass", "fmt", "runcases", "stl", "diff-mrf", "solve", "derivs", "hinge", "modes",

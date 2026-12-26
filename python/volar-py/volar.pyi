@@ -281,6 +281,34 @@ class _Compared(TypedDict):
     only_first: list[str]
     only_second: list[str]
 
+# `volar.compare_tables`'s dict: `volar compare --json`'s object of two tables
+# without the files' names (docs/schema/compare-tables.schema.json).
+class _TableInput(TypedDict):
+    name: str
+    value: Union[float, str]
+
+class _LargestChange(TypedDict):
+    row: int
+    at: list[_TableInput]
+    first: float
+    second: float
+    change: float
+
+class _ComparedOutput(TypedDict):
+    name: str
+    rows: int
+    largest: Optional[_LargestChange]
+
+class _ComparedTables(TypedDict):
+    rows: int
+    inputs: list[str]
+    outputs: list[_ComparedOutput]
+    failed_in_first: list[int]
+    failed_in_second: list[int]
+    failed_in_both: list[int]
+    only_first: list[str]
+    only_second: list[str]
+
 class _Solved(_PolarKeys, _CriticalKeys, _ConvergenceKey, _BodiesKey):
     case: int
     title: str
@@ -328,7 +356,7 @@ class _ModeBase(TypedDict):
     re: float
     im: float
     vector: list[_Component]
-    name: Literal["short_period", "phugoid", "dutch_roll", "roll", "spiral"]
+    name: Literal["short_period", "phugoid", "dutch_roll", "roll", "spiral", "roll_spiral"]
     natural_frequency: float
     damping_ratio: float
     period: Optional[float]
@@ -406,11 +434,22 @@ class _CgMargin(TypedDict):
     frequency: float
     destabilizing: bool
 
+class _DerivativeMargin(TypedDict):
+    derivative: str
+    value: float
+    scale: Optional[float]
+    at_value: Optional[float]
+    frequency: Optional[float]
+    turns: Optional[Literal["unstable", "stable"]]
+    stop_scale: Optional[float]
+
 class _MatricesKey(TypedDict, total=False):
     # Only with matrices=True.
     matrices: _SystemMatrices
     # Only with cg_margin=True.
     cg_margin: Optional[_CgMargin]
+    # Only with margins=.
+    margins: list[_DerivativeMargin]
     # Only with designs=.
     designs: dict[str, float]
 
@@ -472,6 +511,12 @@ class _SweepPoints(_SweepPointsBase, total=False):
     derived: _SweepDerived
     # Only when rate_terms finds no wake lag in the model.
     no_wake_lag: _NoWakeLag
+
+# models: each point's .avl file, by its name in the folder.
+class _SweepModels(TypedDict):
+    columns: list[str]
+    points: _Floats
+    models: list[str]
 
 # lag_pairs: [upstream, downstream] surface names for the sweep file's key.
 class _NoWakeLag(TypedDict):
@@ -540,6 +585,7 @@ class _Check(_CheckBase, total=False):
     mass: dict[str, object]
     polars: dict[str, object]
     empty_surfaces: list[str]
+    slopes_off: list[Literal["CDffd", "ed", "CDffg", "eg"]]
     no_wake_lag: _NoWakeLagPairs
     wake_cores: list[_WakeCore]
 
@@ -1061,6 +1107,8 @@ def sweep(
     path: _Path, *, fast: Optional[bool] = None, summary: Literal[True], progress: Optional[_Progress] = None
 ) -> tuple[dict[str, object], _SweepSummary]: ...
 def sweep_points(path: _Path) -> _SweepPoints: ...
+def track_modes(answers: Sequence[_ModesCase]) -> list[list[int]]: ...
+def sweep_models(path: _Path, folder: _Path, *, force: bool = False) -> _SweepModels: ...
 def check(path: _Path, *, polars: Optional[_Path] = None) -> _Check: ...
 def check_sweep(path: _Path) -> _CheckSweep: ...
 @overload
@@ -1591,6 +1639,7 @@ def modes(
     approximate: bool = False,
     matrices: bool = False,
     cg_margin: bool = False,
+    margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
 ) -> _ModesCase: ...
 @overload
@@ -1614,6 +1663,7 @@ def modes(
     designs: Optional[Mapping[str, float]] = None,
     matrices: bool = False,
     cg_margin: bool = False,
+    margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
 ) -> _PolarModesCase: ...
 @overload
@@ -1638,6 +1688,7 @@ def modes(
     approximate: bool = False,
     matrices: bool = False,
     cg_margin: bool = False,
+    margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
     skip: bool = False,
 ) -> list[_ModesCase]: ...
@@ -1662,6 +1713,7 @@ def modes(
     designs: Optional[Mapping[str, float]] = None,
     matrices: bool = False,
     cg_margin: bool = False,
+    margins: Optional[tuple[float, float]] = None,
     apparent_about_cg: bool = False,
     skip: bool = False,
 ) -> list[_PolarModesCase]: ...
@@ -1740,6 +1792,7 @@ def locus(
     wave_drag: Optional[float] = None,
 ) -> dict[str, npt.NDArray[Any]]: ...
 def write_csv(columns: _Columns, path: _Path, *, force: bool = False) -> None: ...
+def compare_tables(first: Union[_Path, _Columns], second: Union[_Path, _Columns]) -> _ComparedTables: ...
 @overload
 def read_csv(path: _Path) -> dict[str, object]: ...
 @overload

@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use volar_aero::references;
 use volar_cli::cli::{CaseArg, Levels};
-use volar_cli::dynamics::{LagModel, Loaded, Outcome, session_systems_model};
+use volar_cli::dynamics::{LagModel, Loaded, NO_APPARENT_MASS, Outcome, session_systems_model};
 use volar_dyn::eigen::{Mode, eigenmodes};
 use volar_dyn::listing::{mode_summary, mode_summary_with_conditions};
 use volar_dyn::names::mode_infos;
@@ -33,14 +33,9 @@ use volar_cli::strip_polars::{ReRange, add_side_json, add_state_json, side_swept
 
 /// Loads the configuration at `path` for `volar <command>` (modes,
 /// response): its warnings (unless `quiet`) and errors on stderr, the
-/// run cases from the `.run` file beside it (which must hold some), the
-/// lattice and `UNITL`. `Err` with the exit code after printing why.
-pub(crate) fn load(path: &Path, quiet: bool, command: &str) -> Result<Loaded, ExitCode> {
-    load_with_run(path, None, quiet, command)
-}
-
-/// [`load`] with the run cases read from `run` instead of the `.run` file
-/// beside the configuration, when given (`volar polars --run`, T1170).
+/// run cases from `run`, or without it from the `.run` file beside the
+/// configuration (which must hold some), the lattice and `UNITL`. `Err`
+/// with the exit code after printing why.
 pub(crate) fn load_with_run(
     path: &Path,
     run: Option<&Path>,
@@ -207,16 +202,19 @@ pub struct Targets {
     pub designs: Vec<(String, f64)>,
 }
 
+/// `--levels`, `--mass-sensitivities`, `--cg-margin` and `--margins`.
+type Asked = (Option<Levels>, bool, bool, Option<(f64, f64)>);
+
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     path: &Path,
     (case, run_path): (CaseArg, Option<&Path>),
-    (json, table, eispack, conditions, (levels, mass_sens, cg_margin)): (
+    (json, table, eispack, conditions, (levels, mass_sens, cg_margin, sweep)): (
         bool,
         bool,
         bool,
         bool,
-        (Option<Levels>, bool, bool),
+        Asked,
     ),
     [eig, locus, system]: [Written<'_>; 3],
     quiet: bool,
@@ -265,9 +263,8 @@ pub fn run(
         Ok(d) => loaded.designs = d,
         Err(msg) => return fail(msg),
     }
-    // T3131: AVL's SYSMAT adds the air's apparent mass as MASINI set it, and
-    // without a mass file nothing sets it (APPMAT never adds it).
-    let no_apparent_mass = loaded.unitl.is_none() && !approximate;
+    // T3131: said below when a case has modes.
+    let no_apparent_mass = loaded.no_apparent_mass(approximate);
     if let LagModel::Named(names) = lag
         && let Err(e) = volar_cli::names::lag_pairs(&name, &loaded.mesh, names)
     {
@@ -331,8 +328,8 @@ pub fn run(
     let mut critical: Vec<Option<(Vec<usize>, Vec<usize>)>> = Vec::new();
     // With --wave-drag (T1418), each case's wave drag share of CD.
     let mut cdws: Vec<Option<f64>> = Vec::new();
-    // T2817: with --cg-margin, each case's.
-    let mut margins: Vec<Option<serde_json::Value>> = Vec::new();
+    // T2817, T3126: with --cg-margin and --margins, each case's keys.
+    let mut margins: Vec<Vec<(&str, serde_json::Value)>> = Vec::new();
     // T2767: with --system, each case's matrices.
     let mut systems: Vec<volar_dyn::sysmat::StateSpace> = Vec::new();
     let kappa_used = wave_drag.unwrap_or(kappa.unwrap_or(volar_aero::compress::KAPPA_CONVENTIONAL));
@@ -374,11 +371,21 @@ pub fn run(
                 } else {
                     None
                 };
-                // T2817: `--cg-margin`.
-                let margin = match cg_margin
-                    .then(|| volar_cli::modes_json::cg_margin(&cs))
-                    .transpose()
-                {
+                // T2817: `--cg-margin`; T3126: `--margins`.
+                let found = || -> Result<_, String> {
+                    use volar_cli::modes_json as of;
+                    let margin = cg_margin.then(|| of::cg_margin(&cs)).transpose()?;
+                    let mut text = margin.map_or(String::new(), |m| of::cg_margin_text(&cs, m));
+                    let mut keys = Vec::new();
+                    keys.extend(margin.map(|m| ("cg_margin", of::cg_margin_json(&cs, m))));
+                    match sweep {
+                        Some(range) if table => text += &of::margins_text(&cs, range)?,
+                        Some(range) => keys.push(("margins", of::margins_json(&cs, range)?)),
+                        None => {}
+                    }
+                    Ok((text, keys))
+                };
+                let (margin_text, margin_keys) = match found() {
                     Ok(m) => m,
                     Err(e) => {
                         skipped.push((k, vec![format!("run case {k} of {run_name}: {e}")]));
@@ -430,7 +437,17 @@ pub fn run(
                                     (volar_dyn::ModeName::Spiral, "spiral"),
                                 ]
                                 .into_iter()
-                                .filter(|(n, _)| infos.iter().all(|i| i.name != *n))
+                                .filter(|(n, _)| {
+                                    infos.iter().all(|i| {
+                                        // T3048: a spiral joined to the roll mode is named.
+                                        i.name != *n
+                                            && (*n, i.name)
+                                                != (
+                                                    volar_dyn::ModeName::Spiral,
+                                                    volar_dyn::ModeName::RollSpiral,
+                                                )
+                                    })
+                                })
                                 .map(|(_, s)| s)
                                 .collect();
                                 if !missing.is_empty() {
@@ -464,9 +481,7 @@ pub fn run(
                                         "   the air's apparent inertia is about the CG (AVL's is about the file's origin)\n",
                                     );
                                 }
-                                if let Some(m) = margin {
-                                    t.push_str(&volar_cli::modes_json::cg_margin_text(&cs, m));
-                                }
+                                t.push_str(&margin_text);
                                 // T1299: with --polars, a footer naming the side
                                 // file and the strips clamped at the trimmed state
                                 // (and, T1506, those past the critical Mach).
@@ -482,6 +497,7 @@ pub fn run(
                                     levels,
                                     mass_sensitivities: mass_sens,
                                     cg_margin,
+                                    margins: sweep,
                                 };
                                 let v = match volar_cli::modes_json::modes_value(
                                     &cs,
@@ -508,7 +524,7 @@ pub fn run(
                     }
                 }
                 runs.push((k, values));
-                margins.push(margin.map(|m| volar_cli::modes_json::cg_margin_json(&cs, m)));
+                margins.push(margin_keys);
                 // T1485: with the trimmed case's Reynolds number range.
                 clamps.push(cs.clamped.clone().map(|c| (c, cs.re_range.clone())));
                 cdws.push(cs.cdw);
@@ -560,7 +576,7 @@ pub fn run(
             .zip(&systems)
             .map(
                 |(
-                    (((((((k, values), [state, parameters, motion]), modes), clamped), critical), cdw), margin),
+                    (((((((k, values), [state, parameters, motion]), modes), clamped), critical), cdw), margin_keys),
                     matrices,
                 )| {
                     let eig: Vec<serde_json::Value> = values
@@ -583,9 +599,9 @@ pub fn run(
                     if let Some(cdw) = cdw {
                         c["cdw"] = number(cdw);
                     }
-                    // T2817: with --cg-margin.
-                    if let Some(margin) = margin {
-                        c["cg_margin"] = margin;
+                    // T2817, T3126: with --cg-margin and --margins.
+                    for (key, value) in margin_keys {
+                        c[key] = value;
                     }
                     // T2986: with --design, every design variable's value.
                     if !targets.designs.is_empty() {
@@ -682,10 +698,6 @@ pub fn run(
     }
 }
 
-/// T3131: the note for a model without a mass file (the extension's
-/// `NO_APPARENT_MASS` holds the same words).
-const NO_APPARENT_MASS: &str = "no .mass file was read, so the modes leave out the air's apparent mass, as AVL's do (any mass file adds it: see docs/dynamics.md)";
-
 /// Why each skipped case got no eigenvalues, on stderr. T2772: with
 /// `--system FILE`, a case whose trim fails has no matrices in the file,
 /// while AVL's `S` prints and writes the system of the state that `EXEC`
@@ -773,7 +785,8 @@ fn system_block(
 
 /// T2746: the number a roll, spiral or phugoid mode's MIL-F-8785C level is
 /// judged by: the time constant of a decaying roll mode, a spiral's time to
-/// double, a phugoid's damping ratio and, growing, its time to double.
+/// double, a phugoid's damping ratio and, growing, its time to double, and
+/// (T3048) a joined roll and spiral's damping ratio times frequency.
 fn judged_number(info: &volar_dyn::names::ModeInfo) -> String {
     use volar_dyn::ModeName as M;
     let double = info
@@ -785,6 +798,10 @@ fn judged_number(info: &volar_dyn::names::ModeInfo) -> String {
             |t| format!("time constant {:.4e} s", t / std::f64::consts::LN_2),
         ),
         M::Spiral => double.unwrap_or_else(|| "no time to double (it does not grow)".into()),
+        M::RollSpiral => format!(
+            "damping times frequency {:.4e} rad/s",
+            info.damping_ratio * info.natural_frequency
+        ),
         _ => {
             let zeta = format!("damping ratio {:.4e}", info.damping_ratio);
             double.map_or_else(|| zeta.clone(), |d| format!("{zeta}, {d}"))

@@ -121,6 +121,10 @@ export type ResultsReport =
       readonly further: number;
       readonly lastTitle: string | null;
       readonly lastTop: number | null;
+      /** T2975: the table rows that can be seen: the table's title and the row. */
+      readonly seen: readonly (readonly [string, number])[];
+      /** T3144: the charted strips that the note under the chart names, as the filter hides their rows. */
+      readonly unseen: readonly string[];
     }
   | {
       readonly type: "scrolled";
@@ -129,6 +133,8 @@ export type ResultsReport =
       /** T1632: the table was folded and the scroll opened it. */
       readonly unfolded: boolean;
       readonly row?: number;
+      /** T2975: the filter or Only changes hides it, and it shows until the next filter (only then). */
+      readonly anyway?: true;
     }
   | {
       readonly type: "copied";
@@ -519,6 +525,9 @@ export class ResultsPanel implements vscode.Disposable {
         further?: number;
         lastTitle?: string | null;
         lastTop?: number | null;
+        seen?: [string, number][];
+        unseen?: string[];
+        anyway?: boolean;
         at?: { title: string; row: number; column: number } | null;
         was?: RunShown | null;
         all?: AllCasesShown | null;
@@ -568,6 +577,8 @@ export class ResultsPanel implements vscode.Disposable {
             further: Number(m.further),
             lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
             lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
+            seen: m.seen ?? [],
+            unseen: m.unseen ?? [],
           });
         } else if (m.type === "row-under") {
           const at = m.at ?? null;
@@ -584,6 +595,7 @@ export class ResultsPanel implements vscode.Disposable {
             found: m.found === true,
             unfolded: m.unfolded === true,
             ...(typeof m.row === "number" ? { row: m.row } : {}),
+            ...(m.anyway === true ? { anyway: true } : {}),
           });
         } else if (m.type === "focused") {
           this.reports.fire({
@@ -1281,6 +1293,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "chart-save"
       | "chart-copy-svg"
       | "chart-copy-picture"
+      | "chart-hidden"
       | "diff-mode"
       | "only-changed"
       | "back"
@@ -1444,6 +1457,8 @@ export class ResultsPanel implements vscode.Disposable {
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
   #tables tr.chart td { text-align: left; padding: 6px 10px; background: none; white-space: normal; }
   tr.chart .view { position: sticky; left: 26px; width: fit-content; }
+  tr.chart .chart-hidden { margin-top: 4px; }
+  tr.chart .chart-hidden button { margin-right: 6px; }
   svg.chart { font-size: 10px; fill: var(--vscode-descriptionForeground); }
   svg.chart .frame { fill: none; stroke: var(--vscode-panel-border); }
   svg.chart .zero { stroke: var(--vscode-descriptionForeground); stroke-dasharray: 3 3; }

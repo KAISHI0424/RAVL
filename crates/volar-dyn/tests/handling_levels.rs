@@ -9,7 +9,7 @@ use common::inputs_of;
 use volar_dyn::eigen::eigenmodes;
 use volar_dyn::hq::{
     AircraftClass as K, Category as C, Level as L, dutch_roll_level, dutch_roll_ratio_level,
-    mode_level, phugoid_level, roll_level, short_period_level, spiral_level,
+    mode_level, phugoid_level, roll_level, roll_spiral_level, short_period_level, spiral_level,
 };
 use volar_dyn::names::mode_infos;
 use volar_dyn::sysmat::{ip, sysmat};
@@ -171,6 +171,30 @@ fn spiral_limits() {
     }
 }
 
+/// T3048, 3.3.1.4: the product of damping ratio and frequency shall exceed
+/// 0.5, 0.3 and 0.15 rad/s; Category A phases shall not have the mode.
+#[test]
+fn roll_spiral_limits() {
+    for cat in [C::B, C::C] {
+        for (limit, over, at) in [
+            (0.5, L::One, L::Two),
+            (0.3, L::Two, L::Three),
+            (0.15, L::Three, L::Worse),
+        ] {
+            assert_eq!(roll_spiral_level(up(limit), 1.0, cat), over);
+            assert_eq!(roll_spiral_level(limit, 1.0, cat), at);
+            // The product counts, not either alone.
+            assert_eq!(roll_spiral_level(0.5, up(2.0 * limit), cat), over);
+            assert_eq!(roll_spiral_level(0.5, 2.0 * limit, cat), at);
+        }
+        assert_eq!(roll_spiral_level(-0.5, 2.0, cat), L::Worse);
+        assert_eq!(roll_spiral_level(f64::NAN, 1.0, cat), L::Worse);
+    }
+    for zeta in [-1.0, 0.0, 0.5, 1e9] {
+        assert_eq!(roll_spiral_level(zeta, 1.0, C::A), L::Worse);
+    }
+}
+
 #[test]
 fn sample_ratings_snapshot() {
     let mut text = String::from("# sample run mode: level for (B, II-L) and (A, IV)\n");
@@ -235,6 +259,10 @@ fn requirement_names() {
         requirement(M::Spiral),
         "MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude"
     );
+    assert_eq!(
+        requirement(M::RollSpiral),
+        "MIL-F-8785C 3.3.1.4: coupled roll-spiral damping times frequency (none in Category A)"
+    );
     // T1991: docs/dynamics.md's levels table quotes the same words.
     let doc = volar_testdata::doc_text("docs/dynamics.md");
     for (label, m) in [
@@ -243,6 +271,7 @@ fn requirement_names() {
         ("Dutch roll", M::DutchRoll),
         ("Roll", M::Roll),
         ("Spiral", M::Spiral),
+        ("Roll-spiral", M::RollSpiral),
     ] {
         let row = format!("| {label} | {} |", requirement(m));
         assert!(doc.contains(&row), "{row}");
@@ -258,6 +287,7 @@ fn requirement_names() {
         ("3.3.1.1, Table VI", "dutch_roll_level"),
         ("3.3.1.2, Table VII", "roll_level"),
         ("3.3.1.3, Table VIII", "spiral_level"),
+        ("3.3.1.4", "roll_spiral_level"),
     ] {
         let at = src.find(&format!("pub fn {func}(")).unwrap();
         let doc = &src[src[..at].rfind("\n\n").unwrap()..at];
@@ -292,6 +322,7 @@ fn extension_mode_requirements_match() {
         ("dutch_roll", ModeName::DutchRoll),
         ("roll", ModeName::Roll),
         ("spiral", ModeName::Spiral),
+        ("roll_spiral", ModeName::RollSpiral),
     ]
     .into_iter()
     .map(|(k, m)| (k.to_string(), volar_dyn::hq::requirement(m).to_string()))

@@ -66,6 +66,9 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   changes the one the file has; finer strips on the wing are the other way.
 - A surface with `Nchordwise` 0 gets a note on that number: AVL takes it
   without a word, and the surface carries no load.
+- A file with both symmetry planes on (`iYsym` and `iZsym`) and controls or
+  design variables gets a note on the two flags: AVL lists wrong slopes of
+  `CDff` and `e` then, and VOLAR prints AVL's numbers.
 
 **Mass files:**
 
@@ -181,6 +184,8 @@ without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
   the model's controls and paths, and notes a name the model does not have),
   derived values and outputs (the columns and sensitivities fields suggest
   names as you type, and the run case field the run file's cases).
+- A form that is on show opens again under the new name when its file or
+  folder is renamed in VS Code.
 - Each change is written to the file as the edit you would make by hand, so
   comments stay and Undo works; a value the sweep parser refuses shows its
   message above the form (and, for a parameter or derived value, under its
@@ -386,7 +391,7 @@ draws AVL's root map: every run case's eigenvalues in the case's colour, with
 the frequency in cycles at the right and the cases' parameters above it. A
 hover shows a mode's numbers and a click finds the mode in the results. Where
 roots crowd, only the case numbers with room are drawn; a zoom shows the rest.
-**Overlay file...** lays an eigenvalue file (AVL's `W`) over the plot, and
+**Overlay file...** lays an eigenvalue file (AVL's `W`, `volar locus --eig`) over the plot, and
 **Run again** finds the roots after an edit. While the results panel compares
 the modes of two runs, a thin line joins each root to the same mode's in the
 other run, a small circle.
@@ -416,8 +421,9 @@ and beta.
 speed (at first a period takes 2 seconds; 1x is real time), size and sign.
 With **Follow** off the camera stands still and the airplane flies past.
 **Save frames** writes one period as numbered PNG files, 20 for each second at
-the speed shown (at most 200), for a video or a report. **Stop** puts the model
-back at rest.
+the speed shown (at most 200), for a video or a report, and beside them an
+animated PNG (`...-animated.png`), which a browser or a slide plays over and
+over. **Stop** puts the model back at rest.
 
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view
@@ -502,11 +508,14 @@ either way as the strip furthest past it, at least 0.05.
 
 - The Commands table below says where each command is (the editor's title
   bar has the play button; the rest are under `...`).
-- Run Sweep, Check Sweep File and Export STL start the `volar` program in a terminal
+- Run Sweep, Check Sweep File, Write Sweep Models... and Export STL start the `volar` program in a terminal
   (trusted folders only).
 - The terminal uses the `volar` program Run Case uses, found through
   `volar.cliPath`, `VOLAR_CLI` or beside the server (its file must be called
   `volar`), else the one on `PATH`.
+- Write Sweep Models... writes each geometry of a sweep's points as an `.avl`
+  file into a folder you pick, with the files it needs, so that AVL opens it.
+  It then opens `models.csv`, which says which point has which model.
 - File names are quoted for the terminal's own shell (sh, bash, zsh, fish,
   PowerShell or cmd), so a folder with spaces, `$`, `&` or accents in its
   name works.
@@ -648,6 +657,7 @@ VOLAR Model tree's title bar, and the right-click menu of a tree item.
 | **VOLAR: All Cases Columns...** | yes |  |  |  |
 | **VOLAR: Run Sweep** | yes | yes |  | yes |
 | **VOLAR: Check Sweep File** | yes | yes |  | yes |
+| **VOLAR: Write Sweep Models...** | yes | yes |  | yes |
 | **VOLAR: Copy Failed Points as Parameters** | yes |  |  | yes |
 | **VOLAR: Rerun Failed Sweep Points** | yes |  |  | yes |
 | **VOLAR: Export STL** | yes | yes |  | yes |
@@ -677,6 +687,9 @@ applies):
   plain changes).
 - **Only changes** (then **All rows**): leave out the rows that are the same
   in both runs. A row that only this run has stays.
+- A click on a strip in the 3D view, or on a chart's dot, whose row the filter
+  or **Only changes** hides shows that row until the next filter. Under the
+  chart, a button for each charted strip whose row is hidden does the same.
 - **Filter rows**: a row name or table title, or a bound on the numbers
   (`>0.5`, `alpha>0.5`); recent filters are in the list beside it.
 - **?**: the keyboard shortcuts.
@@ -723,7 +736,13 @@ its buttons:
   as `volar sweep --first --between`: "CL reaches 0.5 at alpha = 4.2, between
   rows 3 and 4", on a straight line between the two rows. With more than one
   parameter, pick the one to answer **for each** value of. **Open row** opens
-  the CSV at the row found.
+  the CSV at the row found. The plot of **Show results** marks the places when it
+  shows that output against that parameter: a dashed line at the value and a
+  ringed dot on each line.
+- **Find**, on the line after that, tells which row has an output's least or
+  greatest value, as `volar sweep --best`: "at Mach = 0.3, CDff is least at
+  alpha = 1, in row 4: 0.0052", again **for each** value of a parameter if you
+  like, and with **Open row**.
 - **Strongest dimensions** lists the ten dimensions of the model (chords,
   positions, twists and the like) that an output changes most with, and by how
   much for one percent more of each. **Sweep this** adds one as a parameter,
@@ -860,6 +879,9 @@ npm run test:unit       # colours of every AVL sample file, tree nodes (no VS Co
 npm run update:grammar  # rewrite the colour snapshots after an intended change
 npm test        # runs the tests inside a real VS Code (build the server first:
                 # cargo build -p volar-lsp)
+                # ../../tools/vscode_tests.py: the same with a VS Code of
+                # your own (--code), one test (--grep), each test alone
+                # (--each) or a small screen (--screen 1024x768)
 npm run package # builds volar.vsix
 node scripts/geometry-page.mjs DIR  # the 3D panel as a page for a browser, with a sample model
 ```

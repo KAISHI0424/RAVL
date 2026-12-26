@@ -21,6 +21,7 @@ import {
 import { SHOW_TREFFTZ_COMMAND, TREFFTZ_VIEW_TYPE, TrefftzPanel } from "./panels/trefftz";
 import { ROOTS_VIEW_TYPE, RootsPanel, SHOW_ROOTS_COMMAND } from "./panels/roots";
 import { STALL_VIEW_TYPE, StallPanel } from "./panels/stall";
+import { followRenames } from "./panels/renamed-forms";
 import { RESULTS_VIEW_TYPE, ResultsPanel } from "./panels/results";
 import { partOf, stripNodeOf } from "./panels/selection";
 import {
@@ -168,6 +169,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<VolarA
     context.subscriptions.push(
       sweepEditor,
       vscode.window.registerCustomEditorProvider(SWEEP_EDITOR_VIEW_TYPE, sweepEditor),
+      followRenames(SWEEP_EDITOR_VIEW_TYPE, /\.sweep\.toml$/i),
     );
     tree = new ModelTreeProvider(client, () => settings().stlFlatThickness);
     const view = vscode.window.createTreeView("volar.model", { treeDataProvider: tree, showCollapseAll: true });

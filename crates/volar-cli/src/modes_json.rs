@@ -272,6 +272,9 @@ pub struct CaseOptions {
     /// `--cg-margin` (T2817, T2820): the case's `cg_margin`, which
     /// [`case_json`] adds and [`modes_value`] does not.
     pub cg_margin: bool,
+    /// `--margins FROM,TO` (T3126): the case's `margins`, from [`case_json`]
+    /// too.
+    pub margins: Option<(f64, f64)>,
 }
 
 /// A mode and its info without the rate terms, if there is one (T2753).
@@ -394,6 +397,52 @@ pub fn cg_margin_text(cs: &CaseSystem, m: Option<volar_dyn::eigen::StabilityMarg
         m.value,
         if m.destabilizing { "more" } else { "fewer" },
     )
+}
+
+/// The scales of `volar modes --margins FROM,TO` (T3126): 41, evenly apart,
+/// in that order, both ends exact.
+#[must_use]
+pub fn margin_scales((from, to): (f64, f64)) -> Vec<f64> {
+    let at = |k: i32| {
+        let t = f64::from(k) / 40.0;
+        from * (1.0 - t) + to * t
+    };
+    (0..=40).map(at).collect()
+}
+
+/// `volar modes --margins` below `--table`'s table:
+/// [`volar_dyn::listing::margin_table`] over [`margin_scales`].
+///
+/// # Errors
+/// Why a state has no modes, as one line.
+pub fn margins_text(cs: &CaseSystem, range: (f64, f64)) -> Result<String, String> {
+    volar_dyn::listing::margin_table(&cs.inputs, &margin_scales(range)).map_err(|e| e.to_string())
+}
+
+/// `--json`'s `margins`: [`volar_dyn::listing::margin_rows`] over
+/// [`margin_scales`], an object of the CSV's columns per derivative, `null`
+/// for its empty cells.
+///
+/// # Errors
+/// Why a state has no modes, as one line.
+pub fn margins_json(cs: &CaseSystem, range: (f64, f64)) -> Result<Value, String> {
+    let rows = volar_dyn::listing::margin_rows(&cs.inputs, &margin_scales(range))
+        .map_err(|e| e.to_string())?;
+    let row = |r: &volar_dyn::listing::MarginRow| {
+        let m = r.margin.as_ref();
+        let of = |x: Option<f64>| x.map_or(Value::Null, number);
+        let turns = |d: bool| if d { "unstable" } else { "stable" };
+        serde_json::json!({
+            "derivative": r.derivative,
+            "value": number(r.value),
+            "scale": of(m.map(|m| m.scale)),
+            "at_value": of(m.map(|m| m.value)),
+            "frequency": of(m.map(|m| m.frequency)),
+            "turns": m.map(|m| turns(m.destabilizing)),
+            "stop_scale": of(r.stop),
+        })
+    };
+    Ok(rows.iter().map(row).collect())
 }
 
 /// `--json`'s `modes` of a case whose sorted `modes` the binary has
@@ -522,6 +571,9 @@ pub fn case_json(cs: &CaseSystem, bref: f64, unitl: f64, o: &CaseOptions) -> Res
     });
     if o.cg_margin {
         out["cg_margin"] = cg_margin_json(cs, cg_margin(cs)?);
+    }
+    if let Some(range) = o.margins {
+        out["margins"] = margins_json(cs, range)?;
     }
     Ok(out)
 }

@@ -4,7 +4,7 @@
 .SH NAME
 volar\-locus \- Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
 .SH SYNOPSIS
-\fBvolar locus\fR [\fB\-\-case\fR] [\fB\-\-speed\fR] [\fB\-\-level\fR] [\fB\-\-mass\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
+\fBvolar locus\fR [\fB\-\-case\fR] [\fB\-\-run\fR] [\fB\-\-mass\-file\fR] [\fB\-\-speed\fR] [\fB\-\-level\fR] [\fB\-\-mass\fR] [\fB\-\-approximate\fR] [\fB\-\-rate\-terms\fR] [\fB\-\-lag\fR] [\fB\-\-lag\-pairs\fR] [\fB\-\-polars\fR] [\fB\-\-karman\-tsien\fR] [\fB\-\-wave\-drag\fR] [\fB\-\-kappa\fR] [\fB\-\-design\fR] [\fB\-\-json\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-eig\fR] [\fB\-\-force\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIFILE\fR> 
 .SH DESCRIPTION
 Print the root locus of a run case (a VOLAR addition): the eigenvalues of its dynamics (as `volar modes` builds them) over a sweep of the flight speed or the mass, each mode followed from row to row, one column pair (real, imaginary) per mode
 .PP
@@ -13,6 +13,12 @@ A row prints \- for a mode with no eigenvalue in it (a complex pair split, or th
 .TP
 \fB\-\-case\fR \fI<N>\fR [default: 1]
 The run case, from 1; every case before it is still trimmed in order, as the session does
+.TP
+\fB\-\-run\fR \fI<FILE>\fR
+Read the run cases from this .run file instead of the one beside the .avl file
+.TP
+\fB\-\-mass\-file\fR \fI<FILE>\fR
+Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file (\-\-mass is the sweep of the mass here)
 .TP
 \fB\-\-speed\fR \fI<FROM:TO:COUNT>\fR
 Sweep the flight speed (the run case\*(Aqs velocity units) at the case\*(Aqs density, or in level flight with \-\-level
@@ -69,8 +75,11 @@ Leave out the .avl and .run files\*(Aq warnings on stderr (errors are still prin
 \fB\-o\fR, \fB\-\-output\fR \fI<FILE>\fR
 Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless \-\-force
 .TP
+\fB\-\-eig\fR \fI<FILE>\fR
+Also write the rows as AVL\*(Aqs eigenvalue file, each row a run case of its own, into this file: the MODE menu\*(Aqs D command draws them over its root\-locus plot, the first 25 as AVL has no more run cases
+.TP
 \fB\-\-force\fR
-Replace an existing \-\-output file
+Replace an existing \-\-output or \-\-eig file
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help (see a summary with \*(Aq\-h\*(Aq)

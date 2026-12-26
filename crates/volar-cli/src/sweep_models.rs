@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use volar_io::avl::{Airfoil, AvlFile};
 
-use crate::fmt::formatted;
+use crate::check::formatted;
 
 /// The index of the points: `model` (the file) and the parameters.
 const INDEX: &str = "models.csv";
@@ -15,13 +15,19 @@ const INDEX: &str = "models.csv";
 /// Writes the models of the sweep file at `path` into the folder `dir`:
 /// `model-1.avl`, ... with `model-1.mass` and `model-1.run` (copies of the
 /// sweep's, when they exist), the `AFILE` and `BFILE` files under their own
-/// names, and [`INDEX`]. An existing file that would change is refused
+/// names, and `models.csv`. An existing file that would change is refused
 /// unless `force`, before anything is written. A line on stderr counts the
 /// models and points.
 pub fn run(path: &Path, dir: &Path, force: bool) -> ExitCode {
     match write(path, dir, force) {
-        Ok(line) => {
-            eprintln!("volar sweep: {line}");
+        Ok(w) => {
+            let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+            eprintln!(
+                "volar sweep: {} for {} in {}",
+                count(w.models, "model"),
+                count(w.points.len(), "point"),
+                dir.display()
+            );
             ExitCode::SUCCESS
         }
         Err(message) => {
@@ -31,10 +37,55 @@ pub fn run(path: &Path, dir: &Path, force: bool) -> ExitCode {
     }
 }
 
-fn write(path: &Path, dir: &Path, force: bool) -> Result<String, String> {
-    let mut models = volar_aero::sweep::sweep_models(path).map_err(|e| e.to_string())?;
+/// The models [`write()`] wrote, as `models.csv` lists them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Written {
+    /// How many models.
+    pub models: usize,
+    /// The names of the parameters and derived values.
+    pub columns: Vec<String>,
+    /// Their values at every point.
+    pub points: Vec<Vec<f64>>,
+    /// Every point's model file, in the folder.
+    pub files: Vec<String>,
+}
+
+/// Why [`write()`] wrote nothing, or not everything; its text is what
+/// `volar sweep` prints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteError {
+    /// The sweep file is refused.
+    Sweep(String),
+    /// The folder is not there.
+    NoFolder(PathBuf),
+    /// This file is there with other contents, and was not to be replaced.
+    Exists(PathBuf),
+    /// The system's reason why this file can't be written.
+    System(PathBuf, String),
+}
+
+impl std::fmt::Display for WriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Sweep(message) => f.write_str(message),
+            Self::NoFolder(p) => write!(f, "{} is not a folder", p.display()),
+            Self::Exists(p) => write!(f, "{} exists; add --force to replace it", p.display()),
+            Self::System(p, e) => write!(f, "can't write {}: {e}", p.display()),
+        }
+    }
+}
+
+impl std::error::Error for WriteError {}
+
+/// [`run`] without its lines on stderr.
+///
+/// # Errors
+/// As [`WriteError`] says.
+pub fn write(path: &Path, dir: &Path, force: bool) -> Result<Written, WriteError> {
+    let mut models =
+        volar_aero::sweep::sweep_models(path).map_err(|e| WriteError::Sweep(e.to_string()))?;
     if !dir.is_dir() {
-        return Err(format!("{} is not a folder", dir.display()));
+        return Err(WriteError::NoFolder(dir.to_path_buf()));
     }
     let from = models.model.parent().unwrap_or(Path::new("")).to_path_buf();
     let mut out = shape_files(&mut models.files, &from);
@@ -43,7 +94,10 @@ fn write(path: &Path, dir: &Path, force: bool) -> Result<String, String> {
         .filter_map(|(ext, p)| std::fs::read(p).ok().map(|b| (ext, b)))
         .collect();
     for (k, file) in models.files.iter().enumerate() {
-        out.push((name(k).into(), formatted(file, models.latin1)?));
+        out.push((
+            name(k).into(),
+            formatted(file, models.latin1).map_err(WriteError::Sweep)?,
+        ));
         for (ext, bytes) in &companions {
             out.push((Path::new(&name(k)).with_extension(ext), bytes.clone()));
         }
@@ -65,22 +119,21 @@ fn write(path: &Path, dir: &Path, force: bool) -> Result<String, String> {
         .collect();
     for (p, _) in &changed {
         if !force && std::fs::symlink_metadata(p).is_ok() {
-            return Err(format!("{} exists; add --force to replace it", p.display()));
+            return Err(WriteError::Exists(p.clone()));
         }
     }
     for (p, bytes) in &changed {
         let parent = p.parent().unwrap_or(dir);
         std::fs::create_dir_all(parent)
             .and_then(|()| std::fs::write(p, bytes))
-            .map_err(|e| format!("can't write {}: {e}", p.display()))?;
+            .map_err(|e| WriteError::System(p.clone(), e.to_string()))?;
     }
-    let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-    Ok(format!(
-        "{} for {} in {}",
-        count(models.files.len(), "model"),
-        count(models.rows.len(), "point"),
-        dir.display()
-    ))
+    Ok(Written {
+        models: models.files.len(),
+        columns: models.columns,
+        files: models.model_of.iter().map(|&k| name(k)).collect(),
+        points: models.rows,
+    })
 }
 
 /// `model-1.avl` for the first model.

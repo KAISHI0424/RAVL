@@ -118,7 +118,10 @@ file as `volar sweep --dry-run` does and returns its `parameters`, its
 points make and the `levels` dict when `[output]` has
 `hq_category` and `hq_class`, solving nothing; with `[[derived]]` tables
 also `derived`, their `paths` and their values as `points`, one
-row per point; `volar.RUN_CASE_NAMES` lists the
+row per point; `volar.sweep_models("sweep.toml", "folder")` writes the
+model of each geometry as an `.avl` file that AVL opens, with the files it
+needs, and returns which point has which (`columns`, `points` and
+`models`); `volar.RUN_CASE_NAMES` lists the
 run-case names a parameter may set besides the model's own names, and
 `volar.MODE_COLUMNS` the `[output]` mode columns.
 `volar.sweep_summary("out.csv")`
@@ -152,9 +155,13 @@ modes --polars` does, and the dict says with `clamped`, `re_range`,
 `re_range_at` and `swept` how the tables were read. `velocity=40`
 trims the case for level flight at that speed first (in the .mass file's
 units), or `cl=0.6` to that lift coefficient, as `volar modes --velocity`
-and `--cl` do, so a loop over speeds needs no run files;
+and `--cl` do, so a loop over speeds needs no run files
+(`volar.track_modes(answers)` then says which mode of each answer goes on
+from which, for a root-locus plot);
 `cg_margin=True` adds how far aft the CG can move before another mode
-turns unstable, as `volar modes --cg-margin` finds it;
+turns unstable, as `volar modes --cg-margin` finds it, and
+`margins=(1, 0)` how far each derivative can shrink before one does, as
+`volar modes --margins 1,0`;
 `apparent_about_cg=True` takes the air's apparent inertia about the
 CG instead of the `.avl` file's origin, as `volar modes --apparent-about-cg`
 does;
@@ -310,7 +317,9 @@ other with its change, as `volar compare --json` does: `new` and `old` are
 what `volar.solve` returned for two versions of an airplane, or the paths of
 `volar solve --json` files. `volar.compare(new, old)["totals"]["CD"]` is a
 dict of `first`, `second` and `change`; surfaces go together by name, and
-`strips=True` adds their strips.
+`strips=True` adds their strips. `volar.compare_tables(new, old)` does it for
+two tables of `volar.grid` or `volar.sweep` at the same inputs (their dicts
+or CSV files): each output's largest change and the row it is in.
 `volar.grid("plane.avl", {"alpha": [0, 2, 4], "elevator": [-2, 2]})`
 solves every combination of those values (angles in degrees, the
 first name changing slowest) and returns `volar grid`'s table as numpy

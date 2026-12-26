@@ -486,7 +486,14 @@ suite("results panel", () => {
         });
       });
     const fixture = path.resolve(__dirname, "..", "..", "..", "..", "crates", "volar-lsp", "tests", "run", "bd.json");
-    const answer = () => JSON.parse(fs.readFileSync(fixture, "utf8")) as NonNullable<RunEvent["answer"]>;
+    const answer = () => {
+      const read = JSON.parse(fs.readFileSync(fixture, "utf8")) as NonNullable<RunEvent["answer"]>;
+      // T2975: a surface of two strips, which this file has none of.
+      const strips = [1, 2].map((number) => ({ number, Yle: number, chord: 1, cl: 0.5 }));
+      const [run] = (read.result as { cases: object[] }).cases;
+      Object.assign(run, { surfaces: [{ name: "Wing", CL: 0.5, strips }] });
+      return read;
+    };
     const uri = vscode.Uri.file(path.join(folder.uri.fsPath, "bd.avl")).toString();
     let next = drawn();
     results.show({ uri, case: 3, answer: answer() });
@@ -561,10 +568,32 @@ suite("results panel", () => {
     assert.strictEqual(results.press("only-changed"), true);
     const only = await rows;
     assert.deepStrictEqual([only.rows, only.tables, only.onlyChanged, only.note], [2, 2, true, undefined]);
+    // T2975: a strip whose row is the same in both runs shows when asked for, until the filter changes.
+    const report = <T extends "scrolled" | "view">(type: T) =>
+      new Promise<Extract<ResultsReport, { type: T }>>((resolve) => {
+        const d = results.onDidReport((r) => {
+          if (r.type === type) {
+            d.dispose();
+            resolve(r as Extract<ResultsReport, { type: T }>);
+          }
+        });
+      });
+    const stripsSeen = async () => {
+      const view = report("view");
+      results.view();
+      return (await view).seen.filter(([title]) => title.startsWith("Strips: "));
+    };
+    assert.deepStrictEqual(await stripsSeen(), []);
+    const scrolledTo = report("scrolled");
+    assert.strictEqual(results.revealStrip(3, 0, 1), true);
+    const { title, row, anyway } = await scrolledTo;
+    assert.deepStrictEqual([row, anyway], [1, true]);
+    assert.deepStrictEqual(await stripsSeen(), [[title, 1]]);
     // With a name in the filter box too, only its row of the two.
     rows = filtered();
     results.filter("Alpha");
     assert.strictEqual((await rows).rows, 1);
+    assert.deepStrictEqual(await stripsSeen(), []);
     rows = filtered();
     results.filter("");
     assert.strictEqual((await rows).rows, 2);
@@ -935,6 +964,33 @@ suite("results panel", () => {
     assert.strictEqual(clip[0], "x/c\tWing strip 1\tx/c\tH-stab strip 3");
     assert.strictEqual(clip.length, 10);
     assert.ok(clip[8].endsWith("\t\t"), clip[8]);
+    // T3144: a filter that hides a charted strip's row names the strip under the chart; its button shows the row.
+    const unseen = async () => {
+      const view = next("view");
+      results.view();
+      return (await view).unseen;
+    };
+    assert.deepStrictEqual(await unseen(), []);
+    for (const [text, hidden] of [
+      ["H-stab", ["Wing strip 1"]],
+      ["Delta", []],
+      ["no such row", ["Wing strip 1", "H-stab strip 3"]],
+      ["H-stab", ["Wing strip 1"]],
+    ] as const) {
+      const report = next("filtered");
+      results.filter(text);
+      await report;
+      assert.deepStrictEqual(await unseen(), hidden, text);
+    }
+    const revealed = next("scrolled");
+    assert.strictEqual(results.press("chart-hidden", undefined, 0), true);
+    const { title: shownTable, row: shownRow, found, anyway } = await revealed;
+    assert.deepStrictEqual([shownTable, shownRow, found, anyway], ["Delta Cp: Wing", 0, true, true]);
+    assert.deepStrictEqual(await unseen(), []);
+    const unfiltered = next("filtered");
+    results.filter("");
+    await unfiltered;
+    assert.deepStrictEqual(await unseen(), []);
     // T1736: Save chart writes the chart, in the theme's colours.
     const svgFile = vscode.Uri.file(path.join(os.tmpdir(), `volar-chart-${process.pid}.svg`));
     const savedChart = next("exported");
@@ -1072,6 +1128,57 @@ suite("results panel", () => {
       unfolded: false,
       row: 1,
     });
+    // T2975: a strip whose row the filter hides shows until the next filter.
+    const seen = async () => {
+      const view = next("view");
+      results.view();
+      return (await view).seen;
+    };
+    const filterTo = async (text: string) => {
+      const report = next("filtered");
+      results.filter(text);
+      return (await report).rows;
+    };
+    const stripsOf = (name: string) => results.current?.tables.find((t) => t.title === name)?.rows.length ?? NaN;
+    // The fin's row of the surfaces, and its own table, still folded.
+    const fin = 1 + stripsOf("Strips: V-stab");
+    assert.strictEqual(await filterTo("V-stab"), fin);
+    const matching = await seen();
+    assert.deepStrictEqual(matching, [["Strips", 4]]);
+    for (const row of [3, 1]) {
+      scrolled = next("scrolled");
+      assert.strictEqual(results.revealStrip(7, 2, row), true);
+      const title = "Strips: H-stab";
+      assert.deepStrictEqual(await scrolled, {
+        type: "scrolled",
+        title,
+        found: true,
+        unfolded: false,
+        row,
+        anyway: true,
+      });
+      assert.deepStrictEqual(await seen(), [...matching, [title, row]]);
+    }
+    // On show already: it stays, and nothing had to be shown.
+    scrolled = next("scrolled");
+    results.revealStrip(7, 2, 1);
+    assert.strictEqual((await scrolled).anyway, undefined);
+    assert.strictEqual((await seen()).length, 2);
+    // A table asked for by its title shows whole.
+    scrolled = next("scrolled");
+    assert.strictEqual(results.press("link", "Strips", 2), true);
+    assert.deepStrictEqual([(await scrolled).title, (await scrolled).anyway], ["Strips: H-stab", undefined]);
+    assert.strictEqual(await filterTo("V-st"), fin);
+    assert.deepStrictEqual(await seen(), matching, "the picked row is hidden again");
+    assert.strictEqual(await filterTo("V-stab"), fin);
+    assert.deepStrictEqual(await seen(), matching);
+    scrolled = next("scrolled");
+    assert.strictEqual(results.press("link", "Strips", 2), true);
+    assert.strictEqual((await scrolled).anyway, true);
+    const strips = stripsOf("Strips: H-stab");
+    assert.ok(strips > 1);
+    assert.strictEqual((await seen()).length, 1 + strips);
+    await filterTo("");
     // T1637: Open all and Fold all under the Strips table; a surface's
     // name in it opens that surface's table.
     let folds = next("folds");

@@ -269,14 +269,37 @@ suite("commands", () => {
     };
     const ends = (file: string, text: string) => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes(text);
     try {
-      const run = async (command: string, uri: vscode.Uri) =>
-        assert.strictEqual(await vscode.commands.executeCommand(command, uri), true);
+      const run = async (command: string, uri: vscode.Uri, to?: vscode.Uri) =>
+        assert.strictEqual(await vscode.commands.executeCommand(command, uri, to), true);
       await run(COMMANDS.exportStl, vscode.Uri.file(path.join(dir, "vanilla.avl")));
       const stl = path.join(dir, "vanilla.stl");
       assert.ok(await until(() => fs.existsSync(stl) && fs.statSync(stl).size > 84), "no STL file");
       await run(COMMANDS.runSweep, good);
       const csv = path.join(dir, "good.csv");
       assert.ok(await until(() => ends(csv, "\n2,")), "no CSV file");
+      // T2809: the sweep's one geometry with its airfoil, and the points' list.
+      const models = path.join(dir, "the models");
+      fs.mkdirSync(models);
+      await run(COMMANDS.writeModels, good, vscode.Uri.file(models));
+      const list = path.join(models, "models.csv");
+      assert.ok(await until(() => ends(list, "\nmodel-1.avl,2")), "no list of models");
+      assert.deepStrictEqual(fs.readdirSync(models).sort(), ["model-1.avl", "models.csv", "sd7037.dat"]);
+      assert.strictEqual(fs.readFileSync(list, "utf8"), "model,alpha\nmodel-1.avl,0\nmodel-1.avl,2\n");
+      // Over models that are there it asks first; "no" starts nothing.
+      const { showWarningMessage: warning } = vscode.window;
+      const asked: string[] = [];
+      const no = (text: string) => Promise.resolve(void asked.push(text));
+      Object.assign(vscode.window, { showWarningMessage: no });
+      const count = vscode.window.terminals.length;
+      try {
+        const again = vscode.commands.executeCommand(COMMANDS.writeModels, good, vscode.Uri.file(models));
+        assert.strictEqual(await again, false);
+      } finally {
+        Object.assign(vscode.window, { showWarningMessage: warning });
+      }
+      const shown = vscode.Uri.file(models).fsPath;
+      assert.deepStrictEqual(asked, [`VOLAR: ${shown} has a sweep's models already. Replace those of the same names?`]);
+      assert.strictEqual(vscode.window.terminals.length, count);
       await run(COMMANDS.checkSweep, good);
       await run(COMMANDS.checkSweep, bad);
       // Where the shell tells its commands' ends (always on the CI's Linux): the exit codes.
@@ -284,14 +307,15 @@ suite("commands", () => {
       // shell gives them no command line, and so it was once on GitHub's Mac): no message
       // comes for that command then, and the codes and messages of the others are right.
       const withCode = () => codes.filter(([, code]) => code !== undefined);
-      const told = await until(() => withCode().length >= 4, process.platform === "linux" ? 40_000 : 15_000);
+      const told = await until(() => withCode().length >= 5, process.platform === "linux" ? 40_000 : 15_000);
       if (process.platform === "linux") {
         assert.ok(told, JSON.stringify([codes, lines]));
-        assert.strictEqual(codes.length, 4, JSON.stringify([codes, lines]));
+        assert.strictEqual(codes.length, 5, JSON.stringify([codes, lines]));
       }
       const wanted = [
         ["VOLAR check", 0],
         ["VOLAR check", 1],
+        ["VOLAR models", 0],
         ["VOLAR STL", 0],
         ["VOLAR sweep", 0],
       ];
@@ -299,6 +323,7 @@ suite("commands", () => {
         // T2700: one message for each checked file.
         "VOLAR: good.sweep.toml has no errors; its terminal shows any warnings.",
         "error: VOLAR: bad.sweep.toml can't run as it is (exit code 1); its terminal says why.",
+        `VOLAR: the models of good.sweep.toml are in ${shown}, and models.csv says which point has which.`,
         // T2970: with what the mesh lacks, as the server's program says it.
         "VOLAR: wrote vanilla.stl. Left out, with no thickness: H-stab, V-stab (see the setting volar.stlFlatThickness). Thinnest wing section: 0.0555 in the model's units (Wing, section 2).",
         "VOLAR: 2 points: 2 solved, 0 failed; wrote good.csv.",
@@ -311,9 +336,13 @@ suite("commands", () => {
       if (told) {
         assert.deepStrictEqual(ran, wanted);
       }
-      if (codes.length >= 4) {
+      if (codes.length >= 5) {
         assert.ok(await until(() => said.length >= ran.length, 10_000), all);
         assert.deepStrictEqual(said.sort(), at.map((k) => messages[k]).sort(), all);
+      }
+      if (ran.some(([name]) => name === "VOLAR models")) {
+        const tabs = () => vscode.window.visibleTextEditors.map((e) => path.basename(e.document.fileName));
+        assert.ok(await until(() => tabs().includes("models.csv"), 10_000), JSON.stringify(tabs()));
       }
       // Only these files: nothing written elsewhere under a misread name.
       assert.deepStrictEqual(fs.readdirSync(base), [path.basename(dir)]);
@@ -322,6 +351,7 @@ suite("commands", () => {
         "good.csv",
         "good.sweep.toml",
         "sd7037.dat",
+        "the models",
         "vanilla.avl",
         "vanilla.stl",
       ]);

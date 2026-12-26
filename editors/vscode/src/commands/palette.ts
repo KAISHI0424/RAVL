@@ -36,6 +36,11 @@ import {
   sweepDone,
   checkSweepCommand,
   checkSweepDone,
+  holdsModels,
+  MODELS_INDEX,
+  modelsCommand,
+  modelsDone,
+  replaceModelsQuestion,
 } from "./messages";
 import {
   allCasesTables,
@@ -219,6 +224,16 @@ async function tellStlDone(
     const reveal = vscode.env.remoteName === undefined ? "revealFileInOS" : "revealInExplorer";
     await vscode.commands.executeCommand(reveal, vscode.Uri.file(out));
   }
+}
+
+/** The sweep file a command is for: the one given, a Sweeps tree item's (T1764) or the editor's. */
+function sweepTarget(arg: unknown): vscode.Uri | undefined {
+  const item = sweepItemFile(arg);
+  if (arg instanceof vscode.Uri || item !== undefined) {
+    return arg instanceof vscode.Uri ? arg : vscode.Uri.file(item as string);
+  }
+  const document = vscode.window.activeTextEditor?.document;
+  return document?.languageId === "volar-sweep" ? document.uri : undefined;
 }
 
 /** T2570: the message after Run Sweep on `uri`; its button opens the CSV it wrote. */
@@ -975,16 +990,7 @@ export function registerCommands(
       return done === "compared";
     }),
     vscode.commands.registerCommand(COMMANDS.runSweep, async (arg?: unknown) => {
-      // T1764: a Sweeps tree item names its file.
-      const item = sweepItemFile(arg);
-      const uri =
-        arg instanceof vscode.Uri
-          ? arg
-          : item !== undefined
-            ? vscode.Uri.file(item)
-            : vscode.window.activeTextEditor?.document.languageId === "volar-sweep"
-              ? vscode.window.activeTextEditor.document.uri
-              : undefined;
+      const uri = sweepTarget(arg);
       if (uri === undefined) {
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;
@@ -1006,15 +1012,7 @@ export function registerCommands(
     }),
     // T2226: the same targets, checked with `volar check` (T2223).
     vscode.commands.registerCommand(COMMANDS.checkSweep, (arg?: unknown) => {
-      const item = sweepItemFile(arg);
-      const uri =
-        arg instanceof vscode.Uri
-          ? arg
-          : item !== undefined
-            ? vscode.Uri.file(item)
-            : vscode.window.activeTextEditor?.document.languageId === "volar-sweep"
-              ? vscode.window.activeTextEditor.document.uri
-              : undefined;
+      const uri = sweepTarget(arg);
       if (uri === undefined) {
         void vscode.window.showWarningMessage(MESSAGES.noSweep);
         return false;
@@ -1024,6 +1022,46 @@ export function registerCommands(
       return runInTerminal("VOLAR check", command, folderOf(uri), programEnv(), (code) => {
         const { text, failed } = checkSweepDone(uri.fsPath, code);
         void (failed ? vscode.window.showErrorMessage(text) : vscode.window.showInformationMessage(text));
+      });
+    }),
+    // T2809: the same targets' geometries as files for AVL; `to`: the folder, asked for without it.
+    vscode.commands.registerCommand(COMMANDS.writeModels, async (arg?: unknown, to?: unknown) => {
+      const uri = sweepTarget(arg);
+      if (uri === undefined) {
+        void vscode.window.showWarningMessage(MESSAGES.noSweep);
+        return false;
+      }
+      const picked =
+        to instanceof vscode.Uri
+          ? to
+          : (
+              await vscode.window.showOpenDialog({
+                canSelectFiles: false,
+                canSelectFolders: true,
+                canSelectMany: false,
+                defaultUri: folderOf(uri),
+                openLabel: "Write models here",
+                title: "Folder for the sweep's models",
+              })
+            )?.[0];
+      if (picked === undefined) {
+        return false;
+      }
+      const folder = picked.fsPath;
+      const has = vscode.workspace.isTrusted && fs.existsSync(folder) && holdsModels(fs.readdirSync(folder));
+      if (has) {
+        const answer = await vscode.window.showWarningMessage(replaceModelsQuestion(folder), { modal: true }, REPLACE);
+        if (answer !== REPLACE) {
+          return false;
+        }
+      }
+      const command = modelsCommand(uri.fsPath, folder, terminalShell(), has);
+      return runInTerminal("VOLAR models", command, folderOf(uri), programEnv(), (code) => {
+        const { text, failed } = modelsDone(uri.fsPath, folder, code);
+        void (failed ? vscode.window.showErrorMessage(text) : vscode.window.showInformationMessage(text));
+        if (!failed) {
+          void vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, MODELS_INDEX)));
+        }
       });
     }),
     vscode.commands.registerCommand(COMMANDS.exportStl, (arg?: unknown) => {

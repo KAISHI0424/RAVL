@@ -2,8 +2,8 @@
 // in VS Code's theme colours and sends each edit to the extension as a
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
-import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, resultRanges, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
+import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, bestLines, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
+import { MAX_LINES, MAX_ROWS, PLOT, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
@@ -346,24 +346,35 @@ let summary = null;
 // T2702: what "Reaches" asked last and the answer, kept across redraws.
 let reach = { column: null, value: "", per: null, reply: null };
 
+// T2621: what "Where is ... least" asked last and the answer, as `reach`.
+let best = { column: null, greatest: false, per: null, reply: null };
+
+/** A list of a question under the summary: `names` are its `[value, text]` choices. */
+function choice(cls, label, names, chosen) {
+  const s = el("select", { class: cls, "aria-label": label });
+  for (const [value, text] of names) {
+    const o = el("option", { value }, text);
+    o.selected = value === chosen;
+    s.append(o);
+  }
+  return s;
+}
+
+/** The lists every question has: its output and "for each" a parameter, as `asked` last. */
+function questionLists(name, c, asked) {
+  const column = c.columns.includes(asked.column) ? asked.column : c.columns[0];
+  const per = c.per.includes(asked.per) || asked.per === "" ? asked.per : c.chosen;
+  return {
+    columns: choice(`${name}-column`, "Output", c.columns.map((n) => [n, n]), column),
+    pers: choice(`${name}-per`, "For each", [["", "(nothing)"], ...c.per.map((n) => [n, n])], per),
+  };
+}
+
 /** The "Reaches" line under the summary: an output, a value, "for each" a parameter. */
 function reachLine(reply) {
   const c = reachChoices(reply, answer);
-  const column = c.columns.includes(reach.column) ? reach.column : c.columns[0];
-  const per = c.per.includes(reach.per) || reach.per === "" ? reach.per : c.chosen;
-  const list = (key, label, names, chosen) => {
-    const s = el("select", { class: `reach-${key}`, "aria-label": label });
-    for (const [value, text] of names) {
-      const o = el("option", { value }, text);
-      o.selected = value === chosen;
-      s.append(o);
-    }
-    return s;
-  };
-  const columns = list("column", "Output", c.columns.map((n) => [n, n]), column);
+  const { columns, pers } = questionLists("reach", c, reach);
   const value = el("input", { class: "reach-value", type: "number", step: "any", required: "", "aria-label": "Value", value: reach.value });
-  const pers = list("per", "For each", [["", "(nothing)"], ...c.per.map((n) => [n, n])], per);
-  const lines = el("div", { class: "reached", role: "status" });
   const form = el("form", {
     class: "reaches",
     onsubmit: (e) => {
@@ -373,25 +384,55 @@ function reachLine(reply) {
     },
   }, "Where does ", columns, " reach ", value, ...(c.per.length > 0 ? [" for each ", pers] : []), " ",
   el("button", { title: "Where a straight line between two rows of the CSV meets the value" }, "Find"));
-  return [form, lines];
+  return [form, el("div", { class: "reached", role: "status" })];
+}
+
+/** T2621: the line after it: an output, least or greatest, "for each" a parameter. */
+function bestLine(reply) {
+  const c = reachChoices(reply, answer);
+  const { columns, pers } = questionLists("best", c, best);
+  const ends = choice("best-end", "Least or greatest", [["least", "least"], ["greatest", "greatest"]], best.greatest ? "greatest" : "least");
+  const form = el("form", {
+    class: "bests",
+    onsubmit: (e) => {
+      e.preventDefault();
+      best = { ...best, column: columns.value, greatest: ends.value === "greatest", per: c.per.length > 0 ? pers.value : null };
+      askBest();
+    },
+  }, "Where is ", columns, " ", ends, ...(c.per.length > 0 ? [" for each ", pers] : []), " ",
+  el("button", { title: "The row of the CSV with the output's least or greatest value" }, "Find"));
+  return [form, el("div", { class: "best-rows", role: "status" })];
 }
 
 function askReach() {
   vscode.postMessage({ type: "first", column: reach.column, value: reach.value, per: reach.per || null });
 }
 
-function showReach(reply) {
-  reach.reply = reply;
-  const lines = reachLines(reply);
-  const csv = summaryCsv(reply);
-  document.querySelector("#summary .reached")?.replaceChildren(...lines.map((l) => l.row === null || csv === null
+function askBest() {
+  vscode.postMessage({ type: "best", column: best.column, greatest: best.greatest, per: best.per || null });
+}
+
+/** A question's answer, `lines` of `{text, row}`, in the box `cls` under it, a button at each row. */
+function showLines(cls, lines, csv) {
+  document.querySelector(`#summary .${cls}`)?.replaceChildren(...lines.map((l) => l.row === null || csv === null
     ? el("p", {}, l.text)
     : el("p", {}, l.text, " ", el("button", {
       class: "open-reached",
       title: `Open the CSV at row ${l.row}`,
       onclick: () => vscode.postMessage({ type: "open-row", name: csv, row: l.row }),
     }, "Open row"))));
-  vscode.postMessage({ type: "reached", lines: lines.map((l) => l.text) });
+  vscode.postMessage({ type: cls, lines: lines.map((l) => l.text) });
+}
+
+function showReach(reply) {
+  reach.reply = reply;
+  replot();
+  showLines("reached", reachLines(reply), summaryCsv(reply));
+}
+
+function showBest(reply) {
+  best.reply = reply;
+  showLines("best-rows", bestLines(reply, answer), summaryCsv(reply));
 }
 
 // T1771: the summary of the CSV the sweep wrote.
@@ -470,12 +511,14 @@ function showSummary(reply) {
     for (const r of summaryCells(t)) {
       table.append(el("tr", {}, ...r.map((v) => el("td", {}, v))));
     }
-    box.append(wide(table), ...reachLine(reply));
+    box.append(wide(table), ...reachLine(reply), ...bestLine(reply));
     // An answer on an older CSV: ask again of this one.
-    if (reach.reply !== null && redrawn) {
-      showReach(reach.reply);
-    } else if (reach.reply !== null) {
-      askReach();
+    for (const [asked, show, ask] of [[reach, showReach, askReach], [best, showBest, askBest]]) {
+      if (asked.reply !== null && redrawn) {
+        show(asked.reply);
+      } else if (asked.reply !== null) {
+        ask();
+      }
     }
   }
   vscode.postMessage({ type: "summarised", rows: t.rows.length, caption: t.caption, beyond: beyond(), farRight: farRight(box) });
@@ -548,13 +591,17 @@ function markRange(range, column) {
       const tr = all.querySelector(`table.results tr[data-row="${row}"]`);
       tr?.classList.add("picked");
       tr?.cells[column]?.classList.add(end);
-      all.querySelector(`.plot circle[data-row="${row}"]`)?.classList.add("picked");
+      all.querySelector(`.plot circle:not(.reached)[data-row="${row}"]`)?.classList.add("picked");
     }
   }
 }
 
+/** T3027: draws the plot on show again, with what "Reaches" found on it. */
+let replot = () => {};
+
 // T1617: the CSV the sweep wrote as a plot and a table.
 function showResults(reply) {
+  replot = () => {};
   const box = document.getElementById("results");
   if (box === null) {
     return;
@@ -570,6 +617,14 @@ function showResults(reply) {
     return;
   }
   const openRow = (row) => vscode.postMessage({ type: "open-row", name: reply.csv, row });
+  // T2987: the numbers' range over every row, whatever their order.
+  const ranges = resultRanges(table);
+  const markAgain = () => {
+    const again = table.header.indexOf(marked);
+    if (again >= 0 && ranges[again] !== null) {
+      markRange(ranges[again], again + 1);
+    }
+  };
   const columns = inputColumns(table.header, answer);
   const offered = columns === null ? null : plotColumns(table, columns);
   let lines = null;
@@ -578,10 +633,11 @@ function showResults(reply) {
     const pick = (key) => offered[key].find((k) => table.header[k] === plotted[key]) ?? offered[key][0];
     const [x, y] = [pick("across"), pick("up")];
     lines = plotLines(table, columns, x, y);
+    const marks = () => reachMarks(reach.reply, lines, table.header[x], table.header[y]);
     const svgNow = () => {
       const name = String(reply.csv).split(/[\\/]/).pop();
       const heading = `${name}: ${table.header[y]} against ${table.header[x]}`;
-      return plotFile(lines, table.header[x], table.header[y], heading, themeColours(), notes.list);
+      return plotFile(lines, table.header[x], table.header[y], heading, themeColours(), notes.list, marks());
     };
     box.append(el("p", { class: "plot-columns" },
       columnPicker("Plot", "up", names(offered.up), table.header[y]), " ",
@@ -603,9 +659,13 @@ function showResults(reply) {
           vscode.postMessage(await copyPicture(await pngOf(svgNow()), button));
         },
       }, "Copy picture"), " ", noteButton));
-    sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y]);
+    replot = () => {
+      sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y], PLOT, marks());
+      notes.show(sweepPlot.firstElementChild === null ? null : JSON.stringify([reply.csv, table.header[x], table.header[y]]));
+      markAgain();
+    };
     box.append(sweepPlot);
-    notes.show(sweepPlot.firstElementChild === null ? null : JSON.stringify([reply.csv, table.header[x], table.header[y]]));
+    replot();
     if (lines.some((l) => l.label !== "")) {
       box.append(el("ul", { class: "plot-legend" },
         ...lines.slice(0, MAX_LINES).map((l, k) => el("li", { class: `line-${k}` }, l.label))));
@@ -645,8 +705,6 @@ function showResults(reply) {
     // A cell's title is the value in full.
     t.append(el("tr", { "data-row": String(r.row) }, el("td", {}, link), ...r.cells.map((c) => el("td", { title: c }, cellText(c)))));
   }
-  // T2987: the numbers' range over every row, whatever their order.
-  const ranges = resultRanges(table);
   if (ranges.some((r) => r !== null)) {
     const cells = ranges.map((r, k) => {
       if (r === null || r.note === null) {
@@ -664,10 +722,7 @@ function showResults(reply) {
     t.append(el("tfoot", {}, el("tr", { title: "The lowest and highest number of the solved rows" }, el("td", {}, "range"), ...cells)));
   }
   box.append(wide(t));
-  const again = table.header.indexOf(marked);
-  if (again >= 0 && ranges[again] !== null) {
-    markRange(ranges[again], again + 1);
-  }
+  markAgain();
   vscode.postMessage({ type: "results-shown", rows: Math.min(rows.length, MAX_ROWS), lines: lines === null ? 0 : Math.min(lines.length, MAX_LINES), caption });
 }
 
@@ -810,6 +865,14 @@ window.addEventListener("message", (e) => {
       }
     }
     document.querySelector("#summary .reaches button").click();
+  } else if (m.type === "best") {
+    showBest(m.reply);
+  } else if (m.type === "ask-best") {
+    // For the tests.
+    for (const key of ["column", "end", "per"]) {
+      document.querySelector(`#summary .best-${key}`).value = m[key];
+    }
+    document.querySelector("#summary .bests button").click();
   } else if (m.type === "results") {
     showResults(m.reply);
   } else if (m.type === "press-fill") {

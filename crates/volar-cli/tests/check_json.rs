@@ -41,6 +41,7 @@ fn without_run_lines(name: &str, txt: &str) -> String {
         .filter(|l| !l.starts_with(&run) && !l.starts_with(&run_line) && !l.starts_with(&mass_line))
         .filter(|l| !l.starts_with(&format!("{name}: note: all ")))
         .filter(|l| !l.starts_with(&format!("{name}: note: the wake of ")))
+        .filter(|l| !l.starts_with(&format!("{name}: note: iYsym and ")))
         // T2777: the JSON's `summary` has the 0 strips and vortices.
         .filter(|l| !l.starts_with(&format!("{name}: note: no surface has ")))
         .filter(|l| !l.starts_with(&format!("{name}: note: surface `")))
@@ -107,6 +108,15 @@ fn compare(dir: &Path, name: &str) -> bool {
     let noted = all.lines().filter_map(|l| l.strip_prefix(&start));
     let noted: Vec<&str> = noted.map(|l| l.split('`').next().unwrap()).collect();
     assert_eq!(noted, *empty, "{name}");
+    // T3129: a line that names `slopes_off`.
+    let off = v.get("slopes_off").map(|s| {
+        let names = s.as_array().unwrap().iter().map(|n| n.as_str().unwrap());
+        let names: Vec<String> = names.map(|n| format!("{n}*")).collect();
+        format!(" ({}) are off, ", names.join(", "))
+    });
+    let note = all.lines().find(|l| l.contains(": note: iYsym and "));
+    assert_eq!(note.is_some(), off.is_some(), "{name}");
+    assert!(note.is_none_or(|l| l.contains(&off.unwrap())), "{name}");
     // T2675: a line for each of `wake_cores`.
     let cores = v
         .get("wake_cores")
@@ -127,7 +137,10 @@ fn compare(dir: &Path, name: &str) -> bool {
         .as_object()
         .unwrap()
         .keys()
-        .filter(|k| !["no_wake_lag", "wake_cores", "empty_surfaces"].contains(&k.as_str()))
+        .filter(|k| {
+            let some = ["no_wake_lag", "wake_cores", "empty_surfaces", "slopes_off"];
+            !some.contains(&k.as_str())
+        })
         .collect();
     match v["status"].as_str().unwrap() {
         "loaded" => {
@@ -381,8 +394,14 @@ fn exact_json_on_samples_and_scenarios() {
         } else {
             String::new()
         };
+        // T3129: greff has both planes, and controls.
+        let off = if file == "greff.avl" {
+            "\"slopes_off\":[\"CDffd\",\"ed\"],"
+        } else {
+            ""
+        };
         format!(
-            "{{\"bodies\":0,\"file\":\"{file}\",\"latin1\":false,{mass}{lag}\"status\":\"loaded\",\
+            "{{\"bodies\":0,\"file\":\"{file}\",\"latin1\":false,{mass}{lag}{off}\"status\":\"loaded\",\
              \"summary\":{{\"bodies\":0,{summary}}},\"surfaces\":{surfaces},{cores}\"warnings\":[]}}\n"
         )
     };

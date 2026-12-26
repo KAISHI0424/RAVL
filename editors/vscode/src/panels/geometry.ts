@@ -12,7 +12,8 @@ import { revealLine, type ModelTreeProvider } from "../tree/provider";
 import { forcesParams, type ComparedRun, type RunEvent } from "../commands/report";
 import type { ColourMap } from "../settings";
 import { modeLabel } from "./results-tables";
-import { firstFrameName, frameNames } from "./file-names";
+import { animatedPng } from "./apng";
+import { FRAMES_A_SECOND, animationName, firstFrameName, frameNames } from "./file-names";
 import { geometryPage } from "./geometry-page";
 import { keptTab, takeBack } from "./kept-tab";
 import { fileName, type NoteAct, type PlotNote } from "./plot";
@@ -241,7 +242,10 @@ export class GeometryPanel implements vscode.Disposable {
   readonly onDidAnimate = this.animated.event;
   private pictureTarget: vscode.Uri | undefined;
   private readonly framesSaved = new vscode.EventEmitter<readonly vscode.Uri[]>();
-  /** T2866: fires after an animation's frames are written, with their files (none: cancelled or stopped). */
+  /**
+   * T2866: fires after an animation's frames are written, with their files
+   * and last (T2871) the one that plays them (none: cancelled or stopped).
+   */
   readonly onDidSaveFrames = this.framesSaved.event;
   /** T2866: where the frames on their way go, and those that came. */
   private frames: { readonly first: vscode.Uri; readonly data: string[] } | undefined;
@@ -652,23 +656,25 @@ export class GeometryPanel implements vscode.Disposable {
     this.post({ type: "save-frames" });
   }
 
-  /** T2866: writes the frames, once they are all there. */
+  /** T2866: writes the frames, once they are all there, and T2871 the file that plays them. */
   private async writeFrames(complete: boolean): Promise<void> {
     const frames = this.frames;
     this.frames = undefined;
     if (frames === undefined) {
       return;
     }
-    const files = complete
-      ? frameNames(fileName(frames.first.toString()), frames.data.length).map((name) =>
-          vscode.Uri.joinPath(frames.first, "..", name),
-        )
-      : [];
-    await Promise.all(files.map((f, k) => vscode.workspace.fs.writeFile(f, Buffer.from(frames.data[k], "base64"))));
-    if (files.length > 0) {
-      const last = fileName(files[files.length - 1].toString());
-      void vscode.window.setStatusBarMessage(`VOLAR: ${files.length} frames saved, up to ${last}`, 8000);
+    if (!complete || frames.data.length === 0) {
+      this.framesSaved.fire([]);
+      return;
     }
+    const first = fileName(frames.first.toString());
+    const names = [...frameNames(first, frames.data.length), animationName(first)];
+    const files = names.map((name) => vscode.Uri.joinPath(frames.first, "..", name));
+    const pictures = frames.data.map((d) => Buffer.from(d, "base64"));
+    pictures.push(animatedPng(pictures, FRAMES_A_SECOND));
+    await Promise.all(files.map((f, k) => vscode.workspace.fs.writeFile(f, pictures[k])));
+    const said = `VOLAR: ${frames.data.length} frames saved, and ${names[names.length - 1]}, which plays them`;
+    void vscode.window.setStatusBarMessage(said, 8000);
     this.framesSaved.fire(files);
   }
 

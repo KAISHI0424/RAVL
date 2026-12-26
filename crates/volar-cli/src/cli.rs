@@ -299,18 +299,21 @@ pub enum Command {
         tol: f64,
     },
     /// Compare the results of two `volar solve --json` files, such as two
-    /// versions of an airplane's: each number of both and its change
+    /// versions of an airplane's: each number of both and its change; or two
+    /// tables of `volar grid` or `volar sweep` at the same inputs: each
+    /// output's largest change and its row
     Compare {
         /// The file whose changes are shown
         first: PathBuf,
         /// The file it is compared with
         second: PathBuf,
         /// Compare this run case only (without it, every case that both files
-        /// have; two files of one case each are compared whatever its number)
+        /// have; two files of one case each are compared whatever its
+        /// number); not for tables
         #[arg(long, value_name = "N", value_parser = at_least::<1>)]
         case: Option<usize>,
         /// Print each strip's coefficients too, strips matched by their place
-        /// on the surface
+        /// on the surface; not for tables
         #[arg(long)]
         strips: bool,
         /// Leave out every line whose two numbers are the same as printed
@@ -735,6 +738,13 @@ pub enum Command {
         /// changes, looked for up to one Cref (a VOLAR addition)
         #[arg(long = "cg-margin", requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
         cg_margin: bool,
+        /// With --table or --json: how far each of the 36 force and moment
+        /// derivatives of a case can be scaled before a mode crosses neutral
+        /// stability, the first crossing on the way from one scale to the
+        /// other in 40 steps (1,3 as the derivatives grow, 1,0 as they
+        /// shrink; a VOLAR addition)
+        #[arg(long, value_name = "FROM,TO", value_parser = scale_range, allow_hyphen_values = true, requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
+        margins: Option<(f64, f64)>,
         /// Take the air's apparent inertia about each case's CG, as its own
         /// inertia is, instead of about the .avl file's origin as AVL does
         /// (a VOLAR addition; on the b737 sample it moves the short period
@@ -1129,14 +1139,13 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
-        /// The dynamic pressure that multiplies each force [default: 1,
-        /// the forces per unit dynamic pressure]; in pascals with the
-        /// geometry in metres the forces are in newtons
+        /// The dynamic pressure that multiplies each force: 1 gives the
+        /// forces per unit dynamic pressure; in pascals with the geometry
+        /// in metres the forces are in newtons
         #[arg(
             long,
             value_name = "PA",
             default_value_t = 1.0,
-            hide_default_value = true,
             value_parser = dynamic_pressure,
             allow_negative_numbers = true
         )]
@@ -1487,6 +1496,14 @@ pub enum Command {
         /// in order, as the session does
         #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
         case: usize,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Deflect this control (its name in the .avl file)
         #[arg(
             long,
@@ -1595,6 +1612,14 @@ pub enum Command {
         /// in order, as the session does
         #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
         case: usize,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Move this control in a sine (its name in the .avl file)
         #[arg(
             long,
@@ -1695,6 +1720,7 @@ pub enum Command {
     ///
     /// A row prints - for a mode with no eigenvalue in it (a complex pair
     /// split, or the value was dropped); --json writes null there
+    #[command(group(clap::ArgGroup::new("locus_files").args(["output", "eig"]).multiple(true)))]
     Locus {
         /// The .avl file (with the .run file, and the .mass file for the
         /// length unit and the mass, beside it)
@@ -1703,6 +1729,15 @@ pub enum Command {
         /// in order, as the session does
         #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
         case: usize,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file (--mass is
+        /// the sweep of the mass here)
+        #[arg(long, value_name = "FILE")]
+        mass_file: Option<PathBuf>,
         /// Sweep the flight speed (the run case's velocity units) at the
         /// case's density, or in level flight with --level
         #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg, required_unless_present = "mass", conflicts_with = "mass")]
@@ -1772,8 +1807,14 @@ pub enum Command {
         /// standard output; an existing file is refused unless --force
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
-        /// Replace an existing --output file
-        #[arg(long, requires = "output")]
+        /// Also write the rows as AVL's eigenvalue file, each row a run
+        /// case of its own, into this file: the MODE menu's D command draws
+        /// them over its root-locus plot, the first 25 as AVL has no more
+        /// run cases
+        #[arg(long, value_name = "FILE")]
+        eig: Option<PathBuf>,
+        /// Replace an existing --output or --eig file
+        #[arg(long, requires = "locus_files")]
         force: bool,
     },
     /// Write each strip's polar over an alpha sweep (a VOLAR addition): the
@@ -2408,6 +2449,21 @@ fn design_arg(s: &str) -> Result<(String, f64), String> {
 /// T1613).
 pub type Levels = (volar_dyn::hq::Category, volar_dyn::hq::AircraftClass);
 
+/// Parses `--margins FROM,TO` (T3126): two finite scales that differ.
+///
+/// # Errors
+/// The message clap prints for anything else.
+pub fn scale_range(s: &str) -> Result<(f64, f64), String> {
+    let number = |t: &str| t.trim().parse::<f64>().ok().filter(|x| x.is_finite());
+    let ends = s.split_once(',').map(|(a, b)| (number(a), number(b)));
+    match ends {
+        Some((Some(from), Some(to))) if from != to => Ok((from, to)),
+        _ => Err(format!(
+            "expected FROM,TO, two different scales such as 1,3, not `{s}`"
+        )),
+    }
+}
+
 /// Parses `--levels CAT,CLASS` (T1613): `A`, `B` or `C`, a comma, then
 /// `I`, `IIL`, `IIC`, `III` or `IV` (`II-L` and `II-C` too, as the JSON
 /// writes them).
@@ -2713,7 +2769,11 @@ impl Command {
             | Self::Pressures { mass, .. }
             | Self::Grid { mass, .. }
             | Self::Polars { mass, .. }
-            | Self::Stall { mass, .. } => mass.as_ref(),
+            | Self::Stall { mass, .. }
+            | Self::Response { mass, .. }
+            | Self::Bode { mass, .. } => mass.as_ref(),
+            // `--mass` sweeps the mass there (T3140).
+            Self::Locus { mass_file, .. } => mass_file.as_ref(),
             _ => None,
         }
     }

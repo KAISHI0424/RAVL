@@ -15,7 +15,7 @@ Usage: `volar <COMMAND>`
 | [`volar runcases`](#volar-runcases) | List the run cases of a run-case file (.run) as AVL reads them, in the layout AVL saves them in (OPER, S) |
 | [`volar stl`](#volar-stl) | Write the surfaces (with airfoil thickness) and bodies of a configuration (.avl) as one STL, OBJ or VTK file, a named solid each |
 | [`volar diff-mrf`](#volar-diff-mrf) | Compare two MRF files (AVL's machine-readable output) as VOLAR's tests do: equal text and layout, numbers within a tolerance |
-| [`volar compare`](#volar-compare) | Compare the results of two `volar solve --json` files, such as two versions of an airplane's: each number of both and its change |
+| [`volar compare`](#volar-compare) | Compare the results of two `volar solve --json` files, such as two versions of an airplane's: each number of both and its change; or two tables of `volar grid` or `volar sweep` at the same inputs: each output's largest change and its row |
 | [`volar solve`](#volar-solve) | Run one run case of a configuration (.avl, with the .run file beside it) and print AVL's total forces (the FT listing) |
 | [`volar derivs`](#volar-derivs) | Run one run case of a configuration and print AVL's total forces and stability-axis derivatives (the ST listing), or the geometry-axis derivatives (SB) with --body |
 | [`volar hinge`](#volar-hinge) | Run one run case of a configuration and print AVL's control hinge moment table (the HM listing) |
@@ -154,7 +154,7 @@ Usage: `volar diff-mrf [OPTIONS] <A> <B>`
 
 ## `volar compare`
 
-Compare the results of two `volar solve --json` files, such as two versions of an airplane's: each number of both and its change
+Compare the results of two `volar solve --json` files, such as two versions of an airplane's: each number of both and its change; or two tables of `volar grid` or `volar sweep` at the same inputs: each output's largest change and its row
 
 Usage: `volar compare [OPTIONS] <FIRST> <SECOND>`
 
@@ -165,8 +165,8 @@ Usage: `volar compare [OPTIONS] <FIRST> <SECOND>`
 
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
-| `--case` | `<N>` |  | Compare this run case only (without it, every case that both files have; two files of one case each are compared whatever its number) |
-| `--strips` |  |  | Print each strip's coefficients too, strips matched by their place on the surface |
+| `--case` | `<N>` |  | Compare this run case only (without it, every case that both files have; two files of one case each are compared whatever its number); not for tables |
+| `--strips` |  |  | Print each strip's coefficients too, strips matched by their place on the surface; not for tables |
 | `--changed` |  |  | Leave out every line whose two numbers are the same as printed |
 | `--json` |  |  | Print the comparison as JSON, at full precision |
 
@@ -309,6 +309,7 @@ Usage: `volar modes [OPTIONS] <FILE>`
 | `--levels` | `<CAT,CLASS>` |  | With --table or --json: each named mode's MIL-F-8785C level for a flight-phase category and aircraft class (CAT,CLASS such as A,IIL: CAT A, B or C; CLASS I, IIL, IIC, III or IV), and the short period's control anticipation parameter, n/alpha and pair level (a VOLAR addition) |
 | `--mass-sensitivities` |  |  | With --json: each mode's eigenvalue change per unit of the mass, the principal inertias and the products of inertia (a VOLAR addition, volar_dyn::eigen::mass_sensitivities), in the mass file's units |
 | `--cg-margin` |  |  | With --table or --json: how far aft each case's CG can move, its trim held by a couple, before the number of its unstable modes changes, looked for up to one Cref (a VOLAR addition) |
+| `--margins` | `<FROM,TO>` |  | With --table or --json: how far each of the 36 force and moment derivatives of a case can be scaled before a mode crosses neutral stability, the first crossing on the way from one scale to the other in 40 steps (1,3 as the derivatives grow, 1,0 as they shrink; a VOLAR addition) |
 | `--apparent-about-cg` |  |  | Take the air's apparent inertia about each case's CG, as its own inertia is, instead of about the .avl file's origin as AVL does (a VOLAR addition; on the b737 sample it moves the short period by 6 percent) |
 | `--order` | `real, eispack` | `real` | The order of each case's eigenvalues (in the text, --table and --json): real (by real part, then imaginary part from the top; the default) or eispack (EISPACK RG's order, as AVL's MODE menu lists them after N) |
 | `--approximate` |  |  | Take each case's dynamics by Etkin's approximate expressions (decoupled longitudinal and lateral equations, principal inertias, no apparent mass), as the MODE menu's C command builds them, instead of the full system of its N command |
@@ -444,7 +445,7 @@ Usage: `volar loads [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
-| `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force [default: 1, the forces per unit dynamic pressure]; in pascals with the geometry in metres the forces are in newtons |
+| `--q` | `<PA>` | `1` | The dynamic pressure that multiplies each force: 1 gives the forces per unit dynamic pressure; in pascals with the geometry in metres the forces are in newtons |
 | `--polars` | `<FILE>` |  | Solve (and trim) with section polar tables (as volar solve --polars reads them): the viscous loads then hold each strip's polar drag |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
@@ -568,6 +569,8 @@ Usage: `volar response [OPTIONS] --step <SIZE> <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N>` | `1` | The run case, from 1; every case before it is still trimmed in order, as the session does |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--control` | `<NAME>` |  | Deflect this control (its name in the .avl file) |
 | `--gust` | `u, v, w` |  | Instead, a step gust along this body axis |
 | `--step` | `<SIZE>` |  | The control's deflection (its units, degrees for AVL's controls) or the gust's air velocity (the run case's speed units) |
@@ -604,6 +607,8 @@ Usage: `volar bode [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N>` | `1` | The run case, from 1; every case before it is still trimmed in order, as the session does |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--control` | `<NAME>` |  | Move this control in a sine (its name in the .avl file) |
 | `--gust` | `u, v, w` |  | Instead, a sine of the air's velocity along this body axis |
 | `--frequency` | `<LIST>` | `0.01:100:41` | The frequencies, rad/s: numbers above zero and ranges FROM:TO:COUNT, evenly spaced in log, comma-separated |
@@ -639,6 +644,8 @@ Usage: `volar locus [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N>` | `1` | The run case, from 1; every case before it is still trimmed in order, as the session does |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass-file` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file (--mass is the sweep of the mass here) |
 | `--speed` | `<FROM:TO:COUNT>` |  | Sweep the flight speed (the run case's velocity units) at the case's density, or in level flight with --level |
 | `--level` |  |  | Sweep the speed in level flight: each row's density makes lift equal weight at the run case's trimmed CL |
 | `--mass` | `<FROM:TO:COUNT>` |  | Instead, sweep the mass (the .mass file's units), scaling the inertias with it (the radii of gyration kept) |
@@ -654,7 +661,8 @@ Usage: `volar locus [OPTIONS] <FILE>`
 | `--json` |  |  | Print one JSON object instead of the table: the file, run file, case and swept parameter, the column names in order (columns) and each column's values at full precision (series; null where the table prints -), and with --polars the side file and the strips clamped at the trimmed state (clamped) |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 | `-o`, `--output` | `<FILE>` |  | Write the output (text or JSON) into this file instead of standard output; an existing file is refused unless --force |
-| `--force` |  |  | Replace an existing --output file |
+| `--eig` | `<FILE>` |  | Also write the rows as AVL's eigenvalue file, each row a run case of its own, into this file: the MODE menu's D command draws them over its root-locus plot, the first 25 as AVL has no more run cases |
+| `--force` |  |  | Replace an existing --output or --eig file |
 
 ## `volar polars`
 

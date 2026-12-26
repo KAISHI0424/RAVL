@@ -113,7 +113,7 @@ fn by_name(a: &[Value], b: &[Value]) -> (Vec<(usize, Option<usize>)>, Vec<usize>
     (found, left)
 }
 
-fn list(v: &Value) -> &[Value] {
+pub(crate) fn list(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
 
@@ -190,7 +190,7 @@ fn fixed(x: f64) -> String {
 
 /// A number with 5 decimals, `-` when its file doesn't have it, and the text
 /// that stands for a NaN or an infinite one.
-fn number(v: &Value) -> String {
+pub(crate) fn number(v: &Value) -> String {
     match v {
         Value::Null => "-".to_string(),
         Value::String(s) => s.clone(),
@@ -200,7 +200,7 @@ fn number(v: &Value) -> String {
 
 /// A [`pair`]'s change with its sign, blank when it rounds to zero or there
 /// is none.
-fn change(pair: &Value) -> String {
+pub(crate) fn change(pair: &Value) -> String {
     let Some(d) = pair["change"].as_f64() else {
         return String::new();
     };
@@ -216,7 +216,7 @@ fn change(pair: &Value) -> String {
 
 /// Whether both files show the same number: without a [`change`], and the
 /// same digits (0.00000 and 0.00001 can lie closer than a change shows).
-fn same(pair: &Value) -> bool {
+pub(crate) fn same(pair: &Value) -> bool {
     change(pair).is_empty() && number(&pair["first"]) == number(&pair["second"])
 }
 
@@ -250,7 +250,7 @@ fn add(out: &mut String, mut t: Table, changed: bool) {
     out.push_str(&t.after);
 }
 
-fn text_of(v: &Value) -> &str {
+pub(crate) fn text_of(v: &Value) -> &str {
     v.as_str().unwrap_or("").trim()
 }
 

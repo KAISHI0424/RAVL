@@ -4,10 +4,11 @@
 //!
 //! - bd with `--mass` naming a copy of bd.mass: each command's output is
 //!   byte for byte the output without it (solve, derivs, hinge, modes,
-//!   trim --velocity, shear, loads, grid).
+//!   trim --velocity, shear, loads, grid; T3140: response, bode and locus,
+//!   whose option is --mass-file).
 //! - A copy whose Lunit differs (0.03 m for 0.0254 m): `volar modes` gives
-//!   other eigenvalues, and `volar trim --velocity` another trimmed alpha,
-//!   equal to those with the changed file copied over bd.mass.
+//!   other eigenvalues, `volar trim --velocity` another trimmed alpha and
+//!   response, bode and locus other numbers, equal to those with the changed file copied over bd.mass.
 //! - A missing file: `can't read FILE: ...` from the system (exit 1,
 //!   nothing on stdout), for each command.
 //! - T1716: `volar sweep` and `volar replay` refuse `--mass` (exit 2,
@@ -75,7 +76,7 @@ fn scratch(tag: &str) -> PathBuf {
 }
 
 /// The commands of the check, each with its arguments for bd case 1.
-const COMMANDS: [&[&str]; 8] = [
+const COMMANDS: [&[&str]; 11] = [
     &["solve", "bd.avl", "--case", "1"],
     &["derivs", "bd.avl", "--case", "1"],
     &["hinge", "bd.avl", "--case", "1"],
@@ -84,14 +85,27 @@ const COMMANDS: [&[&str]; 8] = [
     &["shear", "bd.avl", "--case", "1"],
     &["loads", "bd.avl", "--case", "1"],
     &["grid", "bd.avl", "--case", "1", "--vary", "alpha=0:2:3"],
+    &["response", "bd.avl", "--gust", "w", "--step", "1"],
+    &["bode", "bd.avl", "--gust", "w", "--summary"],
+    &["locus", "bd.avl", "--speed", "10:12:2"],
 ];
+
+/// `--mass FILE` for the command, which `volar locus` calls `--mass-file`:
+/// its `--mass` sweeps the mass (T3140).
+fn with_mass<'a>(args: &[&'a str], file: &'a str) -> Vec<&'a str> {
+    let option = match args[0] {
+        "locus" => "--mass-file",
+        _ => "--mass",
+    };
+    [args, &[option, file]].concat()
+}
 
 #[test]
 fn a_copy_of_the_mass_file_gives_the_same_output() {
     let d = scratch("same");
     for args in COMMANDS {
         let beside = ok(&d, args);
-        let given = ok(&d, &[args, &["--mass", "same.mass"]].concat());
+        let given = ok(&d, &with_mass(args, "same.mass"));
         assert_eq!(given, beside, "{args:?}");
         assert!(!beside.is_empty(), "{args:?}");
     }
@@ -102,6 +116,15 @@ fn another_mass_file_gives_other_modes_and_trims() {
     let d = scratch("other");
     let modes: &[&str] = &["modes", "bd.avl", "--case", "1"];
     let trim: &[&str] = &["trim", "bd.avl", "--case", "1", "--velocity", "10"];
+    let dynamics = &COMMANDS[8..];
+    let given: Vec<String> = dynamics
+        .iter()
+        .map(|args| {
+            let other = ok(&d, &with_mass(args, "other.mass"));
+            assert_ne!(other, ok(&d, args), "{args:?}");
+            other
+        })
+        .collect();
     let (modes_bd, trim_bd) = (ok(&d, modes), ok(&d, trim));
     let modes_other = ok(&d, &[modes, &["--mass", "other.mass"]].concat());
     let trim_other = ok(&d, &[trim, &["--mass", "other.mass"]].concat());
@@ -118,6 +141,9 @@ fn another_mass_file_gives_other_modes_and_trims() {
     std::fs::copy(d.join("other.mass"), d.join("bd.mass")).unwrap();
     assert_eq!(ok(&d, modes), modes_other);
     assert_eq!(ok(&d, trim), trim_other);
+    for (args, given) in dynamics.iter().zip(&given) {
+        assert_eq!(&ok(&d, args), given, "{args:?}");
+    }
 }
 
 #[test]
@@ -125,7 +151,7 @@ fn a_missing_mass_file_is_refused() {
     let d = scratch("missing");
     let message = std::fs::read(d.join("nope.mass")).unwrap_err().to_string();
     for args in COMMANDS {
-        let out = volar(&d, &[args, &["--mass", "nope.mass"]].concat());
+        let out = volar(&d, &with_mass(args, "nope.mass"));
         assert_eq!(out.status.code(), Some(1), "{args:?}");
         assert_eq!(text(&out.stdout), "", "{args:?}");
         assert_eq!(

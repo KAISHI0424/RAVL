@@ -31,7 +31,9 @@ A half wing with `iYsym = 1` above a ground plane (`iZsym = 1`) or below a free 
 | 1 (ground) | 0.0030437 | 0.0004520 | 0.0005964 | 0.758 |
 | -1 (free surface) | 0.0043564 | 0.0009801 | 0.0009028 | 1.086 |
 
-With one plane, whichever it is, the listed slope is the slope. All other derivatives of the listings (`CLa` to `Cng*`) come from the near field and are not touched. `crates/volar-aero/tests/oper_symmetry.rs` checks this against AVL's recorded files (T2779). Where such a slope matters, model both halves (`YDUPLICATE 0`, `iYsym = 0`) above the plane.
+On AVL's own sample greff, a wing flying 0.05 over the ground (half span 1) with three flaps, at alpha 2 deg, the listed slopes have not even the right sign: `CDffd01` is -0.000179 where `CDff` rises by 0.0000344 per degree of `flap1`. (`crates/volar-cli/tests/check_planes.rs`, T3129.)
+
+With one plane, whichever it is, the listed slope is the slope. All other derivatives of the listings (`CLa` to `Cng*`) come from the near field and are not touched. `crates/volar-aero/tests/oper_symmetry.rs` checks this against AVL's recorded files (T2779). `volar check` says so for a file with both flags on and controls or design variables, and the editor marks the two flags. Where such a slope matters, model both halves (`YDUPLICATE 0`, `iYsym = 0`) above the plane.
 
 ## A sweep over the height
 

@@ -297,6 +297,10 @@ fn every_sample_loads_with_avls_counts() {
             usize::from(noted),
             "{name}"
         );
+        // T3129: the one sample with both symmetry planes and controls.
+        let planes = format!("{name}: note: iYsym and ");
+        let count = stdout.lines().filter(|l| l.starts_with(&planes)).count();
+        assert_eq!(count, usize::from(case == "greff"), "{name}");
         // T2675: then the wake whose vortex cores reach the tail.
         let near = [
             "al",
@@ -333,6 +337,7 @@ fn every_sample_loads_with_avls_counts() {
                 !l.starts_with(&format!("{run}:"))
                     && !l.starts_with(&format!("{mass}:"))
                     && !l.starts_with(&head)
+                    && !l.starts_with(&planes)
                     && !l.starts_with(&wake)
             })
             .unwrap();

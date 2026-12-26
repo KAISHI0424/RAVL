@@ -20,7 +20,6 @@ mod startup;
 mod state_from;
 mod stl;
 mod sweep;
-mod sweep_models;
 
 use std::process::ExitCode;
 
@@ -341,8 +340,11 @@ fn run(cli: Cli) -> ExitCode {
             },
         ),
         Command::Locus {
+            // T3140: read through volar_cli::mass_file.
+            mass_file: _,
             file,
             case,
+            run,
             speed,
             level,
             mass,
@@ -358,6 +360,7 @@ fn run(cli: Cli) -> ExitCode {
             json,
             quiet,
             output,
+            eig,
             force,
         } => {
             use volar_cli::locus_rows::Swept;
@@ -368,13 +371,14 @@ fn run(cli: Cli) -> ExitCode {
                 (None, None) => unreachable!("clap requires --speed or --mass"),
             };
             locus::run(
-                &file,
+                (&file, run.as_deref()),
                 case,
                 &swept,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
                 (polars.as_deref(), karman_tsien, wave_drag, kappa),
                 &designs,
                 (quiet, json, output.as_deref().map(|p| (p, force))),
+                eig.as_deref().map(|p| (p, force)),
             )
         }
         Command::Polars {
@@ -720,8 +724,11 @@ fn run(cli: Cli) -> ExitCode {
             },
         ),
         Command::Response {
+            // T3140: read through volar_cli::mass_file.
+            mass: _,
             file,
             case,
+            run,
             control,
             gust,
             step,
@@ -750,7 +757,7 @@ fn run(cli: Cli) -> ExitCode {
                 range: (time, dt),
             };
             response::run(
-                &file,
+                (&file, run.as_deref()),
                 case,
                 &input,
                 &asked,
@@ -761,8 +768,11 @@ fn run(cli: Cli) -> ExitCode {
             )
         }
         Command::Bode {
+            // T3140: read through volar_cli::mass_file.
+            mass: _,
             file,
             case,
+            run,
             control,
             gust,
             frequency,
@@ -790,7 +800,7 @@ fn run(cli: Cli) -> ExitCode {
                 summary,
             };
             response::run(
-                &file,
+                (&file, run.as_deref()),
                 case,
                 &input,
                 &asked,
@@ -816,6 +826,7 @@ fn run(cli: Cli) -> ExitCode {
             levels,
             mass_sensitivities,
             cg_margin,
+            margins,
             apparent_about_cg,
             order,
             approximate,
@@ -853,7 +864,7 @@ fn run(cli: Cli) -> ExitCode {
                     table,
                     order == volar_cli::cli::ModeOrder::Eispack,
                     conditions,
-                    (levels, mass_sensitivities, cg_margin),
+                    (levels, mass_sensitivities, cg_margin, margins),
                 ),
                 [
                     eig.as_deref().map(|p| (p, force)),
@@ -1026,7 +1037,7 @@ fn run(cli: Cli) -> ExitCode {
             models: Some(dir),
             force,
             ..
-        } => sweep_models::run(&file, &dir, force),
+        } => volar_cli::sweep_models::run(&file, &dir, force),
         Command::Sweep {
             file: Some(file),
             failed_parameters: Some(csv),

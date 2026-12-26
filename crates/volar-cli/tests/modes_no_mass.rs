@@ -133,32 +133,41 @@ fn eigenvalues_without_a_mass_file_are_avls() {
 }
 
 /// T3131: the note on stderr, and its words.
-const NOTE: &str = "no .mass file was read, so the modes leave out the air's apparent mass, as AVL's do (any mass file adds it: see docs/dynamics.md)";
+const NOTE: &str = "no .mass file was read, so the air's apparent mass is left out, as in AVL (any mass file adds it: see docs/dynamics.md)";
 
-/// T3131: the note and the JSON's `no_apparent_mass` come exactly where the
-/// full system has no apparent mass: without a mass file. `-q` drops the note
-/// only, and `--approximate`'s system never holds the apparent mass.
+/// T3131, T3138: the note and the JSON's `no_apparent_mass` come exactly where
+/// the full system has no apparent mass: without a mass file. `-q` drops the
+/// note only, and `--approximate`'s system never holds the apparent mass.
 #[test]
 fn a_note_says_there_is_no_apparent_mass() {
+    says_there_is_no_apparent_mass("modes", &[], &[&["--table"]]);
+    let gust = ["--gust", "w"];
+    says_there_is_no_apparent_mass("response", &[&gust[..], &["--step", "1"]].concat(), &[]);
+    says_there_is_no_apparent_mass("bode", &gust, &[&["--summary"]]);
+    says_there_is_no_apparent_mass("locus", &["--speed", "20:30:2"], &[]);
+}
+
+fn says_there_is_no_apparent_mass(command: &str, given: &[&str], formats: &[&[&str]]) {
     let dir = folder("test");
     let run = |args: &[&str]| {
         let out = Command::cargo_bin("volar")
             .unwrap()
             .current_dir(&dir)
-            .args(["modes", "test.avl", "--case", "1"])
+            .args([command, "test.avl", "--case", "1"])
+            .args(given)
             .args(args)
             .output()
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
-        assert!(out.status.success(), "{args:?}: {err}");
+        assert!(out.status.success(), "{command} {args:?}: {err}");
         (String::from_utf8(out.stdout).unwrap(), err)
     };
-    let note = format!("volar modes: test.avl: {NOTE}\n");
+    let note = format!("volar {command}: test.avl: {NOTE}\n");
     let key = |json: &str| -> Option<bool> {
         let v: serde_json::Value = serde_json::from_str(json).unwrap();
         v.get("no_apparent_mass").map(|k| k.as_bool().unwrap())
     };
-    for format in [&[][..], &["--table"], &["--json"]] {
+    for format in [&[&[][..], &["--json"]], formats].concat() {
         let (out, err) = run(format);
         assert_eq!(err.matches(&note).count(), 1, "{format:?}: {err}");
         assert!(!out.contains("apparent mass"), "{format:?}: {out}");
@@ -174,13 +183,15 @@ fn a_note_says_there_is_no_apparent_mass() {
     let mass = "Lunit = 1.0 m\nMunit = 1.0 kg\nTunit = 1.0 s\ng = 9.81\nrho = 1.2\n\
                 3. 0. 0. 0. 2. 3. 4.\n";
     std::fs::write(dir.join("other.mass"), mass).unwrap();
-    let (given, err) = run(&["--json", "--mass", "other.mass"]);
-    assert_eq!(key(&given), None);
-    assert!(!err.contains("apparent"), "{err}");
+    // Only `volar modes` has `--mass`.
+    let given = (command == "modes").then(|| run(&["--json", "--mass", "other.mass"]));
     std::fs::write(dir.join("test.mass"), mass).unwrap();
-    let (beside, err) = run(&["--json"]);
-    assert_eq!(beside, given);
-    assert!(!err.contains("apparent"), "{err}");
+    let beside = run(&["--json"]);
+    assert_eq!(key(&beside.0), None, "{command}");
+    assert!(!beside.1.contains("apparent"), "{}", beside.1);
+    if let Some(given) = given {
+        assert_eq!(given, beside);
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

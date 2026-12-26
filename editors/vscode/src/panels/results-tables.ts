@@ -382,6 +382,7 @@ export const MODE_REQUIREMENTS: Readonly<Record<string, string>> = {
   dutch_roll: "MIL-F-8785C 3.3.1.1, Table VI: Dutch roll damping ratio, damping times frequency and frequency",
   roll: "MIL-F-8785C 3.3.1.2, Table VII: roll mode time constant",
   spiral: "MIL-F-8785C 3.3.1.3, Table VIII: spiral time to double amplitude",
+  roll_spiral: "MIL-F-8785C 3.3.1.4: coupled roll-spiral damping times frequency (none in Category A)",
 };
 
 /**
@@ -432,6 +433,10 @@ export function judgedNumber(mode: Json, text: (x: number) => string): string | 
         : "no time constant (it does not decay)";
     case "spiral":
       return double ?? "no time to double (it does not grow)";
+    case "roll_spiral":
+      return typeof mode.damping_ratio === "number" && typeof mode.natural_frequency === "number"
+        ? `damping times frequency ${text(mode.damping_ratio * mode.natural_frequency)} rad/s`
+        : null;
     case "phugoid": {
       if (typeof mode.damping_ratio !== "number") {
         return null;
@@ -449,7 +454,9 @@ export function judgedNumber(mode: Json, text: (x: number) => string): string | 
  * phugoid or spiral (the motions couple, as in a banked turn), or null.
  */
 export function missingModesNote(modes: readonly { name?: unknown }[]): string | null {
-  const missing = ["phugoid", "spiral"].filter((n) => modes.every((k) => k.name !== n));
+  // T3048: a spiral joined to the roll mode is named.
+  const named = (n: string) => modes.some((k) => k.name === n || (n === "spiral" && k.name === "roll_spiral"));
+  const missing = ["phugoid", "spiral"].filter((n) => !named(n));
   return missing.length === 0
     ? null
     : `no mode named ${missing.join(" or ")} (see docs/dynamics.md, "Names in a banked turn")`;
@@ -460,7 +467,7 @@ export function missingModesNote(modes: readonly { name?: unknown }[]): string |
  * `no_apparent_mass` its JSON then holds.
  */
 export const NO_APPARENT_MASS =
-  "no .mass file was read, so the modes leave out the air's apparent mass, as AVL's do (any mass file adds it: see docs/dynamics.md)";
+  "no .mass file was read, so the air's apparent mass is left out, as in AVL (any mass file adds it: see docs/dynamics.md)";
 
 /**
  * T2821: a case's `cg_margin` (`volar modes --cg-margin`) in the words of
@@ -672,6 +679,7 @@ const MODE_LABELS: Readonly<Record<string, string>> = {
   dutch_roll: "Dutch roll",
   roll: "roll",
   spiral: "spiral",
+  roll_spiral: "roll-spiral",
 };
 
 /** T1634: the title of mode `k`'s (from 0) shape table. */

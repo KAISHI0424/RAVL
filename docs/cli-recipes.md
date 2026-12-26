@@ -153,6 +153,17 @@ $ volar compare after.json before.json --strips
 $ volar compare after.json before.json --changed
 ```
 
+It compares two tables of `volar grid` or `volar sweep` too, when their rows
+are at the same angles, deflections or parameters: for each output the largest
+change and where it is. Here three degrees of twist at a section of the wing:
+
+```console
+$ volar grid testdes.avl --vary alpha=0:8:5 --output untwisted.csv
+$ volar grid testdes.avl --vary alpha=0:8:5 --design Des2=3 --output twisted.csv
+$ volar compare twisted.csv untwisted.csv
+$ volar compare twisted.csv untwisted.csv --json
+```
+
 ## Hinge moments, loads and eigenvalues
 
 ```console
@@ -456,6 +467,25 @@ $ volar modes plane.avl --table
 $ volar modes plane.avl --table --approximate
 $ volar response plane.avl --control elevator --step 1 --approximate
 ```
+
+## How far a derivative may be off
+
+A vortex-lattice derivative is a few percent off the real one, a damping
+derivative often more. `--margins FROM,TO` scales each of the 36 force and
+moment derivatives of a case alone, from the first factor to the second, and
+lists where a mode first crosses neutral stability: `1,0` as they shrink to
+nothing, `1,3` as they grow.
+
+```console
+$ volar modes plane.avl --table --margins 1,0
+```
+
+On this airplane the phugoid turns unstable once `Cm_q`, the pitch damping, is
+down to 0.698 of its value, and the spiral, unstable as it is, turns stable
+with `Cl_r` or `Cn_v` at 0.714 of theirs (with `1,3`, with `Cl_v` or `Cn_r` at
+1.4 times). A row that says `untracked` ends at a scale where a slow mode
+falls below the size that AVL's MODE lists and stays there. With `--json` the
+same numbers are the case's `margins`.
 
 ## Replay an AVL session without AVL
 
@@ -1224,6 +1254,15 @@ volar modes supra.avl --locus full.csv
 volar modes supra.avl --approximate --locus approximate.csv
 python3 tools/plot/plot_modes_locus.py full.csv approximate.csv
 python3 tools/plot/plot_modes_locus.py full.csv approximate.csv --save locus.png
+```
+
+`volar locus --eig` writes the locus as AVL's own eigenvalue file, each speed
+or mass as a run case. AVL's MODE menu draws it over its root-locus plot with
+`D` (its first 25 run cases), and so does **Overlay file...** in the VS Code
+extension's:
+
+```console
+$ volar locus plane.avl --speed 10:30:21 --eig plane-speeds.eig -q
 ```
 
 `volar polars` writes every strip's polar over an alpha sweep, about the

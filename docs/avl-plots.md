@@ -136,7 +136,7 @@ Its time parameters (`T`):
 | AVL's menu | In VOLAR |
 |---|---|
 | `I ntegration delta(t)` | None needed: the motion is computed at the time shown, not integrated in steps |
-| `O utput-frame delta(t)` | **Save frames** saves 20 pictures for each second at the speed shown |
+| `O utput-frame delta(t)` | **Save frames** saves 20 pictures for each second at the speed shown, and an animated PNG that plays them |
 | `M aximum movie time` | **Save frames** saves one period |
 
 ## The mode animation: MODE, `X`

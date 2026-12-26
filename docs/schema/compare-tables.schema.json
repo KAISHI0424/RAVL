@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KAISHI0424/VOLAR/docs/schema/compare-tables.schema.json",
+  "title": "volar compare --json, of two tables",
+  "description": "The differences of two tables of volar grid or volar sweep whose rows are at the same inputs: each output's largest change from the second file to the first. See docs/cli-json.md.",
+  "type": "object",
+  "properties": {
+    "first": {
+      "type": "string",
+      "description": "The first file as given"
+    },
+    "second": {
+      "type": "string",
+      "description": "The second file as given"
+    },
+    "rows": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The rows of each table; the other keys count them from 1"
+    },
+    "inputs": {
+      "type": "array",
+      "description": "The columns that both tables have the same numbers in: the states' or the sweep's parameters",
+      "items": {
+        "type": "string"
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "description": "Each output of both tables, in the first's order",
+      "items": {
+        "$ref": "#/$defs/output"
+      }
+    },
+    "failed_in_first": {
+      "type": "array",
+      "description": "The rows that could not be solved in the first table only",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "failed_in_second": {
+      "type": "array",
+      "description": "The rows that could not be solved in the second table only",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "failed_in_both": {
+      "type": "array",
+      "description": "The rows that could not be solved in either table",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "only_first": {
+      "type": "array",
+      "description": "The outputs that only the first table has",
+      "items": {
+        "type": "string"
+      }
+    },
+    "only_second": {
+      "type": "array",
+      "description": "The outputs that only the second table has",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "first",
+    "second",
+    "rows",
+    "inputs",
+    "outputs",
+    "failed_in_first",
+    "failed_in_second",
+    "failed_in_both",
+    "only_first",
+    "only_second"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "output": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The output's column"
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The rows with a number in both tables"
+        },
+        "largest": {
+          "description": "The largest change; null when no row has a number in both",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/change"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "rows",
+        "largest"
+      ],
+      "additionalProperties": false
+    },
+    "change": {
+      "type": "object",
+      "properties": {
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The row, the first of those with the same change"
+        },
+        "at": {
+          "type": "array",
+          "description": "The inputs of the row that differ from row to row in the table",
+          "items": {
+            "$ref": "#/$defs/input"
+          }
+        },
+        "first": {
+          "type": "number",
+          "description": "The first table's number"
+        },
+        "second": {
+          "type": "number",
+          "description": "The second table's number"
+        },
+        "change": {
+          "type": "number",
+          "description": "The first minus the second"
+        }
+      },
+      "required": [
+        "row",
+        "at",
+        "first",
+        "second",
+        "change"
+      ],
+      "additionalProperties": false
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The input's column"
+        },
+        "value": {
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "enum": [
+                "NaN",
+                "Infinity",
+                "-Infinity"
+              ]
+            }
+          ],
+          "description": "Its number in the first table"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -215,11 +215,36 @@ const escape = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**
+ * T3027: what a `volar/sweepFirst` answer marks on the plot of `yName`
+ * against `xName` with `lines`: the `value` asked for and `dots` `{x, y,
+ * line, row, text}`, where each line first reaches it (between two rows, or
+ * the point of the row that is past it already); null for an answer about
+ * another output or parameter, or none.
+ */
+export function reachMarks(reply, lines, xName, yName) {
+  const first = reply?.first ?? null;
+  if (first === null || first.column !== yName || first.per === xName) {
+    return null;
+  }
+  const dots = first.rows.flatMap(({ row, between }) => {
+    const line = lines.slice(0, MAX_LINES).findIndex((l) => l.points.some((p) => p[2] === row));
+    if (line < 0 || between.at === null || between.parameter !== xName) {
+      return [];
+    }
+    const own = lines[line].points.find((p) => p[2] === row);
+    const [x, y] = between.before === null ? own : [between.at, first.value];
+    const name = lines[line].label === "" ? "" : `${lines[line].label}: `;
+    return [{ x, y, line, row, text: `${name}${yName} reaches ${first.value} at ${xName} = ${cellText(String(x))}` }];
+  });
+  return first.rows.length > 0 && dots.length === 0 ? null : { value: first.value, dots };
+}
+
+/**
  * The plot of `lines` (the first MAX_LINES of them) as SVG markup: a frame,
  * round values on both axes, a path and a dot for each point with its values
- * and row on hover; "" when there is no point.
+ * and row on hover, and T3027 `marks` (reachMarks); "" when there is no point.
  */
-export function plotSvg(lines, xName, yName, size = PLOT) {
+export function plotSvg(lines, xName, yName, size = PLOT, marks = null) {
   const drawn = lines.slice(0, MAX_LINES);
   const points = drawn.flatMap((l) => l.points);
   if (points.length === 0) {
@@ -259,11 +284,22 @@ export function plotSvg(lines, xName, yName, size = PLOT) {
       return `<g class="line-${k}">${l.joined ? `<path d="${d}"/>` : ""}${dots}</g>`;
     })
     .join("");
+  const reached = [
+    ...(marks !== null && marks.value >= y0 && marks.value <= y1
+      ? [`<line class="reach" x1="${size.left}" y1="${py(marks.value)}" x2="${right}" y2="${py(marks.value)}"/>`]
+      : []),
+    ...(marks?.dots ?? []).map(
+      (d) =>
+        `<g class="line-${d.line}"><circle class="reached" cx="${px(d.x)}" cy="${py(d.y)}" r="5" data-row="${d.row}">` +
+        `<title>${escape(d.text)} (row ${d.row})</title></circle></g>`,
+    ),
+  ].join("");
   return (
     `<svg class="plot" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}" role="img" aria-label="${title}">` +
     `${across}${up}` +
     `<rect class="frame" x="${size.left}" y="${size.top}" width="${right - size.left}" height="${bottom - size.top}"/>` +
     paths +
+    reached +
     `<text x="${(size.left + right) / 2}" y="${size.height - 8}" text-anchor="middle">${escape(xName)}</text>` +
     `<text transform="translate(12 ${(size.top + bottom) / 2}) rotate(-90)" text-anchor="middle">${escape(yName)}</text>` +
     `</svg>`
@@ -295,10 +331,10 @@ export const FILE_LINES = ["blue", "orange", "green", "purple", "red", "yellow"]
 /**
  * T2832: the plot as an SVG file that needs no style sheet: `heading`, the
  * lines' names in their colours, and what plotSvg draws with `notes`
- * (T2888), in the theme's `colours` (see pictureFile); "" when there is no point.
+ * (T2888) and `marks`, in the theme's `colours` (see pictureFile); "" when there is no point.
  */
-export function plotFile(lines, xName, yName, heading, colours = {}, notes = []) {
-  const svg = plotSvg(lines, xName, yName);
+export function plotFile(lines, xName, yName, heading, colours = {}, notes = [], marks = null) {
+  const svg = plotSvg(lines, xName, yName, PLOT, marks);
   if (svg === "") {
     return "";
   }
@@ -312,6 +348,7 @@ export function plotFile(lines, xName, yName, heading, colours = {}, notes = [])
       : names.map((n, k) => ({ text: `● ${n}`, x: 12, line: k, colour: FILE_LINES[k] })),
     styles: (colour) => [
       `.frame { fill: none; stroke: ${colour.text}; stroke-opacity: 0.6; }`,
+      `.reach { stroke: ${colour.text}; stroke-dasharray: 5 4; } .reached { stroke: ${colour.text}; stroke-width: 1.5; }`,
       ...FILE_LINES.map(
         (c, k) =>
           `.line-${k} path { fill: none; stroke: ${colour[c]}; stroke-width: 1.5; } .line-${k} circle { fill: ${colour[c]}; }`,

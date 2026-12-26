@@ -513,6 +513,57 @@ impl EmptySurfaces {
     }
 }
 
+/// What `volar check` and the editor say of a file with both symmetry planes
+/// on (T3129): AVL subtracts the image in both planes from the Trefftz
+/// plane's sensitivities (T2779), so the slopes it lists of `CDff` and `e`
+/// with controls and design variables are not those of the listed numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BothPlanes {
+    /// The file has control variables (`CDffd*`, `ed*`).
+    pub controls: bool,
+    /// The file has design variables (`CDffg*`, `eg*`).
+    pub designs: bool,
+}
+
+impl BothPlanes {
+    /// `None` with at most one plane, or without controls and design
+    /// variables.
+    #[must_use]
+    pub fn of(file: &AvlFile) -> Option<Self> {
+        let h = &file.header;
+        let both = BothPlanes {
+            controls: !file.control_names().is_empty(),
+            designs: !file.design_names().is_empty(),
+        };
+        (h.iysym != 0 && h.izsym != 0 && (both.controls || both.designs)).then_some(both)
+    }
+
+    /// AVL's names of the slopes, without their `*`.
+    #[must_use]
+    pub fn slopes(&self) -> Vec<&'static str> {
+        let controls = ["CDffd", "ed"].iter().filter(|_| self.controls);
+        let designs = ["CDffg", "eg"].iter().filter(|_| self.designs);
+        controls.chain(designs).copied().collect()
+    }
+}
+
+impl std::fmt::Display for BothPlanes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let whose = match (self.controls, self.designs) {
+            (true, true) => "controls and design variables",
+            (true, false) => "controls",
+            _ => "design variables",
+        };
+        let names: Vec<String> = self.slopes().iter().map(|s| format!("{s}*")).collect();
+        write!(
+            f,
+            "iYsym and iZsym are both on: the slopes of CDff and e with {whose} ({}) are off, \
+             as in AVL; every other number holds (docs/ground-effect.md)",
+            names.join(", ")
+        )
+    }
+}
+
 impl LoadSummary {
     /// The summary of a file that loads ([`load_avl_bytes`]).
     ///

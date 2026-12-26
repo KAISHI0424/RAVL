@@ -72,6 +72,8 @@ fn every_level_run_case_has_the_five_classical_modes() {
                     assert_eq!(pair.map(|p| p.1), Some(m.1), "{what}");
                 }
             }
+            // T3048: no sample's roll mode has met its spiral.
+            assert_eq!(count(RollSpiral), 0, "{what}");
             if !modes[0].3 {
                 turns += 1;
                 continue;
@@ -88,7 +90,7 @@ fn every_level_run_case_has_the_five_classical_modes() {
                 match m.1 {
                     DutchRoll => assert_ne!(m.2.im, 0.0, "{what}"),
                     Roll | Spiral => assert_eq!(m.2.im, 0.0, "{what}"),
-                    ShortPeriod | Phugoid => {}
+                    ShortPeriod | Phugoid | RollSpiral => {}
                 }
             }
             let sizes = |n: ModeName| {
@@ -392,4 +394,129 @@ proptest::proptest! {
             }
         }
     }
+}
+
+/// T3048: with two lateral oscillations and no real lateral mode, the slower
+/// is the roll mode and the spiral joined, in every order of the modes and
+/// whichever way each moves; with a real lateral mode, a third pair or two
+/// pairs of one size, each keeps the name it has alone.
+#[test]
+fn the_slower_of_two_lateral_pairs_is_the_roll_spiral() {
+    let shape = [0.0, 0.0, 0.0, 0.3, 1.0, 0.4];
+    let pair = |re: f64, im: f64| {
+        [
+            turning(Eigenvalue { re, im }, shape),
+            turning(Eigenvalue { re, im: -im }, shape),
+        ]
+    };
+    let long = |re: f64, im: f64| {
+        let s = [0.1, 0.9, 1.0, 0.0, 0.0, 0.0];
+        [
+            turning(Eigenvalue { re, im }, s),
+            turning(Eigenvalue { re, im: -im }, s),
+        ]
+    };
+    let names = |modes: &[Mode]| -> Vec<ModeName> {
+        mode_infos(modes, 50.0).iter().map(|i| i.name).collect()
+    };
+    use ModeName::{DutchRoll as D, RollSpiral as R, Spiral as S};
+    let (fast, slow) = (pair(-0.8, 1.5), pair(-0.12, 0.1));
+    for re in [-0.12, 0.0, 0.12] {
+        let slow = pair(re, 0.1);
+        for (order, want) in [
+            (
+                [
+                    fast[0].clone(),
+                    fast[1].clone(),
+                    slow[0].clone(),
+                    slow[1].clone(),
+                ],
+                [D, D, R, R],
+            ),
+            (
+                [
+                    slow[0].clone(),
+                    slow[1].clone(),
+                    fast[0].clone(),
+                    fast[1].clone(),
+                ],
+                [R, R, D, D],
+            ),
+            (
+                [
+                    slow[1].clone(),
+                    fast[0].clone(),
+                    slow[0].clone(),
+                    fast[1].clone(),
+                ],
+                [R, D, R, D],
+            ),
+        ] {
+            assert_eq!(names(&order), want, "{re}");
+            // Longitudinal modes beside them change nothing.
+            let l = long(-0.01, 0.02);
+            let five = [
+                order[0].clone(),
+                l[0].clone(),
+                order[1].clone(),
+                order[2].clone(),
+                l[1].clone(),
+                order[3].clone(),
+            ];
+            let got = names(&five);
+            assert_eq!([got[0], got[2], got[3], got[5]], want, "{re}");
+        }
+        // One pair alone is a Dutch roll however slow.
+        assert_eq!(names(&slow), [D, D]);
+    }
+    // `mode_infos` keeps the numbers `mode_info` gives.
+    let infos = mode_infos(
+        &[
+            fast[0].clone(),
+            fast[1].clone(),
+            slow[0].clone(),
+            slow[1].clone(),
+        ],
+        50.0,
+    );
+    let alone = mode_info(&slow[0], 50.0);
+    assert_eq!(alone.name, D);
+    assert_eq!(infos[2].damping_ratio, alone.damping_ratio);
+    assert_eq!(infos[2].natural_frequency, alone.natural_frequency);
+    let real = turning(
+        Eigenvalue { re: -0.1, im: 0.0 },
+        [0.0, 0.0, 0.0, 0.0, 0.1, 1.0],
+    );
+    assert_eq!(
+        names(&[
+            fast[0].clone(),
+            fast[1].clone(),
+            slow[0].clone(),
+            slow[1].clone(),
+            real
+        ]),
+        [D, D, D, D, S]
+    );
+    let third = pair(-0.3, 0.4);
+    assert_eq!(
+        names(&[
+            fast[0].clone(),
+            fast[1].clone(),
+            slow[0].clone(),
+            slow[1].clone(),
+            third[0].clone(),
+            third[1].clone()
+        ]),
+        [D; 6]
+    );
+    let twin = pair(-0.8, 1.5);
+    assert_eq!(
+        names(&[
+            fast[0].clone(),
+            fast[1].clone(),
+            twin[0].clone(),
+            twin[1].clone()
+        ]),
+        [D; 4]
+    );
 }

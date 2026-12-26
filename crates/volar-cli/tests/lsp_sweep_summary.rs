@@ -11,7 +11,7 @@ use lsp_types::notification::{DidOpenTextDocument, Notification as _};
 use lsp_types::{DidOpenTextDocumentParams, TextDocumentItem};
 use serde_json::{Value, json};
 use volar_lsp::diagnostics::{path_to_uri, uri_to_path};
-use volar_lsp::sweep::{FIRST_METHOD, SUMMARY_METHOD};
+use volar_lsp::sweep::{BEST_METHOD, FIRST_METHOD, SUMMARY_METHOD};
 use volar_lsp::{SWEEP_LANGUAGE, Server};
 use volar_testdata::workspace_root;
 
@@ -197,6 +197,134 @@ fn the_first_row_is_the_programs() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// T2621: `volar/sweepBest` is `volar sweep --summary CSV --best COLUMN
+/// --json`, with and without `--greatest` and `--per`, on a CSV with a
+/// failed row and one whose value is NaN; each refusal is the program's.
+#[test]
+fn the_best_rows_are_the_programs() {
+    let dir = folder("best");
+    let text = std::fs::read_to_string(workspace_root().join("tests/data/sweepfile/sweep.toml"))
+        .unwrap()
+        .replace("[output]\n", "[output]\ncsv = \"out.csv\"\n");
+    let path = dir.join("s.sweep.toml");
+    std::fs::write(&path, &text).unwrap();
+    let run = volar(&dir, &["sweep", "s.sweep.toml"]);
+    assert!(run.status.success());
+    let uri = path_to_uri(&path).unwrap();
+    let mut s = Server::new();
+    s.set_cli(Some(env!("CARGO_BIN_EXE_volar").into()));
+    s.handle_notification(Notification::new(
+        DidOpenTextDocument::METHOD.to_string(),
+        DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.as_str().parse().unwrap(),
+                language_id: SWEEP_LANGUAGE.into(),
+                version: 1,
+                text,
+            },
+        },
+    ));
+    s.take_outbox();
+    let mut ask = |more: Value| {
+        let mut params = json!({"textDocument": {"uri": uri.as_str()}});
+        for (key, value) in more.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        s.handle_request(Request::new(
+            RequestId::from(1),
+            BEST_METHOD.to_string(),
+            params,
+        ))
+        .response_result
+    };
+    let csv = uri_to_path(&uri).unwrap().parent().unwrap().join("out.csv");
+    let csv_name = csv.to_string_lossy().into_owned();
+    // The rows of each answer without and with the changed CSV below, then
+    // two refusals.
+    let cases = [
+        ("CL", false, None, Some(1)),
+        ("CL", true, None, Some(1)),
+        ("CL", false, Some("alpha"), Some(3)),
+        ("CL", true, Some("rudder"), Some(2)),
+        ("CLx", false, None, None),
+        ("CL", false, Some("Mach"), None),
+    ];
+    let mut seen = Vec::new();
+    for changed in [false, true] {
+        if changed {
+            // Row 1 failed and row 2's CL is NaN: both leave the answers.
+            let written = std::fs::read_to_string(&csv).unwrap();
+            let mut lines: Vec<String> = written.lines().map(str::to_string).collect();
+            let head: Vec<&str> = lines[0].split(',').collect();
+            let (cl, error) = (
+                head.iter().position(|h| *h == "CL").unwrap(),
+                head.iter().position(|h| *h == "error").unwrap(),
+            );
+            let edit = |line: &str, change: &dyn Fn(usize, &str) -> String| -> String {
+                let cells = line.split(',').enumerate();
+                cells
+                    .map(|(k, c)| change(k, c))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            lines[1] = edit(&lines[1], &|k, c| match k {
+                k if k == error => "no answer".into(),
+                k if k >= cl => String::new(),
+                _ => c.into(),
+            });
+            lines[2] = edit(&lines[2], &|k, c| if k == cl { "NaN" } else { c }.into());
+            std::fs::write(&csv, lines.join("\n") + "\n").unwrap();
+        }
+        for (column, greatest, per, rows) in cases {
+            let mut args = vec!["sweep", "--summary", "out.csv", "--json", "--best", column];
+            args.extend(greatest.then_some("--greatest"));
+            args.extend(per.iter().flat_map(|p| ["--per", p]));
+            let printed = volar(&dir, &args);
+            let stderr = String::from_utf8_lossy(&printed.stderr);
+            let mut asked = json!({"column": column, "per": per});
+            // Left out, `greatest` is false.
+            if greatest {
+                asked["greatest"] = json!(true);
+            }
+            let got = ask(asked).unwrap();
+            assert_eq!(printed.status.success(), rows.is_some(), "{stderr}");
+            let expected = if let Some(n) = rows {
+                let best: Value = serde_json::from_slice(&printed.stdout).unwrap();
+                let found = best["rows"].as_array().unwrap();
+                assert!(found.len() == n || changed, "{best}");
+                assert!(
+                    !changed || found.iter().all(|r| r["row"].as_u64() > Some(2)),
+                    "{best}"
+                );
+                seen.push(best.clone());
+                json!({"csv": csv_name, "best": best, "error": null})
+            } else {
+                let message = stderr.trim_end().replace("out.csv", &csv_name);
+                assert!(!message.is_empty());
+                json!({"csv": csv_name, "best": null, "error": message})
+            };
+            assert_eq!(got, expected);
+        }
+    }
+    // The changed CSV changes answers: its rows count.
+    assert_ne!(seen[..4], seen[4..]);
+    // The column is needed, as a text, and `greatest` is yes or no.
+    for bad in [
+        json!({}),
+        json!({"column": 1}),
+        json!({"column": "CL", "greatest": "yes"}),
+    ] {
+        let e = ask(bad).unwrap_err();
+        assert_eq!(e.message, "bad volar/sweepBest parameters");
+    }
+    std::fs::remove_file(&csv).unwrap();
+    assert_eq!(
+        ask(json!({"column": "CL"})).unwrap(),
+        json!({"csv": csv_name, "best": null, "error": "out.csv is not written yet: run the sweep"})
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// T1788: `volar/sweepRerun` completes the CSV in place: a CSV whose rows 2
 /// and 5 failed becomes the fresh sweep's byte for byte; a CSV that is not
 /// the sweep's gives the program's message and stays as it was.
@@ -305,4 +433,21 @@ fn rerun_completes_the_csv(tag: &str, cli: std::path::PathBuf, still: Value) {
     );
     assert_eq!(std::fs::read_to_string(dir.join("out.csv")).unwrap(), other);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3056: the summary that the stand-in `volar` of the extension's tests
+/// prints is the program's own for a CSV of those rows.
+#[test]
+fn the_stand_ins_summary_is_the_programs() {
+    let dir = folder("stand-in");
+    let rows =
+        "alpha,CL,CD,error\n1,0.1,0.01,\n2,0.2,0.012,\n3,,,no\n4,0.4,0.02,\n5,0.5,0.03,\n6,,,no\n";
+    std::fs::write(dir.join("stand-in.csv"), rows).unwrap();
+    let out = volar(&dir, &["sweep", "--summary", "stand-in.csv", "--json"]);
+    assert_eq!(out.status.code(), Some(0));
+    let program: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let kept = workspace_root().join("editors/vscode/test/stand-in/summary.json");
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(kept).unwrap()).unwrap();
+    assert_eq!(kept, program);
+    let _ = std::fs::remove_dir_all(&dir);
 }

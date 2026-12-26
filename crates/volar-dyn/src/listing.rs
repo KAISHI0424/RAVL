@@ -685,8 +685,8 @@ pub fn read_sweep_sensitivity_csv(
 /// the scale and value where a mode first crosses neutral stability, the
 /// mode's frequency there and `unstable` or `stable` for the side it
 /// crosses to, or `none` when nothing crosses; when the number of modes
-/// changes along the range (a mode drops under AVL's size filter), the row
-/// says at which scale instead. Numbers in `{:.4e}` form, 13 columns wide.
+/// changes along the range (a mode drops under AVL's size filter) and
+/// nothing leads across, the row says at which scale instead. Numbers in `{:.4e}` form, 13 columns wide.
 /// A VOLAR addition.
 ///
 /// # Errors
@@ -754,7 +754,32 @@ pub struct MarginRow {
 }
 
 /// The 36 derivatives' margins ([`crate::eigen::stability_margin_until_drop`]
-/// over `scales`) as CSV ([`MARGIN_CSV_HEADER`]): `turns` is `unstable` or
+/// over `scales`), in the order of [`crate::eigen::Derivative::all`]. A VOLAR
+/// addition.
+///
+/// # Errors
+/// The first state SYSMAT or the eigensolver refuses.
+pub fn margin_rows(
+    inp: &crate::sysmat::SysInputs,
+    scales: &[f64],
+) -> Result<Vec<MarginRow>, crate::eigen::MarginError> {
+    let row = |d: crate::eigen::Derivative| {
+        let (margin, stop) = crate::eigen::stability_margin_until_drop(inp, d, scales)?;
+        let of = if d.moment { &inp.cmtot_u } else { &inp.cftot_u };
+        Ok(MarginRow {
+            derivative: d.name(),
+            value: of[d.component][d.axis],
+            margin,
+            stop,
+        })
+    };
+    crate::eigen::Derivative::all()
+        .into_iter()
+        .map(row)
+        .collect()
+}
+
+/// [`margin_rows`] as CSV ([`MARGIN_CSV_HEADER`]): `turns` is `unstable` or
 /// `stable`, empty cells where no mode crosses or the count never changes;
 /// numbers in Rust's shortest round-trip form. A VOLAR addition.
 ///
@@ -765,14 +790,8 @@ pub fn margin_csv(
     scales: &[f64],
 ) -> Result<String, crate::eigen::MarginError> {
     let mut out = format!("{MARGIN_CSV_HEADER}\n");
-    for d in crate::eigen::Derivative::all() {
-        let value = if d.moment {
-            inp.cmtot_u[d.component][d.axis]
-        } else {
-            inp.cftot_u[d.component][d.axis]
-        };
-        let (m, stop) = crate::eigen::stability_margin_until_drop(inp, d, scales)?;
-        let cells = match m {
+    for r in margin_rows(inp, scales)? {
+        let cells = match r.margin {
             Some(m) => format!(
                 "{},{},{},{}",
                 m.scale,
@@ -786,8 +805,8 @@ pub fn margin_csv(
             ),
             None => ",,,".to_string(),
         };
-        let stop = stop.map_or(String::new(), |s| s.to_string());
-        out.push_str(&format!("{},{value},{cells},{stop}\n", d.name()));
+        let stop = r.stop.map_or(String::new(), |s| s.to_string());
+        out.push_str(&format!("{},{},{cells},{stop}\n", r.derivative, r.value));
     }
     Ok(out)
 }

@@ -8,12 +8,13 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use volar_cli::cli::CaseArg;
-use volar_cli::dynamics::{LagModel, Outcome, session_systems_model};
+use volar_cli::dynamics::{LagModel, NO_APPARENT_MASS, Outcome, session_systems_model};
 use volar_cli::locus_rows::{Swept, locus_rows};
-use volar_dyn::locus::locus_table;
+use volar_dyn::eigen::{Eigenvalue, NRMAX, eig_file};
+use volar_dyn::locus::{LocusRow, locus_table};
 use volar_io::case::RunFile;
 
-use crate::modes::{load, wanted_cases};
+use crate::modes::{load_with_run, wanted_cases};
 
 /// Runs `volar locus`: the table on stdout, warnings and errors on stderr.
 /// Exit code 1 when the files can't be read, the run case doesn't exist
@@ -26,23 +27,27 @@ use crate::modes::{load, wanted_cases};
 /// the case's trimmed state (`volar_dyn::lagterms::with_rate_terms` with
 /// that row's inputs).
 pub fn run(
-    path: &Path,
+    (path, run): (&Path, Option<&Path>),
     case: usize,
     swept: &Swept,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
     (polars, karman_tsien, wave_drag, kappa): (Option<&Path>, bool, Option<f64>, Option<f64>),
     designs: &[(String, f64)],
     (quiet, json, output): (bool, bool, Option<(&Path, bool)>),
+    eig: Option<(&Path, bool)>,
 ) -> ExitCode {
     let fail = |msg: String| {
         eprintln!("volar locus: {msg}");
         ExitCode::FAILURE
     };
-    // T1523: an existing --output file is refused before any work.
-    if let Some(msg) = crate::solve::refuse_existing(output) {
+    // T1523: an existing --output file is refused before any work; T3141:
+    // so is an existing --eig file.
+    if let Some(msg) =
+        crate::solve::refuse_existing(output).or_else(|| crate::solve::refuse_existing(eig))
+    {
         return fail(msg);
     }
-    let mut loaded = match load(path, quiet, "locus") {
+    let mut loaded = match load_with_run(path, run, quiet, "locus") {
         Ok(l) => l,
         Err(code) => return code,
     };
@@ -128,11 +133,31 @@ pub fn run(
         }
         None => return fail(format!("run case {case} got no system")),
     };
+    // T3138: as `volar modes` says it.
+    let no_apparent_mass = loaded.no_apparent_mass(approximate);
+    if no_apparent_mass && !quiet {
+        eprintln!("volar locus: {}: {NO_APPARENT_MASS}", path.display());
+    }
     let label = swept.label();
     let rows = match locus_rows(&cs, &loaded.run_name, swept, approximate) {
         Ok(rows) => rows,
         Err(msg) => return fail(msg),
     };
+    if let Some((eig, _)) = eig {
+        let swept_polars = polars.filter(|p| volar_cli::strip_polars::side_swept(p));
+        let text = eig_text(&loaded.file.header.title, label, &rows, swept_polars);
+        if let Err(e) = std::fs::write(eig, text) {
+            return fail(format!("can't write {}: {e}", eig.display()));
+        }
+        if rows.len() > NRMAX && !quiet {
+            eprintln!(
+                "volar locus: {}: {} rows, and AVL reads the first {NRMAX} run cases of an \
+                 eigenvalue file",
+                eig.display(),
+                rows.len()
+            );
+        }
+    }
     let text = if json {
         let mut v = locus_json(label, &rows);
         v["file"] = serde_json::Value::String(path.display().to_string());
@@ -140,6 +165,9 @@ pub fn run(
         v["case"] = serde_json::json!(case);
         if !designs.is_empty() {
             v["designs"] = loaded.designs_json();
+        }
+        if no_apparent_mass {
+            v["no_apparent_mass"] = serde_json::Value::Bool(true);
         }
         if let Some(p) = polars {
             volar_cli::strip_polars::add_side_json(&mut v, p);
@@ -180,6 +208,25 @@ pub fn run(
         Err(msg) if msg.is_empty() => ExitCode::FAILURE,
         Err(msg) => fail(msg),
     }
+}
+
+/// `--eig`'s file (T3141): AVL's eigenvalue file ([`eig_file`]) with row `k`
+/// (from 1) as run case `k`, each row's eigenvalues in the table's columns'
+/// order. The second header line, blank in AVL's own files and skipped by
+/// its reader, says what the run cases are, and names the swept polars.
+fn eig_text(title: &str, label: &str, rows: &[LocusRow], swept: Option<&Path>) -> String {
+    let runs: Vec<(usize, Vec<Eigenvalue>)> = rows
+        .iter()
+        .enumerate()
+        .map(|(k, r)| (k + 1, r.eigenvalues.iter().flatten().copied().collect()))
+        .collect();
+    let values: Vec<String> = rows.iter().map(|r| r.value.to_string()).collect();
+    let mut says = format!("{label} of the run cases: {}", values.join(" "));
+    if let Some(p) = swept {
+        says += "; ";
+        says += crate::solve::swept_header(p).trim_end();
+    }
+    eig_file(title, &runs).replacen("\n# \n", &format!("\n# {says}\n"), 1)
 }
 
 /// `volar locus --json` (T1392): the rows `locus_table` prints, at full

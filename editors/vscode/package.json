@@ -58,6 +58,10 @@
         "url": "./out/schemas/compare.schema.json"
       },
       {
+        "fileMatch": "*.volar-compare-tables.json",
+        "url": "./out/schemas/compare-tables.schema.json"
+      },
+      {
         "fileMatch": "*.volar-derivs.json",
         "url": "./out/schemas/derivs.schema.json"
       },
@@ -325,6 +329,11 @@
         "command": "volar.checkSweep",
         "title": "VOLAR: Check Sweep File",
         "icon": "$(checklist)"
+      },
+      {
+        "command": "volar.writeModels",
+        "title": "VOLAR: Write Sweep Models...",
+        "icon": "$(file-directory)"
       },
       {
         "command": "volar.copyFailedParameters",
@@ -622,6 +631,11 @@
           "command": "volar.checkSweep",
           "when": "resourceLangId == volar-sweep",
           "group": "1_volar"
+        },
+        {
+          "command": "volar.writeModels",
+          "when": "resourceLangId == volar-sweep",
+          "group": "1_volar"
         }
       ],
       "commandPalette": [
@@ -715,6 +729,10 @@
         },
         {
           "command": "volar.checkSweep",
+          "when": "editorLangId == volar-sweep"
+        },
+        {
+          "command": "volar.writeModels",
           "when": "editorLangId == volar-sweep"
         },
         {
@@ -830,6 +848,11 @@
           "command": "volar.checkSweep",
           "when": "view == volar.model && viewItem =~ /^sweepFile/",
           "group": "1_run@4"
+        },
+        {
+          "command": "volar.writeModels",
+          "when": "view == volar.model && viewItem =~ /^sweepFile/",
+          "group": "1_run@5"
         },
         {
           "command": "volar.exportStl",

@@ -485,6 +485,19 @@
           "minItems": 1,
           "description": "Only when a surface has no vortex elements (Nchordwise below 1, T3085): the names of all that have none, which carry no load"
         },
+        "slopes_off": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "CDffd",
+              "ed",
+              "CDffg",
+              "eg"
+            ]
+          },
+          "minItems": 2,
+          "description": "Only when iYsym and iZsym are both on and the file has controls or design variables (T3129): the slopes AVL's listings get wrong then, by AVL's names without the variable's number"
+        },
         "no_wake_lag": {
           "type": "object",
           "description": "Only when every surface shares one COMPONENT though one lies behind another (T2761): the rate terms (volar modes --rate-terms) find no wake lag in the model.",

@@ -8,81 +8,81 @@
             "damping_ratio": 1.0,
             "im": 0.0,
             "name": "roll",
-            "natural_frequency": 22.150690580144378,
+            "natural_frequency": 22.150690580144364,
             "period": null,
-            "re": -22.150690580144378,
+            "re": -22.150690580144364,
             "time_to_double": null,
-            "time_to_half": 0.03129235082093894
+            "time_to_half": 0.03129235082093896
           },
           {
-            "damping_ratio": 0.9336037054555452,
-            "im": 4.189777895194345,
+            "damping_ratio": 0.9336037054555453,
+            "im": 4.189777895194343,
             "name": "short_period",
-            "natural_frequency": 11.693252960225866,
-            "period": 1.4996463928043464,
-            "re": -10.916864292495891,
+            "natural_frequency": 11.69325296022586,
+            "period": 1.499646392804347,
+            "re": -10.916864292495887,
             "time_to_double": null,
-            "time_to_half": 0.06349324879273305
+            "time_to_half": 0.06349324879273308
           },
           {
-            "damping_ratio": 0.9336037054555452,
-            "im": -4.189777895194345,
+            "damping_ratio": 0.9336037054555453,
+            "im": -4.189777895194343,
             "name": "short_period",
-            "natural_frequency": 11.693252960225866,
-            "period": 1.4996463928043464,
-            "re": -10.916864292495891,
+            "natural_frequency": 11.69325296022586,
+            "period": 1.499646392804347,
+            "re": -10.916864292495887,
             "time_to_double": null,
-            "time_to_half": 0.06349324879273305
+            "time_to_half": 0.06349324879273308
           },
           {
-            "damping_ratio": 0.4269300173302335,
-            "im": 3.1966720664874275,
+            "damping_ratio": 0.42693001733023406,
+            "im": 3.1966720664874217,
             "name": "dutch_roll",
-            "natural_frequency": 3.535028493284902,
-            "period": 1.9655395287648902,
-            "re": -1.5092097759009924,
+            "natural_frequency": 3.5350284932848965,
+            "period": 1.9655395287648938,
+            "re": -1.5092097759009921,
             "time_to_double": null,
-            "time_to_half": 0.4592782207139754
+            "time_to_half": 0.45927822071397545
           },
           {
-            "damping_ratio": 0.4269300173302335,
-            "im": -3.1966720664874275,
+            "damping_ratio": 0.42693001733023406,
+            "im": -3.1966720664874217,
             "name": "dutch_roll",
-            "natural_frequency": 3.535028493284902,
-            "period": 1.9655395287648902,
-            "re": -1.5092097759009924,
+            "natural_frequency": 3.5350284932848965,
+            "period": 1.9655395287648938,
+            "re": -1.5092097759009921,
             "time_to_double": null,
-            "time_to_half": 0.4592782207139754
+            "time_to_half": 0.45927822071397545
           },
           {
             "damping_ratio": 1.0,
             "im": 0.0,
             "name": "spiral",
-            "natural_frequency": 0.22048065769302705,
+            "natural_frequency": 0.22048065769302697,
             "period": null,
-            "re": -0.22048065769302705,
+            "re": -0.22048065769302697,
             "time_to_double": null,
-            "time_to_half": 3.1438004032308675
+            "time_to_half": 3.1438004032308684
           },
           {
-            "damping_ratio": 0.11004709708059045,
+            "damping_ratio": 0.11004709708059016,
             "im": 1.1023367915818452,
             "name": "phugoid",
             "natural_frequency": 1.1090728857806074,
             "period": 5.699878072801382,
-            "re": -0.1220502515309491,
+            "re": -0.12205025153094878,
             "time_to_double": null,
-            "time_to_half": 5.679195018981008
+            "time_to_half": 5.679195018981023
           },
           {
-            "damping_ratio": 0.11004709708059045,
+            "damping_ratio": 0.11004709708059016,
             "im": -1.1023367915818452,
             "name": "phugoid",
             "natural_frequency": 1.1090728857806074,
             "period": 5.699878072801382,
-            "re": -0.1220502515309491,
+            "re": -0.12205025153094878,
             "time_to_double": null,
-            "time_to_half": 5.679195018981008
+            "time_to_half": 5.679195018981023
           }
         ]
       }

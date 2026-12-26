@@ -336,14 +336,13 @@ function dragFrom(source: unknown): string {
  * that doesn't say.
  */
 export function emptyNotes(surfaces: readonly Json[]): (string | null)[] {
-  const names = surfaces.map((f) => String(f.name));
   const all = surfaces.every((f) => f.chordwise === 0);
   return surfaces.map((f, i) =>
     f.chordwise !== 0
       ? null
       : all
         ? "no surface has vortex elements (Nchordwise is 0): the surfaces carry no load and the far field is NaN, as in AVL"
-        : `surface \`${imageOf(names, i) ?? names[i]}\` has no vortex elements (Nchordwise is below 1): it carries no load, as in AVL`,
+        : `surface \`${imageOf(surfaces, i) ?? String(f.name)}\` has no vortex elements (Nchordwise is below 1): it carries no load, as in AVL`,
   );
 }
 

@@ -578,6 +578,31 @@ fn undescribed(s: &Value, path: &str, out: &mut Vec<String>) {
     }
 }
 
+/// T3113: a surface without vortex elements has `chordwise` 0, and an image
+/// the place of its surface.
+#[test]
+fn a_surface_without_vortex_elements_fits() {
+    let s = schema("solve.schema.json");
+    let avl = workspace_root().join("tests/data/empty-strips/tail-last.avl");
+    let out = Command::cargo_bin("volar")
+        .unwrap()
+        .args(["solve", "--json"])
+        .arg(avl)
+        .output()
+        .unwrap();
+    let mut v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(invalid(&v, &s, &s, ""), None);
+    let list = v["cases"][0]["surfaces"].as_array().unwrap().iter();
+    let seen: Vec<_> = list.map(|s| (&s["chordwise"], &s["image_of"])).collect();
+    let null = &Value::Null;
+    let want = [(&json!(4), null), (&json!(4), &json!(0)), (&json!(0), null)];
+    assert_eq!(seen, want);
+    for bad in [json!(-1), json!("Wing"), json!(0.5)] {
+        v["cases"][0]["surfaces"][1]["image_of"] = bad;
+        assert!(invalid(&v, &s, &s, "").is_some());
+    }
+}
+
 /// T2878: VS Code shows a field's `description` when the mouse is on it in
 /// a saved answer: every field of `solve.schema.json` has one.
 #[test]

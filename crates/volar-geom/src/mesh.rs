@@ -659,6 +659,12 @@ impl Mesh {
         })
     }
 
+    /// The surface that surface `s` is the `YDUPLICATE` image of (AVL's
+    /// `SDUPL` puts an image right after it), `None` for one of the file's own.
+    pub fn image_of(&self, s: usize) -> Option<usize> {
+        self.surfaces[s].reflected.then(|| s - 1)
+    }
+
     /// Strips of surface `s`, as indices into [`Mesh::strips`].
     pub fn surface_strips(&self, s: usize) -> Range<usize> {
         let surf = &self.surfaces[s];

@@ -209,6 +209,11 @@
         "name": {
           "type": "string"
         },
+        "image_of": {
+          "description": "For a mirrored copy (YDUPLICATE), the place in this list, from 0, of the surface it mirrors; null for a surface of the .avl file",
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
         "y_min": {
           "$ref": "#/$defs/float"
         },
@@ -225,6 +230,7 @@
       },
       "required": [
         "name",
+        "image_of",
         "y_min",
         "y_max",
         "stations"

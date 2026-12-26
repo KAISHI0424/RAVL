@@ -63,7 +63,12 @@ export const UNNAMED = "-unnamed-";
 /** T136: what the tree keeps of a run: each surface's name and strip cl. */
 export interface RunSummary {
   /** T1843: not there when the answer has no strip forces. */
-  readonly surfaces?: readonly { readonly name: string; readonly strips: readonly { readonly cl: unknown }[] }[];
+  readonly surfaces?: readonly {
+    readonly name: string;
+    readonly strips: readonly { readonly cl: unknown }[];
+    /** T3113: the place of the surface it is the image of, null for the file's own; not there from an older program. */
+    readonly image_of?: number | null;
+  }[];
   /** T1719: the solve's total CL and alpha (degrees), when it gives them. */
   readonly CL?: number;
   readonly alpha?: number;
@@ -97,8 +102,9 @@ export function runSummary(result: unknown): RunSummary | undefined {
     ...(c.surfaces === undefined
       ? {}
       : {
-          surfaces: (c.surfaces as { name?: unknown; strips?: unknown }[]).map((f) => ({
+          surfaces: (c.surfaces as { name?: unknown; strips?: unknown; image_of?: unknown }[]).map((f) => ({
             name: String(f.name),
+            ...(typeof f.image_of === "number" || f.image_of === null ? { image_of: f.image_of } : {}),
             strips: Array.isArray(f.strips) ? (f.strips as { cl: unknown }[]).map((t) => ({ cl: t.cl })) : [],
           })),
         }),
@@ -108,9 +114,18 @@ export function runSummary(result: unknown): RunSummary | undefined {
 /**
  * T2877: the surface that surface `i` is the `YDUPLICATE` image of, or
  * undefined for one of the file's own. AVL puts an image right after its
- * surface and names it "NAME (YDUP)", cut at its titles' 40 characters.
+ * surface and names it "NAME (YDUP)", cut at its titles' 40 characters:
+ * that tells where a run from an older program has no `image_of` (T3113).
  */
-export function imageOf(names: readonly string[], i: number): string | undefined {
+export function imageOf(
+  surfaces: readonly { readonly name?: unknown; readonly image_of?: unknown }[],
+  i: number,
+): string | undefined {
+  const names = surfaces.map((f) => String(f.name));
+  const place = surfaces[i].image_of;
+  if (place === null || typeof place === "number") {
+    return place === null ? undefined : names[place];
+  }
   const own = i > 0 ? names[i - 1] : undefined;
   return own !== undefined && names[i] !== own && names[i] === `${own} (YDUP)`.slice(0, 40).trimEnd() ? own : undefined;
 }
@@ -121,12 +136,7 @@ export function resultNodes(n: number, run: RunSummary): Node[] {
   const cl = (v: unknown) => (typeof v === "number" ? `cl ${avlNumber(v, 4)}` : "");
   const strips = (surfaces: NonNullable<RunSummary["surfaces"]>): Node => {
     // T2877: the images' strips are counted apart as well.
-    const of = surfaces.map((_, i) =>
-      imageOf(
-        surfaces.map((f) => f.name),
-        i,
-      ),
-    );
+    const of = surfaces.map((_, i) => imageOf(surfaces, i));
     const sum = (fs: typeof surfaces) => fs.reduce((k, f) => k + f.strips.length, 0);
     const images = sum(surfaces.filter((_, i) => of[i] !== undefined));
     return {

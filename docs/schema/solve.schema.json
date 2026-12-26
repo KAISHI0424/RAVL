@@ -309,9 +309,14 @@
           "type": "string"
         },
         "chordwise": {
-          "description": "The number of vortices along each strip's chord",
+          "description": "The number of vortices along each strip's chord; 0 for a surface without vortex elements, whose loads are all 0",
           "type": "integer",
-          "minimum": 1
+          "minimum": 0
+        },
+        "image_of": {
+          "description": "For a mirrored copy (YDUPLICATE), the place in this list, from 0, of the surface it mirrors; null for a surface of the .avl file",
+          "type": ["integer", "null"],
+          "minimum": 0
         },
         "strips": {
           "description": "The surface's strips, in the order of the .avl file's sections",
@@ -324,6 +329,7 @@
       "required": [
         "name",
         "chordwise",
+        "image_of",
         "area",
         "mean_chord",
         "CL",

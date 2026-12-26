@@ -301,10 +301,33 @@ test("results nodes after a run of vanilla, exact", () => {
     ],
   ] as const) {
     assert.deepStrictEqual(
-      names.map((_, i) => imageOf(names, i)),
+      names.map((_, i) =>
+        imageOf(
+          names.map((name) => ({ name })),
+          i,
+        ),
+      ),
       of,
     );
   }
+  // T3113: a run that says which is an image is taken at its word.
+  const told = [
+    { name: "W", image_of: null },
+    { name: "W (YDUP)", image_of: null },
+    { name: "Port", image_of: 1 },
+  ];
+  assert.deepStrictEqual(
+    told.map((_, i) => imageOf(told, i)),
+    [undefined, undefined, "W (YDUP)"],
+  );
+  const cases = [{ surfaces: told.map((f) => ({ ...f, strips: [{ cl: 0 }] })) }];
+  const summary = runSummary({ cases });
+  assert.ok(summary);
+  const node = resultNodes(1, summary)[2];
+  assert.deepStrictEqual(
+    [node.description, node.children[2].tooltip],
+    ["3 strips (1 in images)", "YDUPLICATE image of W (YDUP)"],
+  );
   // Only cases that ran have them; ids stay unique.
   const tree = runCasesNode(loadRunCases("vanilla"), new Map([[2, run]]));
   assert.deepStrictEqual(

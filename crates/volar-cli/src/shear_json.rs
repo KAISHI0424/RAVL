@@ -51,6 +51,7 @@ pub fn shear_json(
                 .collect();
             json!({
                 "name": surface.name,
+                "image_of": mesh.image_of(n),
                 "y_min": number(c.y_min),
                 "y_max": number(c.y_max),
                 "stations": stations,

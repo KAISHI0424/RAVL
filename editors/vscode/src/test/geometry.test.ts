@@ -372,10 +372,14 @@ suite("3D geometry panel", () => {
         geometry.hover(surface, panel);
         return h;
       };
-      assert.strictEqual(await hovered(2, -1), note);
-      assert.strictEqual(await hovered(3, -1), note, "its image");
-      assert.strictEqual(await hovered(0, -1), null);
+      // T3104: by its strips, which a click picks.
+      assert.strictEqual(await hovered(2, 1), `H-stab, strip 2: ${note}`);
+      assert.strictEqual(await hovered(3, 0), `H-stab (YDUP), strip 1: ${note}`);
+      assert.strictEqual(await hovered(2, -1), null);
       assert.strictEqual(await hovered(0, 0), "Wing, strip 1");
+      const strip = next(geometry.onDidPickStrip, "the grey strip's pick");
+      geometry.click(2, 3);
+      assert.deepStrictEqual(await strip, { surface: 2, strip: 3, quantity: "cl" });
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

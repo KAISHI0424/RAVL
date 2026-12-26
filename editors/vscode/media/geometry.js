@@ -59,6 +59,7 @@ import {
   isSelected,
   panelColours,
   panelLabel,
+  drawnQuads,
   panelOfTriangle,
   aboutZero,
   apartNotes,
@@ -1294,10 +1295,15 @@ target.addEventListener("pointerup", (e) => {
   const hits = ray.intersectObjects(current.objects.filter((o) => o.mesh?.visible).map((o) => o.mesh));
   if (hits.length > 0) {
     const surface = hits[0].object.userData.surface;
-    const panels = geometryAnswer?.surfaces?.[surface]?.panels;
-    pick(surface, panels === undefined ? -1 : panelOfTriangle(panels, hits[0].faceIndex));
+    pick(surface, drawnPanel(surface, hits[0].faceIndex));
   }
 });
+
+/** The panel whose triangle `face` of geometry surface `surface`'s mesh is; -1 for none. */
+function drawnPanel(surface, face) {
+  const s = geometryAnswer?.surfaces?.[surface];
+  return s === undefined ? -1 : panelOfTriangle(drawnQuads(s), face);
+}
 
 /** A click on panel `panel` of geometry surface `surface`: select its surface; T1651: and report its strip. */
 function pick(surface, panel) {
@@ -1411,10 +1417,8 @@ function showTip(surface, panel, x, y) {
     matches ? run.other : null,
   );
   hoverStrip(label === null ? null : stripOfPanel(geometryAnswer, surface, panel));
-  // T3087: a surface without vortex elements says why it is grey.
-  const shown = label ?? geometryAnswer?.surfaces?.[surface]?.noVortices ?? null;
-  placeTip(shown, x, y);
-  return shown;
+  placeTip(label, x, y);
+  return label;
 }
 
 function placeTip(label, x, y) {
@@ -1458,8 +1462,7 @@ target.addEventListener("pointermove", (e) => {
     ray.setFromCamera(ndc, camera);
     const hit = ray.intersectObjects(current.objects.filter((o) => o.mesh?.visible).map((o) => o.mesh))[0];
     const surface = hit?.object.userData.surface;
-    const panels = geometryAnswer?.surfaces?.[surface]?.panels;
-    showTip(surface, panels === undefined ? -1 : panelOfTriangle(panels, hit.faceIndex), e.clientX, e.clientY);
+    showTip(surface, drawnPanel(surface, hit?.faceIndex), e.clientX, e.clientY);
   });
 });
 target.addEventListener("pointerleave", () => {

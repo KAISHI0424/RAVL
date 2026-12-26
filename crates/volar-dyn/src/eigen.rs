@@ -1569,7 +1569,7 @@ pub fn cg_margin(
     offsets: &[f64],
 ) -> Result<Option<StabilityMargin>, MarginError> {
     use crate::sysmat::ip;
-    let modes = |index: usize, x: f64| -> Result<Vec<Eigenvalue>, MarginError> {
+    let modes = |index: usize, x: f64, all: bool| -> Result<Vec<Eigenvalue>, MarginError> {
         let p = inp
             .with_cg_moved([x, 0.0, 0.0])
             .with_moments_held(inp.cmtot);
@@ -1577,15 +1577,25 @@ pub fn cg_margin(
             .map_err(|missing| SensitivitySweepError::Refused { index, missing })
             .map_err(MarginError::State)?
             .a;
-        eigenmodes(&a, p.parval[ip::VEE], p.bref, p.unitl)
-            .map(|m| m.iter().map(|m| m.value).collect())
-            .map_err(|error| MarginError::State(SensitivitySweepError::Eigen { index, error }))
+        let vee = if all { 0.0 } else { p.parval[ip::VEE] };
+        let mut values = eigenvalues(&a, vee, p.bref, p.unitl)
+            .map_err(|error| MarginError::State(SensitivitySweepError::Eigen { index, error }))?;
+        values.retain(|e| e.re != 0.0 || e.im != 0.0);
+        Ok(values)
     };
     if let [only] = offsets {
-        modes(0, *only)?;
+        modes(0, *only, false)?;
     }
     for (index, w) in offsets.windows(2).enumerate() {
-        let at = |x: f64| modes(if x == w[0] { index } else { index + 1 }, x);
+        let state = |x: f64| if x == w[0] { index } else { index + 1 };
+        // Without AVL's tolerance where it drops no mode at either end, as
+        // in `margin_by`: a slow mode counts up to its crossing (T3125).
+        let mut all = true;
+        for x in [w[0], w[1]] {
+            let kept = modes(state(x), x, false)?.len();
+            all &= modes(state(x), x, true)?.len() == kept;
+        }
+        let at = |x: f64| modes(state(x), x, all);
         if let Some((scale, frequency, destabilizing)) =
             count_change(at, w[0], w[1], 1e-6 * inp.cref)?
         {

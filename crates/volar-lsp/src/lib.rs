@@ -426,6 +426,15 @@ impl Server {
                 }
                 // T2429: a .run file's run cases and their lines.
                 Some((doc, language)) if language == RUN_LANGUAGE => run::run_symbols(doc.text()),
+                // T3071: a side file's surfaces, sections and flap tables.
+                Some((doc, language)) if language == SIDE_LANGUAGE => {
+                    let symbols = diagnostics::uri_to_path(&p.text_document.uri).map(|side| {
+                        self.with_side_model(&side, |_, model| {
+                            side_file::side_symbols(doc.text(), model)
+                        })
+                    });
+                    symbols.unwrap_or_else(|| side_file::side_symbols(doc.text(), None))
+                }
                 _ => Vec::new(),
             };
             return Response::new_ok(r.id, lsp_types::DocumentSymbolResponse::Nested(symbols));
@@ -668,6 +677,20 @@ impl Server {
                     .map(lsp_types::CodeActionOrCommand::CodeAction)
                     .collect()
                 }
+                // T3070: a side file's nearly right names, and deflections.
+                Some((doc, language)) if language == SIDE_LANGUAGE => {
+                    let side = diagnostics::uri_to_path(uri);
+                    let fixes = side.map(|side| {
+                        self.with_side_model(&side, |dir, model| {
+                            let lines = (p.range.start.line, p.range.end.line);
+                            side_file::side_fixes(doc.text(), uri, dir, model, lines)
+                        })
+                    });
+                    let fixes = fixes.unwrap_or_default().into_iter();
+                    fixes
+                        .map(lsp_types::CodeActionOrCommand::CodeAction)
+                        .collect()
+                }
                 // T2399: a missing AFILE/BFILE name to the nearest .dat file.
                 Some((doc, language)) if language == AVL_LANGUAGE => {
                     match diagnostics::uri_to_path(uri) {
@@ -799,6 +822,16 @@ impl Server {
                 // T2462: a .mass row to the `*` and `+` lines applied to it.
                 Some((doc, language)) if language == MASS_LANGUAGE => {
                     mass::mass_definition(doc.text(), &tp.text_document.uri, tp.position)
+                }
+                // T3071: a side file's name to its place in the .avl.
+                Some((doc, language)) if language == SIDE_LANGUAGE => {
+                    let side = diagnostics::uri_to_path(&tp.text_document.uri);
+                    side.and_then(|side| self.side_model(&side))
+                        .map(|(path, text)| {
+                            side_file::side_definition(doc.text(), (&path, &text), tp.position)
+                        })
+                        .filter(|found| !found.is_empty())
+                        .map(lsp_types::GotoDefinitionResponse::Array)
                 }
                 _ => None,
             };

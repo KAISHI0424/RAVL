@@ -44,7 +44,10 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   The polar files it names open with Ctrl+click, and hovering a name lists
   that file's polars with their Reynolds numbers, Mach numbers and ranges.
   Completion (Ctrl+Space) offers the surfaces and sections that have no line
-  yet, the controls, and the folder's polar files.
+  yet, the controls, and the folder's polar files. A quick fix puts a nearly
+  right name right, or a flap table's deflections in order. The Outline lists
+  the surfaces with their sections' polars and the flap tables, and Go to
+  Definition on a surface, section or control opens its place in the `.avl`.
 
 **Surfaces:**
 

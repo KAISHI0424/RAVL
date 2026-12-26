@@ -2,20 +2,23 @@
 //! the extension's "New Section Polars File" starts for a model: a line for
 //! every section, commented out until its polar is there. T3066: and the
 //! marks on such a file in the editor; T3067: the links and hovers of the
-//! polar files it names; T3063: completion of its lines.
+//! polar files it names; T3063: completion of its lines; T3070: quick fixes
+//! of its marks; T3071: its outline and the places of its names.
 
 use std::path::{Path, PathBuf};
 
 use lsp_types::{
-    CompletionItem, CompletionItemKind, CompletionTextEdit, Diagnostic, DiagnosticSeverity,
-    DocumentLink, Hover, HoverContents, MarkupContent, MarkupKind, Position, Range, TextEdit,
+    CodeAction, CodeActionKind, CompletionItem, CompletionItemKind, CompletionTextEdit, Diagnostic,
+    DiagnosticSeverity, DocumentLink, DocumentSymbol, Hover, HoverContents, Location,
+    MarkupContent, MarkupKind, Position, Range, SymbolKind, TextEdit, Uri, WorkspaceEdit,
 };
 use serde_json::{Value, json};
 use volar_io::avl::{Airfoil, AvlFile, parse_avl};
 use volar_io::case::companion_path;
 use volar_io::polar::PolarSet;
 use volar_io::polar_side::{
-    FLAP_KEYWORD, FlapLines, SWEPT_KEYWORD, polar_file_spans, read_table_text, refused_lines,
+    FLAP_KEYWORD, FlapLineProblem, FlapLines, FlapTableProblem, SWEPT_KEYWORD, SideFileError,
+    polar_file_spans, read_table_text, refused_lines, side_words,
 };
 
 /// The request of "New Section Polars File".
@@ -153,32 +156,231 @@ pub fn side_diagnostics(text: &str, side: &Path, model: Option<(&Path, &str)>) -
         Err(e) => return unchecked(format!("{} can't be read ({e})", name(model))),
     };
     let dir = side.parent().unwrap_or(Path::new(""));
-    let folder = dir.join("").display().to_string();
     refused_lines(text, &file, dir, FlapLines::Read)
         .iter()
-        .map(|e| {
-            // The place says the line, and the files are beside this one.
-            let words = e.message().replace(&folder, "");
-            mark(e.line(), DiagnosticSeverity::ERROR, &words)
-        })
+        .map(|e| refused_mark(text, dir, e))
         .collect()
+}
+
+/// The mark of the refused line `error` of the side file `text` in `dir`.
+fn refused_mark(text: &str, dir: &Path, error: &SideFileError) -> Diagnostic {
+    // The place says the line, and the files are beside this one.
+    let folder = dir.join("").display().to_string();
+    let words = error.message().replace(&folder, "");
+    crate::diagnostics::diagnostic(text, error.line(), 1, DiagnosticSeverity::ERROR, &words)
+}
+
+/// The range of the bytes `span` of the line `raw`, line `line` (from 0).
+fn span_range(raw: &str, line: u32, span: &std::ops::Range<usize>) -> Range {
+    let position = |byte: usize| {
+        let column = raw[..byte].chars().count();
+        Position::new(line, crate::hover::utf16_column(raw, column))
+    };
+    Range::new(position(span.start), position(span.end))
+}
+
+/// The flap line `raw` with its `degrees = file` parts in the order of their
+/// deflections, and where the parts are; none when two deflections are equal.
+/// What is between the parts stays.
+fn sorted_flap(raw: &str) -> Option<(std::ops::Range<usize>, String)> {
+    let from = raw.find(',')? + 1;
+    let mut parts: Vec<(f64, &str)> = Vec::new();
+    for part in raw[from..].split(';') {
+        let (degrees, _) = part.split_once('=')?;
+        parts.push((degrees.trim().parse().ok()?, part.trim()));
+    }
+    parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if parts.windows(2).any(|w| w[0].0 >= w[1].0) {
+        return None;
+    }
+    let mut sorted = String::new();
+    for (old, (_, new)) in raw[from..].split(';').zip(&parts) {
+        let lead = old.len() - old.trim_start().len();
+        let after = &old[lead + old.trim().len()..];
+        sorted.push_str(&format!("{}{new}{after};", &old[..lead]));
+    }
+    sorted.pop();
+    Some((from..raw.len(), sorted))
+}
+
+/// T3070: the quick fixes of the marks on lines `first..=last` (from 0) of
+/// the side file `text` at `uri` in `dir`: a surface's or a control's name
+/// that is nearly right is changed to the one meant, and a flap table's
+/// deflections are put in order.
+pub fn side_fixes(
+    text: &str,
+    uri: &Uri,
+    dir: &Path,
+    model: Option<&AvlFile>,
+    (first, last): (u32, u32),
+) -> Vec<CodeAction> {
+    let Some(file) = model else {
+        return Vec::new();
+    };
+    let lines = crate::layout::lsp_lines(text);
+    let fix = |error: &SideFileError| -> Option<CodeAction> {
+        let line = u32::try_from(error.line() - 1).ok()?;
+        if !(first..=last).contains(&line) {
+            return None;
+        }
+        let raw = *lines.get(line as usize)?;
+        let (title, span, new) = match error {
+            SideFileError::UnknownSurface { hint, .. }
+            | SideFileError::Flap {
+                problem: FlapLineProblem::UnknownControl(_, hint),
+                ..
+            } => {
+                let meant = hint.split('`').nth(1)?;
+                // A comma would part the name from itself.
+                if meant.contains(',') {
+                    return None;
+                }
+                let name = side_words(raw, model)?.name;
+                (format!("Change to `{meant}`"), name, meant.to_string())
+            }
+            SideFileError::Flap {
+                problem: FlapLineProblem::Table(FlapTableProblem::NotIncreasing { .. }),
+                ..
+            } => {
+                let (span, sorted) = sorted_flap(raw)?;
+                ("Put the deflections in order".to_string(), span, sorted)
+            }
+            _ => return None,
+        };
+        let edit = TextEdit::new(span_range(raw, line, &span), new);
+        Some(CodeAction {
+            title,
+            kind: Some(CodeActionKind::QUICKFIX),
+            diagnostics: Some(vec![refused_mark(text, dir, error)]),
+            edit: Some(WorkspaceEdit {
+                changes: Some(std::iter::once((uri.clone(), vec![edit])).collect()),
+                ..WorkspaceEdit::default()
+            }),
+            is_preferred: Some(true),
+            ..CodeAction::default()
+        })
+    };
+    let refused = refused_lines(text, file, dir, FlapLines::Read);
+    refused.iter().filter_map(fix).collect()
+}
+
+/// T3071: the outline of the side file `text`: a surface with its sections'
+/// lines for each run of lines of one surface, each control's flap table, and
+/// the `swept` line.
+pub fn side_symbols(text: &str, model: Option<&AvlFile>) -> Vec<DocumentSymbol> {
+    #[allow(deprecated)] // `DocumentSymbol::deprecated` must still be filled in.
+    let symbol = |name: String, detail: String, kind, range, selection_range| DocumentSymbol {
+        name,
+        detail: Some(detail).filter(|d| !d.is_empty()),
+        kind,
+        tags: None,
+        deprecated: None,
+        range,
+        selection_range,
+        children: None,
+    };
+    let mut out: Vec<DocumentSymbol> = Vec::new();
+    // Whether the last symbol is a surface that the next line may go on with.
+    let mut open = false;
+    for (raw, line) in crate::layout::lsp_lines(text).into_iter().zip(0..) {
+        let whole = span_range(raw, line, &(0..raw.trim_end().len()));
+        let Some(words) = side_words(raw, model) else {
+            if raw.trim() == SWEPT_KEYWORD {
+                let detail = "simple sweep theory".to_string();
+                let name = SWEPT_KEYWORD.to_string();
+                out.push(symbol(name, detail, SymbolKind::CONSTANT, whole, whole));
+                open = false;
+            }
+            continue;
+        };
+        let name = raw[words.name.clone()].to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let files: Vec<&str> = polar_file_spans(raw, model)
+            .into_iter()
+            .map(|s| &raw[s])
+            .collect();
+        let at = span_range(raw, line, &words.name);
+        if words.flap {
+            let after = raw.split_once(',').map_or("", |(_, parts)| parts);
+            let parts = after.split(';').filter_map(|p| p.split_once('='));
+            let degrees: Vec<&str> = parts.map(|(d, _)| d.trim()).collect();
+            let detail = match degrees.is_empty() {
+                true => "flap table".to_string(),
+                false => format!("flap table at {} deg", degrees.join(", ")),
+            };
+            out.push(symbol(name, detail, SymbolKind::EVENT, whole, at));
+            open = false;
+            continue;
+        }
+        if !open || out.last().is_none_or(|s| s.name != name) {
+            out.push(symbol(name, String::new(), SymbolKind::CLASS, whole, at));
+            open = true;
+        }
+        let number = words.section.filter(|s| !s.is_empty());
+        if let (Some(surface), Some(number)) = (out.last_mut(), number) {
+            surface.range.end = whole.end;
+            let section = symbol(
+                format!("Section {}", &raw[number.clone()]),
+                files.join("; "),
+                SymbolKind::PROPERTY,
+                whole,
+                span_range(raw, line, &number),
+            );
+            surface.children.get_or_insert_default().push(section);
+        }
+    }
+    out
+}
+
+/// T3071: where in the model at `model` (with its text) the name at `at` of
+/// the side file `text` is: a surface's name, the numbers of its section, or
+/// the lines that define a control.
+pub fn side_definition(text: &str, model: (&Path, &str), at: Position) -> Vec<Location> {
+    let find = || -> Option<Vec<Location>> {
+        let raw = crate::hover::nth_line(text, at.line as usize)?;
+        let file = parse_avl(model.1).ok()?;
+        let uri = crate::diagnostics::path_to_uri(model.0)?;
+        let words = side_words(raw, Some(&file))?;
+        let on = |span: &std::ops::Range<usize>| {
+            let range = span_range(raw, at.line, span);
+            range.start <= at && at < range.end
+        };
+        let name = &raw[words.name.clone()];
+        if words.flap {
+            return on(&words.name).then(|| crate::run::control_places(model.1, &uri, name));
+        }
+        let surface = file.surfaces.iter().find(|s| s.name == name)?;
+        let lines = crate::layout::lsp_lines(model.1);
+        let line = if on(&words.name) {
+            // The name, on a line above the numbers'.
+            let above = lines.get(..surface.line)?;
+            above.iter().rposition(|l| l.trim() == name)?
+        } else {
+            let number = words.section.filter(on)?;
+            let k: usize = raw[number].parse().ok()?;
+            surface
+                .sections
+                .get(k.checked_sub(1)?)?
+                .line
+                .checked_sub(1)?
+        };
+        let there = lines.get(line)?;
+        let start = there.len() - there.trim_start().len();
+        let span = start..there.trim_end().len();
+        let range = span_range(there, u32::try_from(line).ok()?, &span);
+        Some(vec![Location::new(uri, range)])
+    };
+    find().unwrap_or_default()
 }
 
 /// The polar files that line `line` (from 0) of a side file names: each name
 /// and where it is.
 fn named_files<'a>(raw: &'a str, line: u32, model: Option<&AvlFile>) -> Vec<(&'a str, Range)> {
-    let position = |byte: usize| {
-        let column = raw[..byte].chars().count();
-        Position::new(line, crate::hover::utf16_column(raw, column))
-    };
     polar_file_spans(raw, model)
         .into_iter()
-        .map(|s| {
-            (
-                &raw[s.clone()],
-                Range::new(position(s.start), position(s.end)),
-            )
-        })
+        .map(|s| (&raw[s.clone()], span_range(raw, line, &s)))
         .collect()
 }
 
@@ -312,11 +514,7 @@ pub fn side_completion(
     let field = &raw[start..end];
     let start = (start + field.len() - field.trim_start().len()).min(cursor);
     let end = (start + raw[start..end].trim_end().len()).max(cursor);
-    let position = |byte: usize| {
-        let column = raw[..byte].chars().count();
-        Position::new(at.line, crate::hover::utf16_column(raw, column))
-    };
-    let range = Range::new(position(start), position(end));
+    let range = span_range(raw, at.line, &(start..end));
     let mut items: Vec<CompletionItem> = Vec::new();
     let mut offer = |label: String, kind, detail: String| {
         items.push(CompletionItem {

@@ -1964,9 +1964,19 @@ pub fn run_definition(
     let name = &line[start..end];
     let avl = volar_io::case::companion_path(path?, "avl");
     let model = std::fs::read(&avl).ok()?;
-    let model = String::from_utf8_lossy(&model);
-    let model_lines = crate::layout::lsp_lines(&model);
     let uri = crate::diagnostics::path_to_uri(&avl)?;
+    let found = control_places(&String::from_utf8_lossy(&model), &uri, name);
+    (!found.is_empty()).then_some(lsp_types::GotoDefinitionResponse::Array(found))
+}
+
+/// The name on each of the data lines under a `CONTROL` of the `.avl` text
+/// `model` at `uri` that names the control `name`.
+pub(crate) fn control_places(
+    model: &str,
+    uri: &lsp_types::Uri,
+    name: &str,
+) -> Vec<lsp_types::Location> {
+    let model_lines = crate::layout::lsp_lines(model);
     let mut found = Vec::new();
     let mut k = 0;
     while k < model_lines.len() {
@@ -1997,7 +2007,7 @@ pub fn run_definition(
         }
         k += 1;
     }
-    (!found.is_empty()).then_some(lsp_types::GotoDefinitionResponse::Array(found))
+    found
 }
 
 /// T2417: hover before the `=` of a `.run` constraint line (`alpha ->

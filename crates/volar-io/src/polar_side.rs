@@ -341,6 +341,50 @@ pub fn polar_file_spans(text: &str, file: Option<&AvlFile>) -> Vec<std::ops::Ran
     out
 }
 
+/// What a side-file line names, as byte ranges in it ([`side_words`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SideWords {
+    /// Whether it is a flap line: `name` is a control's, else a surface's.
+    pub flap: bool,
+    /// The surface's or the control's name, which may be empty.
+    pub name: std::ops::Range<usize>,
+    /// The section's number, of a surface's line that has a second word.
+    pub section: Option<std::ops::Range<usize>>,
+}
+
+/// The names in the side-file line `text`; none for a comment, an empty line
+/// and the word `swept`. Without the model `file` a line that starts with the
+/// word `flap` is a flap line.
+#[must_use]
+pub fn side_words(text: &str, file: Option<&AvlFile>) -> Option<SideWords> {
+    let t = text.trim();
+    if t.is_empty() || t.starts_with('#') || t == SWEPT_KEYWORD {
+        return None;
+    }
+    let flap = flap_line(t, file.map_or(&[][..], |f| &f.surfaces)).is_some();
+    // `from..to` without the blanks around it.
+    let word = |from: usize, to: usize| {
+        let part = &text[from..to];
+        let start = from + (part.len() - part.trim_start().len());
+        start..start + part.trim().len()
+    };
+    let from = match flap {
+        true => text.find(FLAP_KEYWORD)? + FLAP_KEYWORD.len(),
+        false => 0,
+    };
+    let comma = text[from..].find(',').map(|k| from + k);
+    let name = word(from, comma.unwrap_or(text.len()));
+    let section = comma.filter(|_| !flap).map(|k| {
+        let rest = &text[k + 1..];
+        word(k + 1, k + 1 + rest.find(',').unwrap_or(rest.len()))
+    });
+    Some(SideWords {
+        flap,
+        name,
+        section,
+    })
+}
+
 /// The part after `flap` when the side-file line `text` is a flap line: it
 /// starts with that word, and no surface has the name before its first
 /// comma.

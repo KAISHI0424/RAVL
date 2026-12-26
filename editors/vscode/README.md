@@ -698,7 +698,9 @@ its buttons:
 - **Show results** shows the written CSV as a line plot of one output against
   one parameter (a line for each set of the other parameters' values; pick
   both above the plot) and a table that sorts by any column (click its
-  name: up, down, the file's order). A dot or a row number opens that row of
+  name: up, down, the file's order). The **range** row under it gives each
+  column's lowest and highest number, and a click there marks their rows (▼ and
+  ▲) and their dots in the plot. A dot or a row number opens that row of
   the CSV, **Copy** copies the table, **Save plot** saves the plot as an SVG
   or PNG file, **Copy picture** puts it on the clipboard, and **Note** puts a note on it (as on the plots above). **Run sweep** shows them too, and both redraw when a run writes the
   CSV.

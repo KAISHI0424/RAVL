@@ -3,7 +3,7 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
+import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, resultRanges, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
@@ -495,6 +495,8 @@ function markdownButton(table, what, text) {
 let results = null;
 let sort = null;
 let plotted = { across: null, up: null };
+// T2987: the column whose lowest and highest numbers are marked, by its name.
+let marked = null;
 
 /** T2888: the plot's own element and Note button, kept across redraws, with the notes on each CSV's columns. */
 const sweepPlot = el("div", {});
@@ -528,6 +530,22 @@ function columnPicker(label, key, names, chosen) {
     s.append(o);
   }
   return el("label", {}, `${label} `, s);
+}
+
+/** T2987: mark the rows and the plot's dots of `range`'s ends (null: none), in the table's column `column`. */
+function markRange(range, column) {
+  const all = document.getElementById("results");
+  for (const e of all.querySelectorAll(".lowest, .highest, .picked")) {
+    e.classList.remove("lowest", "highest", "picked");
+  }
+  for (const [rows, end] of [[range?.low ?? [], "lowest"], [range?.high ?? [], "highest"]]) {
+    for (const row of rows) {
+      const tr = all.querySelector(`table.results tr[data-row="${row}"]`);
+      tr?.classList.add("picked");
+      tr?.cells[column]?.classList.add(end);
+      all.querySelector(`.plot circle[data-row="${row}"]`)?.classList.add("picked");
+    }
+  }
 }
 
 // T1617: the CSV the sweep wrote as a plot and a table.
@@ -620,9 +638,31 @@ function showResults(reply) {
       openRow(r.row);
     } }, String(r.row));
     // A cell's title is the value in full.
-    t.append(el("tr", {}, el("td", {}, link), ...r.cells.map((c) => el("td", { title: c }, cellText(c)))));
+    t.append(el("tr", { "data-row": String(r.row) }, el("td", {}, link), ...r.cells.map((c) => el("td", { title: c }, cellText(c)))));
+  }
+  // T2987: the numbers' range over every row, whatever their order.
+  const ranges = resultRanges(table);
+  if (ranges.some((r) => r !== null)) {
+    const cells = ranges.map((r, k) => {
+      if (r === null || r.note === null) {
+        return el("td", {}, r?.text ?? "");
+      }
+      const press = () => {
+        marked = marked === table.header[k] ? null : table.header[k];
+        markRange(marked === null ? null : r, k + 1);
+        const of = (end) => [...t.querySelectorAll(`td.${end}`)].map((td) => Number(td.parentElement.dataset.row));
+        const dots = [...sweepPlot.querySelectorAll("circle.picked")].map((c) => Number(c.dataset.row));
+        vscode.postMessage({ type: "range-marked", column: marked, low: of("lowest"), high: of("highest"), dots });
+      };
+      return el("td", {}, el("button", { class: "sort range", title: `${r.note} (click to mark them)`, onclick: press }, r.text));
+    });
+    t.append(el("tfoot", {}, el("tr", { title: "The lowest and highest number of the solved rows" }, el("td", {}, "range"), ...cells)));
   }
   box.append(wide(t));
+  const again = table.header.indexOf(marked);
+  if (again >= 0 && ranges[again] !== null) {
+    markRange(ranges[again], again + 1);
+  }
   vscode.postMessage({ type: "results-shown", rows: Math.min(rows.length, MAX_ROWS), lines: lines === null ? 0 : Math.min(lines.length, MAX_LINES), caption });
 }
 
@@ -773,6 +813,12 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "press-markdown") {
     // For the tests.
     document.querySelector(`button.markdown-${m.table}`)?.click();
+  } else if (m.type === "press-range") {
+    // For the tests.
+    if (m.sort !== undefined) {
+      document.querySelectorAll("#results button.sort:not(.range)")[m.sort].click();
+    }
+    document.querySelectorAll("#results tfoot td")[m.column]?.querySelector("button")?.click();
   } else if (m.type === "press-copy-picture") {
     // For the tests.
     document.querySelector("#results button.copy-picture")?.click();

@@ -84,6 +84,15 @@ export type SweepReport =
       readonly lines: number;
       readonly caption: string;
     }
+  /** T2987: after a click in the results' range row: its column (null: the marks are gone), the CSV rows marked in the table and in the plot. */
+  | {
+      readonly type: "range-marked";
+      readonly uri: string;
+      readonly column: string | null;
+      readonly low: readonly number[];
+      readonly high: readonly number[];
+      readonly dots: readonly number[];
+    }
   | { readonly type: "plot-saved"; readonly uri: string; readonly file: string; readonly svg: string }
   | ({ readonly type: "picture-copied"; readonly uri: string } & CopiedPicture)
   | { readonly type: "notes"; readonly uri: string; readonly notes: readonly PlotNote[] }
@@ -374,6 +383,15 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
             rows: Number(m.rows),
             lines: Number(m.lines),
             caption: String(m.caption),
+          });
+        } else if (m.type === "range-marked") {
+          this.reports.fire({
+            type: "range-marked",
+            uri,
+            column: m.column as string | null,
+            low: m.low as number[],
+            high: m.high as number[],
+            dots: m.dots as number[],
           });
         } else if (m.type === "results") {
           await sendResults();
@@ -746,6 +764,11 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-markdown", table });
   }
 
+  /** T2987, for tests: click cell `column` (from 0) of the results' range row in the open sweep editor of `document`, first sorting by column `sort`. */
+  clickRange(document: vscode.TextDocument, column: number, sort?: number): void {
+    this.resultShowers.get(document.uri.toString())?.post({ type: "press-range", column, sort });
+  }
+
   /** T2884, for tests: press "Copy picture" in the open sweep editor of `document`. */
   copyPicture(document: vscode.TextDocument): void {
     this.resultShowers.get(document.uri.toString())?.post({ type: "press-copy-picture" });
@@ -824,6 +847,14 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   .wide :is(th, td):first-child { position: sticky; left: -1px; z-index: 1; background: linear-gradient(to left, var(--vscode-descriptionForeground) 1px, transparent 1px), var(--vscode-editor-background); }
   table.results td { white-space: nowrap; }
   table.results td:last-child, table.results th:last-child { text-align: left; }
+  table.results tfoot td { border-top-width: 2px; color: var(--vscode-descriptionForeground); }
+  button.sort.range { font-weight: inherit; }
+  /* T2987: the rows of a column's lowest and highest number, as in the results panel. */
+  tr.picked td { background-color: var(--vscode-list-inactiveSelectionBackground); }
+  td.lowest::before { content: "\\25BC"; }
+  td.highest::before { content: "\\25B2"; }
+  td:is(.lowest, .highest)::before { margin-right: 0.4em; font-size: 0.75em; }
+  .plot circle.picked { stroke: var(--vscode-foreground); stroke-width: 2; }
   button.sort { background: none; border: none; color: inherit; font-weight: 600; margin: 0; padding: 0; }
   a { color: var(--vscode-textLink-foreground); }
   .plot { max-width: 100%; height: auto; font-size: 11px; fill: var(--vscode-foreground); }

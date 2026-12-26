@@ -377,6 +377,33 @@ suite("sweep editor", () => {
     assert.ok(copied.type === "picture-copied" && copied.uri === uri);
     assertCopied(copied, fs.readFileSync(picture.fsPath));
 
+    // T2987: a click in the range row marks CL's lowest and highest rows and their dots, also after a sort,
+    // and the next click there takes the marks away.
+    const lift = fs
+      .readFileSync(path.join(dir, "out.csv"), "utf8")
+      .trimEnd()
+      .split(/\r?\n/)
+      .slice(1)
+      .map((l) => Number(l.split(",")[2]));
+    const at = (v: number) => [lift.indexOf(v) + 1];
+    const [low, high] = [at(Math.min(...lift)), at(Math.max(...lift))];
+    const marked = async (sort?: number) => {
+      const done = next(editor.onDidReport, (r) => r.type === "range-marked" && r.uri === uri, 30_000, "the marks");
+      editor.clickRange(doc, 3, sort);
+      return done;
+    };
+    const dots = [...low, ...high].sort((a, b) => a - b);
+    const none = { type: "range-marked", uri, column: null, low: [], high: [], dots: [] };
+    const all = { type: "range-marked", uri, column: "CL", low, high, dots };
+    assert.notDeepStrictEqual(low, high);
+    assert.deepStrictEqual(await marked(), all);
+    assert.deepStrictEqual(await marked(), none);
+    assert.deepStrictEqual(await marked(3), all);
+    // Sorted the other way, the marks are still there for the click to take away.
+    assert.deepStrictEqual(await marked(3), none);
+    // And back in the file's order.
+    assert.deepStrictEqual(await marked(3), all);
+    assert.deepStrictEqual(await marked(), none);
     // T2744: each table's MD button copies it as Markdown, the results with every digit of the CSV.
     const markdown = async (table: "preview" | "summary" | "results") => {
       const copied = next(editor.onDidReport, (r) => r.type === "copied" && r.uri === uri, 30_000, `${table} copied`);

@@ -72,6 +72,41 @@ pub struct Cli {
     pub command: Command,
 }
 
+/// OPER's force options, for the commands that print or export a state's
+/// forces (T2782).
+#[derive(Debug, Clone, Copy, Default, clap::Args)]
+pub struct ForceArgs {
+    /// Count the forces on the vortices' trailing legs along the surfaces
+    /// too (AVL's option T in OPER's O menu, off there as here); a note on
+    /// stderr says so, since AVL's listings have no line for it
+    #[arg(long)]
+    pub trailing_legs: bool,
+    /// Leave out the strips' profile drag, the .avl file's CDCL polars
+    /// (AVL's option V switched off); the run case's CDo stays
+    #[arg(long, conflicts_with = "polars")]
+    pub no_profile_drag: bool,
+    /// Let the bound legs see the bodies' velocity as well as the
+    /// vortices' (AVL's option N); without bodies nothing changes
+    #[arg(long)]
+    pub body_velocity: bool,
+}
+
+impl ForceArgs {
+    /// The options as the solver takes them.
+    #[must_use]
+    pub fn options(self) -> volar_aero::ForceOptions {
+        volar_aero::ForceOptions {
+            trailing_legs: self.trailing_legs,
+            viscous: !self.no_profile_drag,
+            near_field: if self.body_velocity {
+                volar_aero::NearField::Total
+            } else {
+                volar_aero::NearField::Horseshoes
+            },
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Load a configuration (.avl) as AVL does and report its problems
@@ -124,6 +159,15 @@ pub enum Command {
         /// object [default: NAME.polars beside the .avl file, if any]
         #[arg(long, value_name = "FILE")]
         polars: Option<PathBuf>,
+        /// Print the text AVL 3.52 prints while it loads the file, byte for
+        /// byte, instead of the report, to compare with AVL's screen (exit
+        /// code 2 for a file whose text VOLAR does not have in full)
+        #[arg(
+            long,
+            conflicts_with_all = ["json", "controls", "designs", "airfoils", "limits", "names",
+                                  "solve", "polars"]
+        )]
+        avl_text: bool,
     },
     /// Print the mass summary of a mass file (.mass), as AVL's MASS command does
     Mass {
@@ -228,9 +272,9 @@ pub enum Command {
         #[arg(long, value_name = "K|m", value_parser = scale)]
         scale: Option<Scale>,
         /// Also print each solid's triangle count, area, enclosed volume,
-        /// bounding box and thinnest section (after any scaling) and each
-        /// section's airfoil on stderr, and name the pairs of solids that
-        /// overlap
+        /// bounding box, shortest and longest triangle edge and thinnest
+        /// section (after any scaling) and each section's airfoil on stderr,
+        /// and name the pairs of solids that overlap
         #[arg(long)]
         info: bool,
         /// With --info, print it all, the notes and the warnings too, as
@@ -310,6 +354,8 @@ pub enum Command {
         /// once per control
         #[arg(long = "control", value_name = "NAME=DEG", value_parser = control_arg)]
         controls: Vec<(String, f64)>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// ADES/DESIGN lines scale) for the solve; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -342,14 +388,14 @@ pub enum Command {
         /// section's stall angle and the margin left; the other listings
         /// stay the lattice's (see docs/decambering.md); with --json, each
         /// case's `decambered`
-        #[arg(long, requires = "polars")]
+        #[arg(long, requires = "polars", conflicts_with_all = ["trailing_legs", "body_velocity"])]
         decamber: bool,
         /// Also print how far CL and CDind are from their values on an
         /// endlessly fine mesh, estimated (Richardson) by solving each
         /// case's state once more with twice the vortices along the chord
         /// and the span (VOLAR's own; a setup of four times the vortices);
         /// with --json, each case's `convergence`
-        #[arg(long, conflicts_with = "polars")]
+        #[arg(long, conflicts_with_all = ["polars", "trailing_legs", "no_profile_drag", "body_velocity"])]
         convergence: bool,
         /// Also print the forces of each surface (AVL's FN listing)
         #[arg(long)]
@@ -474,6 +520,8 @@ pub enum Command {
             conflicts_with_all = ["alpha", "beta", "roll_rate", "pitch_rate", "yaw_rate", "controls"]
         )]
         state_from: Option<PathBuf>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// ADES/DESIGN lines scale) for the solve; may be given once per
         /// design variable (they are zero otherwise, as in AVL)
@@ -1104,6 +1152,8 @@ pub enum Command {
         wave_drag: Option<f64>,
         #[arg(long, value_name = "KAPPA", value_parser = positive, requires = "karman_tsien", conflicts_with = "wave_drag", help = KAPPA_HELP)]
         kappa: Option<f64>,
+        #[command(flatten)]
+        forces: ForceArgs,
         /// Set a design variable (AVL's DELDES, which the geometry's
         /// DESIGN lines scale); may be given once per design variable
         /// (they are zero otherwise, as in AVL)

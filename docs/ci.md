@@ -67,3 +67,12 @@ a JSON file with the keys that came, went or changed; look at them before
 committing. `tools/update_snapshots.py --check` puts the files back and ends
 with exit code 1 when one would change. #744's test jobs failed for one file
 that a new JSON key had left behind.
+
+## Windows' line ends
+
+Git on Windows checks text files out with CR LF line ends, but for those
+`.gitattributes` keeps as they are, and a test that reads a page or one of
+AVL's samples byte by byte can fail there alone. On Linux,
+`tools/crlf_tests.py -p CRATE --test NAME` (T2810; any arguments of
+`cargo test`) gives the same files those line ends, runs the tests and puts the
+files back.

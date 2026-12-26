@@ -185,6 +185,36 @@ pub fn check_spanwise(file: &AvlFile) -> Result<(), SpanwiseError> {
     file.surfaces.iter().try_for_each(check_surface_spanwise)
 }
 
+/// Why AVL stops on a body's `BFILE` points, in the loader's words
+/// ([`check_shape`]).
+fn body_refusal(shape: &BodyShape) -> Option<String> {
+    let BodyShape::Shape(c) = shape else {
+        return None;
+    };
+    let shape = ShapePoints {
+        kind: ShapeKind::Body,
+        line: 0,
+        points: &c.points,
+        x_range: None,
+    };
+    check_shape(&shape).err().map(|e| e.message)
+}
+
+/// [`body_layout`], or why AVL stops on a body's shape in the loader's words
+/// (T1311, T2811).
+pub(crate) fn body_layout_or_words(
+    file: &AvlFile,
+    shapes: &[BodyShape],
+) -> Result<BodyLayout, String> {
+    body_layout(file, shapes).map_err(|e| {
+        let refused = match &e {
+            BodyLayoutError::Thread { body, .. } => body_refusal(&shapes[*body]),
+            BodyLayoutError::ShapeCount { .. } => None,
+        };
+        refused.unwrap_or_else(|| e.to_string())
+    })
+}
+
 /// AVL's `LEFIND` message, printed when it can't find a shape's leading edge.
 pub const LEFIND_MESSAGE: &str = "** LEFIND: Leading edge not found.  Continuing...";
 
@@ -456,6 +486,17 @@ impl EmptySurfaces {
             "surface `{name}` has no vortex elements (Nchordwise is below 1): it carries no \
              load, as in AVL"
         )
+    }
+
+    /// The text for surface `k` of `file` (from 0), named as in the file:
+    /// the one for all, or [`EmptySurfaces::text_of`]; none for a surface
+    /// with vortex elements.
+    #[must_use]
+    pub fn note(&self, file: &AvlFile, k: usize) -> Option<String> {
+        self.surfaces.contains(&k).then(|| {
+            let one = || Self::text_of(&file.surfaces[k].name);
+            self.all.clone().unwrap_or_else(one)
+        })
     }
 
     /// The notes on `file`, one line each: the one for all, or one for each

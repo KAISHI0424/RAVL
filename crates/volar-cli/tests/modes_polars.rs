@@ -348,3 +348,106 @@ fn table_footer_counts_the_critical_strips() {
     }
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// T2774: polars that add no drag and no moment leave only one difference
+/// between `volar modes` with and without `--polars`: the session. On
+/// bd2.avl, whose cases move the CG, AVL's bodies keep case 1's reference
+/// point; docs/polars.md says how much that is.
+#[test]
+fn only_the_session_differs_with_polars_of_no_drag() {
+    let dir = scratch();
+    for entry in std::fs::read_dir(runs_dir()).unwrap() {
+        let from = entry.unwrap().path();
+        let name = from.file_name().unwrap().to_str().unwrap().to_string();
+        if name.starts_with("bd2.") || name.ends_with(".dat") {
+            std::fs::copy(&from, dir.join(name)).unwrap();
+        }
+    }
+    let text = |name: &str| {
+        let bytes = std::fs::read(dir.join(name)).unwrap();
+        volar_io::text::decode(&bytes).text.replace("\r\n", "\n")
+    };
+    // One table of cd = cm = 0 for every section of every surface.
+    let avl = text("bd2.avl");
+    let (mut side, mut surface, mut section) = (String::new(), "", 0);
+    let mut lines = avl.lines();
+    while let Some(l) = lines.next() {
+        match l.trim().to_ascii_uppercase().get(..4) {
+            Some("SURF") => (surface, section) = (lines.next().unwrap().trim(), 0),
+            Some("SECT") => {
+                section += 1;
+                side += &format!("{surface}, {section}, zero.csv\n");
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(side.lines().count(), 11);
+    std::fs::write(dir.join("zero.polars"), side).unwrap();
+    std::fs::write(
+        dir.join("zero.csv"),
+        "re,mach,alpha,cl,cd,cm\n1e5,0,-50,-9,0,0\n1e5,0,50,9,0,0\n",
+    )
+    .unwrap();
+    // Each case's eigenvalues, and the largest relative difference of two.
+    let roots = |args: &[&str]| -> Vec<Vec<(f64, f64)>> {
+        let mut all = vec!["modes", "bd2.avl", "--json", "-q"];
+        all.extend(args);
+        let v = json(&dir, &all);
+        let root = |m: &serde_json::Value| {
+            let x = |k: &str| m[k].as_f64().unwrap();
+            (x("re"), x("im"))
+        };
+        let cases = v["cases"].as_array().unwrap().iter();
+        cases
+            .map(|c| {
+                c["eigenvalues"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(root)
+                    .collect()
+            })
+            .collect()
+    };
+    let apart = |a: &[(f64, f64)], b: &[(f64, f64)]| {
+        assert_eq!((a.len(), b.len()), (8, 8));
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| (x.0 - y.0).hypot(x.1 - y.1) / x.0.hypot(x.1))
+            .fold(0.0, f64::max)
+    };
+    let session = roots(&["--case", "all"]);
+    let polars = roots(&["--case", "all", "--polars", "zero.polars"]);
+    assert_eq!((session.len(), polars.len()), (7, 7));
+    let d: Vec<f64> = (0..7).map(|k| apart(&session[k], &polars[k])).collect();
+    // The first case is the session's own (its trim stops a last
+    // step of 1e-12 apart); the further the CG, the more.
+    assert!(d[0] <= 1e-10, "{d:?}");
+    assert!(d[1] > 1e-4 && d.windows(2).all(|w| w[0] < w[1]), "{d:?}");
+    assert!((d[6] - 2.694e-3).abs() < 1e-6, "{d:?}");
+    // Case 7 alone in its run file has a session of its own.
+    let run = text("bd2.run");
+    let blocks: Vec<&str> = run
+        .split(" ---------------------------------------------\n")
+        .collect();
+    let seven = blocks.iter().find(|b| b.contains("Run case  7:")).unwrap();
+    std::fs::write(
+        dir.join("seven.run"),
+        format!(
+            "\n ---------------------------------------------\n{}",
+            seven.replace("Run case  7:", "Run case  1:")
+        ),
+    )
+    .unwrap();
+    let alone = roots(&["--run", "seven.run"]);
+    assert_eq!(alone.len(), 1);
+    assert!(apart(&alone[0], &polars[6]) <= 1e-10);
+    let page = volar_testdata::doc_text("docs/polars.md");
+    let words = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    let share = format!("{:.2} %", 100.0 * d[6]);
+    assert!(words.contains(&format!(
+        "on bd2.avl (CG 3.5 in case 1 to 6.5 in case 7) by 0 in case 1 and up to {share} of an \
+         eigenvalue in case 7."
+    )));
+    std::fs::remove_dir_all(dir).unwrap();
+}

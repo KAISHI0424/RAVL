@@ -311,3 +311,85 @@ proptest::proptest! {
         }
     }
 }
+
+/// A mode of the given speeds (over V = 50) and angles whose rates turn the
+/// angles, as in level flight: q = lambda theta, p = lambda phi and r =
+/// lambda psi.
+fn turning(value: Eigenvalue, [u, w, th, v, ph, ps]: [f64; 6]) -> Mode {
+    let mut vector = [Complex { re: 0.0, im: 0.0 }; NSYS];
+    for (j, x) in [
+        (je::U, 50.0 * u),
+        (je::W, 50.0 * w),
+        (je::TH, th),
+        (je::V, 50.0 * v),
+        (je::PH, ph),
+        (je::PS, ps),
+    ] {
+        vector[j].re = x;
+    }
+    for (j, x) in [(je::Q, th), (je::P, ph), (je::R, ps)] {
+        vector[j] = Complex {
+            re: value.re * x,
+            im: value.im * x,
+        };
+    }
+    Mode { value, vector }
+}
+
+/// T3090: the sizes of the eigenvalues that must not change a name.
+const SIZES: [f64; 5] = [1e-300, 1e-30, 1e-9, 1.0, 1e30];
+
+#[test]
+fn a_slow_spiral_is_one_down_to_zero() {
+    // Heading outweighs bank: the spiral; bank outweighs heading: roll.
+    for (shape, name) in [
+        ([0.0, 0.0, 0.0, 0.0, 0.1, 1.0], ModeName::Spiral),
+        ([0.0, 0.0, 0.0, 0.0, 0.0, 1.0], ModeName::Spiral),
+        ([0.0, 0.0, 0.0, 0.0, 1.0, 0.1], ModeName::Roll),
+        ([0.9, 0.1, 1.0, 0.0, 0.0, 0.0], ModeName::Phugoid),
+        ([0.1, 0.9, 1.0, 0.0, 0.0, 0.0], ModeName::ShortPeriod),
+    ] {
+        for re in [0.0, -1e-300, 1e-300, -1.0, 1.0] {
+            let m = turning(Eigenvalue { re, im: 0.0 }, shape);
+            assert_eq!(mode_info(&m, 50.0).name, name, "{shape:?} at {re}");
+        }
+    }
+}
+
+proptest::proptest! {
+    /// T3090: a mode is named by its shape however small its eigenvalue.
+    #[test]
+    fn the_name_does_not_depend_on_the_eigenvalue_s_size(
+        shape in proptest::array::uniform6(-1.0f64..1.0),
+        angle in 0.0f64..std::f64::consts::TAU,
+    ) {
+        let [u, w, th, v, ph, ps] = shape;
+        // Away from the borders between two names, where the last bit decides.
+        let lon = u * u + w * w + 2.0 * th * th;
+        let lat = v * v + 2.0 * ph * ph + ps * ps;
+        proptest::prop_assume!((lon - lat).abs() > 1e-9);
+        proptest::prop_assume!((u.abs() - w.abs()).abs() > 1e-9);
+        proptest::prop_assume!((ph.abs() - ps.abs()).abs() > 1e-9);
+        let real = if lon > lat {
+            if u.abs() > w.abs() { ModeName::Phugoid } else { ModeName::ShortPeriod }
+        } else if ph.abs() > ps.abs() {
+            ModeName::Roll
+        } else {
+            ModeName::Spiral
+        };
+        for size in std::iter::once(0.0).chain(SIZES) {
+            for re in [size, -size] {
+                let m = turning(Eigenvalue { re, im: 0.0 }, shape);
+                proptest::prop_assert_eq!(mode_info(&m, 50.0).name, real, "at {}", re);
+                proptest::prop_assert_eq!(mode_infos(&[m], 50.0)[0].name, real, "at {}", re);
+            }
+            // An oscillation of the same shape: its two lateral names are one.
+            let value = Eigenvalue { re: size * angle.cos(), im: size * angle.sin() };
+            if value.im != 0.0 {
+                let want = if lon > lat { real } else { ModeName::DutchRoll };
+                let name = mode_info(&turning(value, shape), 50.0).name;
+                proptest::prop_assert_eq!(name, want, "at {:?}", value);
+            }
+        }
+    }
+}

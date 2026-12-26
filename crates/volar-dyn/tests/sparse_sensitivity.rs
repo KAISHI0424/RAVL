@@ -115,23 +115,24 @@ fn sparse_table_is_faster() {
     let a = sysmat(&inp).unwrap().a;
     let modes = eigenmodes(&a, inp.parval[ip::VEE], inp.bref, inp.unitl).unwrap();
     let left = left_modes(&a, &modes).unwrap();
-    let best = |f: &dyn Fn()| {
-        (0..5)
-            .map(|_| {
-                let t = std::time::Instant::now();
-                for _ in 0..20 {
-                    f();
-                }
-                t.elapsed().as_secs_f64()
-            })
-            .fold(f64::INFINITY, f64::min)
+    let time = |f: &dyn Fn()| {
+        let t = std::time::Instant::now();
+        for _ in 0..20 {
+            f();
+        }
+        t.elapsed().as_secs_f64()
     };
-    let sparse = best(&|| {
-        std::hint::black_box(sparse_sensitivity_table(&inp, &modes, &left).unwrap());
-    });
-    let dense = best(&|| {
-        std::hint::black_box(sensitivity_table(&inp, &modes, &left).unwrap());
-    });
+    // The best of many short turns, the two taking turns, so a spell in
+    // which another program has the processor can't slow one of them alone.
+    let (mut sparse, mut dense) = (f64::INFINITY, f64::INFINITY);
+    for _ in 0..25 {
+        sparse = sparse.min(time(&|| {
+            std::hint::black_box(sparse_sensitivity_table(&inp, &modes, &left).unwrap());
+        }));
+        dense = dense.min(time(&|| {
+            std::hint::black_box(sensitivity_table(&inp, &modes, &left).unwrap());
+        }));
+    }
     eprintln!(
         "sparse {sparse:e} s, dense {dense:e} s ({:.1}x)",
         dense / sparse

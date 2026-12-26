@@ -59,6 +59,7 @@ import {
   isSelected,
   panelColours,
   panelLabel,
+  drawnQuads,
   panelOfTriangle,
   aboutZero,
   apartNotes,
@@ -122,6 +123,7 @@ const head = document.getElementById("head");
 const COLORS = {
   surface: 0x4f8fd0,
   image: 0x7aa9da,
+  empty: 0x909090,
   grid: 0x1f3f60,
   body: 0x909090,
   selected: 0xf0a030,
@@ -508,7 +510,7 @@ function paint() {
   for (const o of current.objects) {
     const on = isSelected(selection, o.kind, o.item);
     if (o.mesh) {
-      const plain = o.item.image ? COLORS.image : COLORS.surface;
+      const plain = o.item.empty ? COLORS.empty : o.item.image ? COLORS.image : COLORS.surface;
       o.mesh.material.color.setHex(on ? COLORS.selected : o.mesh.material.vertexColors ? 0xffffff : plain);
       o.mesh.material.opacity = selection === null || on ? 0.85 : 0.35;
     }
@@ -614,7 +616,7 @@ function colourSurfaces(report) {
       .filter((o) => o.mesh)
       .forEach((o, i) => {
         const g = o.mesh.geometry;
-        if (values === null) {
+        if (values === null || o.item.empty) {
           g.deleteAttribute("color");
           o.mesh.material.vertexColors = false;
         } else {
@@ -1293,10 +1295,15 @@ target.addEventListener("pointerup", (e) => {
   const hits = ray.intersectObjects(current.objects.filter((o) => o.mesh?.visible).map((o) => o.mesh));
   if (hits.length > 0) {
     const surface = hits[0].object.userData.surface;
-    const panels = geometryAnswer?.surfaces?.[surface]?.panels;
-    pick(surface, panels === undefined ? -1 : panelOfTriangle(panels, hits[0].faceIndex));
+    pick(surface, drawnPanel(surface, hits[0].faceIndex));
   }
 });
+
+/** The panel whose triangle `face` of geometry surface `surface`'s mesh is; -1 for none. */
+function drawnPanel(surface, face) {
+  const s = geometryAnswer?.surfaces?.[surface];
+  return s === undefined ? -1 : panelOfTriangle(drawnQuads(s), face);
+}
 
 /** A click on panel `panel` of geometry surface `surface`: select its surface; T1651: and report its strip. */
 function pick(surface, panel) {
@@ -1455,8 +1462,7 @@ target.addEventListener("pointermove", (e) => {
     ray.setFromCamera(ndc, camera);
     const hit = ray.intersectObjects(current.objects.filter((o) => o.mesh?.visible).map((o) => o.mesh))[0];
     const surface = hit?.object.userData.surface;
-    const panels = geometryAnswer?.surfaces?.[surface]?.panels;
-    showTip(surface, panels === undefined ? -1 : panelOfTriangle(panels, hit.faceIndex), e.clientX, e.clientY);
+    showTip(surface, drawnPanel(surface, hit?.faceIndex), e.clientX, e.clientY);
   });
 });
 target.addEventListener("pointerleave", () => {

@@ -135,3 +135,21 @@ test("T2757: the check finds each word of a missing number", () => {
     assert.strictEqual(missingWord(good.replace("-", word)), word);
   }
 });
+
+// T3098: the JSON of a mode at exactly zero (crates/volar-cli/tests/zero_root_json.rs).
+test("a mode at zero has a dash for its damping ratio", () => {
+  const spiral = {
+    name: "spiral",
+    re: 0,
+    im: 0,
+    natural_frequency: 0,
+    damping_ratio: "NaN",
+    period: null,
+    time_to_half: null,
+    time_to_double: null,
+    vector: [],
+  };
+  const a = { modes: { cases: [{ case: 1, modes: [spiral] }] } } as unknown as RunAnswer;
+  const table = resultTables(a, 1).tables.find((t) => t.title === MODES_TABLE);
+  assert.deepStrictEqual(table?.rows, [["spiral", "0.00000", "0.00000", "0.00000", "-", "-", "-", "-"]]);
+});

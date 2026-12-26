@@ -338,6 +338,54 @@ pub(crate) fn shape_refusal(
     crate::input::check_shape(&shape).err().map(|e| e.message)
 }
 
+/// [`shape_refusal`] of `section` when `shape`, what [`section_shape`] or
+/// [`solid_shape`] made of it, is an error or holds numbers that aren't: a
+/// shape AVL stops on, or one it hangs on.
+pub(crate) fn refused(
+    shape: &Result<SectionShape, crate::spline::SplineError>,
+    section: &volar_io::avl::Section,
+    dir: &std::path::Path,
+) -> Option<String> {
+    let bad = match shape {
+        Ok(s) => (s.slope.iter().chain(&s.thickness)).any(|v| v.is_nan()),
+        Err(_) => true,
+    };
+    bad.then(|| shape_refusal(section, dir)).flatten()
+}
+
+/// [`section_shape`], or why AVL does not take the section's outline, in the
+/// loader's words (T3107): a shape on which AVL stops, or hangs with numbers
+/// that aren't.
+///
+/// # Errors
+/// The loader's message for the shape, without its place in the file.
+pub fn section_shape_or_words(
+    section: &volar_io::avl::Section,
+    dir: &std::path::Path,
+) -> Result<SectionShape, String> {
+    or_words(section_shape(section, dir), section, dir)
+}
+
+fn or_words(
+    shape: Result<SectionShape, crate::spline::SplineError>,
+    section: &volar_io::avl::Section,
+    dir: &std::path::Path,
+) -> Result<SectionShape, String> {
+    match refused(&shape, section, dir) {
+        Some(words) => Err(words),
+        None => shape.map_err(|e| e.to_string()),
+    }
+}
+
+/// [`solid_shape`], or why AVL does not take the section's outline, in the
+/// loader's words (T2811).
+pub(crate) fn solid_shape_or_words(
+    section: &volar_io::avl::Section,
+    dir: &std::path::Path,
+) -> Result<SectionShape, String> {
+    or_words(solid_shape(section, dir), section, dir)
+}
+
 /// The shape of `section` for the solids VOLAR exports: [`section_shape`],
 /// but a `NACA` section has the published camber line
 /// ([`crate::naca::naca4_published`]), not AVL's height (task T2571).

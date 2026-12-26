@@ -6,7 +6,7 @@ Every `volar` subcommand ends with one of three exit codes:
 |------|---------|
 | 0 | Done: the input was read and the job was done (warnings don't change this) |
 | 1 | An input problem: a file that can't be read or written, a file AVL refuses, nothing to do with it, (`volar fmt --check`) a file that isn't in VOLAR's layout, or (`volar diff-mrf`) files that differ |
-| 2 | A usage error: a missing or unknown argument, an option value that isn't allowed, or options that don't go together. Nothing is read or written. Also (`volar replay`) a keystroke that VOLAR's menu replays don't handle, named on standard error after the text before it |
+| 2 | A usage error: a missing or unknown argument, an option value that isn't allowed, or options that don't go together. Nothing is read or written. Also (`volar replay`) a keystroke that VOLAR's menu replays don't handle, named on standard error after the text before it, and (`volar check --avl-text`) a file whose AVL text VOLAR does not have in full |
 
 `volar`, `volar help` and `--help`/`--version` print help or the version
 and exit with 0; `volar` with no command prints the help on standard error
@@ -43,6 +43,9 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar check --json refused.avl` | AVL refuses the file (the JSON says so) | 1 |
 | `volar check stops.avl` | Loads, but AVL stops on the blank value in `stops.run` | 1 |
 | `volar check --json stops.avl` | Loads; the JSON output doesn't read the `.run` file | 0 |
+| `volar check --avl-text vanilla.avl` | Prints AVL's own text of the load | 0 |
+| `volar check --avl-text refused.avl` | AVL refuses the file | 1 |
+| `volar check --avl-text --json vanilla.avl` | The text has no JSON form | 2 |
 | `volar check` | No file given | 2 |
 | `volar check --frobnicate vanilla.avl` | Unknown option | 2 |
 | `volar mass bd.mass` | Prints the mass summary | 0 |

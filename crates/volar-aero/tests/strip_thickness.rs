@@ -16,7 +16,7 @@ use volar_aero::compress::{section_thickness_ratio, strip_thickness_ratios};
 use volar_aero::polar::strip_weights;
 use volar_geom::mesh::Mesh;
 use volar_geom::section::section_shape;
-use volar_testdata::runs_dir;
+use volar_testdata::{runs_dir, workspace_root};
 
 fn wing(sections: &str) -> volar_io::avl::AvlFile {
     let src = format!(
@@ -95,4 +95,44 @@ fn test_avl_has_the_airfoils_ratio() {
         }
     }
     assert!(wing > 0);
+}
+
+/// T3107: an airfoil AVL stops or hangs on, in a file parsed without the
+/// loader's checks, is refused in the loader's words with its place; every
+/// other recorded shape scenario has its ratios.
+#[test]
+fn a_shape_avl_does_not_take() {
+    let dir = workspace_root().join("tests/data/avl-quirks/shape-warn");
+    let mut refused = Vec::new();
+    let mut files = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "avl") {
+            continue;
+        }
+        files += 1;
+        let name = path.file_name().unwrap().to_str().unwrap().to_string();
+        let bytes = std::fs::read(&path).unwrap();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        let parsed = volar_io::avl::parse_avl_in(&text, &dir).unwrap();
+        let loaded = volar_geom::input::load_avl_bytes(&bytes, &dir);
+        match strip_thickness_ratios(&parsed, &dir) {
+            Ok(r) => {
+                assert!(r.iter().all(|t| t.is_finite()), "{name}");
+                // Refused for its body alone, or not at all.
+                let body = |e: &volar_io::lexer::LexError| e.message.starts_with("body shape: ");
+                assert!(loaded.as_ref().err().is_none_or(body), "{name}");
+            }
+            Err(e) => {
+                let (place, words) = e.split_once(": ").unwrap();
+                assert!(place.contains(" section "), "{name}: {place}");
+                assert_eq!(words, loaded.unwrap_err().message, "{name}");
+                refused.push(name);
+            }
+        }
+    }
+    refused.sort();
+    let want = ["s09", "s10", "s19", "s20", "s21", "s24", "s25"];
+    let short: Vec<&str> = refused.iter().map(|n| &n[..3]).collect();
+    assert_eq!((files, short), (25, want.to_vec()));
 }

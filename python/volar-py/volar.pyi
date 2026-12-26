@@ -174,6 +174,7 @@ class _SolvedStrip(_StripElements):
 class _SolvedSurface(TypedDict):
     name: str
     chordwise: int
+    image_of: Optional[int]
     area: float
     mean_chord: float
     CL: float
@@ -462,6 +463,7 @@ class _SweepPointsBase(TypedDict):
     design_sets: Optional[int]
     mach_warnings: list[_MachWarning]
     dropped_trims: list[_DroppedTrim]
+    uses: _SweepUses
 
 class _SweepPoints(_SweepPointsBase, total=False):
     # Only when [output] has hq_category and hq_class.
@@ -553,6 +555,7 @@ class _CheckSweepBase(TypedDict):
 
 class _SweepPolars(TypedDict):
     file: str
+    path: str
     karman_tsien: bool
     wave_drag: Optional[float]
 
@@ -650,6 +653,7 @@ class _Stations(TypedDict):
 
 class _ShearSurface(TypedDict):
     name: str
+    image_of: Optional[int]
     y_min: float
     y_max: float
     stations: _Stations
@@ -671,6 +675,7 @@ class _TorsionStations(_Stations):
 
 class _TorsionSurface(TypedDict):
     name: str
+    image_of: Optional[int]
     y_min: float
     y_max: float
     stations: _TorsionStations

@@ -364,7 +364,16 @@ fn against_listing(name: &str, c: &Value, listing: &str) -> usize {
     let blocks: Vec<&str> = fs.split("\n  Surface #").skip(1).collect();
     let surfaces = c["surfaces"].as_array().unwrap();
     assert_eq!(blocks.len(), surfaces.len(), "{what}");
-    for (s, block) in surfaces.iter().zip(blocks) {
+    for (k, (s, block)) in surfaces.iter().zip(blocks).enumerate() {
+        // T3113: the listing names an image after its surface, just above it.
+        let of = |i: usize| surfaces[i]["name"].as_str().unwrap();
+        let named = block.lines().next().unwrap().trim_end();
+        assert!(named.ends_with(of(k)), "{what}: {named}");
+        let image = named.ends_with(" (YDUP)").then(|| k - 1);
+        assert_eq!(s["image_of"], serde_json::json!(image), "{what}: {named}");
+        if let Some(i) = image {
+            assert_eq!(format!("{} (YDUP)", of(i)), of(k), "{what}");
+        }
         let (global, local) = block.split_at(block.find("referred to Ssurf, Cave").unwrap());
         for (key, label) in SURFACE {
             rounds_to(

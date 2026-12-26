@@ -79,14 +79,13 @@ fn empty_surfaces(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> 
     let empty = volar_geom::input::EmptySurfaces::of(file);
     let of = |&k: &usize| {
         let s = &file.surfaces[k];
-        let one = volar_geom::input::EmptySurfaces::text_of(&s.name);
-        let message = empty.all.as_ref().unwrap_or(&one);
+        let message = empty.note(file, k).unwrap_or_default();
         let line = nth_line(text, s.line.saturating_sub(1));
         let blank = line.chars().take_while(|c| c.is_whitespace()).count();
         let number = line.trim_start().split([' ', '\t', ',']).next();
         let width = number.unwrap_or("").encode_utf16().count() as u32;
         let info = DiagnosticSeverity::INFORMATION;
-        let mut d = diagnostic(text, s.line, blank + 1, info, message);
+        let mut d = diagnostic(text, s.line, blank + 1, info, &message);
         d.range.end.character = d.range.start.character + width;
         d
     };

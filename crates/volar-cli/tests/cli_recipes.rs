@@ -615,11 +615,18 @@ fn recipe_tools_paths_exist() {
     assert!(page.contains("--json -q > r.json") && page.contains("--json -q > l.json"));
 }
 
-/// T1414: tools/plot/plot_json.py's usage text shows the same command
-/// lines, in the same order, as docs/cli-recipes.md's plot block (the
+/// T1414, T2762: each plot script's usage text shows the same command
+/// lines, in the same order, as docs/cli-recipes.md's plot block of it (the
 /// ```text block that runs the script), `--save` among them.
 #[test]
 fn plot_script_usage_matches_the_recipe() {
+    for script in ["plot_json.py", "plot_modes_locus.py"] {
+        usage_matches_the_recipe(script);
+    }
+}
+
+fn usage_matches_the_recipe(script: &str) {
+    let script = format!("tools/plot/{script}");
     let read = |rel: &str| {
         std::fs::read_to_string(workspace_root().join(rel))
             .unwrap()
@@ -630,11 +637,11 @@ fn plot_script_usage_matches_the_recipe() {
         .split("```text\n")
         .skip(1)
         .map(|b| &b[..b.find("```").unwrap()])
-        .find(|b| b.contains("tools/plot/plot_json.py"))
+        .find(|b| b.contains(&script))
         .expect("the plot block")
         .lines()
         .collect();
-    let script = read("tools/plot/plot_json.py");
+    let script = read(&script);
     let doc = &script[..script[3..].find("\"\"\"\n").unwrap()];
     let usage: Vec<&str> = doc
         .lines()
@@ -960,7 +967,7 @@ fn mesh_check_recipe() {
         Some((out.status.code(), text(&out.stdout), text(&out.stderr)))
     };
     let mut answers = Vec::new();
-    for k in 0..4 {
+    for k in 0..5 {
         let line = block(k, "```sh\n").trim_end();
         let (volar, script) = line.split_once(" | ").unwrap();
         let out = run(&dir, volar);
@@ -1004,6 +1011,20 @@ fn mesh_check_recipe() {
         assert_eq!(
             at(2.45),
             stops("Inner_Wing: section 2 is only 9.8 cells thick\n")
+        );
+        // T3109: a wing's edge has the other option, 10 cells still pass.
+        let edge = |e: f64| {
+            let mut v: serde_json::Value = serde_json::from_slice(&answers[0]).unwrap();
+            for s in v["solids"].as_array_mut().unwrap() {
+                s["thinnest"]["thickness"] = 9.0.into();
+            }
+            v["solids"][0]["edges"][0] = e.into();
+            check(v.to_string().as_bytes(), "3.4 0.25")
+        };
+        assert_eq!(edge(2.5), passes());
+        assert_eq!(
+            edge(2.55),
+            stops("Inner_Wing: its shortest edge is 10.2 cells long, give --chord-points more\n")
         );
     }
     std::fs::remove_dir_all(&dir).unwrap();

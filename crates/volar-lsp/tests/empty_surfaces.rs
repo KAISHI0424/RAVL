@@ -11,6 +11,7 @@
 use std::path::Path;
 
 use lsp_types::{Diagnostic, DiagnosticSeverity, Position, Range};
+use serde_json::Value;
 use volar_lsp::diagnostics::avl_diagnostics;
 use volar_testdata::{runs_dir, workspace_root};
 
@@ -118,7 +119,58 @@ fn no_sample_has_one() {
         let bytes = std::fs::read(&path).unwrap();
         let text = volar_io::text::decode(&bytes).text.into_owned();
         assert_eq!(notes(&text, Some(&path)), [], "{}", path.display());
+        let none = marked(&text, Some(&path)).concat();
+        assert!(none.iter().all(Option::is_none), "{}", path.display());
         files += 1;
     }
     assert!(files > 20, "{files}");
+}
+
+/// T3087: the `noVortices` of each surface of the model tree's answer and of
+/// the 3D view's (images included), whose empty surfaces have no panel but
+/// their strips.
+fn marked(text: &str, path: Option<&Path>) -> [Vec<Option<String>>; 2] {
+    let of = |v: &Value| -> Vec<Option<String>> {
+        let list = v["surfaces"].as_array().unwrap().iter();
+        list.map(|s| s.get("noVortices").map(|n| n.as_str().unwrap().into()))
+            .collect()
+    };
+    let drawn = volar_lsp::geometry::avl_geometry(text, path);
+    for s in drawn["surfaces"].as_array().unwrap() {
+        let count = |key: &str| s[key].as_array().unwrap().len();
+        assert_eq!(s.get("noVortices").is_some(), count("panels") == 0, "{s}");
+        assert!(count("strips") > 0, "{s}");
+    }
+    [of(&volar_lsp::model::avl_model(text, path)), of(&drawn)]
+}
+
+#[test]
+fn the_tree_and_the_3d_view_mark_the_same_surfaces() {
+    let full = "4 1.0 6 1.0";
+    let (wing, tail) = (Some(one("Wing")), Some(one("Tail é")));
+    let all = Some(ALL.to_string());
+    let cases = [
+        (full, full, [None, None]),
+        (full, "0 1.0 4 1.0", [None, tail.clone()]),
+        (full, "-2 1.0 4 1.0", [None, tail]),
+        ("0 1.0 6 1.0", full, [wing, None]),
+        ("0 1.0 6 1.0", "0 1.0 4 1.0", [all.clone(), all]),
+    ];
+    for (w, t, want) in cases {
+        let text = model(w, t);
+        let both = [want.to_vec(), want.to_vec()];
+        assert_eq!(marked(&text, None), both, "{w:?} {t:?}");
+    }
+    // An image has its surface's note.
+    let text = model("0 1.0 6 1.0", full).replacen("SECTION", "YDUPLICATE\n0\nSECTION", 1);
+    let wing = Some(one("Wing"));
+    let want = [vec![wing.clone(), None], vec![wing.clone(), wing, None]];
+    assert_eq!(marked(&text, None), want);
+    // Nothing is marked while the file has an error.
+    let broken = format!("{}SURFACE\nX\nno number\n", model("0 1.0 6 1.0", full));
+    let m = volar_lsp::model::avl_model(&broken, None);
+    assert_eq!(m["status"], "error");
+    for s in m["surfaces"].as_array().unwrap() {
+        assert!(s.get("noVortices").is_none(), "{s}");
+    }
 }

@@ -96,6 +96,11 @@ export function bodyLines(nodes, sides = 16) {
   return out;
 }
 
+/** T3087: the quads that draw a surface: its panels, or the strips of one without vortex elements. */
+export function drawnQuads(surface) {
+  return surface.panels.length > 0 ? surface.panels : (surface.strips ?? []);
+}
+
 /**
  * The scene for a `volar/geometry` answer: per surface the filled panels
  * (triangles) and the panel grid (lines), per body its lines. Returns
@@ -112,8 +117,10 @@ export function buildScene(geometry) {
     component: s.component,
     panels: s.panels.length,
     strips: Array.isArray(s.strips) ? s.strips.length : 0,
-    triangles: quadTriangles(s.panels),
-    grid: quadEdges(s.panels),
+    // T3087: no load: drawn in grey.
+    empty: typeof s.noVortices === "string",
+    triangles: quadTriangles(drawnQuads(s)),
+    grid: quadEdges(drawnQuads(s)),
   }));
   const bodies = (geometry.bodies ?? []).map((b) => ({
     name: b.name,
@@ -767,19 +774,23 @@ export function panelOfTriangle(panels, face) {
  * when `result` (`volar solve --json`) matches the geometry, the coloured
  * quantity's value to 5 significant digits; T1693: for Delta Cp also the
  * panel's chordwise vortex, from 1 at the leading edge; T2905: and the
- * change from the compared run `other` (`{label, result}`), if any. `null`
- * for no such panel.
+ * change from the compared run `other` (`{label, result}`), if any. T3104:
+ * a surface without vortex elements, whose panels are its strips, has its
+ * note there. `null` for no such panel.
  */
 export function panelLabel(geometry, result, quantity, index, panel, other = null) {
   const s = geometry?.surfaces?.[index];
-  if (s === undefined || !Number.isInteger(panel) || panel < 0 || panel >= s.panels.length) {
+  const k = stripOfPanel(geometry, index, panel)?.strip;
+  if (k === undefined) {
     return null;
   }
-  const k = Math.floor(panel / s.chordwise);
   const values = result === null || result === undefined ? null : panelValues(geometry, result, quantity);
   const strip = values === null ? undefined : result.cases[0].surfaces[index].strips[k];
   const number = Number.isInteger(strip?.number) ? strip.number : k + 1;
   const name = `${s.name}, strip ${number}`;
+  if (s.panels.length === 0) {
+    return s.noVortices === undefined ? name : `${name}: ${s.noVortices}`;
+  }
   if (values === null) {
     return name;
   }
@@ -794,14 +805,15 @@ export function panelLabel(geometry, result, quantity, index, panel, other = nul
 /**
  * T1651: the strip of panel `panel` of geometry surface `index`
  * (`{surface, strip}`, the strip counted from 0 on the surface), or null
- * for no such panel.
+ * for no such panel; T3104: a surface without vortex elements is drawn by
+ * its strips ({@link drawnQuads}), a panel each.
  */
 export function stripOfPanel(geometry, index, panel) {
   const s = geometry?.surfaces?.[index];
-  if (s === undefined || !Number.isInteger(panel) || panel < 0 || panel >= s.panels.length) {
+  if (s === undefined || !Number.isInteger(panel) || panel < 0 || panel >= drawnQuads(s).length) {
     return null;
   }
-  return { surface: index, strip: Math.floor(panel / s.chordwise) };
+  return { surface: index, strip: s.panels.length === 0 ? panel : Math.floor(panel / s.chordwise) };
 }
 
 /**

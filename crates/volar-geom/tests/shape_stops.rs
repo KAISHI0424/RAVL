@@ -2,14 +2,40 @@
 //! refuses an airfoil or body shape AVL stops or hangs on (`SEGSPL`: the
 //! first or last point repeated; `AKIMA` on a camber line that isn't a
 //! number) with the loader's message word for word, and builds the rest.
+//! T2811: the STL solids and the plates say the same.
 
 use proptest::prelude::*;
 use volar_geom::input::load_avl_bytes;
 use volar_geom::mesh::Mesh;
-use volar_io::avl::parse_avl_in;
+use volar_geom::plate::plate_mesh;
+use volar_geom::solids::{LayoutFailed, case_solids};
+use volar_io::avl::{AvlFile, parse_avl_in};
 use volar_testdata::workspace_root;
 
-/// Whether the loader refuses `text`; the mesh must agree, in its words.
+/// What refuses the shapes of `parsed` on the way to the solids: the skipped
+/// surfaces' reasons, or the bodies' layout, each without the place it names;
+/// and the plates' of every surface.
+fn solid_words(parsed: &AvlFile, dir: &std::path::Path) -> Vec<String> {
+    let after = |text: &str| {
+        let at = text.strip_prefix("section at line ").unwrap_or("0: ");
+        let rest = at.split_once(": ").map(|(_, rest)| rest.to_string());
+        rest.filter(|r| !r.is_empty())
+    };
+    let shape = |kept: &String| kept.starts_with("airfoil") || kept.starts_with("body shape");
+    let solids = match case_solids(parsed, dir, false, 8) {
+        Ok(s) => s.skipped.iter().filter_map(|s| after(&s.reason)).collect(),
+        Err(LayoutFailed(words)) => vec![words],
+    };
+    let plates = (parsed.surfaces.iter())
+        .filter_map(|s| plate_mesh(s, dir, 0.02, 5).err())
+        .filter_map(|e| after(&e.to_string()));
+    let mut all: Vec<String> = solids.into_iter().chain(plates).filter(shape).collect();
+    all.dedup();
+    all
+}
+
+/// Whether the loader refuses `text`; the mesh must agree, in its words, and
+/// so must the solids and the plates (T2811).
 fn refused(name: &str, text: &str, dir: &std::path::Path) -> bool {
     let loaded = load_avl_bytes(text.as_bytes(), dir);
     let parsed = parse_avl_in(text, dir).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -17,10 +43,12 @@ fn refused(name: &str, text: &str, dir: &std::path::Path) -> bool {
     match loaded {
         Err(l) => {
             assert_eq!(mesh.expect_err(name).0, l.message, "{name}");
+            assert_eq!(solid_words(&parsed, dir), [l.message], "{name}");
             true
         }
         Ok(_) => {
             mesh.unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(solid_words(&parsed, dir), [""; 0], "{name}");
             false
         }
     }

@@ -53,10 +53,11 @@ fn run(cli: Cli) -> ExitCode {
             names,
             solve,
             polars,
+            avl_text,
         } => {
             // T2223: a sweep file gets the sweep's own checks.
             if file.extension().is_some_and(|e| e == "toml") {
-                if [controls, designs, airfoils, limits, names, solve].contains(&true)
+                if [controls, designs, airfoils, limits, names, solve, avl_text].contains(&true)
                     || polars.is_some()
                 {
                     eprintln!(
@@ -66,6 +67,9 @@ fn run(cli: Cli) -> ExitCode {
                     return ExitCode::FAILURE;
                 }
                 return sweep::check(&file, json);
+            }
+            if avl_text {
+                return check::avl_text(&file);
             }
             let code = check::run(
                 &file,
@@ -132,6 +136,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            forces,
             designs,
             surfaces,
             strips,
@@ -162,6 +167,7 @@ fn run(cli: Cli) -> ExitCode {
                 ..Default::default()
             },
             solve::Listings {
+                forces: forces.options(),
                 run,
                 quiet,
                 output,
@@ -221,6 +227,7 @@ fn run(cli: Cli) -> ExitCode {
             yaw_rate,
             controls,
             state_from,
+            forces,
             designs,
             body,
             mixed,
@@ -260,6 +267,7 @@ fn run(cli: Cli) -> ExitCode {
                     ..Default::default()
                 },
                 solve::Listings {
+                    forces: forces.options(),
                     run,
                     quiet,
                     output,
@@ -501,6 +509,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            forces,
             designs,
             json,
             resultant,
@@ -522,6 +531,7 @@ fn run(cli: Cli) -> ExitCode {
                 ..solve::Overrides::default()
             },
             solve::Listings {
+                forces: forces.options(),
                 output,
                 force,
                 loads: Some(q),

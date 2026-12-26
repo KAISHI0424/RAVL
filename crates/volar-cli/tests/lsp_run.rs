@@ -824,6 +824,54 @@ fn vanilla_strip_table_fixture() {
     }
 }
 
+/// T3111: runs of the models with a surface without vortex elements
+/// (tests/data/empty-strips) as the results panel's tables read them, with
+/// the 3D view's words for each of their surfaces (`noVortices`):
+/// crates/volar-lsp/tests/run/empty-strips.json. Set
+/// `VOLAR_UPDATE_SNAPSHOTS=1` to rewrite it.
+#[test]
+fn empty_strips_fixture() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut got = serde_json::Map::new();
+    for name in ["tail-last", "all-empty"] {
+        let avl = root.join(format!("tests/data/empty-strips/{name}.avl"));
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_volar"))
+            .args(["solve", "--json"])
+            .arg(&avl)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let run: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let text = std::fs::read_to_string(&avl).unwrap();
+        let drawn = volar_lsp::geometry::avl_geometry(&text, Some(&avl));
+        let notes: Vec<Value> = drawn["surfaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.get("noVortices").cloned().unwrap_or(Value::Null))
+            .collect();
+        let surfaces: Vec<Value> = run["cases"][0]["surfaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                let strips = f["strips"].as_array().unwrap().iter();
+                let strips: Vec<Value> = strips.map(|t| json!({"number": t["number"]})).collect();
+                json!({"name": f["name"], "chordwise": f["chordwise"], "strips": strips})
+            })
+            .collect();
+        assert_eq!(surfaces.len(), notes.len(), "{name}");
+        got.insert(name.into(), json!({"notes": notes, "surfaces": surfaces}));
+    }
+    let got = Value::Object(got);
+    let snap = root.join("crates/volar-lsp/tests/run/empty-strips.json");
+    if std::env::var("VOLAR_UPDATE_SNAPSHOTS").as_deref() == Ok("1") {
+        std::fs::write(&snap, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
+    }
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&snap).unwrap()).unwrap();
+    assert_eq!(got, fixture);
+}
+
 /// T1639: an open `.run` editor's unsaved text runs: vanilla's `.run` with
 /// a sixth case added (case 5 retitled), not saved, runs case 6 (with its
 /// derivatives and modes) exactly as `volar solve`, `derivs` and `modes`

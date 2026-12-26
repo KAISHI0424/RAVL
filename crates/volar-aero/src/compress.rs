@@ -201,8 +201,8 @@ pub fn section_thickness_ratio(shape: &volar_geom::section::SectionShape) -> f64
 /// ([`volar_geom::section::section_shape`]).
 ///
 /// # Errors
-/// The first section whose shape can't be built, or AVL's stop on the
-/// spanwise spacing, as a message.
+/// The first section whose shape AVL does not take, in the loader's words, or
+/// AVL's stop on the spanwise spacing, as a message.
 pub fn strip_thickness_ratios(
     file: &volar_io::avl::AvlFile,
     dir: &std::path::Path,
@@ -211,7 +211,7 @@ pub fn strip_thickness_ratios(
     for surface in &file.surfaces {
         let mut r = Vec::with_capacity(surface.sections.len());
         for (k, section) in surface.sections.iter().enumerate() {
-            let shape = volar_geom::section::section_shape(section, dir)
+            let shape = volar_geom::section::section_shape_or_words(section, dir)
                 .map_err(|e| format!("surface {} section {}: {e}", surface.name.trim(), k + 1))?;
             r.push(section_thickness_ratio(&shape));
         }

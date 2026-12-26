@@ -534,6 +534,49 @@ pub fn file_json(path: &Path, lists: JsonLists, polars: Option<&Path>) -> (Strin
     (json_report(&name, &outcome), passed)
 }
 
+/// `volar check --avl-text` (T2789): the text AVL's INPUT prints for the
+/// file at `path`, named as given ([`volar_geom::input::load_avl_text`]), as
+/// its bytes on standard output. Exit code 1 for a file that can't be read
+/// or that AVL refuses, as the plain check reports it; 2, with the reason on
+/// standard error, for one whose text VOLAR does not have in full.
+pub fn avl_text(path: &Path) -> ExitCode {
+    use std::io::Write;
+    let name = path.display().to_string();
+    let bytes = match crate::input::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("volar check: can't read {name}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let latin1 = volar_io::text::decode(&bytes).latin1;
+    match volar_geom::input::load_avl_text(&bytes, dir, &name) {
+        Ok((_, text)) => match text.more {
+            Some(w) => {
+                let mut line = format!("volar check: {name}:{}: ", w.line).into_bytes();
+                line.extend(file_text(&w.message, latin1));
+                line.extend_from_slice(b"; VOLAR does not have all of AVL's text\n");
+                let _ = std::io::stderr().lock().write_all(&line);
+                ExitCode::from(2)
+            }
+            None => {
+                let mut out = std::io::stdout().lock();
+                match out.write_all(&text.bytes).and_then(|()| out.flush()) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(_) => ExitCode::FAILURE,
+                }
+            }
+        },
+        Err(e) => {
+            let _ = std::io::stderr()
+                .lock()
+                .write_all(&error_text(&name, &bytes, latin1, &e));
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Run `volar check` on `path`: exit code 0 when the file loads, 1 when it
 /// can't be read or AVL would refuse it (or stop while building it). With
 /// `json`, the result goes to standard output as one JSON object

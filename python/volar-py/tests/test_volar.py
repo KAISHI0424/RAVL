@@ -1378,6 +1378,9 @@ def test_sweep_points_equal_the_dry_run(tmp_path):
     assert got["model"] == path.parent / "sub.avl"
     assert got["mass"] is None
     assert got["run"] == path.parent / "sub.run"
+    # What the sweep uses, as the dry run and `check_sweep` give it.
+    dry = subprocess.run([VOLAR, "sweep", str(path), "--dry-run", "--json"], check=True, capture_output=True, text=True)
+    assert got["uses"] == json.loads(dry.stdout)["uses"] == volar.check_sweep(path)["uses"]
     dry = subprocess.run([VOLAR, "sweep", str(path), "--dry-run"], check=True, capture_output=True, text=True)
     rows = list(csv.reader(io.StringIO(dry.stdout)))
     assert rows[0] == got["parameters"]
@@ -3530,6 +3533,7 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
         (check, "no_wake_lag", "_NoWakeLag"),
         (dry, "no_wake_lag", "_NoWakeLag"),
         (check, "uses", "_SweepUses"),
+        (dry, "uses", "_SweepUses"),
         (check["properties"]["uses"], "polars", "_SweepPolars"),
         (check["properties"]["uses"], "mode_system", "_SweepModeSystem"),
     ]:

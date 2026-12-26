@@ -1,0 +1,19 @@
+mset
+0
+oper
+m
+v 10
+
+a a 4
+b b 3
+d1 d1 5
+x
+s
+
+
+mode
+n
+w
+
+
+quit

@@ -671,6 +671,16 @@ test("T1750: the preview copies as tab-separated text", async () => {
     ],
   };
   assert.strictEqual(f.previewText(parted), "#\ta b\terror\n1\t0.5\tone two three \n2\t\tx  y\n");
+  // T3076: nor is it pasted as a formula.
+  const formula = {
+    caption: "",
+    header: ["#", "-a"],
+    rows: [
+      ["1", "-0.5"],
+      ["2", "+1+1"],
+    ],
+  };
+  assert.strictEqual(f.previewText(formula), "#\t'-a\n1\t-0.5\n2\t'+1+1\n");
   assert.strictEqual(
     f.previewMarkdown("Points", p),
     "### Points\n\n| # | alpha | WING.section2.chord |\n| --- | ---: | ---: |\n| 1 | 0 | 0.5 |\n| 2 | 2.5 | -1e-7 |\n",
@@ -1590,6 +1600,19 @@ test("T1770: the preview names the files the sweep reads", async () => {
     "Reads model plane.avl, mass none, run plane.run",
   );
   assert.strictEqual(f.previewFiles(answer("error")), null);
+  // T3105: with the rest that the sweep uses; null for a sweep the check refuses.
+  const lines = ["model plane.avl, mass none, run plane.run, run case 2", "polars plane.polars, Karman-Tsien"];
+  const used = { ...full, uses: { mass: null, run: "/w/plane.run" }, used_lines: lines };
+  assert.strictEqual(
+    f.previewFiles(used),
+    "Reads model plane.avl, mass none, run plane.run, run case 2; polars plane.polars, Karman-Tsien",
+  );
+  assert.strictEqual(f.previewFiles({ ...used, used_lines: null }), "Reads model plane.avl, mass none, run plane.run");
+  // A companion taken without being named shows in its empty field as well.
+  const field = f
+    .fieldsOf({ ...used, sweep: { ...(full.sweep as object), run: null } })
+    .fields.find((x) => x.id === "sweep.run");
+  assert.strictEqual(field?.placeholder, "plane.run beside the model");
 });
 
 test("T1771: the summary table of the CSV the sweep wrote", async () => {

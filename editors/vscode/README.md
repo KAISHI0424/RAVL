@@ -13,7 +13,8 @@ double-click to frame the whole model. Selecting a tree item highlights its
 surface (and its `YDUPLICATE` image), and turns the view to it when it is out
 of sight; clicking a surface jumps to its
 `SURFACE` line; Escape clears the highlight. The view redraws as you edit,
-and when the model's airfoil or body files (`.dat`) change on disk.
+and when the model's airfoil or body files (`.dat`) change on disk. A surface
+without vortex elements (`Nchordwise` 0) is grey in the view and in the tree.
 
 **Airfoil and body files:**
 
@@ -170,7 +171,9 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   `NAME.csv`; never over an existing file)
   and opens it here. When a run case trims alpha to a lift coefficient, it
   asks first: that alpha sweep, or the trimmed drag polar of that case. The VOLAR Model tree's **Sweeps** node lists the sweep
-  files beside the `.avl` file that sweep it.
+  files beside the `.avl` file that sweep it; a file's tooltip names what the
+  sweep uses: its mass and run files, the run case, the section polars, the
+  levels and how the mode columns are built.
 - Name a `volar sweep` file `*.sweep.toml` and click the tree button at the
   top right (or run **VOLAR: Open Sweep Editor**, or use **Open With...**) to
   edit it as a form: model files, sampling, one group per parameter (a list,
@@ -279,7 +282,8 @@ and when the model's airfoil or body files (`.dat`) change on disk.
   reads, re-runs the case shown (setting `volar.autoRun`, on by default); with
   section polars, saving `NAME.polars` or a polar file it names does too.
 - Each table's **Copy** button copies it as tab-separated text (pastes into
-  a spreadsheet as columns), **MD** copies it as a Markdown table, **Copy
+  a spreadsheet as columns; a title or name such as `=1+1` with an
+  apostrophe before it, so that it stays text), **MD** copies it as a Markdown table, **Copy
   report** copies every table as one Markdown report (**Save report** writes
   it to a `.md` file), **Save JSON** saves the run's answer as
   `NAME-case-N.volar-solve.json` (checked against the solve schema, below;

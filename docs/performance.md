@@ -121,7 +121,12 @@ What the table shows:
   points: 204 MB at the peak; 920 MB when each copied the velocities). The AIC matrix is an
   eighth of a setup and moved surfaces start from it, so it is kept.
   Measured as Linux counts the program's memory in
-  `crates/volar-aero/tests/setup_memory.rs`. A single solve
+  `crates/volar-aero/tests/setup_memory.rs`. A fast grid with one
+  reference point per Mach number keeps none of the matrices and never holds
+  the velocity ones (T2814): eight Mach numbers on 4 threads peak at 367 MB
+  instead of 780 MB, the results among them, in the same time. An exact grid
+  with one state per setup doesn't hold the velocity matrices either (T3118):
+  312 MB instead of 746 MB (`crates/volar-aero/tests/grid_memory.rs`). A single solve
   (`exec::solve`, T2826) sums the velocity matrices row by row instead of
   holding them, bit for bit the same (`solve_memory.rs`): at b737's counts doubled (6020
   vortices, `volar solve --convergence`) the program peaks at 1.1 GB

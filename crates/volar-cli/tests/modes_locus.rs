@@ -359,3 +359,76 @@ fn each_system_has_its_own_rows_and_name() {
         }
     }
 }
+
+/// T2762: `tools/plot/plot_modes_locus.py --points` with `args`, in `dir`.
+#[cfg(target_os = "linux")]
+fn plot_points(dir: &std::path::Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let out = std::process::Command::new("python3")
+        .current_dir(dir)
+        .arg(workspace_root().join("tools/plot/plot_modes_locus.py"))
+        .arg("--points")
+        .args(args)
+        .output()
+        .unwrap();
+    let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+    (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+/// T2762: the plot script's points are the files' rows, bit for bit, and a
+/// file without the `system` column is the full system's.
+#[test]
+#[cfg(target_os = "linux")]
+fn the_plot_script_draws_every_row() {
+    let dir = temp("plot");
+    let mut want = Vec::new();
+    for (model, options, file) in [
+        ("plane.avl", &[][..], "full.csv"),
+        ("plane.avl", &["--approximate"][..], "approximate.csv"),
+        ("supra.avl", &["--approximate", "--rate-terms"][..], "r.csv"),
+    ] {
+        let (avl, csv) = (runs_dir().join(model), dir.join(file));
+        let mut args = vec!["modes", avl.to_str().unwrap(), "-q"];
+        args.extend(["--locus", csv.to_str().unwrap()]);
+        args.extend(options);
+        assert!(volar(&args).status.success(), "{model}");
+        let text = std::fs::read_to_string(csv).unwrap();
+        let named = text.starts_with("case,sigma,omega,system\n");
+        assert_eq!(named, !options.is_empty());
+        for l in text.lines().skip(1) {
+            let t: Vec<&str> = l.split(',').collect();
+            let n = |k: usize| t[k].parse::<f64>().unwrap();
+            let system = if named { t[3] } else { "full" };
+            want.push(serde_json::json!({
+                "case": t[0].parse::<usize>().unwrap(), "system": system,
+                "sigma": n(1), "omega": n(2),
+            }));
+        }
+    }
+    let (code, out, err) = plot_points(&dir, &["full.csv", "approximate.csv", "r.csv"]);
+    assert_eq!((code, err.as_str()), (Some(0), ""));
+    let got: Vec<serde_json::Value> = serde_json::from_str(&out).unwrap();
+    assert_eq!(got, want);
+    let systems: std::collections::BTreeSet<&str> =
+        got.iter().map(|p| p["system"].as_str().unwrap()).collect();
+    assert_eq!(
+        Vec::from_iter(systems),
+        ["approximate", "approximate+rate-terms", "full"]
+    );
+    // What is no such file is refused by name.
+    for (text, message) in [
+        ("t,u\n0,1\n", "not a file of volar modes --locus"),
+        ("", "not a file of volar modes --locus"),
+        ("case,sigma,omega\n1,2\n", "line 2: 2 values, not 3"),
+        (
+            "case,sigma,omega\n1,2,x\n",
+            "line 2: could not convert string to float: 'x'",
+        ),
+    ] {
+        std::fs::write(dir.join("bad.csv"), text).unwrap();
+        let (code, out, err) = plot_points(&dir, &["full.csv", "bad.csv"]);
+        assert_eq!((code, out.as_str()), (Some(1), ""), "{text}");
+        assert_eq!(err, format!("plot_modes_locus.py: bad.csv: {message}\n"));
+    }
+    assert_eq!(plot_points(&dir, &[]).0, Some(2));
+    std::fs::remove_dir_all(dir).unwrap();
+}

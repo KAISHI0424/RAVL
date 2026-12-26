@@ -22,7 +22,7 @@ All `line` and `endLine` values are 0-based (LSP convention).
 | `title` | object or `null` | The configuration header block: `name` (the title line), `line`, `endLine` |
 | `header` | object or `null` | Header values: `title`, `mach`, `iysym`, `izsym`, `zsym`, `sref`, `cref`, `bref`, `xyzRef` (3 numbers), `cdp` (number or `null`) |
 | `summary` | object or `null` | AVL's counts after `LOAD`: `bodies`, `surfaces`, `strips`, `vortices` (images included), `controls`, `designs` |
-| `surfaces` | array | Each: `name`, `detail` (Nchord, Nspan), `line` (the `SURFACE` line), `endLine`, `noThickness` (T2971: the numbers of its sections without a thickness, for any of which `volar stl` leaves the surface out unless `--flat-thickness` gives it one; empty while the file has an error), `sections` |
+| `surfaces` | array | Each: `name`, `detail` (Nchord, Nspan), `line` (the `SURFACE` line), `endLine`, `noThickness` (T2971: the numbers of its sections without a thickness, for any of which `volar stl` leaves the surface out unless `--flat-thickness` gives it one; empty while the file has an error), `sections`, and `noVortices` (T3087: the editor's note on a surface without vortex elements; no such key for any other surface or while the file has an error) |
 | `surfaces[].sections` | array | Each: `index` (1-based in its surface), `detail` (y, chord), `airfoil` (T2584: the airfoil with its largest thickness and camber, as `volar check --airfoils` prints it; `null` for a flat section or while the file has an error), `line`, `endLine`, `controls` and `designs` (each `{name, line}`) |
 | `bodies` | array | Each: `name`, `detail` (Nbody), `line`, `endLine` |
 | `controls` | array | One per AVL control variable, in order: `name`, `uses` (each `{surface, section, line}`) |
@@ -75,6 +75,7 @@ y right, z up), in the file's length unit.
 | `surfaces[].panels` | array | Per vortex element, 4 corners in the same order, at the chord fractions `XPT` of `MAKESURF` (summed from `DXV / CHORDV`; the last edge is the trailing edge). The panels tile each strip exactly |
 | `surfaces[].boundLegs` | array | Per vortex element, `[RV1, RV2]` |
 | `surfaces[].controlPoints` | array | Per vortex element, `RC` |
+| `surfaces[].noVortices` | string | Only on a surface without vortex elements (its `panels` are empty): the note the editor shows on its `Nchordwise`. The 3D view draws its strips in grey with this text as tooltip (T3087) |
 | `bodies` | array | One per AVL body, images included: `name`, `source` (0-based `BODY` index in the file), `image`, `nodes` (each `[x, y, z, radius]` of the source line, `RL` and `RADL`) |
 
 # `volar/geometryItems`: the 3D view's Show menu (T2847)
@@ -132,7 +133,10 @@ column names `volar sweep` knows: its outputs, derivatives and mode
 columns), `"uses"` (T1758: `{"mass", "run"}`, the files `volar sweep`
 reads: the named file beside the sweep file, or else the model's
 companion, when it reads; `null` when none does; `uses` itself is `null`
-for a document without a file path), `"cases"` (T1758: the run cases of
+for a document without a file path), `"used_lines"` (T3096: what the sweep
+uses, the lines `volar check` prints for it in its own folder, which the
+Sweeps view's tooltip shows; `null` without a file path, and while a file
+it names does not read or a derived expression divides by zero), `"cases"` (T1758: the run cases of
 that run file, `{"number", "title"}` each; empty without one),
 `"derived_error"` (T1931: `{"line", "message"}` of the first
 `[[derived]]` expression that divides by zero at a point, which the form

@@ -5,8 +5,8 @@
 
 import { ranPolars, runDescription, USUAL_FACTOR, type RunAnswer, type RunOptions } from "../commands/report";
 import type { DifferenceMode, NumberFormat } from "../settings";
-import { avlNumber } from "../numbers";
-import { caseName, titleApart } from "../tree/nodes";
+import { avlNumber, spreadsheetCell } from "../numbers";
+import { caseName, imageOf, titleApart } from "../tree/nodes";
 
 /**
  * T1674: results of a trimmed run name its targets after the heading, as
@@ -326,6 +326,30 @@ export const DRAG_FROM = "drag from";
  */
 function dragFrom(source: unknown): string {
   return source === "polar" ? "polar" : source === "cdcl" ? "CDCL" : source === null ? "none" : "";
+}
+
+/**
+ * T3111: per surface of a run, the text for one without vortex elements
+ * (`chordwise` 0), whose loads are all 0: the words of `volar check` and the
+ * 3D view (`volar_geom::input::EmptySurfaces`), an image's naming the
+ * surface of the file; null for a surface with elements, or from a program
+ * that doesn't say.
+ */
+export function emptyNotes(surfaces: readonly Json[]): (string | null)[] {
+  const all = surfaces.every((f) => f.chordwise === 0);
+  return surfaces.map((f, i) =>
+    f.chordwise !== 0
+      ? null
+      : all
+        ? "no surface has vortex elements (Nchordwise is 0): the surfaces carry no load and the far field is NaN, as in AVL"
+        : `surface \`${imageOf(surfaces, i) ?? String(f.name)}\` has no vortex elements (Nchordwise is below 1): it carries no load, as in AVL`,
+  );
+}
+
+/** T2944, T3111: a table's caption of those lines of `parts` that are there, each once. */
+function captionOf(parts: readonly (string | null | undefined)[]): { caption?: string } {
+  const lines = [...new Set(parts.filter((p) => typeof p === "string"))];
+  return lines.length === 0 ? {} : { caption: lines.join("\n") };
 }
 
 /** T1632: the title of the table with a row per surface, above the folded strip tables. */
@@ -1019,7 +1043,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
     // T1914: the category and class the levels are for, as `volar modes --table` heads its levels block.
     const lv = obj(obj((a as unknown as Json).modes).levels);
     const named = (c: unknown) => (c === "IIL" ? "II-L" : c === "IIC" ? "II-C" : String(c));
-    // T2757: a caption says "-" for a number the run could not give.
+    // T2757: a caption says "-" for a number the run could not give (T3098: and the damping column).
     const said = (x: unknown, d: number) => (x === "NaN" || Number.isNaN(x) ? "-" : v(x, d));
     const notes = [
       missingModesNote(m.modes as Json[]),
@@ -1056,7 +1080,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
         v(k.re, 5),
         v(k.im, 5),
         v(k.natural_frequency, 5),
-        v(k.damping_ratio, 4),
+        // T3098: a mode at exactly zero has none (0/0).
+        said(k.damping_ratio, 4),
         v(k.period, 4),
         v(k.time_to_half, 4),
         v(k.time_to_double, 4),
@@ -1108,6 +1133,8 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
   // T3003: when the strips' profile drag comes from more than one place.
   const allStrips = surfaces.flatMap((f) => (Array.isArray(f.strips) ? (f.strips as Json[]) : []));
   const mixed = new Set(allStrips.map((t) => t.drag_source)).size > 1;
+  const factorLine = critical === null ? undefined : factorCaption([obj(a.result).kappa]).caption;
+  const empty = emptyNotes(surfaces);
   if (surfaces.length > 0) {
     // T1632: one row per surface (its CL as FS prints it, on Sref and on
     // the surface's own area), then each surface's strips, folded.
@@ -1129,10 +1156,10 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
             ]),
       ]),
       links: surfaces.map((f) => stripTableTitle(String(f.name))),
-      ...(critical === null ? {} : factorCaption([obj(a.result).kappa])),
+      ...captionOf([...empty, factorLine]),
     });
   }
-  for (const f of surfaces) {
+  for (const [i, f] of surfaces.entries()) {
     const strips = Array.isArray(f.strips) ? (f.strips as Json[]) : [];
     tables.push({
       title: stripTableTitle(String(f.name)),
@@ -1152,7 +1179,7 @@ export function resultTables(a: RunAnswer, n: number, format: NumberFormat = "av
       ]),
       folded: true,
       strips: true,
-      ...(critical === null ? {} : factorCaption([obj(a.result).kappa])),
+      ...captionOf([empty[i], factorLine]),
     });
   }
   // T1694: each surface's Delta Cp (the run's `dcp`, `--elements`), one
@@ -1223,10 +1250,11 @@ function captionLines(t: Table): string[] {
 /**
  * Table `t` as tab-separated text: its title, headings and rows, then
  * (T1911) its caption's lines. T2991: a tab or a line end inside a cell (a
- * run case's title, a failed case's error) is a space.
+ * run case's title, a failed case's error) is a space; T3076: and none is
+ * pasted as a formula.
  */
 export function tableText(t: Table): string {
-  const cell = (s: string) => s.replace(/\s*[\t\r\n]+\s*/g, " ");
+  const cell = (s: string) => spreadsheetCell(s.replace(/\s*[\t\r\n]+\s*/g, " "));
   const line = (cells: readonly string[]) => cells.map(cell).join("\t");
   return [cell(t.title), line(t.columns), ...t.rows.map(line), ...captionLines(t)].map((l) => `${l}\n`).join("");
 }

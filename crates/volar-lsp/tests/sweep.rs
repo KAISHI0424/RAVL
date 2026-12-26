@@ -157,6 +157,8 @@ fn the_form_of_a_file_with_every_key_is_exact() {
         "columns": volar_lsp::sweep::column_names(),
         // T1758: no mass or run file reads, so no run cases.
         "uses": {"mass": null, "run": null},
+        // T3096: refused: its files do not read.
+        "used_lines": null,
         "cases": [],
         // T1931: no derived expression divides by zero.
         "derived_error": null,
@@ -5543,4 +5545,49 @@ fn every_refused_table_has_its_fix() {
     // The parameter's own `path` line has it too.
     assert_eq!(fixes(text, 6, 6)[0].title, "Change to `elevator`");
     assert!(fixes(text, 0, 3).is_empty());
+}
+
+/// T3096: the lines `volar check` prints in the sweep file's folder
+/// (volar-cli's `check_sweep.rs` has the same ones for these files).
+#[test]
+fn the_form_lists_what_the_sweep_uses() {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/sweepfile");
+    let here = data.join("s.sweep.toml");
+    let text = std::fs::read_to_string(data.join("sweep.toml")).unwrap();
+    let lines = |text: &str| sweep_form_at(text, Some(&here))["used_lines"].clone();
+    let first = "model sub.avl, mass none, run sub.run, run case 1";
+    assert_eq!(lines(&text), json!([first]));
+    // The model's companion, another case, levels and the mode system.
+    let more = text
+        .replace("run = \"sub.run\"\ncase = 1\n", "case = 2\n")
+        .replace(
+            "[output]\n",
+            "[output]\nhq_category = \"A\"\nhq_class = \"I\"\nrate_terms = true\n\
+             lag_pairs = [\"Wing:Tail\"]\n",
+        );
+    assert_eq!(
+        lines(&more),
+        json!([
+            "model sub.avl, mass none, run sub.run, run case 2",
+            "levels: category A, class I",
+            "mode system: rate terms, lag pairs Wing:Tail",
+        ])
+    );
+    // Section polars, whose side file must read.
+    let polars = text.replace(
+        "case = 1\n",
+        "case = 1\npolars = \"sub.avl\"\nkarman_tsien = true\nwave_drag = 0.95\n",
+    );
+    let want = json!([first, "polars sub.avl, Karman-Tsien, wave drag 0.95"]);
+    assert_eq!(lines(&polars), want);
+    for refused in [
+        polars.replace("polars = \"sub.avl\"", "polars = \"nope.polars\""),
+        text.replace("sub.run", "nope.run"),
+        text.replace("sub.avl", "nope.avl"),
+        format!("{text}\n[[derived]]\npath = \"Cref\"\nexpr = \"1 / (alpha - alpha)\"\n"),
+    ] {
+        assert_ne!(refused, text);
+        assert_eq!(lines(&refused), json!(null), "{refused}");
+    }
+    assert_eq!(sweep_form(&text)["used_lines"], json!(null));
 }

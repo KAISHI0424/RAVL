@@ -235,7 +235,7 @@ pub fn notes(c: &CaseSolids, stl: bool) -> String {
 /// The lines `volar stl --info` prints after the summary (task T637): per
 /// solid, by its name in the STL, its [`volar_geom::solids::SolidInfo`]:
 /// triangle count, area, enclosed volume and the x, y and z ranges of its
-/// corners, and for a wing its thinnest section (`thin`, one per solid, from
+/// corners, its triangles' shortest and longest edge (T2983), and for a wing its thinnest section (`thin`, one per solid, from
 /// [`thinnest`]). Numbers print in Rust's shortest form that reads back
 /// exactly.
 pub fn info_lines(c: &CaseSolids, thin: &[Option<(usize, f64)>]) -> String {
@@ -252,6 +252,9 @@ pub fn info_lines(c: &CaseSolids, thin: &[Option<(usize, f64)>]) -> String {
             for (k, axis) in ["x", "y", "z"].iter().enumerate() {
                 text.push_str(&format!(", {axis} {} to {}", lo[k], hi[k]));
             }
+        }
+        if let Some([short, long]) = i.edges {
+            text.push_str(&format!(", edges {short} to {long}"));
         }
         if let Some((section, t)) = thin {
             text.push_str(&format!(", thinnest section {section}: {t}"));
@@ -370,6 +373,7 @@ fn json_info(
             "area": i.area,
             "volume": i.volume,
             "bounds": bounds,
+            "edges": i.edges,
             "thinnest": thin[k].map(|(n, t)| json!({ "section": n, "thickness": t })),
         })
     };

@@ -577,7 +577,14 @@ pub fn solve_grid_with(
             .par_iter()
             .map(|(_, gs)| {
                 let p = &points[groups[gs[0]].1[0]];
-                ready(Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref))
+                // T2814, T3118: no other reference point or state needs its
+                // matrices.
+                let new = match (fast, gs.len(), groups[gs[0]].1.len()) {
+                    (true, 1, _) => Prepared::for_fast_states,
+                    (false, 1, 1) => Prepared::for_one_state,
+                    _ => Prepared::new,
+                };
+                ready(new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref))
             })
             .collect();
         // Each reference point's group with its base setup, and whether

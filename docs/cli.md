@@ -61,6 +61,7 @@ Usage: `volar check [OPTIONS] <FILE>`
 | `--names` |  |  | Before the report, list the surfaces and bodies (and their YDUPLICATE images) as AVL's LOAD prints them ("Building surface: ..."); text output only |
 | `--solve` |  |  | Then also solve every run case as `volar solve --case all` does (trimmed from a fresh session) and report a failed trim (exit code 1) or a solver warning as a diagnostic line, with a summary line (text output only) |
 | `--polars` | `<FILE>` |  | Also check a section-polar side file against the .avl file (its lines and polar CSVs, as volar solve --polars reads them): every line that is refused as a diagnostic line (exit code 1), else how many sections have a polar and each section's table; with --solve the run cases are solved with the polars (swept when the side file has the swept line, which the summary line then names); with --json, a polars object [default: NAME.polars beside the .avl file, if any] |
+| `--avl-text` |  |  | Print the text AVL 3.52 prints while it loads the file, byte for byte, instead of the report, to compare with AVL's screen (exit code 2 for a file whose text VOLAR does not have in full) |
 
 ## `volar mass`
 
@@ -132,7 +133,7 @@ Usage: `volar stl [OPTIONS] <FILE>`
 | `--skip` | `<NAME>` |  | Leave out the surface or body NAME (as the .avl file names it, in any case) and its YDUPLICATE image; may be given again |
 | `--body-points` | `<N>` | `24` | Points around each body ring |
 | `--scale` | `<K\|m>` |  | Multiply every coordinate by K, or give m to convert to metres with the Lunit of FILE's .mass file (FILE with the extension .mass; units m, cm, mm, ft, in) |
-| `--info` |  |  | Also print each solid's triangle count, area, enclosed volume, bounding box and thinnest section (after any scaling) and each section's airfoil on stderr, and name the pairs of solids that overlap |
+| `--info` |  |  | Also print each solid's triangle count, area, enclosed volume, bounding box, shortest and longest triangle edge and thinnest section (after any scaling) and each section's airfoil on stderr, and name the pairs of solids that overlap |
 | `--json` |  |  | With --info, print it all, the notes and the warnings too, as one JSON object on standard output instead |
 | `-q`, `--quiet` |  |  | Leave out the .avl and .run files' warnings on stderr (errors are still printed) |
 
@@ -188,6 +189,9 @@ Usage: `volar solve [OPTIONS] <FILE>`
 | `--beta` | `<DEG>` |  | Set beta directly to this angle (degrees) |
 | `--mach` | `<M>` |  | Use this Mach number instead of the run case's |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--polars` | `<FILE>` |  | Take each strip's profile drag and section moment from section polar tables instead of the .avl file's CDCL (VOLAR's own): FILE has one `surface, section, polar.csv` line per section with a polar, the CSV paths relative to FILE; the strips' Reynolds numbers come from the run case's velocity and its density's ISA altitude. Strips read past a table's edge are named on stderr. Run cases that need trim are trimmed with the polars |
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
@@ -232,6 +236,9 @@ Usage: `volar derivs [OPTIONS] <FILE>`
 | `--yaw-rate` | `<R>` |  | Set the yaw rate r'b/2V (stability axes) directly, as a .run file's `rb/2V -> rb/2V = R` line does (a run case of a .run file) |
 | `--control` | `<NAME=DEG>` |  | Set a control's deflection directly (degrees); may be given once per control |
 | `--state-from` | `<FILE>` |  | Run at the state that `volar trim --json` wrote to this file for the --case (one case): its alpha, beta, nonzero rates p'b/2V, qc/2V, r'b/2V and every control deflection, as the options of those names set them |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's ADES/DESIGN lines scale) for the solve; may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--body` |  |  | Print the geometry-axis derivatives (AVL's SB listing) instead of the stability-axis ones (ST) |
 | `--mixed` |  |  | Print the stability-axis forces with body-axis moments (AVL's SM listing) instead of the stability-axis derivatives (ST) |
@@ -442,6 +449,9 @@ Usage: `volar loads [OPTIONS] <FILE>`
 | `--karman-tsien` |  |  | With --polars: the polar tables were measured at Mach 0; read them with the Karman-Tsien rule at the case's Mach number (each strip's cl taken back to Mach 0, cm corrected; VOLAR's own) |
 | `--wave-drag` | `<KAPPA>` |  | Add Lock's wave drag, 20 (M - M_cr)^4 above each strip's Korn critical Mach number, to its profile drag (with --polars); KAPPA is Korn's technology factor, 0.87 conventional, 0.95 supercritical (VOLAR's own); with --json, cdw is its share of CD |
 | `--kappa` | `<KAPPA>` |  | With --karman-tsien: the technology factor of the critical Mach checks (the warnings and the JSON's strip lists) without --wave-drag (default 0.87, a conventional section; VOLAR's own) |
+| `--trailing-legs` |  |  | Count the forces on the vortices' trailing legs along the surfaces too (AVL's option T in OPER's O menu, off there as here); a note on stderr says so, since AVL's listings have no line for it |
+| `--no-profile-drag` |  |  | Leave out the strips' profile drag, the .avl file's CDCL polars (AVL's option V switched off); the run case's CDo stays |
+| `--body-velocity` |  |  | Let the bound legs see the bodies' velocity as well as the vortices' (AVL's option N); without bodies nothing changes |
 | `--design` | `<NAME=VAL>` |  | Set a design variable (AVL's DELDES, which the geometry's DESIGN lines scale); may be given once per design variable (they are zero otherwise, as in AVL) |
 | `--json` |  |  | Print the loads as one JSON object instead of the CSV (see docs/cli-json.md); with several run cases, NAME_caseK.json files |
 | `--resultant` |  |  | Also print on stderr the summed force of each kind of load (surface, viscous, body; with --polars the section couples too) and in all, with its moment about the run case's reference point, then the total as coefficients (`CX CY CZ Cl Cm Cn`, AVL's body axes, with the run case's `CDo`) |

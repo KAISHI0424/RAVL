@@ -431,6 +431,28 @@ fn what_a_sweep_uses() {
         assert_eq!(code, Some(0), "{text}");
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(lines_of(&v), uses, "{v}");
+        // T3089: and the dry run's JSON the same as the check's; T3094: from
+        // another folder each path opens there.
+        for at in [dir.as_path(), dir.parent().unwrap()] {
+            let file = dir.join("s.toml");
+            let file = file.strip_prefix(at).unwrap().to_str().unwrap();
+            let json_of = |args: &[&str]| -> serde_json::Value {
+                let (code, json, err) = volar(at, args);
+                assert_eq!(code, Some(0), "{text}{err}");
+                serde_json::from_str(&json).unwrap()
+            };
+            let check = json_of(&["check", file, "--json"]);
+            let dry = json_of(&["sweep", file, "--dry-run", "--json"]);
+            assert_eq!(check["uses"], dry["uses"], "{text}");
+            let u = &check["uses"];
+            let paths = [&u["model"], &u["mass"], &u["run"], &u["polars"]["path"]];
+            let paths = paths.map(|p| p.as_str().map(|p| at.join(p)));
+            assert_eq!(paths[3].is_some(), text.contains("polars = "), "{u}");
+            for p in paths.iter().flatten() {
+                assert_eq!(p.parent().unwrap(), dir, "{p:?}");
+                assert!(p.is_file(), "{p:?}");
+            }
+        }
         let uses: String = uses.iter().map(|u| format!("  {u}\n")).collect();
         assert_eq!(out, format!("s.toml: sweep file OK, 2 points\n{uses}"));
     }

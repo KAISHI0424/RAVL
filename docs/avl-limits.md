@@ -49,3 +49,39 @@ AVL's outcomes:
 | Input line (`LINE`, `CHARACTER*256`) | `volar_io::lexer::LINE_LENGTH` | 256 | reads the first 256 bytes | the same 256 bytes, in UTF-8 files too; a character the cut splits is dropped, with a warning (T278) | probe `records`, `utf8-lines/` |
 | Numbers on a line (`GETFLT`) | `volar_io::userio::GETFLT_COLUMNS` | 128 | reads numbers from those columns only | the same bytes, in UTF-8 files too; the `.avl` writer refuses longer lines (T606) | probe `records`, `utf8-lines/` |
 | `CONTROL` and `DESIGN` numbers (`GETFLT(LINE(NNAME+1:120))`) | `volar_io::avl::NUMBERS_END` | 120 | reads the numbers from those columns only | the same bytes, in UTF-8 files too; a character split at byte 120 is kept whole, so AVL and VOLAR both refuse its number (T278); the `.avl` writer refuses longer lines (T606) | probe `records`, `utf8-lines/` |
+
+## Files whose load text VOLAR does not have in full
+
+`volar check --avl-text` prints the text AVL prints while it loads a file,
+byte for byte. For four kinds of file it stops with exit code 2 and names
+the reason instead, because AVL reads or writes something there that is not
+in the file. In quotes: the words of the message that tell the kind. The
+files are the ones among the 402 loads recorded with AVL
+(`tests/data/startup/load-text.txt`; folders of `tests/data/`).
+
+- "can't be trusted" (14 files): a limit AVL does not check when it goes over
+  it (surfaces, strips, vortices or body nodes of the file's own, not of an
+  image), so it writes over other arrays. In these recorded loads the
+  overwrite does not reach the text, and the text VOLAR would print is
+  AVL's; nothing says so for another file or another build of AVL. Files:
+  `avl-quirks/kcmax/s06_both.avl`, `avl-quirks/kcmax/s08_two_surfaces.avl`,
+  `avl-quirks/nfmax/f05_plain_101.avl`, `avl-quirks/nfmax/f07_ydup_then_101.avl`,
+  `avl-quirks/nfmax/f12_101_then_eof_line.avl`, `avl-quirks/nfmax/f14_101_then_comments.avl`,
+  `avl-quirks/nlmax/n05_stray_node_501.avl`, `avl-quirks/nsmax/a05_two_surfaces_501.avl`,
+  `avl-quirks/nsmax/a08_ydup_first_then_over.avl`, `avl-quirks/nvmax/b04_one_5050.avl`,
+  `avl-quirks/nvmax/b11_two_surfaces_5001.avl`, `avl-quirks/nvmax/b12_ydup_then_over.avl`,
+  `avl-quirks/nvmax/b13_both_over.avl`, `avl-quirks/strips500/two_surfaces_500.avl`.
+- "past its arrays" (2 files): a `CDCL` polar without a middle point (all
+  its `CL` values equal, or one of them NaN). AVL looks for the middle point
+  outside the polar's three and prints what stands there: 0 for the drag
+  bucket's numbers, and then that the previous section has no polar. Files:
+  `avl-quirks/cdcl/c07_all_equal.avl`, `avl-quirks/cdcl/c08_nan.avl`.
+- "keeps body" (4 files): a `BFILE` that is missing or does not read, after
+  an earlier airfoil or body file did. AVL builds the body from the points
+  it read last and counts it, or fails to with messages of its own; VOLAR
+  drops the body with AVL's message for a missing file. Files:
+  `avl-quirks/bfile/b03_missing_after_afile.avl`, `avl-quirks/bfile/b09_read_error_after_afile.avl`,
+  `avl-quirks/bfile/b19_missing_after_good_body.avl`, `missing-shape-files/m02_missing_bfile.avl`.
+- "AVL cuts it inside" (1 file): a line over 256 bytes whose cut splits a
+  UTF-8 character. AVL prints the character's first byte, which is not text;
+  VOLAR drops the character. File: `avl-quirks/utf8-lines/w05_quote_past_byte_256.avl`.

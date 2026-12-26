@@ -2,7 +2,7 @@
 // Pure functions of the model, so they can be tested without a server.
 
 import { avlNumber } from "../numbers";
-import type { Model, RunCases, Variable } from "./model";
+import type { Model, RunCases, Surface, Variable } from "./model";
 
 /** A tree node: what it shows and where it jumps to. */
 export interface Node {
@@ -14,6 +14,8 @@ export interface Node {
   readonly icon: string;
   /** Show the icon in the error colour. */
   readonly error?: boolean;
+  /** T3087: show the icon greyed: a surface without vortex elements. */
+  readonly grey?: boolean;
   /** 0-based line to reveal when clicked. */
   readonly line?: number;
   /** Run case (from 1) to run when clicked (T119). */
@@ -61,7 +63,12 @@ export const UNNAMED = "-unnamed-";
 /** T136: what the tree keeps of a run: each surface's name and strip cl. */
 export interface RunSummary {
   /** T1843: not there when the answer has no strip forces. */
-  readonly surfaces?: readonly { readonly name: string; readonly strips: readonly { readonly cl: unknown }[] }[];
+  readonly surfaces?: readonly {
+    readonly name: string;
+    readonly strips: readonly { readonly cl: unknown }[];
+    /** T3113: the place of the surface it is the image of, null for the file's own; not there from an older program. */
+    readonly image_of?: number | null;
+  }[];
   /** T1719: the solve's total CL and alpha (degrees), when it gives them. */
   readonly CL?: number;
   readonly alpha?: number;
@@ -95,39 +102,66 @@ export function runSummary(result: unknown): RunSummary | undefined {
     ...(c.surfaces === undefined
       ? {}
       : {
-          surfaces: (c.surfaces as { name?: unknown; strips?: unknown }[]).map((f) => ({
+          surfaces: (c.surfaces as { name?: unknown; strips?: unknown; image_of?: unknown }[]).map((f) => ({
             name: String(f.name),
+            ...(typeof f.image_of === "number" || f.image_of === null ? { image_of: f.image_of } : {}),
             strips: Array.isArray(f.strips) ? (f.strips as { cl: unknown }[]).map((t) => ({ cl: t.cl })) : [],
           })),
         }),
   };
 }
 
+/**
+ * T2877: the surface that surface `i` is the `YDUPLICATE` image of, or
+ * undefined for one of the file's own. AVL puts an image right after its
+ * surface and names it "NAME (YDUP)", cut at its titles' 40 characters:
+ * that tells where a run from an older program has no `image_of` (T3113).
+ */
+export function imageOf(
+  surfaces: readonly { readonly name?: unknown; readonly image_of?: unknown }[],
+  i: number,
+): string | undefined {
+  const names = surfaces.map((f) => String(f.name));
+  const place = surfaces[i].image_of;
+  if (place === null || typeof place === "number") {
+    return place === null ? undefined : names[place];
+  }
+  const own = i > 0 ? names[i - 1] : undefined;
+  return own !== undefined && names[i] !== own && names[i] === `${own} (YDUP)`.slice(0, 40).trimEnd() ? own : undefined;
+}
+
 /** T136: the results nodes under run case `n` once it has run. */
 export function resultNodes(n: number, run: RunSummary): Node[] {
   const id = `runcase/${n}`;
   const cl = (v: unknown) => (typeof v === "number" ? `cl ${avlNumber(v, 4)}` : "");
-  const strips = (surfaces: NonNullable<RunSummary["surfaces"]>): Node => ({
-    id: `${id}/strips`,
-    label: "Strips",
-    description: `${surfaces.reduce((k, f) => k + f.strips.length, 0)} strips`,
-    icon: "list-flat",
-    // T1632: the table with a row per surface.
-    results: "Strips",
-    children: surfaces.map((f, i) => ({
-      id: `${id}/strips/${i}`,
-      label: f.name,
-      description: `${f.strips.length} strips`,
-      icon: "symbol-class",
-      children: f.strips.map((t, k) => ({
-        id: `${id}/strips/${i}/${k}`,
-        label: `Strip ${k + 1}`,
-        description: cl(t.cl),
-        icon: "symbol-field",
-        children: [],
+  const strips = (surfaces: NonNullable<RunSummary["surfaces"]>): Node => {
+    // T2877: the images' strips are counted apart as well.
+    const of = surfaces.map((_, i) => imageOf(surfaces, i));
+    const sum = (fs: typeof surfaces) => fs.reduce((k, f) => k + f.strips.length, 0);
+    const images = sum(surfaces.filter((_, i) => of[i] !== undefined));
+    return {
+      id: `${id}/strips`,
+      label: "Strips",
+      description: `${sum(surfaces)} strips${images > 0 ? ` (${images} in images)` : ""}`,
+      icon: "list-flat",
+      // T1632: the table with a row per surface.
+      results: "Strips",
+      children: surfaces.map((f, i) => ({
+        id: `${id}/strips/${i}`,
+        label: f.name,
+        description: `${f.strips.length} strips`,
+        ...(of[i] === undefined ? {} : { tooltip: `YDUPLICATE image of ${of[i]}` }),
+        icon: "symbol-class",
+        children: f.strips.map((t, k) => ({
+          id: `${id}/strips/${i}/${k}`,
+          label: `Strip ${k + 1}`,
+          description: cl(t.cl),
+          icon: "symbol-field",
+          children: [],
+        })),
       })),
-    })),
-  });
+    };
+  };
   return [
     { id: `${id}/forces`, label: "Forces", icon: "symbol-number", results: "Forces and moments (FT)", children: [] },
     {
@@ -267,7 +301,7 @@ export function sweepsNode(
   files: readonly string[],
   descriptions: ReadonlyMap<
     string,
-    { text: string; error: boolean; failed?: string; refused?: string; mach?: string; trims?: string }
+    { text: string; error: boolean; failed?: string; refused?: string; mach?: string; trims?: string; uses?: string }
   > = new Map(),
 ): Node {
   return {
@@ -284,8 +318,10 @@ export function sweepsNode(
         // T1939: and a derived expression's division by zero.
         // T2212: and a refused Mach value.
         // T2363: and the base case's trims the sweep drops.
+        // T3096: first what the sweep uses.
         tooltip: [
           f,
+          descriptions.get(f)?.uses,
           descriptions.get(f)?.refused,
           descriptions.get(f)?.mach,
           descriptions.get(f)?.trims,
@@ -312,6 +348,14 @@ export function sweepsNode(
       };
     }),
   };
+}
+
+/** T3087: a surface node's tooltip, and whether it is greyed: first the note on its missing vortex elements. */
+function surfaceNote(s: Surface, thickness: number): Pick<Node, "tooltip" | "grey"> {
+  const flat = flatTooltip(s.noThickness ?? [], s.sections.length, thickness);
+  return s.noVortices === undefined
+    ? { tooltip: flat }
+    : { grey: true, tooltip: [s.noVortices, ...(flat === undefined ? [] : [flat])].join("\n") };
 }
 
 /**
@@ -380,7 +424,7 @@ export function buildNodes(
       id: `surface/${i}`,
       label: s.name,
       description: s.detail ?? undefined,
-      tooltip: flatTooltip(s.noThickness ?? [], s.sections.length, flatThickness),
+      ...surfaceNote(s, flatThickness),
       icon: "symbol-class",
       line: s.line,
       children: s.sections.map((sec) => ({

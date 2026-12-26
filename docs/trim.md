@@ -39,6 +39,39 @@ By default the roll and yaw rates are constrained in stability axes (`LSA_RATES`
 - **A singular system is where VOLAR differs.** When a variable moves nothing (an aileron with gain 0 driven by the rolling moment), AVL's `LUDCMP` divides by zero, takes a NaN step and ends like a NaN target, with a NaN state. VOLAR stops at once with `TrimError::Singular` ("matrix is singular: zero pivot in column 6") and keeps the finite state, so the next run case can still trim. The recorded session is in `tests/data/trimsing/`.
 - **State carried between run cases.** Each run case starts from the state the previous one left. Replaying the 55 reference sessions case by case reproduces AVL's 187 iterations; a trim started from zero may take another number of steps.
 
+## How exact are the control derivatives
+
+AVL doesn't turn the lattice for a control: it solves once for the circulation's slope with each control and adds slope times deflection, for the forces, the derivatives and the trim alike (as it does with the [design variables](designs.md)). That slope counts the freestream, the rotation and the bodies along the turned normals (asetup.f's `GUCALC`), but not the velocity the vortices themselves give there. So AVL's control derivatives are not the slope of a solve with the control's normals turned, even at zero deflection. They come out up to 2.5 % small on AVL's samples (the slat's Cm 1.4 % large), and a trim then finds a deflection that much too large. VOLAR gives AVL's numbers. The table shows both, per degree at 4 degrees of alpha with the controls at zero (the rows that are 0 by symmetry are left out):
+
+| Sample | Control | Derivative | AVL | Normals turned | AVL is below by |
+| --- | --- | --- | --- | --- | --- |
+| plane | aileron | Cl | 2.016e-2 | 2.037e-2 | 1.0 % |
+| plane | aileron | Cn | 6.169e-4 | 6.233e-4 | 1.0 % |
+| plane | elevator | CL | 1.054e-2 | 1.054e-2 | 0.1 % |
+| plane | elevator | Cm | -6.134e-2 | -6.138e-2 | 0.1 % |
+| plane | rudder | Cl | 8.005e-5 | 8.054e-5 | 0.6 % |
+| plane | rudder | Cn | -6.162e-4 | -6.197e-4 | 0.6 % |
+| supra | flap | CL | 5.304e-2 | 5.382e-2 | 1.5 % |
+| supra | flap | Cm | 2.104e-4 | 2.148e-4 | 2.1 % |
+| supra | aileron | Cl | -1.049e-2 | -1.063e-2 | 1.4 % |
+| supra | aileron | Cn | -4.819e-4 | -4.889e-4 | 1.4 % |
+| supra | elevator | CL | 7.085e-3 | 7.090e-3 | 0.1 % |
+| supra | elevator | Cm | -3.035e-2 | -3.037e-2 | 0.1 % |
+| supra | rudder | Cl | 9.583e-5 | 9.621e-5 | 0.4 % |
+| supra | rudder | Cn | -9.088e-4 | -9.114e-4 | 0.3 % |
+| b737 | slat | CL | -1.237e-3 | -1.239e-3 | 0.2 % |
+| b737 | slat | Cm | -5.903e-4 | -5.821e-4 | -1.4 % |
+| b737 | flap | CL | 3.873e-2 | 3.969e-2 | 2.4 % |
+| b737 | flap | Cm | 5.746e-3 | 5.770e-3 | 0.4 % |
+| b737 | aileron | Cl | -2.943e-3 | -2.993e-3 | 1.6 % |
+| b737 | aileron | Cn | -2.220e-4 | -2.257e-4 | 1.7 % |
+| b737 | elevator | CL | 1.590e-2 | 1.606e-2 | 1.0 % |
+| b737 | elevator | Cm | -8.420e-2 | -8.508e-2 | 1.0 % |
+| b737 | rudder | Cl | 1.120e-3 | 1.148e-3 | 2.4 % |
+| b737 | rudder | Cn | -5.036e-3 | -5.166e-3 | 2.5 % |
+
+`crates/volar-aero/tests/control_slopes.rs::the_page_has_the_table` makes the table. `crates/volar-aero/tests/control_slopes.rs::the_full_slope_is_the_tangent` checks the reason: with the vortices' own velocity added, the circulation's slope is the tangent of the turned solve.
+
 ## Where the reference data comes from
 
 - `tools/run_avl_ref.sh` runs one AVL session per sample over all its run cases; the logs in `reference/outputs/<case>/avl.log` hold the printed steps and the FT and ST files hold the converged states.

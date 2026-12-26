@@ -58,6 +58,10 @@
             "type": "number",
             "description": "The enclosed volume"
           },
+          "edges": {
+            "$ref": "#/$defs/range",
+            "description": "Its triangles' shortest and longest edge"
+          },
           "bounds": {
             "type": "object",
             "description": "The lowest and highest coordinates of its corners",
@@ -111,6 +115,7 @@
           "area",
           "volume",
           "bounds",
+          "edges",
           "thinnest"
         ],
         "additionalProperties": false

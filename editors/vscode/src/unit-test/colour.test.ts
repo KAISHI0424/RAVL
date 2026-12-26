@@ -17,6 +17,7 @@ interface Scene {
   panelColours(panels: unknown[], values: number[], map: string, min: number, max: number): number[];
   triadAxes(az: number, el: number): { x: Vec; y: Vec; z: Vec };
   panelOfTriangle(panels: unknown[], face: number): number;
+  drawnQuads(s: unknown): unknown[];
   panelChanges(
     g: unknown,
     r: unknown,
@@ -404,6 +405,21 @@ test("the strip of a panel and its outline", async () => {
   assert.deepStrictEqual(s.stripOfPanel(g, 4, 0), { surface: 4, strip: 0 });
   assert.strictEqual(s.stripOfPanel(g, 0, 96), null);
   assert.strictEqual(s.stripOfPanel(g, 9, 0), null);
+  // T3104: a surface without vortex elements is drawn by its strips, one of them bad here.
+  const note = "surface `H-stab` has no vortex elements";
+  const all = g.surfaces as (Surface & { strips: number[][][] })[];
+  const strips = all[2].strips.map((q, k) => (k === 1 ? [q[0], [Number.NaN, 0, 0], q[2], q[3]] : q));
+  const empty = { ...g, surfaces: all.map((x, i) => (i === 2 ? { ...x, panels: [], strips, noVortices: note } : x)) };
+  const drawn = s.drawnQuads(empty.surfaces[2]);
+  const hit = (face: number) => s.stripOfPanel(empty, 2, s.panelOfTriangle(drawn, face))?.strip;
+  assert.deepStrictEqual([0, 1, 2, 3, 4].map(hit), [0, 0, 2, 2, 3]);
+  const last = 2 * (strips.length - 1);
+  assert.deepStrictEqual([last - 1, last].map(hit), [strips.length - 1, undefined]);
+  assert.strictEqual(s.panelLabel(empty, null, "cl", 2, 2), `H-stab, strip 3: ${note}`);
+  assert.strictEqual(s.panelLabel(empty, null, "cl", 2, strips.length), null);
+  assert.strictEqual(s.panelLabel(empty, null, "cl", 2, -1), null);
+  assert.strictEqual(s.panelLabel(empty, null, "cl", 0, 95), "Wing, strip 12");
+  assert.deepStrictEqual(s.stripOfPanel(empty, 0, 95), { surface: 0, strip: 11 });
   // T1710: a vortex's panel: the 6 of each H-stab strip lie one after the other.
   const panels = (g.surfaces as { panels: number[][][] }[])[2].panels;
   for (let vortex = 0; vortex < 6; vortex++) {

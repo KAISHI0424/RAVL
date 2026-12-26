@@ -1727,7 +1727,54 @@ fn step_count(start: f64, stop: f64, step: f64) -> usize {
     ((stop - start) / step + 1e-9).floor() as usize + 1
 }
 
+/// The files a sweep reads, in the words of `volar sweep --dry-run` and
+/// `volar check`: `model M, mass X, run R`, `none` for a companion that does
+/// not exist.
+#[must_use]
+pub fn files_line(model: &str, mass: Option<&str>, run: Option<&str>) -> String {
+    let [mass, run] = [mass, run].map(|f| f.unwrap_or("none"));
+    format!("model {model}, mass {mass}, run {run}")
+}
+
 impl SweepFile {
+    /// What the sweep uses, as `volar check` lists it (T2758) and the Sweeps
+    /// tree of VS Code shows it (T3096): [`files_line`] with the base run
+    /// case, and where the file has them the section polars, the levels'
+    /// category and class and how the mode columns' system is built.
+    #[must_use]
+    pub fn used_lines(&self, model: &str, mass: Option<&str>, run: Option<&str>) -> Vec<String> {
+        let case = self.case.unwrap_or(1);
+        let files = files_line(model, mass, run);
+        let mut lines = vec![format!("{files}, run case {case}")];
+        if let Some(p) = &self.polars {
+            let kt = if p.karman_tsien { ", Karman-Tsien" } else { "" };
+            let drag = (p.wave_drag).map_or(String::new(), |k| format!(", wave drag {k}"));
+            lines.push(format!("polars {}{kt}{drag}", p.file));
+        }
+        if let Some((category, class)) = &self.hq {
+            lines.push(format!("levels: category {category}, class {class}"));
+        }
+        let system = &self.mode_system;
+        let mut built = Vec::new();
+        if system.approximate == Some(true) {
+            built.push("approximate".to_string());
+        }
+        if system.rate_terms == Some(true) {
+            built.push("rate terms".to_string());
+        }
+        if let Some(lag) = &system.lag {
+            built.push(format!("lag {lag}"));
+        }
+        if !system.lag_pairs.is_empty() {
+            let pairs = system.lag_pairs.iter().map(|(a, b)| format!("{a}:{b}"));
+            built.push(format!("lag pairs {}", pairs.collect::<Vec<_>>().join(" ")));
+        }
+        if !built.is_empty() {
+            lines.push(format!("mode system: {}", built.join(", ")));
+        }
+        lines
+    }
+
     /// The derived values (T1551) at a point whose parameters have the
     /// values `row`, in [`SweepFile::derived`] order.
     ///

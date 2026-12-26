@@ -18,6 +18,7 @@ import {
   resultNodes,
   runCasesNode,
   runFileOf,
+  imageOf,
   runSummary,
   failedRun,
   sameFile,
@@ -240,7 +241,7 @@ test("results nodes after a run of vanilla, exact", () => {
     [
       ["runcase/1/forces", "Forces", "", "Forces and moments (FT)"],
       ["runcase/1/derivatives", "Derivatives", "", "Stability derivatives (ST)"],
-      ["runcase/1/strips", "Strips", "41 strips", "Strips"],
+      ["runcase/1/strips", "Strips", "41 strips (18 in images)", "Strips"],
       ["runcase/1/modes", "Modes", "eigenvalues", "volar.showModes"],
     ],
   );
@@ -263,6 +264,69 @@ test("results nodes after a run of vanilla, exact", () => {
       "runcase/1/strips/0/1 Strip 2 [cl 1.2719]",
       "runcase/1/strips/0/2 Strip 3 [cl 1.2763]",
     ],
+  );
+  // T2877: the names and counts of AVL's FS listing of the same run, whose images carry a tooltip.
+  const listing = fs.readFileSync(path.resolve(SNAPS, "../../../../reference/outputs/vanilla/probe/fsb-1.txt"), "utf8");
+  const listed = [...listing.matchAll(/Surface # *\d+ +(.*\S) *\r?\n.*# Spanwise = *(\d+)/g)].map((m) => [
+    m[1],
+    `${m[2]} strips`,
+  ]);
+  assert.strictEqual(listed.length, 5);
+  assert.deepStrictEqual(
+    nodes[2].children.map((n) => [n.label, n.description]),
+    listed,
+  );
+  assert.deepStrictEqual(
+    nodes[2].children.map((n) => n.tooltip),
+    [undefined, "YDUPLICATE image of Wing", undefined, "YDUPLICATE image of H-stab", undefined],
+  );
+  // An image follows its surface, cut at AVL's 40 characters; a surface that only has such a name is none.
+  const long = "A wing whose title is as long as it gets";
+  for (const [names, of] of [
+    [
+      ["W", "W (YDUP)", "W (YDUP)"],
+      [undefined, "W", undefined],
+    ],
+    [
+      ["W (YDUP)", "W", "T (YDUP)"],
+      [undefined, undefined, undefined],
+    ],
+    [
+      [long.slice(0, 37), `${long.slice(0, 37)} (Y`],
+      [undefined, long.slice(0, 37)],
+    ],
+    [
+      [long, long],
+      [undefined, undefined],
+    ],
+  ] as const) {
+    assert.deepStrictEqual(
+      names.map((_, i) =>
+        imageOf(
+          names.map((name) => ({ name })),
+          i,
+        ),
+      ),
+      of,
+    );
+  }
+  // T3113: a run that says which is an image is taken at its word.
+  const told = [
+    { name: "W", image_of: null },
+    { name: "W (YDUP)", image_of: null },
+    { name: "Port", image_of: 1 },
+  ];
+  assert.deepStrictEqual(
+    told.map((_, i) => imageOf(told, i)),
+    [undefined, undefined, "W (YDUP)"],
+  );
+  const cases = [{ surfaces: told.map((f) => ({ ...f, strips: [{ cl: 0 }] })) }];
+  const summary = runSummary({ cases });
+  assert.ok(summary);
+  const node = resultNodes(1, summary)[2];
+  assert.deepStrictEqual(
+    [node.description, node.children[2].tooltip],
+    ["3 strips (1 in images)", "YDUPLICATE image of W (YDUP)"],
   );
   // Only cases that ran have them; ids stay unique.
   const tree = runCasesNode(loadRunCases("vanilla"), new Map([[2, run]]));
@@ -493,4 +557,37 @@ test("surface tooltips tell of a missing thickness", () => {
   // An older server's answer says nothing of it.
   const old: Model = { ...m, surfaces: m.surfaces.map((s) => ({ ...s, noThickness: undefined })) };
   assert.ok(tips(old).every((t) => t === undefined));
+});
+
+test("T3087: a surface without vortex elements is grey, its note before the one on Export STL", () => {
+  const m = load("vanilla.avl");
+  const with_ = (empty: readonly number[], note: string): Model => ({
+    ...m,
+    surfaces: m.surfaces.map((s, i) => (empty.includes(i) ? { ...s, noVortices: note } : s)),
+  });
+  const shown = (model: Model) =>
+    buildNodes(model, undefined, undefined, [], new Map(), 0)
+      .filter((n) => n.id === "surfaces")
+      .flatMap((n) => n.children.map((s) => [s.grey, s.tooltip]));
+  const stl = "No thickness: Export STL leaves the surface out (setting volar.stlFlatThickness)";
+  assert.deepStrictEqual(shown(m), [
+    [undefined, undefined],
+    [undefined, stl],
+    [undefined, stl],
+  ]);
+  const one = "surface `H-stab` has no vortex elements (Nchordwise is below 1): it carries no load, as in AVL";
+  assert.deepStrictEqual(shown(with_([1], one)), [
+    [undefined, undefined],
+    [true, `${one}\n${stl}`],
+    [undefined, stl],
+  ]);
+  const all = "no surface has vortex elements (Nchordwise is 0): the surfaces carry no load";
+  assert.deepStrictEqual(shown(with_([0, 1, 2], all)), [
+    [true, all],
+    [true, `${all}\n${stl}`],
+    [true, `${all}\n${stl}`],
+  ]);
+  // Nothing else of the tree changes.
+  const grey = JSON.stringify(buildNodes(with_([0, 1, 2], all))).match(/"grey":true/g);
+  assert.strictEqual(grey?.length, 3);
 });

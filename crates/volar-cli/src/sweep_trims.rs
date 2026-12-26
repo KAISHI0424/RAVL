@@ -62,8 +62,11 @@ pub fn at_line(message: &str) -> serde_json::Value {
 /// The `uses` of `volar check FILE.toml --json` (T3084), what the text's
 /// indented lines name (T2758): the `model`, `mass` and `run` files (null for
 /// a companion that does not exist), the base run case, the section `polars`
-/// (null without) and how the mode columns' system is built.
+/// (null without; its side file as the sweep file at `path` names it and,
+/// T3094, as `path` from there) and how the mode columns' system is built.
+/// T3089: also the dry run's.
 pub fn uses_json(
+    path: &Path,
     sweep: &SweepFile,
     (model, mass, run): (&Path, &Path, &Path),
 ) -> serde_json::Value {
@@ -71,6 +74,7 @@ pub fn uses_json(
     let polars = sweep.polars.as_ref().map(|p| {
         serde_json::json!({
             "file": p.file,
+            "path": path.with_file_name(&p.file).display().to_string(),
             "karman_tsien": p.karman_tsien,
             "wave_drag": p.wave_drag,
         })

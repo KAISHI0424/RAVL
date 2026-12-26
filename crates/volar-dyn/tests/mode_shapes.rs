@@ -145,6 +145,35 @@ fn references_follow_the_mode_names() {
     }
 }
 
+/// T3093: every ratio is finite however small the eigenvalue is; at exactly
+/// zero the rates and the positions have none left.
+#[test]
+fn a_shape_near_zero_is_finite() {
+    for (rf, rate, name) in [
+        (je::TH, je::Q, ModeName::ShortPeriod),
+        (je::PH, je::P, ModeName::Roll),
+    ] {
+        for re in [-1e-30, 1e-30, -1e-300, 1e-300, 1e-310, 5e-324, 0.0, -0.0] {
+            let mut vector = [Complex { re: 0.25, im: 0.0 }; NSYS];
+            vector[rf].re = 0.5;
+            for j in [je::P, je::Q, je::R] {
+                vector[j].re = 0.5 * re;
+            }
+            let value = volar_dyn::eigen::Eigenvalue { re, im: 0.0 };
+            let s = mode_shape(&Mode { value, vector }, name, 50.0).unwrap();
+            for j in 0..NSYS {
+                assert!(s.amplitude(j).is_finite(), "{re}: state {j}");
+                assert!(s.phase_degrees(j).is_finite(), "{re}: state {j}");
+            }
+            // The rate over |lambda| is the angle it turns, with its sign.
+            let want = if re.abs() < 1e-308 { 0.0 } else { re.signum() };
+            assert!((s.ratios[rate].re - want).abs() <= 1e-15, "{re}");
+            assert!(s.amplitude(je::X) <= 1e-30, "{re}");
+            assert!((s.ratios[je::W].re - 0.25 / 50.0 / 0.5).abs() <= 1e-15);
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 

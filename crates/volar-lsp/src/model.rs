@@ -83,6 +83,10 @@ pub fn avl_model(text: &str, path: Option<&Path>) -> Value {
             .is_some_and(|shape| shape.has_no_thickness())
     };
 
+    // T3087: what the editor's note says of a surface without vortex elements.
+    let empty = outlined.map(|f| (f, volar_geom::input::EmptySurfaces::of(f)));
+    let no_vortices = |k| empty.as_ref().and_then(|(f, e)| e.note(f, k));
+
     let mut surfaces = Vec::new();
     let mut bodies = Vec::new();
     let mut title = None;
@@ -138,14 +142,18 @@ pub fn avl_model(text: &str, path: Option<&Path>) -> Value {
                     "designs": designs,
                 }));
             }
-            surfaces.push(json!({
+            let mut surface = json!({
                 "name": s.name,
                 "detail": s.detail,
                 "line": line(s),
                 "endLine": end(s),
                 "noThickness": no_thickness,
                 "sections": sections,
-            }));
+            });
+            if let Some(note) = no_vortices(si) {
+                surface["noVortices"] = note.into();
+            }
+            surfaces.push(surface);
         }
     }
     let [controls, designs] = groups.map(|g| {

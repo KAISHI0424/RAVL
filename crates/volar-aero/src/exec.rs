@@ -2014,6 +2014,31 @@ impl Prepared {
         Self::build(file, mesh, mach, xyz_ref, body_ref, aic, none, Factors::New)
     }
 
+    /// [`Prepared::new`] for [`Prepared::solve_fast`] alone (T2814): the unit
+    /// velocities are built with it, the same bits, and none of the matrices
+    /// is kept (nor the velocity ones ever held), so that a grid of many Mach
+    /// numbers holds next to nothing per setup. Nothing else may be asked of
+    /// it, as of [`Prepared::for_one_state`].
+    pub(crate) fn for_fast_states(
+        file: &AvlFile,
+        mesh: &Mesh,
+        mach: f64,
+        xyz_ref: [f64; 3],
+        body_ref: [f64; 3],
+    ) -> Result<Self, SolveError> {
+        let mut p = Self::for_one_state(file, mesh, mach, xyz_ref, body_ref)?;
+        p.aic = std::sync::Arc::new(crate::aic::Aic {
+            n: 0,
+            matrix: Vec::new(),
+            lvnc: Vec::new(),
+        });
+        p.lu = std::sync::Arc::default();
+        let options = (p.beta, &p.planes, &p.core);
+        let v = crate::velsum::unit_velocities_once(mesh, options, &p.unit_solutions());
+        p.unit_v = std::sync::OnceLock::from(v);
+        Ok(p)
+    }
+
     /// This setup with OPER's force options `forces` (its menu's `T`, `V` and
     /// `N`, T991): every solve, load and trim from it includes what they
     /// say, and so do the setups moved from it. [`Prepared::new`] starts
@@ -2775,15 +2800,17 @@ impl Prepared {
     /// The unit solutions' velocities, built on the first call.
     #[must_use]
     pub fn unit_velocities(&self) -> &crate::velsum::UnitVelocities {
-        self.unit_v.get_or_init(|| {
-            let sol = crate::unit::UnitSolutions {
-                g0: self.g0.clone(),
-                gd: self.gd.clone(),
-                gg: self.gg.clone(),
-                warning: self.warning,
-            };
-            crate::velsum::unit_velocities(&self.mats, &sol)
-        })
+        self.unit_v
+            .get_or_init(|| crate::velsum::unit_velocities(&self.mats, &self.unit_solutions()))
+    }
+
+    fn unit_solutions(&self) -> crate::unit::UnitSolutions {
+        crate::unit::UnitSolutions {
+            g0: self.g0.clone(),
+            gd: self.gd.clone(),
+            gg: self.gg.clone(),
+            warning: self.warning,
+        }
     }
 
     /// Each vortex's force at `point` (SFFORC's `FGAM`, `DCP` and their

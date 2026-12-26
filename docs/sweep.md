@@ -134,6 +134,12 @@ Put these tables in a copy of `sweep.toml` in place of its own
 sweep` on that copy solves only those two points, and its two rows equal
 rows 2 and 5 of a fresh sweep byte for byte.
 
+Every CSV that `volar` writes holds the names of surfaces and bodies and the
+error messages exactly as they are, so that a program reads them back. A
+spreadsheet takes a cell that begins with `=`, `+`, `-` or `@` for a formula:
+import the text columns of a file made from someone else's model as text. The
+VS Code panels' **Copy** buttons put an apostrophe before such a cell (T3076).
+
 `--parquet FILE` (T800) also writes the table as one Parquet file
 (`volar_cli::sweep_parquet`): one column per CSV column under the CSV's
 names, parameters `REQUIRED DOUBLE`, outputs `OPTIONAL DOUBLE` (null in a

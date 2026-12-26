@@ -6,6 +6,8 @@
 //!   volume, bounding box), in the STL's names and order.
 //! - A surface's line ends with its thinnest section and that section's
 //!   thickness, the library's times the scale; a body's doesn't (T2976).
+//! - The shortest and longest edge (T2983) are those of the triangles read
+//!   back from the OBJ file of every sample, after a scale too.
 //! - After them comes a line per section with its airfoil, `volar check
 //!   --airfoils`' own words (T2585), on every sample; not for a surface
 //!   left out by `--skip`.
@@ -107,6 +109,8 @@ struct Line {
     area: f64,
     volume: f64,
     bounds: [[f64; 3]; 2],
+    /// The shortest and longest edge (T2983).
+    edges: [f64; 2],
     /// The thinnest section and its thickness (T2976).
     thinnest: Option<(usize, f64)>,
 }
@@ -126,8 +130,8 @@ fn info(err: &str) -> Vec<Line> {
             let rest = l.strip_prefix("volar stl: ").unwrap();
             let (name, rest) = rest.split_once(": ").unwrap();
             let parts: Vec<&str> = rest.split(", ").collect();
-            assert!(parts.len() == 6 || parts.len() == 7, "{l}");
-            let thinnest = parts.get(6).map(|p| {
+            assert!(parts.len() == 7 || parts.len() == 8, "{l}");
+            let thinnest = parts.get(7).map(|p| {
                 let (k, t) = p
                     .strip_prefix("thinnest section ")
                     .unwrap()
@@ -154,12 +158,14 @@ fn info(err: &str) -> Vec<Line> {
             let (x0, x1) = range(parts[3], "x ");
             let (y0, y1) = range(parts[4], "y ");
             let (z0, z1) = range(parts[5], "z ");
+            let (short, long) = range(parts[6], "edges ");
             Line {
                 name: name.to_string(),
                 triangles,
                 area: num(parts[1], "area "),
                 volume: num(parts[2], "volume "),
                 bounds: [[x0, y0, z0], [x1, y1, z1]],
+                edges: [short, long],
                 thinnest,
             }
         })
@@ -178,7 +184,9 @@ fn vanilla_exact() {
          volar stl: wrote {}: 1 solid, 590 triangles\n\
          volar stl: Wing: 590 triangles, area 16.58116515224191, volume 0.398339163006274, \
          x -0.000004601479952246578 to 0.9994084099850742, y -5 to 5, \
-         z -0.035400265309508704 to 1.0387460003713498, thinnest section 2: 0.05545725579780401\n\
+         z -0.035400265309508704 to 1.0387460003713498, \
+         edges 0.0006029346160151137 to 5.1061926543513, \
+         thinnest section 2: 0.05545725579780401\n\
          volar stl: airfoil: surface 1 (Wing), section 1: AFILE sd7037.dat: \
          thickness 9.24 % at 28 % of the chord, camber 3.03 % at 42 % of the chord\n\
          volar stl: airfoil: surface 1 (Wing), section 2: AFILE sd7037.dat: \
@@ -214,6 +222,9 @@ fn vanilla_exact() {
                 let (gt, wt) = (g.thinnest.unwrap(), w.thinnest.unwrap());
                 assert_eq!(gt.0, wt.0);
                 assert!((gt.1 - wt.1).abs() <= tol * wt.1, "{g:?}");
+                for (a, b) in g.edges.iter().zip(&w.edges) {
+                    assert!((a - b).abs() <= tol * w.edges[1], "{g:?}");
+                }
                 let peak = w
                     .bounds
                     .iter()
@@ -277,6 +288,7 @@ fn every_sample_is_the_librarys() {
                 area: i.area,
                 volume: i.volume,
                 bounds: i.bounds.unwrap(),
+                edges: i.edges.unwrap(),
                 thinnest,
             };
             assert_eq!(g, &want, "{name}");
@@ -292,10 +304,61 @@ fn every_sample_is_the_librarys() {
             assert_eq!(g2.area, 4.0 * g.area, "{name} {}", g.name);
             assert_eq!(g2.volume, 8.0 * g.volume, "{name} {}", g.name);
             assert_eq!(g2.bounds, g.bounds.map(|p| p.map(|x| 2.0 * x)), "{name}");
+            assert_eq!(g2.edges, g.edges.map(|x| 2.0 * x), "{name} {}", g.name);
             assert_eq!(g2.thinnest, g.thinnest.map(|(k, t)| (k, 2.0 * t)), "{name}");
         }
     }
     assert_eq!((solids, wings, sections), (46, 37, 360));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The shortest and longest edge of each group (`g`) of an OBJ file.
+fn obj_edges(obj: &str) -> Vec<[f64; 2]> {
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    let mut groups: Vec<[f64; 2]> = Vec::new();
+    let three = |rest: &str| -> [f64; 3] {
+        let all: Vec<f64> = rest.split(' ').map(|w| w.parse().unwrap()).collect();
+        all.try_into().unwrap()
+    };
+    for line in obj.lines() {
+        match line.split_once(' ') {
+            Some(("v", rest)) => points.push(three(rest)),
+            Some(("g", _)) => groups.push([f64::INFINITY, 0.0]),
+            Some(("f", rest)) => {
+                let corners = three(rest).map(|k| points[k as usize - 1]);
+                let [short, long] = groups.last_mut().unwrap();
+                for k in 0..3 {
+                    let (a, b) = (corners[k], corners[(k + 1) % 3]);
+                    let d: f64 = (0..3).map(|i| (b[i] - a[i]) * (b[i] - a[i])).sum();
+                    *short = short.min(d.sqrt());
+                    *long = long.max(d.sqrt());
+                }
+            }
+            _ => {}
+        }
+    }
+    groups
+}
+
+#[test]
+fn the_edges_are_the_written_files() {
+    let dir = scratch("edges");
+    let out = dir.join("a.obj");
+    let mut solids = 0;
+    for name in samples() {
+        for scale in ["1", "0.3048"] {
+            let args = ["--info", "--format", "obj", "--scale", scale];
+            let (bytes, err, _) = run_stl(&runs_dir(), &name, &args, &out);
+            // Flat surfaces alone: nothing written.
+            let Some(bytes) = bytes else { continue };
+            let from_file = obj_edges(&text(&bytes));
+            let said: Vec<[f64; 2]> = info(&err).iter().map(|l| l.edges).collect();
+            assert_eq!(said, from_file, "{name} times {scale}");
+            assert!(said.iter().all(|[a, b]| 0.0 < *a && a < b), "{name}");
+            solids += said.len();
+        }
+    }
+    assert_eq!(solids, 2 * 46);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -615,6 +678,8 @@ fn json_says_what_the_lines_say() {
                     let r = &s["bounds"][axis];
                     line += &format!(", {axis} {} to {}", num(&r[0]), num(&r[1]));
                 }
+                let edges = &s["edges"];
+                line += &format!(", edges {} to {}", num(&edges[0]), num(&edges[1]));
                 let thin = &s["thinnest"];
                 if !thin.is_null() {
                     let t = num(&thin["thickness"]);

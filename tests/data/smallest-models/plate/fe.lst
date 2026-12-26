@@ -1,0 +1,31 @@
+ ---------------------------------------------------------------
+ Vortex Strengths (by surface, by strip)
+
+  Forces referred to Sref, Cref, Bref about Xref, Yref, Zref
+  Standard axis orientation,  X fwd, Z down         
+
+ ******************************************************************************
+  Surface # 1     Plate                                   
+     # Chordwise  =  1   # Spanwise =  1   First strip  =   1
+    Surface area =    5.000000       Ave. chord =    1.000000
+     CLsurf  =   0.29058     Clsurf  =  -0.07256
+     CYsurf  =   0.00000     Cmsurf  =   0.00000
+     CDsurf  =   0.00539     Cnsurf  =  -0.00372
+     CDisurf =   0.00539     CDvsurf =   0.00000
+
+  Forces referred to Ssurf, Cave about hinge axis thru LE
+     CLsurf  =   0.58117     CDsurf  =   0.01077
+ ******************************************************************************
+
+ Strip #  1     # Chordwise =  1   First Vortex =   1
+    Xle =   0.00000    Ave. Chord   =    1.0000   Incidence  =    0.0000 deg
+    Yle =   2.50000    Strip Width  =   5.00000   Strip Area =    5.000000
+    Zle =   0.00000    Strip Dihed. =    0.0000
+
+    cl  =   0.58117       cd  =   0.01077      cdv =   0.00000
+    cn  =   0.58050       ca  =  -0.02978      cnc =   0.58050    wake dnwsh =   0.03710
+    cmLE=  -0.14513    cm c/4 =   0.00000
+
+    I        X           Y           Z           DX        Slope        dCp
+    1     0.25000     2.50000     0.00000     1.00000     0.00000     0.58050
+ ---------------------------------------------------------------

@@ -5,6 +5,7 @@
         "case": 1,
         "surfaces": [
           {
+            "image_of": null,
             "name": "WING",
             "stations": [
               {
@@ -204,6 +205,7 @@
             "y_min": 0.0
           },
           {
+            "image_of": 0,
             "name": "WING (YDUP)",
             "stations": [
               {
@@ -403,6 +405,7 @@
             "y_min": -1.0
           },
           {
+            "image_of": null,
             "name": "Horizontal tail",
             "stations": [
               {
@@ -464,6 +467,7 @@
             "y_min": 0.0
           },
           {
+            "image_of": 2,
             "name": "Horizontal tail (YDUP)",
             "stations": [
               {
@@ -525,6 +529,7 @@
             "y_min": -0.2058319039451115
           },
           {
+            "image_of": null,
             "name": "Vertical tail",
             "stations": [
               {

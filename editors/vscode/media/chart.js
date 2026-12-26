@@ -4,6 +4,7 @@
 // a line may name other `axes` ({x, y}: a shear curve along the span). Free
 // of the DOM, so the unit tests check its numbers.
 
+import { spreadsheetCell } from "./numbers.js";
 import { pictureFile } from "./plot-frame.js";
 
 /** T2671: the axes of a line that names none. */
@@ -246,7 +247,7 @@ export function chartText(charted) {
   const n = Math.max(0, ...points.map((p) => p.length));
   const head = lines
     .flatMap((l) => [chartAxes([l]).x, l.axes === undefined ? String(l.label) : `${l.label}: ${l.axes.y}`])
-    .map((name) => name.replace(/\s*[\t\r\n]+\s*/g, " "))
+    .map((name) => spreadsheetCell(name.replace(/\s*[\t\r\n]+\s*/g, " ")))
     .join("\t");
   const rows = Array.from({ length: n }, (_, i) =>
     points.flatMap((p) => (i < p.length ? [String(p[i][0]), String(p[i][1])] : ["", ""])).join("\t"),

@@ -405,3 +405,58 @@ fn cases_with_a_body_follow_avls_session() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// T2772: AVL's `S` writes the system of the state a failed trim left
+/// (plane-sfail-s.sys: plane with its controls fixed and Cm -1.41); VOLAR's
+/// program has no such matrices and says so when it writes the file.
+#[test]
+fn a_failed_trim_has_no_matrices() {
+    let dir = temp("sfail");
+    let run = std::fs::read_to_string(runs_dir().join("plane.run")).unwrap();
+    let mut run = run.replace("\r\n", "\n");
+    for (old, new) in [
+        ("CL          =  0.390510", "Cm pitchmom =  -1.41000"),
+        (
+            "aileron      ->  Cl roll mom",
+            "aileron      ->  aileron    ",
+        ),
+        (
+            "elevator     ->  Cm pitchmom",
+            "elevator     ->  elevator   ",
+        ),
+        (
+            "rudder       ->  Cn yaw  mom",
+            "rudder       ->  rudder     ",
+        ),
+    ] {
+        assert_eq!(run.matches(old).count(), 1, "{old}");
+        run = run.replace(old, new);
+    }
+    std::fs::write(dir.join("fail.run"), run).unwrap();
+    let avl = runs_dir().join("plane.avl");
+    let (run, sys) = (dir.join("fail.run"), dir.join("fail.sys"));
+    let shown = |p: &Path| p.to_str().unwrap().to_string();
+    let (avl, run, sys) = (shown(&avl), shown(&run), shown(&sys));
+    let skipped = format!("volar modes: run case 1 of {run}: Trim convergence failed\n");
+    let note = format!(
+        "volar modes: {sys} has no matrices of run case 1 (AVL's S command writes those of the state \
+         the failed trim left)\n"
+    );
+    for (options, err) in [
+        (&["--system", &sys][..], skipped.clone() + &note),
+        (
+            &["--system", &sys, "--force", "--table"],
+            skipped.clone() + &note,
+        ),
+        (&[], skipped.clone()),
+        (&["--system", &sys, "--force", "--json"], String::new()),
+    ] {
+        let mut args = vec!["modes", &avl, "--run", &run];
+        args.extend(options);
+        let out = volar(&args);
+        assert_eq!(out.status.code(), Some(1), "{options:?}");
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), err, "{options:?}");
+        assert_eq!(std::fs::read(&sys).unwrap(), b"", "{options:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

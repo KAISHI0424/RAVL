@@ -64,8 +64,11 @@ pub struct ModeInfo {
 /// position and heading states; then a longitudinal mode is the phugoid
 /// when u/V outweighs w/V and the short period otherwise, and a lateral
 /// mode is the Dutch roll when it oscillates, the roll mode when phi
-/// outweighs r/|lambda| and the spiral otherwise. `vee` is the flight
-/// speed in the units of the state's velocities.
+/// outweighs r/|lambda| and the spiral otherwise. At an eigenvalue of
+/// exactly zero the rates over |lambda| are the angles they turn (theta,
+/// phi and the heading), their values near zero in level flight, so a mode
+/// keeps its name as it slows down (T3090). `vee` is the flight speed in
+/// the units of the state's velocities.
 pub fn mode_info(mode: &Mode, vee: f64) -> ModeInfo {
     let s = Shares::of(mode, vee);
     let name = if s.longitudinal() {
@@ -234,13 +237,19 @@ impl Shares {
     fn of(mode: &Mode, vee: f64) -> Self {
         let size = mode.value.re.phypot(mode.value.im);
         let c = |j: usize| mode.vector[j].re.phypot(mode.vector[j].im);
-        // T3088: a mode at zero stands still, so it has no rates (0/0).
-        let rate = |j: usize| match c(j) {
-            0.0 => 0.0,
-            x => x / size,
+        // T3088, T3090: a mode at zero stands still, so its rates over
+        // |lambda| are 0/0; near zero they go to the angles they turn.
+        let rate = |j: usize, angle: usize| {
+            if size == 0.0 { c(angle) } else { c(j) / size }
         };
-        let (u, w, th, q) = (c(je::U) / vee, c(je::W) / vee, c(je::TH), rate(je::Q));
-        let (v, ph, p, r) = (c(je::V) / vee, c(je::PH), rate(je::P), rate(je::R));
+        let (u, w, th, q) = (
+            c(je::U) / vee,
+            c(je::W) / vee,
+            c(je::TH),
+            rate(je::Q, je::TH),
+        );
+        let (v, ph) = (c(je::V) / vee, c(je::PH));
+        let (p, r) = (rate(je::P, je::PH), rate(je::R, je::PS));
         Self {
             u,
             w,
@@ -304,13 +313,19 @@ impl ModeShape {
 }
 
 /// The scale [`ModeShape`] puts on state `j` of a mode of size `size`
-/// (`|lambda|`) at speed `vee`.
+/// (`|lambda|`) at speed `vee`. A mode at zero stands still: its rates are
+/// scaled by 0, not by 1/0 (T3093); the sign their ratio would go to
+/// depends on whether the mode decays or grows.
 #[must_use]
 pub fn shape_scale(j: usize, size: f64, vee: f64) -> f64 {
     use crate::sysmat::je;
     match j {
         je::U | je::V | je::W => 1.0 / vee,
-        je::P | je::Q | je::R => 1.0 / size,
+        // Below about 1e-309 the reciprocal is infinite too.
+        je::P | je::Q | je::R => match 1.0 / size {
+            f if f.is_finite() => f,
+            _ => 0.0,
+        },
         je::X | je::Y | je::Z => size / vee,
         _ => 1.0,
     }

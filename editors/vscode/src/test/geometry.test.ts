@@ -342,6 +342,50 @@ suite("3D geometry panel", () => {
     assert.ok(colours.size > 10, `${colours.size} colours`);
   });
 
+  test("T3087: a surface without vortex elements: grey in the tree and the view, with its note", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "volar-empty-"));
+    const text = fs.readFileSync(sample("vanilla.avl").fsPath, "latin1").split(/\r?\n/);
+    const at = text.findIndex((l) => l.trim() === "H-stab");
+    const spacing = text.findIndex((l, k) => k > at && /^\s*\d/.test(l));
+    text[spacing] = text[spacing].replace(/\d+/, "0");
+    const file = path.join(dir, "empty.avl");
+    fs.writeFileSync(file, text.join("\n"), "latin1");
+    try {
+      const uri = vscode.Uri.file(file);
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+      const { tree, geometry } = await api();
+      assert.ok(tree && geometry);
+      await tree.refresh();
+      const note = "surface `H-stab` has no vortex elements (Nchordwise is below 1): it carries no load, as in AVL";
+      const [wing, tail] = tree.getChildren(tree.getChildren()[1]).map((n) => tree.getTreeItem(n));
+      const colour = (item: vscode.TreeItem) => (item.iconPath as vscode.ThemeIcon).color?.id;
+      assert.deepStrictEqual([colour(wing), colour(tail)], [undefined, "disabledForeground"]);
+      assert.strictEqual(String(tail.tooltip).split("\n")[0], note);
+      const drawn = next<DrawnReport>(geometry.onDidDraw, "the drawing", (r) => r.uri === uri.toString());
+      await vscode.commands.executeCommand("volar.showGeometry");
+      const { summary } = await drawn;
+      // Its strips (one quad each, and its image's) take the place of its panels.
+      const { panels, triangles } = summary;
+      assert.ok(triangles > 2 * panels, `${panels} panels, ${triangles} triangles`);
+      const hovered = async (surface: number, panel: number) => {
+        const h = next<string | null>(geometry.onDidHover, `the hover of ${surface}/${panel}`);
+        geometry.hover(surface, panel);
+        return h;
+      };
+      // T3104: by its strips, which a click picks.
+      assert.strictEqual(await hovered(2, 1), `H-stab, strip 2: ${note}`);
+      assert.strictEqual(await hovered(3, 0), `H-stab (YDUP), strip 1: ${note}`);
+      assert.strictEqual(await hovered(2, -1), null);
+      assert.strictEqual(await hovered(0, 0), "Wing, strip 1");
+      const strip = next(geometry.onDidPickStrip, "the grey strip's pick");
+      geometry.click(2, 3);
+      assert.deepStrictEqual(await strip, { surface: 2, strip: 3, quantity: "cl" });
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  });
+
   test("T2889: a note on the view, in its picture, that a turn leaves where it is", async () => {
     const uri = sample("bd.avl");
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));

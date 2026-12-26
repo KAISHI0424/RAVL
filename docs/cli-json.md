@@ -67,7 +67,9 @@ AVL refuses the file, or VOLAR can't read it (exit code 1):
 | `error.message` | string | Why (the text output's `file:line:column: error: message`, or `can't read file: reason`) |
 
 `--names` (T609: AVL's "Building surface: ..." lines before the text
-report) has no JSON form: with `--json` it changes nothing.
+report) has no JSON form: with `--json` it changes nothing. Nor has
+`--avl-text` (T2789: the whole text AVL prints while it loads the file),
+which `--json` refuses.
 
 ## `volar check --json --designs <file.avl>` (T1269)
 
@@ -206,7 +208,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), in the same form; empty when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
-| `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file`, `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
+| `uses` | object | Only when a sweep passes (T3084): what the text's indented lines name: the `model`, `mass` and `run` files (null for a companion that does not exist), the base run `case`, the section `polars` (null, or `file` as the sweep names it, `path` as `model` is given (T3094), `karman_tsien` and `wave_drag`) and `mode_system` (`approximate`, `rate_terms`, `lag` and `lag_pairs`, as `volar modes` takes them) |
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |
 | `no_wake_lag` | object | Only when a sweep that passes has `rate_terms = true` without `lag_pairs` and its model's surfaces all share one `COMPONENT` though one lies behind another (T2766), so the rate terms find no wake lag: `component`, how many `surfaces` share it, the `lag_pairs` (`[upstream, downstream]` names) to give instead, and the text's note as `message` |
 
@@ -332,6 +334,7 @@ The schema is `docs/schema/solve.schema.json`. For `test.avl`, shortened
 | `kappa` | number | Only with `--critical-mach` (T1338; `volar trim`: T2939): Korn's technology factor of the strips' `mcr`, `--wave-drag`'s, else `--kappa`'s, else 0.87 |
 | `karman_tsien` | boolean | Only with `--karman-tsien` (T1350): `true`; the polar tables were read with the Karman-Tsien rule at the case's Mach number. The JSON of trim, run, derivs, hinge, shear, loads, grid and modes holds it the same way |
 | `wave_drag` | number | Only with `--wave-drag KAPPA` (T1355): Korn's technology factor of the Lock wave drag added to the strips' profile drag; the other polar commands' JSON (and `volar polars --json`) holds it the same way |
+| `force_options` | object | Only with `--trailing-legs`, `--no-profile-drag` or `--body-velocity` (T2782): `trailing_legs`, `profile_drag` and `body_velocity`, each `true` or `false`: OPER's options `T`, `V` and `N`. The JSON of derivs and loads holds it the same way |
 
 Each case holds:
 
@@ -347,7 +350,9 @@ Each case holds:
 - `totals`: `CX`, `CY`, `CZ`, `Cl`, `Cm`, `Cn`, `Cl'`, `Cn'`, `CL`, `CD`,
   `CDvis`, `CDind`, `CLff`, `CDff`, `CYff` and `e` (the FT listing's
   `CXtot` ... `e`);
-- `surfaces`: per surface its `name`, `chordwise` vortex count, `area`
+- `surfaces`: per surface its `name`, `chordwise` vortex count, `image_of`
+  (T3113; for a `YDUPLICATE` image the place in this list, from 0, of the
+  surface it mirrors, else null), `area`
   (Ssurf), `mean_chord` (Cave), `CL`, `CD`, `Cm`, `CY`, `Cn`, `Cl`, `CDv`
   (the FS listing's `CLsurf` ... `CDvsurf`), `CY_stability` (the side
   force the MRF file prints), `CL_surface` and `CD_surface` (referred to
@@ -533,7 +538,7 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 (`...`):
 
 ```text
-{"cases":[{"Bref":10.0,"CL":0.8111742074152352,"Mach":0.0,"Sref":8.0,"alpha":0.0,"beta":0.0,"case":1,"surfaces":[{"name":"Wing","stations":[{"moment":0.09863675641283225,"shear":0.4421124743718276,"y":0.0},...],"y_max":1.0,"y_min":0.0},...],"title":"Plane Vanilla"}],"file":"test.avl","run":"test.run","skipped":[]}
+{"cases":[{"Bref":10.0,"CL":0.8111742074152352,"Mach":0.0,"Sref":8.0,"alpha":0.0,"beta":0.0,"case":1,"surfaces":[{"image_of":null,"name":"Wing","stations":[{"moment":0.09863675641283225,"shear":0.4421124743718276,"y":0.0},...],"y_max":1.0,"y_min":0.0},...],"title":"Plane Vanilla"}],"file":"test.avl","run":"test.run","skipped":[]}
 ```
 
 `file`, `run`, `skipped` and `polars` (with `--polars`, T1111) are as for
@@ -543,7 +548,8 @@ schema is `docs/schema/shear.schema.json`. For `test.avl`, shortened
 Each case holds `case` (from 1), the listing's header: `title` (the `.avl` title),
 `Mach`, `alpha` and `beta` (degrees), `CL` (CLtot), `Sref` and `Bref`;
 and `surfaces`, in the `.avl` file's order (images included), each with
-its `name`, `y_min` and `y_max` (2Ymin/Bref, 2Ymax/Bref) and `stations`:
+its `name`, `image_of` (T3113; as in `volar solve --json`), `y_min` and
+`y_max` (2Ymin/Bref, 2Ymax/Bref) and `stations`:
 the root, one station per strip and the tip, each `{"y", "shear",
 "moment"}` (2Y/Bref, Vz/(q*Sref), Mx/(q*Bref*Sref)), with `--torsion`
 (T2668) its `torsion` too, T/(q*Bref*Sref) (see
@@ -591,7 +597,9 @@ unscaled vectors, so its listing differs by a complex factor per mode;
 T742: also each mode's `name` (`short_period`, `phugoid`, `dutch_roll`,
 `roll` or `spiral`), `natural_frequency` (rad/s), `damping_ratio`,
 `period`, `time_to_half` and `time_to_double` (s; `null` where the mode
-has none), as `volar modes --table` prints them; T3026: a short period of
+has none), as `volar modes --table` prints them (T3098: a mode at exactly
+zero, such as a neutral spiral, has the frequency 0 and the `damping_ratio`
+`"NaN"`, which is 0/0; the table and the panel say `-`); T3026: a short period of
 two real roots `a` and `b` has `pair_frequency` and `pair_damping_ratio` on
 both, those of the two as one motion, `sqrt(a b)` and
 `-(a + b) / (2 sqrt(a b))`, `"NaN"` when one of them grows (T3088: with a
@@ -640,7 +648,9 @@ above, the order of the rows and of A's columns), `controls` (the order of
 B's columns, deflections in degrees), `a` and `b` (row by row). Their axes
 are those of `vector`, so `a` times a mode's vector is its eigenvalue times
 the vector; the file prints u, w, p, r, x and z with the other sign, as AVL
-does. With `--design NAME=VAL` (T2986) each case holds `designs`, every
+does. A case whose trim fails is `skipped` and has none, in the file
+neither, while AVL's `S` writes those of the state the failed trim left
+(T2772; the text output says so on stderr). With `--design NAME=VAL` (T2986) each case holds `designs`, every
 design variable of the model with its value (zero for those not given), as
 OPER's `DE` command sets them for MODE too. With `--cg-margin` (T2817) each case holds `cg_margin`: how far aft the
 CG can move, the trim held by a couple, before the number of unstable modes
@@ -999,7 +1009,7 @@ prints them as one JSON object (the schema is
 For the `tests/data/sweepfile` sweep, run in its folder:
 
 ```json
-{"design_sets":1,"dropped_trims":[],"geometries":1,"mach_warnings":[],"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run"}
+{"design_sets":1,"dropped_trims":[],"geometries":1,"mach_warnings":[],"mass":null,"model":"sub.avl","parameters":["alpha","rudder"],"points":[[-2.0,0.0],[-2.0,3.0],[0.0,0.0],[0.0,3.0],[4.0,0.0],[4.0,3.0]],"run":"sub.run","uses":{"case":1,"mass":null,"mode_system":{"approximate":false,"lag":null,"lag_pairs":[],"rate_terms":false},"model":"sub.avl","polars":null,"run":"sub.run"}}
 ```
 
 `mass` and `run` are `null` when the sweep names no such file and the
@@ -1007,7 +1017,9 @@ model's companion does not exist. `geometries` (T1556) is how many
 geometries the points build (their distinct model-path and derived values,
 1 without either) and `design_sets` how many distinct design-variable
 settings they hold (1 without design parameters); both are `null` when
-the model does not parse. `levels` (T1921) is there only when `[output]`
+the model does not parse. `uses` (T3089) is what `volar check --json` gives
+for a sweep that passes: the files again, the base run `case`, the section
+`polars` and the `mode_system`, always there. `levels` (T1921) is there only when `[output]`
 has `hq_category` and `hq_class`: `{"category", "class"}`, as written.
 `derived` (T2593) is there only when the sweep has `[[derived]]` tables:
 `paths` in file order and `points`, one row per point with each one's
@@ -1191,7 +1203,7 @@ which prints the usual message there, nothing on standard output, and exits 1.
 | `file`, `output`, `format` | string | The `.avl` file as given, the file written and its format (`stl`, `obj` or `vtk`) |
 | `replaced` | bool | Whether the output replaced a file |
 | `scale` | number | The factor of every coordinate: `--scale`'s, with `--scale m` the metres per `Lunit`, 1 without it |
-| `solids` | array | Each solid of the file, after any scaling: `name` (as in the file), `triangles`, `area`, `volume` (the enclosed one), `bounds` (`x`, `y` and `z`, each the lowest and highest), `thinnest` (a surface's thinnest section: its number `section` and its largest `thickness`, in the units of the file written; `null` for a body) and `collapsed` (its triangles that collapse in an STL's single precision; 0 for the other formats) |
+| `solids` | array | Each solid of the file, after any scaling: `name` (as in the file), `triangles`, `area`, `volume` (the enclosed one), `bounds` (`x`, `y` and `z`, each the lowest and highest), `edges` (the shortest and the longest edge of its triangles), `thinnest` (a surface's thinnest section: its number `section` and its largest `thickness`, in the units of the file written; `null` for a body) and `collapsed` (its triangles that collapse in an STL's single precision; 0 for the other formats) |
 | `skipped` | array | The surfaces and bodies that can't be meshed: `kind` (`surface` or `body`), `name` and `reason`. Those that `--skip` leaves out aren't listed |
 | `airfoils` | array | Each section's airfoil, as `volar check --airfoils --json` gives it, without the surfaces that `--skip` leaves out |
 | `overlaps` | array | The names of each two solids whose insides overlap: an empty list is what a CFD mesher wants |

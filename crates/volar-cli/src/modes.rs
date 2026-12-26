@@ -640,18 +640,10 @@ pub fn run(
         }
         format!("{v}\n")
     } else if table {
-        for (_, lines) in &skipped {
-            for l in lines {
-                eprintln!("volar modes: {l}");
-            }
-        }
+        print_skipped(&skipped, system);
         tables.join("\n")
     } else {
-        for (_, lines) in &skipped {
-            for l in lines {
-                eprintln!("volar modes: {l}");
-            }
-        }
+        print_skipped(&skipped, system);
         eig_text
     };
     // T1481: a table solved with swept polars names the sweep first, as
@@ -667,6 +659,27 @@ pub fn run(
         Ok(()) => ExitCode::FAILURE,
         Err(msg) if msg.is_empty() => ExitCode::FAILURE,
         Err(msg) => fail(msg),
+    }
+}
+
+/// Why each skipped case got no eigenvalues, on stderr. T2772: with
+/// `--system FILE`, a case whose trim fails has no matrices in the file,
+/// while AVL's `S` prints and writes the system of the state that `EXEC`
+/// left (tests/data/modes/plane-sfail-s.sys): a state the case does not
+/// ask for.
+fn print_skipped(skipped: &[(usize, Vec<String>)], system: Option<&Path>) {
+    for (k, lines) in skipped {
+        for l in lines {
+            eprintln!("volar modes: {l}");
+        }
+        if let Some(file) = system
+            && lines[0].ends_with("Trim convergence failed")
+        {
+            eprintln!(
+                "volar modes: {} has no matrices of run case {k} (AVL's S command writes those of the state the failed trim left)",
+                file.display()
+            );
+        }
     }
 }
 

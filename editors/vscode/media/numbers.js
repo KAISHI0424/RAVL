@@ -5,3 +5,14 @@ export function fixed(v, decimals) {
   const text = v.toFixed(decimals);
   return Number(text) === 0 ? (0).toFixed(decimals) : text;
 }
+
+/**
+ * T3076: a copied cell a spreadsheet would take for a formula (it begins with `=`, `+`, `-` or `@` and is no
+ * number, such as a run case's title `=1+1`) begins with an apostrophe, which marks it as text there. Numbers,
+ * percentages and a lone `-` or `+` stay as they are. src/numbers.ts has the same for the results panel's tables.
+ */
+export function spreadsheetCell(text) {
+  return /^[=@]|^[+-](?=.)(?!(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?( ?%)?$)(?!(Infinity|NaN)$)/.test(text)
+    ? `'${text}`
+    : text;
+}

@@ -386,7 +386,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
                 .map(|(p, m)| serde_json::json!({"path": p, "message": m}))
                 .collect::<Vec<_>>(),
             // T3084: the files and options the text names.
-            "uses": volar_cli::sweep_trims::uses_json(&sweep, (&model, &mass, &run)),
+            "uses": volar_cli::sweep_trims::uses_json(path, &sweep, (&model, &mass, &run)),
         });
         // T2437: the level columns' category and class, as the dry run's.
         if let Some((a, b)) = &sweep.hq {
@@ -416,50 +416,21 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The files a sweep reads, in the words of the dry run and the check:
-/// `model M, mass X, run R`, `none` for a companion that does not exist.
-fn files_line((model, mass, run): (&Path, &Path, &Path)) -> String {
-    let shown = |p: &Path| match std::fs::read(p) {
-        Ok(_) => p.display().to_string(),
-        Err(_) => "none".to_string(),
-    };
-    let (mass, run) = (shown(mass), shown(run));
-    format!("model {}, mass {mass}, run {run}", model.display())
+/// The path of a file that reads, else nothing.
+fn found(p: &Path) -> Option<String> {
+    std::fs::read(p).ok().map(|_| p.display().to_string())
 }
 
 /// T2758: what a sweep that passes `volar check` uses, an indented line each:
-/// [`files_line`] with the base run case, and where the file has them the
-/// section polars, the levels' category and class and how the mode columns'
-/// system is built.
+/// [`volar_io::sweep::SweepFile::used_lines`] of the files read.
 fn used_lines(sweep: &volar_io::sweep::SweepFile, files: (&Path, &Path, &Path)) -> String {
-    let case = sweep.case.unwrap_or(1);
-    let mut lines = vec![format!("{}, run case {case}", files_line(files))];
-    if let Some(p) = &sweep.polars {
-        let kt = if p.karman_tsien { ", Karman-Tsien" } else { "" };
-        let drag = (p.wave_drag).map_or(String::new(), |k| format!(", wave drag {k}"));
-        lines.push(format!("polars {}{kt}{drag}", p.file));
-    }
-    if let Some((category, class)) = &sweep.hq {
-        lines.push(format!("levels: category {category}, class {class}"));
-    }
-    let system = &sweep.mode_system;
-    let mut built = Vec::new();
-    if system.approximate == Some(true) {
-        built.push("approximate".to_string());
-    }
-    if system.rate_terms == Some(true) {
-        built.push("rate terms".to_string());
-    }
-    if let Some(lag) = &system.lag {
-        built.push(format!("lag {lag}"));
-    }
-    if !system.lag_pairs.is_empty() {
-        let pairs = system.lag_pairs.iter().map(|(a, b)| format!("{a}:{b}"));
-        built.push(format!("lag pairs {}", pairs.collect::<Vec<_>>().join(" ")));
-    }
-    if !built.is_empty() {
-        lines.push(format!("mode system: {}", built.join(", ")));
-    }
+    let (model, mass, run) = files;
+    let [mass, run] = [mass, run].map(found);
+    let lines = sweep.used_lines(
+        &model.display().to_string(),
+        mass.as_deref(),
+        run.as_deref(),
+    );
     lines.iter().map(|l| format!("  {l}\n")).collect()
 }
 
@@ -536,6 +507,8 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
             "run": exists(&run).then(|| file(&run)),
             "geometries": groups.as_ref().map(|g| g.geometries),
             "design_sets": groups.as_ref().map(|g| g.design_sets),
+            // T3089: with the run case, the polars and the mode system.
+            "uses": volar_cli::sweep_trims::uses_json(path, &sweep, (&model, &mass, &run)),
         });
         // T1921: the level columns' category and class, when given.
         let mut v = v;
@@ -609,7 +582,11 @@ pub fn dry_run(path: &Path, json: bool) -> ExitCode {
     eprintln!(
         "volar sweep: {n} point{}; {}",
         if n == 1 { "" } else { "s" },
-        files_line((&model, &mass, &run))
+        volar_io::sweep::files_line(
+            &model.display().to_string(),
+            found(&mass).as_deref(),
+            found(&run).as_deref()
+        )
     );
     // T2206: a Mach parameter value the solve will refuse, named per point
     // (the run lists such points as failed rows).

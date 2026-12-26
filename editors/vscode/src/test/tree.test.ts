@@ -354,9 +354,11 @@ suite("model tree", () => {
       .filter((l) => l !== "")
       .map((l) => l.split("\t"));
     const all = rp.current?.tables[0]?.rows ?? [];
+    // T3076: a title that begins with `-` is copied as text, not as a formula.
+    const titleCopied = (row: readonly string[]) => row.map((c, i) => (i === 1 && c.startsWith("-") ? `'${c}` : c));
     assert.deepStrictEqual(
       cls,
-      order.order.map((k) => all[k]),
+      order.order.map((k) => titleCopied(all[k])),
     );
     const numbers = cls.map((c) => Number(c[3])).filter((v) => Number.isFinite(v) && v !== 0);
     assert.deepStrictEqual(
@@ -672,6 +674,11 @@ suite("model tree", () => {
     assert.strictEqual(tree.getChildren(sweeps)[0].description, "3 points, factorial");
     const item = tree.getTreeItem(tree.getChildren(sweeps)[0]);
     assert.strictEqual(item.command?.command, "volar.openSweepEditor");
+    // T3096: what the sweep uses, under its path.
+    assert.strictEqual(
+      String(item.tooltip).split("\n").slice(1).join("\n"),
+      "model vanilla.avl, mass none, run none, run case 1",
+    );
     // T1764: its menu runs the sweep.
     assert.strictEqual(item.contextValue, "sweepFile");
     // T1765: the node follows the folder's sweep files.

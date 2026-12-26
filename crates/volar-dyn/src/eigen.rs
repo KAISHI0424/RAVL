@@ -25,8 +25,9 @@ pub struct EigenError(pub String);
 
 /// The eigenvalues of `a` that AVL keeps: those with
 /// `re^2 + im^2 >= (ETOL * vee / (bref * unitl))^2`, as `EIGSOL` filters
-/// them. Their order is `faer`'s, not EISPACK's; complex pairs come with
-/// both signs of the imaginary part.
+/// them. States that stand alone (the position and the heading) are taken
+/// off first, as `RG`'s balancing does. The order is `faer`'s, not
+/// EISPACK's; complex pairs come with both signs of the imaginary part.
 ///
 /// # Errors
 /// When `faer`'s eigensolver does not converge.
@@ -37,17 +38,108 @@ pub fn eigenvalues(
     bref: f64,
     unitl: f64,
 ) -> Result<Vec<Eigenvalue>, EigenError> {
-    let m = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| a[i][j]);
-    let values = m
+    let parts = Isolated::of(a);
+    let mut values: Vec<Eigenvalue> = parts
+        .active_block(a)
         .eigenvalues()
-        .map_err(|e| EigenError(format!("eigenvalues did not converge: {e:?}")))?;
-    let brefd = bref * unitl;
-    let etolsq = (ETOL * vee / brefd) * (ETOL * vee / brefd);
-    Ok(values
+        .map_err(|e| EigenError(format!("eigenvalues did not converge: {e:?}")))?
         .into_iter()
         .map(|c| Eigenvalue { re: c.re, im: c.im })
-        .filter(|e| e.re * e.re + e.im * e.im >= etolsq)
-        .collect())
+        .collect();
+    values.extend(parts.isolated().map(|j| Eigenvalue {
+        re: a[j][j],
+        im: 0.0,
+    }));
+    values.retain(|e| above_tolerance(e, vee, bref, unitl));
+    Ok(values)
+}
+
+/// Whether `EIGSOL` keeps an eigenvalue: its size against [`ETOL`].
+fn above_tolerance(e: &Eigenvalue, vee: f64, bref: f64, unitl: f64) -> bool {
+    let brefd = bref * unitl;
+    let etolsq = (ETOL * vee / brefd) * (ETOL * vee / brefd);
+    e.re * e.re + e.im * e.im >= etolsq
+}
+
+/// The states whose eigenvalues stand on the matrix' diagonal, as the
+/// permutations of `RG`'s balancing (`BALANC`) take them off before the
+/// iteration, and the others.
+///
+/// The position and heading states are such: nothing depends on them. With
+/// them left in, their zero eigenvalues and the bank angle's form a chain
+/// and come out of an iteration as a root of round-off, 1e-5 to 1e-4 1/s,
+/// above AVL's tolerance for some models, and a spiral mode of that size
+/// has as large an error (T3123).
+struct Isolated {
+    /// The states no other state's equation holds (among those left when
+    /// each was taken off), in the order taken off.
+    free: Vec<usize>,
+    /// The states whose own equation holds no other state (likewise).
+    own: Vec<usize>,
+    /// The other states, in ascending order.
+    active: Vec<usize>,
+}
+
+impl Isolated {
+    fn of(a: &[[f64; NSYS]; NSYS]) -> Self {
+        let (mut free, mut own) = (Vec::new(), Vec::new());
+        let mut active: Vec<usize> = (0..NSYS).collect();
+        loop {
+            let alone = |entry: &dyn Fn(usize, usize) -> f64| {
+                active
+                    .iter()
+                    .position(|&j| active.iter().all(|&i| i == j || entry(i, j) == 0.0))
+            };
+            if let Some(k) = alone(&|i, j| a[i][j]) {
+                free.push(active.remove(k));
+            } else if let Some(k) = alone(&|i, j| a[j][i]) {
+                own.push(active.remove(k));
+            } else {
+                return Self { free, own, active };
+            }
+        }
+    }
+
+    fn isolated(&self) -> impl Iterator<Item = usize> {
+        self.free.iter().chain(&self.own).copied()
+    }
+
+    fn active_block(&self, a: &[[f64; NSYS]; NSYS]) -> faer::Mat<f64> {
+        let n = self.active.len();
+        faer::Mat::from_fn(n, n, |i, j| a[self.active[i]][self.active[j]])
+    }
+
+    /// The whole system's eigenvector for the eigenvalue `value` of the
+    /// active block from the block's vector: a state of `own` doesn't move,
+    /// one of `free` follows from its equation, the last taken off first.
+    fn whole_vector(
+        &self,
+        a: &[[f64; NSYS]; NSYS],
+        value: Eigenvalue,
+        block: impl Fn(usize) -> Complex,
+    ) -> [Complex; NSYS] {
+        let mut v = [Complex { re: 0.0, im: 0.0 }; NSYS];
+        for (i, &state) in self.active.iter().enumerate() {
+            v[state] = block(i);
+        }
+        for &j in self.free.iter().rev() {
+            let sum = |f: fn(&Complex) -> f64| -> f64 {
+                let terms = a[j].iter().zip(&v).enumerate();
+                terms
+                    .filter(|(k, (x, _))| *k != j && **x != 0.0)
+                    .map(|(_, (x, c))| x * f(c))
+                    .sum()
+            };
+            let (re, im) = (sum(|c| c.re), sum(|c| c.im));
+            let (dr, di) = (value.re - a[j][j], value.im);
+            let d2 = dr * dr + di * di;
+            v[j] = Complex {
+                re: (re * dr + im * di) / d2,
+                im: (im * dr - re * di) / d2,
+            };
+        }
+        v
+    }
 }
 
 /// A complex number (an eigenvector component).
@@ -87,66 +179,121 @@ pub fn eigenmodes(
     bref: f64,
     unitl: f64,
 ) -> Result<Vec<Mode>, EigenError> {
-    let m = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| a[i][j]);
-    let evd = m
-        .eigen()
-        .map_err(|e| EigenError(format!("eigenvectors did not converge: {e:?}")))?;
-    let (u, s) = (evd.U(), evd.S().column_vector());
-    let brefd = bref * unitl;
-    let etolsq = (ETOL * vee / brefd) * (ETOL * vee / brefd);
-    let column = |j: usize| -> Result<[Complex; NSYS], EigenError> {
-        let norm = (0..NSYS)
-            .map(|i| u[(i, j)].re * u[(i, j)].re + u[(i, j)].im * u[(i, j)].im)
-            .sum::<f64>()
-            .sqrt();
-        if !(norm > 0.0 && norm.is_finite()) {
-            return Err(EigenError(format!("eigenvector {j} has norm {norm}")));
-        }
-        Ok(std::array::from_fn(|i| Complex {
-            re: u[(i, j)].re / norm,
-            im: u[(i, j)].im / norm,
-        }))
-    };
+    let parts = Isolated::of(a);
     let mut modes = Vec::new();
-    for j in 0..NSYS {
-        let value = Eigenvalue {
+    if !parts.active.is_empty() {
+        let evd = parts
+            .active_block(a)
+            .eigen()
+            .map_err(|e| EigenError(format!("eigenvectors did not converge: {e:?}")))?;
+        let (u, s) = (evd.U(), evd.S().column_vector());
+        let value = |j: usize| Eigenvalue {
             re: s[j].re,
             im: s[j].im,
         };
-        if value.re * value.re + value.im * value.im < etolsq {
-            continue;
-        }
-        let mut vector = column(j)?;
-        if value.im == 0.0 {
-            // A real eigenvalue: EIGSOL stores RG's real vector. Turn
-            // faer's vector so its largest component is real, then drop
-            // the round-off left in the imaginary parts.
-            let big = vector
-                .iter()
-                .copied()
-                .max_by(|x, y| x.re.phypot(x.im).total_cmp(&y.re.phypot(y.im)))
-                .unwrap_or(Complex { re: 1.0, im: 0.0 });
-            let r = big.re.phypot(big.im);
-            let (pr, pi) = (big.re / r, -big.im / r);
-            for c in &mut vector {
-                *c = Complex {
-                    re: c.re * pr - c.im * pi,
-                    im: 0.0,
-                };
+        let column = |j: usize| {
+            let block = |i: usize| Complex {
+                re: u[(i, j)].re,
+                im: u[(i, j)].im,
+            };
+            unit(parts.whole_vector(a, value(j), block))
+        };
+        for j in 0..parts.active.len() {
+            let value = value(j);
+            if !above_tolerance(&value, vee, bref, unitl) {
+                continue;
             }
-        } else if value.im < 0.0 {
-            // EIGSOL builds the negative-frequency vector as the conjugate
-            // of its partner's.
-            if let Some(k) = (0..NSYS).find(|&k| s[k].re == value.re && s[k].im == -value.im) {
-                vector = column(k)?.map(|c| Complex {
-                    re: c.re,
-                    im: -c.im,
-                });
+            let mut vector = column(j)?;
+            if value.im == 0.0 {
+                real_vector(&mut vector);
+            } else if value.im < 0.0 {
+                // EIGSOL builds the negative-frequency vector as the
+                // conjugate of its partner's.
+                let partner = |k: &usize| s[*k].re == value.re && s[*k].im == -value.im;
+                if let Some(k) = (0..parts.active.len()).find(partner) {
+                    vector = column(k)?.map(|c| Complex {
+                        re: c.re,
+                        im: -c.im,
+                    });
+                }
             }
+            modes.push(Mode { value, vector });
         }
-        modes.push(Mode { value, vector });
+    }
+    for j in parts.isolated() {
+        let value = Eigenvalue {
+            re: a[j][j],
+            im: 0.0,
+        };
+        if above_tolerance(&value, vee, bref, unitl) {
+            let vector = inverse_iteration(a, value.re)?;
+            modes.push(Mode { value, vector });
+        }
     }
     Ok(modes)
+}
+
+/// The vector scaled to unit 2-norm.
+fn unit(mut vector: [Complex; NSYS]) -> Result<[Complex; NSYS], EigenError> {
+    let norm = vector
+        .iter()
+        .map(|c| c.re * c.re + c.im * c.im)
+        .sum::<f64>()
+        .sqrt();
+    if !(norm > 0.0 && norm.is_finite()) {
+        return Err(EigenError(format!("an eigenvector has norm {norm}")));
+    }
+    for c in &mut vector {
+        c.re /= norm;
+        c.im /= norm;
+    }
+    Ok(vector)
+}
+
+/// Turns the vector of a real eigenvalue so its largest component is real,
+/// then drops the round-off left in the imaginary parts: `EIGSOL` stores
+/// `RG`'s real vector.
+fn real_vector(vector: &mut [Complex; NSYS]) {
+    let big = vector
+        .iter()
+        .copied()
+        .max_by(|x, y| x.re.phypot(x.im).total_cmp(&y.re.phypot(y.im)))
+        .unwrap_or(Complex { re: 1.0, im: 0.0 });
+    let r = big.re.phypot(big.im);
+    let (pr, pi) = (big.re / r, -big.im / r);
+    for c in vector {
+        *c = Complex {
+            re: c.re * pr - c.im * pi,
+            im: 0.0,
+        };
+    }
+}
+
+/// The unit vector of an eigenvalue on the diagonal ([`Isolated`]), by
+/// inverse iteration.
+fn inverse_iteration(a: &[[f64; NSYS]; NSYS], value: f64) -> Result<[Complex; NSYS], EigenError> {
+    let size = a.iter().flatten().fold(0.0_f64, |m, x| m.max(x.abs()));
+    // A shift of round-off's size keeps the matrix from being singular to
+    // the last bit.
+    let shift = value + f64::EPSILON * size;
+    let lu = faer::Mat::<f64>::from_fn(NSYS, NSYS, |i, j| {
+        a[i][j] - if i == j { shift } else { 0.0 }
+    })
+    .partial_piv_lu();
+    let mut vector: [Complex; NSYS] = std::array::from_fn(|i| Complex {
+        re: 1.0 + i as f64 / NSYS as f64,
+        im: 0.0,
+    });
+    // The other states' parts grow by 1e4 or so a step, the mode's by 1e14.
+    for _ in 0..6 {
+        let x = faer::Mat::<f64>::from_fn(NSYS, 1, |i, _| vector[i].re);
+        let x = faer::linalg::solvers::Solve::solve(&lu, &x);
+        vector = unit(std::array::from_fn(|i| Complex {
+            re: x[(i, 0)],
+            im: 0.0,
+        }))?;
+    }
+    Ok(vector)
 }
 
 /// [`eigenmodes`] in the order of AVL's EISPACK `RG` (T1018): the

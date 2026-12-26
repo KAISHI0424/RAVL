@@ -5,7 +5,8 @@
 //! recorded OPER sessions (`tests/data/empty-strips`, see its README)
 //! replayed with `oper_session`: the terminal text and the files equal AVL's
 //! apart from round-off numbers; the empty strips' rows are the same byte
-//! for byte with glibc. Only what AVL reads from vortices that the empty
+//! for byte with glibc. The two smallest models of `tests/data/smallest-models`
+//! (T3122) are replayed the same way. Only what AVL reads from vortices that the empty
 //! strips don't have differs: `VM`'s `2Ymin` and `2Ymax`, and `CN`'s midpoints.
 
 mod common;
@@ -19,8 +20,15 @@ use volar_geom::mesh::Mesh;
 use volar_io::run::tables::UnitNames;
 use volar_testdata::{GLIBC_MATH, workspace_root};
 
+/// A recorded file: `NAME` of `tests/data/empty-strips`, or
+/// `smallest-models/NAME` of `tests/data`.
 fn data(name: &str) -> String {
-    let path = workspace_root().join("tests/data/empty-strips").join(name);
+    let folder = if name.starts_with("smallest-models/") {
+        "tests/data"
+    } else {
+        "tests/data/empty-strips"
+    };
+    let path = workspace_root().join(folder).join(name);
     String::from_utf8(std::fs::read(path).unwrap()).unwrap()
 }
 
@@ -80,7 +88,8 @@ fn replay(
     let mut tables = common::runini_tables(&case.avl, mesh.n_controls);
     let mut options = OperOptions::new(&case.avl);
     let dir = std::env::temp_dir().join(format!(
-        "volar-empty-strips-{name}-{}",
+        "volar-empty-strips-{}-{}",
+        name.replace('/', "-"),
         volar_testdata::test_id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -250,6 +259,57 @@ fn no_vortices_at_all() {
             assert!(ours("st").contains("CLd01 =   0.000000"));
             assert!(ours("ft").contains("CLff  =   0.00000     CDff  =       NaN"));
             compare_shear(mesh, bref, "all-empty", &ours("vm"), 1, [0.0; 2]);
+        },
+    );
+}
+
+/// Every listing of the two smallest models (T3122).
+const ALL: [&str; 9] = ["ft", "st", "sb", "fs", "fn", "fe", "fb", "hm", "vm"];
+
+/// A body and no surface: AVL's listings have no rows of surfaces, strips
+/// and vortices, and the loads are the body's couples alone.
+#[test]
+fn a_body_alone() {
+    let folder = workspace_root().join("tests/data/smallest-models");
+    replay(
+        "smallest-models/pod",
+        &folder,
+        "pod",
+        &ALL,
+        |mesh, _, ours| {
+            assert_eq!((mesh.surfaces.len(), mesh.strips.len()), (0, 0));
+            assert_eq!((mesh.vortices.len(), mesh.bodies.len()), (0, 1));
+            // The total's couples are those of the body's row.
+            assert!(ours("ft").contains("Cmtot =   0.01025"));
+            assert!(ours("ft").contains("Cntot =  -0.00077"));
+            assert!(ours("fb").contains("    0.010253   "));
+            assert!(ours("fb").contains("   -0.000770    "));
+            assert!(ours("st").contains("Cmq =   1.030280"));
+            assert!(!ours("vm").contains("Surface:"));
+        },
+    );
+}
+
+/// A plate of one strip and one vortex element with a flap: the smallest
+/// surface AVL solves.
+#[test]
+fn a_plate_of_one_vortex() {
+    let folder = workspace_root().join("tests/data/smallest-models");
+    replay(
+        "smallest-models/plate",
+        &folder,
+        "plate",
+        &ALL,
+        |mesh, bref, ours| {
+            assert_eq!((mesh.strips.len(), mesh.vortices.len()), (1, 1));
+            assert_eq!((mesh.bodies.len(), mesh.n_controls), (0, 1));
+            // One vortex element carries the whole lift, at the quarter chord.
+            assert!(ours("ft").contains("CLtot =   0.29058"));
+            assert_eq!(strip_rows(&ours("fs"), 1..=1).len(), 1);
+            assert!(ours("st").contains("CLd01"));
+            // With a vortex on the strip, VM's limits are the strip's edges.
+            let (_, limits) = without_limits(&ours("vm"), 1);
+            assert_eq!(limits, edges(mesh, 0, bref));
         },
     );
 }

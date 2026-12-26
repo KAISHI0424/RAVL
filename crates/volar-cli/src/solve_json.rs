@@ -72,7 +72,8 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
         .collect();
     let surfaces: Vec<Value> = strip_force_blocks(mesh, s.solution, p.xyz_ref, axes.dir())
         .iter()
-        .map(|b| {
+        .enumerate()
+        .map(|(k, b)| {
             let r = &b.surface;
             let strips: Vec<Value> = b
                 .strips
@@ -131,6 +132,7 @@ pub fn solve_json(file: &AvlFile, mesh: &Mesh, s: &SolvedCase<'_>) -> Value {
             ]);
             o["name"] = json!(r.name);
             o["chordwise"] = json!(b.n_chord);
+            o["image_of"] = json!(mesh.image_of(k));
             o["strips"] = Value::Array(strips);
             o
         })

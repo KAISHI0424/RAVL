@@ -132,6 +132,7 @@ fn run(cli: Cli) -> ExitCode {
             beta,
             mach,
             controls,
+            forces,
             designs,
             surfaces,
             strips,
@@ -162,6 +163,7 @@ fn run(cli: Cli) -> ExitCode {
                 ..Default::default()
             },
             solve::Listings {
+                forces: forces.options(),
                 run,
                 quiet,
                 output,
@@ -221,6 +223,7 @@ fn run(cli: Cli) -> ExitCode {
             yaw_rate,
             controls,
             state_from,
+            forces,
             designs,
             body,
             mixed,
@@ -260,6 +263,7 @@ fn run(cli: Cli) -> ExitCode {
                     ..Default::default()
                 },
                 solve::Listings {
+                    forces: forces.options(),
                     run,
                     quiet,
                     output,
@@ -501,6 +505,7 @@ fn run(cli: Cli) -> ExitCode {
             karman_tsien,
             wave_drag,
             kappa,
+            forces,
             designs,
             json,
             resultant,
@@ -522,6 +527,7 @@ fn run(cli: Cli) -> ExitCode {
                 ..solve::Overrides::default()
             },
             solve::Listings {
+                forces: forces.options(),
                 output,
                 force,
                 loads: Some(q),

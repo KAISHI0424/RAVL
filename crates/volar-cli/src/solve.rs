@@ -10,11 +10,11 @@ use std::process::ExitCode;
 
 use volar_aero::tpforc::FarFieldValues;
 use volar_aero::{
-    AxisOptions, BodyForceHeader, OperatingPoint, Solution, TotalForceHeader, TotalForceValues,
-    VariableColumn, VariableDerivative, body_axis_derivatives, body_axis_derivatives_text,
-    body_force_row, body_forces_text, element_blocks, element_forces_text, force_derivatives,
-    hinge_table, moment_derivatives, operating_point, references, solve,
-    stability_derivatives_text, stability_rates, stability_summary, strip_force_blocks,
+    AxisOptions, BodyForceHeader, ForceOptions, OperatingPoint, Solution, TotalForceHeader,
+    TotalForceValues, VariableColumn, VariableDerivative, body_axis_derivatives,
+    body_axis_derivatives_text, body_force_row, body_forces_text, element_blocks,
+    element_forces_text, force_derivatives, hinge_table, moment_derivatives, operating_point,
+    references, stability_derivatives_text, stability_rates, stability_summary, strip_force_blocks,
     strip_forces_text, surface_force_rows, surface_forces_text, total_force_values,
     total_forces_text, variable_derivatives, vinfab,
 };
@@ -303,6 +303,11 @@ pub fn run(path: &Path, case: CaseArg, overrides: &Overrides, listings: Listings
         && model.command() != "volar check"
     {
         warn_symmetry_plane(model.command(), side, &p.span, &file);
+    }
+    // T2782: the listings have no line for them, as AVL's have none.
+    let words = forces_words(model.listings.forces);
+    if !words.is_empty() && !model.listings.quiet {
+        eprintln!("{}: note: with {}", model.command(), words.join(", "));
     }
     if let Some((_, ext)) = case_file {
         return model.case_files(case, &run, ext, &fail);
@@ -683,6 +688,36 @@ pub struct Listings {
     /// by surface name (`volar_aero::lag::lag_distances_named`) instead of
     /// the COMPONENT rule.
     pub lag_pairs: Vec<(String, String)>,
+    /// `--trailing-legs`, `--no-profile-drag` and `--body-velocity`
+    /// (T2782): OPER's force options `T`, `V` and `N`.
+    pub forces: ForceOptions,
+}
+
+/// What the force options `forces` switch, for the note on stderr (T2782);
+/// empty for AVL's defaults.
+fn forces_words(forces: ForceOptions) -> Vec<&'static str> {
+    let mut words = Vec::new();
+    if forces.trailing_legs {
+        words.push("the trailing legs' forces (OPER's option T)");
+    }
+    if !forces.viscous {
+        words.push("no profile drag (V)");
+    }
+    if forces.near_field == volar_aero::NearField::Total {
+        words.push("the bodies' velocity at the bound legs (N)");
+    }
+    words
+}
+
+/// The JSON's `force_options` (T2782), only when one is switched.
+fn add_forces_json(v: &mut Value, forces: ForceOptions) {
+    if forces != ForceOptions::default() {
+        v["force_options"] = json!({
+            "trailing_legs": forces.trailing_legs,
+            "profile_drag": forces.viscous,
+            "body_velocity": forces.near_field == volar_aero::NearField::Total,
+        });
+    }
 }
 
 /// T1461: the line before a text listing solved with swept polars read
@@ -1118,8 +1153,7 @@ impl Model<'_> {
                 self.name
             ))
         };
-        let prep = volar_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
-            .map_err(fail)?;
+        let prep = self.prepared(point.mach, point.xyz_ref).map_err(fail)?;
         let (a, b) = if !self.listings.lag_pairs.is_empty() {
             let pairs = volar_cli::names::lag_pairs(self.name, mesh, &self.listings.lag_pairs)
                 .map_err(|e| Stop::Error(format!("--lag-pairs: {e}")))?;
@@ -1327,7 +1361,8 @@ impl Model<'_> {
         let reynolds = self.strip_reynolds(case, polars.scales)?;
         let (file, mesh, p) = (self.file, self.mesh, point);
         // T2730: with the design variables' twist.
-        let prep = volar_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
+        let prep = self
+            .prepared(p.mach, p.xyz_ref)
             .map_err(|e| fail(e.to_string()))?
             .twisted(&self.deldes);
         let state = volar_cli::decambered::decambered_state(
@@ -1522,7 +1557,8 @@ impl Model<'_> {
         let reynolds = self.strip_reynolds(case, polars.scales)?;
         let fail =
             |e: String| Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name));
-        let prep = volar_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
+        let prep = self
+            .prepared(point.mach, point.xyz_ref)
             .map_err(|e| fail(e.to_string()))?;
         let (solution, clamps) = volar_aero::polar::solve_with_span_polars_clamps(
             &prep,
@@ -1616,10 +1652,9 @@ impl Model<'_> {
             Some(polars) => {
                 use volar_cli::strip_polars::{PolarTrimError, exec_with_side_polars};
                 let reynolds = self.strip_reynolds(case, polars.scales)?;
-                let prep = volar_aero::Prepared::new(file, mesh, start.mach, c.xyz_ref, c.xyz_ref)
-                    .map_err(|e| {
-                        Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
-                    })?;
+                let prep = self.prepared(start.mach, c.xyz_ref).map_err(|e| {
+                    Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name))
+                })?;
                 let trimmed = exec_with_side_polars(
                     &prep,
                     file,
@@ -1638,6 +1673,23 @@ impl Model<'_> {
                     Ok(t) => Ok(t),
                 }
             }
+            // T2782: the force options go with a setup.
+            None if self.listings.forces != ForceOptions::default() => self
+                .prepared(start.mach, c.xyz_ref)
+                .map_err(volar_aero::TrimError::Solve)
+                .and_then(|prep| {
+                    volar_aero::exec::exec_with_setup(
+                        &prep,
+                        file,
+                        mesh,
+                        &c.icon,
+                        &c.conval,
+                        &start,
+                        &self.deldes,
+                        niter,
+                        AxisOptions::default(),
+                    )
+                }),
             None => exec(
                 file,
                 mesh,
@@ -1772,6 +1824,7 @@ impl Model<'_> {
         if let Some(k) = self.listings.wave_drag {
             out["wave_drag"] = number(k);
         }
+        add_forces_json(&mut out, self.listings.forces);
         // T1338: the critical Mach numbers' kappa, as `volar polars` has it.
         if self.listings.critical_mach {
             out["kappa"] = number(self.critical_kappa());
@@ -1824,9 +1877,9 @@ impl Model<'_> {
                 ))
             };
             let p = &s.point;
-            let prep =
-                volar_aero::Prepared::new(self.file, self.mesh, p.mach, p.xyz_ref, p.xyz_ref)
-                    .map_err(|e| fail(e.to_string()))?;
+            let prep = self
+                .prepared(p.mach, p.xyz_ref)
+                .map_err(|e| fail(e.to_string()))?;
             add_elements_json(&mut case, e, self.mesh, &prep, p, &self.deldes)
                 .map_err(|e| fail(e.to_string()))?;
         }
@@ -1877,7 +1930,8 @@ impl Model<'_> {
         let fail =
             |e: String| Stop::Error(format!("can't solve run case {case} of {}: {e}", self.name));
         let reynolds = self.strip_reynolds(case, polars.scales)?;
-        let prep = volar_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
+        let prep = self
+            .prepared(p.mach, p.xyz_ref)
             .map_err(|e| fail(e.to_string()))?;
         volar_aero::polar::wave_drag_share(
             &prep,
@@ -1960,6 +2014,17 @@ impl Model<'_> {
         p
     }
 
+    /// The solver's setup at `mach` and `xyz_ref` (the bodies' point too)
+    /// with the force options (T2782).
+    fn prepared(
+        &self,
+        mach: f64,
+        xyz_ref: [f64; 3],
+    ) -> Result<volar_aero::Prepared, volar_aero::SolveError> {
+        volar_aero::Prepared::new(self.file, self.mesh, mach, xyz_ref, xyz_ref)
+            .map(|p| p.with_force_options(self.listings.forces))
+    }
+
     /// Run case `case` (from 1), solved afresh: the bodies set up about
     /// the case's own reference point (T098).
     fn solved(&self, case: usize) -> Result<Solved, Stop> {
@@ -1989,9 +2054,7 @@ impl Model<'_> {
                     };
                     let solution = if let Some(polars) = &self.polars {
                         let reynolds = self.strip_reynolds(case, polars.scales)?;
-                        let prep = self.timed(SETUP_STAGE, || {
-                            volar_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
-                        });
+                        let prep = self.timed(SETUP_STAGE, || self.prepared(p.mach, p.xyz_ref));
                         let prep = prep.map_err(cant)?;
                         let (solution, clamps) = self
                             .timed(SOLVE_STAGE, || {
@@ -2019,14 +2082,15 @@ impl Model<'_> {
                         solution
                     } else if self.listings.timing {
                         // `solve`'s two halves, timed apart: the same calls.
-                        let prep = self.timed(SETUP_STAGE, || {
-                            volar_aero::Prepared::new(file, mesh, p.mach, p.xyz_ref, p.xyz_ref)
-                        });
+                        let prep = self.timed(SETUP_STAGE, || self.prepared(p.mach, p.xyz_ref));
                         let prep = prep.map_err(cant)?;
                         self.timed(SOLVE_STAGE, || prep.solve(file, mesh, &p, deldes))
                             .map_err(cant)?
                     } else {
-                        solve(file, mesh, &p, deldes).map_err(cant)?
+                        // `volar_aero::solve`, with the force options.
+                        self.prepared(p.mach, p.xyz_ref)
+                            .and_then(|prep| prep.solve(file, mesh, &p, deldes))
+                            .map_err(cant)?
                     };
                     (p, solution, Vec::new())
                 }
@@ -2095,8 +2159,7 @@ impl Model<'_> {
                 self.name
             ))
         };
-        let prep = volar_aero::Prepared::new(file, mesh, point.mach, point.xyz_ref, point.xyz_ref)
-            .map_err(fail)?;
+        let prep = self.prepared(point.mach, point.xyz_ref).map_err(fail)?;
         let times = |v: volar_geom::Vec3| volar_geom::Vec3::new(q * v.x, q * v.y, q * v.z);
         let loads = match &self.polars {
             // T1112: the viscous loads from the section polars' drag.
@@ -2211,7 +2274,7 @@ impl Model<'_> {
             ))
         };
         let r = point.xyz_ref;
-        let prep = volar_aero::Prepared::new(file, mesh, point.mach, r, r).map_err(fail)?;
+        let prep = self.prepared(point.mach, r).map_err(fail)?;
         let v = volar_cli::survey::velocities(&prep, file, mesh, point, &self.deldes, points)
             .map_err(fail)?;
         let state = self.survey_state(point);
@@ -2356,6 +2419,7 @@ impl Model<'_> {
         if let Some(k) = self.listings.wave_drag {
             v["wave_drag"] = number(k);
         }
+        add_forces_json(&mut v, self.listings.forces);
         // T1417: the wave drag's share of CD (T1412).
         if let Some(cdw) = cdw {
             v["cdw"] = number(cdw);

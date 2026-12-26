@@ -55,6 +55,10 @@ solves, trims and loads of a setup:
 - `B`, body forces: AVL 3.52 shows and toggles the switch but never reads it,
   so it changes nothing, in VOLAR as in AVL.
 
+`volar solve`, `volar derivs` and `volar loads` take them as
+`--trailing-legs`, `--no-profile-drag` and `--body-velocity` (T2782,
+`crates/volar-cli/tests/force_options.rs`).
+
 The loads sum to the totals to 1e-12 with every combination, and the totals
 equal AVL's (`tests/data/force-options`,
 crates/volar-aero/tests/force_options.rs).

@@ -629,6 +629,96 @@ impl Ctx<'_> {
 /// tables or keys, missing or ill-typed values, and inconsistent
 /// parameters, each with its line.
 pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
+    parse(text, None)
+}
+
+/// [`parse_sweep`] of the sweep file `text` in the folder `dir`. When a
+/// `[[derived]]` expression is refused for a name that the model knows, and
+/// the parameter it is a letter or two off is not in the model, the
+/// parameter is the wrong one and its refusal is given (T2947).
+///
+/// # Errors
+/// As [`parse_sweep`].
+pub fn parse_sweep_beside(text: &str, dir: &std::path::Path) -> Result<SweepFile, SweepError> {
+    parse(text, None).map_err(|e| wrong_parameter(text, dir).map_or(e, |w| w.error))
+}
+
+/// A swept parameter that is not in the model, though an expression names
+/// the one that was meant ([`wrong_parameter`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrongParameter {
+    /// The parameter's path as written.
+    pub path: String,
+    /// The model's path or name that the expression has.
+    pub meant: String,
+    /// The refusal, at the parameter's table.
+    pub error: SweepError,
+}
+
+/// The parameter of the sweep file `text` in the folder `dir` that is to
+/// blame for the refusal of its first refused expression (T2947); none when
+/// the model can't be read, does not know the expression's name or knows the
+/// parameter's.
+#[must_use]
+pub fn wrong_parameter(text: &str, dir: &std::path::Path) -> Option<WrongParameter> {
+    let mut refused = Vec::new();
+    let file = parse(text, Some(&mut refused)).ok()?;
+    let expression = refused.first()?;
+    let names: Vec<&str> = file.parameters.iter().map(|p| p.path.as_str()).collect();
+    let named = expr_meant(expression, &names).map(|(span, path)| {
+        let word: String = (expression.chars().skip(span.start))
+            .take(span.len())
+            .collect();
+        (word, path)
+    });
+    let bytes = std::fs::read(dir.join(&file.model)).ok()?;
+    let avl = crate::avl::parse_avl(&crate::text::decode(&bytes).text).ok()?;
+    let (controls, designs) = (avl.control_names(), avl.design_names());
+    // Why the model has nothing called `name`, or none.
+    let unknown = |name: &str| -> Option<String> {
+        if crate::avl::is_model_path(name) {
+            return crate::avl::model_value(&avl, name).err();
+        }
+        let known = RUN_CASE_NAMES.contains(&name)
+            || TARGET_NAMES.iter().any(|(n, _)| *n == name)
+            || controls.contains(&name)
+            || designs.contains(&name);
+        (!known).then(|| unknown_parameter(name, &controls, &designs))
+    };
+    // A name every model has (`Cref`) has no parameter of its own in the
+    // expression's refusal: the one whose place it takes.
+    let (word, path) = named.or_else(|| {
+        file.parameters.iter().find_map(|p| {
+            let word = parameter_meant(&p.path, &controls, &designs)?;
+            let put = |n: &&str| {
+                if *n == p.path {
+                    word.clone()
+                } else {
+                    (*n).to_string()
+                }
+            };
+            let names: Vec<String> = names.iter().map(put).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            Expr::parse(expression, &names)
+                .is_ok()
+                .then(|| (word.clone(), p.path.clone()))
+        })
+    })?;
+    if unknown(&word).is_some() {
+        return None;
+    }
+    let message = unknown(&path)?;
+    let line = file.parameters.iter().find(|p| p.path == path)?.line;
+    Some(WrongParameter {
+        path,
+        meant: word,
+        error: SweepError { line, message },
+    })
+}
+
+/// [`parse_sweep`]; with `refused` an expression that can't be read goes there
+/// instead of ending the parse.
+fn parse(text: &str, mut refused: Option<&mut Vec<String>>) -> Result<SweepFile, SweepError> {
     let cx = Ctx { text };
     let doc = DeTable::parse(text).map_err(|e| SweepError {
         line: cx.line(e.span().map_or(0, |s| s.start)),
@@ -946,8 +1036,14 @@ pub fn parse_sweep(text: &str) -> Result<SweepFile, SweepError> {
             if file.derived.iter().any(|d| d.path == path) {
                 return cx.err(at, format!("path `{path}` is derived twice"));
             }
-            let parsed =
-                Expr::parse(&text, &names).or_else(|m| cx.err(ex, format!("`expr`: {m}")))?;
+            let parsed = match (Expr::parse(&text, &names), &mut refused) {
+                (Ok(e), _) => e,
+                (Err(_), Some(refused)) => {
+                    refused.push(text);
+                    continue;
+                }
+                (Err(m), None) => return cx.err(ex, format!("`expr`: {m}")),
+            };
             file.derived.push(Derived {
                 path,
                 text,

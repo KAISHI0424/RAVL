@@ -713,7 +713,11 @@ path: a run-case, control or design name is refused, so is a path the
 file has no value for, a path that is also a parameter or is derived
 twice, and an expression that does not parse (with its column, and
 the parameter meant by a name in another case or a letter or two off,
-T2930). A point
+T2930). Where the model beside the file has the value that the expression
+names, but not the parameter it is a letter or two off, the parameter is
+the wrong one: its table's line is refused, in the words the parameter has
+without the expression (T2947, `volar_io::sweep::parse_sweep_beside`), and
+the editor's quick fix gives the parameter the expression's name. A point
 whose expression divides by zero stops the sweep with the
 `[[derived]]` line, before the model is built (T1936,
 `SweepFile::derived_error`; `--dry-run` refuses it too). Each derived value is set with `set_model_value`
@@ -721,8 +725,9 @@ exactly as a parameter would be, so a derived chord gives the rows a
 zip sweep over the same values by hand gives, bit for bit, and has its
 own CSV column after the parameters' (T1602), named by its path, so the
 table shows the tip chord each row used. Derived values work in plain and trimmed sweeps.
-Tests: `crates/volar-io/tests/sweep_derived.rs` and
-`crates/volar-aero/tests/sweep_derived.rs`.
+Tests: `crates/volar-io/tests/sweep_derived.rs`,
+`crates/volar-aero/tests/sweep_derived.rs`,
+`crates/volar-cli/tests/sweep_cmd.rs` and `crates/volar-lsp/tests/sweep.rs`.
 
 On the sub sample (as the sampling examples above), a span sweep that
 keeps the reference area at 0.05 times the span gives the rows of a zip

@@ -3805,7 +3805,8 @@ pub fn checked_sweep_file(
     let read_err = |what, p: &std::path::Path, e: std::io::Error| read_at(what, 0, p, e);
     let bytes = std::fs::read(path).map_err(|e| read_err("sweep", path, e))?;
     let text = String::from_utf8_lossy(&bytes);
-    let sweep = volar_io::sweep::parse_sweep(&text).map_err(RunSweepError::Parse)?;
+    let dir = path.parent().unwrap_or(std::path::Path::new(""));
+    let sweep = volar_io::sweep::parse_sweep_beside(&text, dir).map_err(RunSweepError::Parse)?;
     if let Some(max) = sweep.max_points {
         let count = sweep.point_count();
         if count.is_none_or(|n| n > max) {
@@ -3816,7 +3817,6 @@ pub fn checked_sweep_file(
             });
         }
     }
-    let dir = path.parent().unwrap_or(std::path::Path::new(""));
     let model = dir.join(&sweep.model);
     // T1737: a named file must read (a folder doesn't), before any point
     // runs; its error names the key's line.

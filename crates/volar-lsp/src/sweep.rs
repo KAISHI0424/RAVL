@@ -5,7 +5,9 @@
 
 use lsp_types::{Diagnostic, DiagnosticSeverity};
 use serde_json::{Value, json};
-use volar_io::sweep::{LEVEL_COLUMNS, Sampling, SweepFile, Values, level_needs_hq, parse_sweep};
+use volar_io::sweep::{
+    LEVEL_COLUMNS, Sampling, SweepFile, Values, level_needs_hq, parse_sweep, wrong_parameter,
+};
 
 use crate::diagnostics;
 
@@ -82,6 +84,10 @@ pub fn sweep_fixes(
             let mut fixes = key_fixes(text, uri, &e, first, last);
             fixes.extend(expr_fix(text, uri, &e, first, last));
             fixes.extend(output_key_fixes(text, uri, &e, first, last).unwrap_or_default());
+            // T2947: a wrong parameter that an expression names rightly.
+            if let Some(w) = path.and_then(|p| wrong_parameter(text, p.parent()?)) {
+                return wrong_parameter_fix(text, uri, &w, (first, last));
+            }
             return fixes;
         }
     };
@@ -2384,6 +2390,51 @@ fn levels_fixes(
         .collect()
 }
 
+/// [`parse_sweep`] of the sweep file at `path`, with the model beside it
+/// (T2947).
+fn parse_at(
+    text: &str,
+    path: Option<&std::path::Path>,
+) -> Result<SweepFile, volar_io::sweep::SweepError> {
+    match path.and_then(std::path::Path::parent) {
+        Some(dir) => volar_io::sweep::parse_sweep_beside(text, dir),
+        None => parse_sweep(text),
+    }
+}
+
+/// T2947: the quick fix of the parameter `wrong`, on its `path` line or its
+/// table's header: the name that the expression has.
+fn wrong_parameter_fix(
+    text: &str,
+    uri: &lsp_types::Uri,
+    wrong: &volar_io::sweep::WrongParameter,
+    (first, last): (u32, u32),
+) -> Vec<lsp_types::CodeAction> {
+    let lines: Vec<&str> = text.lines().collect();
+    let header = wrong.error.line - 1;
+    let quoted = format!("\"{}\"", wrong.path);
+    let row = (header..lines.len()).find(|&r| {
+        let line = lines[r].trim_start();
+        line.starts_with("path") && line.contains(&quoted)
+    });
+    let asked = |r: usize| (first as usize..=last as usize).contains(&r);
+    let Some(row) = row.filter(|&r| asked(r) || asked(header)) else {
+        return Vec::new();
+    };
+    let error = &wrong.error;
+    let published =
+        diagnostics::line_diagnostic(text, error.line, DiagnosticSeverity::ERROR, &error.message);
+    let meant = Some(wrong.meant.clone());
+    fixes_at(
+        &lines,
+        (row, header),
+        &wrong.path,
+        (&[], meant),
+        uri,
+        &[published],
+    )
+}
+
 /// The file `name` of the sweep file at `path`: beside it, or as given when
 /// it is absolute.
 fn beside(path: &std::path::Path, name: &str) -> std::path::PathBuf {
@@ -3729,7 +3780,7 @@ pub fn sweep_diagnostics(text: &str) -> Vec<Diagnostic> {
 /// `[output]` column `volar sweep` does not know, with its message, with or
 /// without a path.
 pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<Diagnostic> {
-    match parse_sweep(text) {
+    match parse_at(text, path) {
         Ok(s) => {
             let mut d: Vec<Diagnostic> = file_errors(&s, path)
                 .into_iter()
@@ -4011,7 +4062,7 @@ pub fn sweep_form(text: &str) -> Value {
 /// information note the text editor gives a named file that is not the
 /// model's own while that one exists (T2320), else `null`.
 pub fn sweep_form_at(text: &str, path: Option<&std::path::Path>) -> Value {
-    match parse_sweep(text) {
+    match parse_at(text, path) {
         Ok(s) => {
             let uses = used_files(&s, path);
             let notes = companion_notes(&s, path);

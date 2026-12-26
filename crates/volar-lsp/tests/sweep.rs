@@ -5254,3 +5254,123 @@ fn a_completion_replaces_the_whole_quoted_value() {
         assert!(items.iter().any(|i| i["label"] == label), "{line}: {label}");
     }
 }
+
+/// T2947: where an expression names a value of the model rightly and the
+/// parameter it means is a letter off, the parameter is refused, at its
+/// table, in the words of `volar sweep`; its quick fix is the expression's
+/// name. Where the model doesn't say so, the expression is refused.
+#[test]
+fn a_wrong_parameter_that_an_expression_names_rightly() {
+    let dir = std::env::temp_dir().join(format!(
+        "volar-lsp-wrong-parameter-{}",
+        volar_testdata::test_id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(
+        volar_testdata::runs_dir().join("supra.avl"),
+        dir.join("supra.avl"),
+    )
+    .unwrap();
+    let file = dir.join("t.sweep.toml");
+    let uri = volar_lsp::diagnostics::path_to_uri(&file).unwrap();
+    let write = |model: &str, path: &str, expr: &str| {
+        format!(
+            "[sweep]\nmodel = \"{model}\"\n\n[[parameter]]\nvalues = [1, 2]\npath = \"{path}\"  # é\n\n\
+             [[derived]]\npath = \"Outer Wing.section1.chord\"\nexpr = \"{expr}\"\n"
+        )
+    };
+    let refusal = |text: &str| {
+        let d = volar_lsp::sweep::sweep_diagnostics_at(text, Some(&file));
+        assert_eq!(d.len(), 1, "{text}: {d:?}");
+        // The form's answer and the program say the same.
+        let form = volar_lsp::sweep::sweep_form_at(text, Some(&file));
+        assert_eq!(form["error"]["line"], json!(d[0].range.start.line + 1));
+        assert_eq!(form["error"]["message"], json!(d[0].message));
+        std::fs::write(&file, text).unwrap();
+        let ran = volar_aero::sweep::sweep_file_refusal(&file).unwrap_err();
+        assert_eq!(
+            ran.to_string(),
+            format!("line {}: {}", d[0].range.start.line + 1, d[0].message)
+        );
+        d
+    };
+    let fixes = |text: &str, first, last| {
+        volar_lsp::sweep::sweep_fixes(text, &uri, Some(&file), first, last)
+    };
+    for (path, right, message) in [
+        (
+            "Innr Wing.section1.chord",
+            "Inner Wing.section1.chord",
+            "`Innr Wing.section1.chord` names no header value (Mach, Sref, Cref, Bref, Xref, \
+             Yref, Zref, Zsym, CDp), SURFACE or BODY; did you mean `Inner Wing`?",
+        ),
+        (
+            "elevatr",
+            "elevator",
+            "`elevatr` is not a run-case variable, control or design variable; did you mean \
+             `elevator`?",
+        ),
+        (
+            "Creff",
+            "Cref",
+            "`Creff` is not a run-case variable, control or design variable; did you mean \
+             `Cref`?",
+        ),
+    ] {
+        let expr = format!("0.5 * ({right} + 1)");
+        let text = write("supra.avl", path, &expr);
+        let d = refusal(&text);
+        assert_eq!((d[0].range.start.line, &*d[0].message), (3, message));
+        for (first, last) in [(3, 3), (5, 5), (0, 99)] {
+            let got = fixes(&text, first, last);
+            assert_eq!(got.len(), 1, "{first} {last}: {got:?}");
+            assert_eq!(got[0].title, format!("Change to `{right}`"));
+            assert_eq!(got[0].is_preferred, Some(true));
+            assert_eq!(got[0].diagnostics.as_ref(), Some(&d));
+            let edit = &got[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0];
+            assert_eq!(edit.new_text, right);
+            let (from, to) = (edit.range.start, edit.range.end);
+            assert_eq!((from.line, from.character), (5, 8));
+            assert_eq!((to.line, to.character), (5, 8 + path.len() as u32));
+        }
+        for (first, last) in [(4, 4), (6, 99)] {
+            assert!(fixes(&text, first, last).is_empty());
+        }
+        let put = text.replace(path, right);
+        assert!(volar_lsp::sweep::sweep_diagnostics_at(&put, Some(&file)).is_empty());
+    }
+    // The expression is the wrong one: the parameter is in the model, the
+    // model can't say, or it knows neither.
+    for (model, path, expr) in [
+        (
+            "supra.avl",
+            "Inner Wing.section1.chord",
+            "Innr Wing.section1.chord",
+        ),
+        (
+            "none.avl",
+            "Innr Wing.section1.chord",
+            "Inner Wing.section1.chord",
+        ),
+        (
+            "supra.avl",
+            "Innr Wing.section1.chord",
+            "Innrr Wing.section1.chord",
+        ),
+    ] {
+        let text = write(model, path, expr);
+        let d = refusal(&text);
+        assert_eq!(d[0].range.start.line, 9);
+        assert_eq!(
+            d[0].message,
+            format!(
+                "`expr`: `I` at column 1 starts no number, parameter path or `(`; did you mean \
+                 `{path}`?"
+            )
+        );
+        assert_eq!(d, volar_lsp::sweep::sweep_diagnostics(&text));
+        assert_eq!(fixes(&text, 0, 99)[0].title, format!("Change to `{path}`"));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -341,8 +341,11 @@ fn run(cli: Cli) -> ExitCode {
             },
         ),
         Command::Locus {
+            // T3140: read through volar_cli::mass_file.
+            mass_file: _,
             file,
             case,
+            run,
             speed,
             level,
             mass,
@@ -368,7 +371,7 @@ fn run(cli: Cli) -> ExitCode {
                 (None, None) => unreachable!("clap requires --speed or --mass"),
             };
             locus::run(
-                &file,
+                (&file, run.as_deref()),
                 case,
                 &swept,
                 (approximate, rate_terms, &lag_model(lag, lag_pairs)),
@@ -720,8 +723,11 @@ fn run(cli: Cli) -> ExitCode {
             },
         ),
         Command::Response {
+            // T3140: read through volar_cli::mass_file.
+            mass: _,
             file,
             case,
+            run,
             control,
             gust,
             step,
@@ -750,7 +756,7 @@ fn run(cli: Cli) -> ExitCode {
                 range: (time, dt),
             };
             response::run(
-                &file,
+                (&file, run.as_deref()),
                 case,
                 &input,
                 &asked,
@@ -761,8 +767,11 @@ fn run(cli: Cli) -> ExitCode {
             )
         }
         Command::Bode {
+            // T3140: read through volar_cli::mass_file.
+            mass: _,
             file,
             case,
+            run,
             control,
             gust,
             frequency,
@@ -790,7 +799,7 @@ fn run(cli: Cli) -> ExitCode {
                 summary,
             };
             response::run(
-                &file,
+                (&file, run.as_deref()),
                 case,
                 &input,
                 &asked,

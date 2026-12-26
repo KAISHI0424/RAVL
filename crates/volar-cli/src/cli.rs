@@ -1487,6 +1487,14 @@ pub enum Command {
         /// in order, as the session does
         #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
         case: usize,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Deflect this control (its name in the .avl file)
         #[arg(
             long,
@@ -1595,6 +1603,14 @@ pub enum Command {
         /// in order, as the session does
         #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
         case: usize,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        mass: Option<PathBuf>,
         /// Move this control in a sine (its name in the .avl file)
         #[arg(
             long,
@@ -1703,6 +1719,15 @@ pub enum Command {
         /// in order, as the session does
         #[arg(long, value_name = "N", default_value_t = 1, value_parser = at_least::<1>)]
         case: usize,
+        /// Read the run cases from this .run file instead of the one
+        /// beside the .avl file
+        #[arg(long, value_name = "FILE")]
+        run: Option<PathBuf>,
+        /// Read the mass, inertia, gravity, density and units from this
+        /// .mass file instead of the one beside the .avl file (--mass is
+        /// the sweep of the mass here)
+        #[arg(long, value_name = "FILE")]
+        mass_file: Option<PathBuf>,
         /// Sweep the flight speed (the run case's velocity units) at the
         /// case's density, or in level flight with --level
         #[arg(long, value_name = "FROM:TO:COUNT", value_parser = sweep_arg, required_unless_present = "mass", conflicts_with = "mass")]
@@ -2713,7 +2738,11 @@ impl Command {
             | Self::Pressures { mass, .. }
             | Self::Grid { mass, .. }
             | Self::Polars { mass, .. }
-            | Self::Stall { mass, .. } => mass.as_ref(),
+            | Self::Stall { mass, .. }
+            | Self::Response { mass, .. }
+            | Self::Bode { mass, .. } => mass.as_ref(),
+            // `--mass` sweeps the mass there (T3140).
+            Self::Locus { mass_file, .. } => mass_file.as_ref(),
             _ => None,
         }
     }

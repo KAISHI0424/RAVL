@@ -19,7 +19,7 @@ use volar_dyn::response::{
 use volar_dyn::sysmat::NSYS;
 use volar_io::case::RunFile;
 
-use crate::modes::{load, wanted_cases};
+use crate::modes::{load_with_run, wanted_cases};
 
 /// What disturbs the aircraft.
 #[derive(Debug, Clone)]
@@ -80,7 +80,7 @@ impl Asked {
 /// T1317, the rate terms' lags along the freestream, with
 /// `LagModel::Named`, task T1333, from the named surface pairs).
 pub fn run(
-    path: &Path,
+    (path, run): (&Path, Option<&Path>),
     case: usize,
     input: &Input,
     asked: &Asked,
@@ -99,7 +99,7 @@ pub fn run(
     if let Some(msg) = crate::solve::refuse_existing(output) {
         return fail(msg);
     }
-    let mut loaded = match load(path, quiet, asked.command()) {
+    let mut loaded = match load_with_run(path, run, quiet, asked.command()) {
         Ok(l) => l,
         Err(code) => return code,
     };

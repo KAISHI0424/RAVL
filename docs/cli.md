@@ -568,6 +568,8 @@ Usage: `volar response [OPTIONS] --step <SIZE> <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N>` | `1` | The run case, from 1; every case before it is still trimmed in order, as the session does |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--control` | `<NAME>` |  | Deflect this control (its name in the .avl file) |
 | `--gust` | `u, v, w` |  | Instead, a step gust along this body axis |
 | `--step` | `<SIZE>` |  | The control's deflection (its units, degrees for AVL's controls) or the gust's air velocity (the run case's speed units) |
@@ -604,6 +606,8 @@ Usage: `volar bode [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N>` | `1` | The run case, from 1; every case before it is still trimmed in order, as the session does |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file |
 | `--control` | `<NAME>` |  | Move this control in a sine (its name in the .avl file) |
 | `--gust` | `u, v, w` |  | Instead, a sine of the air's velocity along this body axis |
 | `--frequency` | `<LIST>` | `0.01:100:41` | The frequencies, rad/s: numbers above zero and ranges FROM:TO:COUNT, evenly spaced in log, comma-separated |
@@ -639,6 +643,8 @@ Usage: `volar locus [OPTIONS] <FILE>`
 | Option | Value | Default | Meaning |
 |--------|-------|---------|---------|
 | `--case` | `<N>` | `1` | The run case, from 1; every case before it is still trimmed in order, as the session does |
+| `--run` | `<FILE>` |  | Read the run cases from this .run file instead of the one beside the .avl file |
+| `--mass-file` | `<FILE>` |  | Read the mass, inertia, gravity, density and units from this .mass file instead of the one beside the .avl file (--mass is the sweep of the mass here) |
 | `--speed` | `<FROM:TO:COUNT>` |  | Sweep the flight speed (the run case's velocity units) at the case's density, or in level flight with --level |
 | `--level` |  |  | Sweep the speed in level flight: each row's density makes lift equal weight at the run case's trimmed CL |
 | `--mass` | `<FROM:TO:COUNT>` |  | Instead, sweep the mass (the .mass file's units), scaling the inertias with it (the radii of gyration kept) |

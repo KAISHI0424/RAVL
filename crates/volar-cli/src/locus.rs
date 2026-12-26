@@ -13,7 +13,7 @@ use volar_cli::locus_rows::{Swept, locus_rows};
 use volar_dyn::locus::locus_table;
 use volar_io::case::RunFile;
 
-use crate::modes::{load, wanted_cases};
+use crate::modes::{load_with_run, wanted_cases};
 
 /// Runs `volar locus`: the table on stdout, warnings and errors on stderr.
 /// Exit code 1 when the files can't be read, the run case doesn't exist
@@ -26,7 +26,7 @@ use crate::modes::{load, wanted_cases};
 /// the case's trimmed state (`volar_dyn::lagterms::with_rate_terms` with
 /// that row's inputs).
 pub fn run(
-    path: &Path,
+    (path, run): (&Path, Option<&Path>),
     case: usize,
     swept: &Swept,
     (approximate, rate_terms, lag): (bool, bool, &LagModel),
@@ -42,7 +42,7 @@ pub fn run(
     if let Some(msg) = crate::solve::refuse_existing(output) {
         return fail(msg);
     }
-    let mut loaded = match load(path, quiet, "locus") {
+    let mut loaded = match load_with_run(path, run, quiet, "locus") {
         Ok(l) => l,
         Err(code) => return code,
     };

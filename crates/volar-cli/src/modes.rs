@@ -33,14 +33,9 @@ use volar_cli::strip_polars::{ReRange, add_side_json, add_state_json, side_swept
 
 /// Loads the configuration at `path` for `volar <command>` (modes,
 /// response): its warnings (unless `quiet`) and errors on stderr, the
-/// run cases from the `.run` file beside it (which must hold some), the
-/// lattice and `UNITL`. `Err` with the exit code after printing why.
-pub(crate) fn load(path: &Path, quiet: bool, command: &str) -> Result<Loaded, ExitCode> {
-    load_with_run(path, None, quiet, command)
-}
-
-/// [`load`] with the run cases read from `run` instead of the `.run` file
-/// beside the configuration, when given (`volar polars --run`, T1170).
+/// run cases from `run`, or without it from the `.run` file beside the
+/// configuration (which must hold some), the lattice and `UNITL`. `Err`
+/// with the exit code after printing why.
 pub(crate) fn load_with_run(
     path: &Path,
     run: Option<&Path>,

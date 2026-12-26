@@ -9,6 +9,7 @@ import * as vscode from "vscode";
 import { COMMANDS } from "../commands/messages";
 import type { RunAnswer } from "../commands/report";
 import type { VolarApi } from "../extension";
+import { animatedPng } from "../panels/apng";
 import type { AnimatedReport, DrawnReport, GeometryPanel, PictureReport } from "../panels/geometry";
 import { MODES_TABLE } from "../panels/results-tables";
 import { png } from "./png";
@@ -210,12 +211,14 @@ suite("Mode animation", () => {
       });
       drawn.dispose();
       const again = last as AnimatedReport | null;
-      assert.strictEqual(saved.length, 40, "a period of 2 seconds, 0.05 s apart");
+      assert.strictEqual(saved.length, 41, "a period of 2 seconds, 0.05 s apart, and the animated file");
       const names = Array.from({ length: 40 }, (_, k) => `roll-${String(k + 1).padStart(3, "0")}.png`);
-      assert.deepStrictEqual(await files(), names);
-      const pixels = await Promise.all(
-        saved.map(async (f) => png(Buffer.from(await vscode.workspace.fs.readFile(f))).pixels),
-      );
+      assert.deepStrictEqual(await files(), [...names, "roll-animated.png"]);
+      const contents = await Promise.all(saved.map(async (f) => Buffer.from(await vscode.workspace.fs.readFile(f))));
+      // T2871: made of the same pictures, 20 a second (unit-test/apng.test.ts reads such a file).
+      const animated = contents.pop();
+      assert.ok(animated?.equals(animatedPng(contents, 20)));
+      const pixels = contents.map((c) => png(c).pixels);
       assert.ok(pixels[0].equals(start0), "the first is the picture at time 0");
       pixels.slice(1).forEach((p, k) => assert.ok(!p.equals(pixels[k]), `frame ${k + 2} moved`));
       assert.deepStrictEqual(

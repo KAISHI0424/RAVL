@@ -418,8 +418,9 @@ and beta.
 speed (at first a period takes 2 seconds; 1x is real time), size and sign.
 With **Follow** off the camera stands still and the airplane flies past.
 **Save frames** writes one period as numbered PNG files, 20 for each second at
-the speed shown (at most 200), for a video or a report. **Stop** puts the model
-back at rest.
+the speed shown (at most 200), for a video or a report, and beside them an
+animated PNG (`...-animated.png`), which a browser or a slide plays over and
+over. **Stop** puts the model back at rest.
 
 **Coloured 3D view:** after a run, the 3D view of the same file colours each
 panel by its strip's lift coefficient (Strip cl; or, picked beside the view

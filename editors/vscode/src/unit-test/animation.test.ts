@@ -8,7 +8,7 @@ import { pathToFileURL } from "url";
 import { test } from "node:test";
 import { avlPlot, distanceTo } from "./avl-plot";
 import { COLOURS, length, pieces, PLOTS, STROKES, TOL, viewed, type Flat, type Piece, type Point } from "./avl-paper";
-import { firstFrameName, frameNames, numberedPath } from "../panels/file-names";
+import { FRAMES_A_SECOND, animationName, firstFrameName, frameNames, numberedPath } from "../panels/file-names";
 
 type Triple = number[];
 type Complex = [number, number];
@@ -389,6 +389,8 @@ test("the frames of a period", async () => {
   }
   const a = { sigma: 0, omega: 2 * Math.PI };
   assert.deepStrictEqual(m.framesOf(a, 1), { count: 20, step: 0.05 });
+  // T2871: the animated file plays them at that rate.
+  assert.strictEqual(FRAMES_A_SECOND, 20);
   assert.deepStrictEqual(m.framesOf(a, 0.1), { count: 200, step: 0.005 });
   assert.deepStrictEqual(m.framesOf(a, 0.01), { count: 200, step: 0.005 }, "at most 200");
   assert.deepStrictEqual(m.framesOf(a, 1000), { count: 2, step: 0.5 });
@@ -407,6 +409,8 @@ test("the frames' file names", () => {
   assert.deepStrictEqual(frameNames("roll-1.PNG", 1), ["roll-1-001.png"]);
   assert.strictEqual(frameNames("roll", 200)[199], "roll-200.png");
   assert.deepStrictEqual(frameNames("roll.png", 0), []);
+  assert.strictEqual(animationName("bd-case-2-mode-4-001.png"), "bd-case-2-mode-4-animated.png");
+  assert.deepStrictEqual(["roll.PNG", "roll"].map(animationName), ["roll-animated.png", "roll-animated.png"]);
 });
 
 // T1820: the next free name for Open JSON's editor.

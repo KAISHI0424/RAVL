@@ -80,6 +80,11 @@ fn empty_surfaces(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> 
     let is_empty = |s: &&volar_io::avl::Surface| s.n_chord <= 0;
     let all = file.surfaces.iter().all(|s| is_empty(&s));
     let of = |s: &volar_io::avl::Surface| {
+        let line = nth_line(text, s.line.saturating_sub(1));
+        let blank = line.chars().take_while(|c| c.is_whitespace()).count();
+        // As the file has it: AVL takes -2 as -1.
+        let number = line.trim_start().split([' ', '\t', ',']).next();
+        let number = number.unwrap_or("");
         let message = if all {
             format!(
                 "{}: the surfaces carry no load and the far field is NaN, as in AVL",
@@ -87,18 +92,14 @@ fn empty_surfaces(text: &str, file: &volar_io::avl::AvlFile) -> Vec<Diagnostic> 
             )
         } else {
             format!(
-                "surface `{}` has no vortex elements (Nchordwise is {}): it carries no load, as \
-                 in AVL",
-                s.name, s.n_chord
+                "surface `{}` has no vortex elements (Nchordwise is {number}): it carries no \
+                 load, as in AVL",
+                s.name
             )
         };
-        let line = nth_line(text, s.line.saturating_sub(1));
-        let blank = line.chars().take_while(|c| c.is_whitespace()).count();
         let info = DiagnosticSeverity::INFORMATION;
         let mut d = diagnostic(text, s.line, blank + 1, info, &message);
-        let number = line.trim_start().split([' ', '\t', ',']).next();
-        let width = number.unwrap_or("").encode_utf16().count() as u32;
-        d.range.end.character = d.range.start.character + width;
+        d.range.end.character = d.range.start.character + number.encode_utf16().count() as u32;
         d
     };
     file.surfaces.iter().filter(is_empty).map(of).collect()

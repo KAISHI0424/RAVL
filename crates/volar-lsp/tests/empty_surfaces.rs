@@ -62,7 +62,11 @@ fn none_some_and_all() {
         (full, full, vec![]),
         (full, "0 1.0 4 1.0", vec![tail(0, 1, &tail_only)]),
         (full, "\t 0\t1.0 4 1.0", vec![tail(2, 3, &tail_only)]),
-        (full, "  00,1.0,4,1.0", vec![tail(2, 4, &tail_only)]),
+        (
+            full,
+            "  00,1.0,4,1.0",
+            vec![tail(2, 4, &tail_only.replace("is 0", "is 00"))],
+        ),
         ("0 1.0 6 1.0", full, vec![wing(0, 1, &wing_only)]),
         (
             " 0 1.0 6 1.0",

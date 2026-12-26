@@ -129,12 +129,14 @@ fn wake_hints(path: &Path, text: &str, f: &volar_io::avl::AvlFile, latin1: bool)
 /// or less
 /// (`empty_surfaces.rs` pins the text for a model with no vortex at all, which
 /// none of the scenario files is).
-fn empty_notes(f: &volar_io::avl::AvlFile) -> Vec<Key> {
+fn empty_notes(text: &str, f: &volar_io::avl::AvlFile) -> Vec<Key> {
     let empty = f.surfaces.iter().filter(|s| s.n_chord <= 0);
     let note = |s: &volar_io::avl::Surface| {
+        let line = text.lines().nth(s.line - 1).unwrap();
+        let number = line.split_whitespace().next().unwrap();
         let text = format!(
             "surface `{}` has no vortex elements (Nchordwise is {}): it carries no load, as in AVL",
-            s.name, s.n_chord
+            s.name, number
         );
         (s.line as u32 - 1, 0, DiagnosticSeverity::INFORMATION, text)
     };
@@ -169,7 +171,7 @@ fn expected(path: &Path) -> Vec<Key> {
                 &f,
                 volar_io::text::decode(&bytes).latin1,
             ))
-            .chain(empty_notes(&f))
+            .chain(empty_notes(&text, &f))
             .chain(wake_hints(
                 path,
                 &text,

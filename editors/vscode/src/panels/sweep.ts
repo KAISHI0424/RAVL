@@ -868,6 +868,8 @@ export class SweepEditorProvider implements vscode.CustomTextEditorProvider, vsc
   .plot path { fill: none; stroke-width: 1.5; }
 ${NOTE_STYLE}
   .plot circle { cursor: pointer; }
+  .plot .reach { stroke: var(--vscode-foreground); stroke-dasharray: 5 4; }
+  .plot .reached { stroke: var(--vscode-foreground); stroke-width: 1.5; }
 ${LINE_COLOURS.map((c, k) => `  .plot .line-${k} path { stroke: ${c}; } .plot .line-${k} circle { fill: ${c}; } .plot-legend .line-${k}::before { color: ${c}; }`).join("\n")}
   .reaches { margin-top: 8px; }
   .reach-value { width: 8em; }

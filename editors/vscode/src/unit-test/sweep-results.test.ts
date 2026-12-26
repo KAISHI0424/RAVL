@@ -26,6 +26,10 @@ interface Line {
   points: number[][];
   joined: boolean;
 }
+interface Marks {
+  value: number;
+  dots: { x: number; y: number; line: number; row: number; text: string }[];
+}
 interface Results {
   MAX_ROWS: number;
   MAX_LINES: number;
@@ -38,8 +42,17 @@ interface Results {
   plotColumns(table: Table, columns: Columns): { across: number[]; up: number[] };
   plotLines(table: Table, columns: Columns, x: number, y: number): Line[];
   ticks(from: number, to: number): number[];
-  plotSvg(lines: Line[], x: string, y: string): string;
-  plotFile(lines: Line[], x: string, y: string, heading: string, colours?: Record<string, string>): string;
+  reachMarks(reply: unknown, lines: Line[], x: string, y: string): Marks | null;
+  plotSvg(lines: Line[], x: string, y: string, size?: object, marks?: Marks | null): string;
+  plotFile(
+    lines: Line[],
+    x: string,
+    y: string,
+    heading: string,
+    colours?: Record<string, string>,
+    notes?: unknown[],
+    marks?: Marks | null,
+  ): string;
   FILE_LINES: string[];
   resultsCaption(reply: unknown, table: Partial<Table>): string;
   plotNote(columns: Columns, lines: Line[] | null): string;
@@ -265,6 +278,70 @@ test("the plot's markup: where the points are, their hover, no markup from names
   const single = r.plotSvg([{ label: "<b>", points: [[5, 5, 1]], joined: true }], '"x"', "a&b");
   assert.ok(single.includes('cx="307" cy="146"') && !single.includes("<b>") && single.includes("a&amp;b"), single);
   assert.ok(!single.includes("NaN"));
+});
+
+test("T3027: where the output reaches the value asked for, on the plot", async () => {
+  const r = await results();
+  const lines = r.plotLines(r.readResults(text("grid")), { parameters: 2, inputs: 3 }, 0, 3);
+  const row = (n: number, at: number | null, before: number | null, parameter = "alpha") => ({
+    row: n,
+    parameters: {},
+    outputs: {},
+    between: { parameter, at, before },
+  });
+  const answer = (rows: object[], more: object = {}) => ({
+    csv: "/w/grid.csv",
+    first: { column: "CL", value: 0.6, per: "Mach", rows, unreached: [], ...more },
+    error: null,
+  });
+  // Mach 0's between rows 1 and 3, Mach 0.3's between rows 2 and 4 (each line's rows in the file's order).
+  const rows = lines.map((l) => l.points.map((p) => p[2]));
+  assert.deepStrictEqual(rows, [
+    [1, 3, 5],
+    [2, 4, 6],
+  ]);
+  const both = answer([row(3, 1.5, 1), row(4, 1.25, 2)]);
+  const marks = r.reachMarks(both, lines, "alpha", "CL");
+  assert.deepStrictEqual(marks, {
+    value: 0.6,
+    dots: [
+      { x: 1.5, y: 0.6, line: 0, row: 3, text: "Mach 0: CL reaches 0.6 at alpha = 1.5" },
+      { x: 1.25, y: 0.6, line: 1, row: 4, text: "Mach 0.3: CL reaches 0.6 at alpha = 1.25" },
+    ],
+  });
+  const svg = r.plotSvg(lines, "alpha", "CL", undefined, marks);
+  const [lo, hi] = [0.4614772902079589, 0.8408942310468721];
+  const y = Number((276 - ((0.6 - lo) / (hi - lo)) * 260).toFixed(2));
+  assert.ok(svg.includes(`<line class="reach" x1="70" y1="${y}" x2="544" y2="${y}"/>`), svg);
+  assert.ok(
+    svg.includes(`<g class="line-1"><circle class="reached" cx="${(70 + (1.25 / 4) * 474).toFixed(2)}" cy="${y}"`),
+  );
+  // The rest of the plot is as without them.
+  const plain = r.plotSvg(lines, "alpha", "CL");
+  assert.strictEqual(svg.replace(/<line class="reach" .*(?=<text x="307")/, ""), plain);
+  const file = r.plotFile(lines, "alpha", "CL", "h", {}, [], marks);
+  checkXml(file);
+  assert.ok(file.includes('class="reached"') && /\.reach \{ stroke: [^}]*stroke-dasharray: 5 4; \}/.test(file));
+
+  // A row that is past the value at once: its own point; the value off the axes: no line.
+  const past = r.reachMarks(answer([row(1, 0, null)], { value: 0.1 }), lines, "alpha", "CL");
+  assert.deepStrictEqual([past?.dots[0].x, past?.dots[0].y], [0, lo]);
+  const off = r.plotSvg(lines, "alpha", "CL", undefined, past);
+  assert.ok(!off.includes('class="reach"') && off.includes('class="reached"'));
+  // Never reached between the axes' ends: the line alone.
+  assert.deepStrictEqual(r.reachMarks(answer([]), lines, "alpha", "CL"), { value: 0.6, dots: [] });
+  // Another output or parameter, no finite place, a row not drawn, a refusal, nothing asked: nothing.
+  for (const none of [
+    r.reachMarks(both, lines, "alpha", "CD"),
+    r.reachMarks(both, lines, "Mach", "CL"),
+    r.reachMarks(answer([row(3, 0.2, 1, "Mach")], { per: "beta" }), lines, "alpha", "CL"),
+    r.reachMarks(answer([row(3, null, 1)]), lines, "alpha", "CL"),
+    r.reachMarks(answer([row(99, 1, 98)]), lines, "alpha", "CL"),
+    r.reachMarks({ csv: "x", first: null, error: "no" }, lines, "alpha", "CL"),
+    r.reachMarks(null, lines, "alpha", "CL"),
+  ]) {
+    assert.strictEqual(none, null);
+  }
 });
 
 /** The tags of `xml` opened and closed in pairs, with every attribute quoted: throws when they are not. */

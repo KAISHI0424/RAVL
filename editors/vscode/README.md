@@ -732,7 +732,9 @@ its buttons:
   as `volar sweep --first --between`: "CL reaches 0.5 at alpha = 4.2, between
   rows 3 and 4", on a straight line between the two rows. With more than one
   parameter, pick the one to answer **for each** value of. **Open row** opens
-  the CSV at the row found.
+  the CSV at the row found. The plot of **Show results** marks the places when it
+  shows that output against that parameter: a dashed line at the value and a
+  ringed dot on each line.
 - **Strongest dimensions** lists the ten dimensions of the model (chords,
   positions, twists and the like) that an output changes most with, and by how
   much for one percent more of each. **Sweep this** adds one as a parameter,

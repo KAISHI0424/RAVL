@@ -3,7 +3,7 @@
 // `volar/sweepEdit` change (src/panels/sweep.ts applies it to the file).
 
 import { DERIVED_HINT, LEVEL_CHOICES, addParameter, expressionCompletions, inputAttributes, nextRefusedNotes, refusedBanner, captionLinks, changeOf, casesOf, fieldsOf, openTarget, previewFiles, titleOf, keepPreview, listCompletions, namesFor, pathOptions, pointsText, previewMarkdown, previewOf, onePercentParameter, previewText, reachChoices, reachLines, runState, shortNumber, strongestOutputs, strongestRows, summaryCells, summaryCsv, summaryOf, summaryState, sweepKey } from "./sweep-form.js";
-import { MAX_LINES, MAX_ROWS, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, resultRanges, readResults, resultsCaption, sortedRows } from "./sweep-results.js";
+import { MAX_LINES, MAX_ROWS, PLOT, cellText, inputColumns, nextSort, plotColumns, plotFile, plotLines, plotNote, plotSvg, reachMarks, readResults, resultRanges, resultsCaption, sortedRows } from "./sweep-results.js";
 import { Notes } from "./plot-notes.js";
 import { copyPicture, COPY_TITLE, pngOf, themeColours } from "./plot-page.js";
 
@@ -382,6 +382,7 @@ function askReach() {
 
 function showReach(reply) {
   reach.reply = reply;
+  replot();
   const lines = reachLines(reply);
   const csv = summaryCsv(reply);
   document.querySelector("#summary .reached")?.replaceChildren(...lines.map((l) => l.row === null || csv === null
@@ -548,13 +549,17 @@ function markRange(range, column) {
       const tr = all.querySelector(`table.results tr[data-row="${row}"]`);
       tr?.classList.add("picked");
       tr?.cells[column]?.classList.add(end);
-      all.querySelector(`.plot circle[data-row="${row}"]`)?.classList.add("picked");
+      all.querySelector(`.plot circle:not(.reached)[data-row="${row}"]`)?.classList.add("picked");
     }
   }
 }
 
+/** T3027: draws the plot on show again, with what "Reaches" found on it. */
+let replot = () => {};
+
 // T1617: the CSV the sweep wrote as a plot and a table.
 function showResults(reply) {
+  replot = () => {};
   const box = document.getElementById("results");
   if (box === null) {
     return;
@@ -570,6 +575,14 @@ function showResults(reply) {
     return;
   }
   const openRow = (row) => vscode.postMessage({ type: "open-row", name: reply.csv, row });
+  // T2987: the numbers' range over every row, whatever their order.
+  const ranges = resultRanges(table);
+  const markAgain = () => {
+    const again = table.header.indexOf(marked);
+    if (again >= 0 && ranges[again] !== null) {
+      markRange(ranges[again], again + 1);
+    }
+  };
   const columns = inputColumns(table.header, answer);
   const offered = columns === null ? null : plotColumns(table, columns);
   let lines = null;
@@ -578,10 +591,11 @@ function showResults(reply) {
     const pick = (key) => offered[key].find((k) => table.header[k] === plotted[key]) ?? offered[key][0];
     const [x, y] = [pick("across"), pick("up")];
     lines = plotLines(table, columns, x, y);
+    const marks = () => reachMarks(reach.reply, lines, table.header[x], table.header[y]);
     const svgNow = () => {
       const name = String(reply.csv).split(/[\\/]/).pop();
       const heading = `${name}: ${table.header[y]} against ${table.header[x]}`;
-      return plotFile(lines, table.header[x], table.header[y], heading, themeColours(), notes.list);
+      return plotFile(lines, table.header[x], table.header[y], heading, themeColours(), notes.list, marks());
     };
     box.append(el("p", { class: "plot-columns" },
       columnPicker("Plot", "up", names(offered.up), table.header[y]), " ",
@@ -603,9 +617,13 @@ function showResults(reply) {
           vscode.postMessage(await copyPicture(await pngOf(svgNow()), button));
         },
       }, "Copy picture"), " ", noteButton));
-    sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y]);
+    replot = () => {
+      sweepPlot.innerHTML = plotSvg(lines, table.header[x], table.header[y], PLOT, marks());
+      notes.show(sweepPlot.firstElementChild === null ? null : JSON.stringify([reply.csv, table.header[x], table.header[y]]));
+      markAgain();
+    };
     box.append(sweepPlot);
-    notes.show(sweepPlot.firstElementChild === null ? null : JSON.stringify([reply.csv, table.header[x], table.header[y]]));
+    replot();
     if (lines.some((l) => l.label !== "")) {
       box.append(el("ul", { class: "plot-legend" },
         ...lines.slice(0, MAX_LINES).map((l, k) => el("li", { class: `line-${k}` }, l.label))));
@@ -645,8 +663,6 @@ function showResults(reply) {
     // A cell's title is the value in full.
     t.append(el("tr", { "data-row": String(r.row) }, el("td", {}, link), ...r.cells.map((c) => el("td", { title: c }, cellText(c)))));
   }
-  // T2987: the numbers' range over every row, whatever their order.
-  const ranges = resultRanges(table);
   if (ranges.some((r) => r !== null)) {
     const cells = ranges.map((r, k) => {
       if (r === null || r.note === null) {
@@ -664,10 +680,7 @@ function showResults(reply) {
     t.append(el("tfoot", {}, el("tr", { title: "The lowest and highest number of the solved rows" }, el("td", {}, "range"), ...cells)));
   }
   box.append(wide(t));
-  const again = table.header.indexOf(marked);
-  if (again >= 0 && ranges[again] !== null) {
-    markRange(ranges[again], again + 1);
-  }
+  markAgain();
   vscode.postMessage({ type: "results-shown", rows: Math.min(rows.length, MAX_ROWS), lines: lines === null ? 0 : Math.min(lines.length, MAX_LINES), caption });
 }
 

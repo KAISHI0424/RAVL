@@ -523,9 +523,24 @@ suite("sweep editor", () => {
       new RegExp(`^at Mach = 0\\.3, CL reaches ${middle} at alpha = 0\\.\\d+, between rows 2 and 4$`),
     );
     assert.strictEqual(answers.length, 2);
+    // T3027: marked on the plot of CL, and not on CD's (below).
+    const found = (svg: string) => [
+      svg.match(/<line class="reach" /g)?.length,
+      svg.match(/ class="reached" /g)?.length,
+    ];
+    const reachedPlot = next(editor.onDidReport, (r) => r.type === "plot-saved", 30_000, "the marks");
+    editor.savePlot(doc, vscode.Uri.file(path.join(dir, "reached.svg")));
+    const reachedSvg = await reachedPlot;
+    assert.ok(reachedSvg.type === "plot-saved");
+    assert.deepStrictEqual(found(reachedSvg.svg), [1, 2]);
+    assert.ok(
+      reachedSvg.svg.includes(`<title>Mach 0: CL reaches ${middle} at alpha = 1 (row 3)</title>`),
+      reachedSvg.svg,
+    );
     // Without "for each" both parameters vary: the program's refusal.
     const [refused] = await reached(String(middle), "");
     assert.ok(refused.endsWith("needs one varying parameter (--per takes one)"), refused);
+    await reached(String(middle), "Mach");
 
     // T2888: a note on CL's plot, which CD's doesn't have, in the saved file.
     const notesAfter = async (what: string, act: () => void) => {
@@ -560,6 +575,7 @@ suite("sweep editor", () => {
     const other = await savedAs("cd.svg");
     assert.ok(other.includes("out.csv: CD against alpha"));
     assert.deepStrictEqual(marks(other), []);
+    assert.deepStrictEqual(found(other), [undefined, undefined]);
     editor.plotColumn(doc, "CL");
     assert.strictEqual(marks(await savedAs("back.svg")).length, 1);
     editor.note(doc, { action: "click", note: 0 });

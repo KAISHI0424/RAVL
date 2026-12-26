@@ -964,6 +964,33 @@ suite("results panel", () => {
     assert.strictEqual(clip[0], "x/c\tWing strip 1\tx/c\tH-stab strip 3");
     assert.strictEqual(clip.length, 10);
     assert.ok(clip[8].endsWith("\t\t"), clip[8]);
+    // T3144: a filter that hides a charted strip's row names the strip under the chart; its button shows the row.
+    const unseen = async () => {
+      const view = next("view");
+      results.view();
+      return (await view).unseen;
+    };
+    assert.deepStrictEqual(await unseen(), []);
+    for (const [text, hidden] of [
+      ["H-stab", ["Wing strip 1"]],
+      ["Delta", []],
+      ["no such row", ["Wing strip 1", "H-stab strip 3"]],
+      ["H-stab", ["Wing strip 1"]],
+    ] as const) {
+      const report = next("filtered");
+      results.filter(text);
+      await report;
+      assert.deepStrictEqual(await unseen(), hidden, text);
+    }
+    const revealed = next("scrolled");
+    assert.strictEqual(results.press("chart-hidden", undefined, 0), true);
+    const { title: shownTable, row: shownRow, found, anyway } = await revealed;
+    assert.deepStrictEqual([shownTable, shownRow, found, anyway], ["Delta Cp: Wing", 0, true, true]);
+    assert.deepStrictEqual(await unseen(), []);
+    const unfiltered = next("filtered");
+    results.filter("");
+    await unfiltered;
+    assert.deepStrictEqual(await unseen(), []);
     // T1736: Save chart writes the chart, in the theme's colours.
     const svgFile = vscode.Uri.file(path.join(os.tmpdir(), `volar-chart-${process.pid}.svg`));
     const savedChart = next("exported");

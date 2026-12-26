@@ -123,6 +123,8 @@ export type ResultsReport =
       readonly lastTop: number | null;
       /** T2975: the table rows that can be seen: the table's title and the row. */
       readonly seen: readonly (readonly [string, number])[];
+      /** T3144: the charted strips that the note under the chart names, as the filter hides their rows. */
+      readonly unseen: readonly string[];
     }
   | {
       readonly type: "scrolled";
@@ -524,6 +526,7 @@ export class ResultsPanel implements vscode.Disposable {
         lastTitle?: string | null;
         lastTop?: number | null;
         seen?: [string, number][];
+        unseen?: string[];
         anyway?: boolean;
         at?: { title: string; row: number; column: number } | null;
         was?: RunShown | null;
@@ -575,6 +578,7 @@ export class ResultsPanel implements vscode.Disposable {
             lastTitle: typeof m.lastTitle === "string" ? m.lastTitle : null,
             lastTop: typeof m.lastTop === "number" ? m.lastTop : null,
             seen: m.seen ?? [],
+            unseen: m.unseen ?? [],
           });
         } else if (m.type === "row-under") {
           const at = m.at ?? null;
@@ -1289,6 +1293,7 @@ export class ResultsPanel implements vscode.Disposable {
       | "chart-save"
       | "chart-copy-svg"
       | "chart-copy-picture"
+      | "chart-hidden"
       | "diff-mode"
       | "only-changed"
       | "back"
@@ -1452,6 +1457,8 @@ export class ResultsPanel implements vscode.Disposable {
   #note { color: var(--vscode-editorWarning-foreground); margin-bottom: 8px; }
   #tables tr.chart td { text-align: left; padding: 6px 10px; background: none; white-space: normal; }
   tr.chart .view { position: sticky; left: 26px; width: fit-content; }
+  tr.chart .chart-hidden { margin-top: 4px; }
+  tr.chart .chart-hidden button { margin-right: 6px; }
   svg.chart { font-size: 10px; fill: var(--vscode-descriptionForeground); }
   svg.chart .frame { fill: none; stroke: var(--vscode-panel-border); }
   svg.chart .zero { stroke: var(--vscode-descriptionForeground); stroke-dasharray: 3 3; }

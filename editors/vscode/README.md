@@ -688,7 +688,8 @@ applies):
 - **Only changes** (then **All rows**): leave out the rows that are the same
   in both runs. A row that only this run has stays.
 - A click on a strip in the 3D view, or on a chart's dot, whose row the filter
-  or **Only changes** hides shows that row until the next filter.
+  or **Only changes** hides shows that row until the next filter. Under the
+  chart, a button for each charted strip whose row is hidden does the same.
 - **Filter rows**: a row name or table title, or a bound on the numbers
   (`>0.5`, `alpha>0.5`); recent filters are in the list beside it.
 - **?**: the keyboard shortcuts.

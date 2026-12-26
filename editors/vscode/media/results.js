@@ -544,6 +544,7 @@ function applyFilter(report) {
     rows += matching.size;
     tables += matching.size > 0 || (any && keep.size === 0) ? 1 : 0;
   });
+  noteHidden();
   fitRoom();
   filterBox.hidden = shown.tables.length === 0;
   // T1707: the Pin item follows the box's text.
@@ -841,6 +842,31 @@ function showChart(table, t, row) {
   });
 }
 
+/**
+ * T3144: under the chart, the charted strips whose row the filter or Only
+ * changes hides, each a button that shows the row until the next filter.
+ */
+function noteHidden() {
+  const view = document.querySelector("tr.chart .view");
+  view?.querySelector(".chart-hidden")?.remove();
+  const table = (title) => [...document.querySelectorAll("h2")].find((x) => x.dataset.title === title)?.nextElementSibling;
+  const isHidden = (l) => table(l.table)?.querySelector(`tr[data-row="${l.row}"]`)?.hidden === true;
+  const hidden = chartLines.map((l, k) => ({ l, k })).filter(({ l }) => isHidden(l));
+  if (!view || hidden.length === 0) {
+    return;
+  }
+  const note = el("div", "Row hidden: ");
+  note.className = "chart-hidden";
+  for (const { l, k } of hidden) {
+    const b = el("button", l.label);
+    b.className = `line-${k}`;
+    b.title = "Show this row until the filter changes";
+    b.addEventListener("click", () => scrollTo(l.table, l.row));
+    note.append(b);
+  }
+  view.append(note);
+}
+
 /** T2901: the case that the results `r` are compared with: "run case 2", "run case 2 of glider.avl". */
 function comparedCase(r) {
   return `run case ${r.comparedWith}${typeof r.comparedFile === "string" ? ` of ${r.comparedFile}` : ""}`;
@@ -937,6 +963,7 @@ function renderChart(table, columns) {
   copySvg.title = "Copy the chart as SVG text, for pasting into Inkscape or a document";
   copySvg.addEventListener("click", () => vscode.postMessage({ type: "copy-chart-svg", svg: svg() }));
   box.prepend(copy, flip, save, copyPng, copySvg, el("br"));
+  noteHidden();
 }
 
 /** T1729: tell the extension the sorted tables' row orders. */
@@ -1174,6 +1201,9 @@ window.addEventListener("message", (e) => {
       ? document.getElementById(e.data.button)
       : ["chart-copy", "chart-flip", "chart-save", "chart-copy-picture", "chart-copy-svg"].includes(e.data.button)
         ? document.querySelector(`button.${e.data.button}`)
+        : e.data.button === "chart-hidden"
+          ? // T3144: (row: which of them, from 0).
+            document.querySelectorAll(".chart-hidden button")[e.data.row]
         : e.data.button === "sort"
           ? // T1729: a sortable table's column heading (row: the column, from 0).
             [...document.querySelectorAll("h2")]
@@ -1307,6 +1337,8 @@ window.addEventListener("message", (e) => {
       seen: [...document.querySelectorAll("#tables tr[data-row]")]
         .filter((tr) => tr.getBoundingClientRect().height > 0)
         .map((tr) => [tr.closest("table").previousElementSibling.dataset.title, Number(tr.dataset.row)]),
+      // T3144: the charted strips named as hidden under the chart.
+      unseen: [...document.querySelectorAll(".chart-hidden button")].map((b) => b.textContent),
     });
   }
 });

@@ -354,9 +354,11 @@ suite("model tree", () => {
       .filter((l) => l !== "")
       .map((l) => l.split("\t"));
     const all = rp.current?.tables[0]?.rows ?? [];
+    // T3076: a title that begins with `-` is copied as text, not as a formula.
+    const titleCopied = (row: readonly string[]) => row.map((c, i) => (i === 1 && c.startsWith("-") ? `'${c}` : c));
     assert.deepStrictEqual(
       cls,
-      order.order.map((k) => all[k]),
+      order.order.map((k) => titleCopied(all[k])),
     );
     const numbers = cls.map((c) => Number(c[3])).filter((v) => Number.isFinite(v) && v !== 0);
     assert.deepStrictEqual(

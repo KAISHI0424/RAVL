@@ -173,6 +173,14 @@ have, and a name that is no run-case, control or design variable. The
 VS Code editor marks the same problems on their lines while you type
 (`docs/vscode-model.md`).
 
+`volar sweep` stops with the first refusal. `volar check` tells it and then,
+from the top, every other `[[parameter]]` and `[[derived]]` table that is
+refused, unequal counts and the first fault of `[output]` (T3078,
+`volar_io::sweep::sweep_refusals`), one line each, and the editor marks them
+all. An expression is not told for the name of a parameter that is itself
+refused. Tests: `crates/volar-io/tests/sweep_refusals.rs` and
+`crates/volar-cli/tests/check_sweep.rs`.
+
 One check warns instead of refusing (T2206, T2213): a `Mach` parameter
 value outside 0 <= Mach < 1, which the Prandtl-Glauert correction can't
 take, so its points fail and the run goes on. The dry run and the run

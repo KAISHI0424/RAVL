@@ -2771,7 +2771,9 @@ fn check<'py>(
 /// prints them: a dict with `file` (the path as given), `status` ("ok" or
 /// "error"), `points` (the point count; None when refused), `error`
 /// (None, or a dict with `line`, from the message's "line N: " or None,
-/// and `message`, the rest), `mach_warnings` (a dict with `point` and
+/// and `message`, the rest), `errors` (`error`, and then every other
+/// refused parameter and derived table, in the same form; empty when the
+/// checks pass), `mach_warnings` (a dict with `point` and
 /// `message` for each point whose Mach value lies outside 0 <= Mach < 1)
 /// and `dropped_trims` (a dict with `path` and `message` for each swept
 /// variable whose trim in the base run case the sweep drops), and
@@ -2814,6 +2816,7 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
             d.set_item("status", "ok")?;
             d.set_item("points", rows.len())?;
             d.set_item("error", py.None())?;
+            d.set_item("errors", pyo3::types::PyList::empty(py))?;
             let warned = pyo3::types::PyList::empty(py);
             if let Some(k) = s.parameters.iter().position(|p| p.path == "Mach") {
                 for (i, p) in rows.iter().enumerate() {
@@ -2841,7 +2844,11 @@ fn check_sweep(py: Python<'_>, path: std::path::PathBuf) -> PyResult<Bound<'_, P
         Err(message) => {
             d.set_item("status", "error")?;
             d.set_item("points", py.None())?;
-            d.set_item("error", refused(message)?)?;
+            // T3078: with every other refused table.
+            let all = volar_cli::sweep_trims::every_refusal(&path, message);
+            let errors = all.into_iter().map(refused).collect::<PyResult<Vec<_>>>()?;
+            d.set_item("error", &errors[0])?;
+            d.set_item("errors", errors)?;
             d.set_item("mach_warnings", pyo3::types::PyList::empty(py))?;
             d.set_item("dropped_trims", pyo3::types::PyList::empty(py))?;
         }

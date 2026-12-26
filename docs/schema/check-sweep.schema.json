@@ -33,36 +33,19 @@
       "description": "The refusal, or null when every check passes.",
       "oneOf": [
         {
-          "type": "object",
-          "properties": {
-            "line": {
-              "description": "The line the message names (from 1), or null.",
-              "oneOf": [
-                {
-                  "type": "integer",
-                  "minimum": 1
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "message": {
-              "type": "string",
-              "minLength": 1,
-              "description": "volar sweep's message, without its line prefix."
-            }
-          },
-          "required": [
-            "line",
-            "message"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/refusal"
         },
         {
           "type": "null"
         }
       ]
+    },
+    "errors": {
+      "type": "array",
+      "description": "T3078: error, and then every other refused [[parameter]] and [[derived]] table; empty when every check passes.",
+      "items": {
+        "$ref": "#/$defs/refusal"
+      }
     },
     "mach_warnings": {
       "type": "array",
@@ -181,8 +164,38 @@
     "status",
     "points",
     "error",
+    "errors",
     "mach_warnings",
     "dropped_trims"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "refusal": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "description": "The line the message names (from 1), or null.",
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "volar sweep's message, without its line prefix."
+        }
+      },
+      "required": [
+        "line",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  }
 }

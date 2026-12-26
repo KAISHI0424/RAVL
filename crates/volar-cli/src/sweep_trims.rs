@@ -87,3 +87,22 @@ pub fn dropped_trims(sweep: &SweepFile, model: &Path, run: &Path) -> Vec<(String
         })
         .collect()
 }
+
+/// Every refusal of the sweep file at `path` (T3078), each as `line N: ...`:
+/// `first`, which `volar sweep` stops with, then every other refused
+/// parameter and `[[derived]]` table ([`volar_io::sweep::sweep_refusals`]).
+#[must_use]
+pub fn every_refusal(path: &Path, first: String) -> Vec<String> {
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let others = std::fs::read(path).map_or(Vec::new(), |bytes| {
+        volar_io::sweep::sweep_refusals(&String::from_utf8_lossy(&bytes), Some(dir))
+    });
+    let mut all = vec![first];
+    for e in others {
+        let e = e.to_string();
+        if !all.contains(&e) {
+            all.push(e);
+        }
+    }
+    all
+}

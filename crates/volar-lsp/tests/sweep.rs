@@ -5280,9 +5280,9 @@ fn a_wrong_parameter_that_an_expression_names_rightly() {
              [[derived]]\npath = \"Outer Wing.section1.chord\"\nexpr = \"{expr}\"\n"
         )
     };
-    let refusal = |text: &str| {
+    let refusal = |text: &str, marks: usize| {
         let d = volar_lsp::sweep::sweep_diagnostics_at(text, Some(&file));
-        assert_eq!(d.len(), 1, "{text}: {d:?}");
+        assert_eq!(d.len(), marks, "{text}: {d:?}");
         // The form's answer and the program say the same.
         let form = volar_lsp::sweep::sweep_form_at(text, Some(&file));
         assert_eq!(form["error"]["line"], json!(d[0].range.start.line + 1));
@@ -5320,7 +5320,7 @@ fn a_wrong_parameter_that_an_expression_names_rightly() {
     ] {
         let expr = format!("0.5 * ({right} + 1)");
         let text = write("supra.avl", path, &expr);
-        let d = refusal(&text);
+        let d = refusal(&text, 1);
         assert_eq!((d[0].range.start.line, &*d[0].message), (3, message));
         for (first, last) in [(3, 3), (5, 5), (0, 99)] {
             let got = fixes(&text, first, last);
@@ -5342,25 +5342,29 @@ fn a_wrong_parameter_that_an_expression_names_rightly() {
     }
     // The expression is the wrong one: the parameter is in the model, the
     // model can't say, or it knows neither.
-    for (model, path, expr) in [
+    for (model, path, expr, marks) in [
         (
             "supra.avl",
             "Inner Wing.section1.chord",
             "Innr Wing.section1.chord",
+            1,
         ),
         (
             "none.avl",
             "Innr Wing.section1.chord",
             "Inner Wing.section1.chord",
+            1,
         ),
+        // Both are marked (T3078), the expression first.
         (
             "supra.avl",
             "Innr Wing.section1.chord",
             "Innrr Wing.section1.chord",
+            2,
         ),
     ] {
         let text = write(model, path, expr);
-        let d = refusal(&text);
+        let d = refusal(&text, marks);
         assert_eq!(d[0].range.start.line, 9);
         assert_eq!(
             d[0].message,
@@ -5369,8 +5373,34 @@ fn a_wrong_parameter_that_an_expression_names_rightly() {
                  `{path}`?"
             )
         );
-        assert_eq!(d, volar_lsp::sweep::sweep_diagnostics(&text));
+        assert_eq!(d[..1], volar_lsp::sweep::sweep_diagnostics(&text));
         assert_eq!(fixes(&text, 0, 99)[0].title, format!("Change to `{path}`"));
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// T3078: the editor marks every refused table, on the lines and in the
+/// words of `volar_io::sweep::sweep_refusals` (which `volar check` prints).
+#[test]
+fn every_refused_table_is_marked() {
+    let dir = volar_testdata::runs_dir();
+    let path = dir.join("s.sweep.toml");
+    let text = "[sweep]\nmodel = \"supra.avl\"\n[[parameter]]\npath = \"alpha\"\nvalues = []\n\
+                [[parameter]]\npath = \"elevatr\"\nvalues = [1]\n\
+                [[derived]]\npath = \"Sref\"\nexpr = \"2 * alpha elevatr\"\n";
+    let marks = |path| {
+        let d = volar_lsp::sweep::sweep_diagnostics_at(text, path);
+        let error = Some(lsp_types::DiagnosticSeverity::ERROR);
+        assert!(d.iter().all(|d| d.severity == error), "{d:?}");
+        d.iter()
+            .map(|d| (d.range.start.line as usize + 1, d.message.clone()))
+            .collect::<Vec<_>>()
+    };
+    for (path, lines) in [(None, &[5, 11][..]), (Some(&*path), &[5, 6, 11])] {
+        let got = marks(path);
+        let want = volar_io::sweep::sweep_refusals(text, path.and_then(|p| p.parent()));
+        let want: Vec<_> = want.into_iter().map(|e| (e.line, e.message)).collect();
+        assert_eq!(got, want);
+        assert_eq!(got.iter().map(|(n, _)| *n).collect::<Vec<_>>(), lines);
+    }
 }

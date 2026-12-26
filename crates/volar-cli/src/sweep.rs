@@ -331,7 +331,9 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// object instead (`docs/schema/check-sweep.schema.json`): `file`,
 /// `status` (`ok` or `error`), `points` (null when refused), `error`
 /// (`{line, message}`, `line` from the message's `line N: ` or null; null
-/// when it passes), `mach_warnings` (`{point, message}` each) and
+/// when it passes), `errors` (T3078: `error` and then every other refused
+/// parameter and derived table; the text has a line for each),
+/// `mach_warnings` (`{point, message}` each) and
 /// `dropped_trims` (T2364: `{path, message}` each, as the dry run's), with
 /// `levels` (T2437: `{category, class}`) when a sweep that passes has
 /// `hq_category` and `hq_class` and `no_wake_lag` (T2766) when its rate
@@ -341,26 +343,30 @@ fn mach_warnings(sweep: &volar_io::sweep::SweepFile, points: &[Vec<f64>]) -> Vec
 /// ([`volar_aero::sweep::sweep_file_refusal`]); nothing is solved.
 pub fn check(path: &Path, json: bool) -> ExitCode {
     let name = path.display().to_string();
-    let refuse = |message: String| {
+    let refuse = |first: String| {
+        // T3078: with every other refused table.
+        let all = volar_cli::sweep_trims::every_refusal(path, first);
         if json {
-            let (line, message) = match message
-                .strip_prefix("line ")
-                .and_then(|r| r.split_once(": "))
-            {
-                Some((n, rest)) if n.parse::<usize>().is_ok() => (
-                    serde_json::json!(n.parse::<usize>().unwrap()),
-                    rest.to_string(),
-                ),
-                _ => (serde_json::Value::Null, message),
+            let at_line = |message: &String| {
+                let split = message
+                    .strip_prefix("line ")
+                    .and_then(|r| r.split_once(": "));
+                match split.map(|(n, rest)| (n.parse::<usize>(), rest)) {
+                    Some((Ok(n), rest)) => serde_json::json!({"line": n, "message": rest}),
+                    _ => serde_json::json!({"line": null, "message": message}),
+                }
             };
+            let errors: Vec<serde_json::Value> = all.iter().map(at_line).collect();
             let v = serde_json::json!({
                 "file": name, "status": "error", "points": null,
-                "error": {"line": line, "message": message}, "mach_warnings": [],
+                "error": errors[0], "errors": errors, "mach_warnings": [],
                 "dropped_trims": [],
             });
             println!("{v}");
         } else {
-            eprintln!("volar check: {message}");
+            for message in &all {
+                eprintln!("volar check: {message}");
+            }
         }
         ExitCode::FAILURE
     };
@@ -377,7 +383,7 @@ pub fn check(path: &Path, json: bool) -> ExitCode {
     let dropped = volar_cli::sweep_trims::dropped_trims(&sweep, &model, &run);
     if json {
         let mut v = serde_json::json!({
-            "file": name, "status": "ok", "points": points.len(), "error": null,
+            "file": name, "status": "ok", "points": points.len(), "error": null, "errors": [],
             "mach_warnings": mach_warnings(&sweep, &points)
                 .iter()
                 .map(|(n, m)| serde_json::json!({"point": n, "message": m}))

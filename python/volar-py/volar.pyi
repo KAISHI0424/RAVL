@@ -545,6 +545,8 @@ class _CheckSweepBase(TypedDict):
     status: Literal["ok", "error"]
     points: Optional[int]
     error: Optional[_CheckError]
+    # `error` and then every other refused table.
+    errors: list[_CheckError]
     mach_warnings: list[_MachWarning]
     dropped_trims: list[_DroppedTrim]
 

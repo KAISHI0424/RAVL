@@ -193,7 +193,7 @@ A sweep file (`.toml`) gets the checks `volar sweep` makes before solving
 takes. For the `tests/data/sweepfile` sweep:
 
 ```json
-{"dropped_trims":[],"error":null,"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok"}
+{"dropped_trims":[],"error":null,"errors":[],"file":"sweep.toml","mach_warnings":[],"points":6,"status":"ok"}
 ```
 
 | Key | Type | Meaning |
@@ -202,6 +202,7 @@ takes. For the `tests/data/sweepfile` sweep:
 | `status` | string | `ok` (exit code 0) or `error` (exit code 1) |
 | `points` | number or null | The point count; null when refused |
 | `error` | object or null | The first refusal: `line` (from the message's `line N: `, or null) and `message` (the rest); null when it passes |
+| `errors` | array | `error`, and then from the top every other refused `[[parameter]]` and `[[derived]]` table (T3078), in the same form; empty when it passes |
 | `mach_warnings` | array | `{point, message}` for each point whose `Mach` value is outside 0 <= Mach < 1 (its row would fail); a warning, not a refusal |
 | `dropped_trims` | array | `{path, message}` for each swept path whose trim in the base run case the sweep drops (T2364), as `volar sweep --dry-run --json` lists them; a note, not a refusal |
 | `levels` | object | Only when a sweep that passes has `hq_category` and `hq_class` (T2437): `{category, class}`, as `volar sweep --dry-run --json` gives them |

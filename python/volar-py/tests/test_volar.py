@@ -2381,6 +2381,8 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
         # T2780: what the run refuses once the model is loaded.
         "path.toml": base + '\n[[parameter]]\npath = "Sreff"\nvalues = [1]\n',
         "case.toml": base.replace("case = 1", "case = 99"),
+        # T3078: two faults, the second of which the model finds.
+        "two.toml": base + '\n[[parameter]]\npath = "Sreff"\nvalues = [1]\n\n[[parameter]]\npath = "Cref"\nvalues = []\n',
     }
     seen = set()
     for name, text in cases.items():
@@ -2400,6 +2402,9 @@ def test_check_sweep_equals_the_cli(tmp_path, monkeypatch):
     assert refused["message"] == "`Sreff` is not a run-case variable, control or design variable; did you mean `Sref`?"
     assert (path.parent / "path.toml").read_text().splitlines()[refused["line"] - 1] == "[[parameter]]"
     assert "99" in volar.check_sweep("case.toml")["error"]["message"]
+    two = volar.check_sweep("two.toml")
+    assert [e["message"] for e in two["errors"]] == ["`values` is empty", refused["message"]]
+    assert two["error"] == two["errors"][0] and volar.check_sweep("ok.toml")["errors"] == []
     mach = volar.check_sweep(path.parent / "mach.toml")
     assert [w["point"] for w in mach["mach_warnings"]] == [2]
     # T2364: base case 2 trims alpha: listed as the CLI lists it.
@@ -3461,8 +3466,12 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     def one_object(prop):
         # An object property, or the object branch of a nullable oneOf.
         if "oneOf" in prop:
-            return next(b for b in prop["oneOf"] if b.get("type") == "object")
-        return prop["items"] if prop.get("type") == "array" else prop
+            return next(b for b in map(named, prop["oneOf"]) if b.get("type") == "object")
+        return named(prop["items"]) if prop.get("type") == "array" else prop
+
+    def named(prop):
+        # What a reference of check-sweep.schema.json names.
+        return check["$defs"][prop["$ref"].rsplit("/", 1)[1]] if "$ref" in prop else prop
 
     check = json.loads((folder / "check-sweep.schema.json").read_text(encoding="utf-8"))
     dry_levels = json.loads((folder / "sweep-dry-run.schema.json").read_text(encoding="utf-8"))["properties"]["levels"]
@@ -3477,6 +3486,7 @@ def test_check_sweep_and_sweep_points_stubs_follow_the_schemas(tmp_path):
     assert set(dry["properties"]) - req - opt == {"derived_error"}
     for schema, key, stub in [
         (check, "error", "_CheckError"),
+        (check, "errors", "_CheckError"),
         (check, "mach_warnings", "_MachWarning"),
         (check, "dropped_trims", "_DroppedTrim"),
         (dry, "mach_warnings", "_MachWarning"),

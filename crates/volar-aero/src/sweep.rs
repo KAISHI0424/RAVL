@@ -1325,9 +1325,7 @@ fn derived_rows(
             || controls.contains(&path)
             || designs.contains(&path)
         {
-            Some(format!(
-                "derived path `{path}` must be a model value, not a run-case, control or design variable"
-            ))
+            Some(volar_io::sweep::derived_case_name(path))
         } else {
             volar_io::avl::model_value(file, path).err()
         };

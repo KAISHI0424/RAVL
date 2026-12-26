@@ -4922,7 +4922,7 @@ fn check_sweep_output() {
     assert_eq!(code, Some(0));
     assert_eq!(
         ok,
-        serde_json::json!({"file": "sweep.toml", "status": "ok", "points": 6, "error": null, "mach_warnings": [], "dropped_trims": []})
+        serde_json::json!({"file": "sweep.toml", "status": "ok", "points": 6, "error": null, "errors": [], "mach_warnings": [], "dropped_trims": []})
     );
     assert_mutations_fail(&ok, &s, "check sweep");
     let (code, mach) = run(

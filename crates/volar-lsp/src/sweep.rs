@@ -3167,13 +3167,7 @@ fn binding_errors(s: &SweepFile, path: Option<&std::path::Path>) -> Vec<(usize, 
         });
     let derived = s.derived.iter().filter_map(|d| {
         if named(&d.path) {
-            Some((
-                d.line,
-                format!(
-                    "derived path `{}` must be a model value, not a run-case, control or design variable",
-                    d.path
-                ),
-            ))
+            Some((d.line, volar_io::sweep::derived_case_name(&d.path)))
         } else {
             volar_io::avl::model_value(&avl, &d.path)
                 .err()
@@ -3950,12 +3944,13 @@ pub fn sweep_diagnostics_at(text: &str, path: Option<&std::path::Path>) -> Vec<D
             }
             d
         }
-        Err(e) => vec![diagnostics::line_diagnostic(
-            text,
-            e.line,
-            DiagnosticSeverity::ERROR,
-            &e.message,
-        )],
+        // T3078: every refused table, the one `volar sweep` stops with first.
+        Err(_) => volar_io::sweep::sweep_refusals(text, path.and_then(std::path::Path::parent))
+            .iter()
+            .map(|e| {
+                diagnostics::line_diagnostic(text, e.line, DiagnosticSeverity::ERROR, &e.message)
+            })
+            .collect(),
     }
 }
 

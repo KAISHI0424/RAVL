@@ -227,3 +227,49 @@ fn a_failing_point_passes_the_check() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T3078: the check tells every refused table, `volar sweep`'s refusal first,
+/// a line each; the JSON has them all in `errors`.
+#[test]
+fn every_refused_table_has_a_line() {
+    let dir = folder("every");
+    let text = BASE.replace(
+        "[output]",
+        "[[parameter]]\npath = \"beta\"\nvalues = [1,]\nstep = 2\n\n\
+         [[parameter]]\npath = \"ruder\"\nvalues = [1]\n\n\
+         [[derived]]\npath = \"Cref\"\nexpr = \"alpha +\"\n\n[output]",
+    );
+    std::fs::write(dir.join("s.toml"), &text).unwrap();
+    let want = [
+        (13, "give `values` or `start`/`stop`, not both"),
+        (
+            15,
+            "`ruder` is not a run-case variable, control or design variable; did you mean `rudder`?",
+        ),
+        (21, "`expr`: expression ends early at column 8"),
+    ];
+    let line = |(n, m): &(i32, &str)| format!("volar check: line {n}: {m}\n");
+    let lines: String = want.iter().map(line).collect();
+    assert_eq!(
+        volar(&dir, &["check", "s.toml"]),
+        (Some(1), String::new(), lines)
+    );
+    assert_eq!(dry_run_refusal(&dir), format!("line 13: {}\n", want[0].1));
+    let (code, out, err) = volar(&dir, &["check", "s.toml", "--json"]);
+    assert_eq!((code, err), (Some(1), String::new()));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let errors = want.map(|(n, m)| serde_json::json!({"line": n, "message": m}));
+    assert_eq!(v["errors"], serde_json::json!(errors));
+    assert_eq!(v["error"], errors[0]);
+    // A refusal that only the run finds comes first, and the others follow.
+    let text = BASE
+        .replace("[\"CL\"]", "[\"CLL\"]")
+        .replace("alpha", "alhpa");
+    std::fs::write(dir.join("s.toml"), &text).unwrap();
+    let (_, _, err) = volar(&dir, &["check", "s.toml"]);
+    let numbers: Vec<&str> = (err.lines())
+        .map(|l| l.split(": ").nth(1).unwrap())
+        .collect();
+    assert_eq!(numbers, ["line 11", "line 6"], "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

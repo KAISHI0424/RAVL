@@ -24,7 +24,18 @@ const plainWindow = ["--disable-gpu-compositing"];
 // this flag, VS Code doesn't.
 const awake = ["--disable-renderer-backgrounding"];
 
-export default defineConfig([
+// T2923: for tools/vscode_tests.py: a VS Code that is on this machine instead
+// of a downloaded one, and a user-data folder of the run's own. Chromium's
+// sandbox does not start for root (a container).
+const { VOLAR_TEST_CODE: code, VOLAR_TEST_PROFILE: profile } = process.env;
+const root = process.getuid?.() === 0 ? ["--no-sandbox", "--disable-gpu-sandbox"] : [];
+const onThisMachine = (set) => ({
+  ...set,
+  ...(code ? { useInstallation: { fromPath: code } } : {}),
+  launchArgs: [...(profile ? [...root, `--user-data-dir=${profile}`] : []), ...set.launchArgs],
+});
+
+const sets = [
   {
     label: "main",
     files: "out/test/**/*.test.js",
@@ -56,4 +67,6 @@ export default defineConfig([
     mocha: { ui: "tdd", timeout: 60000 },
     env: { VOLAR_CLI: path.join(here, "no-such-volar"), VOLAR_EXPECT_BUNDLED: "" },
   },
-]);
+];
+
+export default defineConfig(sets.map(onThisMachine));

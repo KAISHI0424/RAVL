@@ -875,6 +875,9 @@ npm run test:unit       # colours of every AVL sample file, tree nodes (no VS Co
 npm run update:grammar  # rewrite the colour snapshots after an intended change
 npm test        # runs the tests inside a real VS Code (build the server first:
                 # cargo build -p volar-lsp)
+                # ../../tools/vscode_tests.py: the same with a VS Code of
+                # your own (--code), one test (--grep), each test alone
+                # (--each) or a small screen (--screen 1024x768)
 npm run package # builds volar.vsix
 node scripts/geometry-page.mjs DIR  # the 3D panel as a page for a browser, with a sample model
 ```

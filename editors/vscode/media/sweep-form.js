@@ -484,10 +484,15 @@ export function pathOptions(answer) {
  * T1770: the files line above the points preview, as the dry run names
  * them: "Reads model M, mass X, run R" (file names; "none" for a mass or
  * run file that does not exist), or null when the files are unknown.
+ * T3105: where the server gives them, the lines `volar check` prints
+ * (`used_lines`) say the rest: the run case, polars, levels, mode system.
  */
 export function previewFiles(answer) {
   if (!answer?.sweep || answer.uses === null || answer.uses === undefined) {
     return null;
+  }
+  if (Array.isArray(answer.used_lines) && answer.used_lines.length > 0) {
+    return `Reads ${answer.used_lines.join("; ")}`;
   }
   const name = (p) => (typeof p === "string" ? p.split(/[\\/]/).pop() : "none");
   return `Reads model ${answer.sweep.model}, mass ${name(answer.uses.mass)}, run ${name(answer.uses.run)}`;

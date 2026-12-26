@@ -1600,6 +1600,19 @@ test("T1770: the preview names the files the sweep reads", async () => {
     "Reads model plane.avl, mass none, run plane.run",
   );
   assert.strictEqual(f.previewFiles(answer("error")), null);
+  // T3105: with the rest that the sweep uses; null for a sweep the check refuses.
+  const lines = ["model plane.avl, mass none, run plane.run, run case 2", "polars plane.polars, Karman-Tsien"];
+  const used = { ...full, uses: { mass: null, run: "/w/plane.run" }, used_lines: lines };
+  assert.strictEqual(
+    f.previewFiles(used),
+    "Reads model plane.avl, mass none, run plane.run, run case 2; polars plane.polars, Karman-Tsien",
+  );
+  assert.strictEqual(f.previewFiles({ ...used, used_lines: null }), "Reads model plane.avl, mass none, run plane.run");
+  // A companion taken without being named shows in its empty field as well.
+  const field = f
+    .fieldsOf({ ...used, sweep: { ...(full.sweep as object), run: null } })
+    .fields.find((x) => x.id === "sweep.run");
+  assert.strictEqual(field?.placeholder, "plane.run beside the model");
 });
 
 test("T1771: the summary table of the CSV the sweep wrote", async () => {

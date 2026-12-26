@@ -232,6 +232,8 @@ of those whose run case trims alpha to a CL of 50, which no alpha reaches.
 | `volar modes plane.avl --apparent-about-cg --approximate` | The approximate system has no apparent mass | 2 |
 | `volar modes bd2.avl --fresh` | Lists the modes, each run case trimmed on its own | 0 |
 | `volar modes bd2.avl --fresh --polars x.polars` | The polars trim each case on its own already | 2 |
+| `volar modes plane.avl --shapes` | The shapes need `--table` or `--json` | 2 |
+| `volar modes plane.avl --table --shapes` | Prints each case's modes and how much and how late each state moves in them | 0 |
 | `volar modes plane.avl --cg-margin` | The margin needs `--table` or `--json` | 2 |
 | `volar modes plane.avl --table --margins 1,0` | Prints each case's modes and how far each derivative can shrink before one crosses | 0 |
 | `volar modes plane.avl --table --margins 1` | A range needs two scales | 2 |

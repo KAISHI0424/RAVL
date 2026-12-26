@@ -745,6 +745,14 @@ pub enum Command {
         /// shrink; a VOLAR addition)
         #[arg(long, value_name = "FROM,TO", value_parser = scale_range, allow_hyphen_values = true, requires = "listed", conflicts_with_all = ["approximate", "rate_terms"])]
         margins: Option<(f64, f64)>,
+        /// With --table or --json: each mode's shape, the amplitude and
+        /// phase of every state over the pitch angle's (short period,
+        /// phugoid) or the bank angle's (Dutch roll, roll, spiral), with the
+        /// velocities over the speed, the rates over the mode's frequency
+        /// and the positions over the speed by that frequency (a VOLAR
+        /// addition)
+        #[arg(long, requires = "listed")]
+        shapes: bool,
         /// Take the air's apparent inertia about each case's CG, as its own
         /// inertia is, instead of about the .avl file's origin as AVL does
         /// (a VOLAR addition; on the b737 sample it moves the short period

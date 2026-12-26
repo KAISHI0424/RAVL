@@ -669,7 +669,12 @@ neutral stability: `scale`, the derivative `at_value` there, the mode's
 on the way from `FROM` to `TO`; all four `null` when none does.
 `stop_scale` is the scale where the search ended early, as AVL's tolerance
 drops a mode there for the rest of the range or another one comes up, else
-`null`. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
+`null`. With `--shapes` (T3095) each mode holds `shape`: the angle it is taken
+`over` (`the` for the short period and the phugoid, `phi` for the others) and
+under `states` each state's `amplitude` and `phase` (degrees) over that
+angle's, u, v and w taken over the speed, p, q and r over the mode's
+`natural_frequency` and x, y and z over the speed by it; `null` when the angle
+does not move in the mode. In JSON mode nothing goes to stderr for a skipped case. Other errors print the
 text's message on stderr, no JSON, and exit code 1.
 
 ## `volar response --json <file.avl>` (T1296)

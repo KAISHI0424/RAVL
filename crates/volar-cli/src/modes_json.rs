@@ -5,7 +5,7 @@
 
 use serde_json::Value;
 use volar_dyn::eigen::{Mode, eigenmodes};
-use volar_dyn::names::mode_infos;
+use volar_dyn::names::{ModeInfo, mode_infos, mode_shape};
 use volar_dyn::sysmat::{ip, je};
 use volar_dyn::{Eigenvalue, eigenvalues};
 
@@ -275,6 +275,103 @@ pub struct CaseOptions {
     /// `--margins FROM,TO` (T3126): the case's `margins`, from [`case_json`]
     /// too.
     pub margins: Option<(f64, f64)>,
+    /// `--shapes` (T3095): each mode's shape for display.
+    pub shapes: bool,
+}
+
+/// A mode's `shape` in `volar modes --shapes --json` (T3095):
+/// `volar_dyn::names::mode_shape`'s amplitudes and phases, or null when the
+/// angle they are over does not move.
+fn shape_json(mode: &Mode, info: &ModeInfo, vee: f64) -> Value {
+    let Some(shape) = mode_shape(mode, info.name, vee) else {
+        return Value::Null;
+    };
+    let states = STATE_NAMES.map(|(name, j)| {
+        serde_json::json!({
+            "state": name,
+            "amplitude": number(shape.amplitude(j)),
+            "phase": number(shape.phase_degrees(j)),
+        })
+    });
+    serde_json::json!({ "over": state_name(shape.reference), "states": states })
+}
+
+/// The name of state `j` in [`STATE_NAMES`].
+fn state_name(j: usize) -> &'static str {
+    STATE_NAMES
+        .iter()
+        .find(|(_, i)| *i == j)
+        .map_or("?", |(name, _)| name)
+}
+
+/// The share of a mode's largest amplitude below which `--shapes --table`
+/// prints that a state stands still: rounding in the eigenvector, as in the
+/// lateral states of a symmetric airplane's phugoid.
+const STANDS_STILL: f64 = 1e-10;
+
+/// What `volar modes --shapes --table` adds under a case's table (T3095): a
+/// row per state and a column per mode (a pair once, in the table's order)
+/// with the state's amplitude and phase over the pitch or the bank angle's.
+/// A mode whose angle does not move has only dashes and a line that says so.
+pub fn shapes_text(modes: &[Mode], infos: &[ModeInfo], vee: f64) -> String {
+    let shown: Vec<_> = modes
+        .iter()
+        .zip(infos)
+        .filter(|(m, _)| m.value.im >= 0.0)
+        .map(|(m, i)| (i.name.label(), mode_shape(m, i.name, vee)))
+        .collect();
+    let mut out = String::from(
+        "   mode shapes: amplitude and phase (degrees) of each state over the angle named\n   \
+         (u, v and w over the speed V, p, q and r over the mode's frequency, \
+         x, y and z over V by that frequency)\n",
+    );
+    let mut line = |first: &str, cells: Vec<String>| {
+        out += &format!("   {first:<4}{}", cells.concat());
+        out.push('\n');
+    };
+    line("", shown.iter().map(|(n, _)| format!("{n:>20}")).collect());
+    let over = |s: &Option<_>| {
+        let s: &Option<volar_dyn::names::ModeShape> = s;
+        let name = s.as_ref().map_or("-", |s| state_name(s.reference));
+        format!("{name:>20}")
+    };
+    line("over", shown.iter().map(|(_, s)| over(s)).collect());
+    for (name, j) in STATE_NAMES {
+        let cell = |shape: &Option<volar_dyn::names::ModeShape>| {
+            let Some(s) = shape else {
+                return format!("{:>12}{:>8}", "-", "-");
+            };
+            let most = (0..STATE_NAMES.len()).map(|i| s.amplitude(i));
+            let most = most.fold(0.0, f64::max);
+            let size = s.amplitude(j);
+            if size <= STANDS_STILL * most {
+                return format!("{:>12}{:>8}", "0", "-");
+            }
+            let phase = format!("{:.1}", s.phase_degrees(j));
+            let phase = match phase.as_str() {
+                "-180.0" => "180.0",
+                "-0.0" => "0.0",
+                p => p,
+            };
+            format!("{size:>12.4e}{phase:>8}")
+        };
+        line(name, shown.iter().map(|(_, s)| cell(s)).collect());
+    }
+    for ((_, info), (label, _)) in modes
+        .iter()
+        .zip(infos)
+        .filter(|(m, _)| m.value.im >= 0.0)
+        .zip(&shown)
+        .filter(|(_, (_, s))| s.is_none())
+    {
+        use volar_dyn::ModeName as M;
+        let angle = match info.name {
+            M::ShortPeriod | M::Phugoid => "pitch",
+            _ => "bank",
+        };
+        out += &format!("   {label}: its {angle} angle does not move, so it has no shape\n");
+    }
+    out
 }
 
 /// A mode and its info without the rate terms, if there is one (T2753).
@@ -466,6 +563,15 @@ pub fn modes_value(
     if let Some(c) = kappas {
         for (m, kappa) in list.iter_mut().zip(c) {
             m["condition"] = number(*kappa);
+        }
+    }
+    if o.shapes {
+        let vee = cs.parval[ip::VEE];
+        for (m, (mode, info)) in list
+            .iter_mut()
+            .zip(modes.iter().zip(&mode_infos(modes, vee)))
+        {
+            m["shape"] = shape_json(mode, info, vee);
         }
     }
     // T2753: the same mode without the rate terms.

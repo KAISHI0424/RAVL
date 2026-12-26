@@ -460,10 +460,12 @@ frames/plane_mode8.csv  spiral
 expressions (decoupled longitudinal and lateral equations, principal
 inertias, no apparent mass), as AVL's MODE menu `C` builds them, instead
 of the full system of its `N`; comparing the two tables shows how much the
-coupling matters. `volar response` takes the flag too:
+coupling matters, and `--shapes` adds how much and how late each state moves
+in each mode. `volar response` takes the first flag too:
 
 ```console
 $ volar modes plane.avl --table
+$ volar modes plane.avl --table --shapes
 $ volar modes plane.avl --table --approximate
 $ volar response plane.avl --control elevator --step 1 --approximate
 ```

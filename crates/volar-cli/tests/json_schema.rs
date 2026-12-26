@@ -1582,6 +1582,7 @@ fn modes_option_outputs() {
                 "A,IIL",
                 "--mass-sensitivities",
                 "--cg-margin",
+                "--shapes",
                 "--margins",
                 "1,0",
                 "-q",

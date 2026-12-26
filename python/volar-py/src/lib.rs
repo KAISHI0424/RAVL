@@ -1774,6 +1774,7 @@ fn modes<'py>(
         mass_sensitivities,
         cg_margin,
         margins,
+        shapes: false,
     };
     // Without a case, every case of the run file, as a list.
     let (wanted, one) = match case {

@@ -791,6 +791,61 @@
             "$ref": "#/$defs/float"
           }
         },
+        "shape": {
+          "description": "Only with --shapes (T3095): the size and the phase of every state over those of one angle, or null when that angle does not move in the mode",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "over": {
+                  "description": "The angle: the (pitch) for the short period and the phugoid, phi (bank) for the other modes",
+                  "enum": [
+                    "the",
+                    "phi"
+                  ]
+                },
+                "states": {
+                  "description": "The twelve states in the order of vector",
+                  "type": "array",
+                  "minItems": 12,
+                  "maxItems": 12,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "description": "The state, as in vector",
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "amplitude": {
+                        "description": "The size of the state over the angle's: u, v and w taken over the speed, p, q and r over natural_frequency, x, y and z over the speed by natural_frequency; 1 for the angle itself",
+                        "$ref": "#/$defs/float"
+                      },
+                      "phase": {
+                        "description": "How far the state leads the angle, degrees in (-180, 180]",
+                        "$ref": "#/$defs/float"
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "amplitude",
+                      "phase"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "over",
+                "states"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "mass_sensitivities": {
           "description": "Only with --mass-sensitivities (T1906): the eigenvalue's change per unit of each mass property (volar_dyn::eigen::mass_sensitivities), in the mass file's units",
           "type": "object",

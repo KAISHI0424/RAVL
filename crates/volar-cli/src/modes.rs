@@ -204,14 +204,14 @@ pub struct Targets {
     pub designs: Vec<(String, f64)>,
 }
 
-/// `--levels`, `--mass-sensitivities`, `--cg-margin` and `--margins`.
-type Asked = (Option<Levels>, bool, bool, Option<(f64, f64)>);
+/// `--levels`, `--mass-sensitivities`, `--cg-margin`, `--margins` and `--shapes`.
+type Asked = (Option<Levels>, bool, bool, Option<(f64, f64)>, bool);
 
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     path: &Path,
     (case, run_path): (CaseArg, Option<&Path>),
-    (json, table, eispack, conditions, (levels, mass_sens, cg_margin, sweep)): (
+    (json, table, eispack, conditions, (levels, mass_sens, cg_margin, sweep, shapes)): (
         bool,
         bool,
         bool,
@@ -472,6 +472,13 @@ pub fn run(
                                         one_motion(pair)
                                     ));
                                 }
+                                if shapes {
+                                    t.push_str(&volar_cli::modes_json::shapes_text(
+                                        &modes,
+                                        &infos,
+                                        cs.parval[ip::VEE],
+                                    ));
+                                }
                                 // T2753: what the rate terms moved.
                                 if let Some(b) =
                                     volar_cli::modes_json::without_rate_terms(&cs, &modes)
@@ -502,6 +509,7 @@ pub fn run(
                                     mass_sensitivities: mass_sens,
                                     cg_margin,
                                     margins: sweep,
+                                    shapes,
                                 };
                                 let v = match volar_cli::modes_json::modes_value(
                                     &cs,
